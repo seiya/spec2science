@@ -338,9 +338,9 @@ sign as a question to ask, not as a law about which polarity to pick.
 **Which polarity is right is NOT what this sign decides**, and the counter-cases are in this
 repository. `tools/hooks/common.py`'s `_PIPE_TAIL_ALLOWED_IMPORT_ROOTS` excludes `string` because
 `string.Formatter().get_field()` is a primitive the AST inspector cannot see; a module nobody
-considered must fall OUTSIDE it. `tools/validate_workspace_root.py`'s active-status set says so in
-its own comment: anything outside it, including an unreadable meta file, is treated as not active
-so leaked scratch is surfaced. `spec2science-enforcement-change` surface 8 states the rule those follow —
+considered must fall OUTSIDE it. `tools/validate_workspace_root.py`'s active-status set (deleted
+with issue #746) said so in its own comment: anything outside it, including an unreadable meta
+file, was treated as not active so leaked scratch was surfaced. `spec2science-enforcement-change` surface 8 states the rule those follow —
 bind ro and allowlist only the writable places, so unknown names fall on the inert side.
 **Drop-by-default is correct wherever dropping an element produces a REFUSAL**, because a refusal is
 loud; the sign's question answers that correctly on its own terms and the polarity follows from the

@@ -172,7 +172,7 @@ PHASE_ORDER: tuple[str, ...] = ("compile", "generate", "build", "validate")
 SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     # compile.static is a deterministic in-process substep run by the conductor AFTER
     # compile.generate produces spec.ir.yaml/ir_meta.json and BEFORE compile.verify:
-    #   - static (Conductor._compile_static_inproc): runs validate_workspace_root +
+    #   - static (Conductor._compile_static_inproc): runs
     #     validate_pipeline_semantics --stage compile; the verify
     #     leaf no longer invokes them, so compile.verify is a semantic pass holding no gate
     #     (the spec-cross-reference invariants V1/V3/V5) reached only on a deterministically-clean
@@ -195,7 +195,7 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     #     raises and surfaces as a transport fail_closed, suppressing gate_meta (fail_closed
     #     dominates a co-occurring lint content-fail — the same order as today, only sooner).
     #   - static (Conductor._gate_static_check): runs validate_pipeline_semantics --stage
-    #     post_generate + validate_workspace_root; the verify leaf no longer invokes them, so
+    #     post_generate; the verify leaf no longer invokes it, so
     #     verify is a pure LLM spec-relative semantic pass reached only on a
     #     deterministically-clean source. Runs ONLY when lint AND syntax both pass — a dirty source gets the findings
     #     of the checker that read it rather than a second report (recorded
@@ -288,14 +288,13 @@ BUILD_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # source with context intact, avoiding a cold restart. This is a SAME-PHASE reopen
 # (target==generate while the failing substep is generate.gate); conduct() handles that case
 # specially. The table is the union of the three former per-checker tables (lint_findings /
-# syntax_error / post_generate_violation / workspace_root_violation) — every non-terminal
+# syntax_error / post_generate_violation) — every non-terminal
 # category routes to ("generate", "reuse"), so a union of several categories in one attempt
 # routes as one warm reuse carrying all findings.
 GATE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "syntax_error": ("generate", "reuse"),
     "lint_findings": ("generate", "reuse"),
     "post_generate_violation": ("generate", "reuse"),
-    "workspace_root_violation": ("generate", "reuse"),
 }
 
 # Gate categories that are TERMINAL (fail_closed), NOT a warm Generate.generate retry: the
@@ -342,7 +341,6 @@ _GATE_CATEGORY_CANON_ORDER: tuple[str, ...] = (
     "lint_findings",
     "host_rendered_lint_findings",
     "lint_finding_unattributed",
-    "workspace_root_violation",
     "post_generate_violation",
     "static_frontend_unavailable",
     "host_authored_artifact_violation",
@@ -361,7 +359,7 @@ def _gate_categories_canonical(categories: list[str]) -> list[str]:
     return known + unknown
 
 # Compile static-gate (compile.static) failure_category -> (retry_target_phase, repair_strategy).
-# The deterministic workspace_root / --stage compile gates run AFTER
+# The deterministic --stage compile gate runs AFTER
 # compile.generate and BEFORE compile.verify; a structural IR violation re-runs
 # compile.generate with a warm resume (reuse), exactly like a generate.gate finding, so the
 # same leaf fixes its own IR with context intact. Like the generate gate this is a SAME-PHASE reopen
@@ -1631,7 +1629,7 @@ def build_launch_request(
         if substep == "static":
             # Deterministic in-process compile gate: the conductor authors
             # compile_static_meta.json (the only freshness-gated deliverable) from
-            # validate_workspace_root + validate_pipeline_semantics --stage compile.
+            # validate_pipeline_semantics --stage compile.
             # No leaf, no must-read (deterministic), no IR authoring.
             req["allowed_output_paths"] = [
                 f"{refs.ir_ref}/compile_static_meta.json",
@@ -1648,7 +1646,7 @@ def build_launch_request(
             # `post_generate` validates the phase root against. (Until issue #171 PR-2 the
             # listing also had to satisfy the gate child's FS-diff write-attribution, which
             # would otherwise have flagged those appends.) The static checker (validate_pipeline_semantics
-            # --stage post_generate + validate_workspace_root) writes nothing beyond gate_meta.
+            # --stage post_generate) writes nothing beyond gate_meta.
             req["allowed_output_paths"] = [
                 f"{src}/gate_meta.json",
                 f"{src}/src/command_log.jsonl",
@@ -5289,7 +5287,7 @@ class Conductor:
         The file is kept, never cleaned up: it is the evidence of what was handed to the
         runtime, and it survives a call that failed before writing anything of its own.
         `.input.json` deliberately falls outside the `*.request.json` glob
-        validate_workspace_root and audit_orchestration use.
+        audit_orchestration uses.
         """
         from tools.orchestration_runtime import _atomic_write_text
         rel = f"workspace/orchestrations/{self.orchestration_id}/launches/{filename}"
@@ -10165,7 +10163,7 @@ class Conductor:
 
         if phase == "compile" and substep == "static":
             # Deterministic compile gate: the conductor-authored compile_static_meta records the
-            # workspace_root + --stage compile verdict. A violation is
+            # --stage compile verdict. A violation is
             # status=fail with rc 0, so the substep fails here and classify_compile_static_failure
             # routes back to compile.generate (warm resume), not transport fail_closed.
             # compile_static_meta.json is the only freshness-gated deliverable.
@@ -12200,9 +12198,10 @@ class Conductor:
         only on a deterministically-clean source). Returns the `static` section of gate_meta (status /
         failure_category / failure_excerpt); `_gate_inproc` composes the single gate_meta.json
         verdict and only calls this when lint AND syntax both passed. Runs
-        validate_workspace_root.py (bare, as the leaf did; it takes no baseline since issue #445) and
-        validate_pipeline_semantics --stage post_generate, in the same order/idiom as the
-        post_build gate in _build_inproc. A violation is a CONTENT failure (status="fail" +
+        validate_pipeline_semantics --stage post_generate, in the same idiom as the
+        post_build gate in _build_inproc. (The whole-workspace scan
+        `validate_workspace_root.py` that ran first went with issue #746: no leaf write
+        reaches what it read.) A violation is a CONTENT failure (status="fail" +
         failure_category) the gate routes to generate.generate via a warm-resume reopen; only an
         unexpected error surfaces as a transport fail_closed (caught in
         _run_deterministic_substep).
@@ -12210,63 +12209,48 @@ class Conductor:
         status = "pass"
         failure_category: str | None = None
         failure_excerpt: str | None = None
-        stderr = ""
 
-        # workspace_root first (global layout/scope), then post_generate (src/io_contract).
-        ws = subprocess.run(
-            ["python3", framework_tool("validate_workspace_root.py")],
+        pg = subprocess.run(
+            ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "post_generate",
+             "--pipeline-root", refs.pipeline_ref, "--source-id", refs.source_id or ""],
             cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
-        if ws.returncode != 0:
+        if pg.returncode != 0:
+            from tools.validate_pipeline_semantics import (
+                SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
+                HOST_AUTHORED_ARTIFACT_EXIT_CODE,
+            )
             status = "fail"
-            failure_category = "workspace_root_violation"
-            failure_excerpt = "\n".join((ws.stdout + ws.stderr).splitlines()[-50:])
-            stderr = "[workspace_root gate fail]\n" + ws.stdout + ws.stderr
-        else:
-            pg = subprocess.run(
-                ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "post_generate",
-                 "--pipeline-root", refs.pipeline_ref, "--source-id", refs.source_id or ""],
-                cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
-            if pg.returncode != 0:
-                from tools.validate_pipeline_semantics import (
-                    SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
-                    HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                )
-                status = "fail"
-                # TERMINAL conditions the leaf cannot repair by re-authoring its source:
-                # `static_frontend_unavailable` is an absent parser on the machine running the
-                # gate, without which the Fortran gates read NOTHING; `host_authored_artifact_
-                # violation` is a finding about a file this repository authors.
-                # classify_gate_failure fail_closes any union verdict carrying either
-                # (GATE_FAILURE_TERMINAL). (rc 4, a stale certified IR, went with issue #643
-                # PR-5; no gate emitted it after PR-4.)
-                #
-                # BOTH ARE CLASSIFIED ON AN EXIT CODE, NOT ON THE OUTPUT TEXT, and that is the
-                # answer this finding took five versions to reach. Most violations interpolate a
-                # path the LEAF chose, so scanning the text let a model source named for a marker
-                # turn its own mis-naming into a terminal verdict — killing the run instead of
-                # warm-retrying the rename. For the front-end marker: anchoring the scan to a line
-                # start was defeated by a filename containing a newline; requiring `- ` in front
-                # was defeated by a filename containing a newline followed by `- `; the exit code
-                # (v4) closed it. `[stale-dependency-ir]` survived as the twin of the same defect
-                # until it too moved to an exit code (v5). Each text version was a tighter sample
-                # of the same prose; an exit code is set by the branch that knows and no leaf can
-                # write into it, so the class is closed rather than sampled again.
-                #
-                # Neither marker string is imported here any more: nothing in this function reads
-                # the gate's output to decide anything.
-                if pg.returncode == SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE:
-                    failure_category = "static_frontend_unavailable"
-                elif pg.returncode == HOST_AUTHORED_ARTIFACT_EXIT_CODE:
-                    failure_category = "host_authored_artifact_violation"
-                else:
-                    failure_category = "post_generate_violation"
-                failure_excerpt = "\n".join((pg.stdout + pg.stderr).splitlines()[-50:])
-                stderr = "[post_generate gate fail]\n" + pg.stdout + pg.stderr
+            # TERMINAL conditions the leaf cannot repair by re-authoring its source:
+            # `static_frontend_unavailable` is an absent parser on the machine running the
+            # gate, without which the Fortran gates read NOTHING; `host_authored_artifact_
+            # violation` is a finding about a file this repository authors.
+            # classify_gate_failure fail_closes any union verdict carrying either
+            # (GATE_FAILURE_TERMINAL). (rc 4, a stale certified IR, went with issue #643
+            # PR-5; no gate emitted it after PR-4.)
+            #
+            # BOTH ARE CLASSIFIED ON AN EXIT CODE, NOT ON THE OUTPUT TEXT, and that is the
+            # answer this finding took five versions to reach. Most violations interpolate a
+            # path the LEAF chose, so scanning the text let a model source named for a marker
+            # turn its own mis-naming into a terminal verdict — killing the run instead of
+            # warm-retrying the rename. For the front-end marker: anchoring the scan to a line
+            # start was defeated by a filename containing a newline; requiring `- ` in front
+            # was defeated by a filename containing a newline followed by `- `; the exit code
+            # (v4) closed it. `[stale-dependency-ir]` survived as the twin of the same defect
+            # until it too moved to an exit code (v5). Each text version was a tighter sample
+            # of the same prose; an exit code is set by the branch that knows and no leaf can
+            # write into it, so the class is closed rather than sampled again.
+            #
+            # Neither marker string is imported here any more: nothing in this function reads
+            # the gate's output to decide anything.
+            if pg.returncode == SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE:
+                failure_category = "static_frontend_unavailable"
+            elif pg.returncode == HOST_AUTHORED_ARTIFACT_EXIT_CODE:
+                failure_category = "host_authored_artifact_violation"
+            else:
+                failure_category = "post_generate_violation"
+            failure_excerpt = "\n".join((pg.stdout + pg.stderr).splitlines()[-50:])
 
         # Return the `static` section of gate_meta; _gate_inproc composes the single verdict.
-        # `stderr` (the tagged gate-fail block) is retained for parity with the other checkers
-        # but is not consumed by _gate_inproc — the composed excerpt drives the repair.
-        del stderr
         return {
             "status": status,
             "failure_category": failure_category,
@@ -12277,9 +12261,10 @@ class Conductor:
     def _compile_static_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
         """Deterministic Compile.static: run the purely-static IR gates the verify leaf used to
         own (so verify is now a semantic pass holding no gate — the spec-cross-reference invariants
-        V1/V3/V5 — reached only on a deterministically-clean IR). Runs, in the same order/idiom
-        as the post_build gate in _build_inproc, two gates: validate_workspace_root.py (bare),
-        then validate_pipeline_semantics --stage compile. Well-formedness of spec.ir.yaml is the
+        V1/V3/V5 — reached only on a deterministically-clean IR). Runs, in the same idiom as the
+        post_build gate in _build_inproc, validate_pipeline_semantics --stage compile. (The
+        whole-workspace scan `validate_workspace_root.py` that ran first went with issue #746: no
+        leaf write reaches what it read.) Well-formedness of spec.ir.yaml is the
         --stage compile validator's own first finding (`invalid yaml` / `must be mapping`), so it
         needs no separate well-formedness gate ahead of it (issue #180); ir_meta.json is
         host-written and the stage does not read it (issue #643). A
@@ -12296,28 +12281,21 @@ class Conductor:
         stderr = ""
 
         ir_ref = refs.ir_ref
-        # workspace_root (global layout) -> --stage compile (well-formedness + structural IR
-        # invariants). The first failing gate short-circuits.
-        gates = [
-            (["python3", framework_tool("validate_workspace_root.py")], "workspace_root"),
-            (["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "compile",
-              "--ir-ref", ir_ref], "compile_stage"),
-        ]
-        for cmd, label in gates:
-            proc = subprocess.run(
-                cmd, cwd=self.repo_root, env=self.env, text=True,
-                capture_output=True, check=False)
-            # NO terminal-exit-code branch here either, for a second reason on top of the
-            # post_build one. `--stage compile` reads §5.1 and the IR through the regex-only
-            # signature helpers, never the structure front end — so rc 3 does not arrive. And a
-            # stale or drifted IR is exactly what a warm Compile retry is for: at Compile the IR
-            # IS the artifact under repair.
-            if proc.returncode != 0:
-                status = "fail"
-                failure_category = "compile_static_violation"
-                failure_excerpt = "\n".join((proc.stdout + proc.stderr).splitlines()[-50:])
-                stderr = f"[compile {label} gate fail]\n" + proc.stdout + proc.stderr
-                break
+        # --stage compile: well-formedness + structural IR invariants.
+        proc = subprocess.run(
+            ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "compile",
+             "--ir-ref", ir_ref],
+            cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
+        # NO terminal-exit-code branch here either, for a second reason on top of the
+        # post_build one. `--stage compile` reads §5.1 and the IR through the regex-only
+        # signature helpers, never the structure front end — so rc 3 does not arrive. And a
+        # stale or drifted IR is exactly what a warm Compile retry is for: at Compile the IR
+        # IS the artifact under repair.
+        if proc.returncode != 0:
+            status = "fail"
+            failure_category = "compile_static_violation"
+            failure_excerpt = "\n".join((proc.stdout + proc.stderr).splitlines()[-50:])
+            stderr = "[compile compile_stage gate fail]\n" + proc.stdout + proc.stderr
 
         compile_static_meta: dict[str, Any] = {
             "ir_id": refs.ir_id,

@@ -4470,9 +4470,8 @@ def _atomic_write_text(path: Path, body: str) -> None:
     """Adv-27: write `body` to `path` atomically via temp-file + os.replace.
 
     Plain `path.write_text()` truncates and rewrites in place, so a concurrent
-    reader (e.g. `validate_workspace_root` polling `orchestration_meta.json`)
-    can transiently observe an empty or truncated file mid-write and treat the
-    orchestration as not-active — falsely flagging sanctioned tmp scripts.
+    reader (another conductor, or an operator tool reading `orchestration_meta.json`)
+    can transiently observe an empty or truncated file mid-write.
     Writing to a sibling temp file then renaming guarantees readers see
     either the previous full content or the new full content, never partial.
     """
@@ -5083,17 +5082,14 @@ def _orchestration_meta_exclusive_lock(
 
 
 def _cleanup_committed_dir(repo_root: Path, orchestration_id: str) -> Path:
-    """Adv-35: per-arid cleanup-committed marker directory.
+    """Adv-35: the cleanup-committed marker directory (the orchestration's own arid only).
 
-    Two-phase finalization invariant: validate_workspace_root may revoke a
-    tmp dir's exemption ONLY if both
-      (a) a terminal entry for the arid exists in agent_runs.jsonl, AND
-      (b) cleanup_committed/<arid>.json exists.
     The committed marker is written *after* the destructive
     `_cleanup_agent_tmp_root` call has succeeded, so a partial failure
-    (terminal entry written but cleanup failed mid-way) keeps the run in a
-    "cleanup pending" state — recovery scratch under workspace/tmp/<arid>/
-    stays exempt for diagnostics rather than getting silently flagged.
+    (terminal entry written but cleanup failed mid-way) leaves no marker, and a
+    same-value terminal `set-status` re-call may retry the cleanup (F2,
+    `IDEMPOTENT_TERMINAL_STATUSES`). (Its other reader, the whole-workspace scan
+    `validate_workspace_root`, went with issue #746.)
     """
     return _orchestration_root(repo_root, orchestration_id) / "cleanup_committed"
 
@@ -7512,18 +7508,18 @@ def _cleanup_agent_tmp_root(
     """Remove `workspace/tmp/<agent_run_id>/` recursively at terminal status.
 
     The per-agent tmp directory accumulates scratch files written with the
-    file tool, helper `*.py` scripts, request/reply payloads, etc. Without cleanup the next
-    invocation of `validate_workspace_root` flags every leftover `*.py` as
-    "python script under workspace/ is forbidden", failing downstream phases.
+    file tool, helper `*.py` scripts, request/reply payloads, etc.; cleanup keeps
+    them from accumulating in the Project's workspace.
 
     Returns:
-      True  — cleanup succeeded OR the tmp dir was already absent. The caller
-              may now write the cleanup_committed marker (Adv-36).
+      True  — cleanup succeeded OR the tmp dir was already absent. For the
+              orchestration's own arid, `update_orchestration_status` may now
+              write the cleanup_committed marker (Adv-36).
       False — cleanup was REFUSED (a symlink, or a target outside
-              `workspace/tmp/`) or the destructive `rmtree` raised. The
-              committed marker MUST NOT be
-              written; the run remains in cleanup-pending state so the
-              validator keeps tmp scratch exempt for diagnostics.
+              `workspace/tmp/`) or the destructive `rmtree` raised. For the
+              orchestration's own arid the marker is then withheld, so a
+              same-value terminal `set-status` may retry the cleanup (F2);
+              `record_agent_run` ignores the return for a child arid.
 
     Safety:
     - Only deletes the exact path `workspace/tmp/<agent_run_id>/` derived from
@@ -7533,7 +7529,7 @@ def _cleanup_agent_tmp_root(
       unlinking — refuses to traverse symlinks pointing elsewhere.
     - rmtree errors are not raised (cleanup must not fail the calling
       record-agent-run flow), but they are surfaced via
-      the False return so callers can suppress the cleanup_committed marker.
+      the False return.
     """
     if not isinstance(agent_run_id, str) or not agent_run_id.strip():
         return False
@@ -9251,8 +9247,7 @@ def resume_orchestration(
     meta.pop("detected_at", None)
     meta["status"] = "running"
     # Drop the prior terminalization's cleanup_committed marker so the resumed
-    # run's eventual terminalization performs a clean two-phase commit and the
-    # validator does not treat reused orch tmp as already revoked.
+    # run's eventual terminalization performs a clean two-phase commit.
     orch_arid = meta.get("orchestration_agent_run_id")
     if isinstance(orch_arid, str) and orch_arid.strip():
         marker = _cleanup_committed_marker_path(
@@ -9264,8 +9259,7 @@ def resume_orchestration(
             pass
     # Re-open the orchestration's own agent_runs row (terminalized in place by
     # the prior set-status) so the resumed run's row is `running` again, its
-    # eventual set-status can re-terminalize it, and validate_workspace_root
-    # does not age the live tmp root out as cleanup-pending. Done BEFORE the
+    # eventual set-status can re-terminalize it. Done BEFORE the
     # meta commit below so the still-terminal on-disk meta gates recovery: if
     # this is interrupted, a retry re-enters `terminal_reset` and re-runs it
     # (idempotent — the helper no-ops once the row is already `running`).
@@ -13073,13 +13067,10 @@ def record_agent_run(
         _write_json(dialogs_root / "agent.result.json", payload)
         _write_text(dialogs_root / "agent.summary.txt", summary_text)
         # Adv-35: append the durable terminal record FIRST. The destructive
-        # tmp cleanup runs after this append (outside the lock) and only
-        # then is the cleanup_committed marker written. Validator treats an
-        # arid as truly terminated only when BOTH the terminal entry AND
-        # the committed marker exist — so a partial failure (cleanup fails
-        # silently, or process dies between append and commit) preserves
-        # the recovery scratch under workspace/tmp/<arid>/ for diagnostics
-        # rather than losing it ahead of a durable state transition.
+        # tmp cleanup runs after this append (outside the lock), so a process
+        # that dies between the two leaves the recovery scratch under
+        # workspace/tmp/<arid>/ for diagnostics rather than losing it ahead of
+        # a durable state transition.
         with runs_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
@@ -13122,22 +13113,16 @@ def record_agent_run(
                 repo_root, orchestration_id, agent_run_id
             ).unlink(missing_ok=True)
 
-    # Adv-35/36: terminal record is now durable in agent_runs.jsonl. Run the
-    # destructive tmp cleanup, then write the cleanup_committed marker ONLY
-    # IF the cleanup actually completed (rmtree succeeded or tmp was already
-    # absent). Adv-36: a refusal (ownership / collision / symlink) or a
-    # silent rmtree OSError must NOT publish the committed marker —
-    # otherwise validator would revoke exemption while leftover scratch
-    # remains, exactly the "broken two-phase invariant" Codex flagged.
+    # Adv-35: terminal record is now durable in agent_runs.jsonl. Run the
+    # destructive tmp cleanup. (A per-arid cleanup_committed marker was written
+    # here for the whole-workspace scan `validate_workspace_root`, its only
+    # reader; it went with that scan in issue #746. The orchestration's own
+    # marker, which `set-status` reads, is written by `update_orchestration_status`.)
     final_status = str(payload.get("status", "")).strip().lower()
     if final_status in TERMINAL_STATUSES or final_status == "fail_closed":
-        cleanup_done = _cleanup_agent_tmp_root(
+        _cleanup_agent_tmp_root(
             repo_root, orchestration_id, agent_run_id=agent_run_id
         )
-        if cleanup_done:
-            _write_cleanup_committed_marker(
-                repo_root, orchestration_id, agent_run_id=agent_run_id
-            )
 
     return payload
 
@@ -13672,8 +13657,8 @@ def _finalize_orchestration_run_row(
 ) -> bool:
     """Terminalize the orchestration's own agent_runs.jsonl row.
 
-    Called on terminal `set-status` so agent_runs-based audits and
-    `validate_workspace_root` no longer see the orchestration row stuck `running`
+    Called on terminal `set-status` so agent_runs-based audits no longer see the
+    orchestration row stuck `running`
     even after `orchestration_meta.json` reaches `pass`/`fail`/`fail_closed`.
     Rewrites whenever the row's status differs from `status`, so it (a)
     terminalizes a `running` row, (b) follows the permitted `fail -> fail_closed`
@@ -13717,9 +13702,7 @@ def _reset_orchestration_run_row_to_running(
     and dropping the cleanup_committed marker. When a terminal orchestration is
     resumed, its agent_runs row (terminalized in place by the prior set-status)
     must also be reset to `running` with `finished_at` cleared. Otherwise the live
-    resumed run carries a stale terminal row, which (a) lets
-    `validate_workspace_root` treat the live orchestration tmp root as
-    cleanup-pending/terminated after the TTL, and (b) leaves the resumed run's
+    resumed run carries a stale terminal row, which leaves the resumed run's
     eventual set-status unable to re-terminalize it (the finalizer only matches
     `running` rows). Targets only a non-`running` row (idempotent). Returns True
     iff the row was reset.
@@ -13921,11 +13904,9 @@ def update_orchestration_status(
         if status == "fail_closed":
             meta["finished_at"] = _utc_now_iso()
         # Adv-35: write the durable terminal status FIRST, then cleanup tmp,
-        # then write the cleanup_committed marker. Validator's exemption-revoke
-        # decision requires BOTH the terminal meta status AND the committed
-        # marker (Adv-35 two-phase commit), so a partial failure between meta
-        # write and cleanup keeps orch tmp scratch exempt for diagnostics
-        # rather than orphaning recovery artifacts.
+        # then write the cleanup_committed marker (Adv-35 two-phase commit), so
+        # a partial failure between meta write and cleanup leaves no marker and
+        # a same-value re-call retries the cleanup (F2).
         _write_json(meta_path, meta)
         if status in TERMINAL_STATUSES or status == "fail_closed":
             # Terminalize the orchestration's own agent_runs.jsonl row in place so

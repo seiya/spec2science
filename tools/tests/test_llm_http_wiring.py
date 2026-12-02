@@ -21,6 +21,7 @@ wrapper operations faked.
 
 from __future__ import annotations
 
+import json
 import unittest
 from unittest.mock import patch
 
@@ -106,27 +107,25 @@ class HttpWorkshopWiringTests(_ChatDialect, _GenerateHarness, unittest.TestCase)
     def test_the_raw_response_body_is_persisted(self) -> None:
         """What arrives is an EVENT STREAM, and it is kept as it arrived — framing, the
         `[DONE]` terminator and all. That is also why the file is named `.txt`: a stream is
-        never a JSON document, so a `.json` name would make every one of these a workspace
-        violation (see the sibling test below)."""
+        never a JSON document, so a `.json` name would leave a file that is not what its name
+        says (see the sibling test below)."""
         self.wired(self.passing())
         self.assertEqual(self.run_substep().status, "pass")
         persisted = (self.launches() / "child-1.http_response.txt").read_text(encoding="utf-8")
         self.assertIn("data: ", persisted)
         self.assertIn("[DONE]", persisted)
 
-    def test_a_non_json_body_is_persisted_without_becoming_a_workspace_violation(self) -> None:
+    def test_a_non_json_body_is_persisted_under_a_name_that_is_not_json(self) -> None:
         """The body this file most needs to keep is the one that is NOT JSON — an HTML error
-        page from a proxy. Under a `.json` name, `validate_workspace_root`, which parses every
-        `workspace/**/*.json`, turns that evidence into an `invalid json` violation that
-        outlives the transport failure and can block a later resume."""
-        from tools.validate_workspace_root import _scan_json_for_violations
+        page from a proxy. It is kept, and every `*.json` the launch leaves parses: a `.json`
+        name on that body would hand a reader of the launch directory an `invalid json`."""
         self.wired([{"status": 200, "body": "<html><title>502 Bad Gateway</title></html>"}])
         self.assertEqual(self.run_substep().status, "fail")    # transport, as it should be
         bodies = sorted(self.launches().glob("*.http_response.*"))
         self.assertTrue(bodies)
         self.assertIn("502 Bad Gateway", bodies[0].read_text(encoding="utf-8"))
         for path in self.launches().rglob("*.json"):
-            self.assertEqual(_scan_json_for_violations(path), [], msg=str(path))
+            json.loads(path.read_text(encoding="utf-8"))
 
     # --- where the key comes from, and what runs ----------------------------------------
 
