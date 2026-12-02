@@ -30,6 +30,11 @@ The evaluation result of `tests.md` is mapped to the relevant `node`'s `self_ver
   - An `operation` that takes a procedure-typed argument is driven with a host-rendered tendency: §2 states the elementwise expression the procedure assigns and §5 the state variables that hold its call count and the arguments of its first calls (`docs/workflow/phases/phase_01_compile.md`, the procedure binding).
   - Add `L1`-and-above accuracy / conservation / equivalence tests as needed.
 
+- `component` and `problem`: refusal coverage ([issue #726](https://github.com/seiya/spec2science/issues/726))
+  - For every input guard or refusal the `Controlled Spec` states, define an `xfail` refusal case at every operation the guard can reach, the top-level operation included (a `problem`'s step, and each published `operation` of a `component` whose arguments reach the guard). Give it the degenerate values of each argument the guard concerns: a zero and a negative extent, count or step size where the guard refuses them. One guard case per operation (the rule above) does not cover a guard that a second operation also reaches.
+  - A refusal case is an ordinary case of the case set, which `tests.md` fixes: the Compile leaf cannot add a case it does not list. A `history` or `restart_points` line in its per-case form (§Description format) names every case, the refusal case included.
+  - A §2 derived quantity defined for every case (a spacing as a length over a count) is evaluated by the host for the refusal case too, and a value the refused input makes undefined fails `Compile.static`; only `dt` is exempt on a case that only `xfail` tests target. Until that exemption covers every derived quantity of such a case (#726's second change), state the derived quantity so that it is defined at the refused value, or choose a degenerate value that keeps it defined.
+
 - `infrastructure` (R1 harness)
   - For each published harness operation, define at least one normal case and one guard case (`fail` / `xfail`) each — e.g. numeric round-trip (negative / min / max), boolean-literal emission, case fan-out → per-case snapshot naming, and a missing-`--cases` guard (`xfail`).
   - The harness's own runner (a self-test driver) exercises these; the existing `post_execute` gate group provides additional oracles.
