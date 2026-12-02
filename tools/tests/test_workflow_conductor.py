@@ -3229,6 +3229,37 @@ class ConductRoutingTest(unittest.TestCase):
         self.assertEqual(ss["--reason-code"], "conductor_phase_fail_closed")
         self.assertEqual(ss["--reason-detail"], wc.COMPILE_DECLARED_FAIL)
 
+    def test_the_reason_code_of_a_fail_closed_decision(self) -> None:
+        """`conduct` maps a fail_closed reason to the code `orchestration_meta.json#reason_code`
+        records (issue #740, item 5). The host's own reasons keep their codes, and a reason the
+        escalate diagnostician's directive wrote maps to `conductor_phase_fail_closed` whatever
+        its words: one that mentions a sandbox, or starts with `leaf_transport_error`, used to
+        record that host code. The directive rows go through `_directive_from_object`, the
+        parser the production directive takes."""
+        def directive(reason: str) -> wc.RouteDecision:
+            d = wc._directive_from_object({"action": "fail_closed", "reason": reason})
+            self.assertIsNotNone(d)
+            return d
+        rows = (
+            (wc.RouteDecision("fail_closed", reason="validate_diagnose_sandbox_unavailable"),
+             "sandbox_enforcement_violation"),
+            (wc.RouteDecision("fail_closed", reason="leaf_transport_error: leaf_exit=1"),
+             "leaf_transport_error"),
+            (directive("bwrap sandbox looked broken"), "conductor_phase_fail_closed"),
+            (directive("leaf_transport_error: the producer died"), "conductor_phase_fail_closed"),
+            (directive("x_diagnose_sandbox_unavailable"), "conductor_phase_fail_closed"),
+        )
+        for decision, code in rows:
+            with self.subTest(reason=decision.reason):
+                c = self._conductor()
+                c.status_fn = lambda phase, substep, n: "fail" if phase == "compile" else "pass"
+                c.decision_fn = lambda phase, outcomes, _d=decision: _d
+                self.assertEqual(c.conduct(self._refs(), "compile"), "fail_closed")
+                ss = [cap for s, cap in c.calls if s == "set-status"][-1]
+                self.assertEqual(ss["--reason-code"], code)
+                self.assertEqual(ss["--reason-detail"], decision.reason)
+        self.assertTrue(directive("x").reason.startswith(wc.DIAGNOSE_DIRECTIVE_REASON_PREFIX))
+
     def test_conduct_terminalizes_sandbox_enforcement_as_fail_closed(self) -> None:
         # A SandboxEnforcementError from a substep (bwrap on, no profile) must
         # terminalize as fail_closed(sandbox_not_enforced), not bubble up as a generic

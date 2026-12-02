@@ -754,7 +754,10 @@ class DiagnoseReplayTests(unittest.TestCase):
         self.assertNotIn("leaf", row)
         self.assertEqual((row["step"], row["substep"], row["status"]),
                          ("validate", "diagnose", "pass"))
-        self.assertEqual(row["directive"], _DIRECTIVE)
+        # The parsed decision: a fail_closed directive's reason carries the host's prefix
+        # (`_directive_from_object`, issue #740 item 5).
+        self.assertEqual(row["directive"], dict(
+            _DIRECTIVE, reason=f"{wc.DIAGNOSE_DIRECTIVE_REASON_PREFIX}{_DIRECTIVE['reason']}"))
         self.assertNotIn("document", row)
         self.assertEqual(row["cost_usd"], 0.05)
         [attempt] = row["attempts"]
