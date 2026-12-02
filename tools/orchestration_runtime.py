@@ -5082,7 +5082,7 @@ def _orchestration_meta_exclusive_lock(
 
 
 def _cleanup_committed_dir(repo_root: Path, orchestration_id: str) -> Path:
-    """Adv-35: per-arid cleanup-committed marker directory.
+    """Adv-35: the cleanup-committed marker directory (the orchestration's own arid only).
 
     The committed marker is written *after* the destructive
     `_cleanup_agent_tmp_root` call has succeeded, so a partial failure
@@ -7512,13 +7512,14 @@ def _cleanup_agent_tmp_root(
     them from accumulating in the Project's workspace.
 
     Returns:
-      True  — cleanup succeeded OR the tmp dir was already absent. The caller
-              may now write the cleanup_committed marker (Adv-36).
+      True  — cleanup succeeded OR the tmp dir was already absent. For the
+              orchestration's own arid, `update_orchestration_status` may now
+              write the cleanup_committed marker (Adv-36).
       False — cleanup was REFUSED (a symlink, or a target outside
-              `workspace/tmp/`) or the destructive `rmtree` raised. The
-              committed marker MUST NOT be
-              written; the run remains in cleanup-pending state, so a
-              same-value terminal `set-status` may retry the cleanup.
+              `workspace/tmp/`) or the destructive `rmtree` raised. For the
+              orchestration's own arid the marker is then withheld, so a
+              same-value terminal `set-status` may retry the cleanup (F2);
+              `record_agent_run` ignores the return for a child arid.
 
     Safety:
     - Only deletes the exact path `workspace/tmp/<agent_run_id>/` derived from
@@ -7528,7 +7529,7 @@ def _cleanup_agent_tmp_root(
       unlinking — refuses to traverse symlinks pointing elsewhere.
     - rmtree errors are not raised (cleanup must not fail the calling
       record-agent-run flow), but they are surfaced via
-      the False return so callers can suppress the cleanup_committed marker.
+      the False return.
     """
     if not isinstance(agent_run_id, str) or not agent_run_id.strip():
         return False

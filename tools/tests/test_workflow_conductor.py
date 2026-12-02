@@ -21776,7 +21776,7 @@ class DeterministicCompileStaticTest(unittest.TestCase):
     def _fake_run(compile_rc: int, seen: list[str] | None = None):
         """Stub the gate subprocesses, recording the script of each call in `seen`.
 
-        The recording is what pins the gate COUNT and ORDER. The trailing
+        The recording is what pins the gate COUNT. The trailing
         `raise AssertionError` alone does not: it fires only on an UNRECOGNIZED script
         name, so a second call to the known script would be invisible to it
         — which is what C5's commit message claimed it caught, wrongly.

@@ -2894,8 +2894,8 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
     def test_resume_reopens_terminalized_orchestration_run_row(self) -> None:
         """Resuming a terminal orchestration must re-open its agent_runs row to
         `running` (clearing finished_at), symmetric with the meta.status reset,
-        so a live resumed run never carries a stale terminal row that its own
-        eventual set-status could not re-terminalize (P1 resume)."""
+        so a live resumed run does not read as terminal to agent_runs-based
+        audits, and its eventual set-status writes a fresh `finished_at` (P1 resume)."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             oid = "orch_resume_reopen_001"
@@ -14015,16 +14015,15 @@ class RecordTimeoutTests(unittest.TestCase):
             json.dumps({"agent_run_id": arid}), encoding="utf-8"
         )
 
-    def test_cleanup_committed_marker_not_written_when_cleanup_refused(self) -> None:
-        """Adv-36: a refused cleanup must NOT yield a committed marker. The Adv-35
-        invariant requires committed = "actual cleanup succeeded (or already absent)";
-        `_cleanup_agent_tmp_root` itself writes no marker, and its False return is
-        what tells the orchestration's finalizer to withhold one.
+    def test_cleanup_refuses_a_symlinked_tmp_root(self) -> None:
+        """Adv-36: a refused cleanup returns False and deletes nothing; for the
+        orchestration's own arid that False is what makes the finalizer withhold the
+        cleanup_committed marker (`_cleanup_agent_tmp_root` itself writes none).
         Refused here by the symlink guard: `workspace/tmp/<arid>` is a link to a
         directory outside the checkout."""
         import os
         from tools.orchestration_runtime import (
-            _cleanup_agent_tmp_root, _cleanup_committed_marker_path,
+            _cleanup_agent_tmp_root,
         )
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as ext:
             repo_root = Path(tmp)
@@ -14039,10 +14038,6 @@ class RecordTimeoutTests(unittest.TestCase):
             result = _cleanup_agent_tmp_root(repo_root, "orch_x", agent_run_id=arid)
             self.assertFalse(result, "a symlinked tmp root must be refused")
             self.assertTrue(sentinel.exists(), "the link target must survive")
-            self.assertFalse(
-                _cleanup_committed_marker_path(repo_root, "orch_x", arid).is_file(),
-                "no committed marker should exist for refused cleanup",
-            )
 
     def test_cleanup_returns_true_when_tmp_already_absent(self) -> None:
         """Adv-36 corollary: if the tmp dir was already absent (e.g. cleaned
@@ -20113,9 +20108,8 @@ class HostPycacheRedirectRootTest(unittest.TestCase):
             return _validated_pycache_redirect_root(repo).relative_to(repo).as_posix()
 
     def test_the_redirect_root_is_workspace_pycache(self):
-        # The VALUE: `docs/RUNBOOK.md` tells the operator to `rm -rf workspace/.pycache` before a
-        # same-size-edit re-certification, so a root moved elsewhere (`workspace/tmp`) would make
-        # that step clear the wrong tree.
+        # The VALUE: `docs/RUNBOOK.md` limits `__pycache__` to `workspace/.pycache/` when the
+        # workflow path executes `python`.
         self.assertEqual(self._redirect_prefix(), "workspace/.pycache")
 
     def test_symlinked_redirect_root_is_rejected_before_use(self):
