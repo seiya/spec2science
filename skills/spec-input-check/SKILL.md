@@ -17,6 +17,7 @@ This skill is a pre-`Compile` advisory check. It is not a workflow phase, does n
   - `spec/<spec_kind>/<domain>/<family>/<spec_id>/tests.md`
 - the registry `spec/registry/spec_catalog.yaml`, read-only, for registration and dependency-resolution checks.
 - the `deps.yaml` of each declared dependency `spec`, read-only, for resolvability checks.
+- the `controlled_spec.md` of each `component` an operation of this `spec` calls, read-only, for the guard coverage of check E.4.
 - the spec directory's `oracle/` directory, when there is one (`docs/SPEC.md` requirement 17), read-only, for check F.11.
 
 Out of scope:
@@ -93,6 +94,7 @@ The **section numbers are load-bearing for a `problem`, `component` and `infrast
 3. Each test's judgment condition is stated per `node_key` and does not implicitly reference a dependency `node`'s state.
 4. Coverage rules per `spec_kind`:
    - `component`: each published `operation` has at least one normal case and one guard case (`fail` / `xfail`).
+   - `component` and `problem`, guard coverage (`docs/TESTS.md` §Coverage rules per `spec_kind`, issue #726): for every input guard, this node's own and those of each `component` an operation calls where the value a guard tests is computed from the operation's arguments (read that dependency's `controlled_spec.md`), list the operations the guard can reach, the top-level one included. Check that each has an `xfail` case per argument and degenerate value, with every other input valid. Report a missing case as a `warning`. A degenerate value the host refuses on every case (a negative extent of a state array or a negative coordinate count, a loop `n_step` from the case's inputs below 1) is not asked. A guard case that carries one, or whose derived quantity or initial value is undefined at its inputs, fails `Compile.static`: report it as a `blocker` with the value, evaluated under Operations Rule 7. So is a guard case whose refused value no longer reaches the operation once the stated values are applied (a `dt` derived back to a valid value): its `xfail` test fails on a correct kernel.
    - `problem`: execution control, case expansion, judgment expressions, and pass/fail aggregation rules are defined; a non-applicable validity item defines `N/A` and the reason.
    - `infrastructure` (R1 harness): each published harness operation has at least one normal case and one guard case (`fail` / `xfail`) — e.g. numeric-round-trip, boolean-literal, case fan-out → per-case snapshot naming, missing-`--cases` guard.
 5. Every `xfail` test defines its `xfail_condition` and, on its `quantities` line and in its §6 judgment, what it judges in the failure direction: a predicate over the captures is all that decides it (`docs/TESTS.md` requirement 9).
