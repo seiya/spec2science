@@ -15868,7 +15868,7 @@ class Conductor:
         # bwrap/backend binary from `Popen`.
         # The tombstone is a pure bookkeeping subcommand with no sandbox anywhere in it, so it
         # gets the terminal the FINALIZE gets rather than the launch's: `conduct` maps a reason
-        # containing "sandbox" to `reason_code=sandbox_enforcement_violation`, and
+        # ending `_diagnose_sandbox_unavailable` to `reason_code=sandbox_enforcement_violation`, and
         # `_write_sandbox_enforcement_violation` fires only on record-launch's own sandbox
         # path — so a bookkeeping refusal reported that way is a violation code with no
         # `violations/<arid>.sandbox_enforcement_violation.json` behind it, pointing the
