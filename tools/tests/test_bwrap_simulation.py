@@ -2324,7 +2324,8 @@ class ReadingWorkshopLeafCliTests(WorkshopLeafCliTests):
         self.assertEqual(sorted(p.name for p in paths.snapshot.iterdir()), ["directive.json"])
         decision = wc._directive_from_object(json.loads(
             (paths.snapshot / "directive.json").read_text(encoding="utf-8")))
-        self.assertEqual((decision.action, decision.reason), ("fail_closed", "spec defect"))
+        self.assertEqual((decision.action, decision.reason),
+                         ("fail_closed", f"{wc.DIAGNOSE_DIRECTIVE_REASON_PREFIX}spec defect"))
 
 class _ScriptedResponsesApi:
     """An OpenAI Responses API stand-in that answers with a SCRIPT, streamed as codex reads it.

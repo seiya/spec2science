@@ -1,6 +1,6 @@
 # Check inventory for issue #643
 
-Status: **record** (2026-11-17; step 3 landed 2026-11-18, see §Step 3 below). Steps 1 and 2 of the Method of [issue #643](https://github.com/seiya/spec2science/issues/643), measured at main `ec2ddda3`. The summary is [issuecomment-6945727174](https://github.com/seiya/spec2science/issues/643#issuecomment-6945727174). The line numbers and the classifications describe `ec2ddda3`; a later commit moves them. Nothing here is a rule; the removal itself (step 3) lands in its own pull requests.
+Status: **record** (2026-11-17; step 3 landed 2026-11-18 and is final, 2026-12-02; see §Step 3 below, "Decision on the residual"). Steps 1 and 2 of the Method of [issue #643](https://github.com/seiya/spec2science/issues/643), measured at main `ec2ddda3`. The summary is [issuecomment-6945727174](https://github.com/seiya/spec2science/issues/643#issuecomment-6945727174). The line numbers and the classifications describe `ec2ddda3`; a later commit moves them. Nothing here is a rule; the removal itself (step 3) lands in its own pull requests.
 
 ## Decisions recorded with this note
 
@@ -56,3 +56,10 @@ U37 was withdrawn (item 10). Every digest move was a re-pin; no derivation versi
 - The `standing` rows (#169, #172, #173, #174) and BR-10.
 - The out-of-scope defects of `FINAL.md` §2, other than OR1-87 and the swallowed `fail_closed` status write, which PR #669 fixed.
 - [#661](https://github.com/seiya/spec2science/issues/661) and [#662](https://github.com/seiya/spec2science/issues/662): fixed after this inventory, in one pull request (the `direct_deps` consistency gate compares `@version`; the validator reads `io_contract.raw_requirements` alone).
+
+**Decision on the residual** ([issue #740](https://github.com/seiya/spec2science/issues/740); decided on [#750](https://github.com/seiya/spec2science/issues/750) as O18 (a), operator, 2026-12-02). Step 3 is final.
+- The unverified sub-arms, the `undecided` rows, the VP3-012 / VP3-025 / VP3-027 conflict and the `standing` rows with BR-10 are **not taken**. Their yield is unverified, and taking them costs a fresh adversarial pass. A later audit under #643's criterion can take them from this inventory, which stays in the tree.
+- Of the out-of-scope defects of `FINAL.md` §2 and the drift listed under them, only what produces a false record an operator reads is fixed. Their state at main `c76e83f2`:
+  - One such defect was live. A `fail_closed` asked for by the escalate diagnostician's directive took its `orchestration_meta.json#reason_code` from the words of its reason: `sandbox_enforcement_violation` when the reason mentioned a sandbox, `leaf_transport_error` when it began with that token. The diagnostician runs in `dev` as well as `prod`, on the build, gate and unclassified escalate routes. In the sample Project, 5 recorded `dev` runs ended on a diagnostician's `fail_closed`, all reached through the `validate.judge` route that issue #724 deleted, and none of their reasons carried either trigger. The pull request that adds this paragraph fixes it.
+  - The other rows are fixed (#664, #666, #669, #670, #672, #675), deleted with their code, unreachable today, or produce a traceback, a diagnostic or a stray file and no record. They are left.
+  - Two stale claims in comments are also left: the claim that payload validation proves every deliverable exists (`orchestration_runtime.py`, in `_stamp_certification`'s docstring and in the step-result writer; it is false for `build`, and `_stamp_certification`'s refusal is what holds it there), and the comment that says `re_execute` has "one producer" (`workflow_conductor.py`, which has none).

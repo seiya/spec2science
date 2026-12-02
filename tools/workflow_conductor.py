@@ -1321,6 +1321,11 @@ def _diagnosis_document(node_key: str, phase: str, failed_arids: list[str],
 _DIAGNOSTICIAN_TARGET_PHASES: frozenset[str] = frozenset({"compile", "generate"})
 
 
+#: The reason prefix of a `fail_closed` the escalate diagnostician's directive asks for
+#: (`_directive_from_object`); `conduct` maps such a reason to `conductor_phase_fail_closed`.
+DIAGNOSE_DIRECTIVE_REASON_PREFIX = "diagnose_directive: "
+
+
 def _directive_from_object(obj: Any) -> RouteDecision | None:
     """Validate the diagnostician's directive — `directive.json`, parsed whole — into a
     RouteDecision. Returns None on any malformed / out-of-vocabulary directive (caller fails
@@ -1345,7 +1350,12 @@ def _directive_from_object(obj: Any) -> RouteDecision | None:
         severity = "major"
     reason = str(obj.get("reason") or "diagnostician")[:120]
     if action == "fail_closed":
-        return RouteDecision("fail_closed", reason=reason, severity=severity)
+        # The prefix marks the reason as the diagnostician's words, so `conduct`'s reason-code
+        # mapping never reads a host code out of them (issue #740, item 5): a directive whose
+        # reason mentions a sandbox, or starts with `leaf_transport_error`, would otherwise
+        # record that code in `orchestration_meta.json#reason_code`.
+        return RouteDecision("fail_closed", reason=f"{DIAGNOSE_DIRECTIVE_REASON_PREFIX}{reason}",
+                             severity=severity)
     if action == "reopen":
         if target is None:
             return None
@@ -15858,7 +15868,7 @@ class Conductor:
         # bwrap/backend binary from `Popen`.
         # The tombstone is a pure bookkeeping subcommand with no sandbox anywhere in it, so it
         # gets the terminal the FINALIZE gets rather than the launch's: `conduct` maps a reason
-        # containing "sandbox" to `reason_code=sandbox_enforcement_violation`, and
+        # ending `_diagnose_sandbox_unavailable` to `reason_code=sandbox_enforcement_violation`, and
         # `_write_sandbox_enforcement_violation` fires only on record-launch's own sandbox
         # path — so a bookkeeping refusal reported that way is a violation code with no
         # `violations/<arid>.sandbox_enforcement_violation.json` behind it, pointing the
@@ -16496,9 +16506,12 @@ class Conductor:
                 reason = decision.reason or ""
                 # Map to a reason code the operator's RUNBOOK routes by; the specific routing
                 # reason is preserved in reason_detail.
-                if reason.startswith("leaf_transport_error"):
+                if reason.startswith(DIAGNOSE_DIRECTIVE_REASON_PREFIX):
+                    # the diagnostician's own fail_closed: its words name no host condition
+                    reason_code = "conductor_phase_fail_closed"
+                elif reason.startswith("leaf_transport_error"):
                     reason_code = "leaf_transport_error"
-                elif "sandbox" in reason:
+                elif reason.endswith("_diagnose_sandbox_unavailable"):
                     # diagnostician could not be sandboxed under mandatory bwrap
                     reason_code = "sandbox_enforcement_violation"
                 else:
