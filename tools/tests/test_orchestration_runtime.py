@@ -10735,9 +10735,8 @@ class TestPhase2PlanGuardsIntegration(unittest.TestCase):
     def test_set_status_terminal_writes_cleanup_committed_marker_after_cleanup(self) -> None:
         """Adv-35 invariant: set-status terminal must commit (a) terminal
         meta status, (b) tmp cleanup, and (c) cleanup_committed marker.
-        The committed marker is what the validator uses to decide that
-        exemption can be revoked — without it, the validator keeps the
-        orchestration's tmp scratch exempt as cleanup-pending."""
+        The committed marker is what a same-value terminal set-status reads
+        (F2): without it, the re-call retries the cleanup."""
         from tools.orchestration_runtime import _cleanup_committed_marker_path
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -14018,8 +14017,9 @@ class RecordTimeoutTests(unittest.TestCase):
 
     def test_cleanup_committed_marker_not_written_when_cleanup_refused(self) -> None:
         """Adv-36: a refused cleanup must NOT yield a committed marker. The Adv-35
-        invariant requires committed = "actual cleanup succeeded (or already absent)",
-        so a same-value terminal `set-status` may retry it (F2).
+        invariant requires committed = "actual cleanup succeeded (or already absent)";
+        `_cleanup_agent_tmp_root` itself writes no marker, and its False return is
+        what tells the orchestration's finalizer to withhold one.
         Refused here by the symlink guard: `workspace/tmp/<arid>` is a link to a
         directory outside the checkout."""
         import os
