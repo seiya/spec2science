@@ -78,9 +78,10 @@ class ChildToolPathTests(unittest.TestCase):
 
     def test_each_child_names_a_script_that_exists_under_the_framework_root(self) -> None:
         names = self._framework_tool_names()
-        # Eleven launch sites of five scripts: the conductor's and `run_workflow.py`'s children,
-        # and the `--jobs` child.
-        self.assertEqual(len(names), 11, names)
+        # Nine launch sites of four scripts: the conductor's and `run_workflow.py`'s children,
+        # and the `--jobs` child. (Eleven of five until issue #746 removed the two of
+        # `validate_workspace_root.py`.)
+        self.assertEqual(len(names), 9, names)
         for rel, name in names:
             with self.subTest(host=rel, tool=name):
                 self.assertTrue((FRAMEWORK_ROOT / "tools" / name).is_file())
@@ -133,11 +134,10 @@ class ExternalProjectTests(unittest.TestCase):
         self.assertNotIn(str(self.proj), env.get("PYTHONPATH", ""))
         return env
 
-    def test_a_start_reaches_init_and_the_workspace_validator_accepts_its_state(self) -> None:
+    def test_a_start_reaches_init(self) -> None:
         """`run_workflow.py` started from the Project by the framework's path: past the startup
         load of the framework's schema, `init` runs as a real child with the Project as its
-        working directory, and `validate_workspace_root.py` — another real child — accepts the
-        State it wrote. `--no-run-conductor` stops before any leaf. The leaf CLI is a
+        working directory and writes the orchestration's State there. `--no-run-conductor` stops before any leaf. The leaf CLI is a
         stand-in outside the Project that answers preflight's two probes, so the row needs no
         installed CLI."""
         stub = self.proj.parent / "standin_cli"
@@ -166,12 +166,6 @@ class ExternalProjectTests(unittest.TestCase):
         self.assertEqual(last.get("status"), "ok", proc.stdout + proc.stderr)
         meta = self.proj / "workspace" / "orchestrations" / "orch_external"
         self.assertTrue((meta / "orchestration_meta.json").is_file())
-        check = subprocess.run(
-            [sys.executable, str(FRAMEWORK_ROOT / "tools" / "validate_workspace_root.py"),
-             "--repo-root", str(self.proj)],
-            cwd=self.proj, env=self._env(), capture_output=True, text=True, timeout=120,
-            check=False)
-        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
 
 
 class OperatorToolRootTests(unittest.TestCase):

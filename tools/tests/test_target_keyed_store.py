@@ -23,8 +23,6 @@ What each class pins:
 - `LoaderRefusesAStoreIdTests` — the loader and the shape check refuse a store-id-shaped id.
 - `ValidatorToolchainReadsTests` — the m3c language is the target's, driven with an IR that
   contradicts it.
-- `WorkspaceLayoutTargetLayerTests` — `validate_workspace_root` accepts the target layer and
-  checks the pipeline ids beneath it.
 
 Round 0's mutation sweep over this branch found these rows missing; the rows elsewhere it
 added are in `test_run_workflow` (claim keys at the closure driver's two sites, the host
@@ -544,21 +542,6 @@ class ValidatorToolchainReadsTests(unittest.TestCase):
             execution = vps._stub_execution(pipe, _NK)
             self.assertEqual(vps._execution_m3c_language(repo, execution),
                              FORTRAN_CPU.toolchain["language"])
-
-
-class WorkspaceLayoutTargetLayerTests(unittest.TestCase):
-    def test_the_target_layer_is_accepted_and_its_pipeline_ids_are_checked(self) -> None:
-        from tools.validate_workspace_root import _scan_workspace_layout
-        with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp) / "workspace"
-            (ws / pipe_ref(_SAFE, "spec-x_20260101_001").split("workspace/", 1)[1]).mkdir(
-                parents=True)
-            self.assertEqual(_scan_workspace_layout(ws), [])
-            bad = ws / "pipelines" / _SAFE / FORTRAN_CPU.target_id / "Not_A_Store_Id"
-            bad.mkdir()
-            violations = _scan_workspace_layout(ws)
-            self.assertEqual(len(violations), 1, violations)
-            self.assertIn("Not_A_Store_Id", violations[0])
 
 
 class RunnerRenderTargetTests(unittest.TestCase):

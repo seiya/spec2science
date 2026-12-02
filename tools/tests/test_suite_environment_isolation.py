@@ -81,9 +81,9 @@ def _environment_names_read_by(repo_root: Path) -> set[str]:
     not. That distinction is why three hand-counts of "the names the tree reads"
     disagreed — 17, 23 and 25 — each answering a different question about spellings.
 
-    A read through a MODULE CONSTANT counts too — `_LIVENESS_TTL_ENV =
-    "SPEC2SCIENCE_ORCH_LIVENESS_TTL_SECONDS"` then `os.environ.get(_LIVENESS_TTL_ENV)`. Six names
-    in this tree are spelled that way and a literal-only reader misses every one of them,
+    A read through a MODULE CONSTANT counts too — `_INSECURE_BASE_URL_OPT_IN_ENV =
+    "SPEC2SCIENCE_ALLOW_INSECURE_LLM_BASE_URL"` then `os.environ.get(_INSECURE_BASE_URL_OPT_IN_ENV)`.
+    Several names in this tree are spelled that way and a literal-only reader misses every one of them,
     which is one of the reasons the hand-counts disagreed. Resolved one level, against
     module-scope assignments in the same file; a name computed at runtime or imported from
     elsewhere is beyond a static reader and is NOT covered — stated rather than implied.
@@ -396,9 +396,12 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
         # which is read there and nowhere else under the scanned roots — measured, not assumed.
         # It no longer anchors the `tools/hooks` subtree specifically; what is left under
         # `tools/hooks/` reads no environment name of its own, so there is none to anchor on.
+        # The module-constant anchor was `SPEC2SCIENCE_ORCH_LIVENESS_TTL_SECONDS` in
+        # `tools/validate_workspace_root.py` until issue #746 deleted that module; the name
+        # that replaces it is read through a module constant too, and in one file only.
         for name, where in (("SPEC2SCIENCE_WORKFLOW_HOMES_ROOT", "tools/operator_private_root.py"),
                             ("PYTHONPATH", "tools/build_runtime.py"),
-                            ("SPEC2SCIENCE_ORCH_LIVENESS_TTL_SECONDS", "tools/validate_workspace_root.py"),
+                            ("SPEC2SCIENCE_ALLOW_INSECURE_LLM_BASE_URL", "tools/llm_config.py"),
                             ("SPEC2SCIENCE_START_CLAIM_ROOT", "tools/run_workflow.py")):
             # NOT PINNED BY ANYTHING ITSELF: removing these four assertions survives a
             # sweep, because an assertion inside a test is not a mechanism. The regress

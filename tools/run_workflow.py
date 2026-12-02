@@ -2443,8 +2443,7 @@ def _validated_pycache_redirect_root(repo_root: Path) -> Path:
     The host both WRITES bytecode here and, on later runs, LOADS it — so a cache root that is a
     symlink (or sits under one) is a code-execution vector: `.resolve()` follows it and the
     trusted, UNSANDBOXED host would import bytecode from wherever the link points — outside the
-    repo, or a directory something else writes into (cache poisoning). The workspace validator does not catch this — `_scan_workspace_layout` tests
-    `child.is_dir()`, which follows symlinks.
+    repo, or a directory something else writes into (cache poisoning).
 
     Requiring resolution to be an IDENTITY rejects a symlink at any component and simultaneously
     proves the target stays inside repo_root (which the caller has already resolved). Raises
@@ -2563,8 +2562,7 @@ def _run_main(
     #
     # The root is spelled once, as a literal in `_validated_pycache_redirect_root`, and not
     # read from orchestration_runtime: importing that ~20k-line module here would compile it
-    # into tools/__pycache__/ BEFORE this redirect is active. validate_workspace_root's
-    # allowlist entry is drift-guarded against the literal by
+    # into tools/__pycache__/ BEFORE this redirect is active. Its value is pinned by
     # test_orchestration_runtime.HostPycacheRedirectRootTest.
     # This attribute is process-global; `main()` (the wrapper above) saves and restores it so an
     # in-process caller does not inherit this run's redirect.

@@ -3,11 +3,9 @@
     "allow": [
       "Bash(python3 tools/run_workflow.py *)",
       "Bash(python3 tools/validate_pipeline_semantics.py *)",
-      "Bash(python3 tools/validate_workspace_root.py *)",
       "Bash(python3 tools/audit_orchestration.py *)",
       "Bash(python3 ../tools/run_workflow.py *)",
       "Bash(python3 ../tools/validate_pipeline_semantics.py *)",
-      "Bash(python3 ../tools/validate_workspace_root.py *)",
       "Bash(python3 ../tools/audit_orchestration.py *)",
       "Bash(mkdir -p workspace/tmp/*)",
       "Bash(cat workspace/tmp/*)",

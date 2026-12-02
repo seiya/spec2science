@@ -922,8 +922,7 @@ class DecisionTableTest(unittest.TestCase):
     def test_gate_failure_routing(self) -> None:
         # Ordinary content violations warm-retry generate.generate. Every known non-terminal
         # gate category (lint/syntax/static family) routes ("retry","generate","reuse").
-        for cat in ("post_generate_violation", "workspace_root_violation",
-                    "lint_findings", "syntax_error"):
+        for cat in ("post_generate_violation", "lint_findings", "syntax_error"):
             d = wc.classify_gate_failure([cat])
             self.assertEqual((d.action, d.target_phase, d.repair_strategy),
                              ("retry", "generate", "reuse"), cat)
@@ -21262,7 +21261,8 @@ class DeterministicSyntaxTest(unittest.TestCase):
 
 class DeterministicStaticTest(unittest.TestCase):
     """The generate.gate static checker (_gate_static_check) runs in-process: it runs
-    validate_workspace_root + validate_pipeline_semantics --stage post_generate and returns the
+    validate_pipeline_semantics --stage post_generate (alone: the whole-workspace scan that ran
+    before it went with issue #746, and `_fake_run` raises on any other script) and returns the
     `static` section of gate_meta; a violation is a content failure the gate routes to
     generate.generate (warm resume). The unioned gate_meta.json + skip-when-dirty behavior is
     exercised by DeterministicGateTest."""
@@ -21284,11 +21284,9 @@ class DeterministicStaticTest(unittest.TestCase):
         return mock.patch.object(wc.subprocess, "run", fn)
 
     @staticmethod
-    def _fake_run(ws_rc: int, pg_rc: int):
+    def _fake_run(pg_rc: int):
         def run(cmd, **kwargs):
             script = next((c for c in cmd if c.endswith(".py")), "")
-            if script.endswith("validate_workspace_root.py"):
-                return wc.subprocess.CompletedProcess(cmd, ws_rc, "ws-out", "ws-err")
             if script.endswith("validate_pipeline_semantics.py"):
                 return wc.subprocess.CompletedProcess(cmd, pg_rc, "pg-out", "pg-err")
             raise AssertionError(f"unexpected subprocess: {cmd}")
@@ -21301,7 +21299,7 @@ class DeterministicStaticTest(unittest.TestCase):
             refs = self._refs()
             self._seed(repo, refs)
             c = self._conductor(repo)
-            with self._patch_run(self._fake_run(0, 0)):
+            with self._patch_run(self._fake_run(0)):
                 out = c._gate_static_check(refs, "child-1")
             self.assertEqual(out["status"], "pass")
             meta = out
@@ -21315,7 +21313,7 @@ class DeterministicStaticTest(unittest.TestCase):
             refs = self._refs()
             self._seed(repo, refs)
             c = self._conductor(repo)
-            with self._patch_run(self._fake_run(0, 1)):
+            with self._patch_run(self._fake_run(1)):
                 out = c._gate_static_check(refs, "child-1")
             self.assertEqual(out["status"], "fail")
             meta = out
@@ -21338,8 +21336,6 @@ class DeterministicStaticTest(unittest.TestCase):
 
             def run(cmd, **kwargs):
                 script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_workspace_root.py"):
-                    return wc.subprocess.CompletedProcess(cmd, 0, "ws-out", "ws-err")
                 if script.endswith("validate_pipeline_semantics.py"):
                     return wc.subprocess.CompletedProcess(
                         cmd, SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
@@ -21378,8 +21374,6 @@ class DeterministicStaticTest(unittest.TestCase):
 
                 def run(cmd, _payload=payload, **kwargs):
                     script = next((x for x in cmd if x.endswith(".py")), "")
-                    if script.endswith("validate_workspace_root.py"):
-                        return wc.subprocess.CompletedProcess(cmd, 0, "ws-out", "ws-err")
                     if script.endswith("validate_pipeline_semantics.py"):
                         return wc.subprocess.CompletedProcess(
                             cmd, 1, f"pipeline semantic validation: FAIL\n{_payload}", "")
@@ -21404,8 +21398,6 @@ class DeterministicStaticTest(unittest.TestCase):
 
             def run(cmd, **kwargs):
                 script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_workspace_root.py"):
-                    return wc.subprocess.CompletedProcess(cmd, 0, "ws-out", "ws-err")
                 if script.endswith("validate_pipeline_semantics.py"):
                     return wc.subprocess.CompletedProcess(
                         cmd, 4, "pipeline semantic validation: FAIL\n- x_model.f90: boom", "")
@@ -21438,8 +21430,6 @@ class DeterministicStaticTest(unittest.TestCase):
 
             def run(cmd, **kwargs):
                 script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_workspace_root.py"):
-                    return wc.subprocess.CompletedProcess(cmd, 0, "ws-out", "ws-err")
                 if script.endswith("validate_pipeline_semantics.py"):
                     return wc.subprocess.CompletedProcess(
                         cmd, HOST_AUTHORED_ARTIFACT_EXIT_CODE,
@@ -21473,8 +21463,6 @@ class DeterministicStaticTest(unittest.TestCase):
                       f"- src/{HOST_AUTHORED_ARTIFACT_MARKER}_model.f90: literal metric value\n")
             def run(cmd, **kwargs):
                 script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_workspace_root.py"):
-                    return wc.subprocess.CompletedProcess(cmd, 0, "ws-out", "ws-err")
                 if script.endswith("validate_pipeline_semantics.py"):
                     # rc 1: an ORDINARY violation run. The marker is in the text and decides
                     # nothing.
@@ -21485,22 +21473,6 @@ class DeterministicStaticTest(unittest.TestCase):
                 out = c._gate_static_check(refs, "child-1")
         self.assertEqual(out["failure_category"], "post_generate_violation")
         self.assertEqual("retry", wc.classify_gate_failure([out["failure_category"]]).action)
-
-    def test_gate_static_check_workspace_root_violation_short_circuits(self) -> None:
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-            # workspace_root fails first; post_generate must NOT run (pg_rc would also fail,
-            # but the category proves the short-circuit picked workspace_root).
-            with self._patch_run(self._fake_run(1, 1)):
-                out = c._gate_static_check(refs, "child-1")
-            self.assertEqual(out["status"], "fail")  # workspace_root short-circuit
-            meta = out
-            self.assertEqual(meta["status"], "fail")
-            self.assertEqual(meta["failure_category"], "workspace_root_violation")
 
 class DeterministicGateTest(unittest.TestCase):
     """generate.gate unions the lint / syntax / static checkers into ONE gate_meta.json
@@ -21705,10 +21677,9 @@ class DeterministicGateTest(unittest.TestCase):
             self.assertEqual(meta["failure_categories"], [])
             self.assertIsNone(meta["failure_excerpt"])
             self.assertEqual(meta["checkers"]["static"]["status"], "pass")
-            # static actually ran the post_generate + workspace_root validators.
-            self.assertTrue(any(s.endswith("validate_workspace_root.py") for s in static_calls))
-            self.assertTrue(
-                any(s.endswith("validate_pipeline_semantics.py") for s in static_calls))
+            # static ran the post_generate validator, and nothing else (issue #746).
+            self.assertEqual([Path(s).name for s in static_calls if s],
+                             ["validate_pipeline_semantics.py"])
             paths = [refs.source_dir() + "/gate_meta.json"]
             self.assertEqual(
                 c.determine_substep_status(refs, "generate", "gate", paths)[0], "pass")
@@ -21775,15 +21746,15 @@ class DeterministicGateTest(unittest.TestCase):
 
 
 class DeterministicCompileStaticTest(unittest.TestCase):
-    """compile.static runs in-process (no leaf): the conductor runs validate_workspace_root +
+    """compile.static runs in-process (no leaf): the conductor runs
     validate_pipeline_semantics --stage compile and authors compile_static_meta.json under the
     IR dir; a violation is a content failure routed to compile.generate (warm resume).
 
-    TWO gates, and the COUNT and ORDER are pinned by `_fake_run`'s recorded call sequence
-    (issue #180 removed a third, on the grounds that `--stage compile` reports the
-    well-formedness shapes itself). Its trailing `raise AssertionError` is a weaker,
-    separate guard: it catches an unrecognized script only, so it would not see a duplicate
-    call to one of the two."""
+    ONE gate, and the COUNT is pinned by `_fake_run`'s recorded call sequence (issue #180
+    removed a well-formedness gate, on the grounds that `--stage compile` reports those shapes
+    itself; issue #746 removed the whole-workspace scan that ran first). Its trailing
+    `raise AssertionError` is a weaker, separate guard: it catches an unrecognized script only,
+    so it would not see a duplicate call."""
 
     def _conductor(self, repo: Path) -> "wc.Conductor":
         return _TargetedConductor(repo_root=repo, orchestration_id="t",
@@ -21802,20 +21773,18 @@ class DeterministicCompileStaticTest(unittest.TestCase):
         return mock.patch.object(wc.subprocess, "run", fn)
 
     @staticmethod
-    def _fake_run(ws_rc: int, compile_rc: int, seen: list[str] | None = None):
+    def _fake_run(compile_rc: int, seen: list[str] | None = None):
         """Stub the gate subprocesses, recording the script of each call in `seen`.
 
         The recording is what pins the gate COUNT and ORDER. The trailing
         `raise AssertionError` alone does not: it fires only on an UNRECOGNIZED script
-        name, so a second call to one of the two known scripts would be invisible to it
+        name, so a second call to the known script would be invisible to it
         — which is what C5's commit message claimed it caught, wrongly.
         """
         def run(cmd, **kwargs):
             script = next((c for c in cmd if c.endswith(".py")), "")
             if seen is not None:
                 seen.append(Path(script).name)
-            if script.endswith("validate_workspace_root.py"):
-                return wc.subprocess.CompletedProcess(cmd, ws_rc, "ws-out", "ws-err")
             if script.endswith("validate_pipeline_semantics.py"):
                 return wc.subprocess.CompletedProcess(cmd, compile_rc, "cmp-out", "cmp-err")
             raise AssertionError(f"unexpected subprocess: {cmd}")
@@ -21832,12 +21801,11 @@ class DeterministicCompileStaticTest(unittest.TestCase):
             self._seed(repo, refs)
             c = self._conductor(repo)
             seen: list[str] = []
-            with self._patch_run(self._fake_run(0, 0, seen)):
+            with self._patch_run(self._fake_run(0, seen)):
                 out = c._compile_static_inproc(refs, "child-1")
-            # TWO gates, in this order, each run once. Issue #180 removed a third that used
-            # to sit between them; a re-added or duplicated gate is red here.
-            self.assertEqual(
-                seen, ["validate_workspace_root.py", "validate_pipeline_semantics.py"])
+            # ONE gate, run once (issues #180 and #746 removed the other two); a re-added or
+            # duplicated gate is red here.
+            self.assertEqual(seen, ["validate_pipeline_semantics.py"])
             self.assertEqual(out["returncode"], 0)
             meta = self._meta(repo, refs)
             self.assertEqual(meta["status"], "pass")
@@ -21853,31 +21821,13 @@ class DeterministicCompileStaticTest(unittest.TestCase):
             refs = self._refs()
             self._seed(repo, refs)
             c = self._conductor(repo)
-            with self._patch_run(self._fake_run(0, 1)):
+            with self._patch_run(self._fake_run(1)):
                 out = c._compile_static_inproc(refs, "child-1")
             self.assertEqual(out["returncode"], 0)  # content fail, not transport
             meta = self._meta(repo, refs)
             self.assertEqual(meta["status"], "fail")
             self.assertEqual(meta["failure_category"], "compile_static_violation")
             self.assertIn("cmp-out", meta["failure_excerpt"])
-
-    def test_compile_static_inproc_workspace_root_short_circuits(self) -> None:
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-            # workspace_root fails first; --stage compile must NOT run.
-            seen: list[str] = []
-            with self._patch_run(self._fake_run(1, 1, seen)):
-                out = c._compile_static_inproc(refs, "child-1")
-            self.assertEqual(seen, ["validate_workspace_root.py"])
-            self.assertEqual(out["returncode"], 0)
-            meta = self._meta(repo, refs)
-            self.assertEqual(meta["status"], "fail")
-            self.assertEqual(meta["failure_category"], "compile_static_violation")
-            self.assertIn("ws-out", meta["failure_excerpt"])
 
     def test_compile_static_inproc_exception_is_transport_fail(self) -> None:
         import tempfile
@@ -24732,10 +24682,10 @@ class RealValidatorAtTheRetiredArtifactSyntaxGateSitesTests(unittest.TestCase):
     them, on the grounds that the validator reports the same shapes itself. Every other
     conductor gate test in this file stubs `subprocess.run`, so none of them can see whether
     the surviving validator actually receives the conductor's argv, reaches the broken file,
-    and hands the leaf a violation rather than a traceback. These two rows do: only
-    `validate_workspace_root.py` is stubbed, and any other subprocess is an error — which is
-    also what makes them RED at this branch's C1 commit, where the removed gate is still
-    spawned and the shim names its argv.
+    and hands the leaf a violation rather than a traceback. These two rows do: the validator
+    runs for real, and any other subprocess is an error — which is also what made them RED at
+    issue #180's C1 commit, where the removed gate was still spawned. (The whole-workspace scan
+    `validate_workspace_root.py` that was stubbed here went with issue #746.)
 
     The shim rewrites the script path and adds `--repo-root`: the conductor invokes
     `python3 tools/<script>` with `cwd=<tmp repo>`, which has no `tools/`, so the real script is
@@ -24749,8 +24699,6 @@ class RealValidatorAtTheRetiredArtifactSyntaxGateSitesTests(unittest.TestCase):
 
         def run(argv, **kwargs):
             script = next((x for x in argv if isinstance(x, str) and x.endswith(".py")), "")
-            if script.endswith("validate_workspace_root.py"):
-                return _sp.CompletedProcess(argv, 0, "", "")
             if script.endswith("validate_pipeline_semantics.py"):
                 return real(
                     [sys.executable, str(repo_root_of_checkout / script), *argv[2:],

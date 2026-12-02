@@ -2894,8 +2894,8 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
     def test_resume_reopens_terminalized_orchestration_run_row(self) -> None:
         """Resuming a terminal orchestration must re-open its agent_runs row to
         `running` (clearing finished_at), symmetric with the meta.status reset,
-        so a live resumed run never carries a stale terminal row that
-        validate_workspace_root would age out as cleanup-pending (P1 resume)."""
+        so a live resumed run never carries a stale terminal row that its own
+        eventual set-status could not re-terminalize (P1 resume)."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             oid = "orch_resume_reopen_001"
@@ -10772,8 +10772,8 @@ class TestPhase2PlanGuardsIntegration(unittest.TestCase):
     def test_set_status_terminal_cleans_orchestration_tmp_root(self) -> None:
         """Adv-13: when set-status flips to a terminal value (fail/fail_closed
         /timeout/etc.), the orchestration's own workspace/tmp/<orch_arid>/
-        scratch must be cleaned. Otherwise validate_workspace_root flags any
-        leftover *.py — Adv-9 only exempts that dir while status='running'."""
+        scratch must be cleaned, so leftover scratch does not accumulate in
+        the Project's workspace."""
         for terminal_status, reason_code in (
             ("fail", None),
             ("fail_closed", "dependency_not_ready"),
@@ -10807,8 +10807,7 @@ class TestPhase2PlanGuardsIntegration(unittest.TestCase):
                     )
                     self.assertFalse(
                         tmp_dir.exists(),
-                        f"set-status {terminal_status!r} must clean the orchestration tmp dir; "
-                        f"leftover scripts would be flagged by validate_workspace_root.",
+                        f"set-status {terminal_status!r} must clean the orchestration tmp dir",
                     )
 
 
@@ -14019,8 +14018,8 @@ class RecordTimeoutTests(unittest.TestCase):
 
     def test_cleanup_committed_marker_not_written_when_cleanup_refused(self) -> None:
         """Adv-36: a refused cleanup must NOT yield a committed marker. The Adv-35
-        invariant requires committed = "actual cleanup succeeded (or already absent)" —
-        a refused cleanup leaving leftover scratch must keep validator exemption alive.
+        invariant requires committed = "actual cleanup succeeded (or already absent)",
+        so a same-value terminal `set-status` may retry it (F2).
         Refused here by the symlink guard: `workspace/tmp/<arid>` is a link to a
         directory outside the checkout."""
         import os
@@ -14099,63 +14098,13 @@ class RecordTimeoutTests(unittest.TestCase):
             # Final state: cleanup ran AFTER the locked append → tmp gone.
             self.assertFalse(tmp_dir.exists())
 
-    def test_record_agent_run_partial_failure_preserves_tmp_for_recovery(self) -> None:
-        """Adv-35 partial-failure invariant: if the terminal append succeeds
-        but cleanup fails (or process dies between append and cleanup), the
-        validator MUST keep workspace/tmp/<arid>/ exempt until the
-        cleanup_committed marker is eventually written. Otherwise scratch
-        needed for forensics / retry would be silently flagged."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            arid = self._setup_substep_launch(repo_root)
-            self._deactivate(repo_root, arid)
-            tmp_dir = repo_root / "workspace" / "tmp" / arid
-            tmp_dir.mkdir(parents=True, exist_ok=True)
-            recovery_helper = tmp_dir / "recovery.py"
-            recovery_helper.write_text("print('preserve me')\n", encoding="utf-8")
-
-            # Manually simulate the exact partial-failure window: terminal
-            # entry written, cleanup NOT performed, no committed marker.
-            runs_path = (
-                repo_root / "workspace" / "orchestrations" / "orch_to_001"
-                / "agent_runs.jsonl"
-            )
-            # Use a recent timestamp so the Adv-39 cleanup_pending TTL hasn't
-            # aged the arid into "truly terminated" yet — we want to assert the
-            # in-window behaviour (recovery helper preserved) explicitly.
-            from datetime import datetime as _dt, timezone as _tz, timedelta as _td
-            _now = _dt.now(_tz.utc)
-            _started = (_now - _td(minutes=10)).isoformat().replace("+00:00", "Z")
-            _finished = (_now - _td(minutes=1)).isoformat().replace("+00:00", "Z")
-            with runs_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({
-                    "agent_run_id": arid,
-                    "agent_role": "substep",
-                    "agent_backend": "claude",
-                    "status": "timeout",
-                    "started_at": _started,
-                    "finished_at": _finished,
-                }) + "\n")
-            # Crucially: no cleanup, no commit marker, tmp dir intact.
-            self.assertTrue(recovery_helper.exists())
-
-            # validate_workspace_root must NOT flag the recovery helper.
-            from tools.validate_workspace_root import validate as _validate
-            violations, _ = _validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertFalse(
-                any(str(recovery_helper) in v for v in violations),
-                f"Adv-35: cleanup_committed missing → exemption stays alive: {violations}",
-            )
-
-    def test_record_agent_run_terminal_writes_cleanup_committed_marker(self) -> None:
-        """Adv-35 invariant: a successful terminal record_agent_run must
-        produce all three durable artifacts:
-          (1) terminal entry in agent_runs.jsonl,
-          (2) workspace/tmp/<arid>/ cleaned,
-          (3) cleanup_committed/<arid>.json marker written.
-        The validator's exemption-revoke decision depends on (1)+(3); the
-        marker's absence keeps exemption alive as cleanup-pending."""
-        from tools.orchestration_runtime import _cleanup_committed_marker_path
+    def test_record_agent_run_terminal_appends_and_cleans_tmp(self) -> None:
+        """Adv-35: a successful terminal record_agent_run produces
+          (1) the terminal entry in agent_runs.jsonl, and
+          (2) workspace/tmp/<arid>/ cleaned.
+        (A third, a per-arid cleanup_committed marker, was written for the
+        whole-workspace scan `validate_workspace_root`, its only reader, and
+        went with it in issue #746.)"""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             arid = self._setup_substep_launch(repo_root, deterministic=True)
@@ -14178,11 +14127,6 @@ class RecordTimeoutTests(unittest.TestCase):
             self.assertEqual(len(arid_entries), 1, "exactly one terminal entry expected")
             self.assertEqual(arid_entries[0]["status"], "timeout")
             self.assertFalse(tmp_dir.exists(), "tmp dir must be cleaned")
-            committed = _cleanup_committed_marker_path(repo_root, "orch_to_001", arid)
-            self.assertTrue(
-                committed.is_file(),
-                "cleanup_committed marker must be written after cleanup",
-            )
 
     def test_a_terminal_validation_refusal_records_an_invalid_row(self) -> None:
         """A terminal payload `_validate_terminal_run_payload` refuses (here a workshop leaf's
@@ -20154,10 +20098,10 @@ class HostPycacheRedirectRootTest(unittest.TestCase):
     (run_workflow sets sys.pycache_prefix from `_validated_pycache_redirect_root`).
 
     The root is spelled once, in `run_workflow._validated_pycache_redirect_root`; the rows
-    below derive it from there and pin the two places that must agree with it — the
-    workspace layout allowlist, and the host's assignment of `sys.pycache_prefix`. (The
-    write-diff exemption that was a third consumer went with that diff, issue #171 PR-2, and
-    its predicate with issue #445.)"""
+    below derive it from there and pin its value and the host's assignment of
+    `sys.pycache_prefix`. (The write-diff exemption that was a third consumer went with that
+    diff, issue #171 PR-2, and its predicate with issue #445; the workspace layout allowlist
+    went with the whole-workspace scan, issue #746.)"""
 
     _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -20168,29 +20112,16 @@ class HostPycacheRedirectRootTest(unittest.TestCase):
             repo = Path(tmp).resolve()
             return _validated_pycache_redirect_root(repo).relative_to(repo).as_posix()
 
-    def test_workspace_layout_allowlist_contains_the_redirect_leaf_segment(self):
-        # validate_workspace_root's canonical top-level allowlist must contain the redirect
-        # root's LEAF segment, else _scan_workspace_layout would flag the redirect target as a
-        # non-canonical workspace directory. Pinned here (not by a runtime import into the
-        # standalone validator) so a rename of the root that misses that file fails the suite.
-        from tools.validate_workspace_root import ALLOWED_WORKSPACE_TOP_LEVEL_DIRS
-        prefix = self._redirect_prefix()
-        # The VALUE, not only its agreement with the allowlist: `docs/RUNBOOK.md` tells the
-        # operator to `rm -rf workspace/.pycache` before a same-size-edit re-certification, so a
-        # root moved to another allowlisted dir (`workspace/tmp`) would make that step clear the
-        # wrong tree while every agreement check here stayed green.
-        self.assertEqual(prefix, "workspace/.pycache")
-        leaf_segment = prefix.split("/")[-1]
-        self.assertIn(leaf_segment, ALLOWED_WORKSPACE_TOP_LEVEL_DIRS)
-        # The prefix is exactly workspace/<leaf> (one segment under workspace/), matching how
-        # _scan_workspace_layout enumerates top-level children of workspace/.
-        self.assertEqual(prefix, f"workspace/{leaf_segment}")
+    def test_the_redirect_root_is_workspace_pycache(self):
+        # The VALUE: `docs/RUNBOOK.md` tells the operator to `rm -rf workspace/.pycache` before a
+        # same-size-edit re-certification, so a root moved elsewhere (`workspace/tmp`) would make
+        # that step clear the wrong tree.
+        self.assertEqual(self._redirect_prefix(), "workspace/.pycache")
 
     def test_symlinked_redirect_root_is_rejected_before_use(self):
         # The host writes AND later loads bytecode from the redirect root, so a symlinked root is
         # a code-execution vector (the target may be outside the repo, or a directory something
-        # else writes into = cache poisoning). `_scan_workspace_layout` does not
-        # catch it (is_dir() follows symlinks), so run_workflow must reject it itself.
+        # else writes into = cache poisoning), so run_workflow must reject it itself.
         from tools.run_workflow import _validated_pycache_redirect_root
         prefix = self._redirect_prefix()
         with tempfile.TemporaryDirectory() as tmp:
