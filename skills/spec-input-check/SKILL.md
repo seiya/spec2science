@@ -17,6 +17,7 @@ This skill is a pre-`Compile` advisory check. It is not a workflow phase, does n
   - `spec/<spec_kind>/<domain>/<family>/<spec_id>/tests.md`
 - the registry `spec/registry/spec_catalog.yaml`, read-only, for registration and dependency-resolution checks.
 - the `deps.yaml` of each declared dependency `spec`, read-only, for resolvability checks.
+- the `controlled_spec.md` of each `component` an operation of this `spec` calls, read-only, for the guard coverage of check E.4.
 - the spec directory's `oracle/` directory, when there is one (`docs/SPEC.md` requirement 17), read-only, for check F.11.
 
 Out of scope:
@@ -93,7 +94,7 @@ The **section numbers are load-bearing for a `problem`, `component` and `infrast
 3. Each test's judgment condition is stated per `node_key` and does not implicitly reference a dependency `node`'s state.
 4. Coverage rules per `spec_kind`:
    - `component`: each published `operation` has at least one normal case and one guard case (`fail` / `xfail`).
-   - `component` and `problem`, refusal coverage (`docs/TESTS.md` §Coverage rules per `spec_kind`, issue #726): for every input guard or refusal `controlled_spec.md` states, list the operations the guard can reach, the top-level one included, and check that an `xfail` case drives each of them with the degenerate values of each argument the guard concerns (zero and negative extents, counts or step sizes, where the guard refuses them). Report each operation the guard reaches with no such case. Check also that every refusal case appears in each `history` / `restart_points` line written in its per-case form, and that each §2 derived quantity defined for every case is defined at the refused value (only `dt` is exempt on an `xfail`-only case); an undefined one fails `Compile.static` and is a `blocker` (group H).
+   - `component` and `problem`, guard coverage (`docs/TESTS.md` §Coverage rules per `spec_kind`, issue #726): for every input guard, this node's own and those of each `component` an operation calls where the operation's arguments reach them (read that dependency's `controlled_spec.md`), list the operations the guard can reach, the top-level one included. Check that each has an `xfail` case per argument and degenerate value, with every other input valid. Report a missing case as a `warning`. A degenerate value the host refuses on every case (a negative state extent or coordinate count, a loop `n_step` below 1) is not asked. A guard case that carries one, or whose derived quantity or initial value is undefined at its inputs, fails `Compile.static`; it is a group H `blocker`, evaluated as H.7 states.
    - `problem`: execution control, case expansion, judgment expressions, and pass/fail aggregation rules are defined; a non-applicable validity item defines `N/A` and the reason.
    - `infrastructure` (R1 harness): each published harness operation has at least one normal case and one guard case (`fail` / `xfail`) — e.g. numeric-round-trip, boolean-literal, case fan-out → per-case snapshot naming, missing-`--cases` guard.
 5. Every `xfail` test defines its `xfail_condition` and, on its `quantities` line and in its §6 judgment, what it judges in the failure direction: a predicate over the captures is all that decides it (`docs/TESTS.md` requirement 9).
