@@ -1581,6 +1581,10 @@ def _sample_reduce(name: str, value: Any) -> Any:
             "state axis (a coordinate the host could not expand to the state's shape); pair "
             "it with a state array first")
     axes = tuple(range(1, arr.ndim))
+    if name != "ssum" and 0 in arr.shape[1:]:
+        # no extremum over an empty axis (an extent of 0, admitted on a refusal-only case)
+        raise UndefinedValueError(
+            f"{name}(): reduction over an empty axis of a field of shape {list(arr.shape)}")
     if name == "smax":
         return np.max(arr, axis=axes)
     if name == "smin":
@@ -3916,18 +3920,22 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
             # An undefined VALUE alone (issue #726): a malformed entry stays refused here too.
             # The value is no more than an IR author could write as a number, and V3 judges it.
             # Evaluation stops at the first undefined site, so the entry is evaluated again with
-            # each such site worth 1: an error in any operand it skipped refuses the entry.
+            # each such site worth 1: an error in any operand it skipped refuses the entry, and
+            # the stand-in takes that pass's shape (an array stays an array for the binding
+            # checks). A check that reads a value a 1 stands in for (an index, a factor) may
+            # refuse an entry the rule admits; that is a refusal, never an admission.
             if refusal_subject and isinstance(exc, UndefinedValueError):
                 token = _UNDEFINED_AS_ONE.set(True)
                 try:
-                    evaluate(tree, derived_env)
+                    shape = np.shape(evaluate(tree, derived_env))
                     exc = None
                 except PrimaryEvidenceError as probe:
                     exc = probe
                 finally:
                     _UNDEFINED_AS_ONE.reset(token)
                 if exc is None:
-                    derived[name] = REFUSAL_STAND_IN
+                    derived[name] = (np.full(shape, REFUSAL_STAND_IN) if shape
+                                     else REFUSAL_STAND_IN)
                     continue
             raise PrimaryEvidenceError(
                 str(exc) if str(exc).startswith(what) else f"{what}: {exc}") from None

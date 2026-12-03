@@ -5924,6 +5924,47 @@ class RefusalStandInTest(unittest.TestCase):
         self.assertEqual(pe.evaluate_case_inputs(self._ir({"m": "1 / (inputs.grid.nx - 4)"}))[
             "d"]["derived.m"], pe.REFUSAL_STAND_IN)
 
+    def test_an_undefined_array_keeps_its_shape(self) -> None:
+        """The stand-in takes the shape of the second pass's value: an undefined array is an
+        array of `1`, and bound to a rank-0 dummy it is refused as any array is."""
+        out = pe.evaluate_case_inputs(self._ir({"w": "1 / (initial.h * 0)"}))["d"]
+        self.assertEqual(out["derived.w"], [pe.REFUSAL_STAND_IN] * 4)
+        ir = LoopTimeArgumentsTest._guard_toy({"d": 0.0}, t_end=3.5)
+        ir["case"]["test_case_set"][-1]["derived"] = {"n_step": 1, "dt": "1 / (initial.h * 0)"}
+        self.assertEqual(pe.drive_violations(ir, kind="problem"), [
+            "(c) case 'd': drive.step.arguments.dt (derived.dt): an array bound to a rank-0 "
+            "dummy"])
+
+    def test_a_sample_extremum_over_an_empty_axis_is_undefined(self) -> None:
+        """`smax` / `smin` over an axis of extent 0 have no value, as `max` / `min` over an
+        empty array: the stand-in on the 2-d guard case with `ny = 0`."""
+        for name in ("smax", "smin"):
+            with self.subTest(name):
+                ir = LoopTimeArgumentsTest._swe()
+                case = next(c for c in ir["case"]["test_case_set"]
+                            if c["case_id"] in pe._xfail_only_cases(ir))
+                case["inputs"]["grid"]["ny"] = 0
+                case["derived"] = {"q": f"max({name}(initial.h))", **case["derived"]}
+                self.assertEqual(pe.drive_violations(ir, kind="problem"), [])
+                self.assertEqual(pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"],
+                                 pe.REFUSAL_STAND_IN)
+        # `ssum` over an empty axis is a value, 0, as the verdict reads it: no stand-in
+        ir = LoopTimeArgumentsTest._swe()
+        case = next(c for c in ir["case"]["test_case_set"]
+                    if c["case_id"] in pe._xfail_only_cases(ir))
+        case["inputs"]["grid"]["ny"] = 0
+        case["derived"] = {"q": "max(ssum(initial.h)) + 2", **case["derived"]}
+        self.assertEqual(pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"], 2.0)
+
+    def test_a_check_reading_a_value_the_one_stands_in_for_may_refuse(self) -> None:
+        """The recorded limit of the second pass: an index computed from an undefined value is
+        checked as `1`, so this entry, which the rule would give the stand-in, is refused. A
+        refusal, never an admission."""
+        ir = self._ir({"q": "take(coarsen(initial.h, 4), 0, 1 / (inputs.grid.nx - 4))"})
+        with self.assertRaisesRegex(pe.PrimaryEvidenceError,
+                                    r"case 'd': derived\.q: take\(\): index 1 is outside"):
+            pe.evaluate_case_inputs(ir)
+
     def test_an_undefined_initial_state_on_an_xfail_only_case_is_refused(self) -> None:
         """`derived` entries alone (OQ-2 (a)): an `initial_state` expression stays refused."""
         ir = self._ir({})
