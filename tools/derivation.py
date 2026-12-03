@@ -70,7 +70,8 @@ SELECTION_POLICY_VERSION = 1
 #: phase contract since `compile-docs-40` (issue #750 PR-3, which split `phase_01_compile.md`
 #: into it, `phase_01_compile_ir_schema.md`, `phase_01_compile_gates.md` and
 #: `phase_01_compile_verify.md`; the producer is seeded all four, the reviewer the schema and its
-#: own part). Before that the one file — "inlined" into the pure prompt until issue #534
+#: own part; `compile-docs-41`, issue #754, says where V9 Presence finds a state's pre-call
+#: content and a case's operation declared). Before that the one file — "inlined" into the pure prompt until issue #534
 #: PR-J4-b, a seed file of the workshop leaf's tree since; the two IR `algorithm` examples were
 #: members until `compile-docs-39`, issue #737, which deleted them with the IR section, and the
 #: `impl_defaults` schema was the fourth until R4-a PR-3, issue #284, which deleted it with that
@@ -80,7 +81,7 @@ SELECTION_POLICY_VERSION = 1
 #: prompt drift test refuses to pin these documents; a `--resume` across it is no longer refused,
 #: issue #643); a bump HERE costs exactly one re-derivation of every
 #: node's Compile, and nothing downstream whose IR comes out byte-identical.
-COMPILE_INLINED_DOCUMENTS_VERSION = "compile-docs-40"
+COMPILE_INLINED_DOCUMENTS_VERSION = "compile-docs-41"
 
 #: The versions of the DETERMINISTIC transformations. Each is the identity of the implementing
 #: code, pinned by `tools/tests/test_derivation_transformation_drift.py` as a digest of the

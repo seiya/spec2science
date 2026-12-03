@@ -1071,6 +1071,10 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # — and the tuple's one member becomes four. The split is verbatim except cross-references
     # that name the part a moved passage is in, and the authored leads; no rule changes.
     "compile-docs-40": "d3ffd99d713904184f4e1755d608763011df44ecbf7853b9b7b135df0d2d48f5",
+    # compile-docs-41 (issue #754): V9 Presence says a state's pre-call content (declared by its
+    # `initial_state` entry) and a case's operation (declared by its `drive.step` entry) need not
+    # also be declared in `inputs`.
+    "compile-docs-41": "fc87fb01c3dc69d49353a3c7838ccd4abe3aaf3d4d7b7f05205e669cf7d3f52f",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
