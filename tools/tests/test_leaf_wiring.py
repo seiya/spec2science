@@ -3171,6 +3171,54 @@ class PureRenderTests(unittest.TestCase):
                         "already settled deterministically by the `Generate.gate` static check"):
             self.assertNotIn(refused, prompt)
 
+    def test_harness_verify_prompt_bounds_a_finding_as_its_producer_is_told(self) -> None:
+        # Issue #757: the harness reviewer had no definition of a finding while its producer's
+        # rule (12) tells it to add nothing where the documents are silent, so the reviewer asked
+        # for checks the producer is forbidden to write, from classes no finite source closes.
+        # The two halves are pinned by literal, because the drift digest passes a re-pin: a later
+        # edit could drop the reviewer's bound, or the producer's half, with every test green.
+        reviewer = ort.prepare_launch_request_payload(
+            _workshop_request("verify", pure_shape="harness"))["launch_prompt_full"]
+        for held in (
+                # what a finding names
+                ("names two things: the sentence of the Controlled Spec, the tests or the "
+                 "seeded runner-output contract"),
+                ("and a call, a case or a file those documents give a behaviour to (an input "
+                 "they accept, or one whose refusal they state) on which what the sources "
+                 "return, write or refuse differs from that sentence."),
+                # the bound governs the checklist, and leaves alone the fails no output shows
+                # and the input side (round 1: without these a reviewer reads H5 / H7b and a
+                # `major` as dismissed)
+                "What a finding is (this bounds every item above).",
+                ("A fail an item above states whatever the output comes to needs no such input "
+                 "and is a finding wherever the sources do it"),
+                "H7b's literal, copy or default in place of what a getter returned",
+                # round 2: an added refusal (H4) and a stated cost hold without an output
+                # difference, as the producer's rule (12) and the spec's cost sentence say
+                "H4's operation, branch, refusal or dependency call the documents omit",
+                "H5's local re-implementation of a published operation",
+                "and a departure from a cost the Controlled Spec states.",
+                # the exclusion list is one, and reach is measured by the documents' calls
+                ("Not findings: style, naming, comments and code structure, a helper branch "
+                 "that no call or case the documents give a behaviour to can reach included"),
+                ("An input-side finding (above) names the input at fault and the sentence it "
+                 "lacks or contradicts instead."),
+                # an ABSENCE on silent input is not a finding; an added refusal stays one (H4)
+                ("the absence of a check, a refusal or a report on an input or an event the "
+                 "documents give no behaviour to"),
+                "so neither a missing check nor a missing report is a finding there",
+                # the reviewer's mirror of the producer's runtime-failure exception
+                ("a report of such a failure the sources do make is no added refusal where it "
+                 "changes no answer for an input the documents accept"),
+                # a stated refusal stays a finding (the guard-bypass class, issue #757 OQ-6)
+                ("A refusal the documents state stays a finding wherever the sources do not "
+                 "make it, at the ends of an argument's range included, and also where the "
+                 "expression that decides it overflows there.")):
+            self.assertIn(held, reviewer)
+        producer = ort.prepare_launch_request_payload(
+            _workshop_request("generate", pure_shape="harness"))["launch_prompt_full"]
+        self.assertIn("where both are silent, add nothing", producer)
+
     # Issue #399: a sentence that names `ok` beside a logical value gives that value a meaning.
     # A bound on growth, not a detector: a rewording that names no value ("reported through
     # `ok`") passes. It over-refuses too — "whether `ok` is true or false is never a finding"

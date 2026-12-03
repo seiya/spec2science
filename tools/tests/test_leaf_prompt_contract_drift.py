@@ -1253,6 +1253,8 @@ PINNED: dict[str, str] = {
     # template labels the four seeds and names their three new `compile_fail` inputs, the
     # reviewer's labels the two it is seeded (the IR schema and its own part). No rule changes.
     "leaf-113": "962988b4d2e897532f36404c069f2fbd569cd6dd4544c48d11956e79b331a22e",
+    # leaf-114 (issue #757): the harness reviewer states what a finding is and what is not one.
+    "leaf-114": "ce5950072fad3871b398894a4730a4069210bb8376a9b968a1d77bf722dbd941",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1381,6 +1383,9 @@ PINNED_READER: dict[str, str] = {
     # (`infrastructure`), whose keys carry the `harness:` prefix (`_pin_key`):
     "generate-verify-18": "9eb4e1caf0c905b43968b57b186fbf1c654014e9ff10a241c4b63361905cdb42",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
+    # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
+    # bounded where the producer's rule (12) tells it to add nothing.
+    "harness:generate-verify-harness-19": "e32da5bbd296dc34b363f5a8405867a0942142ff0532dc2a42a937f9498ff091",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",
