@@ -139,7 +139,7 @@ _RETIRED_TEST_TOKENS = ("pass_when", "required_raw_variables", "diagnostics.json
 _RETIRED_CHECK_REF = re.compile(r"\bchecks\.\S")
 _OPERATION_ID_LINE = re.compile(r"^\s*-\s*`?operation_id`?\s*:\s*`?([A-Za-z0-9_]+)`?")
 #: A logical `out` of a procedure that is state a test judges, never the guard result: the
-#: saturation adjustment's `converged` (`docs/workflow/phases/phase_01_compile.md`, gate (d)).
+#: saturation adjustment's `converged` (`docs/workflow/phases/phase_01_compile_ir_schema.md`, gate (d)).
 _NON_RESULT_FLAGS = frozenset({"converged"})
 
 

@@ -40,8 +40,8 @@ The loader (`_load_shape_expr_patterns_cached`) of `tools/validate_pipeline_sema
 In other words, the schema can declare the grammar of shape_expr that the validator accepts as the **single source of truth**. The grammar can be expanded/contracted by just updating the schema, with no need to edit the validator code (if you want to introduce a new structural form — e.g. a brace form — it is outside the coverage of the validator's structure-classification probes `"[1]" / "(1)"`, so the loader needs to be extended).
 
 ## Reference rules
-- Cross-reference this schema as the canonical source from documents such as `docs/workflow/phases/phase_01_compile.md`.
-- Also reference it from the surface that reaches the leaf it binds: the phase contract the host inlines into that leaf's prompt (`docs/workflow/phases/phase_01_compile.md` for the IR), or the leaf's own launch template under `tools/prompt_templates/`. (It said "a SKILL document such as `skills/workflow-compile-generate/SKILL.md`" until Z4, issue #171, which deleted the phase SKILLs with the leaf that read them.)
+- Cross-reference this schema as the canonical source from documents such as `docs/workflow/phases/phase_01_compile_ir_schema.md`.
+- Also reference it from the surface that reaches the leaf it binds: the phase contract the host inlines into that leaf's prompt (`docs/workflow/phases/phase_01_compile_ir_schema.md` for the IR), or the leaf's own launch template under `tools/prompt_templates/`. (It said "a SKILL document such as `skills/workflow-compile-generate/SKILL.md`" until Z4, issue #171, which deleted the phase SKILLs with the leaf that read them.)
 - The only legitimate reference targets when an agent derives a rule are `docs/` / `spec/` / `skill_must_read_refs` (the validator code is under `tools/`, so referencing it is forbidden). `spec/schema/` is under `spec/`, so it can be referenced.
 
 ## Current schema

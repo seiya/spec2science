@@ -304,7 +304,11 @@ class PureCompileContextTests(_Fixture):
             "tests_document": "{spec}/tests.md",
             "deps_document": "{spec}/deps.yaml",
             "dependency_graph_document": "{ir}/dependency_graph.json",
+            # The four parts of the phase contract (issue #750 PR-3): the producer is seeded all.
             "phase_contract_document": "docs/workflow/phases/phase_01_compile.md",
+            "ir_schema_document": "docs/workflow/phases/phase_01_compile_ir_schema.md",
+            "compile_gates_document": "docs/workflow/phases/phase_01_compile_gates.md",
+            "compile_verify_contract_document": "docs/workflow/phases/phase_01_compile_verify.md",
         },
         "verify": {
             "controlled_spec_document": "{spec}/controlled_spec.md",
@@ -312,7 +316,9 @@ class PureCompileContextTests(_Fixture):
             "deps_document": "{spec}/deps.yaml",
             "ir_document": "{ir}/spec.ir.yaml",
             "dependency_surface_document": "{ir}/dependency_surface.json",
-            "phase_contract_document": "docs/workflow/phases/phase_01_compile.md",
+            # Two of the four parts (issue #750 PR-3): the IR schema and the reviewer's own part.
+            "ir_schema_document": "docs/workflow/phases/phase_01_compile_ir_schema.md",
+            "compile_verify_contract_document": "docs/workflow/phases/phase_01_compile_verify.md",
         },
     }
 
@@ -435,6 +441,12 @@ class PureCompileContextTests(_Fixture):
         `run_substep` rather than the builder, so what is pinned is the recovery, not the raise."""
         for rel, marker in (
             (ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"], "pure_phase_contract_document_missing"),
+            ("docs/workflow/phases/phase_01_compile_ir_schema.md",
+             "pure_ir_schema_document_missing"),
+            ("docs/workflow/phases/phase_01_compile_gates.md",
+             "pure_compile_gates_document_missing"),
+            ("docs/workflow/phases/phase_01_compile_verify.md",
+             "pure_compile_verify_contract_document_missing"),
             (f"{self.refs.ir_ref}/dependency_graph.json",
              "pure_dependency_graph_document_missing"),
         ):
@@ -514,6 +526,9 @@ class PureCompileContextTests(_Fixture):
     )
     #: Matches both stale spellings, `tests.md §3` and ``tests.md` §3``.
     _STALE = re.compile(r"tests\.md`?\s*§[34]\b")
+    #: The context keys that carry a part of the compile phase contract (issue #750 PR-3).
+    _CONTRACT_KEYS = frozenset({"phase_contract_document", "ir_schema_document",
+                                "compile_gates_document", "compile_verify_contract_document"})
 
     def test_both_compile_leaves_read_the_judgment_coverage_rule(self) -> None:
         """Read through the two builders, so a document the leaves stop inlining is red too.
@@ -529,13 +544,20 @@ class PureCompileContextTests(_Fixture):
         c = self.conductor()
         for substep, ctx in (("generate", c._build_leaf_compile_context(self.refs)),
                              ("verify", c._build_leaf_compile_verify_context(self.refs))):
-            doc = ctx["phase_contract_document"]
+            # The coverage bullet is V3's, in the reviewer's part of the phase contract (issue
+            # #750 PR-3), which both compile leaves are seeded.
+            doc = ctx["compile_verify_contract_document"]
             with self.subTest(substep=substep):
                 bullets = [ln for ln in doc.splitlines() if ln.startswith(self._V3_PREFIX)]
                 self.assertEqual(len(bullets), 1, "the V3 coverage bullet is not one line")
                 for phrase in self._V3_PHRASES:
                     self.assertIn(phrase, bullets[0])
-                self.assertNotRegex(doc, self._STALE)
+                # Every part of the phase contract this leaf is seeded, not only the reviewer's:
+                # on main the scan covered the whole contract (review round 1, F3).
+                contract_keys = [k for k in ctx if k in self._CONTRACT_KEYS]
+                self.assertIn("ir_schema_document", contract_keys)
+                for key in contract_keys:
+                    self.assertNotRegex(ctx[key], self._STALE, key)
 
 
 class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
@@ -575,12 +597,21 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         def real(rel: str) -> str:
             return (REAL_FRAMEWORK_ROOT / rel).read_text(encoding="utf-8")
 
-        phase_01 = real(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"])
         phase_02 = real(ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"])
         contract = real(ort.RUNNER_OUTPUT_CONTRACT_REF)
         rubric = wc._generate_verify_severity_rubric_section(phase_02)
-        compile_slots = {
-            "phase_contract_document": phase_01,
+        # The four parts of the compile phase contract (issue #750 PR-3): the producer is seeded
+        # all four, the reviewer the IR schema and its own part.
+        schema = real("docs/workflow/phases/phase_01_compile_ir_schema.md")
+        verify_part = real("docs/workflow/phases/phase_01_compile_verify.md")
+        reviewer_slots = {
+            "ir_schema_document": schema,
+            "compile_verify_contract_document": verify_part,
+        }
+        producer_slots = {
+            "phase_contract_document": real(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"]),
+            "compile_gates_document": real("docs/workflow/phases/phase_01_compile_gates.md"),
+            **reviewer_slots,
         }
 
         # Compile.generate and Compile.verify.
@@ -588,10 +619,11 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         refs = _write_compile_node(repo, stage_ir=True)
         self._assert_no_framework_file(repo)
         c = _workshop_conductor(repo)
-        for name, builder in (("compile.generate", c._build_leaf_compile_context),
-                              ("compile.verify", c._build_leaf_compile_verify_context)):
+        for name, builder, slots in (
+                ("compile.generate", c._build_leaf_compile_context, producer_slots),
+                ("compile.verify", c._build_leaf_compile_verify_context, reviewer_slots)):
             ctx = builder(refs)
-            for key, text in compile_slots.items():
+            for key, text in slots.items():
                 with self.subTest(builder=name, slot=key):
                     self.assertEqual(ctx[key], text)
 
@@ -619,6 +651,43 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         ctx = _conductor(repo)._build_leaf_verify_context(refs)
         with self.subTest(builder="generate.verify"):
             self.assertEqual(ctx["severity_rubric_document"], rubric)
+
+    def test_the_reviewer_is_seeded_the_schema_and_its_own_part_and_no_other(self) -> None:
+        """Issue #750 PR-3: `Compile.verify` is seeded two of the four parts of the compile phase
+        contract — the IR schema and its own part, which holds every verification item it applies
+        and the severity rubric — byte-equal to the real files, and nothing else of the contract.
+
+        A later edit that drops its own part leaves the reviewer with no checklist, so it passes
+        an IR it should fail (a wrong certification); one that re-adds the main file or the gates'
+        part undoes the split silently (the gates ran before this leaf is launched). The seed
+        table's tree names are pinned to the five node documents and the two parts."""
+        self.assertEqual(wc.FRAMEWORK_ROOT, REAL_FRAMEWORK_ROOT,
+                         "FRAMEWORK_ROOT is patched; this row must read the real one")
+
+        def real(rel: str) -> str:
+            return (REAL_FRAMEWORK_ROOT / rel).read_text(encoding="utf-8")
+
+        repo = self._project()
+        refs = _write_compile_node(repo, stage_ir=True)
+        self._assert_no_framework_file(repo)
+        ctx = _workshop_conductor(repo)._build_leaf_compile_verify_context(refs)
+        self.assertEqual(ctx["ir_schema_document"],
+                         real("docs/workflow/phases/phase_01_compile_ir_schema.md"))
+        self.assertEqual(ctx["compile_verify_contract_document"],
+                         real("docs/workflow/phases/phase_01_compile_verify.md"))
+        unseeded = {
+            "the main file": real(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"]),
+            "the gates' part": real("docs/workflow/phases/phase_01_compile_gates.md"),
+        }
+        for name, text in unseeded.items():
+            with self.subTest(unseeded=name):
+                self.assertNotIn(text, ctx.values(),
+                                 f"the reviewer's context carries {name} of the phase contract")
+        self.assertEqual(
+            set(wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[("compile", "verify", "")].values()),
+            {"controlled_spec.md", "tests.md", "deps.yaml", "spec.ir.yaml",
+             "dependency_surface.json",
+             "phase_01_compile_ir_schema.md", "phase_01_compile_verify.md"})
 
 
 class PureCompileProfileContextTests(_Fixture):

@@ -81,6 +81,9 @@ def _pure_compile_context() -> dict[str, str]:
         "profile_spec_document": "No profile dependency is declared in deps.yaml.",
         "dependency_graph_document": '{"direct_deps": []}',
         "phase_contract_document": "## Compile\nauthor every section.\n",
+        "ir_schema_document": "## spec.ir.yaml schema\nevery section.\n",
+        "compile_gates_document": "#### Verification tools\nthe gates.\n",
+        "compile_verify_contract_document": "### 1-2. Compile.verify substep\nthe items.\n",
     }
 
 
@@ -91,7 +94,8 @@ def _pure_compile_verify_context() -> dict[str, str]:
         "deps_document": "dependencies:\n  components: []\n",
         "ir_document": "case:\n  test_case_set: []\n",
         "dependency_surface_document": "[]",
-        "phase_contract_document": "## Compile\nauthor every section.\n",
+        "ir_schema_document": "## spec.ir.yaml schema\nevery section.\n",
+        "compile_verify_contract_document": "### 1-2. Compile.verify substep\nthe items.\n",
     }
 
 
@@ -317,6 +321,36 @@ class PurePayloadValidationTests(unittest.TestCase):
                     for token in lost:
                         self.assertNotIn(token, text)
         self.assertEqual(rendered, len(SUPPORTED_PROVIDERS) * len(triples))
+
+    def test_each_rendered_compile_prompt_names_the_parts_its_tree_holds(self) -> None:
+        """Issue #750 PR-3: the compile phase contract is four files. For every declared
+        provider, the rendered `compile.generate` prompt names all four, and the rendered
+        `compile.verify` prompt names the IR schema and the reviewer's own part and neither the
+        gates' part nor the main file — the reviewer's tree holds neither, so a template that
+        named one would send the leaf to a file it cannot read. The in-suite form of the
+        render check."""
+        from tools.llm_config import SUPPORTED_PROVIDERS
+        schema, gates, verify = ("`phase_01_compile_ir_schema.md`", "`phase_01_compile_gates.md`",
+                                 "`phase_01_compile_verify.md`")
+        main = "`phase_01_compile.md`"
+        expected = {
+            "generate": ((main, schema, gates, verify), ()),
+            "verify": ((schema, verify), (main, gates, "phase_contract_document")),
+        }
+        dep_ref = "spec/problem/dynamics/shallow_water/shallow_water2d/deps.yaml"
+        for provider in sorted(SUPPORTED_PROVIDERS):
+            for substep, (named, unnamed) in expected.items():
+                req = _workshop_request(substep, step="compile", dependency_ref=dep_ref,
+                                        pure_context=_pure_context_for("compile", substep),
+                                        workshop_provider=provider)
+                with self.subTest(provider=provider, substep=substep):
+                    prepared = ort.prepare_launch_request_payload(req)
+                    ort._validate_launch_request_payload(prepared)
+                    text = ort.render_launch_prompt_text(prepared)
+                    for name in named:
+                        self.assertIn(name, text)
+                    for name in unnamed:
+                        self.assertNotIn(name, text)
 
     def test_a_declared_shape_requires_its_own_context_keys(self) -> None:
         """The by-shape table REPLACES the pair's default key set rather than adding to it: the
@@ -873,12 +907,22 @@ class PureRenderTests(unittest.TestCase):
         ("docs/ORCHESTRATION.md", "The conductor routes a verify finding by `issue_severity`",
          ("compile", "generate")),
     )
-    # Where each phase's rubric lives. The DOCUMENT is derived from the code's own step ->
-    # phase-doc map (`spec2science-enforcement-change` rule 3-a: the rule is defined once, in the
-    # code, and the documents are checked against it), so a moved phase doc breaks both together;
-    # only the section number is spelled here, having no representation in the code, and
+    # Where each phase's rubric lives. The DOCUMENT is `_RUBRIC_DOC_BY_STEP` below (derived from
+    # the code's own step -> phase-doc map for `generate`, `spec2science-enforcement-change` rule
+    # 3-a; the compile reviewer's part by name since issue #750 PR-3); only the section number is
+    # spelled here, having no representation in the code, and
     # `test_each_rubric_section_number_is_a_heading_of_its_phase_doc` holds it to the heading.
     _RUBRIC_SECTION_BY_STEP = {"compile": "§1-2", "generate": "§2-2"}
+    # The document each phase's rubric (and its verify substep section) is in. `generate`'s is
+    # the code's own step -> phase-doc map, as above. `compile`'s is the reviewer's part of the
+    # four-file compile contract since issue #750 PR-3 split `phase_01_compile.md`: §1-2 and its
+    # rubric moved to `phase_01_compile_verify.md`, which is the file `Compile.verify` is seeded
+    # (`test_leaf_compile` pins the seed), while the step map's `compile` entry stays the main
+    # file the producer is seeded.
+    _RUBRIC_DOC_BY_STEP: ClassVar[dict[str, str]] = {
+        "compile": "docs/workflow/phases/phase_01_compile_verify.md",
+        "generate": ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"],
+    }
     # phase_01 §1-2's rubric, pinned by DIGEST — a review gate, not a pattern.
     #
     # Three rounds of issue #148 tried to pin the rubric's AXIS with required literal phrases,
@@ -978,7 +1022,13 @@ class PureRenderTests(unittest.TestCase):
         #     a local operation's math), the lead's "thin lowering" clause goes, and `critical`
         #     names a suite transcribed whole for a scheme lowered whole; the invariant lists
         #     read "V1, V3, V4, V8 or V9" where they read "V1–V4". No value moved.
-        "compile": "8eb56083ad4590e077ce5e9c86b52c9ca22197c7ef9a2ef62942fe21e7c6213f",
+        #   - issue #750 PR-3, compile: the contract is split into four files and the rubric is
+        #     in `phase_01_compile_verify.md`, the reviewer's part. The lead's "this substep's
+        #     verification inputs, listed in §I/O contract above" loses its pointer to §I/O
+        #     contract (a section of the main file, which the reviewer is not seeded). READ
+        #     against 1-9: every bullet, both tie-breaks and the phase_02 §2-2 pointer are
+        #     byte-identical; no value moved.
+        "compile": "0bc9e1e80996fd8fb645e088444ef01689de58477eacb2770b30585a37ead0df",
         #   - issue #589 PR-1b, generate only: the `major` case "`spec.ir.yaml` contradicts the
         #     checks-module contract" and the bullet about a claim the contract overrules go with
         #     the module. READ: the axis, the tie-breaks and the pointer are byte-identical, the
@@ -1028,11 +1078,40 @@ class PureRenderTests(unittest.TestCase):
         repo_root = Path(ort.__file__).resolve().parents[1]
         for step, section in self._RUBRIC_SECTION_BY_STEP.items():
             with self.subTest(step=step):
-                text = (repo_root / ort.WORKFLOW_PHASE_DOC_BY_STEP[step]).read_text(encoding="utf-8")
+                text = (repo_root / self._RUBRIC_DOC_BY_STEP[step]).read_text(encoding="utf-8")
                 number = section.removeprefix("§")
                 headings = [ln for ln in text.splitlines() if ln.startswith(f"### {number}. ")]
                 self.assertEqual(len(headings), 1, f"{step}: no single `### {number}. ` heading")
                 self.assertIn(step.capitalize() + ".verify", headings[0])
+
+    def test_every_item_of_the_scope_sentence_is_a_heading_of_the_reviewers_part(self) -> None:
+        """Issue #750 PR-3: the compile contract is four files and `Compile.verify` is seeded two
+        of them. Each verification item its scope sentence names has exactly one `#### V<n>. `
+        heading in the reviewer's own part, the rubric slices from that part, and the main file
+        (which the reviewer is not seeded) carries no `#### V` heading. An item moved to a part
+        the reviewer does not read is an item it no longer applies, so it passes an IR the item
+        would fail."""
+        repo_root = Path(ort.__file__).resolve().parents[1]
+        reviewer_part = self._RUBRIC_DOC_BY_STEP["compile"]
+        text = (repo_root / reviewer_part).read_text(encoding="utf-8")
+        scope = re.findall(r"The scope is ((?:V\d+(?:, | and )?)+)", text)
+        self.assertEqual(len(scope), 1, "the scope sentence is not stated once in "
+                                        f"{reviewer_part}")
+        items = re.findall(r"V\d+", scope[0])
+        self.assertEqual(items, ["V1", "V3", "V4", "V8", "V9"],
+                         "the scope sentence's items changed; re-read this row's premise")
+        lines = text.splitlines()
+        for item in items:
+            with self.subTest(item=item):
+                headings = [ln for ln in lines if ln.startswith(f"#### {item}. ")]
+                self.assertEqual(len(headings), 1,
+                                 f"{reviewer_part}: {item} has {len(headings)} `#### {item}. ` "
+                                 f"headings, not one")
+        self.assertTrue(self._rubric_slice(repo_root, "compile"))
+        main = (repo_root / ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"]).read_text(encoding="utf-8")
+        self.assertEqual([ln for ln in main.splitlines() if ln.startswith("#### V")], [],
+                         "the compile main file carries a verification item; the reviewer is "
+                         "not seeded that file")
 
     def test_every_routing_statement_points_at_the_severity_rubric(self) -> None:
         """Six documents stated what `issue_severity` CAUSES and none stated how to choose it
@@ -1078,7 +1157,7 @@ class PureRenderTests(unittest.TestCase):
                                 f"{rel}: no phase is declared for this surface, so the pointer "
                                 f"assertions below would loop over nothing")
                 for step in steps:
-                    doc = Path(ort.WORKFLOW_PHASE_DOC_BY_STEP[step]).name
+                    doc = Path(self._RUBRIC_DOC_BY_STEP[step]).name
                     section = self._RUBRIC_SECTION_BY_STEP[step]
                     self.assertIn(doc, line,
                                   f"{rel}: the pointer to {step}'s rubric ({doc}) is not on the "
@@ -1313,13 +1392,14 @@ class PureRenderTests(unittest.TestCase):
         Both rubrics are the LAST subsection of their verify substep section, so one slicer cuts
         either. The slicer is named and messaged for phase_02
         (`wc._generate_verify_severity_rubric_section`) because only that slice is a pure-leaf
-        INPUT — `Compile.verify` force-reads phase_01 whole on the residual AGENTIC path, and the host inlines it in full on the pure one, so nothing is sliced
-        for it in production, and renaming the slicer would reach the phase_02 §2-2 editing note
+        INPUT — `Compile.verify` is seeded the whole of its part of the compile contract,
+        `phase_01_compile_verify.md` (issue #750 PR-3; `phase_01_compile.md` whole before it),
+        so nothing is sliced for it in production, and renaming the slicer would reach the phase_02 §2-2 editing note
         and its own pin. Reusing it here couples both rubrics to ONE definition of where a rubric
         ends; the `ValueError` is re-raised naming the document actually being cut, so a phase_01
         edit is not sent to repair phase_02.
         """
-        rel = ort.WORKFLOW_PHASE_DOC_BY_STEP[step]
+        rel = cls._RUBRIC_DOC_BY_STEP[step]
         text = (repo_root / rel).read_text(encoding="utf-8")
         try:
             return wc._generate_verify_severity_rubric_section(text)
@@ -1342,12 +1422,19 @@ class PureRenderTests(unittest.TestCase):
     # `phase_02` was bounded to §2-2 while its §Generate-executor prose named `Compile.verify`'s
     # V2 `major` while recounting the `pure-5` carve-out; issue #148 removed that value, so the
     # bound is gone and the whole document is read. `AGENT_CONTRACT.md` and
-    # `phase_01_compile.md` because both compile leaves receive it whole. `AGENT_CONTRACT.md`
+    # `phase_01_compile.md` because both compile leaves received it whole; since issue #750 PR-3
+    # split it, all four parts of the compile contract, because the producer is seeded the four
+    # and the reviewer two of them (the derivation below holds the seeded set to this list; the
+    # compile rubric's own lines are excluded by position in `phase_01_compile_verify.md`).
+    # `AGENT_CONTRACT.md`
     # was a member until Z4 (issue #171), force-read by every leaf; it is deleted with the
     # transport, and its one allowlisted routing line went with it.
     _SEVERITY_ASSIGNMENT_SURFACES = (
         ("docs/workflow/phases/phase_02_generate.md", None, None),
         ("docs/workflow/phases/phase_01_compile.md", None, None),
+        ("docs/workflow/phases/phase_01_compile_ir_schema.md", None, None),
+        ("docs/workflow/phases/phase_01_compile_gates.md", None, None),
+        ("docs/workflow/phases/phase_01_compile_verify.md", None, None),
         # Every launch and repair template a leaf reads. Until issue #534 PR-J4-b the pure
         # leaf's ten `pure_*.txt` templates stood here (issue #143 the verify reviewer's, #169
         # the `harness` shape's, #168 / #526 the compile pair's); they went with the pure leaf,
@@ -1525,9 +1612,12 @@ class PureRenderTests(unittest.TestCase):
         # `Generate`'s input-side cases. READ: still routing and a pointer; nothing assigned.
         # Re-keyed (issue #737 review round 4): both of its restatements of `Generate`'s
         # input-side cases name the spec that states nowhere an operation's defining math.
-        # READ: still routing and a pointer; nothing assigned.
+        # READ: still routing and a pointer; nothing assigned. Re-keyed (issue #750 PR-3): the
+        # compile rubric's pointer names `phase_01_compile_verify.md` and the schema's
+        # `phase_01_compile_ir_schema.md`, the parts the split moved them to. READ: file names
+        # only; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #ea597c8b95f1"),
+         " #be1aa049232f"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
@@ -1810,7 +1900,7 @@ class PureRenderTests(unittest.TestCase):
         # V2 finding `critical` and terminalizes a run the producer repairs in one turn.
         rubric_span_by_rel: dict[str, range] = {}
         for step in ("compile", "generate"):
-            rel = ort.WORKFLOW_PHASE_DOC_BY_STEP[step]
+            rel = self._RUBRIC_DOC_BY_STEP[step]
             lines = self._rubric_slice(repo_root, step).splitlines()
             self.assertTrue(any(self._SEVERITY_LITERAL_RE.search(ln) for ln in lines),
                             f"{step}'s rubric names no severity value, so excluding its lines "
@@ -2878,7 +2968,7 @@ class PureRenderTests(unittest.TestCase):
         for step, doc in slices.items():
             with self.subTest(step=step):
                 self.assertIn(axis, doc,
-                              f"{ort.WORKFLOW_PHASE_DOC_BY_STEP[step]}: the rubric no longer "
+                              f"{self._RUBRIC_DOC_BY_STEP[step]}: the rubric no longer "
                               f"states the repair-route axis. Both phases grade on it; a rubric "
                               f"that drops the sentence is free to be read on the "
                               f"weight-of-consequence axis, which routes the run differently.")
@@ -2897,13 +2987,14 @@ class PureRenderTests(unittest.TestCase):
         # exactly the asymmetry every surviving mutant of rounds 1-3 lived in.
         artifact = {"compile": "`spec.ir.yaml`", "generate": "the sources under review"}
         producer = {"compile": "`Compile.generate`", "generate": "`Generate.generate`"}
-        other = {"compile": "phase_02_generate.md §2-2", "generate": "phase_01_compile.md §1-2"}
+        other = {"compile": "phase_02_generate.md §2-2",
+                 "generate": "phase_01_compile_verify.md §1-2"}
         for step, doc in slices.items():
             with self.subTest(step=step, check="digest"):
                 digest = hashlib.sha256(doc.encode("utf-8")).hexdigest()
                 self.assertEqual(
                     digest, self._RUBRIC_DIGEST_BY_STEP[step],
-                    f"{ort.WORKFLOW_PHASE_DOC_BY_STEP[step]}'s `#### Severity of a finding` "
+                    f"{self._RUBRIC_DOC_BY_STEP[step]}'s `#### Severity of a finding` "
                     f"rubric changed. This is a REVIEW GATE, not an accusation: an intentional "
                     f"edit re-takes the digest — printed above — in one line, AFTER reading the "
                     f"new text against every property below. It replaced per-value literal "

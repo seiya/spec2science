@@ -73,7 +73,7 @@
     "docs/workflow/WORKFLOW_CORE.md": {
       "fortran": 2
     },
-    "docs/workflow/phases/phase_01_compile.md": {
+    "docs/workflow/phases/phase_01_compile_ir_schema.md": {
       "fortran-subroutine": 1
     },
     "docs/workflow/phases/phase_02_generate.md": {

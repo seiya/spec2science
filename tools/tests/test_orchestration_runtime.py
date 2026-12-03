@@ -420,6 +420,7 @@ _PURE_COMPILE_CONTEXT = {
     key: "x" for key in (
         "controlled_spec_document", "deps_document", "profile_spec_document",
         "dependency_graph_document", "phase_contract_document",
+        "ir_schema_document", "compile_gates_document", "compile_verify_contract_document",
         "tests_document",
     )
 }
@@ -1788,7 +1789,8 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
     # so there is no declaration left for that function to admit or refuse, and the capture it
     # read is deleted with the shape. What still carries the two-file rule is the host writer
     # itself and `docs/workflow/phases/phase_01_compile.md`, which the pure compile prompt
-    # inlines whole; what is NOT carried forward is this layer's refusal of a third name at the
+    # inlined whole (the producer's seed since, the entry of the four-file contract since issue
+    # #750 PR-3); what is NOT carried forward is this layer's refusal of a third name at the
     # IR root, because no leaf names anything there any more.
 
     def test_a_codex_cold_launch_starts_its_own_lineage_and_a_warm_one_reuses_it(self) -> None:
@@ -18333,7 +18335,11 @@ class ChildContextDocSizeTests(unittest.TestCase):
     #                                 section as `gate_guards_document` to the `harness` producer)
     #   - backends/language/fortran/RUNNER_OUTPUT.md (issue #289: after RUNNER_OUTPUT_CONTRACT.md
     #                                 in the `harness` shape's two prompts)
-    #   - phase_01_compile.md        (`phase_contract_document`: both compile leaves, whole)
+    #   - phase_01_compile.md        (`phase_contract_document`: both compile leaves, whole,
+    #                                 until issue #750 PR-3 split it into four files; the
+    #                                 producer is seeded all four, `Compile.verify` the IR schema
+    #                                 and its own part: `ir_schema_document`,
+    #                                 `compile_gates_document`, `compile_verify_contract_document`)
     # The five phase `SKILL`s were guarded here and are deleted: no leaf reads one.
     # `AGENT_CONTRACT.md` was the every-leaf entry and is deleted with them — it was the
     # single common leaf must-read, and a pure leaf has no must-read set.
@@ -18867,7 +18873,21 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # phases (that `Generate` reads `controlled_spec.md`, what the IR's `algorithm` is read
         # by, what reopens `Compile` now that `Validate.judge` is deleted) are corrected; no
         # obligation on the IR moved. Measured 121211 with `wc -c` (120874 at main 4b5e9ca1).
-        "docs/workflow/phases/phase_01_compile.md": 121400,
+        # Split into four files (issue #750 PR-3, decision OQ-6 (a)): one ceiling per part, each
+        # the part's measured size plus about 300 bytes. Measured with `wc -c`: the main file
+        # 15919, the IR schema 52080, the gates 19068, the reviewer's part 21081 (108148 in all,
+        # against 104703 for the one file at main 20b16528: the leads, the parts section and the
+        # file names). Review round 1 moved the registry bullet (the I/O contract's, which binds
+        # both leaves) from the main file to the reviewer's part and named two files in moved
+        # lines: re-measured 15383, 52102, 19068, 21693 (108246 in all).
+        # Review round 2 named the part in five more moved cross-references and widened the
+        # schema lead: 15383, 52230, 19160, 21719 (108492).
+        # Review round 3: three more cross-references and one sentence of the parts section:
+        # 15491, 52230, 19193, 21752 (108666).
+        "docs/workflow/phases/phase_01_compile.md": 15700,
+        "docs/workflow/phases/phase_01_compile_ir_schema.md": 52400,
+        "docs/workflow/phases/phase_01_compile_gates.md": 19400,
+        "docs/workflow/phases/phase_01_compile_verify.md": 22000,
     }
 
     def test_child_context_docs_within_budget(self) -> None:
@@ -24691,11 +24711,13 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
             "2026-12-03 when rule 2 said the IR restates no algorithm and the host refuses an "
             "`algorithm` section, and rules 8 and 9 dropped the section's keys and widened V9's "
             "Route, issue #737 — rule 3 unchanged, compared byte for byte with origin/main)",
-        "docs/workflow/phases/phase_01_compile.md:eb291deee759d9f1":
+        "docs/workflow/phases/phase_01_compile.md:db3690a8c9e72697":
             "§1-1: the HOST's directly-required set, read from the graph document; no "
             "infrastructure node in it (issue #284); a `problem` declared under `problems:` is "
             "in it as a `component` is, and its `operations` are non-empty (re-keyed 2026-11-11, "
-            "the system tier's Part 1)",
+            "the system tier's Part 1; re-keyed 2026-12-03, issue #750 PR-3: the sentence's "
+            "pointer \"(V4c-i, below)\" names `phase_01_compile_gates.md`, where the split put "
+            "V4c-i, and nothing else changed; the three other parts state the rule nowhere)",
         "docs/GLOSSARY.md:e1d40d29c6509240":
             "infrastructure spec: the harness is a target attribute no deps.yaml declares; "
             "the host adds it as a direct dependency after Compile (issue #284; re-keyed "
@@ -24744,8 +24766,13 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
             filename = ort._PROMPT_TEMPLATE_FILES.get(f"workshop compile.{substep}")
             if filename:
                 out.append(f"tools/prompt_templates/{filename}")
-        # (2) The phase document, seeded whole into both compile lineages' trees.
+        # (2) The phase contract, seeded into the compile lineages' trees: the one file until
+        # issue #750 PR-3, its four parts since (the producer is seeded all four, the reviewer
+        # the IR schema and its own part). The parts come from the same `glob` the drift census
+        # holds equal to the producer's seeds, so a part the scan misses is a part no leaf reads.
+        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
         out.append(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"])
+        out.extend(rel for rel in COMPILE_CONTRACT_PARTS if rel not in out)
         # (3) The agentic path's per-substep SKILL used to be a surface here. Z4 (issue #171)
         # deleted those SKILLs with the leaf that read them, so `skills/` states this rule
         # nowhere and there is nothing to derive. What replaced the delivery is the prompt
@@ -24849,6 +24876,11 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
             sum(1 for s in surfaces if s.startswith("spec/problem/")), expected_problems,
             surfaces)
         self.assertIn(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"], surfaces)
+        # The four parts of the compile contract (issue #750 PR-3), each scanned.
+        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
+        self.assertEqual(len(COMPILE_CONTRACT_PARTS), 4, COMPILE_CONTRACT_PARTS)
+        for rel in COMPILE_CONTRACT_PARTS:
+            self.assertIn(rel, surfaces)
         self.assertIn("docs/GLOSSARY.md", surfaces)
 
     def test_the_reader_spans_a_wrap_and_every_term_pairing(self) -> None:

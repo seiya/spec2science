@@ -48,7 +48,10 @@ from typing import Any, NamedTuple
 # `Controlled Spec` itself fixes inside an operation, the exemplar header names
 # `controlled_spec.md` for the algorithm, and phase_02's rubric and on-failure text name the
 # missing-math `major`.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-112"
+# `leaf-113` (issue #750 PR-3): the compile phase contract is four files; the producer's template
+# labels the four seeds and names the three new `compile_fail` inputs, the reviewer's labels the
+# two it is seeded (the IR schema and its own part). No rule changes.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-113"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -56,7 +59,10 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-112"
 # advisory and moves `LEAF_PROMPT_CONTRACT_VERSION` alone. The drift pin names each one's members.
 # `compile-verify-8` (issue #737): the reviewer's scope loses V2 with the IR's `algorithm` section,
 # and it is seeded no `algorithm` example.
-COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-8"
+# `compile-verify-9` (issue #750 PR-3): the reviewer is seeded two of the four parts of the split
+# phase contract, `phase_01_compile_ir_schema.md` and `phase_01_compile_verify.md`, and its
+# template points at them; no verification item or rubric line changes.
+COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
 # Before bumping this for a change to H7b of `workshop_generate_verify_harness.txt`: three seeded
 # defects in a harness's reading operations (a case emitting its own literals, a getter returning
 # a default, a refused read keeping the previous case) pass every host predicate, and a replayed

@@ -6862,6 +6862,10 @@ class Conductor:
         published operations from the IR's `drive` block, and the phase contract states that block
         whole (issue #589 PR-1a).
 
+        The phase contract is four files (issue #750 PR-3): this phase's main file, the IR schema,
+        the deterministic gates and the reviewer's part. The producer is seeded all four, each
+        under its own key, so it reads every rule its IR is judged by.
+
         The registry catalog itself is NOT inlined: the two facts a producer takes from it — the
         dependency closure and the published operation names — reach it already host-resolved, as
         `dependency_graph_document` and (through the unfenced `<dependency_facts>` block) the
@@ -6880,8 +6884,15 @@ class Conductor:
             "dependency_graph_document": self._leaf_repo_document(
                 f"{refs.ir_ref}/dependency_graph.json", "dependency_graph"),
             "profile_spec_document": self._leaf_profile_spec_document(refs),
+            # The phase contract is four files (issue #750 PR-3): the producer is seeded all four.
             "phase_contract_document": self._leaf_framework_document(
                 WORKFLOW_PHASE_DOC_BY_STEP["compile"], "phase_contract"),
+            "ir_schema_document": self._leaf_framework_document(
+                "docs/workflow/phases/phase_01_compile_ir_schema.md", "ir_schema"),
+            "compile_gates_document": self._leaf_framework_document(
+                "docs/workflow/phases/phase_01_compile_gates.md", "compile_gates"),
+            "compile_verify_contract_document": self._leaf_framework_document(
+                "docs/workflow/phases/phase_01_compile_verify.md", "compile_verify_contract"),
         }
 
     def _build_leaf_compile_verify_context(self, refs: NodeRefs) -> dict[str, str]:
@@ -6890,11 +6901,11 @@ class Conductor:
         It reads the IR under review and the host-resolved published surface — operation names and
         each dependency's `public_api` ABI (which the
         producer receives through `<dependency_facts>` instead; the reviewer gets the raw sidecar
-        because `build_launch_request` attaches the surface to the authoring substep only). The
-        severity rubric is NOT a separate slice here: it is a subsection of the phase contract
-        this context already inlines in full, and inlining it twice would state one rule in two
-        places inside one prompt."""
-        from tools.orchestration_runtime import WORKFLOW_PHASE_DOC_BY_STEP
+        because `build_launch_request` attaches the surface to the authoring substep only). Of
+        the phase contract's four files (issue #750 PR-3) it is seeded two: the IR schema and the
+        reviewer's own part, which carries the verification items and the severity rubric. The
+        rubric is NOT a separate slice here: it is a subsection of that part, and seeding it twice
+        would state one rule in two places."""
         return {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
@@ -6906,8 +6917,13 @@ class Conductor:
                 f"{refs.ir_ref}/spec.ir.yaml", "ir"),
             "dependency_surface_document": self._leaf_node_document(
                 f"{refs.ir_ref}/dependency_surface.json", "dependency_surface"),
-            "phase_contract_document": self._leaf_framework_document(
-                WORKFLOW_PHASE_DOC_BY_STEP["compile"], "phase_contract"),
+            # Two of the phase contract's four files (issue #750 PR-3): the schema and the
+            # reviewer's own part. Not the producer's part and not the gates', which ran
+            # before this leaf was launched.
+            "ir_schema_document": self._leaf_framework_document(
+                "docs/workflow/phases/phase_01_compile_ir_schema.md", "ir_schema"),
+            "compile_verify_contract_document": self._leaf_framework_document(
+                "docs/workflow/phases/phase_01_compile_verify.md", "compile_verify_contract"),
         }
 
     #: The IR sections every node's document must carry, and the one more a node that publishes
@@ -7536,6 +7552,9 @@ class Conductor:
             "dependency_graph_document": "dependency_graph.json",
             "profile_spec_document": "profile_spec.yaml",
             "phase_contract_document": "phase_01_compile.md",
+            "ir_schema_document": "phase_01_compile_ir_schema.md",
+            "compile_gates_document": "phase_01_compile_gates.md",
+            "compile_verify_contract_document": "phase_01_compile_verify.md",
         }),
     }
     #: The host-composed orientation the pure template splices in, seeded as files.
@@ -9052,7 +9071,8 @@ class Conductor:
             "deps_document": "deps.yaml",
             "ir_document": "spec.ir.yaml",
             "dependency_surface_document": "dependency_surface.json",
-            "phase_contract_document": "phase_01_compile.md",
+            "ir_schema_document": "phase_01_compile_ir_schema.md",
+            "compile_verify_contract_document": "phase_01_compile_verify.md",
         }),
         ("generate", "verify", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",

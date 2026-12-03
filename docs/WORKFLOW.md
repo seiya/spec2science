@@ -28,6 +28,9 @@ Optimization (`Tune`) and promotion (`Promote`) are removed from the required pa
 
 - [workflow/phases/phase_00_spec.md](workflow/phases/phase_00_spec.md): 0 Spec (manual)
 - [workflow/phases/phase_01_compile.md](workflow/phases/phase_01_compile.md): 1 Compile
+  - [workflow/phases/phase_01_compile_ir_schema.md](workflow/phases/phase_01_compile_ir_schema.md): the `spec.ir.yaml` schema
+  - [workflow/phases/phase_01_compile_gates.md](workflow/phases/phase_01_compile_gates.md): the `Compile.static` gates
+  - [workflow/phases/phase_01_compile_verify.md](workflow/phases/phase_01_compile_verify.md): `Compile.verify` and the severity rubric
 - [workflow/phases/phase_02_generate.md](workflow/phases/phase_02_generate.md): 2 Generate
 - [workflow/phases/phase_03_build.md](workflow/phases/phase_03_build.md): 3 Build
 - [workflow/phases/phase_04_validate.md](workflow/phases/phase_04_validate.md): 4 Validate

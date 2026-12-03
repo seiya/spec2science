@@ -5,9 +5,11 @@ version of the transformation that turns them into an output. The LLM half of th
 `LEAF_PROMPT_CONTRACT_VERSION`, whose coupled surface `test_leaf_prompt_contract_drift.py` pins.
 This module pins the REST:
 
-* `COMPILE_INLINED_DOCUMENTS_VERSION` — the three documents the compile pair inlines IN FULL
-  (`phase_01_compile.md`, the two IR examples; the `impl_defaults` schema was the fourth until
-  R4-a PR-3, issue #284, which deleted it with the IR section). The prompt drift
+* `COMPILE_INLINED_DOCUMENTS_VERSION` — the documents the compile pair is seeded IN FULL: the
+  four parts of the compile phase contract since issue #750 PR-3 split `phase_01_compile.md`
+  (the producer is seeded all four, the reviewer the IR schema and its own part); before it the
+  one file, and the two IR examples until issue #737 (the `impl_defaults` schema was a member
+  until R4-a PR-3, issue #284, which deleted it with the IR section). The prompt drift
   test refuses to pin them under `LEAF_PROMPT_CONTRACT_VERSION` because a bump of THAT version
   has two side effects (it stops `_resolve_exemplar_source` offering earlier-version exemplars
   and refuses `--resume` across it); a bump of this one has exactly one effect — every node's
@@ -67,6 +69,10 @@ def _digest(members: dict[str, str]) -> str:
 # (`Conductor._build_leaf_compile_context`).
 COMPILE_INLINED_DOCUMENTS: dict[str, str] = {
     "phase_contract_document": ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"],
+    # The other three parts of the compile phase contract (issue #750 PR-3).
+    "ir_schema_document": "docs/workflow/phases/phase_01_compile_ir_schema.md",
+    "compile_gates_document": "docs/workflow/phases/phase_01_compile_gates.md",
+    "compile_verify_contract_document": "docs/workflow/phases/phase_01_compile_verify.md",
 }
 
 
@@ -1060,6 +1066,11 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # `io_contract.inputs` / `outputs` / `semantic_dependency` out of `phase_01_compile.md`; V9's
     # route admits a `state` binding; the two `algorithm` examples leave the tuple.
     "compile-docs-39": "15458d10664bd145ff884054d274a06e08d4a76f1235935f414d653332ae8de3",
+    # compile-docs-40 (issue #750 PR-3): `phase_01_compile.md` is split into four files — it,
+    # `phase_01_compile_ir_schema.md`, `phase_01_compile_gates.md`, `phase_01_compile_verify.md`
+    # — and the tuple's one member becomes four. The split is verbatim except cross-references
+    # that name the part a moved passage is in, and the authored leads; no rule changes.
+    "compile-docs-40": "d3ffd99d713904184f4e1755d608763011df44ecbf7853b9b7b135df0d2d48f5",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -2919,7 +2930,8 @@ class TransformationDriftTests(unittest.TestCase):
                                  f"{case.name}: two pinned versions share a digest")
 
     def test_the_compile_documents_are_the_ones_the_builder_inlines(self) -> None:
-        """The census half for the compile pair: the three documents pinned here are exactly
+        """The census half for the compile pair: the documents pinned here (the four parts of the
+        compile phase contract since issue #750 PR-3) are exactly
         the static keys of the compile producer's context that the prompt drift test does NOT
         pin, and each is read from the path this table names (a renamed file would otherwise
         keep an old pin green over a document nobody inlines any more)."""
@@ -2930,10 +2942,50 @@ class TransformationDriftTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertTrue((_REPO / rel).is_file(), rel)
                 self.assertIn(f'"{key}"', builder)
-                # The phase document is read through the runtime's table; the other two by
-                # their literal path.
+                # The phase document is read through the runtime's table; the other three
+                # parts by their literal path.
                 self.assertIn(rel if key != "phase_contract_document"
                               else 'WORKFLOW_PHASE_DOC_BY_STEP["compile"]', builder)
+
+    @staticmethod
+    def _builder_documents(name: str) -> set[str]:
+        """The `docs/**.md` documents one `Conductor` context builder names, read from its AST
+        in the spellings the builders use (a literal path, a `WORKFLOW_PHASE_DOC_BY_STEP[...]`
+        subscript), as `test_leaf_wiring._inlined_repo_documents` reads all of them."""
+        import ast
+        import re
+        import textwrap
+        tree = ast.parse(textwrap.dedent(inspect.getsource(getattr(wc.Conductor, name))))
+        func = tree.body[0]
+        body = func.body[1:] if ast.get_docstring(func) is not None else func.body
+        doc_re = re.compile(r"docs/[\w./-]+\.md")
+        found: set[str] = set()
+        for stmt in body:
+            for sub in ast.walk(stmt):
+                if (isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+                        and doc_re.fullmatch(sub.value)):
+                    found.add(sub.value)
+                elif (isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name)
+                        and sub.value.id == "WORKFLOW_PHASE_DOC_BY_STEP"
+                        and isinstance(sub.slice, ast.Constant)):
+                    found.add(ort.WORKFLOW_PHASE_DOC_BY_STEP[sub.slice.value])
+        return found
+
+    def test_the_parts_on_disk_are_the_documents_the_producer_is_seeded(self) -> None:
+        """Issue #750 PR-3: the coverage row of `COMPILE_CONTRACT_PARTS`'s `glob`. Every
+        `phase_01_compile*.md` on disk is a document the producer's builder seeds and this
+        module's digest covers, and the two the reviewer's builder seeds are among them. A fifth
+        part added under `docs/` that no leaf is seeded and no digest covers is red here; so is
+        a part the producer stops being seeded."""
+        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
+        parts = set(COMPILE_CONTRACT_PARTS)
+        self.assertEqual(len(parts), 4, parts)
+        self.assertEqual(parts, set(COMPILE_INLINED_DOCUMENTS.values()))
+        self.assertEqual(parts, self._builder_documents("_build_leaf_compile_context"))
+        reviewer = self._builder_documents("_build_leaf_compile_verify_context")
+        self.assertEqual(reviewer, {"docs/workflow/phases/phase_01_compile_ir_schema.md",
+                                    "docs/workflow/phases/phase_01_compile_verify.md"})
+        self.assertLessEqual(reviewer, parts)
 
 
 # --- the inlined-document census ------------------------------------------------------
@@ -2964,6 +3016,10 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     # The eight keys `validate.judge` alone declared (`io_contract_document`, the run's six
     # documents and `raw_evidence_excerpt_document`) went with it in issue #724 PR-2.
     "phase_contract_document": "compile-docs",
+    # The other three parts of the compile phase contract (issue #750 PR-3).
+    "ir_schema_document": "compile-docs",
+    "compile_gates_document": "compile-docs",
+    "compile_verify_contract_document": "compile-docs",
     "severity_rubric_document": "contract",
     "runner_output_contract_document": "contract",
     "gate_guards_document": "contract",
