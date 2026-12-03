@@ -3555,7 +3555,9 @@ def _validate_io_contract_file(
         # requirement details, the schema author — takes the FIRST entry; a second one would be
         # read by nothing at runtime, so a variable declared only there would look declared and
         # be captured by nothing (a round-3 reviewer constructed it against the `algorithm`
-        # state-variable clause issue #737 deleted; zero occurrences in the corpus).
+        # state-variable clause issue #737 deleted; zero occurrences in the corpus). Since that
+        # clause went it is repair guidance rather than a defense: a leaf gains nothing toward
+        # done by a second entry, whose variables no predicate can read.
         if snapshot_variables or snapshot_required:
             violations.append(
                 f"{contract_path}:raw_requirements.required_evidence[{idx}] declares "

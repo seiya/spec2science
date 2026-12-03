@@ -1059,7 +1059,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # compile-docs-39 (issue #737): the `algorithm` section, V2, its gates and
     # `io_contract.inputs` / `outputs` / `semantic_dependency` out of `phase_01_compile.md`; V9's
     # route admits a `state` binding; the two `algorithm` examples leave the tuple.
-    "compile-docs-39": "d0bbd5ecf6b8fe7e5943cab09e7618d88125ad6246cebf0db6bae59eda153481",
+    "compile-docs-39": "15458d10664bd145ff884054d274a06e08d4a76f1235935f414d653332ae8de3",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

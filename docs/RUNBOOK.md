@@ -443,7 +443,7 @@ an isolated `CODEX_HOME`; both went with the leaf hook layer in Z4 (issue #171).
 
 ## 1. Input and artifacts (minimal)
 - Input: `controlled_spec.md` (physics / algorithm definition) / `tests.md` (case expansion / execution conditions / judgment thresholds) / `deps.yaml` (dependency declaration)
-- Generated (Compile): `spec.ir.yaml` (**a single structural IR**: integrating the case / algorithm / io_contract / dependency sections; it names no implementation target)
+- Generated (Compile): `spec.ir.yaml` (**a single structural IR**: integrating the case / io_contract / dependency sections; it names no implementation target)
 - Generated (Generate): the source of `model` (physics computation) and `runner` (execution / judgment coordination)
 - Generated (Build): the binary (`binary/<binary_id>/bin/`)
 - Output (Validate): `perf.json` / `verdict.json` / `aggregate_verdict.json` / `summary.json`
@@ -540,7 +540,7 @@ an isolated `CODEX_HOME`; both went with the leaf hook layer in Z4 (issue #171).
 | Dependency resolution fail (unregistered / unimplemented / compatibility violation) | `deps.yaml` / `spec_catalog.yaml` |
 | Dependency block (`fail` of a lower `node`) | the lower `node` |
 | Compile verification fail (IR structural invariant violation) | `Compile` (and `Spec` as needed) |
-| Generate verification fail (the source disagrees with what the spec states, or on a harness node with the runner-output contract or the IR's surface, cases or predicates) | `Generate`; a `major` names an input: `Spec` when `controlled_spec.md` and `tests.md` contradict each other, `Compile` when the harness reviewer names the IR |
+| Generate verification fail (the source disagrees with what the spec states, or on a harness node with the runner-output contract or the IR's surface, cases or predicates) | `Generate`; a `major` names an input: `Spec` when `controlled_spec.md` and `tests.md` contradict each other or `controlled_spec.md` states nowhere an operation's defining math, `Compile` when the harness reviewer names the IR |
 | Build failure (compile error) | `Generate` (deterministically go back to Generate) |
 | Physics fail (the execution result is a judgment failure) | one of `Generate` / `Compile` / `Spec` — the escalate diagnostician's directive names it in `prod`; `dev` fails it closed |
 | Validate structural fail (the run's primary evidence is missing or malformed) | `Generate` (code-quality problem) |

@@ -834,11 +834,15 @@ class PureRenderTests(unittest.TestCase):
         # finding the definition names is code-subject, and the rubric's own tie-break sends an
         # unsettled subject to `minor` — so an input that cannot be met looped the producer
         # instead of stopping (round 3 of issue #143). Since issue #724 PR-3 the model reviewer
-        # reads no IR, and its one input-side case is the rubric's spec/tests contradiction,
-        # named here as the rubric names it rather than re-enumerated beside it.
+        # reads no IR, and its input-side cases are the rubric's spec/tests contradiction and,
+        # since issue #737 took the algorithm out of the IR (V2 judged it at Compile until
+        # then), a spec that states nowhere an operation's defining math — named here as the
+        # rubric names them rather than re-enumerated beside it.
         self.assertIn("where the Controlled Spec and its tests contradict each other on what "
-                      "the source must compute, report it, name the input in `last_fail_reason`, "
-                      "and let the seeded severity rubric grade it", prompt)
+                      "the source must compute, or where the Controlled Spec states nowhere the "
+                      "defining math of an operation the source must compute (so the source's "
+                      "arithmetic is held to nothing), report it, name the input in "
+                      "`last_fail_reason`, and let the seeded severity rubric grade it", prompt)
         # The refused wording, in the exact spelling this issue removed: it told the reviewer to
         # decide the value from the defect, which is the whole defect.
         self.assertNotIn("the severity the defect warrants", prompt)
@@ -1004,7 +1008,14 @@ class PureRenderTests(unittest.TestCase):
         #     moved AFTER its list of code findings. Placed before it, the list read as what
         #     `critical` names, so (4) failed in the other direction (a sign error graded
         #     `critical`). Nothing else in the slice moved; (1)-(9) answer as above.
-        "generate": "f1cee468bd37aa022fca051bfc8cc6e2ed67ba8be25c89198b6713a21bd5b2ca",
+        #   READ again (issue #737 review round 3, 2026-12-03): `major` names a second input
+        #     case, a `controlled_spec.md` that states nowhere the defining math of an
+        #     operation the sources must compute (V2 held it at Compile until #737). (1) it is
+        #     chosen by repair: no re-run of the producer can supply missing spec math. (3) it
+        #     names an input, reachable (no gate makes it so), and RUNBOOK §3-1's row routes it
+        #     to `Spec`. (9) `minor`'s "a missing or added result-changing operation" is a code
+        #     defect against stated math, not missing math. (2), (4)-(8) unchanged.
+        "generate": "3e74d1b3591746616a3101a8c72e62212101f34f75bdeaeb0b3d70b3f996a954",
     }
 
     def test_each_rubric_section_number_is_a_heading_of_its_phase_doc(self) -> None:
@@ -1533,10 +1544,11 @@ class PureRenderTests(unittest.TestCase):
         # contradict, `Compile` when the harness reviewer names the IR). READ: it attributes a
         # value the rubric chose to its repair phase; nothing assigned. Re-taken in issue #737
         # (2026-12-03) when the row's harness clause named the runner-output contract and the
-        # IR's surface, cases or predicates for "the IR" (#756). READ: still attributes; nothing
-        # assigned.
+        # IR's surface, cases or predicates for "the IR" (#756), and again (round 3) when its
+        # `Spec` route took a spec that states nowhere an operation's defining math. READ:
+        # still attributes a value the rubric chose to its repair phase; nothing assigned.
         ("docs/RUNBOOK.md: | Generate verification fail (the source disagrees with what"
-         " #bb468b1fe0ca"),
+         " #fa1151366998"),
         # Issue #724 PR-3 (2026-11-26): phase_01's paragraph on what reopens `Compile` replaced
         # its `Validate.judge` sentence, and ends naming the harness reviewer's `major` that
         # names the IR as reaching `Compile` the same way in `prod`. READ: it routes; nothing

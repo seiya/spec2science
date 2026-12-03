@@ -1245,7 +1245,7 @@ PINNED: dict[str, str] = {
     # writes no `algorithm` section and is seeded no `algorithm` example; `Generate.generate`'s
     # rule 5 and the two language fragments decide a dependency call's sink from the
     # `Controlled Spec`; V9's route admits a `state` binding; the harness leaves read the spec.
-    "leaf-112": "9a26a3594ed7d153bb1f1cca6e4e687ab978789d2dce438fedb68874a48b60cd",
+    "leaf-112": "d6e0d252090283830a85bf4cd48464cf364967361b136dcbc348c1e78862a662",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1361,7 +1361,7 @@ PINNED_READER: dict[str, str] = {
     "generate-verify-17": "aaa2b462d8285c93c073c235677d1476cc83622dcec05eb4b560c8d8613dac80",
     # generate-verify-18 (issue #756; #750 O4 (a)): the harness reviewer judges code against
     # the spec — H2's route, H4 spec reflection, H4b output consistency; H9 deleted.
-    "generate-verify-18": "065cb5f3d1c3cc02676c7c2d62e29294048d395aa6edd37623302d67deacce5f",
+    "generate-verify-18": "5b21deac37204e711ca592ad6795f8526e479c39c8f786a668f83f171525e7bb",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

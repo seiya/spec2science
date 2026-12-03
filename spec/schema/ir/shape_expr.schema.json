@@ -8,7 +8,7 @@
     {
       "title": "scalar literal",
       "x-shape-form": "scalar",
-      "description": "The literal token 'scalar' (case-insensitive). Use for 0-dimensional / single-value temporaries.",
+      "description": "The literal token 'scalar' (case-insensitive). Use for a 0-dimensional / single-value variable.",
       "pattern": "^[Ss][Cc][Aa][Ll][Aa][Rr](?![\\s\\S])"
     },
     {

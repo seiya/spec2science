@@ -24652,7 +24652,7 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
         # byte-identical, READ 2026-11-26. Re-keyed for issue #737 (rule 2: the IR restates no
         # algorithm; rule 8: V9's route admits a `state` binding): rule 3 byte-identical, READ
         # 2026-12-03.
-        "tools/prompt_templates/workshop_compile_generate.txt:a228c26bca86defc":
+        "tools/prompt_templates/workshop_compile_generate.txt:b8554dcd513bc4e6":
             "rule 3 of the WORKSHOP template's one-line authoring-rules paragraph (the pure "
             "template's copy, keyed `pure_compile_generate.txt:ada2f1d75e4db710`, went with it "
             "in issue #534 PR-J4-b; the workshop paragraph differs in rules 1-2, 4-8, so the "

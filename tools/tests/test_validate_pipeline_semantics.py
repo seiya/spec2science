@@ -10070,7 +10070,9 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
                          "was written from it"),
                         "`loop`, `history`, `restart_points` or `distribute` reference",
                         "another input the", "the `drive.step` list entry a case selects",
-                        "same value in every case", "needs no route"):
+                        "no dummy receiving it", "holds that value in every case",
+                        "needs no route",
+                        "the schema requires for an array an operation reads and writes"):
                 with self.subTest(where=where, ref=ref):
                     self.assertIn(ref, text)
 
