@@ -40,13 +40,23 @@ from typing import Any, NamedTuple
 # is spec-relative. `leaf-110` (issue #724, after PR-3): the openmp reviewer paragraph names a
 # pinned or switched-off region as a finding again. `leaf-111` (issue #724, after R-V): that
 # region is one switched off on EVERY tested case, in the reviewer and the producer paragraph.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-111"
+# `leaf-112` (issue #737; issue #756): the IR restates no algorithm — the compile producer writes
+# no `algorithm` section and is seeded no `algorithm` example, `Generate.generate`'s rule 5 and
+# the two language fragments decide a dependency call's sink from the `Controlled Spec`, V9's
+# route admits a `state` binding, and the harness leaves read the spec. The same version carries
+# its review rounds: V9's route is a principle with examples and an exception for an input the
+# `Controlled Spec` itself fixes inside an operation, the exemplar header names
+# `controlled_spec.md` for the algorithm, and phase_02's rubric and on-failure text name the
+# missing-math `major`.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-112"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
 # (`tools/derivation.py`), so a bump re-derives that phase of every node. A producer's text is
 # advisory and moves `LEAF_PROMPT_CONTRACT_VERSION` alone. The drift pin names each one's members.
-COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-7"
+# `compile-verify-8` (issue #737): the reviewer's scope loses V2 with the IR's `algorithm` section,
+# and it is seeded no `algorithm` example.
+COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-8"
 # Before bumping this for a change to H7b of `workshop_generate_verify_harness.txt`: three seeded
 # defects in a harness's reading operations (a case emitting its own literals, a getter returning
 # a default, a refused read keeping the previous case) pass every host predicate, and a replayed
@@ -63,7 +73,15 @@ COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-7"
 # `generate-verify-17` (issue #724, after R-V): that region is one switched off on EVERY tested
 # case. An `if(...)` clause true on one tested case runs at each run's width there and is not a
 # finding; R-V's replay rejected a correct source on exactly that reading of the 16 text.
-GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-17"
+# `generate-verify-18` (issue #756; #750 O4 (a)): the harness reviewer is spec-relative — H2's
+# route is the Controlled Spec's or the tests', H4 judges spec reflection and H4b output
+# consistency, H9 (target lowering) is deleted; the IR is read for the published surface, the
+# case set and the predicates. One constant for every shape (#750 §14 item 8; O20's per-shape
+# constants are PR-5). The same version carries issue #737's successor to V2's missing-math
+# case: the model reviewer's input side names a `controlled_spec.md` that states nowhere the
+# defining math of an operation the source must compute, which the rubric grades `major`, and
+# the harness reviewer's H2 files a runtime input the spec and tests give no role under it.
+GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).

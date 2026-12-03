@@ -37,7 +37,6 @@ try:
     # and nothing back, so this introduces no cycle.
     from tools.raw_evidence_excerpt import (
         normalize_raw_evidence_artifact as _normalize_raw_evidence_artifact,
-        normalize_raw_evidence_spelling as _normalize_raw_evidence_spelling,
     )
     # leaf_contract is stdlib-only, so importing it here introduces no cycle.
     from tools.leaf_contract import (
@@ -71,7 +70,6 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     # and nothing back, so this introduces no cycle.
     from tools.raw_evidence_excerpt import (
         normalize_raw_evidence_artifact as _normalize_raw_evidence_artifact,
-        normalize_raw_evidence_spelling as _normalize_raw_evidence_spelling,
     )
     from tools.leaf_contract import (
         is_pure_request as _leaf_contract_is_pure_request,
@@ -128,60 +126,6 @@ RAW_EVIDENCE_ROUTING_REMEDY = (
     '— is not an evidence artifact at all: it lives in case.test_case_set[].inputs, which '
     'the host holds, and is never a snapshot variable'
 )
-# The raw-evidence tokens an IR used to be able to name that no Generate contract
-# produces (issue #235; `metrics_basis.json` since issue #582).
-# `evidence_ref` is an open vocabulary (`perf.json` is in use), so it is not closed to an enum;
-# only the retired tokens are refused, by name, so a leaf that reaches for it is
-# redirected at Compile instead of failing closed at Validate.execute.
-RETIRED_RAW_EVIDENCE_ARTIFACTS = {"execution_trace.json", "metrics_basis.json"}
-ALGORITHM_EXECUTION_MODES = {"sequence", "conditional", "iterative", "columnwise"}
-# The converse of the `iterative => non-empty iteration_contract` coupling, as a CLOSED set of
-# keys rather than "non-empty under a non-repeating mode". A survey of the 184 spec.ir.yaml in the
-# tree (29 current + 155 archived) found 19 non-empty `iteration_contract`s under a non-iterative
-# mode, of which 15 are legitimate non-loop shapes — negative declarations
-# (`{applies: false, rationale}`, `{kind: none, reason}`), fixed stage compositions (SSPRK2's 2
-# stages, correctly `sequence`), and the harness `case_loop` dispatch (correctly `conditional`) —
-# so the broad form false-positives on 15 of its 19 hits. The 4 true positives all instead carried
-# a loop-counter key AND `stop_condition`; that conjunction is what this gate checks.
-ITERATION_LOOP_COUNTER_KEYS = {"loop_variable", "counter", "index_variable"}
-ITERATION_STOP_CONDITION_KEY = "stop_condition"
-# The modes that ALLOW a repeated body, so a loop-shaped contract does not contradict them.
-# `columnwise` is here deliberately: a per-column sweep is itself a repetition, so a column node
-# may author that sweep as a loop. Flagging it would steer every such node onto `iterative` (the
-# only remedy this message can offer), which puts it out of reach of the
-# `columnwise => >=1 column_process step` coupling. Stated as the ALLOWED set rather than the
-# denied one so that an IR with a missing or misspelled `execution_mode` still gets this finding
-# alongside the enum violation.
-ITERATION_CONTRACT_REPEATING_MODES = ("iterative", "columnwise")
-
-
-def _iteration_contract_key_is_declared(value: object) -> bool:
-    """Whether an `iteration_contract` key states a value or is an empty plug-hole.
-
-    `{applies: false, loop_variable: null, stop_condition: null}` is a NEGATIVE declaration in the
-    same family as `{applies: false, rationale: ...}`, not a loop: the keys are present but declare
-    nothing. Reading presence alone would fail that IR while its rationale-worded twin passes.
-
-    Every spelling that lands falsy is an empty plug-hole, matching how the toolchain gate reads a
-    present-but-empty key (`null`, the bare key, YAML-1.1 `no`/`off`, `0`, `[]`, `""`) — a loop
-    counter named `0` or `[]` states no counter. A string is measured stripped, so an
-    all-whitespace value is empty too."""
-    if isinstance(value, str):
-        return bool(value.strip())
-    return bool(value)
-ALGORITHM_STEP_KINDS = {
-    "boundary_apply",
-    "reconstruct",
-    "flux_compute",
-    "source_term",
-    "time_integrate",
-    "column_process",
-    "pointwise_process",
-    "iterative_solve",
-    "filter",
-    "reduction",
-    "diagnostic",
-}
 
 
 def _make_quality_check_applies(build_system: str | None, language: str | None) -> bool:
@@ -1790,7 +1734,7 @@ def _validate_component_generated_surface(
 
 # The floor applies to leaf-authored physics only. `infrastructure/` is the host's measurement
 # harness — its ~20 counted loops are timing/reduction bookkeeping that must not be forced to
-# parallelize (the same reason `_validate_local_operation_lowering` exempts it). Restricting to a
+# parallelize. Restricting to a
 # positive list also keeps a future spec_kind fail-open. (`profile/` used to be named here as a
 # second exemption; since issue #175 no profile IR is authored at all, so the exclusion is dead
 # rather than load-bearing.)
@@ -2235,28 +2179,6 @@ _PARSED_YAML_LOCK = threading.Lock()
 _PARSED_YAML_MISS = object()   # a document may parse to None, which is a hit like any other
 
 
-# A section of the IR document (`algorithm:`, `io_contract:`, ...) and the document itself are both
-# plain dicts, so handing the whole document to a helper that looks its keys up at section level is
-# invisible at the call site: the lookup misses, the helper returns None, and everything below it is
-# dead. Three gates were silently dormant for exactly this reason (`_plan_dependency_node_key`,
-# `_validate_problem_state_array_usage`, and the tests.md path resolution that fed
-# `_validate_tests_verdict_summary_consistency`). The guard
-# below discriminates the two shapes on keys that occur at document level only: `schema_version`, and
-# the section's own name (no section of any of the 116 certified IRs contains either).
-_IR_DOCUMENT_ONLY_KEYS = ("schema_version",)
-
-
-def _require_ir_section(contract: dict[str, Any], section: str) -> dict[str, Any]:
-    """Raise if the whole IR document is passed where the named section is expected."""
-    markers = [key for key in (section, *_IR_DOCUMENT_ONLY_KEYS) if key in contract]
-    if markers:
-        raise ValueError(
-            f"IR document passed where the `{section}` section was expected "
-            f"(document-level keys present: {markers}); unwrap it with _ir_section() first"
-        )
-    return contract
-
-
 def _ir_document_for_execution(
     repo_root: Path, execution: NodeExecution
 ) -> dict[str, Any] | None:
@@ -2326,48 +2248,6 @@ def _ir_document_path_for_execution(
     if ir_dir is None:
         return None
     return ir_dir / "spec.ir.yaml"
-
-
-def _algorithm_state_contract(contract: dict[str, Any]) -> dict[str, Any] | None:
-    """The state contract, read from the `algorithm:` SECTION (never the whole document)."""
-    _require_ir_section(contract, "algorithm")
-
-    state_contract = contract.get("state_contract")
-    if isinstance(state_contract, dict):
-        return state_contract
-
-    update_semantics = contract.get("update_semantics")
-    if isinstance(update_semantics, dict) and any(
-        key in update_semantics
-        for key in (
-            "state_variables",
-            "required_update_paths",
-            "diagnostics_from_state",
-            "fallback_policy",
-        )
-    ):
-        return update_semantics
-
-    state_variables = contract.get("state_variables")
-    required_update_paths = contract.get("required_update_paths")
-    diagnostics_from_state = contract.get("diagnostics_from_state")
-    fallback_policy = contract.get("fallback_policy")
-    if any(
-        value is not None
-        for value in (
-            state_variables,
-            required_update_paths,
-            diagnostics_from_state,
-            fallback_policy,
-        )
-    ):
-        return {
-            "state_variables": state_variables,
-            "required_update_paths": required_update_paths,
-            "diagnostics_from_state": diagnostics_from_state,
-            "fallback_policy": fallback_policy,
-        }
-    return None
 
 
 def _tests_path_for_execution(repo_root: Path, execution: NodeExecution) -> Path | None:
@@ -3531,17 +3411,6 @@ def _raw_requirements_for_execution(
     return raw_requirements
 
 
-def _retired_raw_evidence_artifact(evidence_ref: str) -> str | None:
-    """The retired artifact name an ``evidence_ref`` points at, or None.
-
-    Reads the token through the spelling rule ``normalize_raw_evidence_artifact``
-    applies to a ``required_evidence[].artifact`` and then drops one leading ``raw/``,
-    so the two gates share one normalizer instead of restating it.
-    """
-    normalized = _normalize_raw_evidence_spelling(evidence_ref).removeprefix("raw/")
-    return normalized if normalized in RETIRED_RAW_EVIDENCE_ARTIFACTS else None
-
-
 def _required_raw_evidence(
     repo_root: Path, execution: NodeExecution
 ) -> set[str]:
@@ -3601,33 +3470,6 @@ def _state_snapshot_required(repo_root: Path, execution: NodeExecution) -> bool:
     return default_required
 
 
-def _algorithm_state_variable_names(ir: Any) -> list[str]:
-    """The names the IR's state contract declares under `state_variables[]` (object form
-    `{name, ...}` or a bare string), in order, deduplicated; `[]` when the `algorithm` section
-    is absent or declares none. Read through `_algorithm_state_contract` — the same resolution
-    order the multi-dimensional contract gate uses (`state_contract`, then `update_semantics`,
-    then the direct children of `algorithm`) — so the two gates cannot read two contracts."""
-    algorithm = ir.get("algorithm") if isinstance(ir, dict) else None
-    if not isinstance(algorithm, dict):
-        return []
-    # The same unwrapping `_validate_algorithm_contract_file` does before ITS read: a section that
-    # carries a document-level key (`schema_version`, `algorithm`) would trip `_require_ir_section`,
-    # and swallowing that raise here made this clause vacuous on exactly the shape the other gate
-    # tolerates — a round-2 reviewer planted `algorithm.schema_version` and the ⊆ clause went dark
-    # while the multi-dimensional gate still read the contract. Drop the markers, never the read.
-    markers = {"algorithm", *_IR_DOCUMENT_ONLY_KEYS} & set(algorithm)
-    if markers:
-        algorithm = {k: v for k, v in algorithm.items() if k not in markers}
-    contract = _algorithm_state_contract(algorithm)
-    raw = contract.get("state_variables") if isinstance(contract, dict) else None
-    out: list[str] = []
-    for v in (raw if isinstance(raw, list) else []):
-        name = v if isinstance(v, str) else (v.get("name") if isinstance(v, dict) else None)
-        if isinstance(name, str) and name.strip() and name.strip() not in out:
-            out.append(name.strip())
-    return out
-
-
 def _validate_io_contract_file(
     repo_root: Path, contract_path: Path, violations: list[str]
 ) -> None:
@@ -3644,102 +3486,17 @@ def _validate_io_contract_file(
         violations.append(f"{contract_path}: must be json object")
         return
 
-    # tests.md is referenced from `meta.source_refs.tests`, outside the `io_contract` section.
-    tests_path = _tests_path_from_ir_document(repo_root, contract)
-    # The declared `algorithm.state_variables`, for the snapshot-coverage rule below (Z6, issue
-    # #255).
-    declared_state_variables = _algorithm_state_variable_names(contract)
     # `state_history`, `step_series` and `restart_points` are admitted on every IR (issue #644
     # P4b): `drive_violations` (h) pins them to `drive.loop` / `drive.history` /
     # `drive.restart_points` on a node that carries `drive`, and an IR with none is an
     # `infrastructure` node's (a `component` / `problem` IR without `drive` is refused by the
     # same gate), whose own runner commits the records its suite judges.
 
-    output_items: list[tuple[int, dict[str, Any]]] = []
+    # `io_contract.inputs`, `outputs` and `semantic_dependency` had no reader (issue #737)
+    # and left the IR with the `algorithm` section.
     io_contract = contract.get("io_contract")
     if not isinstance(io_contract, dict):
         violations.append(f"{contract_path}:io_contract must be object")
-    else:
-        inputs = io_contract.get("inputs")
-        if not isinstance(inputs, list):
-            violations.append(f"{contract_path}:io_contract.inputs must be list")
-        else:
-            for idx, item in enumerate(inputs):
-                if not isinstance(item, dict):
-                    violations.append(
-                        f"{contract_path}:io_contract.inputs[{idx}] must be object"
-                    )
-                    continue
-                name = item.get("name")
-                if not isinstance(name, str) or not name.strip():
-                    violations.append(
-                        f"{contract_path}:io_contract.inputs[{idx}].name must be non-empty string"
-                    )
-                evidence_ref = item.get("evidence_ref")
-                if not isinstance(evidence_ref, str) or not evidence_ref.strip():
-                    violations.append(
-                        f"{contract_path}:io_contract.inputs[{idx}].evidence_ref must be non-empty string"
-                    )
-                elif _retired_raw_evidence_artifact(evidence_ref) is not None:
-                    violations.append(
-                        f"{contract_path}:io_contract.inputs[{idx}].evidence_ref {evidence_ref!r} "
-                        f"names no raw-evidence artifact the workflow produces; "
-                        f"{RAW_EVIDENCE_ROUTING_REMEDY}"
-                    )
-                shape_expr = item.get("shape_expr")
-                if shape_expr is not None and (
-                    not isinstance(shape_expr, str) or not shape_expr.strip()
-                ):
-                    violations.append(
-                        f"{contract_path}:io_contract.inputs[{idx}].shape_expr must be non-empty string when present"
-                    )
-                elif isinstance(shape_expr, str):
-                    ok_shape, _, shape_err = _parse_shape_expr(shape_expr)
-                    if not ok_shape:
-                        violations.append(
-                            f"{contract_path}:io_contract.inputs[{idx}].shape_expr invalid ({shape_err})"
-                        )
-
-        outputs = io_contract.get("outputs")
-        if not isinstance(outputs, list) or not outputs:
-            violations.append(f"{contract_path}:io_contract.outputs must be non-empty list")
-        else:
-            for idx, item in enumerate(outputs):
-                if not isinstance(item, dict):
-                    violations.append(
-                        f"{contract_path}:io_contract.outputs[{idx}] must be object"
-                    )
-                    continue
-                name = item.get("name")
-                if not isinstance(name, str) or not name.strip():
-                    violations.append(
-                        f"{contract_path}:io_contract.outputs[{idx}].name must be non-empty string"
-                    )
-                evidence_ref = item.get("evidence_ref")
-                if not isinstance(evidence_ref, str) or not evidence_ref.strip():
-                    violations.append(
-                        f"{contract_path}:io_contract.outputs[{idx}].evidence_ref must be non-empty string"
-                    )
-                elif _retired_raw_evidence_artifact(evidence_ref) is not None:
-                    violations.append(
-                        f"{contract_path}:io_contract.outputs[{idx}].evidence_ref {evidence_ref!r} "
-                        f"names no raw-evidence artifact the workflow produces; "
-                        f"{RAW_EVIDENCE_ROUTING_REMEDY}"
-                    )
-                shape_expr = item.get("shape_expr")
-                if shape_expr is not None and (
-                    not isinstance(shape_expr, str) or not shape_expr.strip()
-                ):
-                    violations.append(
-                        f"{contract_path}:io_contract.outputs[{idx}].shape_expr must be non-empty string when present"
-                    )
-                elif isinstance(shape_expr, str):
-                    ok_shape, _, shape_err = _parse_shape_expr(shape_expr)
-                    if not ok_shape:
-                        violations.append(
-                            f"{contract_path}:io_contract.outputs[{idx}].shape_expr invalid ({shape_err})"
-                        )
-                output_items.append((idx, item))
 
     # The block the conductor reads (`Conductor._required_evidence_artifacts`,
     # `_author_snapshot_schema`): `io_contract.raw_requirements`, and no other. A top-level
@@ -3796,9 +3553,11 @@ def _validate_io_contract_file(
         # ONE `state_snapshots` entry. Every runtime reader of the schema — the runner
         # renderer, the post-execute
         # requirement details, the schema author — takes the FIRST entry; a second one would be
-        # read by nothing at runtime while this validator's own union over entries admitted its
-        # names, so a declared state could satisfy the ⊆ clause below through an entry no
-        # runner captures (a round-3 reviewer constructed it; zero occurrences in the corpus).
+        # read by nothing at runtime, so a variable declared only there would look declared and
+        # be captured by nothing (a round-3 reviewer constructed it against the `algorithm`
+        # state-variable clause issue #737 deleted; zero occurrences in the corpus). Since that
+        # clause went it is repair guidance rather than a defense: a leaf gains nothing toward
+        # done by a second entry, whose variables no predicate can read.
         if snapshot_variables or snapshot_required:
             violations.append(
                 f"{contract_path}:raw_requirements.required_evidence[{idx}] declares "
@@ -3904,83 +3663,10 @@ def _validate_io_contract_file(
         violations.append(
             f"{contract_path}:state_snapshots schema must declare variables with shape_expr when required"
         )
-    # Every declared primary state variable is captured: `algorithm.state_variables` ⊆ the
-    # snapshot schema (Z6, issue #255). A state the IR declares and the runner never captures
-    # is a state no host-evaluated predicate can reach, and the bundle binds the schema alone,
-    # so the gap would otherwise be named by nothing. Checked when snapshots are required (like
-    # every other snapshot clause here; a `required: false` entry skips them all) — a `problem`
-    # IR's multi-dimensional contract carries the names; other kinds declare none.
-    if snapshot_required:
-        uncaptured = [v for v in declared_state_variables if v not in snapshot_variables]
-        if uncaptured:
-            violations.append(
-                f"{contract_path}:algorithm.state_variables {uncaptured} are not "
-                "state_snapshots schema variables; every declared state variable is captured "
-                "(add it to raw_requirements.required_evidence[state_snapshots].schema.variables)"
-            )
     if snapshot_required and not snapshot_time_variable:
         violations.append(
             f"{contract_path}:state_snapshots schema must declare time_variable when required"
         )
-    for idx, item in output_items:
-        evidence_ref = item.get("evidence_ref")
-        # Read through the one spelling rule the enum gate applies (case, `\\`), so a
-        # re-cased token cannot move an output off the snapshot-side rules (PR #236 round 1).
-        has_snapshot_ref = (
-            isinstance(evidence_ref, str)
-            and "state_snapshots" in _normalize_raw_evidence_spelling(evidence_ref)
-        )
-
-        raw_variables = item.get("raw_variables")
-        if has_snapshot_ref:
-            if not isinstance(raw_variables, list) or not raw_variables:
-                violations.append(
-                    f"{contract_path}:io_contract.outputs[{idx}].raw_variables must be non-empty list when evidence_ref references state_snapshots"
-                )
-                continue
-        elif snapshot_required:
-            if not isinstance(raw_variables, list) or not raw_variables:
-                violations.append(
-                    f"{contract_path}:io_contract.outputs[{idx}].raw_variables must be non-empty list when evidence_ref is non-snapshot and state_snapshots is required"
-                )
-                continue
-            
-        if not isinstance(raw_variables, list):
-            continue
-
-        referenced_shapes: set[str] = set()
-        unknown_variables: list[str] = []
-        for var_idx, token in enumerate(raw_variables):
-            if not isinstance(token, str) or not token.strip():
-                violations.append(
-                    f"{contract_path}:io_contract.outputs[{idx}].raw_variables[{var_idx}] must be non-empty string"
-                )
-                continue
-            name = token.strip()
-            if name == snapshot_time_variable:
-                referenced_shapes.add(snapshot_time_shape_expr)
-            elif name in snapshot_variables:
-                referenced_shapes.add(snapshot_variables[name])
-            else:
-                unknown_variables.append(name)
-        if unknown_variables:
-            violations.append(
-                f"{contract_path}:io_contract.outputs[{idx}].raw_variables must reference declared state_snapshots variables/time_variable ({sorted(set(unknown_variables))})"
-            )
-            continue
-        if has_snapshot_ref and referenced_shapes:
-            shape_expr = item.get("shape_expr")
-            if isinstance(shape_expr, str) and shape_expr.strip() and len(referenced_shapes) == 1:
-                declared_shape = _canonical_shape_expr(shape_expr)
-                expected_shape = next(iter(referenced_shapes))
-                if declared_shape != expected_shape:
-                    violations.append(
-                        f"{contract_path}:io_contract.outputs[{idx}].shape_expr must match referenced state_snapshots schema shape ({expected_shape})"
-                    )
-            elif isinstance(shape_expr, str) and shape_expr.strip() and len(referenced_shapes) > 1:
-                violations.append(
-                    f"{contract_path}:io_contract.outputs[{idx}].shape_expr must resolve to a single referenced state_snapshots variable/time_variable shape"
-                )
 
 
 def _validate_io_contract_schema(
@@ -3996,478 +3682,6 @@ def _validate_io_contract_schema(
         violations.append(f"{contract_path}: missing")
         return
     _validate_io_contract_file(repo_root, contract_path, violations)
-
-
-def _extract_spec_var_names(derived_path: Path) -> set[str] | None:
-    """Return spec-traceable variable names from spec.ir.yaml for provenance checks.
-
-    Collects names from io_contract.inputs/outputs AND raw_requirements evidence schema
-    variables — the union of these two sets constitutes the full set of variables that
-    can be legitimately traced back to the external spec or evidence artifacts.
-
-    Returns None when the source is unreliable (parse error or non-dict items found in
-    io_contract), which signals the caller to skip provenance checking rather than
-    hard-fail with an incomplete symbol set.
-    """
-    try:
-        data = _read_yaml(derived_path)
-    except (json.JSONDecodeError, yaml.YAMLError, OSError):
-        try:
-            data = _read_json(derived_path)
-        except (json.JSONDecodeError, OSError):
-            return None
-    if not isinstance(data, dict):
-        return None
-    # The `io_contract` section the conductor reads, and no other spelling of it: neither a
-    # top-level `raw_requirements` nor a nested `io_contract.io_contract` contributes a name
-    # (issue #662).
-    ic = data.get("io_contract")
-    if not isinstance(ic, dict):
-        return None
-    names: set[str] = set()
-    for key in ("inputs", "outputs"):
-        items = ic.get(key)
-        if not isinstance(items, list):
-            return None
-        for item in items:
-            if not isinstance(item, dict):
-                # Non-dict item means the schema is malformed; skip provenance to avoid
-                # false failures (the io_contract validator will flag this separately).
-                return None
-            name = item.get("name")
-            if not isinstance(name, str) or not name.strip():
-                return None
-            names.add(name.strip())
-    # Also collect variables declared in the state_snapshots evidence schema. These are
-    # spec-internal state variables (e.g. h, hu, hv) that are externally evidenced even
-    # though they don't appear in the component's public io_contract interface. Only
-    # state_snapshots entries are considered because derived-contract validation enforces
-    # schema.variables structure exclusively for that artifact type; schemas on other
-    # artifact entries are unchecked and could inject arbitrary names.
-    rr = ic.get("raw_requirements")
-    if isinstance(rr, dict):
-        evidence_list = rr.get("required_evidence")
-        if isinstance(evidence_list, list):
-            for ev in evidence_list:
-                if not isinstance(ev, dict):
-                    continue
-                # Normalize like every other reader of this field
-                # (`_state_snapshot_required`, the required_evidence validator). A raw
-                # equality test here made provenance depend on the SPELLING: `raw/
-                # state_snapshots` is a documented, unflagged form, but it dropped every
-                # snapshot variable and turned each prognostic step token into an
-                # `undefined binding` naming no cause the leaf could act on.
-                raw_artifact = ev.get("artifact")
-                if not isinstance(raw_artifact, str):
-                    continue
-                if _normalize_raw_evidence_artifact(raw_artifact) != "state_snapshots":
-                    continue
-                schema = ev.get("schema")
-                if not isinstance(schema, dict):
-                    continue
-                variables = schema.get("variables")
-                if not isinstance(variables, list):
-                    continue
-                for var in variables:
-                    if not isinstance(var, dict):
-                        continue
-                    n = var.get("name")
-                    if isinstance(n, str) and n.strip():
-                        names.add(n.strip())
-    # A case's `derived` names (issue #589): values the HOST computes per case from the inputs
-    # (a dt rule, a step count) and passes through `drive` bindings — traceable to the spec's
-    # own `tests.md` rule, as an input is.
-    case_block = data.get("case")
-    tcs = case_block.get("test_case_set") if isinstance(case_block, dict) else None
-    for case in tcs if isinstance(tcs, list) else []:
-        derived = case.get("derived") if isinstance(case, dict) else None
-        if isinstance(derived, dict):
-            names.update(str(k).strip() for k in derived if str(k).strip())
-    return names
-
-
-def _validate_algorithm_contract_file(
-    repo_root: Path,
-    contract_path: Path,
-    violations: list[str],
-    *,
-    multidim_node_key: str | None,
-    direct_spec_vars: set[str] | None = None,
-) -> None:
-    try:
-        contract = _read_yaml(contract_path)
-    except yaml.YAMLError:
-        violations.append(f"{contract_path}: invalid yaml")
-        return
-
-    if not isinstance(contract, dict):
-        violations.append(f"{contract_path}: must be mapping")
-        return
-
-    # Unified IR: spec.ir.yaml has `algorithm:` key at the top.  Read the
-    # algorithm section if present; otherwise fall back to a flat document
-    # (still legal for tests that write the algorithm block at the root).
-    # No leaf-authored shape may reach `_require_ir_section`'s raise below: the conductor turns a
-    # non-zero exit of this gate into a `compile_static_violation` and hands the leaf the last 50
-    # lines as its repair findings, so a traceback would arrive as an unrepairable finding. Every
-    # shape an IR can take is reported as a violation here instead.
-    section = contract.get("algorithm")
-    if isinstance(section, dict):
-        # `_require_ir_section` tells a section from the document by key, so a section that happens
-        # to carry a document-level key would trip its raise. Drop those keys for this read instead
-        # of rejecting the IR: unknown keys are tolerated everywhere else in the IR, and a gate must
-        # not enforce a rule (`algorithm:` may not carry `schema_version`) that no canonical
-        # document states to the compile author.
-        markers = {"algorithm", *_IR_DOCUMENT_ONLY_KEYS} & set(section)
-        contract = (
-            {k: v for k, v in section.items() if k not in markers} if markers else section
-        )
-    elif "algorithm" in contract or "schema_version" in contract:
-        violations.append(f"{contract_path}:algorithm section missing or not a mapping")
-        return
-
-    algorithm_id = contract.get("algorithm_id")
-    if not isinstance(algorithm_id, str) or not algorithm_id.strip():
-        violations.append(f"{contract_path}:algorithm_id must be non-empty string")
-
-    execution_mode = contract.get("execution_mode")
-    # Hashability first: a set-membership test on a leaf-authored `execution_mode: [iterative]`
-    # raises TypeError, and the module note above forbids any IR shape reaching a raise — the
-    # conductor hands the leaf this gate's output as repair findings, where a traceback is
-    # unrepairable. Every non-string shape is simply not one of the four values.
-    if not isinstance(execution_mode, str) or execution_mode not in ALGORITHM_EXECUTION_MODES:
-        violations.append(
-            f"{contract_path}:execution_mode must be one of {sorted(ALGORITHM_EXECUTION_MODES)}"
-        )
-
-    steps = contract.get("steps")
-    step_ids: set[str] = set()
-    if not isinstance(steps, list) or not steps:
-        violations.append(f"{contract_path}:steps must be non-empty list")
-    else:
-        for idx, item in enumerate(steps):
-            if not isinstance(item, dict):
-                violations.append(f"{contract_path}:steps[{idx}] must be object")
-                continue
-            step_id = item.get("step_id")
-            if not isinstance(step_id, str) or not step_id.strip():
-                violations.append(f"{contract_path}:steps[{idx}].step_id must be non-empty string")
-            else:
-                step_ids.add(step_id.strip())
-
-            step_kind = item.get("step_kind")
-            # Hashability first, for the same reason as `execution_mode` above: a leaf-authored
-            # `step_kind: [time_integrate]` would raise out of this set-membership test, and a
-            # traceback reaches the leaf as an unrepairable finding.
-            if not isinstance(step_kind, str) or step_kind not in ALGORITHM_STEP_KINDS:
-                violations.append(
-                    f"{contract_path}:steps[{idx}].step_kind must be one of {sorted(ALGORITHM_STEP_KINDS)}"
-                )
-
-            operation_ref = item.get("operation_ref")
-            if not isinstance(operation_ref, str) or not operation_ref.strip():
-                violations.append(
-                    f"{contract_path}:steps[{idx}].operation_ref must be non-empty string"
-                )
-
-            for field_name in ("inputs", "outputs"):
-                raw_value = item.get(field_name)
-                if (
-                    not isinstance(raw_value, list)
-                    or not raw_value
-                    or not all(isinstance(token, str) and token.strip() for token in raw_value)
-                ):
-                    violations.append(
-                        f"{contract_path}:steps[{idx}].{field_name} must be non-empty string list"
-                    )
-
-    ordering = contract.get("ordering")
-    if not isinstance(ordering, list):
-        violations.append(f"{contract_path}:ordering must be list")
-    elif len(step_ids) > 1 and not ordering:
-        violations.append(f"{contract_path}:ordering must be non-empty when steps has multiple entries")
-    else:
-        for idx, item in enumerate(ordering):
-            if isinstance(item, str):
-                token = item.strip()
-                if not token:
-                    violations.append(f"{contract_path}:ordering[{idx}] must be non-empty string when scalar")
-                elif step_ids and token not in step_ids:
-                    violations.append(f"{contract_path}:ordering[{idx}] must reference known step_id")
-                continue
-            if not isinstance(item, dict):
-                violations.append(f"{contract_path}:ordering[{idx}] must be string or object")
-                continue
-            before = item.get("before")
-            after = item.get("after")
-            if not isinstance(before, str) or not before.strip():
-                violations.append(f"{contract_path}:ordering[{idx}].before must be non-empty string")
-            elif step_ids and before.strip() not in step_ids:
-                violations.append(f"{contract_path}:ordering[{idx}].before must reference known step_id")
-            if not isinstance(after, str) or not after.strip():
-                violations.append(f"{contract_path}:ordering[{idx}].after must be non-empty string")
-            elif step_ids and after.strip() not in step_ids:
-                violations.append(f"{contract_path}:ordering[{idx}].after must reference known step_id")
-
-    control_condition = contract.get("control_condition")
-    if not isinstance(control_condition, (str, list, dict)):
-        violations.append(f"{contract_path}:control_condition must be string, list, or object")
-    elif execution_mode == "conditional":
-        is_empty = (
-            (isinstance(control_condition, str) and not control_condition.strip())
-            or (isinstance(control_condition, list) and not control_condition)
-            or (isinstance(control_condition, dict) and not control_condition)
-        )
-        if is_empty:
-            violations.append(f"{contract_path}:control_condition must be non-empty when execution_mode=conditional")
-
-    # An absent key reads as `{}`: the contract never requires it on a node without a top-level
-    # loop (issue #398). A PRESENT non-object, `null` included, is still refused below.
-    iteration_contract = contract.get("iteration_contract", {})
-    if not isinstance(iteration_contract, dict):
-        violations.append(f"{contract_path}:iteration_contract must be object")
-    elif execution_mode == "iterative" and not iteration_contract:
-        violations.append(f"{contract_path}:iteration_contract must be non-empty when execution_mode=iterative")
-    elif execution_mode not in ITERATION_CONTRACT_REPEATING_MODES:
-        counter_keys = sorted(
-            key for key in ITERATION_LOOP_COUNTER_KEYS & set(iteration_contract)
-            if _iteration_contract_key_is_declared(iteration_contract[key])
-        )
-        if counter_keys and _iteration_contract_key_is_declared(
-            iteration_contract.get(ITERATION_STOP_CONDITION_KEY)
-        ):
-            violations.append(
-                f"{contract_path}:execution_mode is {execution_mode!r} but iteration_contract"
-                f" carries a loop counter ({', '.join(counter_keys)}) and stop_condition —"
-                " that contract describes a repeated body, and only execution_mode iterative or"
-                " columnwise may carry one. Keep the loop fields and set the execution_mode the"
-                " selection rule gives for that repetition (iterative for a top-level loop;"
-                " columnwise for an independent per-column sweep, which also requires a"
-                " column_process step), or drop the loop-counter/stop_condition keys if the"
-                " algorithm truly runs once"
-                " (selection rule: phase_01_compile.md §algorithm.execution_mode)"
-            )
-
-    update_semantics = contract.get("update_semantics")
-    if not isinstance(update_semantics, dict):
-        violations.append(f"{contract_path}:update_semantics must be object")
-
-    # An absent `temporaries` / `derived_field_rules` reads as `[]`: the contract never requires
-    # either key on a node with nothing to list (issue #406, the #398 sibling). A PRESENT
-    # non-list, `null` included, is still refused below.
-    temporaries = contract.get("temporaries", [])
-    if not isinstance(temporaries, list):
-        violations.append(f"{contract_path}:temporaries must be list")
-    else:
-        for idx, item in enumerate(temporaries):
-            if isinstance(item, str):
-                if not item.strip():
-                    violations.append(f"{contract_path}:temporaries[{idx}] must be non-empty string when scalar")
-                continue
-            if not isinstance(item, dict):
-                violations.append(f"{contract_path}:temporaries[{idx}] must be string or object")
-                continue
-            name = item.get("name")
-            if not isinstance(name, str) or not name.strip():
-                violations.append(f"{contract_path}:temporaries[{idx}].name must be non-empty string")
-            if "shape_expr" not in item:
-                violations.append(
-                    f"{contract_path}:temporaries[{idx}].shape_expr is required for object-form entries "
-                    "(canonical source: spec/schema/ir/shape_expr.schema.json)"
-                )
-            else:
-                shape_expr = item.get("shape_expr")
-                # Carry the parser's reason into the message: the leaf that has to
-                # repair this only sees the violation string, and "invalid" alone
-                # does not name the rule it broke (issue #12 item 2).
-                # (A non-string cannot reach the parser, which calls .strip(); an empty
-                # or blank string can, and the parser already reports it.)
-                if not isinstance(shape_expr, str):
-                    shape_err = "shape_expr must be a string"
-                else:
-                    shape_err = _parse_shape_expr(shape_expr)[2]
-                if shape_err:
-                    violations.append(
-                        f"{contract_path}:temporaries[{idx}].shape_expr invalid ({shape_err})"
-                    )
-
-    derived_field_rules = contract.get("derived_field_rules", [])
-    if not isinstance(derived_field_rules, list):
-        violations.append(f"{contract_path}:derived_field_rules must be list")
-
-    # Provenance check: every token in steps[*].inputs/outputs must be traceable to
-    # direct spec I/O (from spec.ir.yaml), temporaries, or derived_field_rules.
-    # Only performed when direct_spec_vars is provided (plan-stage with spec.ir.yaml).
-    if direct_spec_vars is not None and isinstance(steps, list):
-        tmp_names: set[str] = set()
-        if isinstance(temporaries, list):
-            for item in temporaries:
-                if isinstance(item, str) and item.strip():
-                    tmp_names.add(item.strip())
-                elif isinstance(item, dict):
-                    n = item.get("name")
-                    if isinstance(n, str) and n.strip():
-                        tmp_names.add(n.strip())
-        dfr_names: set[str] = set()
-        if isinstance(derived_field_rules, list):
-            for item in derived_field_rules:
-                if isinstance(item, dict):
-                    n = item.get("name")
-                    if isinstance(n, str) and n.strip():
-                        dfr_names.add(n.strip())
-        allowed_tokens = direct_spec_vars | tmp_names | dfr_names
-        # The remedy is identical for every offending token and a real IR offends in bulk
-        # (the canonical 2d example yields 17), so it is kept SHORT — the detail lives in
-        # phase_01_compile.md V3 and the two compile SKILLs. It is deliberately repeated on
-        # every line rather than stated once: `_compile_static_inproc` excerpts the LAST 50
-        # lines, so a remedy carried only by the first occurrence is exactly what a long
-        # violation list drops, leaving the leaf 50 diagnoses and no fix.
-        remedy = (
-            " — give it provenance in io_contract.inputs/outputs,"
-            " algorithm.temporaries, algorithm.derived_field_rules, or the"
-            " state_snapshots schema.variables of io_contract.raw_requirements;"
-            " algorithm.state_variables does NOT grant it"
-        )
-        for step_idx, item in enumerate(steps):
-            if not isinstance(item, dict):
-                continue
-            for field_name in ("inputs", "outputs"):
-                raw_value = item.get(field_name)
-                if not isinstance(raw_value, list):
-                    continue
-                for tok_idx, token in enumerate(raw_value):
-                    if not isinstance(token, str):
-                        continue
-                    stripped = token.strip()
-                    if stripped and stripped not in allowed_tokens:
-                        violations.append(
-                            f"{contract_path}:steps[{step_idx}].{field_name}[{tok_idx}]"
-                            f" token '{stripped}' is not traceable to direct spec I/O,"
-                            f" temporaries, or derived_field_rules (undefined binding)"
-                            + remedy
-                        )
-
-    invariants = contract.get("invariants")
-    if not isinstance(invariants, list):
-        violations.append(f"{contract_path}:invariants must be list")
-    elif not all(isinstance(item, str) and item.strip() for item in invariants):
-        violations.append(f"{contract_path}:invariants must be non-empty string list")
-
-    splitting_policy = contract.get("splitting_policy")
-    if not isinstance(splitting_policy, dict):
-        violations.append(f"{contract_path}:splitting_policy must be object")
-    elif not isinstance(splitting_policy.get("kind"), str) or not splitting_policy.get("kind", "").strip():
-        violations.append(f"{contract_path}:splitting_policy.kind must be non-empty string")
-
-    if execution_mode == "columnwise":
-        has_column_step = False
-        if isinstance(steps, list):
-            has_column_step = any(
-                isinstance(item, dict) and item.get("step_kind") == "column_process"
-                for item in steps
-            )
-        if not has_column_step:
-            violations.append(
-                f"{contract_path}:execution_mode=columnwise requires at least one column_process step"
-            )
-
-    if multidim_node_key and _is_multidim_problem_node_key(multidim_node_key):
-        state_contract = _algorithm_state_contract(contract)
-        if not isinstance(state_contract, dict):
-            violations.append(
-                f"{contract_path}:state_contract must be object for multidimensional problem node"
-            )
-            return
-
-        state_variables = state_contract.get("state_variables")
-        declared_state_names: set[str] = set()
-        if not isinstance(state_variables, list) or not state_variables:
-            violations.append(
-                f"{contract_path}:state_contract.state_variables must be non-empty list"
-            )
-        else:
-            for idx, item in enumerate(state_variables):
-                if not isinstance(item, dict):
-                    violations.append(
-                        f"{contract_path}:state_contract.state_variables[{idx}] must be object"
-                    )
-                    continue
-                name = item.get("name")
-                shape_expr = item.get("shape_expr")
-                if not isinstance(name, str) or not name.strip():
-                    violations.append(
-                        f"{contract_path}:state_contract.state_variables[{idx}].name must be non-empty string"
-                    )
-                else:
-                    declared_state_names.add(name.strip())
-                if not isinstance(shape_expr, str) or not shape_expr.strip():
-                    violations.append(
-                        f"{contract_path}:state_contract.state_variables[{idx}].shape_expr must be non-empty string"
-                    )
-                else:
-                    # Same as temporaries above: keep the parser's reason (issue #12 item 2).
-                    shape_err = _parse_shape_expr(shape_expr)[2]
-                    if shape_err:
-                        violations.append(
-                            f"{contract_path}:state_contract.state_variables[{idx}]"
-                            f".shape_expr invalid ({shape_err})"
-                        )
-
-        update_paths = state_contract.get("required_update_paths")
-        # `not update_paths` is load-bearing: `all()` over an empty list is True, so without it an
-        # empty `required_update_paths: []` passed a check whose own message says "non-empty" — a
-        # multidimensional problem that declares it updates nothing. The hole was unreachable while
-        # the gate was dormant (see `_plan_dependency_node_key`); it is live now.
-        if (
-            not isinstance(update_paths, list)
-            or not update_paths
-            or not all(isinstance(token, str) and token.strip() for token in update_paths)
-        ):
-            violations.append(
-                f"{contract_path}:state_contract.required_update_paths must be non-empty string list"
-            )
-        elif declared_state_names:
-            # Each token NAMES a state variable — the shape rule alone would accept a typo, or a
-            # diagnostic/temporary, as an update target: an update contract nothing can fulfil,
-            # discovered only when Generate cannot resolve the name. Skipped when the declared set
-            # is itself invalid, so the cause is reported once rather than cascading.
-            unknown = [
-                token.strip() for token in update_paths
-                if token.strip() not in declared_state_names
-            ]
-            if unknown:
-                violations.append(
-                    f"{contract_path}:state_contract.required_update_paths must name declared "
-                    f"state_variables ({sorted(set(unknown))})"
-                )
-
-        diagnostics_from_state = state_contract.get("diagnostics_from_state")
-        if diagnostics_from_state is not True:
-            violations.append(
-                f"{contract_path}:state_contract.diagnostics_from_state must be true"
-            )
-
-        fallback_policy = state_contract.get("fallback_policy")
-        if fallback_policy != "fail_closed":
-            violations.append(
-                f"{contract_path}:state_contract.fallback_policy must be fail_closed"
-            )
-
-
-def _validate_algorithm_contract_schema(
-    repo_root: Path, execution: NodeExecution, violations: list[str]
-) -> None:
-    # A missing ref or file is reported once, by `_validate_io_contract_schema`, which `validate`
-    # runs on the same execution beside this.
-    contract_path = _ir_document_path_for_execution(repo_root, execution)
-    if contract_path is None or not contract_path.exists():
-        return
-    _validate_algorithm_contract_file(
-        repo_root,
-        contract_path,
-        violations,
-        multidim_node_key=execution.node_key,
-    )
 
 
 # The dependency kinds a model CALLS through their `<dep>__*` operations: a `component`, and a
@@ -5628,37 +4842,6 @@ def _validate_orchestration_hierarchy(
     # went too, with `--in-flight-agent-run-id`.
 
 
-def _plan_dependency_node_key(ir_dir: Path) -> str | None:
-    """The node_key of the node this IR belongs to, as the compile stage sees it.
-
-    The unified IR carries its own node_key under ``dependency.node_key`` and ``meta.node_key``;
-    nothing writes it at the top level. Reading only the top level silently returned None for every
-    real IR, which disabled every node_key-conditioned compile gate (notably the multidimensional
-    problem state_contract checks) and deferred those violations to Validate.
-    """
-    dep_path = ir_dir / "spec.ir.yaml"
-    if not dep_path.exists():
-        return None
-    try:
-        data = _read_yaml(dep_path)
-    except yaml.YAMLError:
-        return None
-    if not isinstance(data, dict):
-        return None
-    sections: list[Any] = [
-        data.get("dependency"),
-        data.get("meta"),
-        data,
-    ]
-    for section in sections:
-        if not isinstance(section, dict):
-            continue
-        nk = section.get("node_key")
-        if isinstance(nk, str) and nk.strip():
-            return nk.strip()
-    return None
-
-
 def _try_load_optional_plan_yaml(ir_dir: Path, name: str, violations: list[str]) -> None:
     path = ir_dir / name
     if not path.exists():
@@ -5708,24 +4891,11 @@ def validate_compile_ir_dir(repo_root: Path, ir_dir: Path) -> list[str]:
 def _validate_compile_ir_dir_impl(repo_root: Path, ir_dir: Path) -> list[str]:
     violations: list[str] = []
     derived_path = ir_dir / "spec.ir.yaml"
-    direct_spec_vars: set[str] | None = None
     if not derived_path.exists():
         violations.append(f"{derived_path}: missing")
     else:
         _validate_io_contract_file(repo_root, derived_path, violations)
-        direct_spec_vars = _extract_spec_var_names(derived_path)
-
-    # The same file as `derived_path`, whose absence is reported once, above.
-    algo_path = ir_dir / "spec.ir.yaml"
-    if algo_path.exists():
-        nk = _plan_dependency_node_key(ir_dir)
-        _validate_algorithm_contract_file(
-            repo_root,
-            algo_path,
-            violations,
-            multidim_node_key=nk,
-            direct_spec_vars=direct_spec_vars,
-        )
+    # The `algorithm` section and its two gates left the IR (issue #737).
 
     _try_load_optional_plan_yaml(ir_dir, "spec.ir.yaml", violations)
     _validate_ir_source_refs_tests(repo_root, ir_dir, violations)
@@ -5734,7 +4904,6 @@ def _validate_compile_ir_dir_impl(repo_root: Path, ir_dir: Path) -> list[str]:
     _validate_component_dep_operations(repo_root, ir_dir, violations)
     _validate_component_dep_operations_membership(repo_root, ir_dir, violations)
     _validate_problem_dep_operations_equal_member_surface(repo_root, ir_dir, violations)
-    _validate_local_operation_lowering(repo_root, ir_dir, violations)
     _validate_tests_and_predicates(repo_root, ir_dir, violations)
     _validate_case_ids(ir_dir, violations)
     _validate_published_surface(repo_root, ir_dir, violations)
@@ -6098,191 +5267,6 @@ def _validate_problem_dep_operations_equal_member_surface(
                 f"the composite calls the member's `__init` from its own `__init` and the "
                 f"member's `__step` from its own `__step`, and the host injects the call-site "
                 f"interface of each name listed here")
-
-
-_LOWERING_STEP_STRUCTURAL_KEYS = frozenset(
-    {"step_id", "step_kind", "operation_ref", "inputs", "outputs"}
-)
-
-
-def _validate_local_operation_lowering(
-    repo_root: Path, ir_dir: Path, violations: list[str]
-) -> None:
-    """Deterministic compile gate (presence floor): every LOCAL operation an algorithm invokes
-    must carry SOME lowering signal in the IR — it may not be a bare, unelaborated
-    ``operation_ref`` string with nothing behind it.
-
-    A LOCAL op is one that ``algorithm.steps[].operation_ref`` names but that is NOT resolved
-    through a direct dependency (no ``dependency.direct_deps[].operations[]`` entry matches the
-    same ``<dep_spec_id>__<op>`` ABI string — the same exact-string flavour
-    ``_validate_component_dep_operations`` uses; the ABI name is identical on both sides, so no
-    normalization is needed). A dependency-resolved op is lowered by the callee, not here.
-
-    The failure this pins is a name-only Compile authoring wobble: the IR lists a LOCAL op as a
-    step's ``operation_ref`` but supplies no formula, no derived-field rule, no elaboration —
-    the ``p0_interface_reconstruct`` shape a from-scratch component author can emit. The pure
-    (tool-less) Generate leaf has only the IR to work from, so a name with no lowering behind it
-    forces it to INVENT the physics — a divergence the completeness of the numerics cannot be
-    checked against at Compile. Catching the *absence of any signal* here routes (via
-    ``classify_compile_static_failure`` -> ``COMPILE_STATIC_FAILURE_ROUTING``, the existing
-    ``compile.generate`` warm-reopen wiring — this is one check inside the existing compile
-    stage, NOT a new substep) back for a re-author.
-
-    This is a PRESENCE FLOOR only: it never inspects the CONTENT of a formula for correctness or
-    completeness. A present-but-wrong or present-but-incomplete formula is out of scope here and
-    remains the province of ``Compile.verify`` V2 (the ``major`` remand for name-only /
-    under-specified lowering). A false reject is always avoidable by Compile writing the op name
-    into a derived-field rule / invariant, or a one-line ``description`` on the step — the same
-    thing the verify remand asks for.
-
-    Lowering signal (op passes if ANY of the three holds):
-      1. Some step that references the op carries a non-empty string value under a key OTHER than
-         the structural set ``{step_id, step_kind, operation_ref, inputs, outputs}`` (e.g. a
-         ``description``).
-      2. Some referencing step's ``inputs ∪ outputs`` intersects the ``derived_field_rules[].name``
-         set — the real advdiff flux/boundary shape, where the formula lives in a dfr entry keyed
-         by the step's output (or, for the input guard, its ``guard_pass`` input) rather than by
-         the op name.
-      3. The op name — full, or the bare tail after stripping a ``<spec_id>__`` prefix — appears
-         as a substring anywhere in the concatenation of every string value of every
-         ``derived_field_rules`` entry (keys vary: ``rule`` / ``definition`` / ``constraint`` /
-         ``notes`` …) plus every ``invariants[]`` entry — the real euler/harness shape.
-
-    ``infrastructure/`` nodes (the harness) are EXEMPT as a whole: their ops are the runner glue
-    governed by the §5 ``public_api`` gate family, not the physics lowering surface. When the
-    node_key is absent the gate applies (default-on). No-op on a missing / unparseable IR or a
-    node with no LOCAL op."""
-    derived_path = ir_dir / "spec.ir.yaml"
-    if not derived_path.exists():
-        return
-    try:
-        ir = _read_yaml(derived_path)
-    except (json.JSONDecodeError, yaml.YAMLError):
-        return
-    if not isinstance(ir, dict):
-        return
-
-    node_key = _plan_dependency_node_key(ir_dir)
-    if isinstance(node_key, str) and node_key.startswith("infrastructure/"):
-        return  # harness ops are governed by the §5 public_api gate family
-
-    algorithm = ir.get("algorithm")
-    if not isinstance(algorithm, dict):
-        return
-    steps = algorithm.get("steps")
-    if not isinstance(steps, list) or not steps:
-        return
-
-    # Ops resolved through a direct dependency are lowered by the callee, not here.
-    dep = ir.get("dependency")
-    direct_deps = dep.get("direct_deps") if isinstance(dep, dict) else None
-    dep_ops: set[str] = set()
-    if isinstance(direct_deps, list):
-        for entry in direct_deps:
-            if isinstance(entry, dict):
-                # `or []` would only guard a FALSY value; a truthy non-list scalar
-                # (`operations: 5`) still crashes the loop. isinstance-guard like the sibling
-                # `_validate_component_dep_operations` — a malformed shape is flagged there, not
-                # crashed here (this gate's contract is no-op / no-crash on a malformed IR).
-                ops = entry.get("operations")
-                if isinstance(ops, list):
-                    for op in ops:
-                        if isinstance(op, str) and op.strip():
-                            dep_ops.add(op.strip())
-
-    # derived_field_rules: name set (signal 2) + a blob of every string value (signal 3),
-    # joined with invariants[].
-    dfr = algorithm.get("derived_field_rules")
-    dfr_names: set[str] = set()
-    text_parts: list[str] = []
-    if isinstance(dfr, list):
-        for item in dfr:
-            if not isinstance(item, dict):
-                continue
-            name = item.get("name")
-            if isinstance(name, str) and name.strip():
-                dfr_names.add(name.strip())
-            for value in item.values():
-                if isinstance(value, str):
-                    text_parts.append(value)
-    invariants = algorithm.get("invariants")
-    if isinstance(invariants, list):  # a scalar `invariants:` is flagged by the contract gate
-        for inv in invariants:
-            if isinstance(inv, str):
-                text_parts.append(inv)
-    lowering_blob = "\n".join(text_parts)
-
-    # Group the referencing steps per LOCAL op, in first-appearance order, keeping each op's
-    # first step index/id for the message.
-    local_ops: list[str] = []
-    op_steps: dict[str, list[dict]] = {}
-    op_first: dict[str, tuple[int, str]] = {}
-    for idx, step in enumerate(steps):
-        if not isinstance(step, dict):
-            continue
-        op_ref = step.get("operation_ref")
-        if not isinstance(op_ref, str) or not op_ref.strip():
-            continue
-        op = op_ref.strip()
-        if op in dep_ops:
-            continue  # dependency-resolved: lowered by the callee
-        if op not in op_steps:
-            local_ops.append(op)
-            op_steps[op] = []
-            sid = step.get("step_id")
-            op_first[op] = (idx, sid.strip() if isinstance(sid, str) and sid.strip() else "")
-        op_steps[op].append(step)
-
-    for op in local_ops:
-        if _op_has_lowering_signal(op, op_steps[op], dfr_names, lowering_blob):
-            continue
-        first_idx, first_sid = op_first[op]
-        where = f"steps[{first_idx}]"
-        if first_sid:
-            where += f" (step_id {first_sid!r})"
-        violations.append(
-            f"{derived_path}: local operation {op!r} (first referenced at {where}) carries no "
-            "lowering signal in the IR — no per-step elaboration (a non-structural field such as "
-            "`description`), no `derived_field_rules` entry keyed by a step input/output, and no "
-            "mention of the op name in any derived_field_rules / invariants text. A LOCAL "
-            "operation (one not resolved through a `dependency.direct_deps[].operations[]` entry) "
-            "must be lowered in the IR so the pure Generate leaf need not invent the physics from "
-            "a bare name. This is a presence floor: adding the op name to a derived_field_rule / "
-            "invariant, or a one-line step `description`, satisfies it. Judging whether a "
-            "present formula is COMPLETE remains the province of Compile.verify V2 (the `major` "
-            "remand for under-specified lowering)."
-        )
-
-
-def _op_has_lowering_signal(
-    op: str, steps: list[dict], dfr_names: set[str], lowering_blob: str
-) -> bool:
-    """True when the LOCAL ``op`` carries any of the three lowering signals (see
-    ``_validate_local_operation_lowering``). Presence-only: never inspects formula content."""
-    for step in steps:
-        # Signal 1: a non-structural, non-empty string field on a referencing step.
-        for key, value in step.items():
-            if key in _LOWERING_STEP_STRUCTURAL_KEYS:
-                continue
-            if isinstance(value, str) and value.strip():
-                return True
-        # Signal 2: a referencing step's inputs ∪ outputs names a derived_field_rules entry.
-        io_tokens: set[str] = set()
-        for field_name in ("inputs", "outputs"):
-            values = step.get(field_name)
-            if isinstance(values, list):
-                for token in values:
-                    if isinstance(token, str) and token.strip():
-                        io_tokens.add(token.strip())
-        if io_tokens & dfr_names:
-            return True
-    # Signal 3: the op name (full or bare `<spec_id>__` tail) is mentioned in the lowering text.
-    bare_tail = op.split("__", 1)[1] if "__" in op else op
-    if op in lowering_blob:
-        return True
-    if bare_tail and bare_tail in lowering_blob:
-        return True
-    return False
 
 
 def _validate_harness_render_preconditions(
@@ -8107,7 +7091,6 @@ def _validate_impl(
     validated_structural_src_dirs: set[Path] = set()
 
     for execution in executions:
-        _validate_algorithm_contract_schema(repo_root, execution, violations)
         _validate_io_contract_schema(repo_root, execution, violations)
         _validate_execution_json_outputs(execution, violations)
         _validate_harness_reported_launch(repo_root, execution, violations)

@@ -37,9 +37,10 @@ document slice needs the same argument made for it — that the host pastes it i
 and that the leaf's decision depends on it — not this precedent alone.
 
 DELIBERATELY NOT PINNED, and this is a REFUSAL rather than an omission: the documents the Z1
-compile pair inlines IN FULL (`docs/workflow/phases/phase_01_compile.md`, the two
-`docs/examples/spec_ir_algorithm*` files; `spec/schema/ir/impl_defaults.schema.json` was the fourth
-until R4-a PR-3, issue #284, deleted it with the IR section). They meet
+compile pair inlines IN FULL (`docs/workflow/phases/phase_01_compile.md`; the two
+`docs/examples/spec_ir_algorithm*` files were members until issue #737 deleted them with the IR
+`algorithm` section, and `spec/schema/ir/impl_defaults.schema.json` the fourth until R4-a PR-3,
+issue #284, deleted it with the `impl_defaults` section). They meet
 the "host pastes it into the leaf's prompt" half of the bar above and fail the "stable" half:
 `phase_01_compile.md` has taken 61 commits over 30 distinct days all-time, 43 of them over 16
 days in the seven weeks to 2026-09-07 — measured at `04a7b75` with
@@ -1240,6 +1241,11 @@ PINNED: dict[str, str] = {
     # leaf-111 (issue #724, after R-V): that region is one switched off on EVERY tested case, in
     # the openmp reviewer and producer paragraphs; a clause true on one tested case is not it.
     "leaf-111": "5b9690f7af4c9d3df24c8586e93cd4628cd5ea2375ff3d710cac074a423b2eee",
+    # leaf-112 (issue #737; issue #756): the IR restates no algorithm — the compile producer
+    # writes no `algorithm` section and is seeded no `algorithm` example; `Generate.generate`'s
+    # rule 5 and the two language fragments decide a dependency call's sink from the
+    # `Controlled Spec`; V9's route admits a `state` binding; the harness leaves read the spec.
+    "leaf-112": "b42c52376708ed06d27fa0185096829e081da41947b604048f29a605597303c4",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1260,6 +1266,9 @@ PINNED_READER: dict[str, str] = {
     "compile-verify-6": "c00dc2185d9f3563fe7759b740fd972c1487c3b15744c2a3b8833d444ccc75b6",
     # compile-verify-7 (issue #644 P4b): a stride per sampled variable (`drive.history`), restart points as their own records (`drive.restart_points`), grammar 7.
     "compile-verify-7": "347b7ce0c2980232253b29eea414f39820d28c6c0da203b28b82c30e607c3307",
+    # compile-verify-8 (issue #737): the two `algorithm` example seeds out of the reviewer's
+    # tree, "Four" -> "Three" items without a deterministic backstop.
+    "compile-verify-8": "f694a896432b4060b0d70b49ebb3fd86e9a3e98cade0b5a64141fdf62d0b4bf0",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
@@ -1350,6 +1359,9 @@ PINNED_READER: dict[str, str] = {
     # EVERY tested case; R-V saw the 16 text reject a correct source whose `if` clause was true on
     # the large grids.
     "generate-verify-17": "aaa2b462d8285c93c073c235677d1476cc83622dcec05eb4b560c8d8613dac80",
+    # generate-verify-18 (issue #756; #750 O4 (a)): the harness reviewer judges code against
+    # the spec — H2's route, H4 spec reflection, H4b output consistency; H9 deleted.
+    "generate-verify-18": "f6ad3bf2d0e5dc538c538469032d813cc8c4878fd624eea484fedac93b9b7c00",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

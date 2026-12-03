@@ -62,7 +62,7 @@ def _pure_generate_context() -> dict[str, str]:
     return {
         "harness_capabilities": '{"operations": []}',
         "target_profile": "language=fortran build_system=make",
-        "ir_document": "algorithm:\n  state_variables: [h]\n",
+        "ir_document": "case:\n  test_case_set: []\n",
         "controlled_spec_document": "the model conserves mass",
         "tests_document": "- test: conserves mass",
         "runner_document": ("program sw_runner\n  use sw_checks, only: &\n    case_run\n"
@@ -81,8 +81,6 @@ def _pure_compile_context() -> dict[str, str]:
         "profile_spec_document": "No profile dependency is declared in deps.yaml.",
         "dependency_graph_document": '{"direct_deps": []}',
         "phase_contract_document": "## Compile\nauthor every section.\n",
-        "ir_algorithm_example_document": "algorithm:\n  steps: []\n",
-        "ir_algorithm_2d_example_document": "algorithm:\n  state_variables: []\n",
     }
 
 
@@ -91,11 +89,9 @@ def _pure_compile_verify_context() -> dict[str, str]:
         "controlled_spec_document": "the model conserves mass",
         "tests_document": "- test: conserves mass",
         "deps_document": "dependencies:\n  components: []\n",
-        "ir_document": "algorithm:\n  state_variables: [h]\n",
+        "ir_document": "case:\n  test_case_set: []\n",
         "dependency_surface_document": "[]",
         "phase_contract_document": "## Compile\nauthor every section.\n",
-        "ir_algorithm_example_document": "algorithm:\n  steps: []\n",
-        "ir_algorithm_2d_example_document": "algorithm:\n  state_variables: []\n",
     }
 
 
@@ -287,6 +283,40 @@ class PurePayloadValidationTests(unittest.TestCase):
                 req["pure_shape"] = shape
                 ort._validate_launch_request_payload(
                     ort.prepare_launch_request_payload(req))
+
+    def test_no_rendered_leaf_prompt_names_a_key_the_ir_lost(self) -> None:
+        """Issue #737 / #756: the IR lost its `algorithm` section and `io_contract.inputs` /
+        `outputs` / `semantic_dependency`, the compile seed tables their two `algorithm`
+        examples, and the harness reviewer its H9. No compile or generate prompt, in any
+        declared shape and for every declared provider, still names one — a leaf told to read
+        or write a key the IR no longer has is told to do what nothing takes."""
+        from tools.llm_config import SUPPORTED_PROVIDERS
+        lost = ("algorithm.steps", "semantic_dependency", "io_contract.inputs",
+                "io_contract.outputs", "ir_algorithm", "algorithm.invariants", "H9")
+        triples = [(st, sub, "") for st, sub in sorted(ort.PURE_CONTEXT_REQUIRED_KEYS)
+                   if st in ("compile", "generate")]
+        triples += [t for t in sorted(ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE)
+                    if t[0] in ("compile", "generate")]
+        self.assertTrue(any(shape == "harness" for _, _, shape in triples), triples)
+        rendered = 0
+        for provider in sorted(SUPPORTED_PROVIDERS):
+            for step, substep, shape in triples:
+                dep_ref = ("spec/problem/dynamics/shallow_water/shallow_water2d/deps.yaml"
+                           if step == "compile" else _DEP_REF)
+                ctx = (_pure_context_by_shape(step, substep, shape) if shape
+                       else _pure_context_for(step, substep))
+                req = _workshop_request(substep, step=step, dependency_ref=dep_ref,
+                                        pure_context=ctx, workshop_provider=provider)
+                if shape:
+                    req["pure_shape"] = shape
+                with self.subTest(provider=provider, triple=f"{step}.{substep}.{shape}"):
+                    prepared = ort.prepare_launch_request_payload(req)
+                    ort._validate_launch_request_payload(prepared)
+                    text = ort.render_launch_prompt_text(prepared)
+                    rendered += 1
+                    for token in lost:
+                        self.assertNotIn(token, text)
+        self.assertEqual(rendered, len(SUPPORTED_PROVIDERS) * len(triples))
 
     def test_a_declared_shape_requires_its_own_context_keys(self) -> None:
         """The by-shape table REPLACES the pair's default key set rather than adding to it: the
@@ -804,11 +834,15 @@ class PureRenderTests(unittest.TestCase):
         # finding the definition names is code-subject, and the rubric's own tie-break sends an
         # unsettled subject to `minor` — so an input that cannot be met looped the producer
         # instead of stopping (round 3 of issue #143). Since issue #724 PR-3 the model reviewer
-        # reads no IR, and its one input-side case is the rubric's spec/tests contradiction,
-        # named here as the rubric names it rather than re-enumerated beside it.
+        # reads no IR, and its input-side cases are the rubric's spec/tests contradiction and,
+        # since issue #737 took the algorithm out of the IR (V2 judged it at Compile until
+        # then), a spec that states nowhere an operation's defining math — named here as the
+        # rubric names them rather than re-enumerated beside it.
         self.assertIn("where the Controlled Spec and its tests contradict each other on what "
-                      "the source must compute, report it, name the input in `last_fail_reason`, "
-                      "and let the seeded severity rubric grade it", prompt)
+                      "the source must compute, or where the Controlled Spec states nowhere the "
+                      "defining math of an operation the source must compute (so the source's "
+                      "arithmetic is held to nothing), report it, name the input in "
+                      "`last_fail_reason`, and let the seeded severity rubric grade it", prompt)
         # The refused wording, in the exact spelling this issue removed: it told the reviewer to
         # decide the value from the defect, which is the whole defect.
         self.assertNotIn("the severity the defect warrants", prompt)
@@ -939,7 +973,12 @@ class PureRenderTests(unittest.TestCase):
         #     seeded it), so a thin lowering takes `major` from that reviewer. READ against 1-9:
         #     the axis sentence, the three bullets and the tie-breaks are byte-identical; the
         #     lead still states the disagreement and points at phase_02 §2-2 (5); no value moved.
-        "compile": "6fa4987e6608f9918f66e5f807e67ece1efe9319feb98ae55d72d979808329f3",
+        #   - issue #737, compile: the `algorithm`
+        #     examples leave the `minor` and `major` lists (a thin lowering, an `execution_mode`,
+        #     a local operation's math), the lead's "thin lowering" clause goes, and `critical`
+        #     names a suite transcribed whole for a scheme lowered whole; the invariant lists
+        #     read "V1, V3, V4, V8 or V9" where they read "V1–V4". No value moved.
+        "compile": "8eb56083ad4590e077ce5e9c86b52c9ca22197c7ef9a2ef62942fe21e7c6213f",
         #   - issue #589 PR-1b, generate only: the `major` case "`spec.ir.yaml` contradicts the
         #     checks-module contract" and the bullet about a claim the contract overrules go with
         #     the module. READ: the axis, the tie-breaks and the pointer are byte-identical, the
@@ -969,7 +1008,18 @@ class PureRenderTests(unittest.TestCase):
         #     moved AFTER its list of code findings. Placed before it, the list read as what
         #     `critical` names, so (4) failed in the other direction (a sign error graded
         #     `critical`). Nothing else in the slice moved; (1)-(9) answer as above.
-        "generate": "f1cee468bd37aa022fca051bfc8cc6e2ed67ba8be25c89198b6713a21bd5b2ca",
+        #   READ again (issue #737 review round 3, 2026-12-03): `major` names a second input
+        #     case, a `controlled_spec.md` that states nowhere the defining math of an
+        #     operation the sources must compute (V2 held it at Compile until #737). (1) it is
+        #     chosen by repair: no re-run of the producer can supply missing spec math. (3) it
+        #     names an input, reachable (no gate makes it so), and RUNBOOK §3-1's row routes it
+        #     to `Spec`. (8) the model template's input side now has two kinds, the
+        #     contradiction and the missing math, both `major`; the harness template defers to
+        #     the `major` bullet's list. (9) `major` lists inputs only (a contradiction, missing
+        #     math, an IR defect); `minor`'s "a missing or added result-changing operation" is
+        #     a code defect against stated math, not missing math. The bullet's last sentence
+        #     names "the contradiction or the missing math". (2), (4)-(7) unchanged.
+        "generate": "737dbc07f3b84860ce20503a9d0e8ece6eccc191b6e3c5a8f1eced0ea4596b1f",
     }
 
     def test_each_rubric_section_number_is_a_heading_of_its_phase_doc(self) -> None:
@@ -1473,8 +1523,11 @@ class PureRenderTests(unittest.TestCase):
         # the rubric for the value; nothing assigned. Re-keyed (issue #724 PR-3 round 3): the
         # "subject question is open" clause now says that of `Compile`'s rubric and names
         # `Generate`'s input-side cases. READ: still routing and a pointer; nothing assigned.
+        # Re-keyed (issue #737 review round 4): both of its restatements of `Generate`'s
+        # input-side cases name the spec that states nowhere an operation's defining math.
+        # READ: still routing and a pointer; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #17c914289c78"),
+         " #ea597c8b95f1"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
@@ -1496,9 +1549,13 @@ class PureRenderTests(unittest.TestCase):
         # Issue #724 PR-3 (2026-11-26): the §3 attribution table's `Generate` verification row
         # says which phase a `major` names (the spec when `controlled_spec.md` and `tests.md`
         # contradict, `Compile` when the harness reviewer names the IR). READ: it attributes a
-        # value the rubric chose to its repair phase; nothing assigned.
+        # value the rubric chose to its repair phase; nothing assigned. Re-taken in issue #737
+        # (2026-12-03) when the row's harness clause named the runner-output contract and the
+        # IR's surface, cases or predicates for "the IR" (#756), and again (round 3) when its
+        # `Spec` route took a spec that states nowhere an operation's defining math. READ:
+        # still attributes a value the rubric chose to its repair phase; nothing assigned.
         ("docs/RUNBOOK.md: | Generate verification fail (the source disagrees with what"
-         " #8fd349ddd99e"),
+         " #fa1151366998"),
         # Issue #724 PR-3 (2026-11-26): phase_01's paragraph on what reopens `Compile` replaced
         # its `Validate.judge` sentence, and ends naming the harness reviewer's `major` that
         # names the IR as reaching `Compile` the same way in `prod`. READ: it routes; nothing
@@ -1514,9 +1571,12 @@ class PureRenderTests(unittest.TestCase):
         # `Generate.verify` `major` by the input it names (the IR, which only the harness
         # reviewer can name; a contradiction between `controlled_spec.md` and `tests.md`,
         # repaired by the operator). It points at §Severity of a finding for the value. READ:
-        # it routes; nothing assigned.
+        # it routes; nothing assigned. Re-keyed (issue #737 review round 4): the model
+        # reviewer's `major` also names a `controlled_spec.md` that states nowhere an
+        # operation's defining math, repaired by the operator the same way. READ: it routes;
+        # nothing assigned.
         ("docs/workflow/phases/phase_02_generate.md: - A `Generate.verify` `major` names an "
-         "input (§Severity of a #f7f20e152773"),
+         "input (§Severity of a #0b702f5b20c3"),
         # The two verifier `SKILL`s' routing lines stood here until Z4 (issue #171). Both files
         # are deleted with the agentic leaf: no leaf reads a `SKILL`, so the lines are not
         # on a leaf-read surface any more and there is nothing left to allowlist.
@@ -1557,8 +1617,11 @@ class PureRenderTests(unittest.TestCase):
         # Issue #724 PR-3 deleted that `Review checklist` line with G1 to G7 (the model reviewer
         # is spec-relative; the template defines a finding and names no severity value beside
         # it), so the entry is gone: its subject, a pointer beside a checklist, no longer exists.
+        # Re-taken for issue #756: the harness review is code-vs-spec, so the sentence says
+        # "NOT code-vs-spec". READ: the same pointer to the rubric's `major` bullet, nothing
+        # assigned.
         "tools/prompt_templates/workshop_generate_verify_harness.txt: One kind of finding is NOT "
-        "code-vs-IR and is still yours to  #a06371e39fb9",
+        "code-vs-spec and is still yours t #eecc5160ba9b",
         ("tools/prompt_templates/workshop_compile_verify.txt: Output contract (verify verdict): "
          "return one JSON object wit #44453a0a4418"),
         ("tools/prompt_templates/workshop_generate_verify.txt: Output contract (verify verdict): "
@@ -1601,8 +1664,9 @@ class PureRenderTests(unittest.TestCase):
         subscript — the three spellings the builders use today; a fourth spelling would go
         unseen, which is why the surface tuple stays hand-listed and this only bounds its
         growth.
-        BOUNDED to `docs/**.md`. The builders also inline node artifacts (an IR, a runner) and
-        two `docs/examples/` schema files, none of which is prose that could assign a severity;
+        BOUNDED to `docs/**.md`. The builders also inline node artifacts (an IR, a runner), none
+        of which is prose that could assign a severity (the two `docs/examples/` IR examples they
+        inlined went with the IR `algorithm` section, issue #737);
         a docstring that merely MENTIONS a path is excluded by the full-match, which matters
         because `_build_leaf_context`'s docstring names the checks contract in order to say it
         is NOT inlined there.

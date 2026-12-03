@@ -946,8 +946,8 @@ def _closure_signature(
     trans.sort()
     # Issue #175: the adopted `profile` set is part of the resolution, and it is the ONLY part
     # that does not show up in `all_nodes` — the profile is not a node. Without it, bumping a
-    # profile's `spec_version` (its §3 parameter/compatibility constraints are what an adopter's
-    # `algorithm` is written to honour, and what `_leaf_profile_spec_document` inlines) left
+    # profile's `spec_version` (its §3 parameter/compatibility constraints are what the cases an
+    # adopter declares honour, and what `_leaf_profile_spec_document` inlines) left
     # every adopter's signature byte-identical, so the R6-lite comparison this signature was
     # written for called it fresh — while its IR's `profile_selection` went on naming the
     # retired version. Measured on this tree before the fix: identical signature across a
@@ -8182,8 +8182,8 @@ def _build_exemplar(request_payload: dict[str, Any]) -> str:
         f"node in the same family/kind: {node_key}):** use it as a STRUCTURAL reference for the "
         "runner plumbing and code/layout conventions this workflow expects (argv/`--cases` "
         "parsing, the case loop, JSON/snapshot/perf emission). Author THIS node's own physics "
-        "and per-test logic from ITS `spec.ir.yaml` (the algorithm + `io_contract` "
-        "sections) and `tests.md` — do NOT "
+        "and per-test logic from ITS `controlled_spec.md` (the algorithm), `spec.ir.yaml` (the "
+        "interface, the cases and `io_contract`) and `tests.md` — do NOT "
         "copy the exemplar's physics or checks. It is orientation, never a gate and never this "
         "node's spec. It was certified under the gates in force AT ITS TIME, so it may predate "
         "a rule now in your contracts: where the exemplar and a contract disagree, the contract "
@@ -8377,12 +8377,10 @@ def _render_deterministic_launch_prompt(request_payload: dict[str, Any]) -> str:
 PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
     ("compile", "generate"): ("controlled_spec_document", "tests_document", "deps_document",
                               "profile_spec_document", "dependency_graph_document",
-                              "phase_contract_document", "ir_algorithm_example_document",
-                              "ir_algorithm_2d_example_document"),
+                              "phase_contract_document"),
     ("compile", "verify"): ("controlled_spec_document", "tests_document", "deps_document",
                             "ir_document", "dependency_surface_document",
-                            "phase_contract_document", "ir_algorithm_example_document",
-                            "ir_algorithm_2d_example_document"),
+                            "phase_contract_document"),
     ("generate", "generate"): ("harness_capabilities", "target_profile",
                                "ir_document", "controlled_spec_document",
                                "tests_document", "runner_document"),
