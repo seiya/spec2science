@@ -5948,6 +5948,15 @@ class RefusalStandInTest(unittest.TestCase):
                 self.assertEqual(pe.drive_violations(ir, kind="problem"), [])
                 self.assertEqual(pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"],
                                  pe.REFUSAL_STAND_IN)
+                # the stand-in keeps the sample axis: a shape mismatch after it is still read
+                case["derived"]["q"] = f"{name}(initial.h)"
+                self.assertEqual(
+                    pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"],
+                    [pe.REFUSAL_STAND_IN] * case["inputs"]["grid"]["nx"])
+                case["derived"]["q"] = f"sum({name}(initial.h) + coarsen(ssum(initial.h), 2))"
+                with self.assertRaisesRegex(pe.PrimaryEvidenceError, r"derived\.q: operator \+: "
+                                            r"operands of shape \[32\] and \[16\]"):
+                    pe.evaluate_case_inputs(ir)
         # `ssum` over an empty axis is a value, 0, as the verdict reads it: no stand-in
         ir = LoopTimeArgumentsTest._swe()
         case = next(c for c in ir["case"]["test_case_set"]

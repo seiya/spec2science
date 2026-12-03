@@ -1582,7 +1582,10 @@ def _sample_reduce(name: str, value: Any) -> Any:
             "it with a state array first")
     axes = tuple(range(1, arr.ndim))
     if name != "ssum" and 0 in arr.shape[1:]:
-        # no extremum over an empty axis (an extent of 0, admitted on a refusal-only case)
+        # no extremum over an empty axis (an extent of 0, admitted on a refusal-only case);
+        # worth 1 per sample in `_evaluate_case`'s second pass, keeping the sample axis
+        if _UNDEFINED_AS_ONE.get():
+            return np.ones(arr.shape[0])
         raise UndefinedValueError(
             f"{name}(): reduction over an empty axis of a field of shape {list(arr.shape)}")
     if name == "smax":
