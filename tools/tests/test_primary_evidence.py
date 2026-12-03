@@ -5917,10 +5917,10 @@ class RefusalStandInTest(unittest.TestCase):
         for case in ir["case"]["test_case_set"][:-1]:
             case["derived"]["m"] = "inputs.grid.nx"
         ir["drive"]["step"]["arguments"]["nx"] = "derived.m"
-        self.assertEqual(pe.drive_violations(ir, kind="problem"), [
+        self.assertEqual(pe.drive_violations(ir, kind="problem"), [(
             "(c) case 'd': drive.step.arguments.h (state.h): dims token 'nx' names dummy 'nx', "
             "bound to derived.m: an extent resolves only through a dummy bound to "
-            "inputs.<path>, a scalar derived.<name> or a number"])
+            "inputs.<path>, a scalar derived.<name> or a number")])
         self.assertEqual(pe.evaluate_case_inputs(self._ir({"m": "1 / (inputs.grid.nx - 4)"}))[
             "d"]["derived.m"], pe.REFUSAL_STAND_IN)
 
@@ -5931,9 +5931,9 @@ class RefusalStandInTest(unittest.TestCase):
         self.assertEqual(out["derived.w"], [pe.REFUSAL_STAND_IN] * 4)
         ir = LoopTimeArgumentsTest._guard_toy({"d": 0.0}, t_end=3.5)
         ir["case"]["test_case_set"][-1]["derived"] = {"n_step": 1, "dt": "1 / (initial.h * 0)"}
-        self.assertEqual(pe.drive_violations(ir, kind="problem"), [
+        self.assertEqual(pe.drive_violations(ir, kind="problem"), [(
             "(c) case 'd': drive.step.arguments.dt (derived.dt): an array bound to a rank-0 "
-            "dummy"])
+            "dummy")])
 
     def test_a_sample_extremum_over_an_empty_axis_is_undefined(self) -> None:
         """`smax` / `smin` over an axis of extent 0 have no value, as `max` / `min` over an
@@ -5966,13 +5966,15 @@ class RefusalStandInTest(unittest.TestCase):
         self.assertEqual(pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"], 2.0)
 
     def test_each_undefined_site_is_worth_one_in_the_second_pass(self) -> None:
-        """The value the second pass gives a non-finite site is 1, read here through a
-        `coarsen` factor (0 would be refused): a function's (`exp`) and an operator's."""
-        for label, factor in (("a function", "exp(1e3 * inputs.grid.nx)"),
-                              ("an operator", "1e308 * 10 * inputs.grid.nx")):
+        """The value the second pass gives an undefined site is 1, read here through a
+        `coarsen` factor (0 would be refused): a function's non-finite result (`exp`), an
+        operator's, and a reduction over an empty array (`max` on the zero-extent case)."""
+        for label, factor, nx in (("a function", "exp(1e3 * inputs.grid.nx)", 4),
+                                  ("an operator", "1e308 * 10 * inputs.grid.nx", 4),
+                                  ("an empty reduction", "max(initial.h)", 0)):
             with self.subTest(label):
                 out = pe.evaluate_case_inputs(
-                    self._ir({"q": f"sum(coarsen(initial.h, {factor}))"}))["d"]
+                    self._ir({"q": f"sum(coarsen(initial.h, {factor}))"}, nx=nx))["d"]
                 self.assertEqual(out["derived.q"], pe.REFUSAL_STAND_IN)
 
     def test_a_check_reading_a_value_the_one_stands_in_for_may_refuse(self) -> None:
