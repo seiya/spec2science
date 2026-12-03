@@ -98,12 +98,14 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # not measured; replay the three mutations recorded there against the new text.
 # `generate-verify-harness-19` (issue #757): the harness reviewer states what a finding is — a
 # sentence of the reviewed documents and an input they give behaviour to on which the sources
-# differ — and what is not one: style, structure and unreached helper branches, performance the
-# spec states no cost for, behaviour on an input or event the documents are silent on (the
-# producer's rule (12) tells it to add nothing there), the range of a stated expression or of an
-# unbounded count, and a read of an argument the documents call unread. A stated refusal the
-# sources do not make stays a finding at the ends of an argument's range. H7b's sentence is
-# unchanged; the paragraph bounds what it may raise.
+# differ; a checklist fail no output shows (H1, H2, H4b, H5, H7b, H10) needs no such input, and an
+# input-side finding names the input — and what is not one: style, structure and helper branches
+# no documented call reaches, performance the spec states no cost for, the absence of a check, a
+# refusal or a report on an input or event the documents are silent on (the producer's rule (12)
+# tells it to add nothing there), the range of a stated expression or of an unbounded count, and
+# a read of an argument the documents call unread. A stated refusal the sources do not make stays
+# a finding at the ends of an argument's range. H7b's sentence is unchanged, and the paragraph
+# names H7b's fails as findings whatever the snapshot comes to.
 GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-19"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two

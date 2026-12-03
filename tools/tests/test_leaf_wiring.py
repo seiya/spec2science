@@ -3181,14 +3181,28 @@ class PureRenderTests(unittest.TestCase):
             _workshop_request("verify", pure_shape="harness"))["launch_prompt_full"]
         for held in (
                 # what a finding names
-                ("A finding names two things: the sentence of the Controlled Spec, the tests "
-                 "or the seeded runner-output contract"),
-                # silence is not a finding, the runtime-failure report included
-                "what the sources do on an input or an event the documents give no behaviour to",
+                ("names two things: the sentence of the Controlled Spec, the tests or the "
+                 "seeded runner-output contract"),
+                # the bound governs the checklist, and leaves alone the fails no output shows
+                # and the input side (round 1: without these a reviewer reads H5 / H7b and a
+                # `major` as dismissed)
+                "What a finding is (this bounds every item above).",
+                ("A fail an item above states whatever the output comes to needs no such input "
+                 "and is a finding wherever the sources do it"),
+                "H7b's literal, copy or default in place of what a getter returned",
+                ("An input-side finding (above) names the input at fault and the sentence it "
+                 "lacks or contradicts instead."),
+                # an ABSENCE on silent input is not a finding; an added refusal stays one (H4)
+                ("the absence of a check, a refusal or a report on an input or an event the "
+                 "documents give no behaviour to"),
                 "so neither a missing check nor a missing report is a finding there",
+                # the reviewer's mirror of the producer's runtime-failure exception
+                ("a report of such a failure the sources do make is no added refusal where it "
+                 "changes no answer for an input the documents accept"),
                 # a stated refusal stays a finding (the guard-bypass class, issue #757 OQ-6)
                 ("A refusal the documents state stays a finding wherever the sources do not "
-                 "make it, at the ends of an argument's range included.")):
+                 "make it, at the ends of an argument's range included, and also where the "
+                 "expression that decides it overflows there.")):
             self.assertIn(held, reviewer)
         producer = ort.prepare_launch_request_payload(
             _workshop_request("generate", pure_shape="harness"))["launch_prompt_full"]
