@@ -2,6 +2,8 @@
 
 This is the reviewer's part of the `Compile` phase contract. The reviewer is seeded this file and the IR schema, `phase_01_compile_ir_schema.md`. The producer's part, the phase's I/O contract and the retry routes are `phase_01_compile.md`; the deterministic `Compile.static` gates, which run before the reviewer is launched, are `phase_01_compile_gates.md`. Neither of those two is seeded to the reviewer.
 
+- No leaf is seeded the registry, because the two facts a leaf takes from it arrive already resolved by the host: the dependency closure as `<ir_ref>/dependency_graph.json`, and each `component` or `problem` dependency's published operation names together with its certified IR's `public_api` `signatures` / `interfaces` / `module_parameters` in the producer's `DEPENDENCIES.md` seed (`<ir_ref>/dependency_surface.json` for the reviewer). Where a part of this contract says "read `spec_catalog.yaml`", a leaf reads those seeds instead and must not conclude that an input is missing.
+
 ### 1-2. Compile.verify substep
 `Compile.verify` self-checks **only the structural invariants**. Semantic correctness is delegated to the `Validate` execution result.
 
@@ -25,7 +27,7 @@ conductor authors the closure/topo graph into the sidecar and the `--stage compi
 cross-checks the IR's `direct_deps` against it (`phase_01_compile_gates.md`). The remaining `operations` invariants: V4c-i, V4c-ii and V4c-iv are deterministic `Compile.static` gates, stated in `phase_01_compile_gates.md` and run before `Compile.verify` is launched; V4c-iii is the reviewer's:
 - **V4c-iii (a procedure passed to a dependency matches its prototype) — LLM check.** Where
   `controlled_spec.md` passes a procedure of this node to a dependency argument typed
-  `{type: procedure, interface: <name>}` in the sidecar, the step defining that procedure states its
+  `{type: procedure, interface: <name>}` in the sidecar (`dependency_surface.json`), the step defining that procedure states its
   arguments by the sidecar's `interfaces` entry `<name>`: type, kind, rank, explicit shape and
   `intent`, in order (names are this node's). Inferring them from prose, or declaring a
   `Compile fail` for the ABSENCE of a prototype the sidecar lists, is wrong (a spec that contradicts

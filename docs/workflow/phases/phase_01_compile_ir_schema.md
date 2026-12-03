@@ -147,7 +147,7 @@ io_contract:
     # faithful state-reading transcription. For such a quantity tests.md §5 STATES the definition with its state
     # term (`docs/TESTS.md` requirement 9): an expression over the captured state and
     # the declared inputs, with the state fact it rests on. The entry transcribes that statement. Where tests.md states none, the phase cannot be completed from its inputs:
-    # `Compile.generate` declares a `Compile fail` (§1-1) whose `compile_fail` names `tests`, §5 and the
+    # `Compile.generate` declares a `Compile fail` (`phase_01_compile.md` §1-1) whose `compile_fail` names `tests`, §5 and the
     # quantity, and a term the leaf supplies in its place — a bound of its own, or a state read whose
     # only role is to pass the rule above — is not a transcription. "A captured state variable" in this rule is
     # a read the reads-state rule above counts. Four things are NOT such a quantity. A quantity a captured

@@ -109,7 +109,7 @@ RAW_EVIDENCE_ARTIFACTS = {
 }
 # Where a runtime value goes when an IR reaches for a raw-evidence artifact the
 # workflow does not produce. Defined here and RESTATED verbatim by
-# phase_01_compile_verify.md (`evidence_ref` bullet) so a warm retry converges on the
+# phase_01_compile_verify.md (V3, the `required_evidence[].artifact` bullet) so a warm retry converges on the
 # same routing the contract states; the document does not cite this constant, so
 # `test_execution_trace_is_refused_at_compile_and_contract_states_the_remedy` is
 # what holds the two spellings together. Stated in the form the PRODUCER supports, not

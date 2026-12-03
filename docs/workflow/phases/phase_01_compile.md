@@ -6,7 +6,6 @@ The phase that integrates the natural-language specification (`controlled_spec.m
 ## I/O contract
 - execution input: `controlled_spec.md`, `tests.md`, `deps.yaml`, `spec/registry/spec_catalog.yaml`
 - verification input: `controlled_spec.md`, `tests.md`, `deps.yaml`, `spec/registry/spec_catalog.yaml`, the generated `spec.ir.yaml`
-- No leaf is seeded the registry, because the two facts a leaf takes from it arrive already resolved by the host: the dependency closure as `<ir_ref>/dependency_graph.json`, and each `component` or `problem` dependency's published operation names together with its certified IR's `public_api` `signatures` / `interfaces` / `module_parameters` in the producer's `DEPENDENCIES.md` seed (`<ir_ref>/dependency_surface.json` for the reviewer). Where a part of this contract says "read `spec_catalog.yaml`", a leaf reads those seeds instead and must not conclude that an input is missing.
 - output: `workspace/ir/<node_key_safe>/<ir_id>/spec.ir.yaml`, `ir_meta.json`
 
 ## substep structure
@@ -20,7 +19,7 @@ The `Compile` phase contract is four files, split along the headings of the one 
 - `phase_01_compile.md` (this file): the overview, the I/O contract, the substeps, `ir_meta.json`, the `ir_id`, the producer's §1-1, the on-failure and retry routes. Seeded to `Compile.generate`.
 - `phase_01_compile_ir_schema.md`: the `spec.ir.yaml` schema, the `dependency_graph.json` sidecar and the `shape_expr` forms. Seeded to both leaves.
 - `phase_01_compile_gates.md`: the deterministic `Compile.static` gates (Verification tools, V4c-i, V4c-ii, V4c-iv, V8). Seeded to `Compile.generate`.
-- `phase_01_compile_verify.md`: §1-2, the reviewer's verification items and the severity rubric. Seeded to both leaves: the producer authors an IR that meets them.
+- `phase_01_compile_verify.md`: §1-2, the reviewer's verification items and the severity rubric, and the note on the registry both leaves read. Seeded to both leaves: the producer authors an IR that meets them.
 
 ## `ir_meta.json` required keys
 - `attempt_count`, `verification_status`, `last_fail_reason`, `debug_mode`, `context_isolated`

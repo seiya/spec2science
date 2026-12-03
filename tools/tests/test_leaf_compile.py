@@ -526,6 +526,9 @@ class PureCompileContextTests(_Fixture):
     )
     #: Matches both stale spellings, `tests.md §3` and ``tests.md` §3``.
     _STALE = re.compile(r"tests\.md`?\s*§[34]\b")
+    #: The context keys that carry a part of the compile phase contract (issue #750 PR-3).
+    _CONTRACT_KEYS = frozenset({"phase_contract_document", "ir_schema_document",
+                                "compile_gates_document", "compile_verify_contract_document"})
 
     def test_both_compile_leaves_read_the_judgment_coverage_rule(self) -> None:
         """Read through the two builders, so a document the leaves stop inlining is red too.
@@ -549,7 +552,12 @@ class PureCompileContextTests(_Fixture):
                 self.assertEqual(len(bullets), 1, "the V3 coverage bullet is not one line")
                 for phrase in self._V3_PHRASES:
                     self.assertIn(phrase, bullets[0])
-                self.assertNotRegex(doc, self._STALE)
+                # Every part of the phase contract this leaf is seeded, not only the reviewer's:
+                # on main the scan covered the whole contract (review round 1, F3).
+                contract_keys = [k for k in ctx if k in self._CONTRACT_KEYS]
+                self.assertIn("ir_schema_document", contract_keys)
+                for key in contract_keys:
+                    self.assertNotRegex(ctx[key], self._STALE, key)
 
 
 class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):

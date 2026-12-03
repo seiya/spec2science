@@ -18877,11 +18877,13 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # the part's measured size plus about 300 bytes. Measured with `wc -c`: the main file
         # 15919, the IR schema 52080, the gates 19068, the reviewer's part 21081 (108148 in all,
         # against 104703 for the one file at main 20b16528: the leads, the parts section and the
-        # file names).
-        "docs/workflow/phases/phase_01_compile.md": 16200,
+        # file names). Review round 1 moved the registry bullet (the I/O contract's, which binds
+        # both leaves) from the main file to the reviewer's part and named two files in moved
+        # lines: re-measured 15383, 52102, 19068, 21693 (108246 in all).
+        "docs/workflow/phases/phase_01_compile.md": 15700,
         "docs/workflow/phases/phase_01_compile_ir_schema.md": 52400,
         "docs/workflow/phases/phase_01_compile_gates.md": 19400,
-        "docs/workflow/phases/phase_01_compile_verify.md": 21400,
+        "docs/workflow/phases/phase_01_compile_verify.md": 22000,
     }
 
     def test_child_context_docs_within_budget(self) -> None:
