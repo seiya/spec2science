@@ -10028,7 +10028,13 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         reads and writes, so a Route that omits it is a contract a correct IR fails: issue
         #737's first wording named the first two only, and a replayed `compile.verify` failed a
         correct IR `major` on it (#754, BF). Both readers are checked, the reviewer's phase
-        contract and the producer's rule (8)."""
+        contract and the producer's rule (8). Round 1 of issue #737 widened both: a state
+        whose initial fields Compile wrote from a profile selector routes it, every `drive`
+        member that names an input path counts, and only an input whose value differs between
+        the cases needs a `drive` reference at all — the certified `shallow_water2d` IRs carry
+        per-case profile selectors and a constant `boundary.kind` that no `drive` member names.
+        The phrases are pinned, not just the tokens: the Route line names `state.<var>` once
+        per clause, so a token check survives the loss of a clause."""
         repo_root = Path(vps.__file__).resolve().parent.parent
         contract = (repo_root / "docs/workflow/phases/phase_01_compile.md").read_text(
             encoding="utf-8")
@@ -10039,7 +10045,10 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         rule8 = template[template.index(" (8) "):template.index(" (9) ")]
         for where, text in (("phase_01_compile.md V9 Route", route[0]),
                             ("workshop_compile_generate.txt rule (8)", rule8)):
-            for ref in ("`inputs.<path>`", "`derived`", "`state.<var>`", "`initial_state`"):
+            for ref in ("to the input itself (`inputs.<path>`)", "to a `derived` entry that reads it",
+                        "(`state.<var>`) whose `initial_state` entry reads it or was written from it",
+                        "`loop`, `history`, `restart_points` or `distribute` reference",
+                        "needs no `drive` reference", "differs between the cases"):
                 with self.subTest(where=where, ref=ref):
                     self.assertIn(ref, text)
 
@@ -19124,7 +19133,7 @@ class OpenmpPresenceFloorGateTests(unittest.TestCase):
     def test_infrastructure_node_exempt(self) -> None:
         # The real harness shape: ~20 counted loops, zero directives. This is host measurement
         # code (timing/reduction bookkeeping) that must not be forced to parallelize — the same
-        # exemption `_validate_local_operation_lowering` makes.
+        # exemption `_validate_local_operation_lowering` made until issue #737 deleted it.
         body = "".join(
             f"    do i = 1, n\n      acc{k} = acc{k} + u(i)\n    end do\n" for k in range(20))
         self.assertEqual(

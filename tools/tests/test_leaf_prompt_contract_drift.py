@@ -37,9 +37,10 @@ document slice needs the same argument made for it — that the host pastes it i
 and that the leaf's decision depends on it — not this precedent alone.
 
 DELIBERATELY NOT PINNED, and this is a REFUSAL rather than an omission: the documents the Z1
-compile pair inlines IN FULL (`docs/workflow/phases/phase_01_compile.md`, the two
-`docs/examples/spec_ir_algorithm*` files; `spec/schema/ir/impl_defaults.schema.json` was the fourth
-until R4-a PR-3, issue #284, deleted it with the IR section). They meet
+compile pair inlines IN FULL (`docs/workflow/phases/phase_01_compile.md`; the two
+`docs/examples/spec_ir_algorithm*` files were members until issue #737 deleted them with the IR
+`algorithm` section, and `spec/schema/ir/impl_defaults.schema.json` the fourth until R4-a PR-3,
+issue #284, deleted it with the `impl_defaults` section). They meet
 the "host pastes it into the leaf's prompt" half of the bar above and fail the "stable" half:
 `phase_01_compile.md` has taken 61 commits over 30 distinct days all-time, 43 of them over 16
 days in the seven weeks to 2026-09-07 — measured at `04a7b75` with
@@ -1244,7 +1245,7 @@ PINNED: dict[str, str] = {
     # writes no `algorithm` section and is seeded no `algorithm` example; `Generate.generate`'s
     # rule 5 and the two language fragments decide a dependency call's sink from the
     # `Controlled Spec`; V9's route admits a `state` binding; the harness leaves read the spec.
-    "leaf-112": "7f6ac050eb587fd7c11c7319996fb243c92372197a8014f3df896e904732ad49",
+    "leaf-112": "2a422bc8bc7f8059495a8be46812ad7ece9ec0b6156ea89c10e7e9f53ac969e4",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

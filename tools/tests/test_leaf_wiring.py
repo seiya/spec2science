@@ -1531,9 +1531,12 @@ class PureRenderTests(unittest.TestCase):
         # Issue #724 PR-3 (2026-11-26): the §3 attribution table's `Generate` verification row
         # says which phase a `major` names (the spec when `controlled_spec.md` and `tests.md`
         # contradict, `Compile` when the harness reviewer names the IR). READ: it attributes a
-        # value the rubric chose to its repair phase; nothing assigned.
+        # value the rubric chose to its repair phase; nothing assigned. Re-taken in issue #737
+        # (2026-12-03) when the row's harness clause named the runner-output contract and the
+        # IR's surface, cases or predicates for "the IR" (#756). READ: still attributes; nothing
+        # assigned.
         ("docs/RUNBOOK.md: | Generate verification fail (the source disagrees with what"
-         " #8fd349ddd99e"),
+         " #bb468b1fe0ca"),
         # Issue #724 PR-3 (2026-11-26): phase_01's paragraph on what reopens `Compile` replaced
         # its `Validate.judge` sentence, and ends naming the harness reviewer's `major` that
         # names the IR as reaching `Compile` the same way in `prod`. READ: it routes; nothing
@@ -1639,8 +1642,9 @@ class PureRenderTests(unittest.TestCase):
         subscript — the three spellings the builders use today; a fourth spelling would go
         unseen, which is why the surface tuple stays hand-listed and this only bounds its
         growth.
-        BOUNDED to `docs/**.md`. The builders also inline node artifacts (an IR, a runner) and
-        two `docs/examples/` schema files, none of which is prose that could assign a severity;
+        BOUNDED to `docs/**.md`. The builders also inline node artifacts (an IR, a runner), none
+        of which is prose that could assign a severity (the two `docs/examples/` IR examples they
+        inlined went with the IR `algorithm` section, issue #737);
         a docstring that merely MENTIONS a path is excluded by the full-match, which matters
         because `_build_leaf_context`'s docstring names the checks contract in order to say it
         is NOT inlined there.

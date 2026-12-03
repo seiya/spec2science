@@ -6739,7 +6739,7 @@ class Conductor:
         return self._leaf_repo_document(rel, name)
 
     def _leaf_framework_document(self, rel: str, name: str) -> str:
-        """A FRAMEWORK document (a phase contract, an example under `docs/examples/`) inlined
+        """A FRAMEWORK document (a phase contract) inlined
         verbatim, read under `FRAMEWORK_ROOT` rather than the Project root, with
         `_leaf_repo_document`'s disposition (issue #705): the Project holds nothing of the
         framework, so the same `rel` read through `self.repo_root` names a file a Project

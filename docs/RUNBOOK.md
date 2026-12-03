@@ -513,7 +513,7 @@ an isolated `CODEX_HOME`; both went with the leaf hook layer in Z4 (issue #171).
 4. **Per-`node` workflow issuance**: the `orchestration agent` issues an individual `ir_id` and an individual `pipeline_id` per `node_key`.
 5. **Generate**: per target `node`, generate `model` and `runner` separately with the `LLM`.
    - `Generate.generate` reads `controlled_spec.md` as the authority for the algorithm and `spec.ir.yaml` as the authority for the calling interface, the cases and the I/O contract.
-   - `Generate.verify` judges what the source computes against `controlled_spec.md` and `tests.md` (the model reviewer), or against `spec.ir.yaml` and the runner-output contract on an `infrastructure` harness node (`phase_02_generate.md` §2-2).
+   - `Generate.verify` judges what the source computes against `controlled_spec.md` and `tests.md` (the model reviewer); on an `infrastructure` harness node the harness reviewer also judges against the runner-output contract and reads `spec.ir.yaml` for the published surface, the case set and the predicates (`phase_02_generate.md` §2-2).
    - A `node` that has dependencies requires an implementation that calls the published `operation` of the dependency `node` resolved by `spec.ir.yaml.dependency.direct_deps`, and forbids re-implementing an equivalent function.
 6. **Build**: per target `node`, run the standard build tool that can handle dependencies through the build-runtime library's `compile_project`.
    - A `Build` failure **always becomes a retry feedback to `Generate`** (because it is a deterministic process, there is no room for fixing other than the code).
@@ -540,7 +540,7 @@ an isolated `CODEX_HOME`; both went with the leaf hook layer in Z4 (issue #171).
 | Dependency resolution fail (unregistered / unimplemented / compatibility violation) | `deps.yaml` / `spec_catalog.yaml` |
 | Dependency block (`fail` of a lower `node`) | the lower `node` |
 | Compile verification fail (IR structural invariant violation) | `Compile` (and `Spec` as needed) |
-| Generate verification fail (the source disagrees with what the spec states, or on a harness node with the IR) | `Generate`; a `major` names an input: `Spec` when `controlled_spec.md` and `tests.md` contradict each other, `Compile` when the harness reviewer names the IR |
+| Generate verification fail (the source disagrees with what the spec states, or on a harness node with the runner-output contract or the IR's surface, cases or predicates) | `Generate`; a `major` names an input: `Spec` when `controlled_spec.md` and `tests.md` contradict each other, `Compile` when the harness reviewer names the IR |
 | Build failure (compile error) | `Generate` (deterministically go back to Generate) |
 | Physics fail (the execution result is a judgment failure) | one of `Generate` / `Compile` / `Spec` — the escalate diagnostician's directive names it in `prod`; `dev` fails it closed |
 | Validate structural fail (the run's primary evidence is missing or malformed) | `Generate` (code-quality problem) |
@@ -863,7 +863,7 @@ Operations rules:
 - `spec.ir.yaml.io_contract.tests` holds all `test_id` of `tests.md` neither more nor less.
 - When `spec.ir.yaml.io_contract.raw_requirements.required_evidence` declares `artifact=state_snapshots` as required, `schema.variables[].name`, `schema.variables[].shape_expr`, `schema.time_variable`, and `schema.time_shape_expr` are defined.
 - The `__pycache__` output destination at `python` execution time is limited to under `workspace/`.
-- `Generate.verify` passes: the model reviewer finds no disagreement between what the source computes and `controlled_spec.md` / `tests.md`, and the harness reviewer passes each of its H1–H10 items (`phase_02_generate.md` §2-2).
+- `Generate.verify` passes: the model reviewer finds no disagreement between what the source computes and `controlled_spec.md` / `tests.md`, and the harness reviewer passes each of its H1–H8 and H10 items (`phase_02_generate.md` §2-2).
 - On an `infrastructure` harness node, `Generate.verify` reconciles the `runner`'s raw-evidence output design with `spec.ir.yaml.io_contract.raw_requirements.required_evidence`, and statically confirms the captures `io_contract.predicates` read.
 - The required composition of `raw` matches `spec.ir.yaml.io_contract.raw_requirements.required_evidence`.
 - In the metadata of the `LLM`-using phase, `verification_status` is `pass`.

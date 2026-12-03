@@ -70,10 +70,11 @@ SELECTION_POLICY_VERSION = 1
 #: "inlined" into the pure prompt until issue #534 PR-J4-b, a seed file of the workshop leaf's
 #: tree since; the two IR `algorithm` examples were members until `compile-docs-39`, issue #737,
 #: which deleted them with the IR section, and the `impl_defaults` schema was the fourth until
-#: R4-a PR-3, issue #284, which deleted it with that section). Pinned separately from `LEAF_PROMPT_CONTRACT_VERSION` because a
-#: bump of that one has a side effect this one must not have (it stops `_resolve_exemplar_source`
-#: offering earlier-version exemplars — the reason the prompt drift test refuses to pin these
-#: four; a `--resume` across it is no longer refused, issue #643); a bump HERE costs exactly one re-derivation of every
+#: R4-a PR-3, issue #284, which deleted it with that section). Pinned separately from
+#: `LEAF_PROMPT_CONTRACT_VERSION` because a bump of that one has a side effect this one must not
+#: have (it stops `_resolve_exemplar_source` offering earlier-version exemplars — the reason the
+#: prompt drift test refuses to pin these documents; a `--resume` across it is no longer refused,
+#: issue #643); a bump HERE costs exactly one re-derivation of every
 #: node's Compile, and nothing downstream whose IR comes out byte-identical.
 COMPILE_INLINED_DOCUMENTS_VERSION = "compile-docs-39"
 

@@ -7747,8 +7747,9 @@ class PhaseCertificationTests(unittest.TestCase):
                                    trigger_agent_run_id="t")
             self.assertIsNone(ort._certified_ir_candidate(repo, self._NK))
 
-    _FINDING = ("/x/spec.ir.yaml:io_contract.inputs[4].evidence_ref 'raw/execution_trace.json' "
-                "names no raw-evidence artifact the workflow produces")
+    _FINDING = ("/x/spec.ir.yaml:raw_requirements.required_evidence[1].artifact "
+                "'execution_trace' must be one of ['restart_points', 'state_history', "
+                "'state_snapshots', 'step_series']")
 
     def test_check_phase_certified_refuses_an_ir_the_current_validator_rejects(self) -> None:
         """Issue #238: a `spec.ir.yaml` certified before a validator rule change keeps its
@@ -7768,7 +7769,7 @@ class PhaseCertificationTests(unittest.TestCase):
                 self.assertFalse(out["certified"])
                 self.assertTrue(out["reason"].startswith("ir_rejected_by_current_validator:1:"),
                                 out["reason"])
-                self.assertIn("names no raw-evidence artifact", out["reason"])
+                self.assertIn("must be one of", out["reason"])
                 # The artifact is still named, so the log says WHICH IR was refused.
                 self.assertEqual(out["ir_ref"], refs["ir_ref"])
                 self.assertIsNone(out["phase_state"])
@@ -24651,7 +24652,7 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
         # byte-identical, READ 2026-11-26. Re-keyed for issue #737 (rule 2: the IR restates no
         # algorithm; rule 8: V9's route admits a `state` binding): rule 3 byte-identical, READ
         # 2026-12-03.
-        "tools/prompt_templates/workshop_compile_generate.txt:e5df3dff8cdbf09d":
+        "tools/prompt_templates/workshop_compile_generate.txt:f3269968441c1e70":
             "rule 3 of the WORKSHOP template's one-line authoring-rules paragraph (the pure "
             "template's copy, keyed `pure_compile_generate.txt:ada2f1d75e4db710`, went with it "
             "in issue #534 PR-J4-b; the workshop paragraph differs in rules 1-2, 4-8, so the "
@@ -24686,7 +24687,10 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
             "2026-11-18 when rule 5 dropped \"a `source` key is refused\", issue #643 PR-6 — "
             "rule 3 unchanged; re-keyed 2026-11-26 when rule 2 said the IR is what "
             "`Compile.verify` and the deterministic gates read for the algorithm, the next "
-            "phase reading the controlled spec, issue #724 PR-3 — rule 3 unchanged)",
+            "phase reading the controlled spec, issue #724 PR-3 — rule 3 unchanged; re-keyed "
+            "2026-12-03 when rule 2 said the IR restates no algorithm and the host refuses an "
+            "`algorithm` section, and rules 8 and 9 dropped the section's keys and widened V9's "
+            "Route, issue #737 — rule 3 unchanged, compared byte for byte with origin/main)",
         "docs/workflow/phases/phase_01_compile.md:eb291deee759d9f1":
             "§1-1: the HOST's directly-required set, read from the graph document; no "
             "infrastructure node in it (issue #284); a `problem` declared under `problems:` is "
@@ -25122,7 +25126,7 @@ class ProfileExpansionTests(unittest.TestCase):
     def test_a_profile_version_bump_moves_the_closure_signature(self) -> None:
         """R6-lite restales a node when a dependency it was certified against moves. An adopted
         `profile` is such a dependency — its §3 parameter and compatibility constraints are what
-        the adopter's `algorithm` is written to honour — and it is the ONE part of the resolution
+        the adopter's `Controlled Spec` is written to honour — and it is the ONE part of the resolution
         that never appears in `all_nodes`, because it is not a node. Round-1 finding: without
         the `profiles` term the signature was byte-identical across a profile version bump, so
         every adopter stayed fresh against a policy that had changed, while its IR's
