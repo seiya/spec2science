@@ -280,10 +280,13 @@ class PrimaryEvidenceError(ValueError):
 
 
 class UndefinedValueError(PrimaryEvidenceError):
-    """A well-formed expression has no finite value at its operands: a division by zero, a
-    non-finite result of an operator or a function, a reduction over an empty array. The one
-    reader of the distinction is `_evaluate_case`, for a `derived` entry of a case only `xfail`
-    tests target (issue #726); every other reader catches `PrimaryEvidenceError`."""
+    """Evaluation reached a site with no finite value: a division by zero, a non-finite result
+    of an operator or a function, a reduction over an empty array. It is raised at the FIRST
+    such site, so the expression is not thereby well formed: an operand after it is unread.
+    `_evaluate_case` reads the distinction, for a `derived` entry of a case only `xfail` tests
+    target (issue #726), and evaluates that entry again under `_UNDEFINED_AS_ONE`, where these
+    sites (`_finite`, the operator and function branches of `_eval_node`, `_sample_reduce`)
+    give 1 instead; every other reader catches `PrimaryEvidenceError`."""
 
 
 #: Set while `_evaluate_case` re-evaluates an undefined `derived` entry of a refusal-only case

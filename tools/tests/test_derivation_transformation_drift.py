@@ -2566,7 +2566,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # (`execute_tuple()` against main 5ea8e52a's: the `tools/primary_evidence.py` row and no
     # other.) The digest `execute-25` shipped with at 5ea8e52a:
     "execute-25@5ea8e52a": "f828e7c27de98b883cb9e1f3961d6974a2c57a79c8f64220819739a56c0cefbc",
-    "execute-25": "c491e7a40ef08420509169807123c97ed794f31d9fae283641d9b30294a06c69",
+    "execute-25": "b465d21e28c0e6add008fbf99031b3e6291e4458bdaecf6d3c6a35198e59da9e",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -2897,7 +2897,7 @@ PINNED_VERDICT: dict[str, str] = {
     # `tools/primary_evidence.py` row and no other.) The digest `verdict-24` shipped with at
     # 5ea8e52a:
     "verdict-24@5ea8e52a": "4ea355849a62f92d9c03c3dcd29aa6247ae5acbf6cd298a658accec7a37243b3",
-    "verdict-24": "f4b020a1d7fc46035a55128474a39d1d40f3c7d636ec3aa2c41fecbe39b71c38",
+    "verdict-24": "cbb69c55c7998570dcc1f4f6e8764a008776d8e49c0bb9d4c1da3bea1ae71331",
 }
 
 
