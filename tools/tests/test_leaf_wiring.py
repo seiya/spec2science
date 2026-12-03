@@ -3171,6 +3171,29 @@ class PureRenderTests(unittest.TestCase):
                         "already settled deterministically by the `Generate.gate` static check"):
             self.assertNotIn(refused, prompt)
 
+    def test_harness_verify_prompt_bounds_a_finding_as_its_producer_is_told(self) -> None:
+        # Issue #757: the harness reviewer had no definition of a finding while its producer's
+        # rule (12) tells it to add nothing where the documents are silent, so the reviewer asked
+        # for checks the producer is forbidden to write, from classes no finite source closes.
+        # The two halves are pinned by literal, because the drift digest passes a re-pin: a later
+        # edit could drop the reviewer's bound, or the producer's half, with every test green.
+        reviewer = ort.prepare_launch_request_payload(
+            _workshop_request("verify", pure_shape="harness"))["launch_prompt_full"]
+        for held in (
+                # what a finding names
+                "A finding names two things: the sentence of the Controlled Spec, the tests or "
+                "the seeded runner-output contract",
+                # silence is not a finding, the runtime-failure report included
+                "what the sources do on an input or an event the documents give no behaviour to",
+                "so neither a missing check nor a missing report is a finding there",
+                # a stated refusal stays a finding (the guard-bypass class, issue #757 OQ-6)
+                "A refusal the documents state stays a finding wherever the sources do not make "
+                "it, at the ends of an argument's range included."):
+            self.assertIn(held, reviewer)
+        producer = ort.prepare_launch_request_payload(
+            _workshop_request("generate", pure_shape="harness"))["launch_prompt_full"]
+        self.assertIn("where both are silent, add nothing", producer)
+
     # Issue #399: a sentence that names `ok` beside a logical value gives that value a meaning.
     # A bound on growth, not a detector: a rewording that names no value ("reported through
     # `ok`") passes. It over-refuses too — "whether `ok` is true or false is never a finding"
