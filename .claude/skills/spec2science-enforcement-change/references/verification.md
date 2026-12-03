@@ -428,8 +428,9 @@ non-empty means a hunk was mis-assigned, and it says so immediately rather than 
 
 ## Doc size ceilings
 
-Docs that enter a leaf's context have ceiling tests — but only the nine in the `_CEILINGS` table
-below, which includes `phase_01_compile.md` and none of the other phase docs. **Check membership
+Docs that enter a leaf's context have ceiling tests — but only the ones in the `_CEILINGS` table
+below, which includes the four files of the compile phase contract (`phase_01_compile*.md`,
+issue #750 PR-3) and none of the other phase docs. **Check membership
 first**: editing a doc that is not in the table and running the command measures nothing.
 
 ```bash
@@ -442,7 +443,7 @@ If you exceed one, **cut redundancy rather than raising the ceiling**.
 test says nothing at all while you are shortening. Do not treat its green as evidence. **Measure
 and write the headroom**:
 
-Do not transcribe the ceilings; **read them from the table in the test** (there are 9 docs, bumped
+Do not transcribe the ceilings; **read them from the table in the test** (each doc is bumped
 independently):
 
 ```bash

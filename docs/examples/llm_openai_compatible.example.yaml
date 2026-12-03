@@ -143,8 +143,9 @@ phases:
       # `spec.ir.yaml` (or `compile_fail.json`) and checks it with `check_ir`. Every seed page
       # it reads stays in the conversation each later request re-sends, so its seeds are the
       # floor of its context. THE SEEDS ARE LARGE, and these are BOUNDS rather than constants:
-      # most of their bytes are `docs/workflow/phases/phase_01_compile.md`, seeded in full, so
-      # they move whenever that document is edited, and the reviewer's additionally carry the
+      # most of their bytes are the phase contract's files, seeded in full — the producer's all
+      # four `docs/workflow/phases/phase_01_compile*.md`, the reviewer's two of them — so
+      # they move whenever those documents are edited, and the reviewer's additionally carry the
       # IR under review, so they move per node AND per attempt. Measured on
       # `problem/shallow_water2d@0.4.0` with `phase_01_compile.md` at 63,222 B (as the context a
       # pure leaf was given inline): the producer is 127,273 bytes for every one of the 7 IR

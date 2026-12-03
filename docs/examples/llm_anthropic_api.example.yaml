@@ -121,9 +121,9 @@ phases:
       # declaration and the phase contract into its tree; the leaf writes the whole IR there as
       # `spec.ir.yaml` (or `compile_fail.json`) and checks it with `check_ir`. Every seed page it
       # reads stays in the conversation each later request re-sends, so the seeds are the floor
-      # of its context, and a BOUND, not a constant: most of their bytes are
-      # `docs/workflow/phases/phase_01_compile.md` in full (so it moves whenever that document
-      # is edited) and the reviewer's also carry the IR under review (so they move per node and
+      # of its context, and a BOUND, not a constant: most of their bytes are the phase
+      # contract's files in full — the producer's all four `docs/workflow/phases/phase_01_compile*.md`,
+      # the reviewer's two of them (so they move whenever those documents are edited) — and the reviewer's also carry the IR under review (so they move per node and
       # per attempt). Measured on `problem/shallow_water2d@0.4.0` with that document at
       # 63,222 B, as the context a pure leaf was given inline: 127,273 bytes for this leaf across
       # all 7 IR directories on disk, and 150,912 to 171,200 for the reviewer below. This

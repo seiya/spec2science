@@ -658,7 +658,7 @@ recipes are in `references/input-surfaces.md`:
   places a multi-dimensional state contract appears in FIRST is the one the gate validates — so an
   empty mapping in the highest-priority place makes it validate nothing. This tree has also
   CLOSED one instance already, and it is the shape to copy:
-  `docs/workflow/phases/phase_01_compile.md` records that the `spec_kind` deciding the
+  `docs/workflow/phases/phase_01_compile_gates.md` records that the `spec_kind` deciding the
   `infrastructure` dependency-count exemption "is read from `spec_catalog.yaml`, not from the
   self-declared `deps.yaml` field". **Rule: resolve the fact from the HOST'S OWN identity for
   the node — the `node_key`, the launch request, the reservation — never from the document under
