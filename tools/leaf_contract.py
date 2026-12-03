@@ -111,8 +111,11 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # gpt-6.2-sol, `generate.verify` at effort `high`, one repetition per mutant, V-1 and V-3 on the
 # paragraph as it stood after review round 1): the three H7b mutations above, re-written for that
 # source and each passing the host's predicates as the certified source does, were each named; so were #750 M-H's four seeded mutants and the three
-# recorded defects of its `src_20261126_002`; the unmutated source drew 4 findings a repetition,
-# none in an excluded class.
+# recorded defects of its `src_20261126_002`. On the final text the unmutated source drew 7 and 9
+# findings (15 and 15 under #750 M-H's variant template): stated refusals an overflow bypasses,
+# a real gather defect, the stated linear capture cost, an added `walltime_sec` refusal (H4), and
+# case files outside §6's grammar, which §6 says the case reader refuses (kept as findings by the
+# operator's decision on #757, though the host never writes such a file).
 GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-19"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
