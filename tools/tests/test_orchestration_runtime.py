@@ -18884,10 +18884,12 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # schema lead: 15383, 52230, 19160, 21719 (108492).
         # Review round 3: three more cross-references and one sentence of the parts section:
         # 15491, 52230, 19193, 21752 (108666).
+        # Issue #754 (compile-docs-41): V9 Presence names where a state's pre-call content and a
+        # case's operation are declared: the reviewer's part is 22296.
         "docs/workflow/phases/phase_01_compile.md": 15700,
         "docs/workflow/phases/phase_01_compile_ir_schema.md": 52400,
         "docs/workflow/phases/phase_01_compile_gates.md": 19400,
-        "docs/workflow/phases/phase_01_compile_verify.md": 22000,
+        "docs/workflow/phases/phase_01_compile_verify.md": 22600,
     }
 
     def test_child_context_docs_within_budget(self) -> None:
