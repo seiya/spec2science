@@ -3181,14 +3181,14 @@ class PureRenderTests(unittest.TestCase):
             _workshop_request("verify", pure_shape="harness"))["launch_prompt_full"]
         for held in (
                 # what a finding names
-                "A finding names two things: the sentence of the Controlled Spec, the tests or "
-                "the seeded runner-output contract",
+                ("A finding names two things: the sentence of the Controlled Spec, the tests "
+                 "or the seeded runner-output contract"),
                 # silence is not a finding, the runtime-failure report included
                 "what the sources do on an input or an event the documents give no behaviour to",
                 "so neither a missing check nor a missing report is a finding there",
                 # a stated refusal stays a finding (the guard-bypass class, issue #757 OQ-6)
-                "A refusal the documents state stays a finding wherever the sources do not make "
-                "it, at the ends of an argument's range included."):
+                ("A refusal the documents state stays a finding wherever the sources do not "
+                 "make it, at the ends of an argument's range included.")):
             self.assertIn(held, reviewer)
         producer = ort.prepare_launch_request_payload(
             _workshop_request("generate", pure_shape="harness"))["launch_prompt_full"]
