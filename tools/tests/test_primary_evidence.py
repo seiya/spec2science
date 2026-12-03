@@ -5865,6 +5865,27 @@ class RefusalStandInTest(unittest.TestCase):
             "an array bound to a rank-0 dummy": ({"dt": "initial.h * 1.0"},
                                                  "an array bound to a rank-0 dummy"),
         }
+        # The same errors behind an undefined site that evaluation reaches first: the entry is
+        # evaluated again with that site worth 1, so the operand after it is still read.
+        undefined = "1 / (inputs.grid.nx - 4)"
+        rows |= {
+            f"{label} after an undefined operand": ({"q": f"{undefined} + {expr}"}, message)
+            for label, (expr, message) in {
+                "an absent input path": (
+                    "inputs.grid.nxx",
+                    "derived.q: inputs.grid.nxx is not a key of this case's inputs"),
+                "a string input": ("inputs.grid.kind",
+                                   "derived.q: inputs.grid.kind is str, not a number"),
+                "a literal too large": ("1e400",
+                                        "derived.q: constant inf produced a non-finite value"),
+                "a shape mismatch": ("sum(initial.h + coarsen(initial.h, 2))",
+                                     "derived.q: operator +: operands of shape [4] and [2]"),
+                "an index out of range": ("take(initial.h, 0, 99)",
+                                          "derived.q: take(): index 99 is outside [0, 4)"),
+            }.items()}
+        rows["an absent input beside an undefined argument"] = (
+            {"q": f"max({undefined}, inputs.grid.nxx)"},
+            "derived.q: inputs.grid.nxx is not a key of this case's inputs")
         for label, (derived, message) in rows.items():
             with self.subTest(label):
                 ir = self._ir(derived)

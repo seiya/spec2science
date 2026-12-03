@@ -172,6 +172,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextvars
 import copy
 import json
 import math
@@ -283,6 +284,14 @@ class UndefinedValueError(PrimaryEvidenceError):
     non-finite result of an operator or a function, a reduction over an empty array. The one
     reader of the distinction is `_evaluate_case`, for a `derived` entry of a case only `xfail`
     tests target (issue #726); every other reader catches `PrimaryEvidenceError`."""
+
+
+#: Set while `_evaluate_case` re-evaluates an undefined `derived` entry of a refusal-only case
+#: (issue #726): each undefined site above is worth 1 instead of raising, so every operand is
+#: evaluated and an error the first undefined site would have hidden (an absent input, a shape
+#: mismatch, a non-finite literal) still refuses the entry.
+_UNDEFINED_AS_ONE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_UNDEFINED_AS_ONE", default=False)
 
 
 # --------------------------------------------------------------------------------- grammar
@@ -1509,6 +1518,8 @@ def _finite(value: Any, what: str,
             error: type[PrimaryEvidenceError] = PrimaryEvidenceError) -> Any:
     arr = np.asarray(value)
     if not np.all(np.isfinite(arr)):
+        if error is UndefinedValueError and _UNDEFINED_AS_ONE.get():
+            return np.where(np.isfinite(arr), arr, 1.0) if arr.ndim else 1.0
         raise error(f"{what} produced a non-finite value")
     return value
 
@@ -1711,16 +1722,21 @@ def _eval_node(node: ast.AST, env: CaseEnv, at_envs: dict[str, CaseEnv],
         right, left = _lift_coordinate(node.right, right, left, env, binds)
         _shape_compatible(left, right, f"operator {sym}")
         with np.errstate(all="ignore"):
-            if sym == "+":
-                out = left + right
-            elif sym == "-":
-                out = left - right
-            elif sym == "*":
-                out = left * right
-            elif sym == "/":
-                out = left / right
-            else:
-                out = np.power(left, right)
+            try:
+                if sym == "+":
+                    out = left + right
+                elif sym == "-":
+                    out = left - right
+                elif sym == "*":
+                    out = left * right
+                elif sym == "/":
+                    out = left / right
+                else:
+                    out = np.power(left, right)
+            except ZeroDivisionError:
+                if not _UNDEFINED_AS_ONE.get():
+                    raise
+                out = 1.0
         return _finite(out, f"operator {sym}", UndefinedValueError)
     if isinstance(node, ast.UnaryOp):
         return -_eval_node(node.operand, env, at_envs, binds, cenv)
@@ -1761,8 +1777,13 @@ def _eval_node(node: ast.AST, env: CaseEnv, at_envs: dict[str, CaseEnv],
     if isinstance(node, ast.Call):
         assert isinstance(node.func, ast.Name)
         args = [_eval_node(a, env, at_envs, binds, cenv) for a in node.args]
-        return _finite(_call(node.func.id, args, env.state_rank, env.captured_shapes),
-                       f"{node.func.id}()", UndefinedValueError)
+        try:
+            out = _call(node.func.id, args, env.state_rank, env.captured_shapes)
+        except UndefinedValueError:
+            if not _UNDEFINED_AS_ONE.get():
+                raise
+            out = 1.0
+        return _finite(out, f"{node.func.id}()", UndefinedValueError)
     raise PrimaryEvidenceError(f"{type(node).__name__} is not admitted")  # unreachable past parse
 
 
@@ -3894,9 +3915,20 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
         except PrimaryEvidenceError as exc:
             # An undefined VALUE alone (issue #726): a malformed entry stays refused here too.
             # The value is no more than an IR author could write as a number, and V3 judges it.
+            # Evaluation stops at the first undefined site, so the entry is evaluated again with
+            # each such site worth 1: an error in any operand it skipped refuses the entry.
             if refusal_subject and isinstance(exc, UndefinedValueError):
-                derived[name] = REFUSAL_STAND_IN
-                continue
+                token = _UNDEFINED_AS_ONE.set(True)
+                try:
+                    evaluate(tree, derived_env)
+                    exc = None
+                except PrimaryEvidenceError as probe:
+                    exc = probe
+                finally:
+                    _UNDEFINED_AS_ONE.reset(token)
+                if exc is None:
+                    derived[name] = REFUSAL_STAND_IN
+                    continue
             raise PrimaryEvidenceError(
                 str(exc) if str(exc).startswith(what) else f"{what}: {exc}") from None
 
