@@ -18885,7 +18885,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # Review round 3: three more cross-references and one sentence of the parts section:
         # 15491, 52230, 19193, 21752 (108666).
         # Issue #754 (compile-docs-41): V9 Presence names where a state's pre-call content and a
-        # case's operation are declared: the reviewer's part is 22296.
+        # case's operation are declared: the reviewer's part is 22349.
         "docs/workflow/phases/phase_01_compile.md": 15700,
         "docs/workflow/phases/phase_01_compile_ir_schema.md": 52400,
         "docs/workflow/phases/phase_01_compile_gates.md": 19400,

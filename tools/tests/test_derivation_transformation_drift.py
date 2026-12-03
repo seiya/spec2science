@@ -1072,8 +1072,8 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # that name the part a moved passage is in, and the authored leads; no rule changes.
     "compile-docs-40": "d3ffd99d713904184f4e1755d608763011df44ecbf7853b9b7b135df0d2d48f5",
     # compile-docs-41 (issue #754): V9 Presence says a state's pre-call content is declared by its
-    # `initial_state` entry and a case's operation by its `drive.step` entry, not in `inputs`.
-    "compile-docs-41": "18e8028e878d9aea722f0a701d947f9c158b7bb67edee654f0f386ceb552e540",
+    # `initial_state` entry and a case's operation by its `drive.step` entry, need not be in `inputs`.
+    "compile-docs-41": "6456f617caadbbc023603a1f6b8f9fc19027adf7a60f90342d6519a07e4f51bf",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
