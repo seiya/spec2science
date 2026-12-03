@@ -5758,15 +5758,39 @@ class LoopTimeArgumentsTest(unittest.TestCase):
                 pe.evaluate_case_inputs(self._guard_toy({"d": 0.1}, outcome=outcome, t_end=9.0))
 
     def test_the_checks_every_case_keeps(self) -> None:
-        """`n_step >= 1` and finiteness stay on an xfail-only case."""
+        """`n_step >= 1` stays on an xfail-only case, and so does every check on a value the
+        stand-in gives (issue #726): the row that pinned "finiteness stays" (`derived.dt` of
+        `1 / (derived.n_step - 1)` refused with `derived.dt: `) went with decision O8 (a); the
+        same IR is still refused, by the `t_end` check its valid stand-in `dt` keeps."""
         for n_step in (0, 1.5):
             with self.subTest(n_step=n_step):
                 self._refused_on_evaluation(
                     self._guard_toy({"d": 0.0}, n_step=n_step), "d",
                     f"drive.loop.n_step (derived.n_step) is {float(n_step)!r}, not an integer >= 1")
         ir = self._guard_toy({"d": "1 / (derived.n_step - 1)"})
-        with self.assertRaisesRegex(pe.PrimaryEvidenceError, r"case 'd': derived\.dt: "):
-            pe.evaluate_case_inputs(ir)
+        self._refused_on_evaluation(
+            ir, "d", "drive.loop: t_start + n_step * dt = 3.5 is not t_end 2.5 within 4 ulp "
+            "(1.7763568394002505e-15): the loop does not end at t_end")
+        # a stand-in that makes `n_step` 0 or fractional is refused as any other `n_step`
+        for n_step, got in (("derived.q - 1", 0.0), ("derived.q / 2", 0.5)):
+            with self.subTest(n_step=n_step):
+                ir = self._guard_toy({"d": 0.0})
+                ir["case"]["test_case_set"][-1]["derived"] = {
+                    "q": "1 / (inputs.grid.nx - 4)", "n_step": n_step, "dt": 0.0}
+                self._refused_on_evaluation(
+                    ir, "d", f"drive.loop.n_step (derived.n_step) is {got!r}, not an integer >= 1")
+        # `docs/TESTS.md`: `dt` stated and `n_step` derived from it. A negative `dt` gives an
+        # `n_step` below 1, refused; a `dt` of 0 gives the stand-in, an `n_step` of 1.
+        n_step = "(inputs.time.t_end - inputs.time.t_start) / derived.dt"
+        for dt, refusal in ((-0.5, "drive.loop.n_step (derived.n_step) is -2.0, not an integer >= 1"),
+                            (0.0, None)):
+            with self.subTest(dt=dt):
+                ir = self._guard_toy({"d": dt}, t_end=3.5)
+                ir["case"]["test_case_set"][-1]["derived"] = {"dt": dt, "n_step": n_step}
+                if refusal is not None:
+                    self._refused_on_evaluation(ir, "d", refusal)
+                else:
+                    self.assertEqual(pe.evaluate_case_inputs(ir)["d"]["derived.n_step"], 1)
 
     def test_the_outcome_is_read_as_the_schema_and_the_verdict_read_it(self) -> None:
         """R6-4's sibling: `XFAIL` is admitted by the schema gate and the verdict, so it is an
@@ -5780,6 +5804,194 @@ class LoopTimeArgumentsTest(unittest.TestCase):
         ir = self._guard_toy({"dz": 0.0})
         ir["io_contract"]["tests"][-1]["target_cases"] = "dz"
         self.assertEqual(pe._xfail_only_cases(ir), frozenset())
+
+
+class RefusalStandInTest(unittest.TestCase):
+    """Issue #726 change 2: on a case only `xfail` tests target, a `derived` entry that is well
+    formed and has no finite value at the case's inputs takes `REFUSAL_STAND_IN`, and nothing
+    else is spared (`_evaluate_case`)."""
+
+    # One expression per raise site of `UndefinedValueError` (nx = 4 on the case; `initial.h`
+    # is empty on the zero-extent case).
+    _UNDEFINED: ClassVar[dict[str, tuple[str, int]]] = {
+        "a division by zero": ("1 / (inputs.grid.nx - 4)", 4),
+        "a non-finite operator result": ("1e308 * 10 * inputs.grid.nx", 4),
+        "a non-finite function result": ("log(inputs.grid.nx - 4)", 4),
+        "a reduction over an empty array": ("max(initial.h)", 0),
+    }
+
+    @staticmethod
+    def _ir(derived: dict, nx: int = 4, outcome: str = "xfail") -> dict:
+        ir = LoopTimeArgumentsTest._guard_toy({"d": 0.0}, outcome=outcome)
+        case = ir["case"]["test_case_set"][-1]
+        case["inputs"]["grid"]["nx"] = nx
+        case["derived"] = {"n_step": 1, "dt": 0.0, **derived}
+        return ir
+
+    def test_an_undefined_derived_value_on_an_xfail_only_case_is_the_stand_in(self) -> None:
+        self.assertEqual(pe.REFUSAL_STAND_IN, 1.0)
+        for label, (expr, nx) in self._UNDEFINED.items():
+            with self.subTest(label):
+                ir = self._ir({"q": expr, "q3": "derived.q * 3"}, nx=nx)
+                self.assertEqual(_all_gates(ir), [])
+                out = pe.evaluate_case_inputs(ir)["d"]
+                self.assertEqual(out["derived.q"], pe.REFUSAL_STAND_IN)
+                self.assertEqual(out["derived.q3"], 3 * pe.REFUSAL_STAND_IN)
+
+    def test_the_same_entry_on_a_case_a_pass_test_targets_is_refused(self) -> None:
+        """The three forms of `LoopTimeArgumentsTest`'s `dt` row: a `pass` test, a `pass` test
+        beside the `xfail` one, a case no test targets."""
+        for label, (expr, nx) in self._UNDEFINED.items():
+            if nx == 0:   # a zero extent is refused there before any derived entry
+                continue
+            with self.subTest(label):
+                derived = {"q": expr}
+                ir = self._ir(derived, outcome="pass")
+                ir["case"]["test_case_set"][-1]["derived"]["dt"] = 0.1
+                ir["case"]["test_case_set"][-1]["inputs"]["time"]["t_end"] = 2.6
+                with self.assertRaisesRegex(pe.PrimaryEvidenceError, r"case 'd': derived\.q: "):
+                    pe.evaluate_case_inputs(ir)
+                self.assertTrue(any(m.startswith("(c) case 'd': derived.q: ")
+                                    for m in pe.drive_violations(ir, kind="problem")))
+                both = self._ir(derived)
+                both["io_contract"]["tests"][0]["target_cases"].append("d")
+                with self.assertRaisesRegex(pe.PrimaryEvidenceError, r"case 'd': derived\.q: "):
+                    pe.evaluate_case_inputs(both)
+                orphan = _toy()
+                case = _toy_case("d", 4)
+                case["derived"] = {**case["derived"], "q": expr}
+                orphan["case"]["test_case_set"].append(case)
+                with self.assertRaisesRegex(pe.PrimaryEvidenceError, r"case 'd': derived\.q: "):
+                    pe.evaluate_case_inputs(orphan)
+
+    def test_a_malformed_derived_entry_on_an_xfail_only_case_is_refused(self) -> None:
+        """What reaches `_evaluate_case` and is not an undefined value stays refused: a catch of
+        every `PrimaryEvidenceError` there passed the first two."""
+        rows = {
+            "an absent input path": ({"q": "1 / inputs.grid.nxx"},
+                                     "derived.q: inputs.grid.nxx is not a key of this case's inputs"),
+            "a string input": ({"q": "inputs.grid.kind * 2"},
+                               "derived.q: inputs.grid.kind is str, not a number"),
+            "a literal too large": ({"q": "1e400 * inputs.grid.nx"},
+                                    "derived.q: constant inf produced a non-finite value"),
+            "an array bound to a rank-0 dummy": ({"dt": "initial.h * 1.0"},
+                                                 "an array bound to a rank-0 dummy"),
+        }
+        # The same errors behind an undefined site that evaluation reaches first: the entry is
+        # evaluated again with that site worth 1, so the operand after it is still read.
+        undefined = "1 / (inputs.grid.nx - 4)"
+        rows |= {
+            f"{label} after an undefined operand": ({"q": f"{undefined} + {expr}"}, message)
+            for label, (expr, message) in {
+                "an absent input path": (
+                    "inputs.grid.nxx",
+                    "derived.q: inputs.grid.nxx is not a key of this case's inputs"),
+                "a string input": ("inputs.grid.kind",
+                                   "derived.q: inputs.grid.kind is str, not a number"),
+                "a literal too large": ("1e400",
+                                        "derived.q: constant inf produced a non-finite value"),
+                "a shape mismatch": ("sum(initial.h + coarsen(initial.h, 2))",
+                                     "derived.q: operator +: operands of shape [4] and [2]"),
+                "an index out of range": ("take(initial.h, 0, 99)",
+                                          "derived.q: take(): index 99 is outside [0, 4)"),
+            }.items()}
+        rows["an absent input beside an undefined argument"] = (
+            {"q": f"max({undefined}, inputs.grid.nxx)"},
+            "derived.q: inputs.grid.nxx is not a key of this case's inputs")
+        for label, (derived, message) in rows.items():
+            with self.subTest(label):
+                ir = self._ir(derived)
+                ir["case"]["test_case_set"][-1]["inputs"]["grid"]["kind"] = "periodic"
+                with self.assertRaisesRegex(pe.PrimaryEvidenceError,
+                                            "case 'd': .*" + re.escape(message)):
+                    pe.evaluate_case_inputs(ir)
+                self.assertTrue(any(m.startswith("(c) case 'd': ") and message in m
+                                    for m in pe.drive_violations(ir, kind="problem")))
+
+    def test_a_dims_token_never_reads_a_stand_in(self) -> None:
+        """The dims pre-pass is not spared: an extent is never a stand-in. The extent dummy `nx`
+        is bound to `derived.m`, a number on the cases a `pass` test targets and undefined on
+        the `xfail`-only case `d`, which is refused by THAT binding (a pre-pass that took the
+        stand-in would give `h` the extent 1 and the case would fail elsewhere or pass)."""
+        ir = self._ir({"m": "1 / (inputs.grid.nx - 4)"})
+        for case in ir["case"]["test_case_set"][:-1]:
+            case["derived"]["m"] = "inputs.grid.nx"
+        ir["drive"]["step"]["arguments"]["nx"] = "derived.m"
+        self.assertEqual(pe.drive_violations(ir, kind="problem"), [(
+            "(c) case 'd': drive.step.arguments.h (state.h): dims token 'nx' names dummy 'nx', "
+            "bound to derived.m: an extent resolves only through a dummy bound to "
+            "inputs.<path>, a scalar derived.<name> or a number")])
+        self.assertEqual(pe.evaluate_case_inputs(self._ir({"m": "1 / (inputs.grid.nx - 4)"}))[
+            "d"]["derived.m"], pe.REFUSAL_STAND_IN)
+
+    def test_an_undefined_array_keeps_its_shape(self) -> None:
+        """The stand-in takes the shape of the second pass's value: an undefined array is an
+        array of `1`, and bound to a rank-0 dummy it is refused as any array is."""
+        out = pe.evaluate_case_inputs(self._ir({"w": "1 / (initial.h * 0)"}))["d"]
+        self.assertEqual(out["derived.w"], [pe.REFUSAL_STAND_IN] * 4)
+        ir = LoopTimeArgumentsTest._guard_toy({"d": 0.0}, t_end=3.5)
+        ir["case"]["test_case_set"][-1]["derived"] = {"n_step": 1, "dt": "1 / (initial.h * 0)"}
+        self.assertEqual(pe.drive_violations(ir, kind="problem"), [(
+            "(c) case 'd': drive.step.arguments.dt (derived.dt): an array bound to a rank-0 "
+            "dummy")])
+
+    def test_a_sample_extremum_over_an_empty_axis_is_undefined(self) -> None:
+        """`smax` / `smin` over an axis of extent 0 have no value, as `max` / `min` over an
+        empty array: the stand-in on the 2-d guard case with `ny = 0`."""
+        for name in ("smax", "smin"):
+            with self.subTest(name):
+                ir = LoopTimeArgumentsTest._swe()
+                case = next(c for c in ir["case"]["test_case_set"]
+                            if c["case_id"] in pe._xfail_only_cases(ir))
+                case["inputs"]["grid"]["ny"] = 0
+                case["derived"] = {"q": f"max({name}(initial.h))", **case["derived"]}
+                self.assertEqual(pe.drive_violations(ir, kind="problem"), [])
+                self.assertEqual(pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"],
+                                 pe.REFUSAL_STAND_IN)
+                # the stand-in keeps the sample axis: a shape mismatch after it is still read
+                case["derived"]["q"] = f"{name}(initial.h)"
+                self.assertEqual(
+                    pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"],
+                    [pe.REFUSAL_STAND_IN] * case["inputs"]["grid"]["nx"])
+                case["derived"]["q"] = f"sum({name}(initial.h) + coarsen(ssum(initial.h), 2))"
+                with self.assertRaisesRegex(pe.PrimaryEvidenceError, r"derived\.q: operator \+: "
+                                            r"operands of shape \[32\] and \[16\]"):
+                    pe.evaluate_case_inputs(ir)
+        # `ssum` over an empty axis is a value, 0, as the verdict reads it: no stand-in
+        ir = LoopTimeArgumentsTest._swe()
+        case = next(c for c in ir["case"]["test_case_set"]
+                    if c["case_id"] in pe._xfail_only_cases(ir))
+        case["inputs"]["grid"]["ny"] = 0
+        case["derived"] = {"q": "max(ssum(initial.h)) + 2", **case["derived"]}
+        self.assertEqual(pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"], 2.0)
+
+    def test_each_undefined_site_is_worth_one_in_the_second_pass(self) -> None:
+        """The value the second pass gives an undefined site is 1, read here through a
+        `coarsen` factor (0 would be refused): a function's non-finite result (`exp`), an
+        operator's, and a reduction over an empty array (`max` on the zero-extent case)."""
+        for label, factor, nx in (("a function", "exp(1e3 * inputs.grid.nx)", 4),
+                                  ("an operator", "1e308 * 10 * inputs.grid.nx", 4),
+                                  ("an empty reduction", "max(initial.h)", 0)):
+            with self.subTest(label):
+                out = pe.evaluate_case_inputs(
+                    self._ir({"q": f"sum(coarsen(initial.h, {factor}))"}, nx=nx))["d"]
+                self.assertEqual(out["derived.q"], pe.REFUSAL_STAND_IN)
+
+    def test_a_check_reading_a_value_the_one_stands_in_for_may_refuse(self) -> None:
+        """The recorded limit of the second pass: an index computed from an undefined value is
+        checked as `1`, so this entry, which the rule would give the stand-in, is refused. A
+        refusal, never an admission."""
+        ir = self._ir({"q": "take(coarsen(initial.h, 4), 0, 1 / (inputs.grid.nx - 4))"})
+        with self.assertRaisesRegex(pe.PrimaryEvidenceError,
+                                    r"case 'd': derived\.q: take\(\): index 1 is outside"):
+            pe.evaluate_case_inputs(ir)
+
+    def test_an_undefined_initial_state_on_an_xfail_only_case_is_refused(self) -> None:
+        """`derived` entries alone (OQ-2 (a)): an `initial_state` expression stays refused."""
+        ir = self._ir({})
+        ir["case"]["test_case_set"][-1]["initial_state"] = {"h": "1 / (inputs.grid.nx - 4)"}
+        with self.assertRaisesRegex(pe.PrimaryEvidenceError, r"case 'd': initial_state\.h"):
+            pe.evaluate_case_inputs(ir)
 
 
 class ListFormCasesTest(unittest.TestCase):

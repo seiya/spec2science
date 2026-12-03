@@ -1075,6 +1075,9 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # `initial_state` entry) and a case's operation (declared by its `drive.step` entry) need not
     # also be declared in `inputs`.
     "compile-docs-41": "fc87fb01c3dc69d49353a3c7838ccd4abe3aaf3d4d7b7f05205e669cf7d3f52f",
+    # compile-docs-42 (issue #726 change 2): the IR schema says a `derived` entry with no value
+    # at its inputs is evaluated as 1 on a case only `xfail` tests target.
+    "compile-docs-42": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -2555,7 +2558,15 @@ PINNED_EXECUTE: dict[str, str] = {
     # because PR-3 re-derives every row from `Generate` anyway, so the version string costs no run.
     # (`execute_tuple()` against main 4b5e9ca1's: the `libraries: tools/external_library.py` and
     # `capture store: tools/capture_store.py` rows and no other; the second is render-23's edit.)
-    "execute-25": "f828e7c27de98b883cb9e1f3961d6974a2c57a79c8f64220819739a56c0cefbc",
+    # execute-25 re-pinned in place by issue #726 change 2 (issue #750 PR-5, decision OQ-4 (a)):
+    # `tools/primary_evidence.py` `_evaluate_case` gives a `derived` entry with no finite value
+    # `REFUSAL_STAND_IN` on a case only `xfail` tests target, where it raised before. Not bumped:
+    # an IR on which it raised could not pass `Compile.static`, so no certified row executes
+    # differently; `evaluate_case_inputs` is byte-equal on every `spec.ir.yaml` of both States.
+    # (`execute_tuple()` against main 5ea8e52a's: the `tools/primary_evidence.py` row and no
+    # other.) The digest `execute-25` shipped with at 5ea8e52a:
+    "execute-25@5ea8e52a": "f828e7c27de98b883cb9e1f3961d6974a2c57a79c8f64220819739a56c0cefbc",
+    "execute-25": "b465d21e28c0e6add008fbf99031b3e6291e4458bdaecf6d3c6a35198e59da9e",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -2881,7 +2892,12 @@ PINNED_VERDICT: dict[str, str] = {
     # the plan's PR-3), so the version string costs no run.
     # (`verdict_tuple()` against main 4b5e9ca1's: the `capture store: tools/capture_store.py` row
     # and no other.)
-    "verdict-24": "4ea355849a62f92d9c03c3dcd29aa6247ae5acbf6cd298a658accec7a37243b3",
+    # verdict-24 re-pinned in place by issue #726 change 2 for the same edit and on the same
+    # ground as execute-25's entry above. (`verdict_tuple()` against main 5ea8e52a's: the
+    # `tools/primary_evidence.py` row and no other.) The digest `verdict-24` shipped with at
+    # 5ea8e52a:
+    "verdict-24@5ea8e52a": "4ea355849a62f92d9c03c3dcd29aa6247ae5acbf6cd298a658accec7a37243b3",
+    "verdict-24": "cbb69c55c7998570dcc1f4f6e8764a008776d8e49c0bb9d4c1da3bea1ae71331",
 }
 
 
@@ -3068,28 +3084,39 @@ class InlinedDocumentCensusTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(f'"{member}":', tuple_source)
 
-    def test_every_contract_row_a_reader_reads_is_in_that_phases_reader_set(self) -> None:
-        """A key classified `contract` that a READING substep is seeded is keyed: the reader
-        digest of its phase holds the member, read off the launch tables (issue #574)."""
+    def test_every_contract_row_a_reader_reads_is_in_that_readers_set(self) -> None:
+        """A key classified `contract` is in a reader's digest exactly when that reader is seeded
+        it, read off the launch tables (issue #574). A reader is a reading pair, and for
+        `generate.verify` a reviewer shape (issue #750 O20): the by-shape row is the harness
+        reviewer's. The converse is what keeps the split worth anything — a table listing every
+        member under both generate readers would pass the first half."""
         from tools.tests import test_leaf_prompt_contract_drift as drift
         member = {
             "severity_rubric_document": "generate_verify_severity_rubric_section",
-            "runner_output_contract_document": {"generate": "runner_output_contract_document"},
+            "runner_output_contract_document": "runner_output_contract_document",
         }
-        tables = [*ort.PURE_CONTEXT_REQUIRED_KEYS.items(),
-                  *((key[:2], keys) for key, keys in ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE.items())]
+        tables = [*(((step, substep), step, keys)
+                    for (step, substep), keys in ort.PURE_CONTEXT_REQUIRED_KEYS.items()),
+                  *(((step, substep), f"{step}.{shape}", keys)
+                    for (step, substep, shape), keys
+                    in ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE.items())]
         seen = set()
-        for (step, substep), keys in tables:
-            if (step, substep) not in leaf_contract.WORKSHOP_READING_PAIRS:
+        readers = set()
+        for pair, reader, keys in tables:
+            if pair not in leaf_contract.WORKSHOP_READING_PAIRS:
                 continue
-            for key in keys:
-                if INLINED_DOCUMENT_CLASS.get(key) != "contract":
-                    continue
-                name = member[key] if isinstance(member[key], str) else member[key][step]
-                seen.add(key)
-                with self.subTest(step=step, key=key):
-                    self.assertIn(name, drift.READER_MEMBERS_BY_PHASE[step])
+            readers.add(reader)
+            for key, name in member.items():
+                seeded = key in keys
+                seen.update({key} if seeded else set())
+                with self.subTest(reader=reader, key=key):
+                    self.assertEqual(name in drift.READER_MEMBERS[reader], seeded)
         self.assertEqual(seen, set(member))
+        self.assertEqual(readers, set(drift.READER_MEMBERS))
+        self.assertEqual({k for k, v in INLINED_DOCUMENT_CLASS.items() if v == "contract"
+                          and any(k in keys for pair, _, keys in tables
+                                  if pair in leaf_contract.WORKSHOP_READING_PAIRS)},
+                         set(member))
 
     def test_the_compile_docs_rows_are_the_pinned_table(self) -> None:
         self.assertEqual({k for k, v in INLINED_DOCUMENT_CLASS.items() if v == "compile-docs"},

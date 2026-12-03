@@ -172,6 +172,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextvars
 import copy
 import json
 import math
@@ -276,6 +277,24 @@ MAX_EXPR_DEPTH = 64
 
 class PrimaryEvidenceError(ValueError):
     """A primary predicate could not be parsed, resolved or evaluated."""
+
+
+class UndefinedValueError(PrimaryEvidenceError):
+    """Evaluation reached a site with no finite value: a division by zero, a non-finite result
+    of an operator or a function, a reduction over an empty array. It is raised at the FIRST
+    such site, so the expression is not thereby well formed: an operand after it is unread.
+    `_evaluate_case` reads the distinction, for a `derived` entry of a case only `xfail` tests
+    target (issue #726), and evaluates that entry again under `_UNDEFINED_AS_ONE`, where these
+    sites (`_finite`, the operator and function branches of `_eval_node`, `_sample_reduce`)
+    give 1 instead; every other reader catches `PrimaryEvidenceError`."""
+
+
+#: Set while `_evaluate_case` re-evaluates an undefined `derived` entry of a refusal-only case
+#: (issue #726): each undefined site above is worth 1 instead of raising, so every operand is
+#: evaluated and an error the first undefined site would have hidden (an absent input, a shape
+#: mismatch, a non-finite literal) still refuses the entry.
+_UNDEFINED_AS_ONE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_UNDEFINED_AS_ONE", default=False)
 
 
 # --------------------------------------------------------------------------------- grammar
@@ -1498,10 +1517,13 @@ def load_case_env(run_dir: Path, case: dict[str, Any], schema: dict[str, Any],
 
 # ------------------------------------------------------------------------------ evaluation
 
-def _finite(value: Any, what: str) -> Any:
+def _finite(value: Any, what: str,
+            error: type[PrimaryEvidenceError] = PrimaryEvidenceError) -> Any:
     arr = np.asarray(value)
     if not np.all(np.isfinite(arr)):
-        raise PrimaryEvidenceError(f"{what} produced a non-finite value")
+        if error is UndefinedValueError and _UNDEFINED_AS_ONE.get():
+            return np.where(np.isfinite(arr), arr, 1.0) if arr.ndim else 1.0
+        raise error(f"{what} produced a non-finite value")
     return value
 
 
@@ -1535,7 +1557,7 @@ def _reducible(name: str, value: Any, srank: int | None = None,
     value it 0 and `max` has no value at all."""
     shape = np.shape(value)
     if 0 in shape:
-        raise PrimaryEvidenceError(
+        raise UndefinedValueError(
             f"{name}(): reduction over an empty array of shape {list(shape)} (an empty "
             "history or series: no sample was written, or no step was committed)")
     state_axes = shape[1:] if srank and len(shape) == srank + 1 else shape
@@ -1562,6 +1584,13 @@ def _sample_reduce(name: str, value: Any) -> Any:
             "state axis (a coordinate the host could not expand to the state's shape); pair "
             "it with a state array first")
     axes = tuple(range(1, arr.ndim))
+    if name != "ssum" and 0 in arr.shape[1:]:
+        # no extremum over an empty axis (an extent of 0, admitted on a refusal-only case);
+        # worth 1 per sample in `_evaluate_case`'s second pass, keeping the sample axis
+        if _UNDEFINED_AS_ONE.get():
+            return np.ones(arr.shape[0])
+        raise UndefinedValueError(
+            f"{name}(): reduction over an empty axis of a field of shape {list(arr.shape)}")
     if name == "smax":
         return np.max(arr, axis=axes)
     if name == "smin":
@@ -1703,17 +1732,22 @@ def _eval_node(node: ast.AST, env: CaseEnv, at_envs: dict[str, CaseEnv],
         right, left = _lift_coordinate(node.right, right, left, env, binds)
         _shape_compatible(left, right, f"operator {sym}")
         with np.errstate(all="ignore"):
-            if sym == "+":
-                out = left + right
-            elif sym == "-":
-                out = left - right
-            elif sym == "*":
-                out = left * right
-            elif sym == "/":
-                out = left / right
-            else:
-                out = np.power(left, right)
-        return _finite(out, f"operator {sym}")
+            try:
+                if sym == "+":
+                    out = left + right
+                elif sym == "-":
+                    out = left - right
+                elif sym == "*":
+                    out = left * right
+                elif sym == "/":
+                    out = left / right
+                else:
+                    out = np.power(left, right)
+            except ZeroDivisionError:
+                if not _UNDEFINED_AS_ONE.get():
+                    raise
+                out = 1.0
+        return _finite(out, f"operator {sym}", UndefinedValueError)
     if isinstance(node, ast.UnaryOp):
         return -_eval_node(node.operand, env, at_envs, binds, cenv)
     if isinstance(node, ast.Name):
@@ -1753,8 +1787,13 @@ def _eval_node(node: ast.AST, env: CaseEnv, at_envs: dict[str, CaseEnv],
     if isinstance(node, ast.Call):
         assert isinstance(node.func, ast.Name)
         args = [_eval_node(a, env, at_envs, binds, cenv) for a in node.args]
-        return _finite(_call(node.func.id, args, env.state_rank, env.captured_shapes),
-                       f"{node.func.id}()")
+        try:
+            out = _call(node.func.id, args, env.state_rank, env.captured_shapes)
+        except UndefinedValueError:
+            if not _UNDEFINED_AS_ONE.get():
+                raise
+            out = 1.0
+        return _finite(out, f"{node.func.id}()", UndefinedValueError)
     raise PrimaryEvidenceError(f"{type(node).__name__} is not admitted")  # unreachable past parse
 
 
@@ -1847,6 +1886,9 @@ def evaluate(tree: ast.Expression, env: CaseEnv, *, at_envs: dict[str, CaseEnv] 
         return _eval_node(tree.body, env, at_envs or {}, binds or {}, comparand_env)
     except PrimaryEvidenceError:
         raise   # already named by this module (and a ValueError subclass: keep it verbatim)
+    except ZeroDivisionError as exc:
+        raise UndefinedValueError(
+            f"evaluation failed: {type(exc).__name__}: {str(exc)[:200]}") from None
     except _ARITHMETIC_ERRORS as exc:
         raise PrimaryEvidenceError(
             f"evaluation failed: {type(exc).__name__}: {str(exc)[:200]}") from None
@@ -3687,6 +3729,15 @@ def _host_expr_violation(refs: list[NameRef], coords: Any, *, derived_before: An
     return None
 
 
+#: The value a `derived` entry takes on a case only `xfail` tests target when its expression is
+#: well formed and has no finite value at the case's inputs (`UndefinedValueError`: a division by
+#: zero, a non-finite operator or function result, a reduction over an empty array; issue #726).
+#: `1` and not `0`: a size, a spacing or a count that a later entry divides by or steps with stays
+#: valid, so the case reaches the kernel whose refusal it tests. `docs/TESTS.md` states it to an
+#: author.
+REFUSAL_STAND_IN = 1.0
+
+
 class CaseValues(NamedTuple):
     """One case as the host evaluated it: ``shapes`` (state -> extents, `()` for a scalar),
     ``initial`` (each `initial_state` entry: a float or a float64 array), ``derived`` (each
@@ -3722,7 +3773,9 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
     carry the invalid `dt` the kernel's refusal is the subject of (review round 6, R6-2): `dt > 0`
     asks only of the other cases, and the `t_end` check of every case whose `dt` is valid (review
     round 7: a valid `dt` on an xfail-only case gives no reason to change the run's length);
-    `n_step` of every case."""
+    `n_step` of every case. The same case may hold a state extent of 0, and a `derived` entry
+    whose expression has no finite value at its inputs takes `REFUSAL_STAND_IN` (issue #726);
+    every later check reads that value as it reads any other."""
     block = model.block
     cid = str(case.get("case_id")).strip()
     inputs = case.get("inputs") if isinstance(case.get("inputs"), dict) else {}
@@ -3870,6 +3923,26 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
         try:
             derived[name] = _finite(evaluate(tree, derived_env), what)
         except PrimaryEvidenceError as exc:
+            # An undefined VALUE alone (issue #726): a malformed entry stays refused here too.
+            # The value is no more than an IR author could write as a number, and V3 judges it.
+            # Evaluation stops at the first undefined site, so the entry is evaluated again with
+            # each such site worth 1: an error in any operand it skipped refuses the entry, and
+            # the stand-in takes that pass's shape (an array stays an array for the binding
+            # checks). A check that reads a value a 1 stands in for (an index, a factor) may
+            # refuse an entry the rule admits; that is a refusal, never an admission.
+            if refusal_subject and isinstance(exc, UndefinedValueError):
+                token = _UNDEFINED_AS_ONE.set(True)
+                try:
+                    shape = np.shape(evaluate(tree, derived_env))
+                    exc = None
+                except PrimaryEvidenceError as probe:
+                    exc = probe
+                finally:
+                    _UNDEFINED_AS_ONE.reset(token)
+                if exc is None:
+                    derived[name] = (np.full(shape, REFUSAL_STAND_IN) if shape
+                                     else REFUSAL_STAND_IN)
+                    continue
             raise PrimaryEvidenceError(
                 str(exc) if str(exc).startswith(what) else f"{what}: {exc}") from None
 
@@ -4056,7 +4129,8 @@ def evaluate_case_inputs(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
     `derived` entry evaluated with the predicate grammar (gate (g)'s names), the bound host
     data's shapes, the loop scalars that are host data (`n_step` an integer >= 1; `dt` > 0 and
     the `t_end` check when all four are host data, both but on a case only `xfail` tests target,
-    `_xfail_only_cases`) and every stride of `drive.history` / `drive.restart_points` (an integer >= 0); the
+    `_xfail_only_cases`, where a `derived` entry with no finite value also takes
+    `REFUSAL_STAND_IN`) and every stride of `drive.history` / `drive.restart_points` (an integer >= 0); the
     object holds `inputs.<path>` for every input the block references, `derived.<name>` for
     every derived entry and `<var>` for every `initial_state` entry. For an IR with none:
     every numeric `inputs.*` leaf. Raises `PrimaryEvidenceError` naming the case and the entry.
@@ -4374,7 +4448,9 @@ def _expected_outcome(test: dict[str, Any]) -> str:
 def _xfail_only_cases(ir: dict[str, Any]) -> frozenset[str]:
     """The cases some test targets and every test targeting them is `xfail` (review round 6,
     R6-2; the label is pinned to `tests.md`): the kernel's refusal of their inputs is the subject.
-    A case no test targets is not one, nor is one a malformed outcome targets."""
+    A case no test targets is not one, nor is one a malformed outcome targets. Such a case is
+    spared three things: a state extent of 0, an invalid `dt` with its `t_end` check, and an
+    undefined `derived` value (`REFUSAL_STAND_IN`, issue #726)."""
     xfail: set[str] = set()
     other: set[str] = set()
     for test in _test_entries(ir):

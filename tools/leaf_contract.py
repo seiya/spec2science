@@ -55,7 +55,9 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-113"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
-# (`tools/derivation.py`), so a bump re-derives that phase of every node. A producer's text is
+# (`tools/derivation.py`), so a bump re-derives that phase of every node the reader reviews:
+# `Generate.verify` has one constant per reviewer shape (issue #750 O20), the default reviewer's
+# for `component` and `problem` nodes and the harness reviewer's for `infrastructure` nodes. A producer's text is
 # advisory and moves `LEAF_PROMPT_CONTRACT_VERSION` alone. The drift pin names each one's members.
 # `compile-verify-8` (issue #737): the reviewer's scope loses V2 with the IR's `algorithm` section,
 # and it is seeded no `algorithm` example.
@@ -63,12 +65,7 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-113"
 # phase contract, `phase_01_compile_ir_schema.md` and `phase_01_compile_verify.md`, and its
 # template points at them; no verification item or rubric line changes.
 COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
-# Before bumping this for a change to H7b of `workshop_generate_verify_harness.txt`: three seeded
-# defects in a harness's reading operations (a case emitting its own literals, a getter returning
-# a default, a refused read keeping the previous case) pass every host predicate, and a replayed
-# `Generate.verify` stopped each, citing H7b, in one sample each on claude
-# (https://github.com/seiya/spec2science/issues/589#issuecomment-6767847531). Narrowing H7b was
-# not measured; replay the three mutations recorded there against the new text.
+# The default reviewer's (`workshop_generate_verify.txt`).
 # `generate-verify-15` (issue #724 PR-3): the model reviewer is spec-relative — no IR in its
 # context, G1-G7 replaced by a definition of a finding, the rubric restated, the parallel
 # fragments trimmed to what makes a returned value wrong, and the driver's whole-case default
@@ -82,12 +79,23 @@ COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
 # `generate-verify-18` (issue #756; #750 O4 (a)): the harness reviewer is spec-relative — H2's
 # route is the Controlled Spec's or the tests', H4 judges spec reflection and H4b output
 # consistency, H9 (target lowering) is deleted; the IR is read for the published surface, the
-# case set and the predicates. One constant for every shape (#750 §14 item 8; O20's per-shape
-# constants are PR-5). The same version carries issue #737's successor to V2's missing-math
+# case set and the predicates. It was one constant for both shapes until issue #750 PR-5 (O20)
+# split off the harness reviewer's below, at the same value so that no key moved. The same
+# version carries issue #737's successor to V2's missing-math
 # case: the model reviewer's input side names a `controlled_spec.md` that states nowhere the
 # defining math of an operation the source must compute, which the rubric grades `major`, and
 # the harness reviewer's H2 files a runtime input the spec and tests give no role under it.
 GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
+# The harness reviewer's (`workshop_generate_verify_harness.txt`, `infrastructure` nodes): its
+# history up to `generate-verify-18` is the constant above's. Its next value is
+# `generate-verify-harness-19`, so that a version name names one reader.
+# Before bumping this for a change to H7b of `workshop_generate_verify_harness.txt`: three seeded
+# defects in a harness's reading operations (a case emitting its own literals, a getter returning
+# a default, a refused read keeping the previous case) pass every host predicate, and a replayed
+# `Generate.verify` stopped each, citing H7b, in one sample each on claude
+# (https://github.com/seiya/spec2science/issues/589#issuecomment-6767847531). Narrowing H7b was
+# not measured; replay the three mutations recorded there against the new text.
+GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-18"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).

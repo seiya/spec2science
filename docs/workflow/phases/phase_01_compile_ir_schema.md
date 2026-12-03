@@ -455,7 +455,9 @@ drive:
   #   mismatch, a host-data `loop.n_step` that is not an integer >= 1, a host-data `loop.dt` <= 0, an `every`
   #   that is not an integer >= 0, and, when all four `loop` references are host data,
   #   |t_start + n_step * dt - t_end| > 4 ulp(t_end); a case only `xfail` tests target may carry
-  #   an invalid dt, the kernel's refusal being its subject (both checks spare that dt alone). No gate parses a threshold.
+  #   an invalid dt, the kernel's refusal being its subject (both checks spare that dt alone), and a
+  #   `derived` entry with no value at its inputs (a division by zero, a non-finite result, a reduction
+  #   over an empty array) is evaluated as 1 there, later entries reading that 1. No gate parses a threshold.
 ```
 
 ### `<ir_ref>/dependency_graph.json` sidecar (conductor-authored)
