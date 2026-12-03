@@ -1240,6 +1240,11 @@ PINNED: dict[str, str] = {
     # leaf-111 (issue #724, after R-V): that region is one switched off on EVERY tested case, in
     # the openmp reviewer and producer paragraphs; a clause true on one tested case is not it.
     "leaf-111": "5b9690f7af4c9d3df24c8586e93cd4628cd5ea2375ff3d710cac074a423b2eee",
+    # leaf-112 (issue #737; issue #756): the IR restates no algorithm — the compile producer
+    # writes no `algorithm` section and is seeded no `algorithm` example; `Generate.generate`'s
+    # rule 5 and the two language fragments decide a dependency call's sink from the
+    # `Controlled Spec`; V9's route admits a `state` binding; the harness leaves read the spec.
+    "leaf-112": "6f4f24d380de624ee72ef164fce7a090e1f1a69dd8ac4676eb5b49e3fcd48cb5",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1260,6 +1265,9 @@ PINNED_READER: dict[str, str] = {
     "compile-verify-6": "c00dc2185d9f3563fe7759b740fd972c1487c3b15744c2a3b8833d444ccc75b6",
     # compile-verify-7 (issue #644 P4b): a stride per sampled variable (`drive.history`), restart points as their own records (`drive.restart_points`), grammar 7.
     "compile-verify-7": "347b7ce0c2980232253b29eea414f39820d28c6c0da203b28b82c30e607c3307",
+    # compile-verify-8 (issue #737): the two `algorithm` example seeds out of the reviewer's
+    # tree, "Four" -> "Three" items without a deterministic backstop.
+    "compile-verify-8": "f694a896432b4060b0d70b49ebb3fd86e9a3e98cade0b5a64141fdf62d0b4bf0",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",

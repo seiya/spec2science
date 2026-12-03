@@ -6273,9 +6273,10 @@ class Conductor:
         calling interface, the cases and the I/O contract (issue #724 change 1). History: a pure-5
         interim carve-out once inlined controlled_spec.md here; it was removed at pure-10, when
         the IR was made the sole algorithm carrier behind the lowering rule and the
-        `Compile.static` local-op lowering presence floor (both stay). #724 measured that an
-        IR-only producer and an IR-relative review let a guard-ordering defect through and
-        rejected most correct sources, and reversed the removal.
+        `Compile.static` local-op lowering presence floor. #724 measured that an IR-only
+        producer and an IR-relative review let a guard-ordering defect through and rejected most
+        correct sources, and reversed the removal; the IR's `algorithm` section, the rule and the
+        floor then left with issue #737.
 
         The runner is injected VERBATIM (no interface extraction): it is the consumer of the
         operations the leaf must publish. Injecting the rendered artifact rather than a distilled
@@ -6881,11 +6882,6 @@ class Conductor:
             "profile_spec_document": self._leaf_profile_spec_document(refs),
             "phase_contract_document": self._leaf_framework_document(
                 WORKFLOW_PHASE_DOC_BY_STEP["compile"], "phase_contract"),
-            "ir_algorithm_example_document": self._leaf_framework_document(
-                "docs/examples/spec_ir_algorithm_section.example.yaml", "ir_algorithm_example"),
-            "ir_algorithm_2d_example_document": self._leaf_framework_document(
-                "docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
-                "ir_algorithm_2d_example"),
         }
 
     def _build_leaf_compile_verify_context(self, refs: NodeRefs) -> dict[str, str]:
@@ -6912,23 +6908,27 @@ class Conductor:
                 f"{refs.ir_ref}/dependency_surface.json", "dependency_surface"),
             "phase_contract_document": self._leaf_framework_document(
                 WORKFLOW_PHASE_DOC_BY_STEP["compile"], "phase_contract"),
-            "ir_algorithm_example_document": self._leaf_framework_document(
-                "docs/examples/spec_ir_algorithm_section.example.yaml", "ir_algorithm_example"),
-            "ir_algorithm_2d_example_document": self._leaf_framework_document(
-                "docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
-                "ir_algorithm_2d_example"),
         }
 
     #: The IR sections every node's document must carry, and the one more a node that publishes
     #: a surface must carry. This is a SHAPE floor for the bounded document repair, NOT the
     #: schema: `Compile.static` is the single semantic gate and owns every field inside them.
     _LEAF_IR_REQUIRED_SECTIONS: tuple[str, ...] = (
-        "schema_version", "meta", "case", "algorithm", "io_contract", "dependency")
-    #: Top-level sections an IR must NOT carry. `impl_defaults` held the target (toolchain,
-    #: hardware class, parallel model) and the lowering knobs until R4-a PR-3 (issue #284); the
-    #: target is the host's profile now and the knobs are the Generate producer's lowering plan,
-    #: so an IR carrying the section would record a target choice nothing reads.
-    _LEAF_IR_FORBIDDEN_SECTIONS: tuple[str, ...] = ("impl_defaults",)
+        "schema_version", "meta", "case", "io_contract", "dependency")
+    #: Top-level sections an IR must NOT carry, each with the reason the refusal states.
+    #: `impl_defaults` held the target (toolchain, hardware class, parallel model) and the
+    #: lowering knobs until R4-a PR-3 (issue #284). `algorithm` restated the `Controlled Spec`'s
+    #: algorithm until issue #737; `Generate` reads it from `controlled_spec.md`, and no gate or
+    #: reader of the IR is left for the section. Without the refusal `Compile.static` would
+    #: tolerate it as an unknown key, and an unchecked restatement would sit in the document
+    #: `generate.generate` is seeded whole.
+    _LEAF_IR_FORBIDDEN_SECTIONS: ClassVar[dict[str, str]] = {
+        "impl_defaults": (
+            "the IR is target-free — the toolchain, hardware and parallel model are the host's "
+            "target profile, and the lowering choices are made at Generate"),
+        "algorithm": (
+            "the IR restates no algorithm — the next phase reads it from the controlled spec"),
+    }
     _LEAF_IR_PUBLIC_API_KINDS: frozenset[str] = frozenset(
         {"problem", "component", "infrastructure"})
 
@@ -6990,10 +6990,10 @@ class Conductor:
         forbidden = [k for k in self._LEAF_IR_FORBIDDEN_SECTIONS if k in ir]
         if forbidden:
             return (COMPILE_IR_DOCUMENT_VIOLATION,
-                    (f"`ir` carries the top-level section(s) {', '.join(forbidden)}, which an IR "
-                     f"no longer has: the IR is target-free — the toolchain, hardware and "
-                     f"parallel model are the host's target profile, and the lowering choices "
-                     f"are made at Generate. Remove the section."))
+                    "; ".join(
+                        f"`ir` carries the top-level section `{k}`, which an IR no longer has: "
+                        f"{self._LEAF_IR_FORBIDDEN_SECTIONS[k]}. Remove the section."
+                        for k in forbidden))
         # The document's SELF-DECLARED kind must equal the node's real one. `meta.spec_kind` is
         # not a description the later gates ignore: `--stage compile`'s published-surface gate
         # (`_validate_published_surface`) resolves the kind from THIS field and returns without
@@ -7011,13 +7011,14 @@ class Conductor:
                      f"{declared_kind!r}. It selects which deterministic gates apply, so a "
                      f"value other than the node's own turns those gates off rather than "
                      f"describing the node."))
-        # The node's key, the same way: `Compile.static` decides which of its gates apply from
-        # the IR's own `dependency.node_key`, falling back to `meta.node_key`
-        # (`_plan_dependency_node_key`) — the multi-dimensional state contract runs only on a
-        # 2-D/3-D `problem` key, and the local-operation lowering floor returns early on an
-        # `infrastructure` one — so a key the leaf chose, or omitted, would choose the gates. The
-        # dependency section must carry this node's key; `meta` may omit it, and must not
-        # disagree.
+        # The node's key, the same way: `Compile.static` reads the IR's own
+        # `dependency.node_key` as the node whose closure it checks
+        # (`_validate_compile_dependency_consistency`, and `_dependency_expected_node_keys`
+        # where the sidecar's `all_nodes` is absent), so a key the leaf chose, or omitted,
+        # would choose what that gate compares. The dependency section must carry this node's
+        # key; `meta` may omit it, and must not disagree. (The two gates that once also selected
+        # on it, the multi-dimensional state contract and the local-operation lowering floor,
+        # left with the IR's `algorithm` section, issue #737.)
         dep_key = (ir.get("dependency") or {}).get("node_key") \
             if isinstance(ir.get("dependency"), dict) else None
         meta_key = (ir.get("meta") or {}).get("node_key") \
@@ -7533,8 +7534,6 @@ class Conductor:
             "dependency_graph_document": "dependency_graph.json",
             "profile_spec_document": "profile_spec.yaml",
             "phase_contract_document": "phase_01_compile.md",
-            "ir_algorithm_example_document": "ir_algorithm_example.yaml",
-            "ir_algorithm_2d_example_document": "ir_algorithm_2d_example.yaml",
         }),
     }
     #: The host-composed orientation the pure template splices in, seeded as files.
@@ -9049,8 +9048,6 @@ class Conductor:
             "ir_document": "spec.ir.yaml",
             "dependency_surface_document": "dependency_surface.json",
             "phase_contract_document": "phase_01_compile.md",
-            "ir_algorithm_example_document": "ir_algorithm_example.yaml",
-            "ir_algorithm_2d_example_document": "ir_algorithm_2d_example.yaml",
         }),
         ("generate", "verify", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",

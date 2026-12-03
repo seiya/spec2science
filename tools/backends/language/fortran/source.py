@@ -1105,9 +1105,9 @@ def _validate_problem_model_dependency_dataflow(
     every `rhs` a source of `lhs`, transitively; a dependency-call output not assigned (directly or
     through the chain) into any intent(out) is flagged (the inert-call / discarded-result defect).
 
-    Scope note — this gate does NOT deterministically check the stronger
-    ``semantic_dependency.required_sources`` reachability. That property (each intent(out)'s
-    expression tree reaches the required physical inputs) is inherently flow-sensitive and
+    Scope note — this gate does NOT deterministically check the stronger property that each
+    intent(out)'s expression tree reaches the physical inputs the algorithm requires (the IR's
+    ``semantic_dependency.required_sources`` declared that list until issue #737). That property is inherently flow-sensitive and
     argument-intent-dependent: whether a value passed to a `call` is read or written, and which of
     several writes to a reused scratch variable reaches a use, cannot be decided from this
     regex-level, flow-insensitive view without the callee interfaces. Every flow-insensitive
@@ -1169,8 +1169,8 @@ def _validate_problem_model_dependency_dataflow(
     `dynamics_shallow_water_profile_2d_rusanov_p0_ssprk2` model, latent only because of the
     `problem/` guard below. Closing (c) needs a flow-sensitive pass: each dependency
     operation's per-argument intents from its published interface, and reaching-definitions
-    over statement order (`TODO.md` carries it). Meanwhile `required_sources` reachability has no
-    holder as such: the spec-relative `Generate.verify` review and the runtime hold only a
+    over statement order (`TODO.md` carried it until issue #737 removed the declared list it would
+    read). That reachability has no holder as such: the spec-relative `Generate.verify` review and the runtime hold only a
     returned value it leaves wrong. The gfortran debug dump is not that pass's input: measured
     2026-08-12, `-fdump-fortran-original` differs between gfortran 12.4.0 and 14.2.0 on 27 of
     319 analysable files overall, the `code:` section included, while its `procedure name =` /

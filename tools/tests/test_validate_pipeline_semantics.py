@@ -34,8 +34,6 @@ from tools.validate_pipeline_semantics import (
     _validate_published_surface,
     _parse_public_api_from_controlled_spec,
     _dependency_expected_node_keys,
-    _algorithm_state_contract,
-    _require_ir_section,
     _tests_path_from_ir_document,
     validate,
     validate_compile_stage,
@@ -547,7 +545,6 @@ def _create_minimal_execution_tree(
     run_command: list[str],
     extra_sources: dict[str, str] | None = None,
     makefile_text: str | None = None,
-    algorithm_contract: dict[str, object] | None = None,
     io_contract: dict[str, object] | None = None,
     dependency_resolved: dict[str, object] | None = None,
     impl_resolved: dict[str, object] | None = None,
@@ -620,58 +617,10 @@ def _create_minimal_execution_tree(
         workspace / "ir" / "problem__shallow_water2d__0.3.0" / "shallow-water2d_20260415_001",
         dependency_resolved,
     )
-    if algorithm_contract is None:
-        algorithm_contract = {
-            "algorithm_id": "shallow_water2d_test_algorithm",
-            "execution_mode": "sequence",
-            "steps": [
-                {
-                    "step_id": "compute_flux",
-                    "step_kind": "flux_compute",
-                    "operation_ref": f"{dep_spec_id}__compute_flux",
-                    "inputs": ["h", "hu", "hv"],
-                    "outputs": ["h", "hu", "hv"],
-                }
-            ],
-            "ordering": [],
-            "control_condition": [],
-            "iteration_contract": {"kind": "none"},
-            "update_semantics": {"mode": "in_place"},
-            "temporaries": [],
-            "derived_field_rules": [],
-            "invariants": [],
-            "splitting_policy": {"kind": "none"},
-            # Real shape: the state contract's four fields are direct children of `algorithm:`.
-            # No certified IR nests them under a `state_contract:` block.
-            "state_variables": [
-                {"name": "h", "shape_expr": "[2,2]"},
-                {"name": "hu", "shape_expr": "[2,2]"},
-                {"name": "hv", "shape_expr": "[2,2]"},
-            ],
-            "required_update_paths": ["h", "hu", "hv"],
-            "diagnostics_from_state": True,
-            "fallback_policy": "fail_closed",
-        }
     if io_contract is None:
-        # spec.ir.yaml.io_contract holds inputs / outputs / semantic_dependency /
-        # raw_requirements / tests / predicates as siblings.
+        # spec.ir.yaml.io_contract holds raw_requirements / tests / predicates as siblings
+        # (`inputs`, `outputs` and `semantic_dependency` left the IR with issue #737).
         io_contract = {
-            "inputs": [
-                {
-                    "name": "case_resolved",
-                    "source": "spec.ir.yaml",
-                    "evidence_ref": "spec.ir.yaml",
-                }
-            ],
-            "outputs": [
-                {
-                    "name": "metric",
-                    "shape_expr": "scalar",
-                    "evidence_ref": "perf.json",
-                    "raw_variables": ["h", "hu", "hv", "t"],
-                }
-            ],
-            "semantic_dependency": {"required_sources": []},
             "raw_requirements": {
                 "required_evidence": [
                     {
@@ -719,7 +668,6 @@ def _create_minimal_execution_tree(
         # Every certified IR carries at least one case; an empty test_case_set is a shape the
         # pipeline never produces.
         "case": {"test_case_set": [{"case_id": "c1", "inputs": {}}]},
-        "algorithm": algorithm_contract,
         "io_contract": io_contract,
         "dependency": dependency_resolved,
         "public_api": _mock_public_api(),
@@ -3413,177 +3361,6 @@ end program shallow_water2d_runner
             self.assertTrue(
                 any("metric-only scalar kernel" in v for v in violations)
             )
-
-    def test_requires_algorithm_state_contract_for_2d_problem(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-implicit none
-write(*,*) 'ok'
-end program shallow_water2d_runner
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                algorithm_contract={
-                    "algorithm_id": "broken_algorithm",
-                    "execution_mode": "sequence",
-                    "steps": [
-                        {
-                            "step_id": "compute_flux",
-                            "step_kind": "flux_compute",
-                            "operation_ref": "dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux",
-                            "inputs": ["h", "hu", "hv"],
-                            "outputs": ["h", "hu", "hv"],
-                        }
-                    ],
-                    "ordering": [],
-                    "control_condition": [],
-                    "iteration_contract": {"kind": "none"},
-                    "update_semantics": {"mode": "in_place"},
-                    "temporaries": [],
-                    "derived_field_rules": [],
-                    "invariants": [],
-                    "splitting_policy": {"kind": "none"},
-                },
-            )
-
-            violations = validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertTrue(
-                any("state_contract must be object for multidimensional problem node" in v for v in violations)
-            )
-
-    def test_non_state_snapshots_artifact_schema_variable_does_not_authorize_step_token(self) -> None:
-        # Regression: schema.variables on a non-state_snapshots artifact must not be
-        # harvested into direct_spec_vars; doing so would let arbitrary names bypass the
-        # undefined-binding provenance check.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-                model_text="module m\nimplicit none\nend module m\n",
-                runner_text="program r\nimplicit none\nend program r\n",
-                run_command=["x", "y"],
-                algorithm_contract={
-                    "algorithm_id": "shallow_water2d_test_algorithm",
-                    "execution_mode": "sequence",
-                    "steps": [
-                        {
-                            "step_id": "compute_flux",
-                            "step_kind": "flux_compute",
-                            "operation_ref": "dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux",
-                            "inputs": ["bogus_var"],
-                            "outputs": ["h", "hu", "hv"],
-                        }
-                    ],
-                    "ordering": [],
-                    "control_condition": [],
-                    "iteration_contract": {"kind": "none"},
-                    "update_semantics": {"mode": "in_place"},
-                    "temporaries": [],
-                    "derived_field_rules": [],
-                    "invariants": [],
-                    "splitting_policy": {"kind": "none"},
-                    "state_contract": {
-                        "state_variables": [
-                            {"name": "h", "shape_expr": "[2,2]"},
-                            {"name": "hu", "shape_expr": "[2,2]"},
-                            {"name": "hv", "shape_expr": "[2,2]"},
-                        ],
-                        "required_update_paths": ["h", "hu", "hv"],
-                        "diagnostics_from_state": True,
-                        "fallback_policy": "fail_closed",
-                    },
-                },
-                io_contract={
-                    "inputs": [
-                            {
-                                "name": "case_resolved",
-                                "source": "spec.ir.yaml",
-                                "evidence_ref": "spec.ir.yaml",
-                            }
-                        ],
-                        "outputs": [
-                            {
-                                "name": "metric",
-                                "shape_expr": "scalar",
-                                "evidence_ref": "perf.json",
-                                "raw_variables": ["h", "hu", "hv", "time"],
-                            }
-                        ],
-                    "semantic_dependency": {"required_sources": []},
-                    "raw_requirements": {
-                        "required_evidence": [
-                            # bogus_var is only declared under a non-state_snapshots
-                            # artifact schema — it must NOT be harvested into
-                            # direct_spec_vars and must NOT authorize step tokens.
-                            {
-                                "artifact": "metrics_basis.json",
-                                "required": True,
-                                "schema": {
-                                    "variables": [{"name": "bogus_var"}],
-                                },
-                            },
-                            {
-                                "artifact": "state_snapshots",
-                                "required": True,
-                                "schema": {
-                                    "variables": [
-                                        {"name": "h", "shape_expr": "[2,2]"},
-                                        {"name": "hu", "shape_expr": "[2,2]"},
-                                        {"name": "hv", "shape_expr": "[2,2]"},
-                                    ],
-                                    "time_variable": "time",
-                                    "time_shape_expr": "scalar",
-                                },
-                            },
-                        ]
-                    },
-                },
-            )
-            violations = validate_compile_stage(
-                repo_root,
-                "workspace",
-                "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001",
-            )
-            self.assertTrue(
-                any("bogus_var" in v and "undefined binding" in v for v in violations),
-                f"expected undefined-binding violation for bogus_var; got: {violations}",
-            )
-            # Issue #12 item 3: the message must also name the REMEDY. Three warm retries in
-            # the 2026-07-25 billed closure re-emitted the same token because the diagnosis
-            # said what was wrong and not what to declare — and because `state_variables`
-            # looks like a declaration, a leaf that had already declared its state there read
-            # the violation as a false positive.
-            offending = [v for v in violations if "bogus_var" in v and "undefined binding" in v]
-            self.assertIn("algorithm.temporaries", offending[0])
-            self.assertIn("algorithm.derived_field_rules", offending[0])
-            self.assertIn("algorithm.state_variables does NOT", offending[0])
-            # The remedy must list ALL the routes that actually clear the binding. Naming
-            # only temporaries/derived_field_rules contradicted the SKILL and, for the
-            # prognostic-state case the sentence itself raises, sent the leaf to the wrong
-            # fix: `_extract_spec_var_names` folds the snapshot schema's variables into
-            # `direct_spec_vars`, so declaring it there works and is usually what is meant.
-            self.assertIn("state_snapshots schema.variables", offending[0])
-            # ... and the io_contract route, which the first draft of this remedy omitted.
-            # For a spec-boundary variable simply missing from io_contract.inputs, none of
-            # the other three routes is the right fix, and the cheapest of them
-            # (temporaries) reclassifies a spec input as an intermediate.
-            self.assertIn("io_contract.inputs/outputs", offending[0])
 
     def test_detects_makefile_missing_fortran_module_dependency(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -7223,15 +7000,6 @@ end program shallow_water2d_runner
                 runner_text=runner_text,
                 run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
                 io_contract={
-                    "inputs": [{"name": "case_resolved", "source": "spec.ir.yaml"}],
-                        "outputs": [
-                            {
-                                "name": "metric",
-                                "shape_expr": "scalar",
-                                "evidence_ref": "perf.json",
-                            }
-                        ],
-                    "semantic_dependency": {"required_sources": []},
                     "raw_requirements": {
                         "required_evidence": [
                             {"artifact": "state_snapshots", "required": False},
@@ -7263,46 +7031,6 @@ end program shallow_water2d_runner
 
             violations = validate(repo_root=repo_root, workspace_root="workspace")
             self.assertFalse(any("state_snapshots" in v for v in violations), violations)
-
-    def test_detects_invalid_io_contract_outputs(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-implicit none
-write(*,*) 'ok'
-end program shallow_water2d_runner
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                io_contract={
-                    "inputs": [{"name": "case_resolved", "source": "spec.ir.yaml"}],
-                        "outputs": [],
-                    "semantic_dependency": {"required_sources": []},
-                    "raw_requirements": {
-                        "required_evidence": [
-                        ]
-                    },
-                },
-            )
-
-            violations = validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertTrue(
-                any("io_contract.outputs must be non-empty list" in v for v in violations)
-            )
 
     def test_validates_tests_md_and_per_test_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -7338,15 +7066,6 @@ end program shallow_water2d_runner
                 runner_text=runner_text,
                 run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
                 io_contract={
-                    "inputs": [{"name": "case_resolved", "source": "spec.ir.yaml"}],
-                        "outputs": [
-                            {
-                                "name": "metric",
-                                "shape_expr": "scalar",
-                                "evidence_ref": "perf.json",
-                            }
-                        ],
-                    "semantic_dependency": {"required_sources": []},
                     "raw_requirements": {
                         "required_evidence": [
                         ]
@@ -7396,110 +7115,6 @@ end program shallow_water2d_runner
 
             violations = validate(repo_root=repo_root, workspace_root="workspace")
             self.assertTrue(any("per_test missing test_id entries from tests.md" in v for v in violations))
-
-    def test_requires_raw_variables_when_snapshot_required_and_evidence_is_non_snapshot(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-implicit none
-write(*,*) 'ok'
-end program shallow_water2d_runner
-"""
-            tests_md = repo_root / MOCK_TESTS_REF
-            tests_md.parent.mkdir(parents=True, exist_ok=True)
-            tests_md.write_text(
-                "## 7. Test definitions\n"
-                "### 7-1. `l1_refinement_mass_and_positivity`\n",
-                encoding="utf-8",
-            )
-
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                io_contract={
-                    "inputs": [{"name": "case_resolved", "source": "spec.ir.yaml"}],
-                        "outputs": [
-                            {"name": "metric_mass", "shape_expr": "scalar", "evidence_ref": "perf.json"},
-                        ],
-                    "semantic_dependency": {"required_sources": []},
-                    "raw_requirements": {
-                        "required_evidence": [
-                            {
-                                "artifact": "state_snapshots",
-                                "required": True,
-                                "schema": {
-                                    "variables": [
-                                        {"name": "h", "shape_expr": "[2,2]"},
-                                        {"name": "hu", "shape_expr": "[2,2]"},
-                                        {"name": "hv", "shape_expr": "[2,2]"},
-                                    ],
-                                    "time_variable": "time",
-                                    "time_shape_expr": "scalar",
-                                },
-                            },
-                        ]
-                    },
-                },
-            )
-
-            node_dir = (
-                repo_root
-                / "workspace"
-                / "pipelines"
-                / "problem__shallow_water2d__0.3.0" / _TARGET_ID
-                / "shallow-water2d_20260415_001"
-                / "runs"
-                / "run_test_001"
-                / "problem__shallow_water2d__0.3.0"
-            )
-            _write_json(
-                node_dir / "verdict.json",
-                {
-                    "node_key": "problem/shallow_water2d@0.3.0",
-                    "self_verdict": "pass",
-                    "per_test": [
-                        {"test_id": "l1_refinement_mass_and_positivity", "status": "pass"},
-                    ],
-                },
-            )
-            _write_json(
-                node_dir / "summary.json",
-                {
-                    "self_summary": {"status": "pass"},
-                    "dependency_summary": {
-                        "total": 1,
-                        "pass": 1,
-                        "xfail": 0,
-                        "fail": 0,
-                        "blocked": 0,
-                    },
-                    "counts": {
-                        "pass": 1,
-                        "fail": 0,
-                        "xfail": 0,
-                        "skipped": 0,
-                        "blocked": 0,
-                    },
-                },
-            )
-
-            violations = validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertTrue(
-                any(".raw_variables must be non-empty list when evidence_ref is non-snapshot and state_snapshots is required" in v for v in violations)
-            )
 
     def test_detects_snapshot_shape_mismatch_against_io_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -7915,7 +7530,9 @@ end program shallow_water2d_runner
                 any("context_id must not be sequential placeholder" in v for v in violations)
             )
 
-    def test_accepts_algorithm_contract_yaml_artifact(self) -> None:
+    def test_a_recorded_ir_that_still_carries_an_algorithm_section_validates(self) -> None:
+        """An IR certified before issue #737 carries an `algorithm` section; no gate reads it
+        any more and the validator tolerates the unknown top-level key, so it adds no finding."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             model_text = """module shallow_water2d_model
@@ -7948,11 +7565,9 @@ end program shallow_water2d_runner
                 / "shallow-water2d_20260415_001"
                 / "spec.ir.yaml"
             )
-            # Rewrite spec.ir.yaml as YAML (was JSON in test helper). The new
-            # IR-centric design requires the algorithm content nested under an
-            # `algorithm:` key inside spec.ir.yaml; preserve the other sections
-            # the helper wrote so the downstream validators have IR / impl_defaults
-            # / io_contract / dependency available.
+            # Rewrite spec.ir.yaml as YAML (was JSON in test helper), adding the
+            # `algorithm:` section a pre-#737 IR carried; preserve the other sections
+            # the helper wrote so the downstream validators have them available.
             import yaml  # noqa: F401  (validator uses pyyaml internally too)
             existing = json.loads(algorithm_path.read_text(encoding="utf-8"))
             algorithm_block = {
@@ -8017,15 +7632,6 @@ end program shallow_water2d_runner
                 runner_text=runner_text,
                 run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
                 io_contract={
-                    "inputs": [{"name": "case_resolved", "source": "spec.ir.yaml"}],
-                        "outputs": [
-                            {
-                                "name": "metric",
-                                "shape_expr": "scalar",
-                                "evidence_ref": "raw/ghost_cells",
-                            }
-                        ],
-                    "semantic_dependency": {"required_sources": []},
                     "raw_requirements": {
                         "required_evidence": [
                             {"artifact": "ghost_cells", "required": True}
@@ -8055,8 +7661,6 @@ end program shallow_water2d_runner
         from tools.validate_pipeline_semantics import RAW_EVIDENCE_ARTIFACTS
 
         self.assertNotIn("execution_trace.json", RAW_EVIDENCE_ARTIFACTS)
-        # Upper case + a backslash separator: the same spelling rule the enum applies.
-        output_token = "RAW\\Execution_Trace.JSON"
 
         def _violations(required: bool) -> list[str]:
             with tempfile.TemporaryDirectory() as tmp:
@@ -8081,18 +7685,6 @@ end program shallow_water2d_runner
 """,
                     run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
                     io_contract={
-                        "inputs": [
-                            {"name": "case_resolved", "evidence_ref": "spec.ir.yaml"},
-                            {"name": "topography_profile", "evidence_ref": "raw/execution_trace.json"},
-                        ],
-                        "outputs": [
-                            {
-                                "name": "metric",
-                                "shape_expr": "scalar",
-                                "evidence_ref": output_token,
-                            }
-                        ],
-                        "semantic_dependency": {"required_sources": []},
                         "raw_requirements": {
                             "required_evidence": [
                                 {"artifact": "execution_trace.json", "required": required},
@@ -8119,19 +7711,14 @@ end program shallow_water2d_runner
             "case.test_case_set[].inputs, which the host holds, and is never a snapshot variable",
             enum_remedy,
         )
-        input_hits = [v for v in violations if "io_contract.inputs[1].evidence_ref 'raw/execution_trace.json' names no raw-evidence artifact the workflow produces; " in v]
-        output_hits = [v for v in violations if f"io_contract.outputs[0].evidence_ref {output_token!r} names no raw-evidence artifact the workflow produces; " in v]
-        self.assertEqual(1, len(input_hits), violations)
-        self.assertEqual(1, len(output_hits), violations)
-        for hit in (input_hits[0], output_hits[0]):
-            self.assertEqual(enum_remedy, hit.split("produces; ", 1)[1])
+        # The `evidence_ref` half went with `io_contract.inputs` / `outputs` (issue #737):
+        # no IR key holds an `evidence_ref` any more.
         # A retired token is refused whatever its `required` value: `required: false` is
         # not a way to keep naming an artifact the workflow does not produce.
         self.assertTrue(any("required_evidence[0].artifact 'execution_trace.json' must be one of" in v for v in _violations(required=False)))
 
         contract = (Path(__file__).resolve().parents[2] / "docs" / "workflow" / "phases" / "phase_01_compile.md").read_text(encoding="utf-8")
         self.assertIn(enum_remedy, contract)
-        self.assertIn("naming `execution_trace.json` (with or without `raw/`, any case) is a `fail`", contract)
         self.assertIn("the retired `metrics_basis.json` and `execution_trace.json` among them, is a `fail` whatever its `required` value", contract)
 
     def test_numeric_coded_scalar_snapshot_variable_passes_post_execute(self) -> None:
@@ -8276,202 +7863,6 @@ end program shallow_water2d_runner
         # ...and a declared floor above the one case's count is inert (issue #396)
         self.assertEqual([], _violations({}, 2))
         self.assertEqual([], _violations({}, 24))
-
-    def test_detects_snapshot_output_shape_mismatch_inside_io_contract(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-implicit none
-write(*,*) 'diagnostics only'
-end program shallow_water2d_runner
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                io_contract={
-                    "inputs": [{"name": "case_resolved", "source": "spec.ir.yaml"}],
-                        "outputs": [
-                            {
-                                "name": "U_np1",
-                                "shape_expr": "(3, 2, 2)",
-                                "evidence_ref": "raw/state_snapshots",
-                                "raw_variables": ["h"],
-                            }
-                        ],
-                    "semantic_dependency": {"required_sources": ["h"]},
-                    "raw_requirements": {
-                        "required_evidence": [
-                            {
-                                "artifact": "state_snapshots",
-                                "required": True,
-                                "schema": {
-                                    "variables": [
-                                        {"name": "h", "shape_expr": "[2,2]"}
-                                    ],
-                                    "time_variable": "time",
-                                    "time_shape_expr": "scalar",
-                                },
-                            },
-                        ]
-                    },
-                },
-            )
-            violations = validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertTrue(any("shape_expr must match referenced state_snapshots schema shape" in v for v in violations))
-
-    def test_snapshot_evidence_ref_rules_read_the_normalized_spelling(self) -> None:
-        """PR #236 round 1 (security axis): the `evidence_ref` test that selects the
-        snapshot-side rules (`raw_variables` required; the single-resolved-shape rule of
-        #233) was a case-sensitive substring match, so `raw/State_Snapshots` — the same
-        token the enum gate normalizes case-insensitively — took the non-snapshot branch and
-        an output whose `shape_expr` contradicts its snapshot schema passed `Compile.static`.
-        A leaf red on the #233 rule reported done by re-casing one token. Now both gates read
-        one spelling rule (`normalize_raw_evidence_spelling`). Each spelling is a subtest;
-        the control is the bare form the corpus carries, refused on origin/main too."""
-        model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-        runner_text = """program shallow_water2d_runner
-implicit none
-write(*,*) 'diagnostics only'
-end program shallow_water2d_runner
-"""
-        for spelling in ("raw/state_snapshots", "raw/State_Snapshots", "RAW\\state_snapshots", " raw/state_snapshots "):
-            with self.subTest(spelling=spelling), tempfile.TemporaryDirectory() as tmp:
-                repo_root = Path(tmp)
-                _create_minimal_execution_tree(
-                    repo_root,
-                    dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-                    model_text=model_text,
-                    runner_text=runner_text,
-                    run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                    io_contract={
-                        "inputs": [{"name": "case_resolved", "evidence_ref": "spec.ir.yaml"}],
-                        "outputs": [
-                            {
-                                "name": "U_np1",
-                                "shape_expr": "(3, 2, 2)",
-                                "evidence_ref": spelling,
-                                "raw_variables": ["h"],
-                            }
-                        ],
-                        "semantic_dependency": {"required_sources": ["h"]},
-                        "raw_requirements": {
-                            "required_evidence": [
-                                {
-                                    "artifact": "state_snapshots",
-                                    "required": True,
-                                    "schema": {
-                                        "variables": [{"name": "h", "shape_expr": "[2,2]"}],
-                                        "time_variable": "time",
-                                        "time_shape_expr": "scalar",
-                                    },
-                                },
-                            ]
-                        },
-                    },
-                )
-                violations = validate(repo_root=repo_root, workspace_root="workspace")
-                self.assertTrue(
-                    any("outputs[0].shape_expr must match referenced state_snapshots schema shape" in v for v in violations),
-                    violations,
-                )
-
-    def test_snapshot_output_listing_field_and_time_variable_is_refused_and_contract_states_it(self) -> None:
-        """Issue #233: `raw_variables: [h, time]` on one snapshot output resolves to two
-        shapes (`[2,2]` and scalar) and is refused by the single-resolved-shape rule. The
-        rule is enforced here and the leaf reads it only from the inlined phase contract
-        (`docs/workflow/phases/phase_01_compile.md`), which named the rule without stating
-        it from `537475dc` until #233 — one billed `compile.generate` re-run per node whose
-        author took the contract's `name or time_variable` wording literally. Two pins, in
-        order: the multi-shape message tail read out of the validator's output must equal the
-        expected literal (rewording the refusal in the validator reddens HERE), and that same
-        tail — the validator's, not the literal — must occur in the document (dropping or
-        rewording the sentence in the document reddens here). The sibling `must match` message
-        is asserted against the document as a literal only; its validator side is pinned by
-        `test_detects_snapshot_output_shape_mismatch_inside_io_contract` above."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-implicit none
-write(*,*) 'diagnostics only'
-end program shallow_water2d_runner
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                io_contract={
-                    "inputs": [{"name": "case_resolved", "source": "spec.ir.yaml"}],
-                    "outputs": [
-                        {
-                            "name": "U_np1",
-                            "shape_expr": "[2,2]",
-                            "evidence_ref": "raw/state_snapshots",
-                            "raw_variables": ["h", "time"],
-                        }
-                    ],
-                    "semantic_dependency": {"required_sources": ["h"]},
-                    "raw_requirements": {
-                        "required_evidence": [
-                            {
-                                "artifact": "state_snapshots",
-                                "required": True,
-                                "schema": {
-                                    "variables": [
-                                        {"name": "h", "shape_expr": "[2,2]"}
-                                    ],
-                                    "time_variable": "time",
-                                    "time_shape_expr": "scalar",
-                                },
-                            },
-                        ]
-                    },
-                },
-            )
-            violations = validate(repo_root=repo_root, workspace_root="workspace")
-        marker = "io_contract.outputs[0]."
-        multi_shape = [v.split(marker, 1)[1] for v in violations if marker in v and "single referenced" in v]
-        self.assertEqual(
-            multi_shape,
-            ["shape_expr must resolve to a single referenced state_snapshots variable/time_variable shape"],
-        )
-        contract = (Path(__file__).resolve().parents[2] / "docs" / "workflow" / "phases" / "phase_01_compile.md").read_text(encoding="utf-8")
-        self.assertIn(multi_shape[0], contract)
-        self.assertIn("shape_expr must match referenced state_snapshots schema shape", contract)
-        self.assertIn("every element of `raw_variables` must resolve to the SAME shape", contract)
 
     def test_snapshot_time_shape_expr_must_be_scalar(self) -> None:
         """C1: the per-snapshot time index is canonically a scalar loop counter; a
@@ -8984,12 +8375,6 @@ end program shallow_water2d_runner
         tests.md lists, so a fixture about some OTHER gate passes the compile stage as a real IR
         does. `predicates` / `tests` replace those halves."""
         io = {
-            "inputs": [{"name": "case_resolved", "source": "spec.ir.yaml",
-                        "evidence_ref": "spec.ir.yaml"}],
-            "outputs": [{"name": "metric", "shape_expr": "scalar",
-                         "evidence_ref": "perf.json",
-                         "raw_variables": ["h", "hu", "hv", "t"]}],
-            "semantic_dependency": {"required_sources": []},
             "raw_requirements": {"required_evidence": [
                 # `min_samples` is inert since issue #396; kept here as the witness that an IR
                 # still carrying it passes the Compile-static gate — at a value (0) the deleted
@@ -9007,270 +8392,6 @@ end program shallow_water2d_runner
                            if predicates is _ABSENT else predicates),
         }
         return io
-
-    def _compile_with_state_contract(self, repo_root: Path, state_contract: object):
-        """Run the full compile stage over a multidimensional problem node whose algorithm
-        carries `state_contract`, so the node_key-conditioned gate is exercised through the
-        real wiring (`_plan_dependency_node_key` -> `_validate_algorithm_contract_file`)."""
-        self._plant_tests_md(repo_root)
-        _create_minimal_execution_tree(
-            repo_root,
-            dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-            model_text="module m\nimplicit none\nend module m\n",
-            runner_text="program r\nimplicit none\nend program r\n",
-            run_command=["x", "y"],
-            io_contract=self._io_contract_with_predicates(),
-            algorithm_contract={
-                "algorithm_id": "shallow_water2d_test_algorithm",
-                "execution_mode": "sequence",
-                "steps": [{"step_id": "compute_flux", "step_kind": "flux_compute",
-                           "operation_ref": "dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux",
-                           "inputs": ["h", "hu", "hv"], "outputs": ["h", "hu", "hv"]}],
-                "ordering": [],
-                "control_condition": [],
-                "iteration_contract": {"kind": "none"},
-                "update_semantics": {"mode": "in_place"},
-                "temporaries": [],
-                "derived_field_rules": [],
-                "invariants": [],
-                "splitting_policy": {"kind": "none"},
-                "state_contract": state_contract,
-            },
-            dependency_resolved={
-                "node_key": "problem/shallow_water2d@0.3.0",
-                "direct_deps": [{"node_key": "component/dynamics_shallow_water_flux_2d_rusanov_p0@0.1.0", "kind": "component", "operations": ["dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux"]}],
-                "transitive_deps": [],
-                "topo_level": 1,
-                "all_nodes": [
-                    {"node_key": "component/dynamics_shallow_water_flux_2d_rusanov_p0@0.1.0",
-                     "topo_level": 0},
-                    {"node_key": "problem/shallow_water2d@0.3.0", "topo_level": 1},
-                ],
-            },
-        )
-        ir_path = (repo_root / "workspace/ir/problem__shallow_water2d__0.3.0"
-                   "/shallow-water2d_20260415_001/spec.ir.yaml")
-        doc = json.loads(ir_path.read_text())
-        doc["case"] = {"test_case_set": [{"case_id": "c1", "inputs": {},
-                                          "initial_state": {"h": 1.0, "hu": 0.0, "hv": 0.0}}]}
-        ir_path.write_text(json.dumps(doc))
-        return validate_compile_stage(
-            repo_root, "workspace",
-            "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001")
-
-    def _valid_state_contract(self) -> dict:
-        return {
-            "state_variables": [{"name": "h", "shape_expr": "[2,2]"},
-                                {"name": "hu", "shape_expr": "[2,2]"},
-                                {"name": "hv", "shape_expr": "[2,2]"}],
-            "required_update_paths": ["h", "hu", "hv"],
-            "diagnostics_from_state": True,
-            "fallback_policy": "fail_closed",
-        }
-
-    def test_compile_stage_rejects_object_form_required_update_paths(self) -> None:
-        """Regression (E2E #4): Compile authored `required_update_paths` as a list of
-        `{target, path}` objects. The gate demanding a list of state-variable NAMES is wired into
-        the compile stage, but `_plan_dependency_node_key` read a top-level `node_key` that no real
-        IR has — so the gate never fired at Compile and the violation only surfaced at the tail of
-        Validate, where dev-mode cross-phase rollback kills the workflow."""
-        with tempfile.TemporaryDirectory() as tmp:
-            contract = self._valid_state_contract()
-            contract["required_update_paths"] = [
-                {"target": "h", "path": ["step_01_boundary_apply", "step_07_state_commit"]},
-                {"target": "hu", "path": ["step_01_boundary_apply", "step_07_state_commit"]},
-            ]
-            v = self._compile_with_state_contract(Path(tmp), contract)
-            self.assertTrue(
-                any("state_contract.required_update_paths must be non-empty string list" in x
-                    for x in v),
-                f"compile stage must reject object-form required_update_paths; got: {v}",
-            )
-
-    def test_compile_stage_requires_every_declared_state_variable_captured(self) -> None:
-        """Z6 (issue #255): `algorithm.state_variables` ⊆ the state_snapshots schema, so a
-        declared primary state the runner never captures — one no host-evaluated predicate
-        could reach, and one the bundle (which binds the schema alone) never names — is a
-        `Compile fail`. A round-1 reviewer measured that no such check existed while three
-        documents said one did. Read through the same contract resolution as the
-        multi-dimensional gate; the fixture's snapshot schema declares `h`, `hu`, `hv`."""
-        with tempfile.TemporaryDirectory() as tmp:
-            contract = self._valid_state_contract()
-            contract["state_variables"].append({"name": "zz_uncaptured", "shape_expr": "[2,2]"})
-            contract["required_update_paths"].append("zz_uncaptured")
-            v = self._compile_with_state_contract(Path(tmp), contract)
-            hits = [x for x in v if "algorithm.state_variables ['zz_uncaptured'] are not "
-                    "state_snapshots schema variables" in x]
-            self.assertEqual(len(hits), 1, v)
-        # the flat placement (what every real IR authors) is read the same way
-        flat = {
-            "state_variables": [{"name": "h", "shape_expr": "[2,2]"},
-                                {"name": "zz_uncaptured", "shape_expr": "[2,2]"}],
-            "required_update_paths": ["h", "zz_uncaptured"],
-            "diagnostics_from_state": True, "fallback_policy": "fail_closed"}
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), flat)
-            self.assertTrue(any("['zz_uncaptured'] are not state_snapshots schema variables"
-                                in x for x in v), v)
-        # ...and so is the `update_semantics` placement (the resolver's second stop), and a
-        # bare-string list — the round-2 reviewer's two surviving reader mutants
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), {"update_semantics": dict(flat)})
-            self.assertTrue(any("['zz_uncaptured'] are not state_snapshots schema variables"
-                                in x for x in v), v)
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), dict(
-                flat, state_variables=["h", "zz_uncaptured"]))
-            self.assertTrue(any("['zz_uncaptured'] are not state_snapshots schema variables"
-                                in x for x in v), v)
-        # A second `state_snapshots` entry is refused outright: every runtime reader takes the
-        # first entry, so a name declared only in a second one would satisfy this clause and
-        # be captured by nothing (a round-3 reviewer constructed exactly that).
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), flat, extra_snapshot_entry={
-                "artifact": "state_snapshots", "required": True,
-                "schema": {"variables": [{"name": "zz_uncaptured", "shape_expr": "[2,2]"}],
-                           "time_variable": "t", "time_shape_expr": "scalar"}})
-            self.assertTrue(any("declares state_snapshots a second time" in x for x in v), v)
-            self.assertTrue(any("['zz_uncaptured'] are not state_snapshots schema variables"
-                                in x for x in v), v)
-        # A document-level marker key inside `algorithm` (`schema_version`) is dropped for the
-        # read, as the multi-dimensional gate drops it: the clause stays live (a round-2
-        # reviewer measured it going dark — the raise was swallowed into an empty name list).
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), dict(flat, schema_version="1"))
-            self.assertTrue(any("['zz_uncaptured'] are not state_snapshots schema variables"
-                                in x for x in v), v)
-
-    def test_compile_stage_accepts_string_form_required_update_paths(self) -> None:
-        """Negative twin: the canonical string-list form passes the compile stage cleanly, so the
-        gate the previous test relies on is not simply rejecting everything."""
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_state_contract(Path(tmp), self._valid_state_contract())
-            self.assertEqual(v, [])
-
-    def test_compile_stage_rejects_missing_state_contract_on_multidim_node(self) -> None:
-        """The gate is reached at all only because the node_key now resolves: a 2D problem node
-        with no state_contract must fail at Compile."""
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_state_contract(Path(tmp), None)
-            self.assertTrue(
-                any("state_contract must be object for multidimensional problem node" in x
-                    for x in v),
-                f"expected missing-state_contract violation; got: {v}",
-            )
-
-    def _compile_with_flat_contract(self, repo_root: Path, overrides: dict,
-                                    extra_snapshot_entry: dict | None = None):
-        """The FLAT placement — the 5 contract fields as direct children of `algorithm`. This is
-        what every real IR authors and what the docs mandate, so it is the shape that must be
-        pinned; a suite that only ever nests them under `state_contract` tests a shape nothing
-        produces. `extra_snapshot_entry` appends a second `required_evidence[]` entry."""
-        contract = dict(self._valid_state_contract())
-        contract.update(overrides)
-        v = self._compile_with_state_contract(repo_root, None)  # seeds the tree, no nested block
-        del v
-        ir_path = (repo_root / "workspace/ir/problem__shallow_water2d__0.3.0"
-                   "/shallow-water2d_20260415_001/spec.ir.yaml")
-        doc = json.loads(ir_path.read_text())
-        doc["algorithm"].pop("state_contract", None)
-        doc["algorithm"].update(contract)  # direct children of `algorithm`
-        if extra_snapshot_entry is not None:
-            doc["io_contract"]["raw_requirements"]["required_evidence"].append(
-                extra_snapshot_entry)
-        ir_path.write_text(json.dumps(doc))
-        return validate_compile_stage(
-            repo_root, "workspace",
-            "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001")
-
-    def test_compile_stage_accepts_the_flat_contract_placement(self) -> None:
-        """The canonical placement (direct children of `algorithm`) passes cleanly."""
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(self._compile_with_flat_contract(Path(tmp), {}), [])
-
-    def test_compile_stage_rejects_object_form_in_the_flat_placement(self) -> None:
-        """The E2E #4 failure verbatim: the object form authored as a direct child of `algorithm`
-        (which is how the real IR carried it) must be caught at Compile."""
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), {
-                "required_update_paths": [
-                    {"target": "h", "path": ["step_01_boundary_apply", "step_07_state_commit"]}],
-            })
-            self.assertTrue(
-                any("state_contract.required_update_paths must be non-empty string list" in x
-                    for x in v),
-                f"the flat object form must be rejected; got: {v}",
-            )
-
-    def test_compile_stage_rejects_an_empty_required_update_paths(self) -> None:
-        """`all()` over an empty list is True, so `required_update_paths: []` used to pass a check
-        whose own message says "non-empty" — a multidimensional problem declaring it updates no
-        state at all. The hole was unreachable while the gate was dormant; it is live now."""
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), {"required_update_paths": []})
-            self.assertTrue(
-                any("state_contract.required_update_paths must be non-empty string list" in x
-                    for x in v),
-                f"an empty required_update_paths must be rejected; got: {v}",
-            )
-
-    def test_compile_stage_rejects_an_update_path_that_names_no_state_variable(self) -> None:
-        """The string-list rule alone accepts any non-empty token, so a typo — or a diagnostic /
-        temporary — passes as an update target. That is an update contract nothing can fulfil, and
-        it would surface only at Generate, when the name resolves to nothing. Every token must name
-        a declared `state_variables[]` entry."""
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), {
-                "required_update_paths": ["h", "hu", "hv", "eta"],  # eta is not a state variable
-            })
-            self.assertTrue(
-                any("required_update_paths must name declared state_variables" in x
-                    and "eta" in x for x in v),
-                f"an update path naming no state variable must be rejected; got: {v}",
-            )
-
-    def test_compile_stage_does_not_cascade_when_state_variables_are_invalid(self) -> None:
-        """When the declared set is itself malformed, report THAT — do not also accuse every update
-        path of naming nothing, which would bury the real cause under noise."""
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), {"state_variables": []})
-            self.assertTrue(any("state_variables must be non-empty list" in x for x in v), v)
-            self.assertFalse(
-                any("must name declared state_variables" in x for x in v),
-                f"the membership check must not cascade off an invalid declared set; got: {v}",
-            )
-
-    def test_state_variable_shape_rejection_keeps_the_parser_reason(self) -> None:
-        """Issue #12 item 2: this path called `_parse_shape_expr(...)[0]` and dropped the reason,
-        so a leaf repairing `state_variables[].shape_expr` was told only "invalid". The
-        io_contract sites already interpolate it; this one must too."""
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), {
-                "state_variables": [
-                    {"name": "h", "shape_expr": "[nx + 2*ng]"},  # arithmetic dim token
-                    {"name": "hu", "shape_expr": "[nx, ny]"},
-                    {"name": "hv", "shape_expr": "[nx, ny]"},
-                ],
-            })
-        offending = [x for x in v if "state_variables[0].shape_expr invalid" in x]
-        self.assertTrue(offending, f"expected a shape_expr violation; got: {v}")
-        self.assertIn("integer literal or an identifier", offending[0])
-
-    def test_update_semantics_shadows_the_flat_contract(self) -> None:
-        """`_algorithm_state_contract` resolves `state_contract` -> `update_semantics` (when THAT
-        holds any contract key) -> the flat direct children. So a single contract key mislaid under
-        `update_semantics` makes the gate resolve the whole contract there and IGNORE perfectly
-        good flat fields. This is the doc<->validator drift class that produced E2E #4, so the
-        shadowing is pinned here and documented in the SKILLs, phase_01, and the 2D example."""
-        with tempfile.TemporaryDirectory() as tmp:
-            v = self._compile_with_flat_contract(Path(tmp), {
-                # The flat fields stay correct; only `update_semantics` gains a contract key.
-                "update_semantics": {"mode": "in_place", "required_update_paths": ["h"]},
-            })
-            self.assertTrue(
-                any("state_contract.state_variables must be non-empty list" in x for x in v),
-                f"update_semantics must shadow the correct flat fields; got: {v}",
-            )
 
     def test_compile_predicate_gate_accepts_valid_dsl(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -9334,8 +8455,10 @@ end program shallow_water2d_runner
             self.assertEqual(detail["ir_ref"], ir_ref)
 
             doc = json.loads(ir_path.read_text())
-            doc["io_contract"]["inputs"].append(
-                {"name": "topography_profile", "evidence_ref": "raw/execution_trace.json"})
+            # `io_contract.inputs` left the IR (issue #737): the
+            # retired artifact is named where the gate still reads it, `required_evidence`.
+            doc["io_contract"]["raw_requirements"]["required_evidence"].append(
+                {"artifact": "raw/execution_trace.json", "required": True})
             ir_path.write_text(json.dumps(doc))
             _stamp()
             with mock.patch.object(ort.DerivationResolver, "select", _selected):
@@ -9344,7 +8467,7 @@ end program shallow_water2d_runner
             self.assertFalse(ok, detail)
             reason = detail["reason"]
             self.assertTrue(reason.startswith("ir_rejected_by_current_validator:"), reason)
-            self.assertIn("names no raw-evidence artifact", reason)
+            self.assertIn("execution_trace.json", reason)
             # The refusal is the validator's and nothing else's: status and hash are intact.
             self.assertEqual(detail["ir_id"], "shallow-water2d_20260415_001")
             self.assertFalse(detail["revoked"])
@@ -10168,14 +9291,7 @@ end program shallow_water2d_runner
                 self.assertTrue(any("required_evidence[1].artifact 'metrics_basis.json' must be "
                                     "one of ['restart_points', 'state_history', "
                                     "'state_snapshots', 'step_series']" in x for x in v), v)
-        for token in ("raw/metrics_basis.json", "metrics_basis.json", "RAW\\Metrics_Basis.JSON"):
-            with self.subTest(token=token):
-                v = stage(lambda io: io["outputs"][0].update(evidence_ref=token))
-                self.assertTrue(any(f"io_contract.outputs[0].evidence_ref {token!r} names no "
-                                    "raw-evidence artifact" in x for x in v), v)
-                v = stage(lambda io: io["inputs"][0].update(evidence_ref=token))
-                self.assertTrue(any(f"io_contract.inputs[0].evidence_ref {token!r} names no "
-                                    "raw-evidence artifact" in x for x in v), v)
+        # The `evidence_ref` half went with `io_contract.inputs` / `outputs` (issue #737).
 
     def test_real_predicate_set_is_reached_by_the_omission_gate(self) -> None:
         # The omission gate (issue #582, D10) reaches a REAL full-fidelity IR's tests and schema,
@@ -10750,21 +9866,14 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
             # Need a minimal ir_ref so plan-stage actually exercises shape_expr.
             ir_ref = broken_root / "workspace" / "ir" / "x" / "p1"
             ir_ref.mkdir(parents=True)
-            algo = {
-                "algorithm_id": "alg",
-                "execution_mode": "sequence",
-                "steps": [],
-                "ordering": [],
-                "control_condition": "",
-                "iteration_contract": {},
-                "update_semantics": {},
-                "temporaries": [{"name": "t", "shape_expr": "[3]"}],
-                "derived_field_rules": [],
-                "invariants": ["x"],
-                "splitting_policy": {"kind": "none"},
-            }
+            # The `algorithm` section went with issue #737: the
+            # snapshot schema's `shape_expr` is the parse this row needs.
+            ir_doc = {"io_contract": {"raw_requirements": {"required_evidence": [{
+                "artifact": "state_snapshots", "required": True,
+                "schema": {"variables": [{"name": "u", "shape_expr": "[3]"}],
+                           "time_variable": "t"}}]}}}
             (ir_ref / "spec.ir.yaml").write_text(
-                yaml.safe_dump(algo), encoding="utf-8"
+                yaml.safe_dump(ir_doc), encoding="utf-8"
             )
             _load_shape_expr_patterns_cached.cache_clear()
             buf = io.StringIO()
@@ -10841,87 +9950,6 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
             self.assertIn("shape_expr.schema.json", err)
             self.assertIn("function-call notations", err)
 
-    def test_snapshot_provenance_does_not_depend_on_the_artifact_spelling(self) -> None:
-        """`raw/state_snapshots` is a documented spelling that `_normalize_raw_evidence_artifact`
-        accepts (since issue #255 `Compile.static` refuses it, as a side effect). `_extract_spec_var_names` used raw equality, so that spelling
-        silently contributed NO provenance and every prognostic step token became an
-        `undefined binding` — the false-positive class this whole change exists to remove, and
-        one whose message would send the leaf to the wrong fix. Every spelling the normalizer
-        accepts must yield the same provenance set."""
-        from tools.validate_pipeline_semantics import _extract_spec_var_names
-
-        def spec_vars(artifact: str) -> set[str] | None:
-            doc = {
-                "io_contract": {
-                    "inputs": [{"name": "q_in"}],
-                    "outputs": [{"name": "q_out"}],
-                    "raw_requirements": {
-                        "required_evidence": [
-                            {
-                                "artifact": artifact,
-                                "schema": {
-                                    "variables": [{"name": "u"}],
-                                    "time_variable": "t",
-                                },
-                            }
-                        ]
-                    },
-                }
-            }
-            with tempfile.TemporaryDirectory() as tmp:
-                path = Path(tmp) / "spec.ir.yaml"
-                path.write_text(yaml.safe_dump(doc), encoding="utf-8")
-                return _extract_spec_var_names(path)
-
-        canonical = spec_vars("state_snapshots")
-        self.assertEqual(canonical, {"q_in", "q_out", "u"})
-        for spelling in (
-            "raw/state_snapshots", "State_Snapshots", "raw/state_snapshots/",
-            "raw\\state_snapshots",  # the normalizer's backslash fold, otherwise unpinned
-        ):
-            with self.subTest(artifact=spelling):
-                self.assertEqual(
-                    spec_vars(spelling), canonical,
-                    f"artifact spelling {spelling!r} must carry the same provenance",
-                )
-        # `time_variable` is deliberately NOT a provenance source — pin that the fix
-        # widened the spelling only, not the set of contributing schema keys.
-        self.assertNotIn("t", canonical or set())
-
-    def test_snapshot_provenance_reads_the_io_contract_section_alone(self) -> None:
-        """Issue #662: provenance is read from `io_contract` and its `raw_requirements` — the
-        blocks the conductor reads — and from no other spelling. A top-level `raw_requirements`
-        (the legacy flat form, once read in preference to the nested block) and a double-nested
-        `io_contract.io_contract` (once drilled into in place of the real inputs and outputs)
-        each contributed names the conductor never reads; neither contributes one now, and the
-        nested schema's variable is still in the set."""
-        from tools.validate_pipeline_semantics import _extract_spec_var_names
-
-        def spec_vars(doc: dict) -> set[str] | None:
-            with tempfile.TemporaryDirectory() as tmp:
-                path = Path(tmp) / "spec.ir.yaml"
-                path.write_text(yaml.safe_dump(doc), encoding="utf-8")
-                return _extract_spec_var_names(path)
-
-        def snapshots(name: str) -> dict:
-            return {"required_evidence": [{"artifact": "state_snapshots", "schema": {
-                "variables": [{"name": name}], "time_variable": "t"}}]}
-
-        base = {"io_contract": {"inputs": [{"name": "q_in"}], "outputs": [{"name": "q_out"}],
-                                "raw_requirements": snapshots("u")}}
-        self.assertEqual(spec_vars(base), {"q_in", "q_out", "u"})
-        top_level = {**base, "raw_requirements": snapshots("decoy_root")}
-        double = {"io_contract": {**base["io_contract"], "io_contract": {
-            "inputs": [{"name": "decoy_in"}], "outputs": [{"name": "decoy_out"}]}}}
-        for label, doc in (("top-level raw_requirements", top_level),
-                           ("io_contract.io_contract", double)):
-            with self.subTest(decoy=label):
-                self.assertEqual(spec_vars(doc), {"q_in", "q_out", "u"})
-        # A top-level block with no nested one contributes nothing either.
-        top_only = {"io_contract": {"inputs": [{"name": "q_in"}], "outputs": [{"name": "q_out"}]},
-                    "raw_requirements": snapshots("u")}
-        self.assertEqual(spec_vars(top_only), {"q_in", "q_out"})
-
     def test_the_compile_authoring_rules_reach_the_leaf_that_is_gated_on_them(self) -> None:
         """The rules a `Compile.generate` leaf is gated on are stated where that leaf reads.
 
@@ -10952,18 +9980,11 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         # test in the suite.
         for rule in (
             "unsigned integer literal or an identifier",   # the shape_expr dim-token grammar
-            "is NOT one of the provenance sources",        # algorithm.state_variables
-            # The non-snapshot half of the `raw_variables` rule, whose gate message this test
-            # used to quote. Stated as the TRIGGER, which is the half an author gets wrong.
-            "the trigger is simply that `evidence_ref` does not name `state_snapshots`",
+            # The `algorithm.state_variables` provenance rule and the `raw_variables` rule of
+            # `io_contract.outputs` went with those keys (issue #737).
         ):
             self.assertIn(rule, contract,
                           f"phase_01_compile.md no longer states the rule {rule!r}")
-        # Doc<->gate drift: the gate message the rule above describes must still be emitted.
-        self.assertIn(
-            "raw_variables must be non-empty list when evidence_ref is non-snapshot "
-            "and state_snapshots is required", source,
-            "no validator message emits the rule phase_01_compile.md states")
         # WAS: the write contract. Same reason as the two rules above — the ceiling is a MAXIMUM, so
         # deleting the sentence passes every other test — plus one more: this SKILL is the only
         # reader of the contract that no code path checks, and its previous instruction to author
@@ -11002,6 +10023,28 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
             "phase_01_compile.md instructs an artifact the compile.generate write contract "
             "does not allow",
         )
+
+    def test_v9_route_names_every_binding_kind_the_drive_schema_admits(self) -> None:
+        """V9's Route names all three references a `drive` binding may make to a runtime input:
+        the input (`inputs.<path>`), a `derived` entry, and a state (`state.<var>`) its
+        `initial_state` entry fills. The schema REQUIRES the third for an array an operation
+        reads and writes, so a Route that omits it is a contract a correct IR fails: issue
+        #737's first wording named the first two only, and a replayed `compile.verify` failed a
+        correct IR `major` on it (#754, BF). Both readers are checked, the reviewer's phase
+        contract and the producer's rule (8)."""
+        repo_root = Path(vps.__file__).resolve().parent.parent
+        contract = (repo_root / "docs/workflow/phases/phase_01_compile.md").read_text(
+            encoding="utf-8")
+        route = [line for line in contract.splitlines() if line.startswith("- **Route.**")]
+        self.assertEqual(1, len(route), route)
+        template = (repo_root / "tools/prompt_templates/workshop_compile_generate.txt").read_text(
+            encoding="utf-8")
+        rule8 = template[template.index(" (8) "):template.index(" (9) ")]
+        for where, text in (("phase_01_compile.md V9 Route", route[0]),
+                            ("workshop_compile_generate.txt rule (8)", rule8)):
+            for ref in ("`inputs.<path>`", "`derived`", "`state.<var>`", "`initial_state`"):
+                with self.subTest(where=where, ref=ref):
+                    self.assertIn(ref, text)
 
     def test_openmp_floor_rule_is_stated_in_both_docs(self) -> None:
         """Issue #22: the reflection rule failed because only the PUNISHING side stated it.
@@ -11093,147 +10136,6 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
                 "would be punished by a rule only the reviewer is told (issue #22)",
             )
 
-    def test_every_undefined_binding_line_carries_its_own_remedy(self) -> None:
-        """Each violation must be self-sufficient, and the remedy must stay SHORT.
-
-        A real IR offends in bulk — the canonical 2d example yields 17 undefined bindings.
-        An earlier draft stated the full ~500-char remedy on every line (~11KB of
-        near-identical text, burying the one thing that differs: which token); the next
-        stated it once, on the first line. Both are wrong, and the second is worse:
-        `_compile_static_inproc` excerpts the LAST 50 lines, so a remedy carried only by
-        the first occurrence is precisely what a long violation list drops — leaving the
-        repair turn 50 diagnoses and no fix. Keep it short and on every line."""
-        from tools.validate_pipeline_semantics import _validate_algorithm_contract_file
-        contract = {
-            "algorithm_id": "alg_test",
-            "execution_mode": "sequence",
-            "steps": [
-                {
-                    "step_id": "s1",
-                    "step_kind": "flux_compute",
-                    "operation_ref": "op",
-                    "inputs": ["a", "b", "c"],
-                    "outputs": ["d", "e"],
-                }
-            ],
-            "ordering": ["s1"],
-            "control_condition": "",
-            "iteration_contract": {},
-            "update_semantics": {"target_variables": ["d"], "update_order": "sequential"},
-            "temporaries": [],
-            "derived_field_rules": [],
-            "invariants": ["dummy"],
-            "splitting_policy": {"kind": "none"},
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            contract_path = repo_root / "spec.ir.yaml"
-            contract_path.write_text(yaml.safe_dump(contract), encoding="utf-8")
-            violations: list[str] = []
-            _validate_algorithm_contract_file(
-                repo_root,
-                contract_path,
-                violations,
-                multidim_node_key=None,
-                direct_spec_vars={"q_in"},
-            )
-        undefined = [v for v in violations if "undefined binding" in v]
-        # Every token is still reported individually — dedup must not hide offenders.
-        self.assertEqual(len(undefined), 5, undefined)
-        for token in ("'a'", "'b'", "'c'", "'d'", "'e'"):
-            self.assertTrue(
-                any(token in v for v in undefined), f"{token} lost its own line: {undefined}"
-            )
-        # ... and EVERY line stands on its own: truncating to any window of these lines
-        # must still hand the leaf a fix.
-        for line in undefined:
-            self.assertIn("io_contract.inputs/outputs", line)
-            self.assertIn("algorithm.temporaries", line)
-            self.assertIn("algorithm.derived_field_rules", line)
-            self.assertIn("state_snapshots schema.variables", line)
-            self.assertIn("algorithm.state_variables does NOT", line)
-        # Budget: the sibling `validate.execute` excerpt caps at 4000 chars and
-        # `_compile_static_inproc` does not cap at all, so keep the per-line cost bounded.
-        # 17 such lines (the canonical 2d example) must stay well inside that budget.
-        # Measured WITHOUT the leading `<contract_path>:`. That prefix is the checkout's
-        # path, not something this code authors: counting it made the budget depend on
-        # where the tree happens to live, and a deep enough checkout (or TMPDIR) failed
-        # this test on its own, with the remedy unchanged.
-        prefix = f"{contract_path}:"
-        authored = []
-        for line in undefined:
-            self.assertTrue(line.startswith(prefix), f"no path prefix to strip: {line}")
-            authored.append(line[len(prefix):])
-        self.assertLess(
-            max(len(v) for v in authored), 400,
-            "the undefined-binding line grew past its excerpt budget; shorten the remedy "
-            "and put the detail in phase_01_compile.md V3",
-        )
-
-    def test_state_variables_alone_does_not_authorize_a_step_token(self) -> None:
-        """Issue #12 item 3 pins the message; this pins the DECISION the message describes.
-
-        `allowed_tokens` deliberately excludes `algorithm.state_variables` — its own
-        validation block runs only for multidimensional problem nodes, so granting
-        provenance from it would authorize a field nothing has checked. Without this test
-        someone could "fix" the issue-#12 false-positive complaint by adding state
-        variable names to `allowed_tokens`, and the message assertion alone would still
-        pass while the gate silently weakened.
-
-        Both node-key shapes are exercised deliberately. The compile stage always passes a
-        REAL `multidim_node_key` alongside `direct_spec_vars`, so a weakening written as
-        "grant provenance only where the state contract IS validated" (i.e. guarded on
-        `multidim_node_key`) would slip past a `None`-only fixture — which is exactly the
-        reasoning the paragraph above invites."""
-        from tools.validate_pipeline_semantics import _validate_algorithm_contract_file
-        contract = {
-            "algorithm_id": "alg_test",
-            "execution_mode": "sequence",
-            "steps": [
-                {
-                    "step_id": "s1",
-                    "step_kind": "time_integrate",
-                    "operation_ref": "op_step",
-                    "inputs": ["u"],
-                    "outputs": ["u"],
-                }
-            ],
-            "ordering": ["s1"],
-            "control_condition": "",
-            "iteration_contract": {},
-            "update_semantics": {"target_variables": ["u"], "update_order": "sequential"},
-            # `u` is declared HERE and nowhere else — no temporaries, no derived_field_rules,
-            # and not among the direct spec vars passed below.
-            "state_variables": [{"name": "u", "shape_expr": "[nx]"}],
-            "required_update_paths": ["u"],
-            "temporaries": [],
-            "derived_field_rules": [],
-            "invariants": ["dummy"],
-            "splitting_policy": {"kind": "none"},
-        }
-        for node_key in (None, "problem/shallow_water2d@0.3.0"):
-            with self.subTest(multidim_node_key=node_key):
-                with tempfile.TemporaryDirectory() as tmp:
-                    repo_root = Path(tmp)
-                    contract_path = repo_root / "spec.ir.yaml"
-                    contract_path.write_text(yaml.safe_dump(contract), encoding="utf-8")
-                    violations: list[str] = []
-                    _validate_algorithm_contract_file(
-                        repo_root,
-                        contract_path,
-                        violations,
-                        multidim_node_key=node_key,
-                        direct_spec_vars={"q_in", "q_out"},
-                    )
-                offending = [
-                    v for v in violations if "undefined binding" in v and "'u'" in v
-                ]
-                self.assertTrue(
-                    offending,
-                    f"a token declared only in algorithm.state_variables must remain an "
-                    f"undefined binding; got: {violations}",
-                )
-
     def test_parse_shape_expr_error_is_empty_exactly_when_it_succeeds(self) -> None:
         """The `temporaries` / `state_variables` guards read the REASON, not the boolean
         (`if shape_err:` rather than `if not ok:`). Those are the same test only while
@@ -11260,183 +10162,6 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
                 f"{expr!r}: ok={ok} but err={err!r} — the reason must be empty exactly "
                 f"when the parse succeeds, or the err-based gates fail open",
             )
-
-    def test_object_form_temporaries_must_include_shape_expr(self) -> None:
-        """Regression: phase_01_plan.md L26 mandates that object-form temporaries
-        entries carry both `name` and `shape_expr` (canonical source:
-        spec/schema/ir/shape_expr.schema.json). Missing shape_expr must fail
-        Plan validation rather than silently leak into Generate."""
-        from tools.validate_pipeline_semantics import _validate_algorithm_contract_file
-        contract = {
-            "algorithm_id": "alg_test",
-            "execution_mode": "sequence",
-            "steps": [
-                {
-                    "step_id": "s1",
-                    "step_kind": "flux_compute",
-                    "operation_ref": "op_dummy",
-                    "inputs": ["U_L", "U_R"],
-                    "outputs": ["F_h"],
-                }
-            ],
-            "ordering": ["s1"],
-            "control_condition": "",
-            "iteration_contract": {},
-            "update_semantics": {"target_variables": ["F_h"], "update_order": "sequential"},
-            "temporaries": [
-                {"name": "guard_pass"},  # missing shape_expr — must violate
-            ],
-            "derived_field_rules": [],
-            "invariants": ["dummy"],
-            "splitting_policy": {"kind": "none"},
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            contract_path = repo_root / "spec.ir.yaml"
-            contract_path.write_text(yaml.safe_dump(contract), encoding="utf-8")
-            violations: list[str] = []
-            _validate_algorithm_contract_file(
-                repo_root,
-                contract_path,
-                violations,
-                multidim_node_key=None,
-                direct_spec_vars=None,
-            )
-        offending = [
-            v for v in violations
-            if "temporaries[0].shape_expr" in v and "required" in v
-        ]
-        self.assertTrue(
-            offending,
-            f"Expected required-shape_expr violation, got: {violations}",
-        )
-
-    def test_temporaries_shape_rejection_keeps_the_parser_reason(self) -> None:
-        """Issue #12 item 2, the temporaries twin: the three failure causes (non-string, empty,
-        unparseable) shared one bare "invalid" line. Each must now name its own reason."""
-        from tools.validate_pipeline_semantics import _validate_algorithm_contract_file
-        cases = [
-            ("[nx + 2*ng]", "integer literal or an identifier"),
-            ("", "shape_expr must be non-empty"),
-            (3, "shape_expr must be a string"),
-        ]
-        for shape_expr, expected in cases:
-            with self.subTest(shape_expr=shape_expr):
-                contract = {
-                    "algorithm_id": "alg_test",
-                    "execution_mode": "sequence",
-                    "steps": [
-                        {
-                            "step_id": "s1",
-                            "step_kind": "flux_compute",
-                            "operation_ref": "op_dummy",
-                            "inputs": ["U_L", "U_R"],
-                            "outputs": ["F_h"],
-                        }
-                    ],
-                    "ordering": ["s1"],
-                    "control_condition": "",
-                    "iteration_contract": {},
-                    "update_semantics": {
-                        "target_variables": ["F_h"], "update_order": "sequential",
-                    },
-                    "temporaries": [{"name": "work", "shape_expr": shape_expr}],
-                    "derived_field_rules": [],
-                    "invariants": ["dummy"],
-                    "splitting_policy": {"kind": "none"},
-                }
-                with tempfile.TemporaryDirectory() as tmp:
-                    repo_root = Path(tmp)
-                    contract_path = repo_root / "spec.ir.yaml"
-                    contract_path.write_text(yaml.safe_dump(contract), encoding="utf-8")
-                    violations: list[str] = []
-                    _validate_algorithm_contract_file(
-                        repo_root,
-                        contract_path,
-                        violations,
-                        multidim_node_key=None,
-                        direct_spec_vars=None,
-                    )
-                offending = [
-                    x for x in violations if "temporaries[0].shape_expr invalid (" in x
-                ]
-                self.assertTrue(offending, f"expected a shape_expr violation; got: {violations}")
-                self.assertIn(expected, offending[0])
-
-    def test_object_form_temporaries_with_shape_expr_passes(self) -> None:
-        """Negative regression of the previous test: a complete object-form
-        entry with valid shape_expr must NOT produce a temporaries violation."""
-        from tools.validate_pipeline_semantics import _validate_algorithm_contract_file
-        contract = {
-            "algorithm_id": "alg_test",
-            "execution_mode": "sequence",
-            "steps": [
-                {
-                    "step_id": "s1",
-                    "step_kind": "flux_compute",
-                    "operation_ref": "op_dummy",
-                    "inputs": ["U_L", "U_R"],
-                    "outputs": ["F_h"],
-                }
-            ],
-            "ordering": ["s1"],
-            "control_condition": "",
-            "iteration_contract": {},
-            "update_semantics": {"target_variables": ["F_h"], "update_order": "sequential"},
-            "temporaries": [
-                {"name": "guard_pass", "shape_expr": "scalar"},
-                {"name": "flux_vec", "shape_expr": "[3]"},
-            ],
-            "derived_field_rules": [],
-            "invariants": ["dummy"],
-            "splitting_policy": {"kind": "none"},
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            contract_path = repo_root / "spec.ir.yaml"
-            contract_path.write_text(yaml.safe_dump(contract), encoding="utf-8")
-            violations: list[str] = []
-            _validate_algorithm_contract_file(
-                repo_root,
-                contract_path,
-                violations,
-                multidim_node_key=None,
-                direct_spec_vars=None,
-            )
-        self.assertFalse(
-            any("temporaries[" in v for v in violations),
-            f"Unexpected temporaries violation: {[v for v in violations if 'temporaries[' in v]}",
-        )
-
-    def _node_key_of(self, doc: dict) -> str | None:
-        from tools.validate_pipeline_semantics import _plan_dependency_node_key
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = Path(tmp)
-            (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(doc), encoding="utf-8")
-            return _plan_dependency_node_key(ir_dir)
-
-    def test_plan_dependency_node_key_reads_the_real_ir_placements(self) -> None:
-        """Regression: the compile stage resolves the node_key of the IR under validation, and a
-        real IR carries it under `dependency` and `meta` — never at the top level. Reading only the
-        top level returned None for every real node, silently disabling the node_key-conditioned
-        multidimensional state_contract checks at Compile and deferring them to Validate."""
-        nk = "problem/shallow_water2d@0.3.0"
-        self.assertEqual(self._node_key_of({"dependency": {"node_key": nk}}), nk)
-        self.assertEqual(self._node_key_of({"meta": {"node_key": nk}}), nk)
-        self.assertEqual(self._node_key_of({"node_key": nk}), nk)  # top level stays supported
-        # dependency wins when several are present, and blank/absent sections fall through.
-        self.assertEqual(
-            self._node_key_of({
-                "dependency": {"node_key": nk},
-                "meta": {"node_key": "component/other@0.1.0"},
-                "node_key": "component/other@0.1.0",
-            }),
-            nk,
-        )
-        self.assertEqual(
-            self._node_key_of({"dependency": {"node_key": "  "}, "meta": {"node_key": nk}}), nk
-        )
-        self.assertIsNone(self._node_key_of({"dependency": {}, "meta": {}}))
 
 
 class ParseMakefileRulesTest(unittest.TestCase):
@@ -20682,996 +19407,6 @@ class MpiPresenceFloorGateTests(unittest.TestCase):
             node_key="infrastructure/harness_fortran_cpu_mpi@0.5.0"), [])
 
 
-class ExecutionModeContractCouplingGateTests(unittest.TestCase):
-    """`algorithm.execution_mode` ↔ `iteration_contract` / `control_condition` / `steps[]`
-    couplings in `_validate_algorithm_contract_file` (compile stage), plus the doc anchors for
-    the selection rule the couplings enforce."""
-
-    # The step ids/kinds of the real IR that broke: a 3-step time-marching body.
-    _BASE_CONTRACT = {
-        "algorithm_id": "alg_shallow_water2d",
-        "execution_mode": "sequence",
-        "steps": [
-            {"step_id": "step_01_boundary_apply", "step_kind": "boundary_apply",
-             "operation_ref": "boundary__apply", "inputs": ["h"], "outputs": ["h"]},
-            {"step_id": "step_02_flux_compute", "step_kind": "flux_compute",
-             "operation_ref": "flux__compute", "inputs": ["h"], "outputs": ["F_h"]},
-            {"step_id": "step_03_time_integrate", "step_kind": "time_integrate",
-             "operation_ref": "time_update__advance", "inputs": ["h", "F_h"], "outputs": ["h"]},
-        ],
-        "ordering": ["step_01_boundary_apply", "step_02_flux_compute", "step_03_time_integrate"],
-        "control_condition": "",
-        "iteration_contract": {},
-        "update_semantics": {"target_variables": ["h"], "update_order": "sequential"},
-        "temporaries": [{"name": "F_h", "shape_expr": "[nx, ny]"}],
-        "derived_field_rules": [{"name": "nx", "rule": "grid.nx"},
-                                {"name": "ny", "rule": "grid.ny"}],
-        "invariants": ["total mass is conserved"],
-        "splitting_policy": {"kind": "none"},
-    }
-
-    # The `iteration_contract` of the IR that died at Compile.verify in the billed
-    # shallow-water2d run: fully populated, loop-shaped, under `execution_mode: sequence`.
-    _LOOP_CONTRACT = {
-        "loop_variable": "n",
-        "start": 1,
-        "stop_condition": "n == n_step",
-        "step_count_rule": "n_step from case.inputs.time",
-        "body_steps": ["step_01_boundary_apply", "step_02_flux_compute", "step_03_time_integrate"],
-    }
-
-    _NEEDLE = "that contract describes a repeated body"
-
-    def _violations(
-        self,
-        *,
-        _drop: tuple[str, ...] = (),
-        _direct_spec_vars: set[str] | None = None,
-        **overrides,
-    ) -> list[str]:
-        contract = copy.deepcopy(self._BASE_CONTRACT)
-        contract.update(overrides)
-        for key in _drop:
-            del contract[key]
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            contract_path = repo_root / "spec.ir.yaml"
-            contract_path.write_text(yaml.safe_dump(contract), encoding="utf-8")
-            violations: list[str] = []
-            vps._validate_algorithm_contract_file(
-                repo_root,
-                contract_path,
-                violations,
-                multidim_node_key=None,
-                direct_spec_vars=_direct_spec_vars,
-            )
-        return violations
-
-    def _converse(self, violations: list[str]) -> list[str]:
-        return [v for v in violations if self._NEEDLE in v]
-
-    def test_an_absent_iteration_contract_reads_as_empty(self) -> None:
-        """Issue #398: the contract never requires `iteration_contract` on a node without a
-        top-level loop, and four Codex Compile IRs (all `conditional`) omitted it and died at
-        Compile.static on "must be object" alone. An absent key now takes every rule `{}` takes,
-        so the one rule with force — `iterative` needs a non-empty contract — still fires on
-        absence. A PRESENT non-object stays refused."""
-        conditional = {"execution_mode": "conditional", "control_condition": "n_step > 0"}
-        cases = {
-            "sequence": {},
-            "conditional": conditional,
-            "columnwise": {"execution_mode": "columnwise"},
-            "iterative": {"execution_mode": "iterative"},
-        }
-        for mode, overrides in cases.items():
-            with self.subTest(mode=mode):
-                # Each call writes under its own tempdir, so compare without the path.
-                absent = [v.split("spec.ir.yaml:", 1)[1]
-                          for v in self._violations(_drop=("iteration_contract",), **overrides)]
-                empty = [v.split("spec.ir.yaml:", 1)[1]
-                         for v in self._violations(iteration_contract={}, **overrides)]
-                self.assertEqual(absent, empty)
-                self.assertFalse(any("must be object" in v for v in absent), absent)
-        # The rows above compare equal results; these pin what the results ARE, so an absent
-        # key cannot pass by both sides drifting together.
-        self.assertEqual(self._violations(_drop=("iteration_contract",)), [])
-        self.assertEqual(self._violations(_drop=("iteration_contract",), **conditional), [])
-        iterative = self._violations(_drop=("iteration_contract",), execution_mode="iterative")
-        self.assertEqual(
-            [v for v in iterative if "iteration_contract" in v],
-            [v for v in iterative
-             if v.endswith(":iteration_contract must be non-empty when execution_mode=iterative")],
-        )
-        self.assertEqual(
-            sum(v.endswith(":iteration_contract must be non-empty when execution_mode=iterative")
-                for v in iterative),
-            1,
-            iterative,
-        )
-        for present in (None, [], "none"):
-            with self.subTest(present=present):
-                violations = self._violations(iteration_contract=present)
-                self.assertTrue(
-                    any(v.endswith(":iteration_contract must be object") for v in violations),
-                    violations,
-                )
-
-    def test_absent_temporaries_and_derived_field_rules_read_as_empty(self) -> None:
-        """Issue #406, the #398 sibling: the contract never requires `temporaries` or
-        `derived_field_rules`, and a Compile IR with nothing to list omitted both and died at
-        Compile.static on "must be list" alone. An absent key now takes every rule `[]` takes,
-        so the one rule with force — a step token with no provenance is an undefined binding —
-        still fires on absence. A PRESENT non-list stays refused, and `update_semantics` (no
-        recorded incident) is deliberately left refusing absence."""
-
-        def stripped(violations: list[str]) -> list[str]:
-            # Each call writes under its own tempdir, so compare without the path.
-            return [v.split("spec.ir.yaml:", 1)[1] for v in violations]
-
-        drops = (("temporaries",), ("derived_field_rules",),
-                 ("temporaries", "derived_field_rules"))
-        for drop in drops:
-            with self.subTest(drop=drop):
-                absent = stripped(self._violations(_drop=drop))
-                empty = stripped(self._violations(**{key: [] for key in drop}))
-                self.assertEqual(absent, empty)
-                self.assertFalse(any("must be list" in v for v in absent), absent)
-                # The comparison above holds if both sides drift together; pin the result.
-                self.assertEqual(absent, [])
-
-        # The rule with force still fires on absence. `F_h` is granted by `temporaries` alone
-        # in the base contract; it is `step_02.outputs[0]` and `step_03.inputs[1]`.
-        undefined = ["steps[1].outputs[0] token 'F_h'", "steps[2].inputs[1] token 'F_h'"]
-        spec_vars = {"h"}
-
-        def bindings(violations: list[str]) -> list[str]:
-            return [v for v in stripped(violations) if "(undefined binding)" in v]
-
-        self.assertEqual(bindings(self._violations(_direct_spec_vars=spec_vars)), [])
-        # The same token granted by a `derived_field_rules` entry alone.
-        by_rule = {"temporaries": [],
-                   "derived_field_rules": [{"name": "F_h", "rule": "flux of h"}]}
-        self.assertEqual(
-            bindings(self._violations(_direct_spec_vars=spec_vars, **by_rule)), [])
-        # Dropping the one key that grants `F_h` yields exactly the `[]` result: one undefined
-        # binding per untraceable token. Before the drop, the key is the token's only
-        # provenance (the two controls above show it then yields none).
-        cases = {
-            "temporaries": {},
-            "derived_field_rules": by_rule,
-        }
-        for key, rest in cases.items():
-            with self.subTest(provenance=key):
-                absent = bindings(self._violations(
-                    _drop=(key,), _direct_spec_vars=spec_vars, **rest))
-                as_empty = bindings(self._violations(
-                    _direct_spec_vars=spec_vars, **{**rest, key: []}))
-                self.assertEqual(absent, as_empty)
-                self.assertEqual(len(absent), len(undefined), absent)
-                for line, prefix in zip(absent, undefined):
-                    self.assertTrue(line.startswith(prefix), (line, prefix))
-
-        for key in ("temporaries", "derived_field_rules"):
-            for present in (None, {}, "none"):
-                with self.subTest(key=key, present=present):
-                    violations = self._violations(**{key: present})
-                    self.assertTrue(
-                        any(v.endswith(f":{key} must be list") for v in violations),
-                        violations,
-                    )
-
-        # Scope pin (issue #406 decision 3): absence of `update_semantics` is still refused.
-        self.assertTrue(
-            any(v.endswith(":update_semantics must be object")
-                for v in self._violations(_drop=("update_semantics",))),
-        )
-
-    def test_loop_shaped_contract_under_sequence_is_flagged(self) -> None:
-        """The live defect: `execution_mode: sequence` on a time-marching problem node whose
-        `iteration_contract` carries `loop_variable: n` + `stop_condition: n == n_step`. It cost
-        620s of generate + 173s of LLM verify and died non-retryably; it is now a
-        `compile_static_violation` with a warm resume to Compile.generate."""
-        violations = self._violations(iteration_contract=dict(self._LOOP_CONTRACT))
-        self.assertEqual(violations, self._converse(violations),
-                         f"the loop contract is the ONLY defect in this IR: {violations}")
-        self.assertEqual(len(violations), 1, violations)
-        message = violations[0]
-        self.assertIn("execution_mode is 'sequence'", message)
-        self.assertIn("loop_variable", message)
-        # Self-sufficient: the conductor hands the leaf the gate's last 50 lines as its repair
-        # findings, so BOTH remedy branches and the pointer to the rule have to be inside the one
-        # line — the leaf has no other route to them. Each was individually deletable.
-        self.assertIn("set the execution_mode the selection rule gives for that repetition",
-                      message)
-        self.assertIn("iterative for a top-level loop", message)
-        # Naming only `iterative` steered a mislabelled column node onto the wrong mode; naming
-        # `columnwise` without its own coupling costs that author a second repair round.
-        self.assertIn("columnwise for an independent per-column sweep, which also requires a"
-                      " column_process step", message)
-        # The justification must hold for EVERY input that reaches this branch, including an
-        # absent mode. "which sequence and conditional deny" named two modes the IR had not
-        # declared when `execution_mode` was missing.
-        self.assertIn("only execution_mode iterative or columnwise may carry one", message)
-        self.assertIn("drop the loop-counter/stop_condition keys if the algorithm truly runs once",
-                      message)
-        self.assertIn("selection rule: phase_01_compile.md §algorithm.execution_mode", message)
-        self.assertEqual(message.count("\n"), 0)
-
-    def test_loop_shaped_contract_under_conditional_is_flagged(self) -> None:
-        """A branch inside a time loop does not make the top-level structure conditional. The
-        non-empty `control_condition` keeps this IR clean of the conditional coupling, so the
-        converse rule is the only thing that can catch it."""
-        violations = self._violations(
-            execution_mode="conditional",
-            control_condition="branch on wet/dry cells",
-            iteration_contract=dict(self._LOOP_CONTRACT),
-        )
-        self.assertEqual(len(self._converse(violations)), 1, violations)
-        self.assertIn("execution_mode is 'conditional'", violations[0])
-
-    # Spelled out rather than read from the production constant: a test that iterates
-    # `vps.ITERATION_LOOP_COUNTER_KEYS` tests whatever the set happens to hold and can never
-    # observe a change to it. Dropping `index_variable` from the production set left the whole
-    # file green while the docs still advertised it as gated.
-    _COUNTER_KEYS = ("counter", "index_variable", "loop_variable")
-
-    def test_the_counter_key_set_is_closed_and_matches_the_docs(self) -> None:
-        """Both directions of the closed set. Narrowing it silently un-gates a live vocabulary;
-        widening it (e.g. with `start`, which the real loop contract carries) silently re-enters
-        the false-positive zone the survey mapped. The docs render the same three keys, so drift
-        between gate and doc fails here rather than at an author's retry."""
-        self.assertEqual(vps.ITERATION_LOOP_COUNTER_KEYS, set(self._COUNTER_KEYS))
-        rendered = " / ".join(f"`{key}`" for key in ("loop_variable", "counter", "index_variable"))
-        repo_root = Path(vps.__file__).resolve().parent.parent
-        # COUNTS, not presence. phase_01 renders the list twice (the couplings bullet and the V2
-        # invariant), so `assertIn` passed while either one was narrowed to `loop_variable` alone
-        # — a pin that only catches deleting both is not a pin. The examples render it in comment
-        # form, without backticks.
-        for rel, needle, count in (
-            ("docs/workflow/phases/phase_01_compile.md", rendered, 2),
-            # `skills/workflow-compile-generate/SKILL.md` rendered it a third time until Z4
-            # (issue #171) deleted it with the agentic leaf. The IR author reads the phase
-            # contract instead — inlined whole into its prompt — and the two example files
-            # below reach it the same way (`ir_algorithm_example_document`), so every surface
-            # that still renders the set is one the leaf is actually handed.
-            ("docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
-             "loop_variable / counter / index_variable", 1),
-            ("docs/examples/spec_ir_algorithm_section.example.yaml",
-             "loop_variable / counter / index_variable", 1),
-        ):
-            text = _doc_prose(rel, (repo_root / rel).read_text(encoding="utf-8"))
-            self.assertEqual(
-                text.count(needle), count,
-                f"{rel} must render the counter-key set {count}x; found {text.count(needle)}")
-
-    def test_every_loop_counter_alias_is_flagged(self) -> None:
-        """The counter key is a closed set, not a single spelling — `counter` and
-        `index_variable` are both live in the surveyed IRs."""
-        for key in self._COUNTER_KEYS:
-            with self.subTest(counter_key=key):
-                violations = self._violations(
-                    iteration_contract={key: "n", "stop_condition": "n == n_step"},
-                )
-                self.assertEqual(len(self._converse(violations)), 1, violations)
-                self.assertIn(key, violations[0])
-
-    def test_a_key_outside_the_closed_set_is_not_a_counter(self) -> None:
-        """The behavioral half of the closed-set pin. `start` sits in the real loop contract
-        beside the counter, so widening the set to it would flag every fixed stage composition
-        that numbers its stages."""
-        self.assertEqual(
-            self._violations(iteration_contract={"start": 1, "stop_condition": "n == n_step"}), [])
-
-    def test_multiple_counter_aliases_are_all_named(self) -> None:
-        """An IR spelling the counter more than once gets every name in the remedy, sorted, so
-        the author can see each key the gate read. The ordering half of this pin is
-        probabilistic: `sorted(...)` replaced by `list(...)` produces the sorted order on some
-        PYTHONHASHSEED values (measured with the three keys below: caught on 21 of 30 seeds), so
-        a green run is not by itself proof the sort survived."""
-        violations = self._violations(
-            iteration_contract={key: "n" for key in self._COUNTER_KEYS}
-            | {"stop_condition": "n == n_step"},
-        )
-        self.assertEqual(len(self._converse(violations)), 1, violations)
-        self.assertIn("(counter, index_variable, loop_variable)", violations[0])
-
-    def test_legitimate_non_iterative_iteration_contracts_pass(self) -> None:
-        """The survey's false-positive zone. A naive "non-empty under non-iterative" rule would
-        reject every one of these, including the shared `_create_minimal_execution_tree` fixture
-        default (`{"kind": "none"}`) at 115 call sites."""
-        for label, overrides in (
-            ("empty", {"iteration_contract": {}}),
-            ("negative declaration",
-             {"iteration_contract": {"applies": False, "rationale": "single-shot component"}}),
-            ("kind none (the shared fixture default)",
-             {"iteration_contract": {"kind": "none", "reason": "no iteration"}}),
-            ("fixed stage composition (SSPRK2)",
-             {"iteration_contract": {"kind": "fixed_stage_composition", "stages": 2}}),
-            ("harness case dispatch",
-             {"execution_mode": "conditional",
-              "control_condition": "dispatch on the requested case_id",
-              "iteration_contract": {"kind": "case_loop",
-                                     "iterate_over": "case.test_case_set",
-                                     "termination": "case list exhausted"}}),
-            ("iterative with the loop contract",
-             {"execution_mode": "iterative",
-              "control_condition": "advance n until n == n_step",
-              "iteration_contract": dict(self._LOOP_CONTRACT)}),
-        ):
-            with self.subTest(shape=label):
-                self.assertEqual(self._violations(**overrides), [])
-
-    def test_columnwise_may_author_its_column_sweep_as_a_loop(self) -> None:
-        """A per-column sweep IS a repetition, so a loop-shaped contract does not contradict
-        `columnwise`. Flagging it would be worse than useless: the only remedy the message can
-        offer is `execution_mode: iterative`, and a node that takes it leaves the
-        `columnwise => >=1 column_process step` coupling behind — the gate would talk every
-        column node out of the mode whose coupling it also enforces."""
-        steps = copy.deepcopy(self._BASE_CONTRACT["steps"])
-        steps.append({"step_id": "step_04_column", "step_kind": "column_process",
-                      "operation_ref": "column__process", "inputs": ["h"], "outputs": ["h"]})
-        self.assertEqual(
-            self._violations(
-                execution_mode="columnwise",
-                steps=steps,
-                ordering=[step["step_id"] for step in steps],
-                control_condition="sweep each column independently",
-                iteration_contract={"index_variable": "k", "stop_condition": "k == n_col",
-                                    "body_steps": ["step_04_column"]},
-            ),
-            [],
-        )
-
-    def test_an_inner_solve_loop_authored_at_the_top_level_is_flagged(self) -> None:
-        """`algorithm.iteration_contract` states the TOP-LEVEL loop. A step that converges
-        internally (`iterative_solve`) does not make the algorithm iterative, and lowering its
-        convergence criteria into this field says the whole algorithm repeats — which is what the
-        field means and what Generate would build. The remedy is V2 self-sufficiency: lower the
-        tolerance and iteration cap in the step's own fields. Documented in
-        phase_01_compile.md §`algorithm.execution_mode` under **Scope**."""
-        steps = copy.deepcopy(self._BASE_CONTRACT["steps"])
-        steps.append({"step_id": "step_04_solve", "step_kind": "iterative_solve",
-                      "operation_ref": "implicit__solve", "inputs": ["h"], "outputs": ["h"]})
-        violations = self._violations(
-            steps=steps,
-            ordering=[step["step_id"] for step in steps],
-            iteration_contract={"scope": "step_04_solve inner solve", "counter": "k",
-                                "stop_condition": "residual < tol", "max_iterations": 50},
-        )
-        self.assertEqual(len(self._converse(violations)), 1, violations)
-
-    def test_null_plug_hole_loop_keys_are_an_absent_declaration(self) -> None:
-        """`{applies: false, loop_variable: null, stop_condition: null}` is the same negative
-        declaration as `{applies: false, rationale: ...}`, spelled with plug-holes instead of
-        prose. Presence-only reading would fail one and pass the other. Matches V7's house
-        reading of a `null` knob as an absent value."""
-        for label, contract in (
-            ("both null", {"applies": False, "loop_variable": None, "stop_condition": None}),
-            ("counter null only", {"loop_variable": None, "stop_condition": "n == n_step"}),
-            ("stop_condition null only", {"loop_variable": "n", "stop_condition": None}),
-            ("blank strings", {"loop_variable": "  ", "stop_condition": ""}),
-            # Each half alone, so the whitespace branch is load-bearing. With both blank the
-            # `""` kills the conjunction on its own and `bool("  ")` — which is True — is never
-            # reached, leaving the strip unobserved.
-            ("blank counter, live stop_condition",
-             {"loop_variable": "  ", "stop_condition": "n > n_step"}),
-            ("live counter, blank stop_condition",
-             {"loop_variable": "n", "stop_condition": "   "}),
-            # Every spelling that lands falsy, as the toolchain gate reads a present-but-empty
-            # key: YAML-1.1 `no`/`off` load as False, and `0` / `[]` / `{}` name no counter.
-            ("yaml no/off", {"loop_variable": False, "stop_condition": False}),
-            ("zero", {"loop_variable": 0, "stop_condition": 0}),
-            ("empty containers", {"loop_variable": [], "stop_condition": {}}),
-        ):
-            with self.subTest(shape=label):
-                self.assertEqual(self._violations(iteration_contract=contract), [])
-
-    def test_a_non_scalar_execution_mode_is_reported_not_raised(self) -> None:
-        """`execution_mode: [iterative]` made the enum's set-membership test raise
-        `TypeError: unhashable type`. The conductor turns this gate's non-zero exit into a
-        `compile_static_violation` and hands the leaf its last 50 lines as repair findings, where
-        a traceback is an unrepairable finding — the module note above this function forbids any
-        IR shape reaching a raise. Pre-existing on main, adjacent enough to fix here."""
-        for mode in ([("iterative")], {"mode": "iterative"}, 7, None):
-            with self.subTest(execution_mode=mode):
-                violations = self._violations(execution_mode=mode)
-                self.assertTrue(
-                    any("execution_mode must be one of" in v for v in violations), violations)
-
-    def test_a_non_scalar_step_kind_is_reported_not_raised(self) -> None:
-        """`step_kind`'s enum check is the same unguarded set-membership `execution_mode`'s was,
-        21 lines up in the same function and under the same module note. Fixing one and leaving
-        the other means the invariant holds for whichever field the leaf happened to malform."""
-        for kind in ([("time_integrate")], {"kind": "time_integrate"}, 7, None):
-            with self.subTest(step_kind=kind):
-                steps = copy.deepcopy(self._BASE_CONTRACT["steps"])
-                steps[0]["step_kind"] = kind
-                violations = self._violations(steps=steps)
-                self.assertTrue(
-                    any("steps[0].step_kind must be one of" in v for v in violations), violations)
-
-    def test_the_conjunction_is_pinned_from_both_sides(self) -> None:
-        """Widening either half back to a disjunction re-enters the false-positive zone: a bare
-        counter key is how a stage index is declared, and a bare `stop_condition` is how a
-        convergence tolerance is."""
-        for label, contract in (
-            ("counter without stop_condition", {"loop_variable": "stage", "stages": 2}),
-            ("stop_condition without counter",
-             {"stop_condition": "residual < tol", "kind": "none"}),
-        ):
-            with self.subTest(shape=label):
-                self.assertEqual(self._violations(iteration_contract=contract), [])
-
-    def test_iterative_requires_a_non_empty_iteration_contract(self) -> None:
-        """The forward rule the converse completes. Previously unpinned."""
-        violations = self._violations(
-            execution_mode="iterative",
-            control_condition="advance n until n == n_step",
-        )
-        self.assertEqual(len(violations), 1, violations)
-        self.assertIn(
-            "iteration_contract must be non-empty when execution_mode=iterative", violations[0])
-
-    def test_conditional_requires_a_non_empty_control_condition(self) -> None:
-        """The second gate-enforced coupling that was documented nowhere until issue #43.
-        Emptiness is checked per type, so each of the three container forms is pinned."""
-        for empty in ("", "   ", [], {}):
-            with self.subTest(control_condition=empty):
-                violations = self._violations(execution_mode="conditional",
-                                              control_condition=empty)
-                self.assertEqual(len(violations), 1, violations)
-                self.assertIn(
-                    "control_condition must be non-empty when execution_mode=conditional",
-                    violations[0],
-                )
-        # ... and a non-empty one of each form satisfies it.
-        for filled in ("wet/dry branch", ["wet/dry branch"], {"branch": "wet/dry"}):
-            with self.subTest(control_condition=filled):
-                self.assertEqual(
-                    self._violations(execution_mode="conditional", control_condition=filled), [])
-
-    def test_columnwise_requires_a_column_process_step(self) -> None:
-        """The third undocumented coupling. The base contract's steps are all non-column, so
-        declaring `columnwise` over them fails; adding one `column_process` step clears it."""
-        violations = self._violations(execution_mode="columnwise")
-        self.assertEqual(len(violations), 1, violations)
-        self.assertIn(
-            "execution_mode=columnwise requires at least one column_process step", violations[0])
-
-        steps = copy.deepcopy(self._BASE_CONTRACT["steps"])
-        steps.append({"step_id": "step_04_column", "step_kind": "column_process",
-                      "operation_ref": "column__process", "inputs": ["h"], "outputs": ["h"]})
-        self.assertEqual(
-            self._violations(
-                execution_mode="columnwise",
-                steps=steps,
-                ordering=[step["step_id"] for step in steps],
-            ),
-            [],
-        )
-
-    def test_a_missing_execution_mode_reports_both_the_enum_and_the_coupling(self) -> None:
-        """An IR that omits the mode entirely gets both findings, and the two remedies agree —
-        the enum names the four values, the coupling names which one this contract is."""
-        contract = copy.deepcopy(self._BASE_CONTRACT)
-        del contract["execution_mode"]
-        contract["iteration_contract"] = dict(self._LOOP_CONTRACT)
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            contract_path = repo_root / "spec.ir.yaml"
-            contract_path.write_text(yaml.safe_dump(contract), encoding="utf-8")
-            violations: list[str] = []
-            vps._validate_algorithm_contract_file(
-                repo_root, contract_path, violations,
-                multidim_node_key=None, direct_spec_vars=None,
-            )
-        self.assertEqual(len(violations), 2, violations)
-        self.assertTrue(any("execution_mode must be one of" in v for v in violations), violations)
-        self.assertEqual(len(self._converse(violations)), 1, violations)
-
-    def test_execution_mode_selection_rule_is_stated_in_every_compile_doc(self) -> None:
-        """The enum was stated in three places and the SELECTION RULE in none, which is how a
-        time-marching problem node came to be authored `sequence` with a loop-shaped
-        `iteration_contract`. All three files are size-ceilinged and a ceiling is a MAXIMUM, so
-        deleting these sentences stays green without an anchor.
-
-        Every needle here must be UNIQUE to the sentence it guards. Two headings plus a phrase
-        that also occurs in the V2 bullet once let the entire couplings block be deleted with
-        the suite green — a needle that survives the deletion it exists to catch is not a pin."""
-        repo_root = Path(vps.__file__).resolve().parent.parent
-        for rel, needles in (
-            ("docs/workflow/phases/phase_01_compile.md",
-             ("#### Decision Criteria",
-              "#### Mode ↔ contract couplings",
-              # First match wins, over the top-level structure. Deleting the ordering
-              # instruction alone left the criteria readable but unordered, which is the
-              # ambiguity DOC_STYLE forbids; deleting the principle left four cases with
-              # nothing saying what they classify.
-              "Select by the algorithm's **top-level** control structure.",
-              "Evaluate in this order and take the first match:",
-              # Each of the four modes needs its own definition anchored: a criteria list
-              # whose entries can be deleted one at a time is a list of labels.
-              "the top level repeats a body that CARRIES STATE FORWARD, advancing a loop"
-              " counter (time index, iteration index) until a stop condition holds",
-              "the top level branches or dispatches, and the branch is stated in a non-empty"
-              " `control_condition`",
-              "a fixed composition of steps that runs once",
-              # Each bullet's DISCRIMINATOR, not just its definition. Anchoring the definition
-              # alone left `kind: case_loop` / `kind: fixed_stage_composition` as bare
-              # parentheticals with no rule attached to them.
-              "Branches inside the body do not change the mode, and neither do the step kinds"
-              " it contains:",
-              "A dispatch over a STATIC case list (the harness `case_loop` shape) is"
-              " `conditional`, not `iterative`:",
-              "the stage count is fixed by the scheme, not decided by a stop condition.",
-              # Where the loop is authored once the mode is chosen.
-              "Author the loop in `iteration_contract` (loop counter + `stop_condition`) and"
-              " describe it in `control_condition`.",
-              # The rule the live defect broke: the enum alone never said which value a time
-              # loop takes, and `sequence` reads as the neutral default.
-              "**Any time marching over `n_step` is `iterative`**",
-              # The both-case. A time loop containing a column step is `iterative`; without
-              # this the two criteria each claim it.
-              "**a `column_process` step inside a time loop leaves the node `iterative`**",
-              # ... and the other half: what columnwise then IS, independence rather than
-              # repetition. A column step alone selects nothing.
-              "the top-level structure IS an independent per-column sweep",
-              # The definition itself, not the label. This clause IS what round 2 replaced the
-              # false "the column_process step tells them apart" discriminator with; without it
-              # the bullet names a mode and defines nothing.
-              "each column is processed without carrying state to the next, so the sweep order"
-              " does not change the result",
-              "a `column_process` step is legal under any mode",
-              # One needle per coupling bullet, each unique to its own line.
-              "- `execution_mode=conditional` ⇒ `control_condition` is non-empty.",
-              "- `execution_mode=columnwise` ⇒ `steps[]` holds at least one `column_process`"
-              " step.",
-              "- `execution_mode=iterative` ⇒ `iteration_contract` is not an empty object.",
-              "- `execution_mode` other than `iterative` / `columnwise` ⇒ `iteration_contract`"
-              " carries no loop counter",
-              # These are hard failures, and where they route. Deleting the intro left four
-              # bullets that read as advice.
-              "Each of the four rules below is enforced by the `--stage compile` gate and is a"
-              " `Compile fail` routed to `Compile.generate`:",
-              # Both halves of the remedy. A rule stated without its remedy costs a retry, and
-              # the run-once branch is the one an author of a genuinely non-looping node needs.
-              "The remedy is to keep the loop fields and take the mode the Decision Criteria"
-              " give for that repetition",
-              "when the algorithm truly runs once, to drop the loop-counter/`stop_condition`"
-              " keys",
-              # The two modes the converse rule deliberately does NOT bind.
-              "`iterative` and `columnwise` both denote a repeated body",
-              "A key present with a falsy value (`null`, `\"\"`, `0`, `[]`) declares nothing",
-              # `iteration_contract` is the top-level loop; an inner solve belongs in its step.
-              "**Scope: `algorithm.iteration_contract` describes the TOP-LEVEL loop only.**",
-              "its convergence criteria (tolerance, iteration cap, divergence policy) are"
-              " lowered in that step's own fields",
-              # The gate's reach is narrower than the rule. Claiming otherwise is what the
-              # round-2 review caught.
-              "The deterministic gate recognizes one spelling of this mistake",
-              # The pass list is about the KEY PAIR, not the shape — a stage composition
-              # spelled with both keys does fail.
-              "The rule is the KEY PAIR, not the shape of the contract.",
-              # The enumeration that paragraph exists to introduce, and the REASON those
-              # shapes pass. The two `kind:` needles below live in the Decision Criteria
-              # bullets, not here, so they left this list deletable.
-              # The pass list from its opener through its reason: anchoring only the middle
-              # left two of the four passing shapes deletable.
-              "`{}`, a negative declaration (`{applies: false, rationale: ...}`,"
-              " `{kind: none, reason: ...}`)",
-              "and the `case_loop` dispatch shape all pass under `sequence` / `conditional` —"
-              " because none of them names both a loop counter and a `stop_condition`, not"
-              " because the shape is exempt",
-              # The counter-example and its remedy — the half that shows the rule has teeth.
-              "(`{kind: fixed_stage_composition, loop_variable: stage,"
-              " stop_condition: \"stage == 2\"}`)",
-              "state the fixed stage count without a stop condition.",
-              "`kind: fixed_stage_composition`",
-              "`kind: case_loop`",
-              "A fixed stage composition that DOES name both",
-              # The gate's mode restriction. Stating the spelling without the mode was itself
-              # a round-3 finding: the same keys under `iterative` are not flagged at all.
-              "and only under a non-repeating mode",
-              "The same keys under `iterative` or `columnwise` are not flagged at all",
-              # Where everything outside the gate's reach goes. Round 3 wrote this sentence and
-              # anchored the rest of the paragraph around it.
-              "Everything the gate does not reach is a `Compile.verify` V2 finding.",
-              # An absent mode fires the coupling too — the only doc statement of it.
-              "an ABSENT or misspelled `execution_mode` fires this rule too",
-              # The one direction that deliberately has NO converse rule.
-              "Not a rule, stated to close the direction: a non-empty `control_condition` under"
-              " `execution_mode=sequence` is **legal**",
-              "That field also carries guard narration, and no converse rule is placed on it.",
-              # V2: the deterministic gate does not cover the semantic half, and the verify
-              # leaf is told here that it owns it. Unique to that bullet.
-              "Both directions are deterministically gated at `Compile.static`",
-              "The **semantic** half is a V2 finding this leaf owns",
-              # ... and WHAT that half is. The label alone told the verify leaf it owns
-              # something without saying what to look for.
-              "a declared `execution_mode` that contradicts the control structure"
-              " `controlled_spec.md` describes — a time-marching node declaring `sequence` with"
-              " an empty `iteration_contract`, which is structurally clean and passes every"
-              " gate — is a `fail` remanded to `Compile.generate`",
-              # The IR skeleton is what a leaf copies. Each of the three comments states a rule
-              # the leaf is gated on and each was individually deletable.
-              "# select per the \"algorithm.execution_mode\" section below; time marching over"
-              " n_step is iterative",
-              "# one of a string, a string array, or an object. required non-empty when"
-              " execution_mode=conditional",
-              "# object, the TOP-LEVEL loop only. non-empty when execution_mode=iterative;"
-              " conversely a loop counter + stop_condition here forbids execution_mode sequence"
-              " and conditional")),
-            # Two more rows stood here until Z4 (issue #171): the compile-generate SKILL's
-            # four selection cases and the compile-verify SKILL's "Three shapes the gate cannot
-            # see and this leaf must". Both files are deleted with the agentic leaf, and both
-            # leaves read this phase contract instead — it is inlined WHOLE into the pure
-            # producer's and the pure reviewer's prompts (`_build_leaf_compile_context` /
-            # `_build_leaf_compile_verify_context`), which is why the row above is not a
-            # weaker statement of the same rule but the same statement on the live surface.
-            # Each of the three shapes is pinned in it by a needle above: the `sequence`-with-
-            # empty-`iteration_contract` node by the V2 sentence, the `columnwise` node whose
-            # top level is a time loop by "each column is processed without carrying state to
-            # the next" plus "**a `column_process` step inside a time loop leaves the node
-            # `iterative`**", and the inner `iterative_solve` by "its convergence criteria
-            # (tolerance, iteration cap, divergence policy) are lowered in that step's own
-            # fields". The qualifier that keeps the reviewer looking — that the gate catches
-            # one spelling only — is "The deterministic gate recognizes one spelling of this
-            # mistake", also above.
-        ):
-            text = _doc_prose(rel, (repo_root / rel).read_text(encoding="utf-8"))
-            for needle in needles:
-                # EXACTLY once, not merely present. A needle that occurs twice survives
-                # deleting either occurrence, which is how the counter-key pin sat dead for a
-                # round; zero occurrences is the ordinary stale-text failure. Enforcing
-                # uniqueness here means the next needle nobody re-checks cannot be born dead.
-                self.assertEqual(
-                    text.count(needle), 1,
-                    f"{rel} must state {needle!r} exactly once; found {text.count(needle)}")
-
-
-class DocsExampleAlgorithmYamlGateTests(unittest.TestCase):
-    """The two `docs/examples/spec_ir_algorithm_*.yaml` files are the reference forms both compile
-    SKILLs point the authoring leaf at, and nothing ran them through the gate they claim to
-    illustrate. The 2d file showed a time-marching loop as `sequence` / `""` / `{}` — the exact
-    shape that killed a billed run, and a regression that recurred three times in archived
-    advdiff1d IRs before that. An example a leaf copies has to pass the gate the copy is graded by."""
-
-    _REPO_ROOT = Path(vps.__file__).resolve().parent.parent
-
-    def _validate(self, rel: str, *, multidim_node_key: str | None) -> list[str]:
-        violations: list[str] = []
-        vps._validate_algorithm_contract_file(
-            self._REPO_ROOT,
-            self._REPO_ROOT / rel,
-            violations,
-            multidim_node_key=multidim_node_key,
-            direct_spec_vars=None,
-        )
-        return violations
-
-    def test_component_example_passes_the_compile_gate(self) -> None:
-        self.assertEqual(
-            self._validate("docs/examples/spec_ir_algorithm_section.example.yaml",
-                           multidim_node_key=None),
-            [],
-        )
-
-    def test_2d_problem_example_passes_the_compile_gate(self) -> None:
-        """Validated as a multidimensional problem node, so the state_contract half of the gate —
-        the whole reason this example exists — is exercised too."""
-        self.assertEqual(
-            self._validate("docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
-                           multidim_node_key="problem/example_shallow_water2d@0.1.0"),
-            [],
-        )
-
-    def test_2d_problem_example_lowers_one_step_and_leaves_the_loop_to_drive(self) -> None:
-        """Issue #589: a problem publishes `__step`, ONE committed step, and the host-rendered
-        driver runs the time loop from `drive.loop`. The example's `algorithm` therefore lowers
-        one call: `sequence` with an empty `iteration_contract`. Gate-passing alone does not pin
-        this: re-lowering the time loop here (`iterative` + a loop counter + `stop_condition`)
-        passes every check and would put a time loop INSIDE `__step`, which then marches n_step
-        times per driver step. Until issue #589 this row pinned the opposite (`iterative`),
-        because the model owned the loop."""
-        contract = yaml.safe_load(
-            (self._REPO_ROOT
-             / "docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml"
-             ).read_text(encoding="utf-8"))
-        self.assertEqual(contract["execution_mode"], "sequence")
-        self.assertEqual(contract["iteration_contract"], {})
-        # The refusal is a `false` result the driver does not commit, never a stop: the
-        # example's control_condition is the one place a leaf sees that stated per call.
-        self.assertEqual(
-            contract["control_condition"],
-            "one call advances h, hu, hv by one step of length dt and sets ok true; ok is false "
-            "when dt <= 0 or h <= 0 anywhere, and the driver commits no step then",
-        )
-
-    def test_component_example_stays_the_run_once_counterpart(self) -> None:
-        """Both files are run-once `sequence` forms since issue #589 (the driver owns every time
-        loop); the component file must stay one."""
-        contract = yaml.safe_load(
-            (self._REPO_ROOT / "docs/examples/spec_ir_algorithm_section.example.yaml"
-             ).read_text(encoding="utf-8"))
-        self.assertEqual(contract["execution_mode"], "sequence")
-        self.assertEqual(contract["iteration_contract"], {})
-
-    def test_both_examples_explain_their_execution_mode_choice(self) -> None:
-        """The teaching content is in YAML COMMENTS, which `yaml.safe_load` discards and the gate
-        never sees — so reverting either file to its unannotated form stays green under every
-        other test here. An example that shows the right value without saying why is what these
-        two files were before: the 2d one showed a time loop as `sequence` and three archived
-        advdiff1d IRs copied it."""
-        for rel, needles in (
-            ("docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
-             ("execution_mode: the three steps below are ONE committed step — the body the"
-              " driver repeats",
-              # The rule, not just the label: where `iterative` would still apply, and why the
-              # driver's loop does not count.
-              "A loop advancing a counter to a stop condition INSIDE one call would be"
-              " `iterative`; the driver's `drive.loop` is not one.",
-              "iteration_contract: the TOP-LEVEL loop of one call, and this call has none",
-              "is a `Compile fail` under execution_mode sequence or conditional",
-              # The consequence a leaf copying a certified iterative IR has to be told.
-              "a time loop restated here would be lowered INTO `__step`, which then marches"
-              " n_step times per driver step.",
-              "the refusal is the operation's `false` result, never a stop.",
-              # The header sentences that make the pair instructive, and the sibling `drive`
-              # block the algorithm goes with.
-              "the problem publishes `<spec_id>__step`, which advances the state by ONE"
-              " committed step, and the host-rendered driver runs the time loop from the IR's"
-              " `drive.loop`.",
-              "n_step, dt and the stop rule are the driver's and live there, never in"
-              " `iteration_contract`.",
-              "docs/workflow/phases/phase_01_compile.md §`algorithm.execution_mode`")),
-            ("docs/examples/spec_ir_algorithm_section.example.yaml",
-             ("execution_mode: `sequence` because these two steps are a fixed composition"
-              " that runs ONCE per",
-              "call — no loop counter, no stop condition.",
-              # The sentence that stops a component author from re-lowering its caller's loop:
-              # the loop belongs to the driver or the caller.
-              "A component whose caller marches it in time still",
-              "declares `sequence`: the loop belongs to the driver (`drive.loop`, issue #589) or"
-              " the calling node",
-              # The cross-reference that shows the reader the other half of the pair.
-              "(docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml) is `sequence`"
-              " too, its `__step` being one committed step.",
-              "iteration_contract: an empty object states \"this algorithm does not iterate\".",
-              "is a `Compile fail` under execution_mode sequence or conditional",
-              "docs/workflow/phases/phase_01_compile.md §`algorithm.execution_mode`")),
-        ):
-            text = _doc_prose(rel, (self._REPO_ROOT / rel).read_text(encoding="utf-8"))
-            for needle in needles:
-                # EXACTLY once, not merely present. A needle that occurs twice survives
-                # deleting either occurrence, which is how the counter-key pin sat dead for a
-                # round; zero occurrences is the ordinary stale-text failure. Enforcing
-                # uniqueness here means the next needle nobody re-checks cannot be born dead.
-                self.assertEqual(
-                    text.count(needle), 1,
-                    f"{rel} must state {needle!r} exactly once; found {text.count(needle)}")
-
-
-class LocalOperationLoweringGateTests(unittest.TestCase):
-    """`_validate_local_operation_lowering` (compile stage): a LOCAL op (one an
-    `algorithm.steps[].operation_ref` names but no `dependency.direct_deps[].operations[]`
-    resolves) must carry SOME lowering signal in the IR — it may not be a bare name with nothing
-    behind it. Presence floor only: content completeness is a Compile.verify V2 finding.
-    Signals: (1) a non-structural step field, (2) a step input/output naming a dfr entry,
-    (3) the op name mentioned in dfr/invariants text. `infrastructure/` nodes are exempt."""
-
-    def _run(self, ir: dict) -> list[str]:
-        with tempfile.TemporaryDirectory() as t:
-            ir_dir = Path(t)
-            (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
-            v: list[str] = []
-            vps._validate_local_operation_lowering(ir_dir.parent, ir_dir, v)
-            return v
-
-    def _ir(self, *, steps, dfr=None, invariants=None, direct_deps=None,
-            node_key="component/dep_base@0.1.0") -> dict:
-        algo: dict = {"steps": steps}
-        if dfr is not None:
-            algo["derived_field_rules"] = dfr
-        if invariants is not None:
-            algo["invariants"] = invariants
-        ir: dict = {"algorithm": algo, "dependency": {"node_key": node_key}}
-        if direct_deps is not None:
-            ir["dependency"]["direct_deps"] = direct_deps
-        return ir
-
-    def test_dependency_resolved_op_passes(self) -> None:
-        # An op resolved through a direct dep is lowered by the callee — never gated here even
-        # with zero local signal.
-        ir = self._ir(
-            steps=[{"step_id": "s1", "operation_ref": "dep_base__scale",
-                    "inputs": ["u"], "outputs": ["y"]}],
-            direct_deps=[{"node_key": "component/dep_base@0.1.0",
-                          "operations": ["dep_base__scale"]}],
-        )
-        self.assertEqual(self._run(ir), [])
-
-    def test_local_op_with_no_signal_flagged(self) -> None:
-        ir = self._ir(steps=[{"step_id": "s1", "operation_ref": "mystery_op",
-                              "inputs": ["u"], "outputs": ["y"]}])
-        v = self._run(ir)
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("'mystery_op'", v[0])
-        self.assertIn("steps[0]", v[0])
-        self.assertIn("step_id 's1'", v[0])
-        self.assertIn("presence floor", v[0])
-
-    def test_signal1_step_description_passes(self) -> None:
-        ir = self._ir(steps=[{"step_id": "s1", "operation_ref": "mystery_op",
-                              "inputs": ["u"], "outputs": ["y"],
-                              "description": "y = 2*u elementwise"}])
-        self.assertEqual(self._run(ir), [])
-
-    def test_signal2_dfr_rule_plus_output_link_passes(self) -> None:
-        # Real advdiff flux shape: the formula lives in a dfr entry keyed by the step's OUTPUT,
-        # not by the op name; the op ref carries no other elaboration.
-        ir = self._ir(
-            steps=[{"step_id": "s1", "operation_ref": "advective_flux_upwind",
-                    "inputs": ["u", "a"], "outputs": ["flux_adv"]}],
-            dfr=[{"name": "flux_adv", "rule": "F_adv(i+1/2) = a * u_i (first-order upwind)."}],
-        )
-        self.assertEqual(self._run(ir), [])
-
-    def test_signal2_input_side_link_passes(self) -> None:
-        # Real boundary/input-guard shape: the dfr is keyed by the guard's INPUT-side token.
-        ir = self._ir(
-            steps=[{"step_id": "s1", "operation_ref": "input_guard",
-                    "inputs": ["guard_pass"], "outputs": ["ok"]}],
-            dfr=[{"name": "guard_pass", "rule": "guard_pass = (a > 0) .and. (dx > 0)."}],
-        )
-        self.assertEqual(self._run(ir), [])
-
-    def test_signal3_bare_tail_mention_passes(self) -> None:
-        # Real euler/harness shape: the op name (bare tail after `<spec_id>__`) is mentioned in
-        # an invariant / dfr text rather than keyed by a step token.
-        ir = self._ir(
-            steps=[{"step_id": "s1",
-                    "operation_ref": "dynamics_time_update_1d_euler1__advance",
-                    "inputs": ["u"], "outputs": ["u_next"]}],
-            invariants=["The advance step applies u_next = u + dt * rhs (explicit Euler)."],
-        )
-        self.assertEqual(self._run(ir), [])
-
-    def test_infrastructure_node_key_exempt(self) -> None:
-        ir = self._ir(
-            steps=[{"step_id": "s1", "operation_ref": "mystery_op",
-                    "inputs": ["u"], "outputs": ["y"]}],
-            node_key="infrastructure/harness_fortran_cpu@0.7.0",
-        )
-        self.assertEqual(self._run(ir), [])
-
-    def test_missing_node_key_gate_applies(self) -> None:
-        # Default-on: no node_key means the gate still fires (not exempt).
-        ir = {"algorithm": {"steps": [{"step_id": "s1", "operation_ref": "mystery_op",
-                                       "inputs": ["u"], "outputs": ["y"]}]}}
-        v = self._run(ir)
-        self.assertEqual(len(v), 1, v)
-
-    def test_signal3_full_op_name_mention_passes(self) -> None:
-        # The op name has no `__`, so the bare-tail == full-name; exercise the `op in blob` path
-        # directly with a full-name mention (the real euler/harness `input_guard` shape).
-        ir = self._ir(
-            steps=[{"step_id": "s1", "operation_ref": "input_guard",
-                    "inputs": ["a"], "outputs": ["ok"]}],
-            invariants=["The input_guard rejects a <= 0 before any flux is computed."],
-        )
-        self.assertEqual(self._run(ir), [])
-
-    def test_malformed_ir_no_crash_no_violation(self) -> None:
-        for bad in ({"algorithm": "not-a-dict"},
-                    {"algorithm": {"steps": "not-a-list"}},
-                    {"algorithm": {"steps": [42, None]}},
-                    {"algorithm": {"steps": []}}):
-            with self.subTest(bad=bad):
-                self.assertEqual(self._run(bad), [])
-
-    def test_malformed_scalar_invariants_and_operations_no_crash(self) -> None:
-        # A truthy non-list scalar under `invariants` / a dep's `operations` must NOT crash the
-        # gate (an `or []` guard would only catch a FALSY value). The contract gate flags the
-        # shape; this gate stays no-crash per its own docstring.
-        scalar_inv = {"algorithm": {
-            "steps": [{"step_id": "s1", "operation_ref": "foo",
-                       "inputs": ["u"], "outputs": ["y"]}],
-            "invariants": 5}}
-        v = self._run(scalar_inv)
-        self.assertEqual(len(v), 1, v)  # `foo` still flagged (no signal); no crash
-        scalar_ops = {
-            "algorithm": {"steps": [{"step_id": "s1", "operation_ref": "foo",
-                                     "inputs": ["u"], "outputs": ["y"]}]},
-            "dependency": {"node_key": "component/x@0.1.0",
-                           "direct_deps": [{"node_key": "component/d@0.1.0",
-                                            "operations": 5}]}}
-        v2 = self._run(scalar_ops)
-        self.assertEqual(len(v2), 1, v2)  # `foo` is not excluded by a scalar operations; no crash
-
-    def test_missing_ir_no_crash_no_violation(self) -> None:
-        with tempfile.TemporaryDirectory() as t:
-            ir_dir = Path(t)
-            v: list[str] = []
-            vps._validate_local_operation_lowering(ir_dir.parent, ir_dir, v)
-            self.assertEqual(v, [])
-
-    def test_same_op_two_steps_one_signal_passes(self) -> None:
-        # The op is invoked twice; only the second step carries a signal — one signal anywhere
-        # among the referencing steps suffices, so no violation.
-        ir = self._ir(steps=[
-            {"step_id": "s1", "operation_ref": "shared_op", "inputs": ["u"], "outputs": ["y"]},
-            {"step_id": "s2", "operation_ref": "shared_op", "inputs": ["u"], "outputs": ["z"],
-             "description": "second application"},
-        ])
-        self.assertEqual(self._run(ir), [])
-
-    def test_same_op_two_steps_no_signal_single_violation(self) -> None:
-        # The op is invoked twice with no signal on either step — exactly ONE violation for the
-        # op (not one per step).
-        ir = self._ir(steps=[
-            {"step_id": "s1", "operation_ref": "shared_op", "inputs": ["u"], "outputs": ["y"]},
-            {"step_id": "s2", "operation_ref": "shared_op", "inputs": ["u"], "outputs": ["z"]},
-        ])
-        v = self._run(ir)
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("'shared_op'", v[0])
-        self.assertIn("steps[0]", v[0])  # first referencing step is named
-
-    def test_end_to_end_through_validate_compile_stage(self) -> None:
-        # Wiring: a name-only LOCAL op must be rejected THROUGH the full compile stage
-        # (`_validate_local_operation_lowering` is called from `_validate_compile_stage_impl`).
-        # Other gates may add unrelated violations for this minimal tree; the assertion only
-        # requires the lowering violation is present.
-        dep_spec_id = "dynamics_shallow_water_flux_2d_rusanov_p0"
-        # Full contract: the dependency-resolved `compute_flux` step passes (callee-lowered),
-        # while the added `p0_interface_reconstruct` is a LOCAL op with no lowering signal —
-        # no dfr link (dfr empty), no step description, no op mention in the invariant.
-        algorithm_contract = {
-            "algorithm_id": "shallow_water2d_test_algorithm",
-            "execution_mode": "sequence",
-            "steps": [
-                {"step_id": "compute_flux", "step_kind": "flux_compute",
-                 "operation_ref": f"{dep_spec_id}__compute_flux",
-                 "inputs": ["h", "hu", "hv"], "outputs": ["h", "hu", "hv"]},
-                {"step_id": "reconstruct", "step_kind": "flux_compute",
-                 "operation_ref": "p0_interface_reconstruct",
-                 "inputs": ["h"], "outputs": ["h"]},
-            ],
-            "ordering": ["compute_flux", "reconstruct"],
-            "control_condition": [],
-            "iteration_contract": {"kind": "none"},
-            "update_semantics": {"mode": "in_place"},
-            "temporaries": [],
-            "derived_field_rules": [],
-            "invariants": ["placeholder invariant with no op mention"],
-            "splitting_policy": {"kind": "none"},
-            "state_variables": [
-                {"name": "h", "shape_expr": "[2,2]"},
-                {"name": "hu", "shape_expr": "[2,2]"},
-                {"name": "hv", "shape_expr": "[2,2]"},
-            ],
-            "required_update_paths": ["h", "hu", "hv"],
-            "diagnostics_from_state": True,
-            "fallback_policy": "fail_closed",
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id=dep_spec_id,
-                model_text="module m\nimplicit none\nend module m\n",
-                runner_text="program r\nimplicit none\nend program r\n",
-                run_command=["x", "y"],
-                algorithm_contract=algorithm_contract,
-            )
-            v = validate_compile_stage(
-                repo_root, "workspace",
-                "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001")
-            self.assertTrue(
-                any("local operation 'p0_interface_reconstruct'" in x
-                    and "no lowering signal" in x for x in v), v)
-
-
 class CaseIdGrammarGateTests(unittest.TestCase):
     """`_validate_case_ids` (compile stage): a case_id becomes the per-case snapshot PATH
     (`raw/state_snapshots/<case_id>.json`) for EVERY node kind, so a `/` or `..` lets the run
@@ -21937,7 +19672,6 @@ _REAL_IR_TOP_LEVEL_KEYS = frozenset(
         "schema_version",
         "meta",
         "case",
-        "algorithm",
         "io_contract",
         "dependency",
         # Issue #589: a `problem` (the shared fixture's kind) publishes its `__step` and carries
@@ -21949,10 +19683,8 @@ _REAL_IR_TOP_LEVEL_KEYS = frozenset(
 )
 # (The 2026-07-14 measurement carried `impl_defaults` too; R4-a PR-3, issue #284, removed that
 # section from the IR contract and `Conductor._leaf_ir_document_violations` refuses it, so no IR
-# certified since carries it. Re-measure against the corpus once it has been re-derived.)
-_REAL_IR_STATE_CONTRACT_FIELDS = frozenset(
-    {"state_variables", "required_update_paths", "diagnostics_from_state", "fallback_policy"}
-)
+# certified since carries it. Re-measure against the corpus once it has been re-derived. The
+# `algorithm` section left the same way with issue #737.)
 
 _UNSET = object()
 
@@ -22154,17 +19886,6 @@ class IrFixtureShapeTests(unittest.TestCase):
             "pipeline never produces, and the case->test mapping reads it",
         )
 
-    def test_shared_fixture_places_the_state_contract_where_real_irs_place_it(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            algorithm = self._fixture_ir(Path(tmp))["algorithm"]
-        self.assertNotIn(
-            "state_contract",
-            algorithm,
-            "no certified IR nests the contract under `algorithm.state_contract` — the fixture must "
-            "author the canonical flat placement, or the gates run against the shadow branch only",
-        )
-        self.assertTrue(_REAL_IR_STATE_CONTRACT_FIELDS <= set(algorithm))
-
     def test_shared_fixture_resolves_tests_md_the_way_a_real_ir_does(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -22359,50 +20080,6 @@ class IrFixtureShapeTests(unittest.TestCase):
             [v for v in with_tests_md if "meta.source_refs.tests" in v],
             with_tests_md,
         )
-
-    def test_missing_algorithm_section_is_a_violation_not_a_traceback(self) -> None:
-        """The section guard must not turn an IR defect into a validator crash: an IR whose
-        `algorithm:` is absent (or is not a mapping) is exactly what the gate exists to catch, and
-        the compile leaf repairs from the violation text — a `ValueError` would hand it a traceback
-        about the validator's own internals and no findings at all."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._fixture_ir(repo_root)
-            ir_path = repo_root / _FIXTURE_IR_REL
-            doc = json.loads(ir_path.read_text(encoding="utf-8"))
-            doc["algorithm"] = None
-            ir_path.write_text(json.dumps(doc), encoding="utf-8")
-            violations = validate_compile_stage(
-                repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent)
-            )
-        self.assertTrue(
-            [v for v in violations if "algorithm section missing or not a mapping" in v],
-            violations,
-        )
-
-    def test_document_level_key_inside_the_algorithm_section_does_not_raise(self) -> None:
-        """The section guard discriminates document-from-section by key, so a section carrying a
-        document-level key would otherwise reach `_require_ir_section`'s raise — and the conductor
-        would hand the compile leaf a traceback as its repair findings. The key is ignored for the
-        read (no canonical document forbids it), and the IR validates as it otherwise would.
-        """
-        for stray in ("schema_version", "algorithm"):
-            with self.subTest(stray=stray), tempfile.TemporaryDirectory() as tmp:
-                repo_root = Path(tmp)
-                self._fixture_ir(repo_root)
-                (repo_root / MOCK_TESTS_REF).parent.mkdir(parents=True, exist_ok=True)
-                (repo_root / MOCK_TESTS_REF).write_text(
-                    "### 1-1. `t1`\n- quantities: mass_drift_rel\n", encoding="utf-8")
-                ir_path = repo_root / _FIXTURE_IR_REL
-                doc = json.loads(ir_path.read_text(encoding="utf-8"))
-                doc["algorithm"][stray] = "1.0"
-                ir_path.write_text(json.dumps(doc), encoding="utf-8")
-                violations = validate_compile_stage(  # must not raise
-                    repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent)
-                )
-                self.assertFalse(
-                    [v for v in violations if "algorithm" in v and "must be" in v], violations
-                )
 
     def test_over_long_tests_ref_is_a_violation_not_a_traceback(self) -> None:
         """`Path.is_file()` is not total — an over-long path (ENAMETOOLONG) raises out of the probe
@@ -22617,19 +20294,6 @@ class IrFixtureShapeTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(_parse_test_ids_from_tests_md(Path(tmp)), [])
-
-    def test_ir_document_cannot_be_passed_where_a_section_is_expected(self) -> None:
-        """The class-kill: handing the whole document to a section-level reader now raises."""
-        with tempfile.TemporaryDirectory() as tmp:
-            doc = self._fixture_ir(Path(tmp))
-        with self.assertRaises(ValueError):
-            _algorithm_state_contract(doc)
-        with self.assertRaises(ValueError):
-            _require_ir_section(doc, "io_contract")
-        # The section itself passes through untouched.
-        self.assertIs(_require_ir_section(doc["algorithm"], "algorithm"), doc["algorithm"])
-        self.assertIsNotNone(_algorithm_state_contract(doc["algorithm"]))
-
 
 class PureLaunchRecordSweepTest(unittest.TestCase):
     """M-B: the launch-record sweep's host-rendered leaf checks — the contract version, the sandbox profile (or, for an HTTP leaf, its
@@ -23189,10 +20853,6 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
                 "direct_deps": [{"node_key": "infrastructure/harness_fortran_cpu@0.7.0"}]},
             # Valid, so the IR-subject reader contributes nothing (see the class docstring).
             "io_contract": {
-                "inputs": [{"name": "case_resolved", "evidence_ref": "spec.ir.yaml"}],
-                "outputs": [{"name": "metric", "shape_expr": "scalar",
-                             "evidence_ref": "perf.json"}],
-                "semantic_dependency": {"required_sources": []},
                 "raw_requirements": {"required_evidence": [
                     {"artifact": "state_snapshots", "required": False}]},
             },
@@ -23399,10 +21059,6 @@ class ValidatorExitCodeTests(unittest.TestCase):
     #: An io_contract the compile-stage reader accepts, so the io_contract finding stays silent
     #: unless a row asks for it.
     _HEALTHY_IO_CONTRACT: dict = {
-        "inputs": [{"name": "case_resolved", "evidence_ref": "spec.ir.yaml"}],
-        "outputs": [{"name": "metric", "shape_expr": "scalar",
-                     "evidence_ref": "perf.json"}],
-        "semantic_dependency": {"required_sources": []},
         "raw_requirements": {"required_evidence": [
             {"artifact": "state_snapshots", "required": False}]},
     }
@@ -23458,10 +21114,11 @@ class ValidatorExitCodeTests(unittest.TestCase):
              "--source-id", "src_20260415_001"],
             cwd=str(repo_root), capture_output=True, text=True, check=False)
 
-    def _seed_io_contract_ir(self, tmp: Path, *, evidence_ref: str,
+    def _seed_io_contract_ir(self, tmp: Path, *, artifact: str,
                              source: str | None = None) -> tuple[Path, str]:
-        """The issue #238 shape: a healthy §5.1 surface and an `io_contract` input whose
-        `evidence_ref` is `evidence_ref`.
+        """A healthy §5.1 surface and a second `raw_requirements.required_evidence[]` entry
+        whose `artifact` is `artifact` (the issue #238 shape put the token in an
+        `io_contract.inputs[].evidence_ref`, a key that left the IR with issue #737).
         Returns the pipeline dir and the ir_ref (`_seed` has seeded the shape_expr schema)."""
         pipeline_dir = self._seed(
             tmp,
@@ -23471,13 +21128,9 @@ class ValidatorExitCodeTests(unittest.TestCase):
         ir_path = tmp / "workspace/ir/x/spec.ir.yaml"
         doc = json.loads(ir_path.read_text(encoding="utf-8"))
         doc["io_contract"] = {
-            "inputs": [{"name": "case_resolved", "evidence_ref": "spec.ir.yaml"},
-                       {"name": "topography_profile", "evidence_ref": evidence_ref}],
-            "outputs": [{"name": "metric", "shape_expr": "scalar",
-                         "evidence_ref": "perf.json"}],
-            "semantic_dependency": {"required_sources": []},
             "raw_requirements": {"required_evidence": [
-                {"artifact": "state_snapshots", "required": False}]},
+                {"artifact": "state_snapshots", "required": False},
+                {"artifact": artifact, "required": False}]},
         }
         ir_path.write_text(json.dumps(doc), encoding="utf-8")
         return pipeline_dir, "workspace/ir/x"
@@ -23488,9 +21141,10 @@ class ValidatorExitCodeTests(unittest.TestCase):
         → a warm `compile.generate`), never the terminal type."""
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
-            _, ir_ref = self._seed_io_contract_ir(tmp, evidence_ref="raw/execution_trace.json")
+            _, ir_ref = self._seed_io_contract_ir(tmp, artifact="execution_trace")
             violations = vps.validate_compile_stage(tmp, "workspace", ir_ref)
-        hits = [v for v in violations if "names no raw-evidence artifact" in v]
+        hits = [v for v in violations
+                if "required_evidence[1].artifact 'execution_trace' must be one of" in v]
         self.assertEqual(1, len(hits), violations)
 
     def test_ordinary_violations_keep_the_generic_failure_exit_code(self) -> None:
@@ -23500,7 +21154,7 @@ class ValidatorExitCodeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
             pipeline_dir, _ = self._seed_io_contract_ir(
-                tmp, evidence_ref="perf.json", source=self._DRIFTED_SOURCE)
+                tmp, artifact="step_series", source=self._DRIFTED_SOURCE)
             proc = self._run_cli(tmp, pipeline_dir)
         self.assertTrue([line for line in proc.stdout.splitlines() if line.startswith("- ")],
                         f"fixture must still fail on ordinary violations: {proc.stdout}")
@@ -23616,8 +21270,9 @@ class WellFormednessSubsumesTheRetiredArtifactSyntaxGateTests(unittest.TestCase)
 
     What is PINNED here: that each shape produces a violation rather than an exception. What is
     SAMPLED: the exact violation wording, which several loaders spell differently for the same
-    file (`invalid json` from the io-contract reader and `invalid yaml` from the algorithm-contract
-    reader both land on `spec.ir.yaml`).
+    file (`invalid json` / `must be json object` from the io-contract reader and `invalid yaml` /
+    `must be mapping at top level` from `_try_load_optional_plan_yaml` both land on
+    `spec.ir.yaml`; the algorithm-contract reader's `must be mapping` went with issue #737).
 
     `quality_check.json` holding valid JSON that is not an object is the one shape the stage did
     NOT cover before issue #180 — `_validate_raw_evidence` called `.get` on it and raised
@@ -23669,7 +21324,8 @@ class WellFormednessSubsumesTheRetiredArtifactSyntaxGateTests(unittest.TestCase)
             (repo_root / _FIXTURE_IR_REL).write_text("- a\n- b\n", encoding="utf-8")
             violations = self._compile(repo_root)  # must not raise
         self.assertTrue([v for v in violations if v.endswith(": must be json object")], violations)
-        self.assertTrue([v for v in violations if v.endswith(": must be mapping")], violations)
+        self.assertTrue([v for v in violations if v.endswith(": must be mapping at top level")],
+                        violations)
 
     def test_compile_stage_reports_an_unparsable_ir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

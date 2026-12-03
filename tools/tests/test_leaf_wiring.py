@@ -62,7 +62,7 @@ def _pure_generate_context() -> dict[str, str]:
     return {
         "harness_capabilities": '{"operations": []}',
         "target_profile": "language=fortran build_system=make",
-        "ir_document": "algorithm:\n  state_variables: [h]\n",
+        "ir_document": "case:\n  test_case_set: []\n",
         "controlled_spec_document": "the model conserves mass",
         "tests_document": "- test: conserves mass",
         "runner_document": ("program sw_runner\n  use sw_checks, only: &\n    case_run\n"
@@ -81,8 +81,6 @@ def _pure_compile_context() -> dict[str, str]:
         "profile_spec_document": "No profile dependency is declared in deps.yaml.",
         "dependency_graph_document": '{"direct_deps": []}',
         "phase_contract_document": "## Compile\nauthor every section.\n",
-        "ir_algorithm_example_document": "algorithm:\n  steps: []\n",
-        "ir_algorithm_2d_example_document": "algorithm:\n  state_variables: []\n",
     }
 
 
@@ -91,11 +89,9 @@ def _pure_compile_verify_context() -> dict[str, str]:
         "controlled_spec_document": "the model conserves mass",
         "tests_document": "- test: conserves mass",
         "deps_document": "dependencies:\n  components: []\n",
-        "ir_document": "algorithm:\n  state_variables: [h]\n",
+        "ir_document": "case:\n  test_case_set: []\n",
         "dependency_surface_document": "[]",
         "phase_contract_document": "## Compile\nauthor every section.\n",
-        "ir_algorithm_example_document": "algorithm:\n  steps: []\n",
-        "ir_algorithm_2d_example_document": "algorithm:\n  state_variables: []\n",
     }
 
 
@@ -939,7 +935,12 @@ class PureRenderTests(unittest.TestCase):
         #     seeded it), so a thin lowering takes `major` from that reviewer. READ against 1-9:
         #     the axis sentence, the three bullets and the tie-breaks are byte-identical; the
         #     lead still states the disagreement and points at phase_02 §2-2 (5); no value moved.
-        "compile": "6fa4987e6608f9918f66e5f807e67ece1efe9319feb98ae55d72d979808329f3",
+        #   - issue #737, compile: the `algorithm`
+        #     examples leave the `minor` and `major` lists (a thin lowering, an `execution_mode`,
+        #     a local operation's math), the lead's "thin lowering" clause goes, and `critical`
+        #     names a suite transcribed whole for a scheme lowered whole; the invariant lists
+        #     read "V1, V3, V4, V8 or V9" where they read "V1–V4". No value moved.
+        "compile": "8eb56083ad4590e077ce5e9c86b52c9ca22197c7ef9a2ef62942fe21e7c6213f",
         #   - issue #589 PR-1b, generate only: the `major` case "`spec.ir.yaml` contradicts the
         #     checks-module contract" and the bullet about a claim the contract overrules go with
         #     the module. READ: the axis, the tie-breaks and the pointer are byte-identical, the

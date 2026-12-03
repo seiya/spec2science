@@ -67,9 +67,6 @@ def _digest(members: dict[str, str]) -> str:
 # (`Conductor._build_leaf_compile_context`).
 COMPILE_INLINED_DOCUMENTS: dict[str, str] = {
     "phase_contract_document": ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"],
-    "ir_algorithm_example_document": "docs/examples/spec_ir_algorithm_section.example.yaml",
-    "ir_algorithm_2d_example_document":
-        "docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
 }
 
 
@@ -1059,6 +1056,10 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # with at 4b5e9ca1:
     "compile-docs-38@4b5e9ca1": "47f3c200d4b13ae99ff83b20731d94136bab0b8d09c70004069a7021f4d772af",
     "compile-docs-38": "7c129ffcb7231500410738f137d55daa2ee71a062374aa025e1739203845e873",
+    # compile-docs-39 (issue #737): the `algorithm` section, V2, its gates and
+    # `io_contract.inputs` / `outputs` / `semantic_dependency` out of `phase_01_compile.md`; V9's
+    # route admits a `state` binding; the two `algorithm` examples leave the tuple.
+    "compile-docs-39": "804df43764096cb9481ed14595509c850e375be205200fae73a8dcd33ddcdb33",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -2963,8 +2964,6 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     # The eight keys `validate.judge` alone declared (`io_contract_document`, the run's six
     # documents and `raw_evidence_excerpt_document`) went with it in issue #724 PR-2.
     "phase_contract_document": "compile-docs",
-    "ir_algorithm_example_document": "compile-docs",
-    "ir_algorithm_2d_example_document": "compile-docs",
     "severity_rubric_document": "contract",
     "runner_output_contract_document": "contract",
     "gate_guards_document": "contract",

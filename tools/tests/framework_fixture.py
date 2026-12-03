@@ -26,8 +26,6 @@ from tools.framework_root import FRAMEWORK_ROOT as REAL_FRAMEWORK_ROOT
 #: The framework documents the leaf context builders read under `FRAMEWORK_ROOT`.
 FRAMEWORK_DOCUMENTS: tuple[str, ...] = (
     "docs/workflow/phases/phase_01_compile.md",
-    "docs/examples/spec_ir_algorithm_section.example.yaml",
-    "docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
     "docs/workflow/RUNNER_OUTPUT_CONTRACT.md",
     "docs/workflow/phases/phase_02_generate.md",
 )

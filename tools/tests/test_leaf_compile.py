@@ -148,8 +148,7 @@ def _valid_ir(kind: str = "component") -> dict:
         "schema_version": "1.0",
         "meta": {"spec_id": _SPEC_ID, "spec_kind": kind},
         "case": {"test_case_set": []},
-        "algorithm": {"execution_mode": "sequence", "steps": []},
-        "io_contract": {"inputs": [], "outputs": []},
+        "io_contract": {},
         "dependency": {"node_key": _NODE, "direct_deps": []},
     }
     if kind in ("problem", "component", "infrastructure"):
@@ -184,12 +183,10 @@ def _part(test_id: str = _TEST_ID) -> dict:
 
 def _assembled_ir(*test_ids: str) -> dict:
     """`_valid_ir()` as a WHOLE IR: each test's verification entries in the order given, in
-    `io_contract`'s schema order (`inputs`, `outputs`, `tests`, then `predicates`). The document a `compile.generate` leaf writes as `spec.ir.yaml`."""
+    `io_contract`'s schema order (`tests`, then `predicates`). The document a `compile.generate` leaf writes as `spec.ir.yaml`."""
     ir = _valid_ir()
     parts = [_entries(t) for t in (test_ids or (_TEST_ID,))]
-    io = ir["io_contract"]
     ir["io_contract"] = {
-        "inputs": io["inputs"], "outputs": io["outputs"],
         "tests": [e for p in parts for e in p["tests"]],
         "predicates": [e for p in parts for e in p["predicates"]],
     }
@@ -205,7 +202,7 @@ def _defective() -> dict:
     """A whole IR the shape validator refuses (a required top-level section missing): a
     repairable `compile_ir_document_violation`."""
     ir = _assembled_ir()
-    del ir["algorithm"]
+    del ir["case"]
     return _doc(ir)
 
 
@@ -308,10 +305,6 @@ class PureCompileContextTests(_Fixture):
             "deps_document": "{spec}/deps.yaml",
             "dependency_graph_document": "{ir}/dependency_graph.json",
             "phase_contract_document": "docs/workflow/phases/phase_01_compile.md",
-            "ir_algorithm_example_document":
-                "docs/examples/spec_ir_algorithm_section.example.yaml",
-            "ir_algorithm_2d_example_document":
-                "docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
         },
         "verify": {
             "controlled_spec_document": "{spec}/controlled_spec.md",
@@ -320,10 +313,6 @@ class PureCompileContextTests(_Fixture):
             "ir_document": "{ir}/spec.ir.yaml",
             "dependency_surface_document": "{ir}/dependency_surface.json",
             "phase_contract_document": "docs/workflow/phases/phase_01_compile.md",
-            "ir_algorithm_example_document":
-                "docs/examples/spec_ir_algorithm_section.example.yaml",
-            "ir_algorithm_2d_example_document":
-                "docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml",
         },
     }
 
@@ -592,10 +581,6 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         rubric = wc._generate_verify_severity_rubric_section(phase_02)
         compile_slots = {
             "phase_contract_document": phase_01,
-            "ir_algorithm_example_document":
-                real("docs/examples/spec_ir_algorithm_section.example.yaml"),
-            "ir_algorithm_2d_example_document":
-                real("docs/examples/spec_ir_algorithm_2d_problem_contract.example.yaml"),
         }
 
         # Compile.generate and Compile.verify.
@@ -956,8 +941,31 @@ class PureIrDocumentViolationTests(_Fixture):
             self.assertEqual(found[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
             self.assertIn("impl_defaults", found[1])
             self.assertIn("target-free", found[1])
-            self.assertEqual(wc.Conductor._LEAF_IR_FORBIDDEN_SECTIONS, ("impl_defaults",))
+            self.assertEqual(set(wc.Conductor._LEAF_IR_FORBIDDEN_SECTIONS),
+                             {"impl_defaults", "algorithm"})
             self.assertNotIn("impl_defaults", wc.Conductor._LEAF_IR_REQUIRED_SECTIONS)
+
+    def test_an_algorithm_section_is_refused(self) -> None:
+        """Issue #737: the IR restates no algorithm."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _write_compile_node(repo)
+            c = _workshop_conductor(repo)
+            ir = _valid_ir()
+            ir["algorithm"] = {"execution_mode": "sequence", "steps": []}
+            found = c._leaf_ir_document_violations(refs, {"ir": ir, "compile_fail": None})
+            assert found is not None
+            self.assertEqual(found[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
+            self.assertIn("`algorithm`", found[1])
+            self.assertIn("restates no algorithm", found[1])
+            self.assertNotIn("target-free", found[1])
+            self.assertNotIn("algorithm", wc.Conductor._LEAF_IR_REQUIRED_SECTIONS)
+            # Both sections at once: one message, each section with its own reason.
+            ir["impl_defaults"] = {"toolchain": {"language": "x"}}
+            found = c._leaf_ir_document_violations(refs, {"ir": ir, "compile_fail": None})
+            assert found is not None
+            self.assertIn("restates no algorithm", found[1])
+            self.assertIn("target-free", found[1])
 
     def test_the_round_trip_probe_accepts_an_adversarial_json_document(self) -> None:
         """The OVER-REFUSAL direction of the serialize/parse probe, which is the direction that
@@ -971,7 +979,7 @@ class PureIrDocumentViolationTests(_Fixture):
         classification. `spec2science-enforcement-change` rule 1-b is why it stays.
         """
         ir = _valid_ir()
-        ir["algorithm"]["temporaries"] = [
+        ir["io_contract"]["temporaries"] = [
             {"name": "no", "shape_expr": "scalar"},
             {"name": "yes", "shape_expr": "[1.0]"},
             {"name": "null", "shape_expr": "~"},

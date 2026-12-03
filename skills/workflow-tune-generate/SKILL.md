@@ -13,7 +13,7 @@ Fix the candidate-generation responsibility of the Tune stage, and create perfor
 - the work of generating exploration-space expansion candidates with `LLM` assistance
 
 ## Requirements
-- Fix the `case` / `algorithm` / `io_contract` / `dependency` sections of `spec.ir.yaml`, and do not change the physics algorithm.
+- Fix the `case` / `io_contract` / `dependency` sections of `spec.ir.yaml`, and do not change the physics algorithm (the `Controlled Spec`'s; the IR restates none, issue #737).
 - Generate candidates by changing **only the lowering plan** (`target_lowering_plan`: `parallelization` / `data_layout` / `fusion` / `decomposition` / `communication` / `accelerator_mapping`). The one target-profile field a candidate may change is `execution.block_size` (the threads per block the host imposes on the kernel launches, a value the target's parallel backend admits; issue #512). Changing `spec.ir.yaml` or any other part of the target profile (`hardware.*` / `toolchain.*` / `parallel.backend` / the rest of `execution.*` / `harness`) is forbidden (canonical boundary: "The override-allowed boundary" section of `docs/TUNING_WORKFLOW.md`).
 - When `tuning.spec` includes an entry that overrides the IR or the target profile (other than `execution.block_size`), do not launch Tune and stop with `fail_closed`.
 - Prioritize safe knobs such as `tile`, `fuse`, `vectorize`, and `layout`.
@@ -28,6 +28,6 @@ Fix the candidate-generation responsibility of the Tune stage, and create perfor
 4. On a candidate-generation failure, update `last_fail_reason` and hand it to verify.
 
 ## Decision Criteria
-- All candidates satisfy the `case` / `algorithm` / `io_contract` / `dependency` fixed conditions of `spec.ir.yaml`.
+- All candidates satisfy the `case` / `io_contract` / `dependency` fixed conditions of `spec.ir.yaml`.
 - The candidate diff is limited to the lowering plan (`target_lowering_plan`).
 - The metadata holds the information needed for re-execution.

@@ -420,7 +420,6 @@ _PURE_COMPILE_CONTEXT = {
     key: "x" for key in (
         "controlled_spec_document", "deps_document", "profile_spec_document",
         "dependency_graph_document", "phase_contract_document",
-        "ir_algorithm_example_document", "ir_algorithm_2d_example_document",
         "tests_document",
     )
 }
@@ -24649,8 +24648,10 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
         # paragraph gained the procedure binding. READ. Re-keyed again for issue #724 PR-3
         # (rule 2's reason) and its round 2 (rule 6: the transcription is what later stages'
         # gates and renderers take the declarations from, not their "only carrier"): rule 3
-        # byte-identical, READ 2026-11-26.
-        "tools/prompt_templates/workshop_compile_generate.txt:58c1e303927b0433":
+        # byte-identical, READ 2026-11-26. Re-keyed for issue #737 (rule 2: the IR restates no
+        # algorithm; rule 8: V9's route admits a `state` binding): rule 3 byte-identical, READ
+        # 2026-12-03.
+        "tools/prompt_templates/workshop_compile_generate.txt:e5df3dff8cdbf09d":
             "rule 3 of the WORKSHOP template's one-line authoring-rules paragraph (the pure "
             "template's copy, keyed `pure_compile_generate.txt:ada2f1d75e4db710`, went with it "
             "in issue #534 PR-J4-b; the workshop paragraph differs in rules 1-2, 4-8, so the "
