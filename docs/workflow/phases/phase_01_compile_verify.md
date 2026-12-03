@@ -23,7 +23,7 @@ The required invariant set for the self-check (finalized as a **minimal set**):
 #### V4. dependency consistency
 The derived-closure invariants (former V4a `direct∪transitive == all_nodes`, V4b
 `expected_node_set == all_nodes`, and topo ordering) are now **correct-by-construction** — the
-conductor authors the closure/topo graph into the sidecar and the `--stage compile` gate
+conductor authors the closure/topo graph into the sidecar (`dependency_graph.json`) and the `--stage compile` gate
 cross-checks the IR's `direct_deps` against it (`phase_01_compile_gates.md`). The remaining `operations` invariants: V4c-i, V4c-ii and V4c-iv are deterministic `Compile.static` gates, stated in `phase_01_compile_gates.md` and run before `Compile.verify` is launched; V4c-iii is the reviewer's:
 - **V4c-iii (a procedure passed to a dependency matches its prototype) — LLM check.** Where
   `controlled_spec.md` passes a procedure of this node to a dependency argument typed

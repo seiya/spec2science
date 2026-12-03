@@ -18880,6 +18880,8 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # file names). Review round 1 moved the registry bullet (the I/O contract's, which binds
         # both leaves) from the main file to the reviewer's part and named two files in moved
         # lines: re-measured 15383, 52102, 19068, 21693 (108246 in all).
+        # Review round 2 named the part in five more moved cross-references and widened the
+        # schema lead: 15383, 52230, 19160, 21719 (108492).
         "docs/workflow/phases/phase_01_compile.md": 15700,
         "docs/workflow/phases/phase_01_compile_ir_schema.md": 52400,
         "docs/workflow/phases/phase_01_compile_gates.md": 19400,

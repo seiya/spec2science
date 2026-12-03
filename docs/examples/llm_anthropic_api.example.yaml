@@ -126,8 +126,9 @@ phases:
       # `docs/workflow/phases/phase_01_compile*.md`, the reviewer's two of them (so they move
       # whenever those documents are edited) — and the reviewer's also carry the IR under review
       # (so they move per node and per attempt). Measured on `problem/shallow_water2d@0.4.0`
-      # with `phase_01_compile.md`, then one file, at 63,222 B, as the context a pure leaf was given inline: 127,273 bytes for this leaf across
-      # all 7 IR directories on disk, and 150,912 to 171,200 for the reviewer below. This
+      # with `phase_01_compile.md`, then one file, at 63,222 B, as the context a pure leaf
+      # was given inline: 127,273 bytes for this leaf across all 7 IR directories on disk, and
+      # 150,912 to 171,200 for the reviewer below. This
       # endpoint's window accommodates it; a 32k-token one does not.
       generate:
         provider: anthropic_api

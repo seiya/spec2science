@@ -1,6 +1,6 @@
 # Phase 1: Compile — the `spec.ir.yaml` schema
 
-The IR schema of the `Compile` phase contract (`phase_01_compile.md` §The parts of this contract). It is seeded to both `Compile` leaves. The producer's obligations are `phase_01_compile.md` §1-1, the reviewer's checks `phase_01_compile_verify.md`, and the deterministic gates `phase_01_compile_gates.md`; where this schema names V1-V9, those are the verification items of `phase_01_compile_verify.md`. A `spec` document that cites `docs/workflow/phases/phase_01_compile.md` for a grammar function, a gate letter or a block of the schema cites what this file states: the contract was one file when it was written.
+The IR schema of the `Compile` phase contract (`phase_01_compile.md` §The parts of this contract). It is seeded to both `Compile` leaves. The producer's obligations are `phase_01_compile.md` §1-1, the reviewer's checks `phase_01_compile_verify.md`, and the deterministic gates `phase_01_compile_gates.md`; where this schema names V1-V9, those are the verification items of `phase_01_compile_verify.md`, and the ones that are gates (V4c-i, V4c-ii, V4c-iv, V8) are stated in `phase_01_compile_gates.md`. A `spec` document that cites `docs/workflow/phases/phase_01_compile.md` for a grammar function, a gate letter or a block of the schema cites what this file states: the contract was one file when it was written.
 
 ## `spec.ir.yaml` schema
 
@@ -301,7 +301,7 @@ dependency:
 
 public_api:
   # This FULL shape (signatures + module_parameters; plus `interfaces`, each `{name, signature}`,
-  # when §5.1 declares named procedure prototypes — see the authoring bullet) is required on EVERY
+  # when §5.1 declares named procedure prototypes — see the authoring bullet, `phase_01_compile.md` §1-1) is required on EVERY
   # node: `infrastructure`, `component` (since issue #153) and `problem` (since issue #589, which
   # publishes `<spec_id>__step` and optionally `<spec_id>__init`) (V8).
   # The COMPLETE published surface controlled_spec §5 declares ("operation_ids are exactly: ...") —

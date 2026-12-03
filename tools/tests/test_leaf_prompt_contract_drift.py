@@ -62,8 +62,8 @@ category as `controlled_spec.md` and `tests.md`, which are inlined and unpinned 
 reason — not as its contract. The known cost is stated rather than argued away: an edit to the
 phase document DOES change what a compile leaf is told, and this pin will not see it.
 
-The narrower alternative was raised and declined at PR time: `#### Severity of a finding` in
-`phase_01_compile.md` sits under the same anchors `_generate_verify_severity_rubric_section`
+The narrower alternative was raised and declined at PR time: `#### Severity of a finding` (in
+`phase_01_compile.md` then, in `phase_01_compile_verify.md` since issue #750 PR-3) sits under the same anchors `_generate_verify_severity_rubric_section`
 matches in `phase_02_generate.md`, so that ONE subsection could be sliced and hashed the way the
 generate rubric is (issue #143's precedent — the reviewer's `issue_severity` decides routing).
 The operator chose the whole-document, unhashed disposition for PR-1 (issue #168). If a review

@@ -4439,8 +4439,8 @@ _HTTP_PREFLIGHT_SKIP_REACHABILITY_ENV = "SPEC2SCIENCE_HTTP_PREFLIGHT_SKIP_REACHA
 RUNNER_OUTPUT_CONTRACT_REF = "docs/workflow/RUNNER_OUTPUT_CONTRACT.md"
 # Canonical step -> phase-doc map. Of these, only `compile` reaches a leaf — the entry of the
 # four-file compile contract (issue #750 PR-3), seeded to the producer as
-# `phase_contract_document`; the reviewer is seeded two of the other three files instead. It was the one force-read phase doc
-# before Z4 (issue #171) and the selection lived in `leaf_contract_doc_refs`. The rest are the
+# `phase_contract_document`; the reviewer is seeded two of the other three files instead. It
+# was the one force-read phase doc before Z4 (issue #171) and the selection lived in `leaf_contract_doc_refs`. The rest are the
 # canonical reference mapping (readable under docs/, reaching no leaf).
 WORKFLOW_PHASE_DOC_BY_STEP: dict[str, str] = {
     "compile": "docs/workflow/phases/phase_01_compile.md",

@@ -1070,7 +1070,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # `phase_01_compile_ir_schema.md`, `phase_01_compile_gates.md`, `phase_01_compile_verify.md`
     # — and the tuple's one member becomes four. The split is verbatim except cross-references
     # that name the part a moved passage is in, and the authored leads; no rule changes.
-    "compile-docs-40": "e38506b51c4520dd4deeea26767f87f6ce0c9b59b1dd5af80521183bf51652d8",
+    "compile-docs-40": "23ec5d43f8b4efa65e9afff505b0a205844744b44944e0e2546aa5267793c6f6",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
