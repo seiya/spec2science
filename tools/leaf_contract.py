@@ -45,8 +45,9 @@ from typing import Any, NamedTuple
 # the two language fragments decide a dependency call's sink from the `Controlled Spec`, V9's
 # route admits a `state` binding, and the harness leaves read the spec. The same version carries
 # its review rounds: V9's route is a principle with examples and an exception for an input the
-# `Controlled Spec` itself fixes inside an operation, and the exemplar header names
-# `controlled_spec.md` for the algorithm.
+# `Controlled Spec` itself fixes inside an operation, the exemplar header names
+# `controlled_spec.md` for the algorithm, and phase_02's rubric and on-failure text name the
+# missing-math `major`.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-112"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
@@ -78,7 +79,8 @@ COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-8"
 # case set and the predicates. One constant for every shape (#750 §14 item 8; O20's per-shape
 # constants are PR-5). The same version carries issue #737's successor to V2's missing-math
 # case: the model reviewer's input side names a `controlled_spec.md` that states nowhere the
-# defining math of an operation the source must compute, which the rubric grades `major`.
+# defining math of an operation the source must compute, which the rubric grades `major`, and
+# the harness reviewer's H2 files a runtime input the spec and tests give no role under it.
 GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
