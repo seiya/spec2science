@@ -10061,11 +10061,17 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         The phrases are pinned, not just the tokens, so the loss of
         one clause is seen. The reviewer's phase contract is `phase_01_compile_verify.md`, its
         part of the compile contract since issue #750 PR-3 (the producer is seeded it too)."""
+        from tools.tests.framework_fixture import compile_contract_text
         repo_root = Path(vps.__file__).resolve().parent.parent
         contract = (repo_root / "docs/workflow/phases/phase_01_compile_verify.md").read_text(
             encoding="utf-8")
         route = [line for line in contract.splitlines() if line.startswith("- **Route.**")]
         self.assertEqual(1, len(route), route)
+        # Stated once in the whole contract, not only once in the reviewer's part: a second
+        # Route in another part both leaves read would contradict it (review round 3).
+        every_route = [line for line in compile_contract_text().splitlines()
+                       if line.startswith("- **Route.**")]
+        self.assertEqual(route, every_route)
         template = (repo_root / "tools/prompt_templates/workshop_compile_generate.txt").read_text(
             encoding="utf-8")
         rule8 = template[template.index(" (8) "):template.index(" (9) ")]

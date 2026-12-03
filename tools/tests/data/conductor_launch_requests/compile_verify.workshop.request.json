@@ -31,7 +31,7 @@
     "ir_document": "<redacted: 918360 bytes sha256:88e90b122b5ab85c457ec9142b86184420329b63dd0cb47021b2df11a9e877a9>",
     "dependency_surface_document": "<redacted: 25274 bytes sha256:4f15f10d0bafa03874648b9b59bf1b7a22266aa1fdef00c59ac4ced16c9de673>",
     "ir_schema_document": "<redacted: 52230 bytes sha256:fae6f2d51431753955c843f26ff2c69e21a94c5542577774c56c3c375cd0f831>",
-    "compile_verify_contract_document": "<redacted: 21719 bytes sha256:4f0092e15a73a6fac4aaac3ee55c6364596cef26066a0106bb9968650d8f5d91>"
+    "compile_verify_contract_document": "<redacted: 21752 bytes sha256:293d68edd6dc8a2806faefd4f9f59df999a2dfd6b5d064da8b718e15c75e9295>"
   },
   "derivation_key": "sha256:0d2948bbc27484ea40630bf5ec5fc710fbe7a87e7835010cdf227eeec0dde6cd",
   "launch_prompt_full": "<redacted: 10681 bytes sha256:ae6b8757a0ea5daf62c56ad1112c136915c7587859959bc8868239c10b09d897>",

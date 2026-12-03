@@ -15,7 +15,7 @@ The phase that integrates the natural-language specification (`controlled_spec.m
 - `Compile.verify`: an independent LLM substep that self-checks the structural invariants (context-isolated from `Compile.generate`). It launches **no** `validate_pipeline_semantics` gate (that responsibility moved to `Compile.static`); it is a pure semantic pass over the spec-cross-reference invariants of §1-2 (`phase_01_compile_verify.md`) — **every one of them**. This sentence deliberately names no subset: an earlier version listed three of them and was read as the scope.
 
 ## The parts of this contract
-The `Compile` phase contract is four files, split along the headings of the one file it was (issue #750). No part summarizes another: a rule is stated in one of them.
+The `Compile` phase contract is four files, split along the headings of the one file it was (issue #750). No part summarizes another: a rule is stated in one of them. The reviewer's part names the gates it is not seeded (V4c-i, V4c-ii, V4c-iv, V8) only to say they have run.
 - `phase_01_compile.md` (this file): the overview, the I/O contract, the substeps, `ir_meta.json`, the `ir_id`, the producer's §1-1, the on-failure and retry routes. Seeded to `Compile.generate`.
 - `phase_01_compile_ir_schema.md`: the `spec.ir.yaml` schema, the `dependency_graph.json` sidecar and the `shape_expr` forms. Seeded to both leaves.
 - `phase_01_compile_gates.md`: the deterministic `Compile.static` gates (Verification tools, V4c-i, V4c-ii, V4c-iv, V8). Seeded to `Compile.generate`.
