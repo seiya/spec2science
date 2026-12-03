@@ -1075,6 +1075,9 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # `initial_state` entry) and a case's operation (declared by its `drive.step` entry) need not
     # also be declared in `inputs`.
     "compile-docs-41": "fc87fb01c3dc69d49353a3c7838ccd4abe3aaf3d4d7b7f05205e669cf7d3f52f",
+    # compile-docs-42 (issue #726 change 2): the IR schema says a `derived` entry with no value
+    # at its inputs is evaluated as 1 on a case only `xfail` tests target.
+    "compile-docs-42": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -2555,7 +2558,15 @@ PINNED_EXECUTE: dict[str, str] = {
     # because PR-3 re-derives every row from `Generate` anyway, so the version string costs no run.
     # (`execute_tuple()` against main 4b5e9ca1's: the `libraries: tools/external_library.py` and
     # `capture store: tools/capture_store.py` rows and no other; the second is render-23's edit.)
-    "execute-25": "f828e7c27de98b883cb9e1f3961d6974a2c57a79c8f64220819739a56c0cefbc",
+    # execute-25 re-pinned in place by issue #726 change 2 (issue #750 PR-5, decision OQ-4 (a)):
+    # `tools/primary_evidence.py` `_evaluate_case` gives a `derived` entry with no finite value
+    # `REFUSAL_STAND_IN` on a case only `xfail` tests target, where it raised before. Not bumped:
+    # an IR on which it raised could not pass `Compile.static`, so no certified row executes
+    # differently; `evaluate_case_inputs` is byte-equal on every `spec.ir.yaml` of both States.
+    # (`execute_tuple()` against main 5ea8e52a's: the `tools/primary_evidence.py` row and no
+    # other.) The digest `execute-25` shipped with at 5ea8e52a:
+    "execute-25@5ea8e52a": "f828e7c27de98b883cb9e1f3961d6974a2c57a79c8f64220819739a56c0cefbc",
+    "execute-25": "099aed4d173a6ff5a727dcb7cb2b3c6c72bbce29216bb57c1189888d91d65db3",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -2881,7 +2892,12 @@ PINNED_VERDICT: dict[str, str] = {
     # the plan's PR-3), so the version string costs no run.
     # (`verdict_tuple()` against main 4b5e9ca1's: the `capture store: tools/capture_store.py` row
     # and no other.)
-    "verdict-24": "4ea355849a62f92d9c03c3dcd29aa6247ae5acbf6cd298a658accec7a37243b3",
+    # verdict-24 re-pinned in place by issue #726 change 2 for the same edit and on the same
+    # ground as execute-25's entry above. (`verdict_tuple()` against main 5ea8e52a's: the
+    # `tools/primary_evidence.py` row and no other.) The digest `verdict-24` shipped with at
+    # 5ea8e52a:
+    "verdict-24@5ea8e52a": "4ea355849a62f92d9c03c3dcd29aa6247ae5acbf6cd298a658accec7a37243b3",
+    "verdict-24": "f9c25103a5a282a7f6449004f5b40bec4a0030ae7fcbc4cdf14b0c43e89d0ca4",
 }
 
 
