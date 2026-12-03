@@ -30,7 +30,10 @@
     "deps_document": "<redacted: 118 bytes sha256:2edc6e2ee0d7fa6c937c22780ae0e929f621f8d16c5c99184e8fe2cac69215a2>",
     "dependency_graph_document": "<redacted: 287 bytes sha256:89cba14034e5dd891c5b0452ab4ae7d305de0dae1b777e6353a6927bc7fc3a98>",
     "profile_spec_document": "<redacted: 28 bytes sha256:d0e2c2aeff04517fe26606dfc60090c2573fc6cba5aefd22d55503c14fad09d5>",
-    "phase_contract_document": "<redacted: 100187 bytes sha256:a70b9e4c9408e374c1495266de27cd031850f88339cc425ce95641ccbc59c86e>"
+    "phase_contract_document": "<redacted: 15919 bytes sha256:5c891b42083c7788ec51fe88cf75a9233bf64768c247f6026e8996045611a1bb>",
+    "ir_schema_document": "<redacted: 52080 bytes sha256:4d47ced5f07c1eb062d1bd3b9ce40d7fae83b50a9bcec3ac00859f93d12e31ed>",
+    "compile_gates_document": "<redacted: 19068 bytes sha256:59a46143dd3efa16fd3ceb78387d907eb2341d85c1d83b37fd7de82662f1204d>",
+    "compile_verify_contract_document": "<redacted: 21081 bytes sha256:6b352a3b382a550d0454ac4704b7c1252cf6cadb40f335872e14eef252ac754f>"
   },
   "derivation_key": "sha256:a7427d7f36cddca585fb7dad52975957b0dc7484491d87e4d22e6cdbea891387",
   "launch_prompt_full": "<redacted: 18734 bytes sha256:7716d56cae786571b89e2595f411d0d8a808ae7a30e75405b9899f195174a3ad>",

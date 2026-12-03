@@ -37,7 +37,10 @@ document slice needs the same argument made for it — that the host pastes it i
 and that the leaf's decision depends on it — not this precedent alone.
 
 DELIBERATELY NOT PINNED, and this is a REFUSAL rather than an omission: the documents the Z1
-compile pair inlines IN FULL (`docs/workflow/phases/phase_01_compile.md`; the two
+compile pair inlines IN FULL (`docs/workflow/phases/phase_01_compile.md`, which issue #750 PR-3
+split into four parts — the producer is seeded all four, the reviewer
+`phase_01_compile_ir_schema.md` and `phase_01_compile_verify.md`; they are pinned under
+`COMPILE_INLINED_DOCUMENTS_VERSION` by `test_derivation_transformation_drift.py`; the two
 `docs/examples/spec_ir_algorithm*` files were members until issue #737 deleted them with the IR
 `algorithm` section, and `spec/schema/ir/impl_defaults.schema.json` the fourth until R4-a PR-3,
 issue #284, deleted it with the `impl_defaults` section). They meet
@@ -1246,6 +1249,10 @@ PINNED: dict[str, str] = {
     # rule 5 and the two language fragments decide a dependency call's sink from the
     # `Controlled Spec`; V9's route admits a `state` binding; the harness leaves read the spec.
     "leaf-112": "b42c52376708ed06d27fa0185096829e081da41947b604048f29a605597303c4",
+    # leaf-113 (issue #750 PR-3): the compile phase contract is four files; the producer's
+    # template labels the four seeds and names their three new `compile_fail` inputs, the
+    # reviewer's labels the two it is seeded (the IR schema and its own part). No rule changes.
+    "leaf-113": "962988b4d2e897532f36404c069f2fbd569cd6dd4544c48d11956e79b331a22e",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1269,6 +1276,10 @@ PINNED_READER: dict[str, str] = {
     # compile-verify-8 (issue #737): the two `algorithm` example seeds out of the reviewer's
     # tree, "Four" -> "Three" items without a deterministic backstop.
     "compile-verify-8": "f694a896432b4060b0d70b49ebb3fd86e9a3e98cade0b5a64141fdf62d0b4bf0",
+    # compile-verify-9 (issue #750 PR-3): `workshop_compile_verify.txt` points at the two parts of
+    # the split phase contract the reviewer is seeded, `phase_01_compile_verify.md` and
+    # `phase_01_compile_ir_schema.md`, and says the gates' checks are in a part it is not seeded.
+    "compile-verify-9": "821d47d73a75adb229ac867418ca7f320ea521b74dac709fd3a4c4805292c9f5",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",

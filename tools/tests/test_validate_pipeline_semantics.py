@@ -7654,8 +7654,9 @@ end program shallow_water2d_runner
         retry. Two pins, in order: the remedy tail read out of the validator's output must
         equal the expected literal (rewording it in the validator reddens HERE), and that
         tail — the validator's, not the literal — must occur in the phase contract the leaf
-        reads (`docs/workflow/phases/phase_01_compile.md`; dropping or rewording the sentence
-        there reddens here). The enum-side and `evidence_ref`-side messages each carry the
+        reads (`docs/workflow/phases/phase_01_compile_verify.md`, V3's first bullet, since issue
+        #750 PR-3 split `phase_01_compile.md`: the part both compile leaves are seeded; dropping
+        or rewording the sentence there reddens here). The enum-side and `evidence_ref`-side messages each carry the
         remedy; the split is on the `; ` before it for the enum and on `produces; ` for the
         ref, so neither pin is satisfied by the other message."""
         from tools.validate_pipeline_semantics import RAW_EVIDENCE_ARTIFACTS
@@ -7717,7 +7718,8 @@ end program shallow_water2d_runner
         # not a way to keep naming an artifact the workflow does not produce.
         self.assertTrue(any("required_evidence[0].artifact 'execution_trace.json' must be one of" in v for v in _violations(required=False)))
 
-        contract = (Path(__file__).resolve().parents[2] / "docs" / "workflow" / "phases" / "phase_01_compile.md").read_text(encoding="utf-8")
+        contract = (Path(__file__).resolve().parents[2] / "docs" / "workflow" / "phases"
+                    / "phase_01_compile_verify.md").read_text(encoding="utf-8")
         self.assertIn(enum_remedy, contract)
         self.assertIn("the retired `metrics_basis.json` and `execution_trace.json` among them, is a `fail` whatever its `required` value", contract)
 
@@ -8785,11 +8787,15 @@ end program shallow_water2d_runner
     def test_the_documents_state_the_phrase_the_gate_keys_on(self) -> None:
         """The words the gate keys on are the constant, in the leaf-read contract (so a
         producer knows what it must transcribe) and in the tests.md format a spec author
-        follows."""
+        follows. The leaf-read contract is the compile contract's four parts (issue #750 PR-3),
+        read as one text."""
+        from tools.tests.framework_fixture import compile_contract_text
         repo = Path(__file__).resolve().parents[2]
         phrase = vps.CROSS_TARGET_JUDGMENT_PHRASE
-        for rel in ("docs/workflow/phases/phase_01_compile.md", "docs/TESTS.md"):
-            text = " ".join((repo / rel).read_text(encoding="utf-8").split())
+        for rel in ("docs/workflow/phases/phase_01_compile*.md", "docs/TESTS.md"):
+            raw = (compile_contract_text() if rel.endswith("*.md")
+                   else (repo / rel).read_text(encoding="utf-8"))
+            text = " ".join(raw.split())
             with self.subTest(doc=rel):
                 self.assertIn(f'"{phrase}', text.replace("# ", ""))
         self.assertIn("CROSS_TARGET_JUDGMENT_PHRASE",
@@ -9975,8 +9981,9 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         the leaf could recognize them. The SKILL is deleted with the agentic transport: a pure
         leaf reads no `SKILL`, and what it is handed instead is
         `docs/workflow/phases/phase_01_compile.md`, inlined WHOLE into its prompt as
-        `phase_contract_document` (`Conductor._build_leaf_compile_context`). So the same
-        question is asked of that document.
+        `phase_contract_document` (`Conductor._build_leaf_compile_context`) — since issue #750
+        PR-3 the four parts of the compile contract, each seeded to the producer. So the same
+        question is asked of the four, read as one text.
 
         The verbatim-quote half does NOT move with it. Its purpose was recognition — the leaf
         matching a gate message it was shown against one it had read — and on the pure
@@ -9985,10 +9992,8 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         copy of the emitter's wording in a second document would be a twin with nothing left to
         recognize. (The doc<->gate drift guard that survived it, on the `raw_variables` rule,
         went with that rule in issue #737.)"""
-        repo_root = Path(vps.__file__).resolve().parent.parent
-        contract = (repo_root / "docs/workflow/phases/phase_01_compile.md").read_text(
-            encoding="utf-8"
-        )
+        from tools.tests.framework_fixture import compile_contract_text
+        contract = compile_contract_text()
         # The rules the 2026-07-25 warm retries broke, and the leaf can learn them nowhere
         # else. The doc-size ceiling is a MAXIMUM, so deleting any of them passes every other
         # test in the suite.
@@ -9998,7 +10003,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
             # `io_contract.outputs` went with those keys (issue #737).
         ):
             self.assertIn(rule, contract,
-                          f"phase_01_compile.md no longer states the rule {rule!r}")
+                          f"the compile contract no longer states the rule {rule!r}")
         # WAS: the write contract. Same reason as the two rules above — the ceiling is a MAXIMUM, so
         # deleting the sentence passes every other test — plus one more: this SKILL is the only
         # reader of the contract that no code path checks, and its previous instruction to author
@@ -10034,7 +10039,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         # leaf's input. It is a growth bound here: phase_01 never carried the instruction.
         self.assertIsNone(
             re.search(r"algorithm[-._ ]?summary", contract, re.IGNORECASE),
-            "phase_01_compile.md instructs an artifact the compile.generate write contract "
+            "the compile contract instructs an artifact the compile.generate write contract "
             "does not allow",
         )
 
@@ -10054,16 +10059,17 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         missed a certified encoding: a dt-rule selector resolved into `derived`, a
         `channel_axis` the spec passes as `along_axis`, a `drive.step` list's per-case entry.
         The phrases are pinned, not just the tokens, so the loss of
-        one clause is seen."""
+        one clause is seen. The reviewer's phase contract is `phase_01_compile_verify.md`, its
+        part of the compile contract since issue #750 PR-3 (the producer is seeded it too)."""
         repo_root = Path(vps.__file__).resolve().parent.parent
-        contract = (repo_root / "docs/workflow/phases/phase_01_compile.md").read_text(
+        contract = (repo_root / "docs/workflow/phases/phase_01_compile_verify.md").read_text(
             encoding="utf-8")
         route = [line for line in contract.splitlines() if line.startswith("- **Route.**")]
         self.assertEqual(1, len(route), route)
         template = (repo_root / "tools/prompt_templates/workshop_compile_generate.txt").read_text(
             encoding="utf-8")
         rule8 = template[template.index(" (8) "):template.index(" (9) ")]
-        for where, text in (("phase_01_compile.md V9 Route", route[0]),
+        for where, text in (("phase_01_compile_verify.md V9 Route", route[0]),
                             ("workshop_compile_generate.txt rule (8)", rule8)):
             for ref in ("to the input itself, `inputs.<path>`",
                         ("a `derived` entry or a state's `initial_state` entry that reads it or "

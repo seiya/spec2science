@@ -941,6 +941,7 @@ class DriverPromptTests(unittest.TestCase):
         the spec documents: `tests.md` of 14 unconverted nodes still names the retired module until
         PR-3 converts them."""
         from tools.backends import registry as backend_registry
+        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
         from tools.workshop_mcp import TOOL_DEFINITIONS
         root = Path(wc.__file__).resolve().parents[1]
         phase_02 = (root / ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"]).read_text(encoding="utf-8")
@@ -948,8 +949,9 @@ class DriverPromptTests(unittest.TestCase):
             "the runner-output contract": (root / ort.RUNNER_OUTPUT_CONTRACT_REF).read_text(
                 encoding="utf-8"),
             "the severity rubric": wc._generate_verify_severity_rubric_section(phase_02),
-            "the compile phase contract": (root / ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"])
-            .read_text(encoding="utf-8"),
+            # Its four parts (issue #750 PR-3), every one a seed of the producer's tree.
+            **{f"the compile phase contract ({Path(rel).name})":
+               (root / rel).read_text(encoding="utf-8") for rel in COMPILE_CONTRACT_PARTS},
             "the operations": json.dumps(TOOL_DEFINITIONS),
         }
         for name, text in shared.items():

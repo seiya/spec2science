@@ -3006,17 +3006,19 @@ class SyntaxStagingTests(unittest.TestCase):
 
 class IdentifierBoundStatementTests(unittest.TestCase):
     def test_the_compile_contract_s_spec_id_bound_is_the_shortest_language_bound(self) -> None:
-        """`phase_01_compile.md` states the spec_id bound keeps the derived identifiers within
+        """The compile contract states the spec_id bound keeps the derived identifiers within
         "63 characters, the shortest identifier bound an implemented language backend declares";
-        with a second language that is a claim about the set, checked against the backends."""
+        with a second language that is a claim about the set, checked against the backends.
+        (The sentence is in `phase_01_compile_gates.md` §Verification tools since issue #750 PR-3
+        split `phase_01_compile.md`; the contract's four parts are read as one text.)"""
         bounds = {language: registry.capability_module("language", language, "bundle_facts")
                   .IDENTIFIER_MAX
                   for language in registry.implemented_backend_ids("language")
                   if registry.provides("language", language, "bundle_facts")}
         self.assertGreaterEqual(len(bounds), 2)
         self.assertEqual(63, min(bounds.values()))
-        text = (REPO_ROOT / "docs" / "workflow" / "phases" / "phase_01_compile.md").read_text(
-            encoding="utf-8")
+        from tools.tests.framework_fixture import compile_contract_text
+        text = compile_contract_text()
         self.assertIn(f"within {min(bounds.values())} characters, the shortest identifier bound "
                       "an implemented language backend declares", text)
 

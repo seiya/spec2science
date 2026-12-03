@@ -4437,8 +4437,9 @@ _HTTP_PREFLIGHT_SKIP_REACHABILITY_ENV = "SPEC2SCIENCE_HTTP_PREFLIGHT_SKIP_REACHA
 # The node-aware SELECTION used to be `leaf_contract_doc_refs`, deleted with the force-read
 # set in Z4 (issue #171); `Conductor._build_leaf_*_context` makes the same choice now.
 RUNNER_OUTPUT_CONTRACT_REF = "docs/workflow/RUNNER_OUTPUT_CONTRACT.md"
-# Canonical step -> phase-doc map. Of these, only `compile` reaches a leaf — inlined whole
-# into both compile prompts as `phase_contract_document`; it was the one force-read phase doc
+# Canonical step -> phase-doc map. Of these, only `compile` reaches a leaf — the entry of the
+# four-file compile contract (issue #750 PR-3), seeded to the producer as
+# `phase_contract_document`; the reviewer is seeded two of the other three files instead. It was the one force-read phase doc
 # before Z4 (issue #171) and the selection lived in `leaf_contract_doc_refs`. The rest are the
 # canonical reference mapping (readable under docs/, reaching no leaf).
 WORKFLOW_PHASE_DOC_BY_STEP: dict[str, str] = {
@@ -8377,10 +8378,11 @@ def _render_deterministic_launch_prompt(request_payload: dict[str, Any]) -> str:
 PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
     ("compile", "generate"): ("controlled_spec_document", "tests_document", "deps_document",
                               "profile_spec_document", "dependency_graph_document",
-                              "phase_contract_document"),
+                              "phase_contract_document", "ir_schema_document",
+                              "compile_gates_document", "compile_verify_contract_document"),
     ("compile", "verify"): ("controlled_spec_document", "tests_document", "deps_document",
                             "ir_document", "dependency_surface_document",
-                            "phase_contract_document"),
+                            "ir_schema_document", "compile_verify_contract_document"),
     ("generate", "generate"): ("harness_capabilities", "target_profile",
                                "ir_document", "controlled_spec_document",
                                "tests_document", "runner_document"),

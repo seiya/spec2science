@@ -203,8 +203,13 @@ _WORKSHOP_1_ABSENT_KEYS = {"workshop_provider"}
 #: still names the file as it was captured). Issue #724 PR-3 took `ir_document` from the model
 #: reviewer (a spec-relative review) and keeps it here rather than editing the capture, whose
 #: redacted byte counts bound its source's; the producer's new `controlled_spec_document` was
-#: added to its capture by hand, as the experiment that measured the change did. The tracked
-#: captures stay hand-edited until a real run re-captures them.
+#: added to its capture by hand, as the experiment that measured the change did. Issue #750 PR-3
+#: split the compile phase contract into four files by hand the same way: the `compile.generate`
+#: capture's `phase_contract_document` and its three new keys, and the `compile.verify` capture's
+#: two keys that replace `phase_contract_document`, are placeholders of the four files as they
+#: stand at that change, not of what either run captured (the producer's captured 100187-byte
+#: contract plus the three parts would exceed its source's byte count, the bound below). The
+#: tracked captures stay hand-edited until a real run re-captures them.
 _RETIRED_CAPTURED_CONTEXT_KEYS: dict[tuple[str, str], set[str]] = {
     ("generate", "verify"): {"ir_document"},
 }

@@ -109,7 +109,7 @@ RAW_EVIDENCE_ARTIFACTS = {
 }
 # Where a runtime value goes when an IR reaches for a raw-evidence artifact the
 # workflow does not produce. Defined here and RESTATED verbatim by
-# phase_01_compile.md (`evidence_ref` bullet) so a warm retry converges on the
+# phase_01_compile_verify.md (`evidence_ref` bullet) so a warm retry converges on the
 # same routing the contract states; the document does not cite this constant, so
 # `test_execution_trace_is_refused_at_compile_and_contract_states_the_remedy` is
 # what holds the two spellings together. Stated in the form the PRODUCER supports, not
@@ -2748,7 +2748,7 @@ def _restart_required_violations(tests_path: Path | None, ir: dict, *,
         stated = any(TEST_RESTART_LINE.match(raw.strip()) for raw in text.splitlines())
     where = ("the IR declares none of the continuation cases its tests.md `restart:` line "
              "states: transcribe each as a case carrying `restart: {from: <base case_id>, "
-             "step: <K>}` (docs/workflow/phases/phase_01_compile.md gate (p))") if stated else (
+             "step: <K>}` (docs/workflow/phases/phase_01_compile_ir_schema.md gate (p))") if stated else (
              "its tests.md carries no `restart:` line, so the spec states none: the spec's "
              "tests.md must add the line and the test that judges it before Compile can "
              "transcribe them")
@@ -6612,7 +6612,7 @@ def _validate_tests_and_predicates(
                 f"cross-target judgment to test '{tid}' ('{CROSS_TARGET_JUDGMENT_PHRASE}') "
                 "and no cross-target predicate of that test transcribes it: add one entry "
                 f"with test_id '{tid}' per variable the judgment names, comparing "
-                "final.<var> with comparand.final.<var> (phase_01_compile.md V3 (v))")
+                "final.<var> with comparand.final.<var> (phase_01_compile_verify.md V3 (v))")
         for tid in sorted(crossed - judged):
             violations.append(
                 f"{derived_path}:io_contract.predicates: a cross-target predicate "

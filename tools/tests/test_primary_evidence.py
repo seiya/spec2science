@@ -46,6 +46,7 @@ import numpy as np
 
 from tools import primary_evidence as pe
 from tools import runner_ir
+from tools.tests.framework_fixture import compile_contract_text
 from tools.tests.target_fixtures import SAMPLE_ROOT, SCALE_FIXTURE_ROOT
 from tools.tests.yaml_fixtures import load_yaml_fixture
 from tools.verdict_evaluator import PredicateError, evaluate_verdict
@@ -2118,7 +2119,10 @@ class CompileContractCouplingTest(unittest.TestCase):
     `FUNCTIONS`, every key appears on its function lines, and the elementwise arity cap and the
     `roll` rank cap it states are the constants' values."""
 
-    _DOC = Path(__file__).resolve().parents[2] / "docs/workflow/phases/phase_01_compile.md"
+    # The grammar block is in the IR schema's part of the compile contract since issue #750
+    # PR-3 split `phase_01_compile.md` into four files.
+    _DOC = (Path(__file__).resolve().parents[2]
+            / "docs/workflow/phases/phase_01_compile_ir_schema.md")
 
     def _function_block(self) -> str:
         text = self._DOC.read_text(encoding="utf-8")
@@ -2154,8 +2158,10 @@ class CompileContractCouplingTest(unittest.TestCase):
         """Issue #440, issue #716 F-1b: the schema block's `coordinates:` line defines the
         rank a coordinate takes (its `rank`, by default `state_rank`: the highest rank), and
         the V3 gate list names the static rank check (`expr_rank`); each read on its own
-        line."""
-        lines = self._DOC.read_text(encoding="utf-8").splitlines()
+        line. The schema block's lines are in `phase_01_compile_ir_schema.md` and the V3 gate
+        list in `phase_01_compile_verify.md` since issue #750 PR-3, so the contract's four parts
+        are read as one text."""
+        lines = compile_contract_text().splitlines()
         coord = [ln for ln in lines if ln.lstrip().startswith("coordinates:")]
         self.assertEqual(len(coord), 1, coord)
         self.assertIn("its `rank` key, an integer that must be the rank of a snapshot variable, "
@@ -3445,6 +3451,17 @@ _CLOSURE_QUANTITY_TAIL = (", under `quantity: run.n_step`, the name each `pass` 
                           "`loop` node lists in its tests.md `quantities` line")
 
 
+#: The compile phase contract's name in the surface tables below: its four parts
+#: (`phase_01_compile*.md`, issue #750 PR-3) read as one text, so a statement counted once is
+#: stated once in the contract whichever part holds it.
+_COMPILE_CONTRACT = "docs/workflow/phases/phase_01_compile*.md"
+
+
+def _surface_text(root: Path, rel: str) -> str:
+    return compile_contract_text() if rel == _COMPILE_CONTRACT else (root / rel).read_text(
+        encoding="utf-8")
+
+
 class ClosureExemptionTest(unittest.TestCase):
     """R1-9: the reads-a-capture exemption belongs to the predicate that IS gate (l)'s
     accepted closure — a loop node, a `pass` test, the ref the counterpart of `loop.n_step` —
@@ -3532,7 +3549,7 @@ class ClosureExemptionTest(unittest.TestCase):
     #: (surface, the text that opens the statement, the text that closes it): every statement
     #: of gate (l)'s loop-node closure an author or a leaf reads.
     _CLOSURE_SITES = (
-        ("docs/workflow/phases/phase_01_compile.md", "(l) THE ZERO-STEP CLOSURE", "; (m)"),
+        (_COMPILE_CONTRACT, "(l) THE ZERO-STEP CLOSURE", "; (m)"),
         ("docs/TESTS.md", "A `tests.md` whose node runs a time loop", "\n"),
         ("tools/prompt_templates/workshop_compile_generate.txt",
          "every `pass` test carries the zero-step closure", "or the deterministic gate"),
@@ -3545,7 +3562,7 @@ class ClosureExemptionTest(unittest.TestCase):
         token = f"`{pe.ZERO_STEP_QUANTITY}`"
         for rel, start, stop in self._CLOSURE_SITES:
             with self.subTest(surface=rel):
-                text = (root / rel).read_text(encoding="utf-8")
+                text = _surface_text(root, rel)
                 self.assertEqual(text.count(start), 1, start)
                 head = text.index(start)
                 window = text[head:text.index(stop, head)]
@@ -3557,7 +3574,7 @@ class ClosureExemptionTest(unittest.TestCase):
     #: `Compile fail`, and requirement 9's read rule carries the exemption TESTS.md's `history`
     #: paragraph cites.
     _NOT_SUCH_A_QUANTITY_SITES = (
-        ("docs/workflow/phases/phase_01_compile.md", "Four things are NOT such a quantity",
+        (_COMPILE_CONTRACT, "Four things are NOT such a quantity",
          "An xfail test that judges such a",
          ("Nor is `run.n_step`: its entry is gate (l)'s closure",)),
         ("docs/TESTS.md", "9. A judged quantity is defined in §5", "\n",
@@ -3569,16 +3586,16 @@ class ClosureExemptionTest(unittest.TestCase):
     #: flag's own name, it values its cases only on an xfail test with value 0, and what that asks of an
     #: author.
     _FLAG_SITES = (
-        ("docs/workflow/phases/phase_01_compile.md", "Every entry READS STATE",
+        (_COMPILE_CONTRACT, "Every entry READS STATE",
          "depends on the state in any other way",
          ("a logical `out` state `<f>` of `step` or `init`\n    # (a flag, `result:` or not)",
           "a FLAG PREDICATE, one per point and `<f>` per test: `expr` exactly `final.<f>`",
           "`op: eq`, `value` 0 or 1, no `bind`, `quantity: <f>`. It values its cases only on an "
           "`xfail` test with `value: 0`.")),
-        ("docs/workflow/phases/phase_01_compile.md", "Four things are NOT such a quantity",
+        (_COMPILE_CONTRACT, "Four things are NOT such a quantity",
          "An xfail test that judges such a",
          ("Nor is a flag: its predicate is exempt above.",)),
-        ("docs/workflow/phases/phase_01_compile.md", "(l) THE ZERO-STEP CLOSURE", "; (m)",
+        (_COMPILE_CONTRACT, "(l) THE ZERO-STEP CLOSURE", "; (m)",
          ("result's flag eq 1 (a refused", "`step` result's flag eq 1",
           "under its fixed quantity (`run.n_step`, the result's name), which\n  #   the test's "
           "tests.md `quantities` line lists")),
@@ -3615,7 +3632,7 @@ class ClosureExemptionTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         for rel, start, stop, clauses in self._FLAG_SITES:
             with self.subTest(surface=rel, start=start):
-                text = (root / rel).read_text(encoding="utf-8")
+                text = _surface_text(root, rel)
                 self.assertEqual(text.count(start), 1, start)
                 head = text.index(start)
                 window = text[head:text.index(stop, head)]
@@ -3630,30 +3647,30 @@ class ClosureExemptionTest(unittest.TestCase):
         one, with R6-1's value, so no document says a guard test's flag fails the rule."""
         root = Path(__file__).resolve().parents[2]
         for rel, clause in (
-                ("docs/workflow/phases/phase_01_compile.md",
+                (_COMPILE_CONTRACT,
                  "kernel state in THAT case, or on an\n  #   `xfail` test by a flag predicate with "
                  "`value: 0`."),
-                ("docs/workflow/phases/phase_01_compile.md",
+                (_COMPILE_CONTRACT,
                  "some predicate of that test, or on an `xfail` test a flag predicate with `value: "
                  "0` values it (per test"),
                 ("tools/prompt_templates/workshop_compile_generate.txt",
                  "some predicate of that test, or on an `xfail` test a flag predicate with `value: "
                  "0` values it (a read of")):
             with self.subTest(surface=rel, clause=clause):
-                self.assertEqual((root / rel).read_text(encoding="utf-8").count(clause), 1)
+                self.assertEqual(_surface_text(root, rel).count(clause), 1)
 
     def test_the_outcome_line_is_stated_where_the_quantities_line_is(self) -> None:
         """R5-1's rule at each statement a leaf or an operator reads."""
         root = Path(__file__).resolve().parents[2]
         for rel, clause in (
-                ("docs/workflow/phases/phase_01_compile.md",
+                (_COMPILE_CONTRACT,
                  "its tests.md `expected_outcome:` line (gated)"),
                 ("docs/TESTS.md", "exactly one `expected_outcome` line"),
                 ("tools/prompt_templates/workshop_compile_generate.txt",
                  "copied from the `expected_outcome:` line of the test's definition"),
                 ("skills/spec-input-check/SKILL.md", "**The `expected_outcome` line**")):
             with self.subTest(surface=rel, clause=clause):
-                self.assertEqual((root / rel).read_text(encoding="utf-8").count(clause), 1)
+                self.assertEqual(_surface_text(root, rel).count(clause), 1)
 
     def test_the_closure_is_not_a_quantity_the_statement_rule_refuses(self) -> None:
         """R4-1: phase_01's no-state-term rule and TESTS.md requirement 9 except gate (l)'s
@@ -3661,7 +3678,7 @@ class ClosureExemptionTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         for rel, start, stop, clauses in self._NOT_SUCH_A_QUANTITY_SITES:
             with self.subTest(surface=rel):
-                text = (root / rel).read_text(encoding="utf-8")
+                text = _surface_text(root, rel)
                 self.assertEqual(text.count(start), 1, start)
                 head = text.index(start)
                 window = text[head:text.index(stop, head)]
