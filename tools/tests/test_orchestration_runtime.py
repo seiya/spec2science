@@ -19674,16 +19674,24 @@ class DerivationKeyCertificationTests(unittest.TestCase):
         reviewer's constant refuses the `infrastructure` node's own Generate and leaves a
         `component`'s own key standing (the component falls only through the harness, a closure
         member whose output it binds); the default reviewer's constant refuses the component's
-        own Generate and leaves the harness certified. A stamp or a selection that dropped the
-        node key raises; one that read a fixed kind fails here."""
+        own Generate and leaves the harness certified. The chain is stamped while the two
+        constants differ, so a stamp (`phase_derivation`) or a selection that read a fixed kind
+        disagrees with the other side; one that dropped the node key raises."""
         from tools import leaf_contract
         from tools.tests.orchestration_fixtures import ensure_target_harness_certified
-        with tempfile.TemporaryDirectory() as tmp:
+        own = "derivation_key_mismatch:transformation"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                leaf_contract, "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION",
+                "generate-verify-harness-77"):
             repo_root = Path(tmp)
             self._seed(repo_root)
             harness = ensure_target_harness_certified(repo_root, "orch_user", _TP)
             self.assertTrue(harness.startswith("infrastructure/"))
-            own = "derivation_key_mismatch:transformation"
+            self.assertNotEqual(leaf_contract.GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
+                                leaf_contract.GENERATE_VERIFY_CONTRACT_VERSION)
+            for node in (harness, self.DEP, self.USER):
+                for step in ("generate", "build", "validate"):
+                    self.assertTrue(self._certified(repo_root, node, step)[0], (node, step))
             with mock.patch.object(leaf_contract, "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION",
                                    "generate-verify-harness-999"):
                 ok, detail = self._certified(repo_root, harness, "generate")
@@ -19698,6 +19706,20 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                     self.assertTrue(self._certified(repo_root, harness, step)[0], step)
                 ok, detail = self._certified(repo_root, self.DEP, "generate")
                 self.assertEqual((ok, detail["reason"]), (False, own))
+            # Under the tuple it was stamped with, a stamp whose recorded input differs is named
+            # by that input: the recorded tuple and the diagnosis's current one are the harness
+            # reviewer's too, or the stamp reads as `transformation`.
+            meta_path = repo_root / self._certified(repo_root, harness, "generate")[1][
+                "pipeline_ref"]
+            meta_path = next(meta_path.glob("source/*/source_meta.json"))
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            self.assertEqual(meta["derivation_transformation"][0],
+                             "generate-verify-harness-77")
+            meta["derivation_inputs"]["spec"]["controlled_spec"] = "sha256:" + "0" * 64
+            meta["derivation_key"] = "sha256:" + "0" * 64
+            meta_path.write_text(json.dumps(meta), encoding="utf-8")
+            self.assertEqual(self._certified(repo_root, harness, "generate")[1]["reason"],
+                             "derivation_key_mismatch:spec.controlled_spec")
 
     def test_a_stamp_whose_tuple_differs_is_diagnosed_as_transformation_before_any_input(
             self) -> None:
