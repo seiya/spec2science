@@ -5965,6 +5965,16 @@ class RefusalStandInTest(unittest.TestCase):
         case["derived"] = {"q": "max(ssum(initial.h)) + 2", **case["derived"]}
         self.assertEqual(pe.evaluate_case_inputs(ir)[case["case_id"]]["derived.q"], 2.0)
 
+    def test_each_undefined_site_is_worth_one_in_the_second_pass(self) -> None:
+        """The value the second pass gives a non-finite site is 1, read here through a
+        `coarsen` factor (0 would be refused): a function's (`exp`) and an operator's."""
+        for label, factor in (("a function", "exp(1e3 * inputs.grid.nx)"),
+                              ("an operator", "1e308 * 10 * inputs.grid.nx")):
+            with self.subTest(label):
+                out = pe.evaluate_case_inputs(
+                    self._ir({"q": f"sum(coarsen(initial.h, {factor}))"}))["d"]
+                self.assertEqual(out["derived.q"], pe.REFUSAL_STAND_IN)
+
     def test_a_check_reading_a_value_the_one_stands_in_for_may_refuse(self) -> None:
         """The recorded limit of the second pass: an index computed from an undefined value is
         checked as `1`, so this entry, which the rule would give the stand-in, is refused. A
