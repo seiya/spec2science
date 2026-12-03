@@ -69,7 +69,12 @@ COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-8"
 # `generate-verify-17` (issue #724, after R-V): that region is one switched off on EVERY tested
 # case. An `if(...)` clause true on one tested case runs at each run's width there and is not a
 # finding; R-V's replay rejected a correct source on exactly that reading of the 16 text.
-GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-17"
+# `generate-verify-18` (issue #756; #750 O4 (a)): the harness reviewer is spec-relative — H2's
+# route is the Controlled Spec's or the tests', H4 judges spec reflection and H4b output
+# consistency, H9 (target lowering) is deleted; the IR is read for the published surface, the
+# case set and the predicates. One constant for every shape (#750 §14 item 8; O20's per-shape
+# constants are PR-5).
+GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).

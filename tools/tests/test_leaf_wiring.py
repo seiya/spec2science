@@ -284,6 +284,40 @@ class PurePayloadValidationTests(unittest.TestCase):
                 ort._validate_launch_request_payload(
                     ort.prepare_launch_request_payload(req))
 
+    def test_no_rendered_leaf_prompt_names_a_key_the_ir_lost(self) -> None:
+        """Issue #737 / #756: the IR lost its `algorithm` section and `io_contract.inputs` /
+        `outputs` / `semantic_dependency`, the compile seed tables their two `algorithm`
+        examples, and the harness reviewer its H9. No compile or generate prompt, in any
+        declared shape and for every declared provider, still names one — a leaf told to read
+        or write a key the IR no longer has is told to do what nothing takes."""
+        from tools.llm_config import SUPPORTED_PROVIDERS
+        lost = ("algorithm.steps", "semantic_dependency", "io_contract.inputs",
+                "io_contract.outputs", "ir_algorithm", "algorithm.invariants", "H9")
+        triples = [(st, sub, "") for st, sub in sorted(ort.PURE_CONTEXT_REQUIRED_KEYS)
+                   if st in ("compile", "generate")]
+        triples += [t for t in sorted(ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE)
+                    if t[0] in ("compile", "generate")]
+        self.assertTrue(any(shape == "harness" for _, _, shape in triples), triples)
+        rendered = 0
+        for provider in sorted(SUPPORTED_PROVIDERS):
+            for step, substep, shape in triples:
+                dep_ref = ("spec/problem/dynamics/shallow_water/shallow_water2d/deps.yaml"
+                           if step == "compile" else _DEP_REF)
+                ctx = (_pure_context_by_shape(step, substep, shape) if shape
+                       else _pure_context_for(step, substep))
+                req = _workshop_request(substep, step=step, dependency_ref=dep_ref,
+                                        pure_context=ctx, workshop_provider=provider)
+                if shape:
+                    req["pure_shape"] = shape
+                with self.subTest(provider=provider, triple=f"{step}.{substep}.{shape}"):
+                    prepared = ort.prepare_launch_request_payload(req)
+                    ort._validate_launch_request_payload(prepared)
+                    text = ort.render_launch_prompt_text(prepared)
+                    rendered += 1
+                    for token in lost:
+                        self.assertNotIn(token, text)
+        self.assertEqual(rendered, len(SUPPORTED_PROVIDERS) * len(triples))
+
     def test_a_declared_shape_requires_its_own_context_keys(self) -> None:
         """The by-shape table REPLACES the pair's default key set rather than adding to it: the
         harness producer is shown the runner-output contract where the default one is shown the
@@ -1558,8 +1592,11 @@ class PureRenderTests(unittest.TestCase):
         # Issue #724 PR-3 deleted that `Review checklist` line with G1 to G7 (the model reviewer
         # is spec-relative; the template defines a finding and names no severity value beside
         # it), so the entry is gone: its subject, a pointer beside a checklist, no longer exists.
+        # Re-taken for issue #756: the harness review is code-vs-spec, so the sentence says
+        # "NOT code-vs-spec". READ: the same pointer to the rubric's `major` bullet, nothing
+        # assigned.
         "tools/prompt_templates/workshop_generate_verify_harness.txt: One kind of finding is NOT "
-        "code-vs-IR and is still yours to  #a06371e39fb9",
+        "code-vs-spec and is still yours t #eecc5160ba9b",
         ("tools/prompt_templates/workshop_compile_verify.txt: Output contract (verify verdict): "
          "return one JSON object wit #44453a0a4418"),
         ("tools/prompt_templates/workshop_generate_verify.txt: Output contract (verify verdict): "

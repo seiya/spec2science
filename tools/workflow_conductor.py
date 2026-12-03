@@ -8920,10 +8920,11 @@ class Conductor:
         and the bundle under review, and every one raises, as the m3c reviewer's do. The severity
         rubric is the same slice, and raises for the same reason.
 
-        What differs from the m3c reviewer (`_build_leaf_verify_context`): this reviewer keeps
-        the IR — the harness review is code-vs-IR against the runner-output contract, and the
-        spec-relative change of issue #724 did not reach it (its O5) — and a harness bundle
-        carries an executable entry, which the m3c bundle does not, so this reviewer also receives `docs/workflow/RUNNER_OUTPUT_CONTRACT.md` whole
+        What differs from the m3c reviewer (`_build_leaf_verify_context`): the review is
+        code-vs-spec too (issue #756; #750 O4 (a)), and this reviewer keeps the IR for the
+        published surface, the case set and the predicates, which the harness checklist reads —
+        and a harness bundle carries an executable entry, which the m3c bundle does not, so this
+        reviewer also receives `docs/workflow/RUNNER_OUTPUT_CONTRACT.md` whole
         — the same document the producer wrote against, so the two are judged by one text rather
         than by the reviewer's recollection of it."""
         from tools.orchestration_runtime import (RUNNER_OUTPUT_CONTRACT_REF,
@@ -8937,8 +8938,10 @@ class Conductor:
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
             "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
             "ir_document": self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir"),
-            # The target the source was generated for (issue #284): H9 judges the bundle's
-            # `target_lowering_plan` and the source against it — the producer's own document.
+            # The target the source was generated for (issue #284) — the producer's own
+            # document. H9, which judged the bundle's `target_lowering_plan` against it, went
+            # with issue #756; the seed stays until the per-shape reader constants (#750 O20,
+            # OQ-2).
             "target_profile": self._leaf_target_profile_document(),
             "runner_output_contract_document": self._runner_output_contract_with_binding(
                 contract_text),
