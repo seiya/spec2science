@@ -37,7 +37,6 @@ try:
     # and nothing back, so this introduces no cycle.
     from tools.raw_evidence_excerpt import (
         normalize_raw_evidence_artifact as _normalize_raw_evidence_artifact,
-        normalize_raw_evidence_spelling as _normalize_raw_evidence_spelling,
     )
     # leaf_contract is stdlib-only, so importing it here introduces no cycle.
     from tools.leaf_contract import (
@@ -71,7 +70,6 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     # and nothing back, so this introduces no cycle.
     from tools.raw_evidence_excerpt import (
         normalize_raw_evidence_artifact as _normalize_raw_evidence_artifact,
-        normalize_raw_evidence_spelling as _normalize_raw_evidence_spelling,
     )
     from tools.leaf_contract import (
         is_pure_request as _leaf_contract_is_pure_request,
@@ -3488,8 +3486,6 @@ def _validate_io_contract_file(
         violations.append(f"{contract_path}: must be json object")
         return
 
-    # tests.md is referenced from `meta.source_refs.tests`, outside the `io_contract` section.
-    tests_path = _tests_path_from_ir_document(repo_root, contract)
     # `state_history`, `step_series` and `restart_points` are admitted on every IR (issue #644
     # P4b): `drive_violations` (h) pins them to `drive.loop` / `drive.history` /
     # `drive.restart_points` on a node that carries `drive`, and an IR with none is an

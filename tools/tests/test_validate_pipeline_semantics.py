@@ -9966,13 +9966,10 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         transport the leaf is handed the emitted message itself, verbatim, in the repair
         findings excerpt. What phase_01 owes is the RULE, which it states in prose; a quoted
         copy of the emitter's wording in a second document would be a twin with nothing left to
-        recognize. The doc<->gate drift guard below is what survives of it: the rule's own
-        subject (`raw_variables`) and its trigger have to be in the emitting source too."""
+        recognize. (The doc<->gate drift guard that survived it, on the `raw_variables` rule,
+        went with that rule in issue #737.)"""
         repo_root = Path(vps.__file__).resolve().parent.parent
         contract = (repo_root / "docs/workflow/phases/phase_01_compile.md").read_text(
-            encoding="utf-8"
-        )
-        source = (repo_root / "tools/validate_pipeline_semantics.py").read_text(
             encoding="utf-8"
         )
         # The rules the 2026-07-25 warm retries broke, and the leaf can learn them nowhere
