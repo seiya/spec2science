@@ -16518,7 +16518,9 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
                     cases.append((refs, spec_kind, infra, language, None))
                 for build_system in build_systems[1:]:
                     cases.append((refs, spec_kind, infra, None, build_system))
+        from tools import derivation, leaf_contract
         from tools.tests.target_fixtures import profile_with
+        shapes_seen: set[str] = set()
         for refs, spec_kind, infra, language, build_system in cases:
             with tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
@@ -16534,10 +16536,23 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
                 c = self._conductor(repo, "claude")
                 c.target_profile = target
                 tc = target.toolchain
+                shape = c._bundle_shape(refs)
                 self.assertEqual(
-                    c._bundle_shape(refs),
+                    shape,
                     vps._ir_bundle_shape(ir, refs.node_key, (tc["build_system"], tc["language"])),
                     (refs.node_key, spec_kind, infra, language, build_system))
+                if shape is not None and spec_kind == refs.node_key.partition("/")[0]:
+                    # The generate key's reader constant is the reviewer this shape launches
+                    # (issue #750 O20): the harness reviewer's on the harness shape alone. An IR
+                    # whose `spec_kind` is not the node key's never reaches Generate: the pure
+                    # producer's document is refused for it at Compile.
+                    shapes_seen.add(shape)
+                    with mock.patch.object(leaf_contract, "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION",
+                                           "harness-reader"):
+                        reader = derivation.transformation_tuple("generate", refs.node_key)[0]
+                    self.assertEqual(reader == "harness-reader", shape == "harness",
+                                     (refs.node_key, shape))
+        self.assertEqual(shapes_seen, {"m3c", "harness"})
         # The family is only evidence if it could have come out otherwise: it must straddle
         # every answer, or a reader collapsed to one constant would agree with itself.
         from tools.tests.target_fixtures import FORTRAN_CPU

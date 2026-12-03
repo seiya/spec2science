@@ -1332,7 +1332,7 @@ class DerivationResolver:
         except DerivationInputsUnresolvable as exc:
             sel.reason = str(exc)
             return
-        key = _derivation_key(step_token, inputs)
+        key = _derivation_key(step_token, inputs, node_key=node_key)
         sel.derivation_key = key
         sel.derivation_inputs = inputs
         # A comparand resolver matches each Build candidate under the host-probed toolchain
@@ -1344,7 +1344,7 @@ class DerivationResolver:
             Candidate,
             differing_inputs,
             select_eligible,
-            transformation_versions,
+            transformation_tuple,
         )
         eligible: list[Candidate] = []
         refused: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
@@ -1434,7 +1434,7 @@ class DerivationResolver:
         # is compared: one PR's key change would otherwise name a member only one side has, and
         # send the operator after a dependency that did not move. It ranks after every stamp under
         # the current tuple, whose remedy is an input.
-        current_tuple = list(transformation_versions()[step_token])
+        current_tuple = list(transformation_tuple(step_token, node_key))
         closest: tuple[tuple[bool, int], tuple[Any, ...], list[str] | None] | None = None
         for order, doc in keyed:
             stale_tuple = doc.get("derivation_transformation") != current_tuple
@@ -2149,7 +2149,7 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 # keys. Compile is target-free in its store AND its key (R4-a PR-3): one Compile serves
 # every target.
 #
-# The transformation tuple's prompt contract is the READER's (`derivation.transformation_versions`):
+# The transformation tuple's prompt contract is the READER's (`derivation.transformation_tuple`):
 # a producer's templates are advisory, because validity is decided by the gates and the readers.
 #
 # An UPSTREAM output hash is always the `output_hash` of the SELECTED certified output —
@@ -3128,13 +3128,13 @@ def phase_derivation(repo_root: Path, *, node_key: str, step: str, **refs: str |
     """`{"derivation_key", "derivation_inputs", "transformation"}` of `(node_key, step)` NOW.
     The one record the conductor stamps on a launch, a step_result and (on pass) the
     certifying stage meta; `refs` are `phase_derivation_inputs`'s keyword refs."""
-    from tools.derivation import transformation_versions
+    from tools.derivation import transformation_tuple
     inputs = phase_derivation_inputs(repo_root, node_key=node_key, step=step, **refs)
     step_token = step.strip().lower()
     return {
-        "derivation_key": _derivation_key(step_token, inputs),
+        "derivation_key": _derivation_key(step_token, inputs, node_key=node_key),
         "derivation_inputs": inputs,
-        "transformation": list(transformation_versions()[step_token]),
+        "transformation": list(transformation_tuple(step_token, node_key)),
     }
 
 

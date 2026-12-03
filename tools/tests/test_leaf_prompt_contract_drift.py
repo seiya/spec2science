@@ -686,7 +686,7 @@ PINNED: dict[str, str] = {
     # effects apply to every language: `_resolve_exemplar_source` stops offering pure-50
     # exemplars, a `generate` run under pure-50 cannot be `--resume`d across it, and — the
     # version being a member of the compile, generate and validate transformation tuples
-    # (`tools/derivation.py` `transformation_versions`) — every node's Compile, Generate and
+    # (`tools/derivation.py` `transformation_tuple`) — every node's Compile, Generate and
     # Validate keys move, the Fortran nodes' included.
     "pure-51": "7c422cfc53f5a8477c7fca0e56b215828d9d1e0ff04cc5bc07cc24c717317deb",
     # pure-52 (issue #307 PR-3): the `cuda_cpp` fragments say what the device-trace gate cannot
@@ -1372,7 +1372,15 @@ PINNED_READER: dict[str, str] = {
     "generate-verify-17": "aaa2b462d8285c93c073c235677d1476cc83622dcec05eb4b560c8d8613dac80",
     # generate-verify-18 (issue #756; #750 O4 (a)): the harness reviewer judges code against
     # the spec — H2's route, H4 spec reflection, H4b output consistency; H9 deleted.
-    "generate-verify-18": "f6ad3bf2d0e5dc538c538469032d813cc8c4878fd624eea484fedac93b9b7c00",
+    # generate-verify-18 split by issue #750 PR-5 (O20) into one reader per reviewer shape, at
+    # the same version so that no derivation key moved; no text a reviewer reads changed. The
+    # digest it shipped with at 5ea8e52a, over the union of both reviewers' members, kept for the
+    # uniqueness check:
+    "generate-verify-18@5ea8e52a": "f6ad3bf2d0e5dc538c538469032d813cc8c4878fd624eea484fedac93b9b7c00",
+    # the default reviewer's members (`component`, `problem`), and the harness reviewer's
+    # (`infrastructure`), whose keys carry the `harness:` prefix (`_pin_key`):
+    "generate-verify-18": "9eb4e1caf0c905b43968b57b186fbf1c654014e9ff10a241c4b63361905cdb42",
+    "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",
@@ -1395,7 +1403,14 @@ PINNED_READER: dict[str, str] = {
     # and its constant: no reader set names them, and they stay for the uniqueness check.
 }
 _READER_CONSTANTS = {"compile": "COMPILE_VERIFY_CONTRACT_VERSION",
-                     "generate": "GENERATE_VERIFY_CONTRACT_VERSION"}
+                     "generate": "GENERATE_VERIFY_CONTRACT_VERSION",
+                     "generate.harness": "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION"}
+
+
+def _pin_key(reader: str, version: str) -> str:
+    """`reader`'s `version` as a `PINNED_READER` key: the harness reviewer's constant started at
+    the default one's value (issue #750 O20), so its entries carry a `harness:` prefix."""
+    return f"harness:{version}" if reader == "generate.harness" else version
 
 
 def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
@@ -1589,9 +1604,11 @@ def _dependency_facts_payload(language: str, detailed: bool) -> dict[str, object
     }]}
 
 
-# The keyed half of the contract (issue #574). A member is in phase P's reader digest when a READING
-# leaf of P reads it; a member a producer reads too is keyed here and read there, and a member only
-# a producer reads is advisory. A name is a top-level member of `_contract_tuple`, or
+# The keyed half of the contract (issue #574). A member is in reader R's digest when R reads it; a
+# reader is a phase's READING leaf, and `Generate.verify` is two, one per reviewer shape (issue #750
+# O20: `generate` reviews `component` and `problem` nodes, `generate.harness` `infrastructure`
+# ones). A member a producer reads too is keyed here and read there, and a member only a producer
+# reads is advisory. A name is a top-level member of `_contract_tuple`, or
 # `<member>/<key>` for the four members one digest cannot treat whole. Every name of the tuple is in
 # exactly one of the reader sets or `ADVISORY_MEMBERS`, so a new member is refused until someone
 # decides (`test_every_reader_member_is_a_member_of_the_whole_tuple`).
@@ -1606,18 +1623,27 @@ _EVERY_READER: frozenset[str] = frozenset({
     "codex_read_helper",
     "http_file_tool_declarations",
 })
-_FRAGMENT_PHASE = {"generate_verify.txt": "generate", "generate_verify_harness.txt": "generate"}
-READER_MEMBERS_BY_PHASE: dict[str, frozenset[str]] = {
+_FRAGMENT_READER = {"generate_verify.txt": "generate",
+                    "generate_verify_harness.txt": "generate.harness"}
+# What both `Generate.verify` reviewers read: the severity rubric (both context builders) and the
+# `DEPENDENCIES.md` seed (`_run_leaf_reviewer_substep`, every reviewer).
+_EVERY_GENERATE_READER: frozenset[str] = frozenset({
+    "generate_verify_severity_rubric_section",
+    "dependency_facts_render",
+    "external_library_facts_render",
+})
+READER_MEMBERS: dict[str, frozenset[str]] = {
     "compile": _EVERY_READER | {"templates/workshop_compile_verify.txt"},
-    "generate": _EVERY_READER | {
+    "generate": _EVERY_READER | _EVERY_GENERATE_READER | {
         "templates/workshop_generate_verify.txt",
+    },
+    # The runner-output contract and its two per-language slices are seeded to the harness
+    # reviewer alone (`PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("generate", "verify", "harness")]`).
+    "generate.harness": _EVERY_READER | _EVERY_GENERATE_READER | {
         "templates/workshop_generate_verify_harness.txt",
-        "generate_verify_severity_rubric_section",
         "runner_output_contract_document",
         "runner_output_binding_document",
         "capture_layout_document",
-        "dependency_facts_render",
-        "external_library_facts_render",
     },
 }
 ADVISORY_MEMBERS: frozenset[str] = frozenset({
@@ -1638,7 +1664,7 @@ _MEMBERS_READ_BY_KEY = ("templates", "system_prompts", "tool_surface_text")
 
 
 def _member_names(whole: dict[str, object]) -> set[str]:
-    """Every name `_reader_tuples` can select, fragments aside (`_FRAGMENT_PHASE` attributes them)."""
+    """Every name `_reader_tuples` can select, fragments aside (`_FRAGMENT_READER` attributes them)."""
     names: set[str] = set()
     for member, value in whole.items():
         if member == "language_fragments":
@@ -1656,7 +1682,7 @@ def _reader_tuples(tpl_dir: Path | None = None) -> dict[str, dict[str, object]]:
     fragments = whole["language_fragments"]
     assert isinstance(fragments, dict)
     out: dict[str, dict[str, object]] = {}
-    for phase, names in READER_MEMBERS_BY_PHASE.items():
+    for reader, names in READER_MEMBERS.items():
         selected: dict[str, object] = {}
         for name in sorted(names):
             member, _, key = name.partition("/")
@@ -1664,13 +1690,13 @@ def _reader_tuples(tpl_dir: Path | None = None) -> dict[str, dict[str, object]]:
             selected[name] = value[key] if key else value  # type: ignore[index]
         selected["language_fragments"] = {
             path: text for path, text in fragments.items()
-            if _FRAGMENT_PHASE.get(Path(path).name) == phase}
-        out[phase] = selected
+            if _FRAGMENT_READER.get(Path(path).name) == reader}
+        out[reader] = selected
     return out
 
 
-def _reader_digest(phase: str, tpl_dir: Path | None = None) -> str:
-    payload = json.dumps(_reader_tuples(tpl_dir)[phase], sort_keys=True, ensure_ascii=True)
+def _reader_digest(reader: str, tpl_dir: Path | None = None) -> str:
+    payload = json.dumps(_reader_tuples(tpl_dir)[reader], sort_keys=True, ensure_ascii=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -1735,36 +1761,41 @@ class PurePromptContractDriftTests(unittest.TestCase):
         )
 
     def test_each_reader_version_is_pinned_and_matches(self) -> None:
-        for phase, constant in _READER_CONSTANTS.items():
-            with self.subTest(phase=phase):
+        for reader, constant in _READER_CONSTANTS.items():
+            with self.subTest(reader=reader):
                 version = getattr(leaf_contract, constant)
                 self.assertEqual(
-                    _reader_digest(phase), PINNED_READER.get(version),
-                    f"{constant}={version!r} does not match its pin. What a reader of `{phase}` "
-                    f"reads moved, which re-derives that phase of every node: bump {constant} "
-                    f"(tools/leaf_contract.py), KEEP the entries of PINNED_READER and add "
-                    f"PINNED_READER['<new-version>'] = '{_reader_digest(phase)}', or revert the "
-                    "edit. A member only a producer reads belongs in ADVISORY_MEMBERS.")
+                    _reader_digest(reader), PINNED_READER.get(_pin_key(reader, version)),
+                    f"{constant}={version!r} does not match its pin. What the `{reader}` reader "
+                    f"reads moved, which re-derives that phase of every node it reviews: bump "
+                    f"{constant} (tools/leaf_contract.py), KEEP the entries of PINNED_READER and "
+                    f"add PINNED_READER[{_pin_key(reader, '<new-version>')!r}] = "
+                    f"'{_reader_digest(reader)}', or revert the edit. A member only a producer "
+                    "reads belongs in ADVISORY_MEMBERS.")
 
     def test_every_reader_member_is_a_member_of_the_whole_tuple(self) -> None:
         """Set identity both ways: every name of the tuple is classified exactly once as advisory
         or as some reader's, and no classification names something the tuple lacks."""
         names = _member_names(_contract_tuple())
-        readers = frozenset().union(*READER_MEMBERS_BY_PHASE.values())
+        readers = frozenset().union(*READER_MEMBERS.values())
         self.assertEqual(names, set(readers | ADVISORY_MEMBERS))
         self.assertEqual(readers & ADVISORY_MEMBERS, frozenset())
         self.assertEqual({path.rsplit("/", 1)[-1] for path in _contract_tuple()["language_fragments"]},  # type: ignore[union-attr]
-                         {*_FRAGMENT_PHASE, "generate_generate.txt",
+                         {*_FRAGMENT_READER, "generate_generate.txt",
                           "generate_generate_harness.txt"})
-        self.assertEqual(set(READER_MEMBERS_BY_PHASE), set(_READER_CONSTANTS))
+        self.assertEqual(set(READER_MEMBERS), set(_READER_CONSTANTS))
+        self.assertEqual(set(_FRAGMENT_READER.values()) - set(READER_MEMBERS), set())
 
     def test_the_reader_tables_follow_the_launch_tables(self) -> None:
         """A template attributed to a reader is one a reading pair launches on, read off the same
         naming the launch uses, so a reader's template cannot be classified advisory."""
         for step, substep in leaf_contract.WORKSHOP_READING_PAIRS:
             with self.subTest(step=step, substep=substep):
-                self.assertIn(f"templates/workshop_{step}_{substep}.txt",
-                              READER_MEMBERS_BY_PHASE[step])
+                self.assertIn(f"templates/workshop_{step}_{substep}.txt", READER_MEMBERS[step])
+        # the harness reviewer's template, read off the runtime's template table (issue #750 O20)
+        harness = ort._PROMPT_TEMPLATE_FILES["workshop generate.verify.harness"]
+        self.assertEqual({r for r, names in READER_MEMBERS.items()
+                          if f"templates/{harness}" in names}, {"generate.harness"})
         for step, substep in leaf_contract.WORKSHOP_PRODUCING_PAIRS:
             with self.subTest(step=step, substep=substep):
                 self.assertIn(f"templates/workshop_{step}_{substep}.txt", ADVISORY_MEMBERS)
@@ -1780,7 +1811,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
     def test_a_producer_only_edit_moves_no_reader_digest(self) -> None:
         """Done-when 3 at the pin: the whole digest moves, so a `leaf-N` is owed, and no reader
         digest does, so no certification is lost. A reader's own template is the control."""
-        readers = {phase: _reader_digest(phase) for phase in READER_MEMBERS_BY_PHASE}
+        readers = {reader: _reader_digest(reader) for reader in READER_MEMBERS}
         for relative in ("workshop_compile_generate.txt", "workshop_generate_generate.txt",
                          "workshop_escalate_diagnose.txt", "workshop_bundle_repair.txt",
                          "workshop_ir_repair.txt",
@@ -1797,18 +1828,22 @@ class PurePromptContractDriftTests(unittest.TestCase):
         with mock.patch.object(wc, "_gate_guards_section", return_value="other"):
             self.assertNotEqual(whole, _digest())
             self.assertEqual(readers, {phase: _reader_digest(phase) for phase in readers})
-        for relative, phase in (("workshop_compile_verify.txt", "compile"),
-                                ("workshop_generate_verify.txt", "generate"),
-                                ("backends/language/fortran/generate_verify.txt", "generate"),
-                                ("parallel_combination/generate_verify.txt", "generate")):
+        # Each reviewer's own text moves its reader alone (issue #750 O20).
+        for relative, reader in (
+                ("workshop_compile_verify.txt", "compile"),
+                ("workshop_generate_verify.txt", "generate"),
+                ("backends/language/fortran/generate_verify.txt", "generate"),
+                ("parallel_combination/generate_verify.txt", "generate"),
+                ("workshop_generate_verify_harness.txt", "generate.harness"),
+                ("backends/language/fortran/generate_verify_harness.txt", "generate.harness")):
             with self.subTest(relative), tempfile.TemporaryDirectory() as tmp:
                 edited = self._edited_templates(tmp, relative)
                 self.assertEqual(
-                    {phase}, {p for p in readers if readers[p] != _reader_digest(p, edited)})
+                    {reader}, {p for p in readers if readers[p] != _reader_digest(p, edited)})
 
     def test_a_shared_member_edit_moves_the_reader_digest_of_every_phase_that_reads_it(self) -> None:
         """Each row is a member more than one kind reads, moved at its authority."""
-        readers = {phase: _reader_digest(phase) for phase in READER_MEMBERS_BY_PHASE}
+        readers = {reader: _reader_digest(reader) for reader in READER_MEMBERS}
 
         def moved() -> set[str]:
             return {p for p in readers if readers[p] != _reader_digest(p)}
@@ -1821,9 +1856,9 @@ class PurePromptContractDriftTests(unittest.TestCase):
             self.assertEqual(moved(), set(readers))
         with mock.patch.object(wc, "_generate_verify_severity_rubric_section",
                                return_value="other"):
-            self.assertEqual(moved(), {"generate"})
+            self.assertEqual(moved(), {"generate", "generate.harness"})
         with mock.patch.object(ort, "_published_operations_lines", return_value=["other"]):
-            self.assertEqual(moved(), {"generate"})
+            self.assertEqual(moved(), {"generate", "generate.harness"})
 
     def test_the_dependency_facts_member_renders_the_fixed_text_it_pins(self) -> None:
         """The member is what it claims only if its payloads drive each branch of the renderer:

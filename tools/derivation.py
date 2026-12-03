@@ -37,7 +37,10 @@ each decision):
   (issue #284, R4-a PR-3).
 
 A phase's prompt contract enters through the version tuple by its READER's half: a producer's
-templates decide which valid output an attempt produces, and are advisory (issue #574).
+templates decide which valid output an attempt produces, and are advisory (issue #574). The
+`generate` reader is chosen per reviewer shape: an `infrastructure` node's Generate is reviewed
+by the harness reviewer, every other node's by the default one, and each has its own constant
+(issue #750 O20), so a harness reviewer's text moves the harness rows alone.
 
 `DERIVATION_KEY_VERSION` is the version of the KEY'S OWN construction (which inputs a phase
 hashes, in which shape). Changing that rule changes every key at once, which is the intended
@@ -97,25 +100,42 @@ VERDICT_VERSION = "verdict-24"   # `tools/verdict_evaluator.py` + `tools/primary
 DERIVATION_STEPS: tuple[str, ...] = ("compile", "generate", "build", "validate")
 
 
-def transformation_versions() -> dict[str, tuple[str, ...]]:
-    """The transformation version tuple of each phase.
+def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, ...]:
+    """The transformation version tuple of `step` for the node `node_key`: what
+    `derivation_key` hashes under `"transformation"`.
 
-    Resolved lazily (the import is of a module that must not be imported by this one at
-    load time for the runtime's own import order) and returned fresh, so a test that patches a
-    constant sees its patch. The tuple is what `derivation_key` hashes under `"transformation"`.
+    `generate`'s reader member is the node's reviewer shape (issue #750 O20): the harness
+    reviewer's `GENERATE_VERIFY_HARNESS_CONTRACT_VERSION` on an `infrastructure` node, the
+    default reviewer's `GENERATE_VERIFY_CONTRACT_VERSION` on every other. The kind is read off
+    the node key, as `Conductor._bundle_shape` reads it, never off the IR. The other steps
+    ignore `node_key`. `generate` without a node key raises: with a default, a caller that
+    forgot it would stamp and select a harness node under the default reviewer's version, and a
+    harness reviewer bump would leave that row standing.
+
+    Resolved lazily (the import is of a module that must not be imported by this one at load
+    time for the runtime's own import order), so a test that patches a constant sees its patch.
     """
     from tools.leaf_contract import (
         COMPILE_VERIFY_CONTRACT_VERSION,
         GENERATE_VERIFY_CONTRACT_VERSION,
+        GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
     )
-    # `validate` holds no reader contract since issue #724 PR-2 deleted `Validate.judge`: the
-    # judge's contract version and its raw-excerpt policy left the tuple with it.
-    return {
-        "compile": (COMPILE_VERIFY_CONTRACT_VERSION, COMPILE_INLINED_DOCUMENTS_VERSION),
-        "generate": (GENERATE_VERIFY_CONTRACT_VERSION, RENDER_VERSION),
-        "build": (BUILD_VERSION,),
-        "validate": (EXECUTE_VERSION, VERDICT_VERSION),
-    }
+    if step == "compile":
+        return (COMPILE_VERIFY_CONTRACT_VERSION, COMPILE_INLINED_DOCUMENTS_VERSION)
+    if step == "generate":
+        if not (isinstance(node_key, str) and node_key.strip()):
+            raise ValueError("transformation_tuple: the generate tuple is per reviewer shape "
+                             "and needs the node key")
+        harness = node_key.split("/", 1)[0].strip() == "infrastructure"
+        return (GENERATE_VERIFY_HARNESS_CONTRACT_VERSION if harness
+                else GENERATE_VERIFY_CONTRACT_VERSION, RENDER_VERSION)
+    if step == "build":
+        return (BUILD_VERSION,)
+    if step == "validate":
+        # no reader contract since issue #724 PR-2 deleted `Validate.judge`
+        return (EXECUTE_VERSION, VERDICT_VERSION)
+    raise ValueError(
+        f"transformation_tuple: unknown step {step!r}; expected one of {DERIVATION_STEPS}")
 
 
 def canonical_json_bytes(obj: Any) -> bytes:
@@ -173,24 +193,22 @@ def output_hash(artifact_hashes: Mapping[str, str], *, stage_dir: str) -> str:
     return sha256_hex(canonical_json_bytes(relative))
 
 
-def derivation_key(step: str, inputs: Mapping[str, Any]) -> str:
-    """The derivation key of `step` under `inputs`.
+def derivation_key(step: str, inputs: Mapping[str, Any], *, node_key: str | None = None) -> str:
+    """The derivation key of `step` under `inputs` for the node `node_key` (which `generate`
+    requires: `transformation_tuple`).
 
     `inputs` is the per-phase contract-input mapping the runtime resolves (hashes and
     identifiers only). The key hashes `{key_version, step, transformation, inputs}` canonically,
     so the same inputs under a different transformation version are a different derivation, and
     a change to the construction rule (`DERIVATION_KEY_VERSION`) moves every key."""
     step_token = str(step).strip().lower()
-    versions = transformation_versions()
-    if step_token not in versions:
-        raise ValueError(
-            f"derivation_key: unknown step {step!r}; expected one of {DERIVATION_STEPS}")
+    transformation = transformation_tuple(step_token, node_key)
     if not isinstance(inputs, Mapping):
         raise TypeError("derivation_key: inputs must be a mapping")
     payload = {
         "key_version": DERIVATION_KEY_VERSION,
         "step": step_token,
-        "transformation": list(versions[step_token]),
+        "transformation": list(transformation),
         "inputs": dict(inputs),
     }
     return sha256_hex(canonical_json_bytes(payload))

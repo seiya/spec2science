@@ -2,8 +2,8 @@
 
 What is PINNED here (set identity, by construction): the canonical serialisation, the key's
 payload shape (`key_version`, `step`, `transformation`, `inputs` and nothing else), the
-transformation tuple of each phase, output-hash order independence and its refusals, the
-first-differing-input walk, and selection policy v1. What is SAMPLED: the specific inputs
+transformation tuple of each phase and node kind, output-hash order independence and its
+refusals, the first-differing-input walk, and selection policy v1. What is SAMPLED: the specific inputs
 that move a key (one byte, one closure entry) — the per-phase input SETS are the runtime's
 (`test_orchestration_runtime.DerivationInputsTests`), not this module's.
 """
@@ -19,7 +19,12 @@ from tools import leaf_contract
 from tools.leaf_contract import (
     COMPILE_VERIFY_CONTRACT_VERSION,
     GENERATE_VERIFY_CONTRACT_VERSION,
+    GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
 )
+
+#: One node key per kind; `infrastructure` is the harness reviewer's shape (issue #750 O20).
+_NODE_KEYS = {"component": "component/a@0.1.0", "problem": "problem/p@0.2.0",
+              "infrastructure": "infrastructure/harness_h@0.1.0"}
 
 
 class CanonicalHashingTests(unittest.TestCase):
@@ -84,67 +89,98 @@ class OutputHashTests(unittest.TestCase):
             d.output_hash({f"{self._STAGE}/p": self._H}, stage_dir="")
 
 
+def _keys(inputs: dict) -> dict[tuple[str, str], str]:
+    """The key of every `(step, node kind)`."""
+    return {(s, kind): d.derivation_key(s, inputs, node_key=nk)
+            for s in d.DERIVATION_STEPS for kind, nk in _NODE_KEYS.items()}
+
+
 class DerivationKeyTests(unittest.TestCase):
-    def test_transformation_versions_per_phase(self) -> None:
-        """The version tuple of each phase, member by member — a member dropped from one
-        tuple would silently stop that phase's key from moving with it."""
-        self.assertEqual(d.transformation_versions(), {
-            "compile": (COMPILE_VERIFY_CONTRACT_VERSION, d.COMPILE_INLINED_DOCUMENTS_VERSION),
-            "generate": (GENERATE_VERIFY_CONTRACT_VERSION, d.RENDER_VERSION),
-            "build": (d.BUILD_VERSION,),
-            # Issue #724 PR-2 (decision O10): the judge's contract version and its raw-excerpt
-            # policy left the tuple with `validate.judge`.
-            "validate": (d.EXECUTE_VERSION, d.VERDICT_VERSION),
-        })
-        self.assertEqual(set(d.transformation_versions()), set(d.DERIVATION_STEPS))
+    def test_the_transformation_tuple_per_step_and_node_kind(self) -> None:
+        """The version tuple of each phase, member by member and per reviewer shape — a member
+        dropped from one tuple would silently stop that phase's key from moving with it."""
+        for kind, nk in _NODE_KEYS.items():
+            with self.subTest(kind=kind):
+                reader = (GENERATE_VERIFY_HARNESS_CONTRACT_VERSION if kind == "infrastructure"
+                          else GENERATE_VERIFY_CONTRACT_VERSION)
+                self.assertEqual({s: d.transformation_tuple(s, nk) for s in d.DERIVATION_STEPS}, {
+                    "compile": (COMPILE_VERIFY_CONTRACT_VERSION,
+                                d.COMPILE_INLINED_DOCUMENTS_VERSION),
+                    "generate": (reader, d.RENDER_VERSION),
+                    "build": (d.BUILD_VERSION,),
+                    # Issue #724 PR-2 (decision O10): the judge's contract version and its
+                    # raw-excerpt policy left the tuple with `validate.judge`.
+                    "validate": (d.EXECUTE_VERSION, d.VERDICT_VERSION),
+                })
+        # the steps that read no reviewer shape need no node key
+        for s in ("compile", "build", "validate"):
+            self.assertEqual(d.transformation_tuple(s), d.transformation_tuple(s, "problem/p@1"))
+        for nk in (None, "", "  "):
+            with self.subTest(node_key=nk), self.assertRaisesRegex(ValueError, "node key"):
+                d.transformation_tuple("generate", nk)
+        with self.assertRaisesRegex(ValueError, "unknown step"):
+            d.transformation_tuple("assemble", "problem/p@1")
 
     def test_a_producer_contract_bump_moves_no_key(self) -> None:
         """Issue #574: the recorded whole-contract version is advisory."""
         inputs = {"x": "sha256:" + "1" * 64}
-        before = {s: d.derivation_key(s, inputs) for s in d.DERIVATION_STEPS}
+        before = _keys(inputs)
         with mock.patch.object(leaf_contract, "LEAF_PROMPT_CONTRACT_VERSION", "leaf-999"):
-            self.assertEqual(before, {s: d.derivation_key(s, inputs) for s in d.DERIVATION_STEPS})
+            self.assertEqual(before, _keys(inputs))
 
-    def test_a_reader_contract_bump_moves_only_its_phases_key(self) -> None:
+    def test_a_reader_contract_bump_moves_only_its_readers_keys(self) -> None:
+        """Issue #750 O20: each `Generate.verify` constant moves the `generate` key of the node
+        kinds its reviewer reads, and nothing else."""
         inputs = {"x": "sha256:" + "1" * 64}
-        before = {s: d.derivation_key(s, inputs) for s in d.DERIVATION_STEPS}
-        for constant, phase in (("COMPILE_VERIFY_CONTRACT_VERSION", "compile"),
-                                ("GENERATE_VERIFY_CONTRACT_VERSION", "generate")):
+        before = _keys(inputs)
+        for constant, moves in (
+                ("COMPILE_VERIFY_CONTRACT_VERSION",
+                 {("compile", k) for k in _NODE_KEYS}),
+                ("GENERATE_VERIFY_CONTRACT_VERSION",
+                 {("generate", "component"), ("generate", "problem")}),
+                ("GENERATE_VERIFY_HARNESS_CONTRACT_VERSION", {("generate", "infrastructure")})):
             with self.subTest(constant=constant), mock.patch.object(
                     leaf_contract, constant, "reader-999"):
-                moved = {s for s in d.DERIVATION_STEPS
-                         if d.derivation_key(s, inputs) != before[s]}
-                self.assertEqual(moved, {phase})
+                after = _keys(inputs)
+                self.assertEqual({k for k in before if after[k] != before[k]}, moves)
         # `validate` holds no reader constant since issue #724 PR-2; its two deterministic
         # versions move its key alone.
         for constant in ("EXECUTE_VERSION", "VERDICT_VERSION"):
             with self.subTest(constant=constant), mock.patch.object(d, constant, "det-999"):
-                moved = {s for s in d.DERIVATION_STEPS
-                         if d.derivation_key(s, inputs) != before[s]}
-                self.assertEqual(moved, {"validate"})
+                after = _keys(inputs)
+                self.assertEqual({k for k in before if after[k] != before[k]},
+                                 {("validate", k) for k in _NODE_KEYS})
 
     def test_key_is_the_canonical_hash_of_exactly_four_fields(self) -> None:
         inputs = {"spec": {"tests": "sha256:" + "1" * 64}, "closure": []}
         expected = d.sha256_hex(d.canonical_json_bytes({
             "key_version": d.DERIVATION_KEY_VERSION,
             "step": "compile",
-            "transformation": list(d.transformation_versions()["compile"]),
+            "transformation": list(d.transformation_tuple("compile")),
             "inputs": inputs,
         }))
         self.assertEqual(d.derivation_key("compile", inputs), expected)
         self.assertEqual(d.derivation_key(" Compile ", inputs), expected)
+        nk = _NODE_KEYS["infrastructure"]
+        self.assertEqual(d.derivation_key("generate", inputs, node_key=nk),
+                         d.sha256_hex(d.canonical_json_bytes({
+                             "key_version": d.DERIVATION_KEY_VERSION, "step": "generate",
+                             "transformation": list(d.transformation_tuple("generate", nk)),
+                             "inputs": inputs})))
 
     def test_key_is_deterministic_and_moves_with_one_byte(self) -> None:
         base = {"spec": {"controlled_spec": "sha256:" + "1" * 64, "tests": "sha256:" + "2" * 64},
                 "closure": [{"node_key": "component/a@0.1.0", "ir": "sha256:" + "3" * 64}]}
-        self.assertEqual(d.derivation_key("generate", base), d.derivation_key("generate", dict(base)))
+
+        def key(inputs: dict) -> str:
+            return d.derivation_key("generate", inputs, node_key="problem/p@0.2.0")
+        self.assertEqual(key(base), key(dict(base)))
         moved = json.loads(json.dumps(base))
         moved["spec"]["controlled_spec"] = "sha256:" + "1" * 63 + "0"
-        self.assertNotEqual(d.derivation_key("generate", base), d.derivation_key("generate", moved))
+        self.assertNotEqual(key(base), key(moved))
         closure_moved = json.loads(json.dumps(base))
         closure_moved["closure"][0]["ir"] = "sha256:" + "4" * 64
-        self.assertNotEqual(d.derivation_key("generate", base),
-                            d.derivation_key("generate", closure_moved))
+        self.assertNotEqual(key(base), key(closure_moved))
 
     def test_key_moves_with_each_version_axis_and_the_step(self) -> None:
         inputs = {"x": "sha256:" + "1" * 64}

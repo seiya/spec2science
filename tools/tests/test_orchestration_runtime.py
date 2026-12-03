@@ -19669,6 +19669,36 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                     # whose own stamp is stale first.
                     self.assertIn("derivation_key_mismatch:transformation", detail["reason"])
 
+    def test_each_generate_reader_constant_refuses_the_rows_its_reviewer_read(self) -> None:
+        """Issue #750 O20 through the production predicate, on stamped artifacts: the harness
+        reviewer's constant refuses the `infrastructure` node's own Generate and leaves a
+        `component`'s own key standing (the component falls only through the harness, a closure
+        member whose output it binds); the default reviewer's constant refuses the component's
+        own Generate and leaves the harness certified. A stamp or a selection that dropped the
+        node key raises; one that read a fixed kind fails here."""
+        from tools import leaf_contract
+        from tools.tests.orchestration_fixtures import ensure_target_harness_certified
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed(repo_root)
+            harness = ensure_target_harness_certified(repo_root, "orch_user", _TP)
+            self.assertTrue(harness.startswith("infrastructure/"))
+            own = "derivation_key_mismatch:transformation"
+            with mock.patch.object(leaf_contract, "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION",
+                                   "generate-verify-harness-999"):
+                ok, detail = self._certified(repo_root, harness, "generate")
+                self.assertEqual((ok, detail["reason"]), (False, own))
+                ok, detail = self._certified(repo_root, self.DEP, "generate")
+                self.assertFalse(ok)
+                self.assertTrue(detail["reason"].startswith(
+                    f"derivation_inputs_unresolvable: dependency {harness} "), detail["reason"])
+            with mock.patch.object(leaf_contract, "GENERATE_VERIFY_CONTRACT_VERSION",
+                                   "generate-verify-999"):
+                for step in ("generate", "build", "validate"):
+                    self.assertTrue(self._certified(repo_root, harness, step)[0], step)
+                ok, detail = self._certified(repo_root, self.DEP, "generate")
+                self.assertEqual((ok, detail["reason"]), (False, own))
+
     def test_a_stamp_whose_tuple_differs_is_diagnosed_as_transformation_before_any_input(
             self) -> None:
         """An input that differs under the current tuple is named. Under another tuple the tuple
@@ -22531,7 +22561,7 @@ class DerivationInputsTests(unittest.TestCase):
             self.assertEqual(record["derivation_key"], tools_derivation.derivation_key(
                 "compile", record["derivation_inputs"]))
             self.assertEqual(record["transformation"],
-                             list(tools_derivation.transformation_versions()["compile"]))
+                             list(tools_derivation.transformation_tuple("compile", self._NK)))
             # The recorded tuple is the STEP's own, for every step (round-1 mutant: compile's
             # tuple recorded on every step survived — the key stayed right, the record lied).
             full_repo = Path(tempfile.mkdtemp(dir=tmp))
@@ -22541,7 +22571,9 @@ class DerivationInputsTests(unittest.TestCase):
                     rec = ort.phase_derivation(full_repo, node_key=self._NK, step=step,
                                                target=_TP, **self._own(full))
                     self.assertEqual(rec["transformation"],
-                                     list(tools_derivation.transformation_versions()[step]))
+                                     list(tools_derivation.transformation_tuple(step, self._NK)))
+                    self.assertEqual(rec["derivation_key"], tools_derivation.derivation_key(
+                        step, rec["derivation_inputs"], node_key=self._NK))
             doc = ort._stamp_certification(
                 repo, step="compile",
                 required_outputs=[f"{refs['ir_ref']}/spec.ir.yaml", refs["ir_meta"]],

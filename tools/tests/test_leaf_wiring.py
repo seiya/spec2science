@@ -1311,6 +1311,7 @@ class PureRenderTests(unittest.TestCase):
             "pure_context_assembly_failed": "workflow_conductor.py",
             "LEAF_PROMPT_CONTRACT_VERSION": "leaf_contract.py",
             "GENERATE_VERIFY_CONTRACT_VERSION": "leaf_contract.py",
+            "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION": "leaf_contract.py",
         }
         for name, module in sources.items():
             self.assertIn(name, note,

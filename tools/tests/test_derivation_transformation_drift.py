@@ -3084,28 +3084,39 @@ class InlinedDocumentCensusTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(f'"{member}":', tuple_source)
 
-    def test_every_contract_row_a_reader_reads_is_in_that_phases_reader_set(self) -> None:
-        """A key classified `contract` that a READING substep is seeded is keyed: the reader
-        digest of its phase holds the member, read off the launch tables (issue #574)."""
+    def test_every_contract_row_a_reader_reads_is_in_that_readers_set(self) -> None:
+        """A key classified `contract` is in a reader's digest exactly when that reader is seeded
+        it, read off the launch tables (issue #574). A reader is a reading pair, and for
+        `generate.verify` a reviewer shape (issue #750 O20): the by-shape row is the harness
+        reviewer's. The converse is what keeps the split worth anything — a table listing every
+        member under both generate readers would pass the first half."""
         from tools.tests import test_leaf_prompt_contract_drift as drift
         member = {
             "severity_rubric_document": "generate_verify_severity_rubric_section",
-            "runner_output_contract_document": {"generate": "runner_output_contract_document"},
+            "runner_output_contract_document": "runner_output_contract_document",
         }
-        tables = [*ort.PURE_CONTEXT_REQUIRED_KEYS.items(),
-                  *((key[:2], keys) for key, keys in ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE.items())]
+        tables = [*(((step, substep), step, keys)
+                    for (step, substep), keys in ort.PURE_CONTEXT_REQUIRED_KEYS.items()),
+                  *(((step, substep), f"{step}.{shape}", keys)
+                    for (step, substep, shape), keys
+                    in ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE.items())]
         seen = set()
-        for (step, substep), keys in tables:
-            if (step, substep) not in leaf_contract.WORKSHOP_READING_PAIRS:
+        readers = set()
+        for pair, reader, keys in tables:
+            if pair not in leaf_contract.WORKSHOP_READING_PAIRS:
                 continue
-            for key in keys:
-                if INLINED_DOCUMENT_CLASS.get(key) != "contract":
-                    continue
-                name = member[key] if isinstance(member[key], str) else member[key][step]
-                seen.add(key)
-                with self.subTest(step=step, key=key):
-                    self.assertIn(name, drift.READER_MEMBERS_BY_PHASE[step])
+            readers.add(reader)
+            for key, name in member.items():
+                seeded = key in keys
+                seen.update({key} if seeded else set())
+                with self.subTest(reader=reader, key=key):
+                    self.assertEqual(name in drift.READER_MEMBERS[reader], seeded)
         self.assertEqual(seen, set(member))
+        self.assertEqual(readers, set(drift.READER_MEMBERS))
+        self.assertEqual({k for k, v in INLINED_DOCUMENT_CLASS.items() if v == "contract"
+                          and any(k in keys for pair, _, keys in tables
+                                  if pair in leaf_contract.WORKSHOP_READING_PAIRS)},
+                         set(member))
 
     def test_the_compile_docs_rows_are_the_pinned_table(self) -> None:
         self.assertEqual({k for k, v in INLINED_DOCUMENT_CLASS.items() if v == "compile-docs"},

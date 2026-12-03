@@ -5801,7 +5801,7 @@ class RefusalStandInTest(unittest.TestCase):
 
     # One expression per raise site of `UndefinedValueError` (nx = 4 on the case; `initial.h`
     # is empty on the zero-extent case).
-    _UNDEFINED = {
+    _UNDEFINED: ClassVar[dict[str, tuple[str, int]]] = {
         "a division by zero": ("1 / (inputs.grid.nx - 4)", 4),
         "a non-finite operator result": ("1e308 * 10 * inputs.grid.nx", 4),
         "a non-finite function result": ("log(inputs.grid.nx - 4)", 4),

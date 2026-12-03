@@ -8961,8 +8961,8 @@ class Conductor:
             "ir_document": self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir"),
             # The target the source was generated for (issue #284) — the producer's own
             # document. H9, which judged the bundle's `target_lowering_plan` against it, went
-            # with issue #756; the seed stays until the per-shape reader constants (#750 O20,
-            # OQ-2).
+            # with issue #756. Kept (issue #750 PR-5, OQ-3 (a)): H8 judges formatting by the
+            # rules for the declared language, which the profile states.
             "target_profile": self._leaf_target_profile_document(),
             "runner_output_contract_document": self._runner_output_contract_with_binding(
                 contract_text),
