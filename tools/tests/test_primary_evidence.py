@@ -5876,11 +5876,18 @@ class RefusalStandInTest(unittest.TestCase):
                                     for m in pe.drive_violations(ir, kind="problem")))
 
     def test_a_dims_token_never_reads_a_stand_in(self) -> None:
-        """The dims pre-pass is not spared: an extent is never a stand-in."""
+        """The dims pre-pass is not spared: an extent is never a stand-in. The extent dummy `nx`
+        is bound to `derived.m`, a number on the cases a `pass` test targets and undefined on
+        the `xfail`-only case `d`, which is refused by THAT binding (a pre-pass that took the
+        stand-in would give `h` the extent 1 and the case would fail elsewhere or pass)."""
         ir = self._ir({"m": "1 / (inputs.grid.nx - 4)"})
-        ir["public_api"]["signatures"][0]["signature"]["args"][3]["dims"] = ["derived.m"]
-        with self.assertRaises(pe.PrimaryEvidenceError):
-            pe.evaluate_case_inputs(ir)
+        for case in ir["case"]["test_case_set"][:-1]:
+            case["derived"]["m"] = "inputs.grid.nx"
+        ir["drive"]["step"]["arguments"]["nx"] = "derived.m"
+        self.assertEqual(pe.drive_violations(ir, kind="problem"), [
+            "(c) case 'd': drive.step.arguments.h (state.h): dims token 'nx' names dummy 'nx', "
+            "bound to derived.m: an extent resolves only through a dummy bound to "
+            "inputs.<path>, a scalar derived.<name> or a number"])
         self.assertEqual(pe.evaluate_case_inputs(self._ir({"m": "1 / (inputs.grid.nx - 4)"}))[
             "d"]["derived.m"], pe.REFUSAL_STAND_IN)
 
