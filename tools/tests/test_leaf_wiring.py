@@ -3183,6 +3183,9 @@ class PureRenderTests(unittest.TestCase):
                 # what a finding names
                 ("names two things: the sentence of the Controlled Spec, the tests or the "
                  "seeded runner-output contract"),
+                ("and a call, a case or a file those documents give a behaviour to (an input "
+                 "they accept, or one whose refusal they state) on which what the sources "
+                 "return, write or refuse differs from that sentence."),
                 # the bound governs the checklist, and leaves alone the fails no output shows
                 # and the input side (round 1: without these a reviewer reads H5 / H7b and a
                 # `major` as dismissed)
@@ -3190,6 +3193,14 @@ class PureRenderTests(unittest.TestCase):
                 ("A fail an item above states whatever the output comes to needs no such input "
                  "and is a finding wherever the sources do it"),
                 "H7b's literal, copy or default in place of what a getter returned",
+                # round 2: an added refusal (H4) and a stated cost hold without an output
+                # difference, as the producer's rule (12) and the spec's cost sentence say
+                "H4's operation, branch, refusal or dependency call the documents omit",
+                "H5's local re-implementation of a published operation",
+                "and a departure from a cost the Controlled Spec states.",
+                # the exclusion list is one, and reach is measured by the documents' calls
+                ("Not findings: style, naming, comments and code structure, a helper branch "
+                 "that no call or case the documents give a behaviour to can reach included"),
                 ("An input-side finding (above) names the input at fault and the sentence it "
                  "lacks or contradicts instead."),
                 # an ABSENCE on silent input is not a finding; an added refusal stays one (H4)
