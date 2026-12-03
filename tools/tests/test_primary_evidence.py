@@ -5779,6 +5779,18 @@ class LoopTimeArgumentsTest(unittest.TestCase):
                     "q": "1 / (inputs.grid.nx - 4)", "n_step": n_step, "dt": 0.0}
                 self._refused_on_evaluation(
                     ir, "d", f"drive.loop.n_step (derived.n_step) is {got!r}, not an integer >= 1")
+        # `docs/TESTS.md`: `dt` stated and `n_step` derived from it. A negative `dt` gives an
+        # `n_step` below 1, refused; a `dt` of 0 gives the stand-in, an `n_step` of 1.
+        n_step = "(inputs.time.t_end - inputs.time.t_start) / derived.dt"
+        for dt, refusal in ((-0.5, "drive.loop.n_step (derived.n_step) is -2.0, not an integer >= 1"),
+                            (0.0, None)):
+            with self.subTest(dt=dt):
+                ir = self._guard_toy({"d": dt}, t_end=3.5)
+                ir["case"]["test_case_set"][-1]["derived"] = {"dt": dt, "n_step": n_step}
+                if refusal is not None:
+                    self._refused_on_evaluation(ir, "d", refusal)
+                else:
+                    self.assertEqual(pe.evaluate_case_inputs(ir)["d"]["derived.n_step"], 1)
 
     def test_the_outcome_is_read_as_the_schema_and_the_verdict_read_it(self) -> None:
         """R6-4's sibling: `XFAIL` is admitted by the schema gate and the verdict, so it is an
