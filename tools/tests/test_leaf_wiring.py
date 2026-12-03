@@ -1013,9 +1013,13 @@ class PureRenderTests(unittest.TestCase):
         #     operation the sources must compute (V2 held it at Compile until #737). (1) it is
         #     chosen by repair: no re-run of the producer can supply missing spec math. (3) it
         #     names an input, reachable (no gate makes it so), and RUNBOOK §3-1's row routes it
-        #     to `Spec`. (9) `minor`'s "a missing or added result-changing operation" is a code
-        #     defect against stated math, not missing math. (2), (4)-(8) unchanged.
-        "generate": "3e74d1b3591746616a3101a8c72e62212101f34f75bdeaeb0b3d70b3f996a954",
+        #     to `Spec`. (8) the model template's input side now has two kinds, the
+        #     contradiction and the missing math, both `major`; the harness template defers to
+        #     the `major` bullet's list. (9) `major` lists inputs only (a contradiction, missing
+        #     math, an IR defect); `minor`'s "a missing or added result-changing operation" is
+        #     a code defect against stated math, not missing math. The bullet's last sentence
+        #     names "the contradiction or the missing math". (2), (4)-(7) unchanged.
+        "generate": "737dbc07f3b84860ce20503a9d0e8ece6eccc191b6e3c5a8f1eced0ea4596b1f",
     }
 
     def test_each_rubric_section_number_is_a_heading_of_its_phase_doc(self) -> None:
@@ -1519,8 +1523,11 @@ class PureRenderTests(unittest.TestCase):
         # the rubric for the value; nothing assigned. Re-keyed (issue #724 PR-3 round 3): the
         # "subject question is open" clause now says that of `Compile`'s rubric and names
         # `Generate`'s input-side cases. READ: still routing and a pointer; nothing assigned.
+        # Re-keyed (issue #737 review round 4): both of its restatements of `Generate`'s
+        # input-side cases name the spec that states nowhere an operation's defining math.
+        # READ: still routing and a pointer; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #17c914289c78"),
+         " #ea597c8b95f1"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
@@ -1564,9 +1571,12 @@ class PureRenderTests(unittest.TestCase):
         # `Generate.verify` `major` by the input it names (the IR, which only the harness
         # reviewer can name; a contradiction between `controlled_spec.md` and `tests.md`,
         # repaired by the operator). It points at §Severity of a finding for the value. READ:
-        # it routes; nothing assigned.
+        # it routes; nothing assigned. Re-keyed (issue #737 review round 4): the model
+        # reviewer's `major` also names a `controlled_spec.md` that states nowhere an
+        # operation's defining math, repaired by the operator the same way. READ: it routes;
+        # nothing assigned.
         ("docs/workflow/phases/phase_02_generate.md: - A `Generate.verify` `major` names an "
-         "input (§Severity of a #f7f20e152773"),
+         "input (§Severity of a #0b702f5b20c3"),
         # The two verifier `SKILL`s' routing lines stood here until Z4 (issue #171). Both files
         # are deleted with the agentic leaf: no leaf reads a `SKILL`, so the lines are not
         # on a leaf-read surface any more and there is nothing left to allowlist.
