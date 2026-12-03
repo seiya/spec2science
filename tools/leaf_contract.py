@@ -88,34 +88,37 @@ COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
 # the harness reviewer's H2 files a runtime input the spec and tests give no role under it.
 GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # The harness reviewer's (`workshop_generate_verify_harness.txt`, `infrastructure` nodes): its
-# history up to `generate-verify-18` is the constant above's. Its next value is
-# `generate-verify-harness-19`, so that a version name names one reader.
-# Before bumping this for a change to H7b of `workshop_generate_verify_harness.txt`: three seeded
-# defects in a harness's reading operations (a case emitting its own literals, a getter returning
-# a default, a refused read keeping the previous case) pass every host predicate, and a replayed
-# `Generate.verify` stopped each, citing H7b, in one sample each on claude
-# (https://github.com/seiya/spec2science/issues/589#issuecomment-6767847531). Narrowing H7b was
-# not measured; replay the three mutations recorded there against the new text.
+# history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`
+# on, a version name names one reader.
+# H7b (issue #589): three seeded defects in a harness's reading operations (a case emitting its
+# own literals, a getter returning a default, a refused read keeping the previous case) pass every
+# host predicate, and a replayed `Generate.verify` stopped each, citing H7b, in one sample each on
+# claude (https://github.com/seiya/spec2science/issues/589#issuecomment-6767847531). Before a
+# change that could narrow H7b ships, replay those three mutations against the new text, as
+# `generate-verify-harness-19` did.
 # `generate-verify-harness-19` (issue #757): the harness reviewer states what a finding is — a
 # sentence of the reviewed documents and an input they give behaviour to on which the sources
 # differ; a checklist fail no output shows (H1, H2, H4's additions, H4b, H5, H6, H7b, H10, a stated
 # cost) needs no such input, and an input-side finding names the input — and what is not one:
-# style, structure and helper branches
-# no documented call reaches, performance the spec states no cost for, the absence of a check, a
-# refusal or a report on an input or event the documents are silent on (the producer's rule (12)
-# tells it to add nothing there), the range of a stated expression or of an unbounded count, and
-# a read of an argument the documents call unread. A stated refusal the sources do not make stays
-# a finding at the ends of an argument's range and where the expression deciding it overflows. H7b's sentence is unchanged, and the paragraph
-# names H7b's fails as findings whatever the snapshot comes to. Measured before it shipped
-# (issue #757's pull request, replays of `harness_scale_cpu_mpi`'s certified source on codex
-# gpt-6.2-sol, `generate.verify` at effort `high`, one repetition per mutant, V-1 and V-3 on the
-# paragraph as it stood after review round 1): the three H7b mutations above, re-written for that
-# source and each passing the host's predicates as the certified source does, were each named; so were #750 M-H's four seeded mutants and the three
-# recorded defects of its `src_20261126_002`. On the final text the unmutated source drew 7 and 9
-# findings (15 and 15 under #750 M-H's variant template): stated refusals an overflow bypasses,
-# a real gather defect, the stated linear capture cost, an added `walltime_sec` refusal (H4), and
-# case files outside §6's grammar, which §6 says the case reader refuses (kept as findings by the
-# operator's decision on #757, though the host never writes such a file).
+# style, structure and helper branches no documented call reaches, performance the spec states no
+# cost for, the absence of a check, a refusal or a report on an input or event the documents are
+# silent on (the producer's rule (12) tells it to add nothing there), the range of a stated
+# expression or of an unbounded count, and a read of an argument the documents call unread. A
+# stated refusal the sources do not make stays a finding at the ends of an argument's range and
+# where the expression deciding it overflows. H7b's sentence is unchanged.
+# Measured before it shipped (issue #757's pull request, which carries the table: replays of
+# `harness_scale_cpu_mpi`'s certified source on codex gpt-6.2-sol, `generate.verify` at effort
+# `high`, one repetition per mutant). On the paragraph as it stood after review round 1, the three
+# H7b mutations above were each named — re-written for that source, each leaves every capture but
+# the run's timing fields byte-identical to the certified source's at 4 and 1 ranks, so it passes
+# the host's predicates as that source does (inferred; the predicates were not run) — and so were
+# #750 M-H's four seeded mutants and the three recorded defects of its `src_20261126_002`. On the
+# final text the unmutated source drew 7 and 9 findings (15 and 15 under #750 M-H's variant
+# template): stated refusals an overflow bypasses, a real gather defect, the stated linear capture
+# cost, an added `walltime_sec` refusal (H4), a case file outside §6's grammar, and a getter that
+# answers a name the case does not hold. The case-file findings stay findings by the operator's
+# decision recorded in that pull request, though the host never writes such a file; the plan's
+# V-2 criterion counted them as an excluded class, so the final text does not meet it.
 GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-19"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
