@@ -3553,9 +3553,9 @@ def _validate_io_contract_file(
         # ONE `state_snapshots` entry. Every runtime reader of the schema — the runner
         # renderer, the post-execute
         # requirement details, the schema author — takes the FIRST entry; a second one would be
-        # read by nothing at runtime while this validator's own union over entries admitted its
-        # names, so a declared state could satisfy the ⊆ clause below through an entry no
-        # runner captures (a round-3 reviewer constructed it; zero occurrences in the corpus).
+        # read by nothing at runtime, so a variable declared only there would look declared and
+        # be captured by nothing (a round-3 reviewer constructed it against the `algorithm`
+        # state-variable clause issue #737 deleted; zero occurrences in the corpus).
         if snapshot_variables or snapshot_required:
             violations.append(
                 f"{contract_path}:raw_requirements.required_evidence[{idx}] declares "

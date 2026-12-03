@@ -1245,7 +1245,7 @@ PINNED: dict[str, str] = {
     # writes no `algorithm` section and is seeded no `algorithm` example; `Generate.generate`'s
     # rule 5 and the two language fragments decide a dependency call's sink from the
     # `Controlled Spec`; V9's route admits a `state` binding; the harness leaves read the spec.
-    "leaf-112": "2a422bc8bc7f8059495a8be46812ad7ece9ec0b6156ea89c10e7e9f53ac969e4",
+    "leaf-112": "9a26a3594ed7d153bb1f1cca6e4e687ab978789d2dce438fedb68874a48b60cd",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

@@ -6919,9 +6919,11 @@ class Conductor:
     #: `impl_defaults` held the target (toolchain, hardware class, parallel model) and the
     #: lowering knobs until R4-a PR-3 (issue #284). `algorithm` restated the `Controlled Spec`'s
     #: algorithm until issue #737; `Generate` reads it from `controlled_spec.md`, and no gate or
-    #: reader of the IR is left for the section. Without the refusal `Compile.static` would
-    #: tolerate it as an unknown key, and an unchecked restatement would sit in the document
-    #: `generate.generate` is seeded whole.
+    #: reader of the IR is left for the section. The refusal is repair guidance for the change,
+    #: not a defense: a producer that writes the section from an earlier exemplar gains nothing
+    #: toward done by it, and the refusal points it at the deletion in one warm repair rather
+    #: than leaving an unchecked restatement in the document `generate.generate` is seeded
+    #: whole (the same text under another key is an unknown key and passes).
     _LEAF_IR_FORBIDDEN_SECTIONS: ClassVar[dict[str, str]] = {
         "impl_defaults": (
             "the IR is target-free — the toolchain, hardware and parallel model are the host's "

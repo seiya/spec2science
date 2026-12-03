@@ -8393,6 +8393,23 @@ end program shallow_water2d_runner
         }
         return io
 
+    def test_compile_stage_refuses_a_second_state_snapshots_entry(self) -> None:
+        """Every runtime reader takes the FIRST `state_snapshots` entry, so a second one with a
+        different schema would declare variables nothing captures. `Compile.static` refuses it.
+        This row was part of the `algorithm` state-variable test issue #737 deleted with that
+        clause; the refusal survived it, so its compile-stage row is kept here (round 2, the
+        Codex pass)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            io = self._io_contract_with_predicates([self._primary_predicate(value=0.1)])
+            io["raw_requirements"]["required_evidence"].append({
+                "artifact": "state_snapshots", "required": True,
+                "schema": {"variables": [{"name": "zz_uncaptured", "shape_expr": "[2,2]"}],
+                           "time_variable": "t", "time_shape_expr": "scalar"}})
+            v = self._compile_with_io_contract(Path(tmp), io)
+            hits = [x for x in v if "declares state_snapshots a second time" in x]
+            self.assertEqual(1, len(hits), v)
+            self.assertIn("required_evidence[1] declares", hits[0])
+
     def test_compile_predicate_gate_accepts_valid_dsl(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             # Note: the ordered-op threshold must be a YAML float (a decimal point). Bare
@@ -10030,11 +10047,14 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         correct IR `major` on it (#754, BF). Both readers are checked, the reviewer's phase
         contract and the producer's rule (8). Round 1 of issue #737 widened both: a state
         whose initial fields Compile wrote from a profile selector routes it, every `drive`
-        member that names an input path counts, and only an input whose value differs between
-        the cases needs a `drive` reference at all — the certified `shallow_water2d` IRs carry
+        member that names an input path counts, and an input the `Controlled Spec` fixes inside
+        an operation with the same value in every case needs no `drive` reference — the certified `shallow_water2d` IRs carry
         per-case profile selectors and a constant `boundary.kind` that no `drive` member names.
-        The phrases are pinned, not just the tokens: the Route line names `state.<var>` once
-        per clause, so a token check survives the loss of a clause."""
+        Round 2 stated the Route as a principle with its forms as examples, because each list
+        missed a certified encoding: a dt-rule selector resolved into `derived`, a
+        `channel_axis` the spec passes as `along_axis`, a `drive.step` list's per-case entry.
+        The phrases are pinned, not just the tokens, so the loss of
+        one clause is seen."""
         repo_root = Path(vps.__file__).resolve().parent.parent
         contract = (repo_root / "docs/workflow/phases/phase_01_compile.md").read_text(
             encoding="utf-8")
@@ -10045,10 +10065,12 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         rule8 = template[template.index(" (8) "):template.index(" (9) ")]
         for where, text in (("phase_01_compile.md V9 Route", route[0]),
                             ("workshop_compile_generate.txt rule (8)", rule8)):
-            for ref in ("to the input itself (`inputs.<path>`)", "to a `derived` entry that reads it",
-                        "(`state.<var>`) whose `initial_state` entry reads it or was written from it",
+            for ref in ("to the input itself, `inputs.<path>`",
+                        ("a `derived` entry or a state's `initial_state` entry that reads it or "
+                         "was written from it"),
                         "`loop`, `history`, `restart_points` or `distribute` reference",
-                        "needs no `drive` reference", "differs between the cases"):
+                        "another input the", "the `drive.step` list entry a case selects",
+                        "same value in every case", "needs no route"):
                 with self.subTest(where=where, ref=ref):
                     self.assertIn(ref, text)
 
