@@ -51,7 +51,8 @@ from typing import Any, NamedTuple
 # `leaf-113` (issue #750 PR-3): the compile phase contract is four files; the producer's template
 # labels the four seeds and names the three new `compile_fail` inputs, the reviewer's labels the
 # two it is seeded (the IR schema and its own part). No rule changes.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-113"
+# `leaf-114` (issue #757): the harness reviewer states what a finding is and what is not one.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-114"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -95,7 +96,15 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # `Generate.verify` stopped each, citing H7b, in one sample each on claude
 # (https://github.com/seiya/spec2science/issues/589#issuecomment-6767847531). Narrowing H7b was
 # not measured; replay the three mutations recorded there against the new text.
-GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-18"
+# `generate-verify-harness-19` (issue #757): the harness reviewer states what a finding is — a
+# sentence of the reviewed documents and an input they give behaviour to on which the sources
+# differ — and what is not one: style, structure and unreached helper branches, performance the
+# spec states no cost for, behaviour on an input or event the documents are silent on (the
+# producer's rule (12) tells it to add nothing there), the range of a stated expression or of an
+# unbounded count, and a read of an argument the documents call unread. A stated refusal the
+# sources do not make stays a finding at the ends of an argument's range. H7b's sentence is
+# unchanged; the paragraph bounds what it may raise.
+GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-19"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).
