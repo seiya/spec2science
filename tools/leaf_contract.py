@@ -105,7 +105,13 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # tells it to add nothing there), the range of a stated expression or of an unbounded count, and
 # a read of an argument the documents call unread. A stated refusal the sources do not make stays
 # a finding at the ends of an argument's range. H7b's sentence is unchanged, and the paragraph
-# names H7b's fails as findings whatever the snapshot comes to.
+# names H7b's fails as findings whatever the snapshot comes to. Measured before it shipped
+# (issue #757's pull request, replays of `harness_scale_cpu_mpi`'s certified source on codex
+# gpt-6.2-sol, `generate.verify` at effort `high`, one repetition per mutant): the three H7b
+# mutations above, re-written for that source and each passing the host's predicates as the
+# certified source does, were each named; so were #750 M-H's four seeded mutants and the three
+# recorded defects of its `src_20261126_002`; the unmutated source drew 4 findings a repetition,
+# none in an excluded class.
 GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-19"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
