@@ -29,7 +29,7 @@ This index classifies every note under `docs/design/` by one status word and poi
 | `workflow_scaling_redesign.md` | proposed | `TODO.md` ("No test kind compares a node with its previously certified version"); the rest is in its §Items not taken |
 | `zero_base_architecture.md` | proposed | `TODO.md` ("A multi-node optimization unit is refused at assembly"); the rest is in its §Items not taken |
 | `scale_migration.md` | proposed | `TODO.md` (the item "Migrating SCALE onto this framework" and the items it lists); the residue the note names is listed in that item |
-| `evidence_based_redesign.md` | proposed | [issue #737](https://github.com/seiya/spec2science/issues/737) for the IR's `algorithm` section; stages B and D wait on the measurements of its §Decision Criteria |
+| `evidence_based_redesign.md` | proposed | [issue #750](https://github.com/seiya/spec2science/issues/750) (the decisions on each stage, O16 for stage D, and the runs that measure the row `all` of its §Decision Criteria); `TODO.md` ("`Generate.gate` still runs lint", "Nothing holds a `Tune` variant's source to its plan beyond `Generate.gate`'s floors"); not yet recorded: what judges a defect class the node's own tests cannot see on a node with no oracle, and what judges the harness beyond its own certification |
 
 ## Operations Rules
 
