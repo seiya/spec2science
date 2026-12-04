@@ -7429,9 +7429,62 @@ def render_wrapper_sandbox_prefix(
             out.append(str(resolved))
         return out
 
-    rw = _checked(rw_binds, "rw")
-    ro = _checked(ro_binds, "ro")
-    project = str(Path(project_dir).resolve())
+    return _render_sandbox_prefix(
+        resolved_repo=resolved_repo, cwd=project_dir, rw=_checked(rw_binds, "rw"),
+        ro=_checked(ro_binds, "ro"), toolchain_ro_roots=toolchain_ro_roots, env=env)
+
+
+def render_host_run_sandbox_prefix(
+    *,
+    repo_root: Path,
+    cwd: Path,
+    rw_binds: Sequence[Path],
+    ro_binds: Sequence[Path] = (),
+    toolchain_ro_roots: Sequence[str] = (),
+    env: Mapping[str, str],
+) -> list[str]:
+    """The `bwrap ... --` head of one host-run `Build` or `Validate.execute` command at the
+    `local` site (issue #764), ending in `--`: the wrapper's head
+    (`render_wrapper_sandbox_prefix`) in every flag, system bind, install root and tmpfs, with
+    one difference — a bind STRICTLY UNDER a hidden root (`sandbox_hidden_roots`) is allowed,
+    and is mounted after that root's tmpfs, so the command sees that directory and nothing
+    else of the Project or the framework checkout. Every directory those commands use is under
+    the Project root (`src/`, `binary/<binary_id>/bin*`, `workspace/tmp/<agent_run_id>/…`,
+    the IR directory), so the wrapper's refusal of any bind inside the Project cannot hold
+    here; the wrapper keeps it, since its binds come from a lineage home outside the Project.
+
+    Refuses (`ValueError`): a bind that IS a hidden root or covers one (it would mount the
+    whole root back over its tmpfs: a fail-open only a later change of this repository could
+    introduce), and what the shared body refuses of an install root."""
+    resolved_repo = repo_root.resolve()
+    hidden = [Path(r).resolve() for r in sandbox_hidden_roots(resolved_repo)]
+
+    def _checked(paths: Sequence[Path], kind: str) -> list[str]:
+        out: list[str] = []
+        for raw in paths:
+            resolved = Path(raw).resolve()
+            if any(resolved == h or h.is_relative_to(resolved) for h in hidden):
+                raise ValueError(
+                    f"host-run {kind} bind {str(raw)!r} is or covers a hidden root "
+                    f"{[str(h) for h in hidden]}; a host run is bound directories strictly "
+                    f"under them")
+            out.append(str(resolved))
+        return out
+
+    return _render_sandbox_prefix(
+        resolved_repo=resolved_repo, cwd=cwd, rw=_checked(rw_binds, "rw"),
+        ro=_checked(ro_binds, "ro"), toolchain_ro_roots=toolchain_ro_roots, env=env)
+
+
+def _render_sandbox_prefix(*, resolved_repo: Path, cwd: Path, rw: Sequence[str],
+                           ro: Sequence[str], toolchain_ro_roots: Sequence[str],
+                           env: Mapping[str, str]) -> list[str]:
+    """The body both heads share (`render_wrapper_sandbox_prefix`,
+    `render_host_run_sandbox_prefix`): `rw` and `ro` are the caller's already-checked, resolved
+    binds; everything else — the flags, the system and install-root binds, the install-root
+    refusals, the tmpfs at each hidden root, the virtualenv bind-back, the environment and the
+    working directory — is decided here once, so the two heads cannot drift apart."""
+    project = str(Path(cwd).resolve())
     system_ro = _runtime_ro_bind_paths()
     # The two roots a run hides (issue #705): the Project root and the framework root. An
     # install root under either is that root's virtualenv directory or refused, judged against

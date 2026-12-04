@@ -329,6 +329,26 @@ def capture_store_members() -> dict[str, str]:
     return members
 
 
+def host_run_members() -> dict[str, str]:
+    """What a `Build` or `Validate.execute` command at the `local` site runs confined under
+    (issue #764): the conductor's helper and the install roots it composes, the head's
+    renderer and the body it shares with the wrapper's, the base environment the head declares,
+    and the roots it hides."""
+    import tools.workshop_wrapper as ww
+    return {
+        "Conductor._host_run": _source_digest(wc.Conductor._host_run),
+        "Conductor._host_run_roots": _source_digest(wc.Conductor._host_run_roots),
+        "orchestration_runtime.render_host_run_sandbox_prefix":
+            _source_digest(ort.render_host_run_sandbox_prefix),
+        "orchestration_runtime._render_sandbox_prefix":
+            _source_digest(ort._render_sandbox_prefix),
+        "orchestration_runtime.sandbox_hidden_roots": _source_digest(ort.sandbox_hidden_roots),
+        "orchestration_runtime.wrapper_toolchain_ro_roots":
+            _source_digest(ort.wrapper_toolchain_ro_roots),
+        "workshop_wrapper.wrapper_base_env": _source_digest(ww.wrapper_base_env),
+    }
+
+
 def build_tuple() -> dict[str, str]:
     """The in-process build: the library's `compile_project` and its command runner, the
     conductor's build body and its dependency staging, the bundle build-graph derivation."""
@@ -407,6 +427,8 @@ def build_tuple() -> dict[str, str]:
         "Conductor._oracle": _source_digest(wc.Conductor._oracle),
         "Conductor._oracle_build_ids": _source_digest(wc.Conductor._oracle_build_ids),
         "Conductor._build_oracle": _source_digest(wc.Conductor._build_oracle),
+        # The confinement every local build runs under (issue #764).
+        **{f"host run: {k}": v for k, v in host_run_members().items()},
     }
 
 
@@ -537,6 +559,10 @@ def execute_tuple() -> dict[str, str]:
         "tools/oracle.py": _file_digest("tools/oracle.py"),
         "Conductor._oracle": _source_digest(wc.Conductor._oracle),
         "Conductor._compare_with_oracle": _source_digest(wc.Conductor._compare_with_oracle),
+        # The confinement every local run is under (issue #764), and the rule on what a run
+        # directory may hold after the run.
+        **{f"host run: {k}": v for k, v in host_run_members().items()},
+        "workflow_conductor._run_dir_entry_refusal": _source_digest(wc._run_dir_entry_refusal),
         "workflow_conductor._oracle_disagreement_report":
             _source_digest(wc._oracle_disagreement_report),
         "target_profile.ExecutionShape": _source_digest(tp.ExecutionShape),
@@ -2014,7 +2040,18 @@ PINNED_BUILD: dict[str, str] = {
     # because PR-3 re-derives every row from `Generate` anyway, so the version string costs no run.
     # (`build_tuple()` against main 4b5e9ca1's: the `libraries: tools/external_library.py` row
     # and no other.)
-    "build-6": "81bba0d8861726014f6630ad017c953a0900ecd0055b29e383844ddb8279ac0d",
+    # build-6 re-pinned in place by issue #764 PR-1 (decision OQ-2 (a)): every local build now
+    # runs under the host-run head (`Conductor._host_run`, `render_host_run_sandbox_prefix`),
+    # `src/` read-only, its own object and binary directories read-write, the wrapper's base
+    # environment declared. Not bumped: the head changes nothing a build that reads only its own
+    # inputs produces. Measured on copies of three certified rows (the plan's §3.2): every build
+    # `ok`, the binaries byte-identical to the certified ones where the binary embeds no path of
+    # the run; no certified source of the 78 lineages at stake holds an include line, so none
+    # reads anything outside `src/` and the staged closure at compile time. (`build_tuple()`
+    # against main 899d7741's: `Conductor._build_inproc` and `Conductor._build_oracle` changed,
+    # the `host run: *` rows added, no other.) The digest `build-6` shipped with at 899d7741:
+    "build-6@899d7741": "81bba0d8861726014f6630ad017c953a0900ecd0055b29e383844ddb8279ac0d",
+    "build-6": "5034d5e2b5f3275b9c0f261249cc874da6946b35e7bcf17d40299b12e39db611",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2567,6 +2604,16 @@ PINNED_EXECUTE: dict[str, str] = {
     # other.) The digest `execute-25` shipped with at 5ea8e52a:
     "execute-25@5ea8e52a": "f828e7c27de98b883cb9e1f3961d6974a2c57a79c8f64220819739a56c0cefbc",
     "execute-25": "b465d21e28c0e6add008fbf99031b3e6291e4458bdaecf6d3c6a35198e59da9e",
+    # execute-26 (issue #764 PR-1): every local run of a built binary runs under the host-run
+    # head (`Conductor._host_run`) — its own shape directory read-write, its binary's directory
+    # and the IR directory read-only, the wrapper's base environment declared and the loader
+    # overlay laid over it — but a device class's; and a run whose directory holds an entry that
+    # is neither a regular file nor a directory fails (`_run_dir_entry_refusal`). Bumped: what a
+    # run may read, its environment and its pass condition changed, so every certified row
+    # re-runs `Validate` alone (no leaf is part of it). (`execute_tuple()` against main
+    # 899d7741's: `Conductor._execute_inproc` and `Conductor._compare_with_oracle` changed, the
+    # `host run: *` rows and `workflow_conductor._run_dir_entry_refusal` added, no other.)
+    "execute-26": "caf307de9f990d779cbf8ac82ad77bcb7538a75db758e49cba207fd176ef5c7d",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

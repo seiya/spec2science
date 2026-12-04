@@ -26499,6 +26499,75 @@ class WrapperSandboxRendererTests(unittest.TestCase):
 
 
 
+class HostRunSandboxRendererTests(unittest.TestCase):
+    """`render_host_run_sandbox_prefix` (issue #764): the head a `Build` or `Validate.execute`
+    command at the `local` site runs under. It is the wrapper's head but for one rule: a bind
+    strictly under a hidden root is allowed and mounted after the root's tmpfs, and a bind that
+    is a hidden root, or covers one, is refused. The rows run without bwrap;
+    `test_bwrap_simulation.HostRunConfinementTests` holds the mounts under real bwrap."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        base = Path(self._tmp.name).resolve()
+        self.fw = base / "fw"
+        self.repo = base / "proj"
+        (self.fw / "tools").mkdir(parents=True)
+        self.run = self.repo / "workspace" / "tmp" / "arid" / "run"
+        self.bin = self.repo / "binary" / "b1" / "bin"
+        for d in (self.run, self.bin):
+            d.mkdir(parents=True)
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp", "TMPDIR": "/tmp",
+                    "LANG": "C.UTF-8", "OMP_NUM_THREADS": "1"}
+        patcher = mock.patch.object(ort, "FRAMEWORK_ROOT", self.fw)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def render(self, **over):
+        kwargs = dict(repo_root=self.repo, cwd=self.run, rw_binds=[self.run],
+                      ro_binds=[self.bin], env=self.env)
+        kwargs.update(over)
+        return ort.render_host_run_sandbox_prefix(**kwargs)
+
+    def test_a_bind_under_the_project_is_mounted_after_both_tmpfs(self) -> None:
+        cmd = self.render()
+        tmpfs = [i for i, a in enumerate(cmd) if a == "--tmpfs"]
+        self.assertEqual([cmd[i + 1] for i in tmpfs],
+                         ["/tmp", *ort.sandbox_hidden_roots(self.repo)])
+        self.assertEqual(cmd[tmpfs[-1] + 2:tmpfs[-1] + 8],
+                         ["--bind", str(self.run), str(self.run),
+                          "--ro-bind", str(self.bin), str(self.bin)])
+        self.assertEqual(cmd[-3:], ["--chdir", str(self.run), "--"])
+
+    def test_every_flag_but_the_binds_is_the_wrapper_head_s(self) -> None:
+        # The same head as a wrapper run of a tree outside the checkout, the binds aside: one
+        # body renders both (`_render_sandbox_prefix`), so a later fix to one reaches the other.
+        outside = Path(self._tmp.name).resolve() / "home" / "tree"
+        outside.mkdir(parents=True)
+        root = Path(self._tmp.name).resolve() / "opt" / "mpi"
+        root.mkdir(parents=True)
+        host = self.render(cwd=outside, rw_binds=[outside], ro_binds=[],
+                           toolchain_ro_roots=[str(root)])
+        wrapper = ort.render_wrapper_sandbox_prefix(
+            repo_root=self.repo, project_dir=outside, rw_binds=[outside], ro_binds=[],
+            toolchain_ro_roots=[str(root)], env=self.env)
+        self.assertEqual(host, wrapper)
+
+    def test_a_bind_that_is_or_covers_a_hidden_root_is_refused(self) -> None:
+        for bad in (self.repo, self.fw, self.repo.parent, Path("/")):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "is or covers a hidden root"):
+                    self.render(rw_binds=[self.run, bad])
+                with self.assertRaisesRegex(ValueError, "is or covers a hidden root"):
+                    self.render(ro_binds=[bad])
+
+    def test_the_wrapper_head_still_refuses_a_bind_in_the_project(self) -> None:
+        with self.assertRaisesRegex(ValueError, "not outside the checkout"):
+            ort.render_wrapper_sandbox_prefix(
+                repo_root=self.repo, project_dir=self.run, rw_binds=[self.run],
+                env=self.env)
+
+
 class TwoRootWrapperSandboxTests(unittest.TestCase):
     """Issue #705: a wrapper run hides the Project root AND the framework root. Keyed on the
     Project root alone, a tool kept anywhere in a framework checkout under `$HOME` took the

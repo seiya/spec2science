@@ -583,6 +583,22 @@ class BuildAndRunTests(_Fixture):
             self.assertEqual(self._output(binary, xl.loader_env(FORTRAN_CPU, [lib], {})),
                              f"{_EXPECTED} rc=0")
 
+    def test_a_host_run_is_bound_every_directory_of_the_libraries(self) -> None:
+        """Issue #764: a confined local `Build` or run of a binary linking these libraries is
+        bound what a wrapper run of it is bound (`bind_roots`), besides the install roots."""
+        import types
+
+        import tools.workflow_conductor as wc
+        resolved = self.resolved()
+        conductor = types.SimpleNamespace(repo_root=Path(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, conductor.repo_root)
+        roots = wc.Conductor._host_run_roots(
+            conductor, {"build_system": "make", "backend": "openmp", "compiler": "gfortran",
+                        "language": "fortran"}, resolved)
+        self.assertTrue(xl.bind_roots(resolved))
+        for root in xl.bind_roots(resolved):
+            self.assertIn(root, roots)
+
     def test_the_build_and_run_under_the_wrapper_s_sandbox_with_a_cleared_environment(
             self) -> None:
         from tools.orchestration_runtime import render_wrapper_sandbox_prefix
@@ -971,8 +987,10 @@ class LeafFacingTests(_Fixture):
 
 class ExecuteLoaderPathTests(unittest.TestCase):
     """`Validate.execute` gives every run of the binary — the run, the quality check, each sweep
-    shape and the checked row — the Build's recorded library directories ahead of the inherited
-    loader path, and records the directories."""
+    shape and the checked row — the Build's recorded library directories ahead of the loader
+    path of the environment the run is declared, binds them into the run's confinement, and
+    records the directories. At the `local` site that environment is the wrapper's base, which
+    holds no loader path (issue #764): the conductor's own does not reach the run."""
 
     def test_every_run_is_given_the_build_s_library_directories(self) -> None:
         import tools.workflow_conductor as wc
@@ -997,14 +1015,18 @@ class ExecuteLoaderPathTests(unittest.TestCase):
             (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
             envs: list[dict] = []
 
+            heads: list[list[str]] = []
+
             def fake_run_program(args):
                 envs.append(dict(args["env"]))
+                heads.append(list(args["sandbox_argv_prefix"]))
                 _write_c_alpha_captures(Path(args["project_dir"]))
                 (Path(args["project_dir"]) / "perf.json").write_text("{}")
                 return {"ok": True, "command_id": "R"}
 
             def fake_qc(args):
                 envs.append(dict(args["env"]))
+                heads.append(list(args["sandbox_argv_prefix"]))
                 Path(args["env"]["RUNDIR"]).mkdir(parents=True, exist_ok=True)
                 _write_c_alpha_captures(Path(args["env"]["RUNDIR"]))
                 return {"ok": True, "command_id": "Q"}
@@ -1016,14 +1038,17 @@ class ExecuteLoaderPathTests(unittest.TestCase):
             with mock.patch.object(build_runtime, "tool_run_program", fake_run_program), \
                     mock.patch.object(build_runtime, "tool_run_quality_checks", fake_qc), \
                     mock.patch.dict(os.environ, {"LD_LIBRARY_PATH": "/inherited"}), \
+                    mock.patch.object(wc.Conductor, "_closure_libraries", return_value=[]), \
                     mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
                         [], 0, "", "")):
                 self.assertEqual(c._execute_inproc(refs, "child-1")["returncode"], 0)
             trial = json.loads((repo / refs.run_node_dir() / "trial_meta.json").read_text())
         # run, quality check, two sweep shapes, the checked row.
         self.assertEqual(len(envs), 5)
-        for env in envs:
-            self.assertEqual(env.get("LD_LIBRARY_PATH"), "/opt/zz/lib:/inherited", env)
+        for env, head in zip(envs, heads):
+            self.assertEqual(env.get("LD_LIBRARY_PATH"), "/opt/zz/lib", env)
+            self.assertIn(["--ro-bind", "/opt/zz/lib", "/opt/zz/lib"],
+                          [head[i:i + 3] for i in range(len(head) - 2)])
         self.assertEqual(trial["environment"]["library_dirs"], ["/opt/zz/lib"])
         self.assertNotIn("LD_LIBRARY_PATH", json.dumps(trial["environment"]["launch"]))
 
