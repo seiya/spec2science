@@ -1502,6 +1502,8 @@ class HostRunConfinementTests(unittest.TestCase):
                                        text=True).stdout.splitlines():
                 if line.split()[1:2] == [made]:
                     out["key"] = line.split()[0]
+        elif mode == "fifo":
+            os.mkfifo("raw/x.json")
         elif mode == "unsearchable":
             os.makedirs("raw/h")
             open("raw/h/x.json", "w").write("{}")
@@ -1597,6 +1599,14 @@ class HostRunConfinementTests(unittest.TestCase):
         (self.run_dir / "raw" / "x.json").unlink()
         result = self._run("file", {})
         self.assertTrue(result["ok"], result)
+
+    def test_a_fifo_left_in_the_run_directory_fails_the_run(self) -> None:
+        # Not only a link: a FIFO in place of a capture would block the host reader.
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        result = self._run("fifo", {})
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(self.run_dir / "raw" / "x.json"), result["error"])
 
     def test_a_directory_the_run_left_unsearchable_fails_the_run(self) -> None:
         # Listable but not searchable (0444): its entries cannot be examined, which routes as

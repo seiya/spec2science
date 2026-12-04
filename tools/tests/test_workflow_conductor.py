@@ -17068,11 +17068,11 @@ class DeterministicBuildTest(unittest.TestCase):
                     self.assertEqual(args["sandbox_argv_prefix"][-3:],
                                      ["--chdir", str(src), "--"])
 
-    def test_a_run_is_bound_the_install_root_of_its_launcher(self) -> None:
-        """Issue #764: `_host_run_roots` given a launch binds the launcher's install root, not
-        only the build tool's and the compiler's. On this host the MPI launcher and compiler
-        wrapper share one install, which hides a dropped launcher; here the launcher has an
-        install of its own."""
+    def test_a_run_is_bound_the_install_roots_of_its_compiler_and_launcher(self) -> None:
+        """Issue #764: `_host_run_roots` binds the install root of the compiler the control
+        file pins and, given a launch, the launcher's. On this host the compiler is under
+        `/usr` and the MPI launcher shares the compiler wrapper's install, which hides a
+        dropped root; here each has an install of its own."""
         import tempfile
         import types
         from unittest import mock
@@ -17086,13 +17086,21 @@ class DeterministicBuildTest(unittest.TestCase):
                                    orchestration_id="t", orchestration_agent_run_id="x",
                                    llm_config=_cfg("claude"), env={})
             tc = c._read_toolchain(None)
-            path = f"{prefix / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
+            # ... and the compiler the control file pins, here in an install of its own too.
+            compiler_prefix = Path(td).resolve() / "compiler_install"
+            (compiler_prefix / "bin").mkdir(parents=True)
+            compiler = compiler_prefix / "bin" / wc.build_compiler(tc)
+            compiler.write_text("#!/bin/sh\n", encoding="utf-8")
+            compiler.chmod(0o755)
+            path = (f"{prefix / 'bin'}{os.pathsep}{compiler_prefix / 'bin'}{os.pathsep}"
+                    f"{os.environ.get('PATH', '')}")
             with mock.patch.dict(os.environ, {"PATH": path}):
                 without = c._host_run_roots(tc, ())
                 roots = c._host_run_roots(tc, (), types.SimpleNamespace(
                     argv_prefix=("x_launcher_764", "-n", "2")))
             self.assertNotIn(str(prefix), without)
             self.assertIn(str(prefix), roots)
+            self.assertIn(str(compiler_prefix), without)
 
     def test_every_build_and_run_call_goes_through_the_host_run_helper(self) -> None:
         """Issue #764: in the four bodies that build or run a built binary, every build-runtime
@@ -17105,6 +17113,7 @@ class DeterministicBuildTest(unittest.TestCase):
         direct: list[tuple[str, str]] = []
         helped: dict[str, int] = {}
         keywords: list[tuple[str, str, str]] = []
+        root_calls: list[tuple[str, list[str]]] = []
         for name in ("_build_inproc", "_build_oracle", "_execute_inproc",
                      "_compare_with_oracle"):
             tree = ast.parse(textwrap.dedent(inspect.getsource(getattr(wc.Conductor, name))))
@@ -17115,6 +17124,8 @@ class DeterministicBuildTest(unittest.TestCase):
                     payload = ast.unparse(node.args[0]) if node.args else ""
                     direct.append((name, "trace summary" if "launch.trace.summary_argv"
                                    in payload else node.func.id))
+                elif isinstance(node.func, ast.Attribute) and node.func.attr == "_host_run_roots":
+                    root_calls.append((name, [ast.unparse(a) for a in node.args[2:]]))
                 elif isinstance(node.func, ast.Attribute) and node.func.attr in (
                         "_host_run", "_compare_with_oracle"):
                     if node.func.attr == "_host_run":
@@ -17135,6 +17146,11 @@ class DeterministicBuildTest(unittest.TestCase):
             ("_build_oracle", "judged", "False"),
             *[("_execute_inproc", "confined", "confined")] * 7,
             ("_compare_with_oracle", "confined", "confined")]))
+        # The node's own runs are handed the launch shape, so its launcher's root is bound; a
+        # build and the oracle's runs use no launcher.
+        self.assertEqual(sorted(root_calls), sorted([
+            ("_build_inproc", []), ("_build_oracle", []), ("_execute_inproc", ["launch"]),
+            ("_compare_with_oracle", [])]))
         # ... and `confined` is the one value the execute body computes, never reassigned.
         body = ast.parse(textwrap.dedent(inspect.getsource(wc.Conductor._execute_inproc)))
         assigned = [ast.unparse(n.value) for n in ast.walk(body) if isinstance(n, ast.Assign)
