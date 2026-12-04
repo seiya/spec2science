@@ -1502,6 +1502,12 @@ class HostRunConfinementTests(unittest.TestCase):
                                        text=True).stdout.splitlines():
                 if line.split()[1:2] == [made]:
                     out["key"] = line.split()[0]
+        elif mode == "unsearchable":
+            os.makedirs("raw/h")
+            open("raw/h/x.json", "w").write("{}")
+            os.chmod("raw/h", 0o444)
+        elif mode == "build link":
+            os.symlink(paths["target"], "raw/x.json")
         elif mode == "dir link":
             os.symlink(paths["target"], "raw/d")
         elif mode == "hidden link":
@@ -1590,6 +1596,31 @@ class HostRunConfinementTests(unittest.TestCase):
         # ... and a regular file does not.
         (self.run_dir / "raw" / "x.json").unlink()
         result = self._run("file", {})
+        self.assertTrue(result["ok"], result)
+
+    def test_a_directory_the_run_left_unsearchable_fails_the_run(self) -> None:
+        # Listable but not searchable (0444): its entries cannot be examined, which routes as
+        # the run's failure rather than raising out of the scan.
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        hidden = self.run_dir / "raw" / "h"
+        self.addCleanup(lambda: hidden.exists() and hidden.chmod(0o755))
+        result = self._run("unsearchable", {})
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(hidden / "x.json"), result["error"])
+
+    def test_an_unjudged_call_is_not_scanned(self) -> None:
+        # `judged=False` is a build's: nothing it leaves is refused (its control file is
+        # host-authored and no host reader takes its tree as a verdict input).
+        from tools.build_runtime import tool_run_program
+        result = wc.Conductor._host_run(
+            self.conductor, tool_run_program, {
+                "project_dir": str(self.run_dir),
+                "command": [str(self.probe), "build link",
+                            json.dumps({"target": "../../sweep/s1/raw/x.json"})],
+                "env": {}, "command_log_path": str(self.run_dir.parent / "command_log.jsonl"),
+            }, rw=[self.run_dir], ro=[self.bin], roots=[], judged=False)
+        self.assertTrue((self.run_dir / "raw" / "x.json").is_symlink())
         self.assertTrue(result["ok"], result)
 
     def test_a_shared_memory_segment_does_not_outlive_the_run(self) -> None:

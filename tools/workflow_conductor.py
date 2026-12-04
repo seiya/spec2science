@@ -3889,7 +3889,13 @@ def _run_dir_entry_refusal(dirs: Sequence[Path]) -> str | None:
                 break
             for name in sorted([*dirnames, *filenames]):
                 path = Path(current) / name
-                mode = path.lstat().st_mode
+                try:
+                    mode = path.lstat().st_mode
+                except OSError:
+                    # A directory the run left listable but not searchable: its entries cannot
+                    # be examined, which fails the run as an unlistable one does.
+                    return (f"{RUN_DIR_ENTRY_REFUSED}: {path} cannot be examined; a run leaves "
+                            f"its outputs in directories the host can read")
                 if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
                     return (f"{RUN_DIR_ENTRY_REFUSED}: {path} is neither a regular file nor a "
                             f"directory; a run leaves its outputs as regular files")
