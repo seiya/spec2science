@@ -11650,11 +11650,9 @@ def _probe_http_provider(
 ) -> dict[str, Any]:
     """Probe one HTTP leaf provider (issue #28). Fail-closed on every check.
 
-    An HTTP provider spawns no process, so the CLI probe's questions about the leaf's own
-    process (version, feature flags, hooks) do not apply; the bwrap rows do, for the wrapper's
-    runs and the host's `Build` / `Validate.execute` commands (issue #764). Three more things CAN
-    be established before a run spends tokens finding out, and all three are the mistakes
-    operators actually make:
+    An HTTP provider spawns no process, so none of the CLI probe's questions (version, feature
+    flags, hooks, sandbox) apply. Three things CAN be established before a run spends tokens
+    finding out, and all three are the mistakes operators actually make:
 
       1. the environment variable named by `api_key_env` is set and non-empty. Its VALUE is
          never read into the payload, logged, or hashed — only the fact that it is there.
@@ -11747,14 +11745,6 @@ def _probe_http_provider(
             "pass": reachable,
             "detail": detail,
         })
-
-    # No HTTP leaf process is sandboxed, but the wrapper it is served runs its compiles and
-    # runs under bwrap, and every local `Build` and `Validate.execute` command runs under the
-    # host-run head (issue #764). On a host where bwrap is present but cannot start, each of
-    # those fails with a build or run return code that is routed to a Generate repair no leaf
-    # can make; refusing here names the host instead.
-    sandbox_checks, _ = _probe_bwrap_sandbox()
-    checks.extend(sandbox_checks)
 
     return {
         "provider_type": str(provider_row.get("provider") or ""),
