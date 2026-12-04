@@ -62,8 +62,10 @@ make test                                                           # the qualit
   (on Open MPI 4.x `OMPI_MCA_hwloc_base_binding_policy=none`, which leaves each rank unbound, or
   `OMPI_MCA_rmaps_base_mapping_policy=slot:PE=<threads>`, which gives each rank that many cores;
   both measured on 4.1.2 with `--report-bindings`, and the binding variable is named
-  `hwmap_base_binding_policy` from Open MPI 5 on, which 4.1.2 ignores); export them in
-  the host's environment, or a site's `setup` lines, as a performance choice. It is a
+  `hwmap_base_binding_policy` from Open MPI 5 on, which 4.1.2 ignores); set them in a
+  remote site's `setup` lines as a performance choice. At the `local` site the host's
+  environment no longer reaches the launcher (§3, issue #764), so an exported variable there
+  does not change the binding. It is a
   recommendation, not a rule: the result does not depend on it.
 
 ## 2. What is recorded
@@ -118,6 +120,17 @@ make test                                                           # the qualit
   one hardware thread per core a count that passes this check can still be refused by the
   launcher at `Validate.execute`. Not measured: the host this was written on has one thread per
   core.
+
+- **At the `local` site the launcher runs inside the host-run confinement** (issue #764;
+  `docs/ORCHESTRATION.md` §Execution sites): `mpirun` and every rank it starts run under
+  `orchestration_runtime.render_host_run_sandbox_prefix`, with no network (`--unshare-net`:
+  the ranks reach each other on this host only), a pid namespace of their own
+  (`--unshare-pid`, kept so that a timeout stops every rank), the launcher's installation root
+  bound read-only (`Conductor._host_run_roots`), and only the declared environment — the
+  wrapper's base environment under the launch shape's variables; an `OMPI_*`, `I_MPI_*` or
+  module variable of the operator's shell does not reach it. Measured working under that head
+  (4 ranks, a ring exchange and an all-reduce): Open MPI 4.1.2 and Intel MPI 2021.10. MPICH is
+  not measured. `tools/tests/test_parallel_mpi.py` runs the launch canary under the head.
 
 ## 4. Sites
 

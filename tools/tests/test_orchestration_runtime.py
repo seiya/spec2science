@@ -26524,9 +26524,8 @@ class HostRunSandboxRendererTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def render(self, **over):
-        kwargs = dict(repo_root=self.repo, cwd=self.run, rw_binds=[self.run],
-                      ro_binds=[self.bin], env=self.env)
-        kwargs.update(over)
+        kwargs = {"repo_root": self.repo, "cwd": self.run, "rw_binds": [self.run],
+                  "ro_binds": [self.bin], "env": self.env, **over}
         return ort.render_host_run_sandbox_prefix(**kwargs)
 
     def test_a_bind_under_the_project_is_mounted_after_both_tmpfs(self) -> None:
