@@ -20383,8 +20383,23 @@ class MultiProviderPreflightTests(unittest.TestCase):
         with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "secret-value"}, clear=False):
             out = ort._probe_http_provider(self._row(), opener=lambda *a, **k: object())
         self.assertTrue(out["launchable"])
-        self.assertEqual(len(out["checks"]), 3)
+        self.assertEqual([c["name"] for c in out["checks"]][:3], [
+            "openai_compatible_api_key_env_set", "openai_compatible_base_url_well_formed",
+            "openai_compatible_endpoint_reachable"])
         self.assertEqual(out["provider_type"], "openai_compatible")
+
+    def test_http_provider_fails_closed_when_bwrap_cannot_start(self) -> None:
+        """Issue #764: an HTTP leaf's wrapper runs and every local Build / Validate.execute
+        command run under bwrap, so a host whose bwrap cannot start is refused here rather
+        than at a build whose return code routes to a Generate repair."""
+        failing = ([{"name": "sandbox_bwrap_exec", "pass": False, "detail": "uid map"}], False)
+        with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "secret-value"},
+                        clear=False), patch.object(ort, "_probe_bwrap_sandbox",
+                                                   return_value=failing):
+            out = ort._probe_http_provider(self._row(), opener=lambda *a, **k: object())
+        self.assertFalse(out["launchable"])
+        self.assertIn({"name": "sandbox_bwrap_exec", "pass": False, "detail": "uid map"},
+                      out["checks"])
 
     def test_http_provider_never_records_the_key_value(self) -> None:
         with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "super-secret"}, clear=False):
