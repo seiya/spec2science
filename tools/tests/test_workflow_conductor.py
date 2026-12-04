@@ -17068,6 +17068,32 @@ class DeterministicBuildTest(unittest.TestCase):
                     self.assertEqual(args["sandbox_argv_prefix"][-3:],
                                      ["--chdir", str(src), "--"])
 
+    def test_a_run_is_bound_the_install_root_of_its_launcher(self) -> None:
+        """Issue #764: `_host_run_roots` given a launch binds the launcher's install root, not
+        only the build tool's and the compiler's. On this host the MPI launcher and compiler
+        wrapper share one install, which hides a dropped launcher; here the launcher has an
+        install of its own."""
+        import tempfile
+        import types
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            prefix = Path(td).resolve() / "launcher_install"
+            (prefix / "bin").mkdir(parents=True)
+            launcher = prefix / "bin" / "x_launcher_764"
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            launcher.chmod(0o755)
+            c = _TargetedConductor(repo_root=Path(td).resolve() / "proj",
+                                   orchestration_id="t", orchestration_agent_run_id="x",
+                                   llm_config=_cfg("claude"), env={})
+            tc = c._read_toolchain(None)
+            path = f"{prefix / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
+            with mock.patch.dict(os.environ, {"PATH": path}):
+                without = c._host_run_roots(tc, ())
+                roots = c._host_run_roots(tc, (), types.SimpleNamespace(
+                    argv_prefix=("x_launcher_764", "-n", "2")))
+            self.assertNotIn(str(prefix), without)
+            self.assertIn(str(prefix), roots)
+
     def test_every_build_and_run_call_goes_through_the_host_run_helper(self) -> None:
         """Issue #764: in the four bodies that build or run a built binary, every build-runtime
         call is `self._host_run(tool_*, ...)`; the one direct call is the device trace's
