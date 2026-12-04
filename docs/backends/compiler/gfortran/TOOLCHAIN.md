@@ -85,7 +85,11 @@ sit on the `compiler` axis is `docs/BACKEND_BOUNDARY.md`.
   element as the current directory. The value is prefixed, never replaced: replacing it drops the
   operator's MPI and compiler runtime directories. An `RPATH` is not used because the MPI
   compiler wrapper links with `--enable-new-dtags`, which turns it into a `RUNPATH` searched after
-  `LD_LIBRARY_PATH` (`docs/design/scale_migration.md`).
+  `LD_LIBRARY_PATH` (`docs/design/scale_migration.md`). At the `local` site a confined run's
+  inherited value is that of the declared base environment, which holds none (issue #764): the
+  operator's own `LD_LIBRARY_PATH` does not reach a local build or run, so a library the binary
+  needs must be declared (`deps.yaml`, `sites.yaml`). A run of a class that names a
+  device runs unconfined and inherits the host process's value.
 - **The symbol reads** (the post-build checks, `docs/workflow/phases/phase_03_build.md`): an
   object's imports are `nm -P -u`, its definitions `nm -P -g --defined-only`; a library's exports
   are `nm -P -g --defined-only` over an archive (an archive is recognised by its `!<arch>` magic)

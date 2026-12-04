@@ -711,6 +711,16 @@ class OracleBuildTest(_OracleFixture):
             self.assertEqual((build_src / "spec_x_model.f90").read_text(), _ADAPTER_FOO)
             self.assertEqual(sorted(p.name for p in build_src.iterdir()),
                              ["Makefile", "spec_x_model.f90", "spec_x_runner.f90"])
+            # Confined as every Build command (issue #764): its own copy of `src/` read-only,
+            # its object and binary directories read-write, its libraries' directories bound.
+            from tools.tests.test_workflow_conductor import _head_binds
+            head = call["sandbox_argv_prefix"]
+            self.assertEqual(_head_binds(head), (
+                {str(Path(overrides["OBJDIR"]).resolve()),
+                 str((bdir / "bin_oracle" / build["id"]).resolve())},
+                {str(build_src.resolve())}))
+            for root in xl.bind_roots(own):
+                self.assertIn(root, head)
         logged = [json.loads(line) for line in
                   (repo / refs.source_dir() / "src" / "command_log.jsonl").read_text()
                   .splitlines()]
@@ -1182,7 +1192,7 @@ class OracleExecuteTest(unittest.TestCase):
     def execute(self, *, oracle_text: str | None = _EXEC_ORACLE, ir: str | None = None,
                 run_value: float = 0.0, qc_value: float | None = None, oracle_value: dict[str, float] | None = None,
                 oracle_rc: int = 0, oracle_skips: tuple[str, ...] = (),
-                oracle_broken: tuple[str, ...] = (),
+                oracle_broken: tuple[str, ...] = (), oracle_link: bool = False,
                 cases: tuple[str, ...] = ("c_alpha", "c_beta"),
                 binary_meta: dict[str, Any] | None = None, ir_hash: str | None = None,
                 repo: Path | None = None) -> tuple[Any, dict[str, Any]]:
@@ -1233,7 +1243,9 @@ class OracleExecuteTest(unittest.TestCase):
                 _write_captures(project, ran, values.get(build_id, 0.0))
                 for case_id in set(ran) & set(oracle_broken):
                     (project / "raw" / "state_snapshots" / f"{case_id}.json").write_text("{")
-                return {"ok": True, "command_id": f"O-{build_id}"}
+                if oracle_link:
+                    (project / "raw" / "elsewhere.json").symlink_to("/nonexistent/x.json")
+                return {"ok": True, "return_code": 0, "command_id": f"O-{build_id}"}
             _write_captures(project, list(cases), run_value)
             return {"ok": True, "command_id": "R"}
 
@@ -1260,9 +1272,14 @@ class OracleExecuteTest(unittest.TestCase):
             c._phase_derivations[(refs.node_key, "validate")] = {
                 "derivation_key": "sha256:" + "0" * 64, "transformation": ["t"],
                 "derivation_inputs": {"ir": ir_hash}}
+        # The libraries a confined run binds are resolved from declarations this fixture does
+        # not write (issue #764); the recorded directories are bound besides them.
+        import tools.external_library as xl
         with mock.patch.object(build_runtime, "tool_run_program", fake_run_program), \
                 mock.patch.object(build_runtime, "tool_run_quality_checks", fake_qc), \
                 mock.patch.object(wc.subprocess, "run", fake_subprocess_run), \
+                mock.patch.object(wc.Conductor, "_closure_libraries", return_value=[]), \
+                mock.patch.object(xl, "resolve_closure", return_value=[]), \
                 mock.patch.object(wc.Conductor, "_evaluate_execute_verdict", counted), \
                 mock.patch.object(wc.Conductor, "_ir_unevaluable",
                                   staticmethod(lambda *_a: False)):
@@ -1324,11 +1341,20 @@ class OracleExecuteTest(unittest.TestCase):
                   .resolve()), "--cases", ir_spec, case]
              for b, case in (("default", "c_alpha"), ("alt", "c_beta"))])
         target = seen["conductor"].target
+        from tools.workshop_wrapper import wrapper_base_env
         for r in runs:
-            self.assertEqual(r["env"], serial_execution_env(target.parallel_backend,
-                                                            target.block_size))
+            # Confined (issue #764): the wrapper's base environment under the serial one.
+            self.assertEqual(r["env"], {**wrapper_base_env(seen["conductor"].env),
+                                        **serial_execution_env(target.parallel_backend,
+                                                               target.block_size)})
             self.assertEqual(r["command_log_path"],
                              str(self.node_file("command_log.jsonl")))
+            # Its own run directory read-write; its binary's directory and the IR's read-only
+            # (issue #764).
+            from tools.tests.test_workflow_conductor import _head_binds
+            self.assertEqual(_head_binds(r["sandbox_argv_prefix"]),
+                             ({str(Path(r["project_dir"]).resolve())},
+                              {str(Path(r["command"][0]).parent), str(Path(ir_spec).parent)}))
         merged = (self.repo / "workspace" / "tmp" / child / "oracle_run" / "merged" / "raw"
                   / "state_snapshots")
         self.assertEqual(sorted(p.name for p in merged.glob("*.json")),
@@ -1436,8 +1462,16 @@ class OracleExecuteTest(unittest.TestCase):
                  for r in seen["oracle_runs"]}
         self.assertEqual(paths["default"][:1], [closure])
         self.assertEqual(paths["alt"][:2], [closure, own])
-        # The value the run would otherwise inherit stays behind them.
-        self.assertEqual(paths["alt"][-1], inherited)
+        # The conductor's own value does not reach a confined run (issue #764): the overlay is
+        # laid over the wrapper's base environment, which holds no loader path.
+        self.assertEqual(paths["alt"], [closure, own])
+        self.assertNotIn(inherited, json.dumps(seen["oracle_runs"]))
+        # ... and both directories are bound into it.
+        for r in seen["oracle_runs"]:
+            head = r["sandbox_argv_prefix"]
+            binds = [head[i + 1] for i, a in enumerate(head) if a == "--ro-bind"]
+            for d in r["env"][variable].split(os.pathsep):
+                self.assertIn(d, binds)
 
     #: Case ids as long as the channel problem's (`chan_tc2_xpert_n032_dts100`), 30 of them.
     _LONG = tuple(f"chan_tc{i}_xpert_n032_dts100_ymir" for i in range(30))
@@ -1673,6 +1707,19 @@ class OracleExecuteTest(unittest.TestCase):
         self.assertIsNone(self.read(oracle.CHECK_RECORD))
         self.assertIsNone(self.read("verdict.json"))
 
+    def test_an_oracle_run_that_leaves_a_link_names_the_refusal_not_an_exit_code(self) -> None:
+        # Issue #764: a refused run exited 0, so "exited 0" would send the operator after the
+        # adapter's return code; the summary names what the host refused instead.
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        result, seen = self.execute(oracle_link=True)
+        self.assertEqual(result.returncode, 1)
+        summary = self.summary(result)
+        self.assertIn(oracle.RUN_FAILED, summary)
+        self.assertIn("left an entry the host refuses", summary)
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result.stderr)
+        self.assertNotIn("exited 0", result.stderr)
+        self.assertIsNone(self.read("verdict.json"))
+
     def test_a_case_plan_the_declaration_breaks_is_oracle_declaration_invalid(self) -> None:
         text = _EXEC_ORACLE.replace("cases: [c_beta]", "cases: [c_gamma]")
         result, seen = self.execute(oracle_text=text)
@@ -1809,7 +1856,7 @@ class OracleEndToEndTest(OracleBuildTest):
         return c._compare_with_oracle(
             refs, "child-2", ir, declared, reference_dir=reference, bin_dir=bin_dir,
             exe="spec_x_runner", library_dirs=(), ir_spec=ir_spec, cmd_log=cmd_log,
-            run_raw_dirs=raw_dirs)
+            run_raw_dirs=raw_dirs, confined=True)
 
     def test_the_correct_model_agrees(self) -> None:
         check = self.compare("    v = 2d0 * 1d0 + 1d0")

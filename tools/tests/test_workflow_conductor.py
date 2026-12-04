@@ -49,6 +49,25 @@ from tools import orchestration_runtime as ort
 from tools import usage_reset
 from tools.tests import skip_probes
 from tools.tests.orchestration_fixtures import accept_any_certified_ir, certify_node
+from tools.workshop_wrapper import wrapper_base_env as _wrapper_base_env
+
+#: The environment a confined local `Build` / `Validate.execute` command is declared besides its
+#: own variables (issue #764): the wrapper's base, over a conductor built with `env={}`.
+_HOST_RUN_BASE_ENV = _wrapper_base_env({})
+
+
+def _head_binds(head: list[str]) -> tuple[set[str], set[str]]:
+    """`(read-write, read-only)` of a host-run head (issue #764): the binds after the last
+    tmpfs, which are the caller's own — the system directories and install roots come before
+    the tmpfs of the hidden roots."""
+    last = max(i for i, a in enumerate(head) if a == "--tmpfs")
+    rw: set[str] = set()
+    ro: set[str] = set()
+    i = last + 2
+    while i < len(head) and head[i] in ("--bind", "--ro-bind"):
+        (rw if head[i] == "--bind" else ro).add(head[i + 1])
+        i += 3
+    return rw, ro
 from tools.tests.orchestration_fixtures import netns_socket_dir, network_block
 from tools.tests.private_root_fixture import (
     isolated_homes_per_test_suite,
@@ -17009,6 +17028,136 @@ class DeterministicBuildTest(unittest.TestCase):
 
             self.assertIn("BIN=spec_x_runner", captured["extra_args"])
 
+    def test_build_inproc_runs_each_local_build_confined_to_its_own_directories(self) -> None:
+        """Issue #764: the certified and the checked build each run under the host-run head,
+        with `src/` read-only and their own object and binary directories read-write, under
+        the wrapper's base environment; the directories exist before the run."""
+        import tempfile
+        from unittest import mock
+        build_runtime = _build_runtime()
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td).resolve()
+            c = _TargetedConductor(repo_root=repo, orchestration_id="t",
+                                   orchestration_agent_run_id="x", llm_config=_cfg("claude"),
+                                   env={})
+            refs = wc.NodeRefs(target_id=_TARGET_ID,
+                node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
+                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1")
+            (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
+            src = repo / refs.source_dir() / "src"
+            src.mkdir(parents=True, exist_ok=True)
+            seen: list[dict] = []
+
+            def fake_compile(args):
+                seen.append(args)
+                bindir = next(a for a in args["extra_args"] if a.startswith("BINDIR="))[7:]
+                self.assertTrue(Path(bindir).is_dir())
+                (Path(bindir) / "spec_x_runner").write_text("x")
+                return {"ok": True, "return_code": 0, "command_id": "cid"}
+
+            with mock.patch.object(build_runtime, "tool_compile_project", fake_compile):
+                c._build_inproc(refs, "child-1")
+            binary = repo / refs.binary_dir()
+            obj = repo / "workspace" / "tmp" / "child-1"
+            self.assertEqual(len(seen), 2, "the fixture's compiler declares checked flags")
+            for args, (o, b) in zip(seen, (("build", "bin"), ("build_checked", "bin_checked"))):
+                with self.subTest(build=b):
+                    self.assertEqual(_head_binds(args["sandbox_argv_prefix"]),
+                                     ({str(obj / o), str(binary / b)}, {str(src)}))
+                    self.assertEqual(args["env"], _HOST_RUN_BASE_ENV)
+                    self.assertEqual(args["sandbox_argv_prefix"][-3:],
+                                     ["--chdir", str(src), "--"])
+
+    def test_a_run_is_bound_the_install_roots_of_its_compiler_and_launcher(self) -> None:
+        """Issue #764: `_host_run_roots` binds the install root of the compiler the control
+        file pins and, given a launch, the launcher's. On this host the compiler is under
+        `/usr` and the MPI launcher shares the compiler wrapper's install, which hides a
+        dropped root; here each has an install of its own."""
+        import tempfile
+        import types
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            prefix = Path(td).resolve() / "launcher_install"
+            (prefix / "bin").mkdir(parents=True)
+            launcher = prefix / "bin" / "x_launcher_764"
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            launcher.chmod(0o755)
+            c = _TargetedConductor(repo_root=Path(td).resolve() / "proj",
+                                   orchestration_id="t", orchestration_agent_run_id="x",
+                                   llm_config=_cfg("claude"), env={})
+            tc = c._read_toolchain(None)
+            # ... and the compiler the control file pins, here in an install of its own too.
+            compiler_prefix = Path(td).resolve() / "compiler_install"
+            (compiler_prefix / "bin").mkdir(parents=True)
+            compiler = compiler_prefix / "bin" / wc.build_compiler(tc)
+            compiler.write_text("#!/bin/sh\n", encoding="utf-8")
+            compiler.chmod(0o755)
+            path = (f"{prefix / 'bin'}{os.pathsep}{compiler_prefix / 'bin'}{os.pathsep}"
+                    f"{os.environ.get('PATH', '')}")
+            with mock.patch.dict(os.environ, {"PATH": path}):
+                without = c._host_run_roots(tc, ())
+                roots = c._host_run_roots(tc, (), types.SimpleNamespace(
+                    argv_prefix=("x_launcher_764", "-n", "2")))
+            self.assertNotIn(str(prefix), without)
+            self.assertIn(str(prefix), roots)
+            self.assertIn(str(compiler_prefix), without)
+
+    def test_every_build_and_run_call_goes_through_the_host_run_helper(self) -> None:
+        """Issue #764: in the four bodies that build or run a built binary, every build-runtime
+        call is `self._host_run(tool_*, ...)`; the one direct call is the device trace's
+        summary, host tooling over a finished run. A set identity over the call sites, read by
+        `ast`, so a new direct call is a failure rather than an unconfined command."""
+        import ast
+        import inspect
+        import textwrap
+        direct: list[tuple[str, str]] = []
+        helped: dict[str, int] = {}
+        keywords: list[tuple[str, str, str]] = []
+        root_calls: list[tuple[str, list[str]]] = []
+        for name in ("_build_inproc", "_build_oracle", "_execute_inproc",
+                     "_compare_with_oracle"):
+            tree = ast.parse(textwrap.dedent(inspect.getsource(getattr(wc.Conductor, name))))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if isinstance(node.func, ast.Name) and node.func.id.startswith("tool_"):
+                    payload = ast.unparse(node.args[0]) if node.args else ""
+                    direct.append((name, "trace summary" if "launch.trace.summary_argv"
+                                   in payload else node.func.id))
+                elif isinstance(node.func, ast.Attribute) and node.func.attr == "_host_run_roots":
+                    root_calls.append((name, [ast.unparse(a) for a in node.args[2:]]))
+                elif isinstance(node.func, ast.Attribute) and node.func.attr in (
+                        "_host_run", "_compare_with_oracle"):
+                    if node.func.attr == "_host_run":
+                        helped[name] = helped.get(name, 0) + 1
+                    for kw in node.keywords:
+                        # A `**` mapping would carry a keyword this census cannot read.
+                        self.assertIsNotNone(kw.arg, f"{name}: {ast.unparse(node)}")
+                        if kw.arg in ("judged", "confined"):
+                            keywords.append((name, kw.arg, ast.unparse(kw.value)))
+        self.assertEqual(direct, [("_execute_inproc", "trace summary")])
+        self.assertEqual(helped, {"_build_inproc": 2, "_build_oracle": 1,
+                                  "_execute_inproc": 6, "_compare_with_oracle": 1})
+        # Only a build goes unjudged (its control file is host-authored and no reader opens
+        # its tree as a verdict input), and only the device class's `confined` flag, computed
+        # once, turns the head off: every run whose directory a reader opens next is scanned.
+        self.assertEqual(sorted(keywords), sorted([
+            ("_build_inproc", "judged", "False"), ("_build_inproc", "judged", "False"),
+            ("_build_oracle", "judged", "False"),
+            *[("_execute_inproc", "confined", "confined")] * 7,
+            ("_compare_with_oracle", "confined", "confined")]))
+        # The node's own runs are handed the launch shape, so its launcher's root is bound; a
+        # build and the oracle's runs use no launcher.
+        self.assertEqual(sorted(root_calls), sorted([
+            ("_build_inproc", []), ("_build_oracle", []), ("_execute_inproc", ["launch"]),
+            ("_compare_with_oracle", [])]))
+        # ... and `confined` is the one value the execute body computes, never reassigned.
+        body = ast.parse(textwrap.dedent(inspect.getsource(wc.Conductor._execute_inproc)))
+        assigned = [ast.unparse(n.value) for n in ast.walk(body) if isinstance(n, ast.Assign)
+                    and any(isinstance(t, ast.Name) and t.id == "confined" for t in n.targets)]
+        self.assertEqual(assigned, ["(site is None or site.is_local) and "
+                                    "launch.platform_probe is None"])
+
     def test_build_inproc_records_the_compiler_identity_the_key_hashes(self) -> None:
         """`binary_meta.json#target_id` / `#compiler` / `#compiler_version` (issues #250,
         #284): the target, the compiler the control file pins (here the host default — the
@@ -17367,14 +17516,81 @@ class DeterministicBuildTest(unittest.TestCase):
             for shape, call in zip(shapes[1:], seen[2:]):
                 with self.subTest(shape=shape.label):
                     self.assertEqual(call["command"], seen[0]["command"])
-                    self.assertEqual(call["env"], launch_shape(c.target, None, shape).env)
+                    self.assertEqual(call["env"], {**_HOST_RUN_BASE_ENV,
+                                                   **launch_shape(c.target, None, shape).env})
                     self.assertEqual(Path(call["cwd"]).name, shape.label)
             checked = seen[-1]
             self.assertEqual(checked["command"],
                              [str((repo / refs.binary_dir() / "bin_checked"
                                    / "spec_x_runner").resolve()), *seen[0]["command"][1:]])
-            self.assertEqual(checked["env"], serial_execution_env(c.target.parallel_backend))
+            self.assertEqual(checked["env"], {**_HOST_RUN_BASE_ENV,
+                                              **serial_execution_env(c.target.parallel_backend)})
             self.assertEqual(Path(checked["cwd"]).name, "checked")
+            # Each call confined to its own directory (issue #764): read-write its shape
+            # directory alone; read-only the binary's own directory and the IR directory, and
+            # the quality check `src/` too.
+            r = repo.resolve()
+            tmp = r / "workspace" / "tmp" / "child-1"
+            ir_dir = str(r / refs.ir_ref)
+            binary = r / refs.binary_dir()
+            expected = [({str(tmp / "run")}, {str(binary / "bin"), ir_dir}),
+                        ({str(tmp / "qc_run")},
+                         {str(r / refs.source_dir() / "src"), str(binary / "bin"), ir_dir}),
+                        *(({str(tmp / "sweep" / shape.label)}, {str(binary / "bin"), ir_dir})
+                          for shape in shapes[1:]),
+                        ({str(tmp / "sweep" / "checked")}, {str(binary / "bin_checked"), ir_dir})]
+            self.assertEqual([_head_binds(call["sandbox_argv_prefix"]) for call in seen],
+                             expected)
+
+    def test_execute_inproc_runs_a_device_class_unconfined(self) -> None:
+        """Issue #764, OQ-3 (a): a class that names a device is run as before — no head, the
+        host's environment — since a head binds no device node and which nodes to bind is
+        undecided (the wrapper does not run one either)."""
+        import dataclasses
+        import tempfile
+        from unittest import mock
+
+        from tools import host_execution as he
+        build_runtime = _build_runtime()
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            c = _TargetedConductor(repo_root=repo, orchestration_id="t",
+                                   orchestration_agent_run_id="x", llm_config=_cfg("claude"),
+                                   env={})
+            refs = wc.NodeRefs(target_id=_TARGET_ID,
+                node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
+                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1",
+                run_id="run_1", source_binary_id="bin_1")
+            (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
+            (repo / refs.ir_ref / "spec.ir.yaml").write_text(
+                "case:\n  test_case_set:\n    - case_id: c_alpha\n", encoding="utf-8")
+            (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
+            (repo / refs.binary_dir() / "bin").mkdir(parents=True, exist_ok=True)
+            seen: list[dict] = []
+
+            def fake_run_command(**kwargs):
+                seen.append(kwargs)
+                return {"ok": True, "return_code": 0, "stdout": "", "stderr": "",
+                        "command_id": "cid"}
+
+            real = he.launch_shape
+
+            def device(target, site, shape=None):
+                return dataclasses.replace(real(target, site, shape),
+                                           platform_probe=("true",))
+
+            with mock.patch.object(build_runtime, "_run_command", fake_run_command), \
+                    mock.patch.object(he, "launch_shape", device), \
+                    mock.patch.object(he, "local_platform_record", return_value={}):
+                try:
+                    _record_build_site(c.repo_root, refs)
+                    c._execute_inproc(refs, "child-1")
+                except Exception:
+                    pass  # downstream promotion/gates are irrelevant here
+            self.assertGreater(len(seen), 2)
+            for call in seen:
+                self.assertFalse(call.get("sandbox_argv_prefix"), call)
+                self.assertNotIn("HOME", call["env"] or {})
 
     def test_execute_reads_the_quality_check_off_the_build_system(self) -> None:
         """The quality check's preset and environment are the build system's
@@ -17624,15 +17840,18 @@ class DeterministicBuildTest(unittest.TestCase):
                                  str((repo / refs.binary_dir() / "bin_checked"
                                       / "spec_x_runner").resolve()))
                 self.assertEqual(run_calls[1]["env"],
-                                 serial_execution_env(target.parallel_backend, target.block_size))
+                                 {**_HOST_RUN_BASE_ENV,
+                                  **serial_execution_env(target.parallel_backend,
+                                                         target.block_size)})
             else:
                 self.assertEqual(len(run_calls), 1)
             call = run_calls[0]
-            self.assertEqual(call["env"], shape.env)
+            self.assertEqual(call["env"], {**_HOST_RUN_BASE_ENV, **shape.env})
             # And not merely whatever the seam returned: the openmp target's thread count must
             # arrive as the value the runtime reads (a seam returning `{}` agrees with itself).
             if target.parallel_backend == "openmp":
-                self.assertEqual(call["env"], {"OMP_NUM_THREADS": "3", "OMP_THREAD_LIMIT": "3"})
+                self.assertEqual(call["env"], {**_HOST_RUN_BASE_ENV, "OMP_NUM_THREADS": "3",
+                                               "OMP_THREAD_LIMIT": "3"})
             prefix = len(shape.argv_prefix)
             self.assertEqual(call["command"][:prefix], list(shape.argv_prefix))
             self.assertEqual(call["command"][prefix + 1], "--cases")
@@ -17821,7 +18040,8 @@ class DeterministicBuildTest(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertEqual(call["command"][:3], list(launcher.argv_prefix(ranks)))
                 self.assertEqual(call["command"][3:], calls[0][1]["command"][3:])
-                self.assertEqual(call["env"], {"SPEC2SCIENCE_PROCESS_GRID": grid})
+                self.assertEqual(call["env"], {**_HOST_RUN_BASE_ENV,
+                                               "SPEC2SCIENCE_PROCESS_GRID": grid})
                 self.assertEqual(Path(call["project_dir"]).name, label)
                 self.assertEqual(call["command_log_path"], calls[0][1]["command_log_path"])
         quality = json.loads((node_dir / "quality_check.json").read_text("utf-8"))
@@ -17850,11 +18070,13 @@ class DeterministicBuildTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([tag for tag, _ in calls],
                          ["run", "trace", "qc", "sweep", "sweep", "checked"])
-        self.assertEqual(calls[0][1]["env"], {"SPEC2SCIENCE_CUDA_BLOCK": "256"})
+        self.assertEqual(calls[0][1]["env"], {**_HOST_RUN_BASE_ENV,
+                                              "SPEC2SCIENCE_CUDA_BLOCK": "256"})
         self.assertEqual(calls[2][1]["env"]["SPEC2SCIENCE_CUDA_BLOCK"], "256")
         for (_tag, call), block in zip(calls[3:], ("64", "128")):
             with self.subTest(block=block):
-                self.assertEqual(call["env"], {"SPEC2SCIENCE_CUDA_BLOCK": block})
+                self.assertEqual(call["env"], {**_HOST_RUN_BASE_ENV,
+                                               "SPEC2SCIENCE_CUDA_BLOCK": block})
                 self.assertEqual(Path(call["project_dir"]).name, f"block_{block}")
         quality = json.loads((node_dir / "quality_check.json").read_text("utf-8"))
         self.assertEqual(quality["status"], "pass", quality)

@@ -471,6 +471,13 @@ The conductor calls `tools/build_runtime.py` in-process, so drive the same entry
 import from the checkout root (the MCP layer and its `mcp_call.py` client were deleted in issue
 #444; there is no server process to go through).
 
+A direct call runs unconfined; production's does not. Since issue #764 every local `Build` and
+`Validate.execute` call goes through `Conductor._host_run`, which adds the head
+`orchestration_runtime.render_host_run_sandbox_prefix` renders (`sandbox_argv_prefix`) and
+replaces the environment with the declared base one. To reproduce what a production build or run
+can reach, pass that head (as `tools/tests/test_bwrap_simulation.HostRunConfinementTests` does);
+a call without it sees the whole checkout and the conductor's environment.
+
 ```bash
 # `compiler` / `std` (run_syntax_check) and `preset` (run_linter) are required since issue #289,
 # and `preset` (run_quality_checks) since issue #469

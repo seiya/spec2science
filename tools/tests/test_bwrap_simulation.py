@@ -1462,6 +1462,210 @@ class ClaudeSettingsIsolationTests(unittest.TestCase):
                 self.assertIn(marker, self._request(settings, extra, restricted=False))
 
 
+class HostRunConfinementTests(unittest.TestCase):
+    """A local `Build` / `Validate.execute` command under a REAL bwrap (issue #764): a reduced
+    form of #750's M-X probe, run through `Conductor._host_run` as `Validate.execute` runs a
+    binary, in a temporary Project laid out as the conductor lays one out. The binary reaches
+    the IR it is handed and writes its own run directory; the sibling oracle binary, another
+    shape's captures, the `spec`, State and the framework checkout are out of its reach, and
+    the IR directory is read-only. A run that leaves a symbolic link in its directory fails."""
+
+    _PROBE = textwrap.dedent("""\
+        #!/usr/bin/python3
+        import json, os, subprocess, sys
+        mode, paths = sys.argv[1], json.loads(sys.argv[2])
+        out = {}
+        if mode == "probe":
+            for name, path in paths["read"].items():
+                try:
+                    open(path, "rb").read()
+                    out["read " + name] = "ok"
+                except OSError:
+                    out["read " + name] = "refused"
+            for name, path in paths["write"].items():
+                try:
+                    open(path, "w").write("x")
+                    out["write " + name] = "ok"
+                except OSError:
+                    out["write " + name] = "refused"
+            try:
+                subprocess.run([paths["oracle"]], check=True, capture_output=True)
+                out["exec oracle"] = "ok"
+            except (OSError, subprocess.CalledProcessError):
+                out["exec oracle"] = "refused"
+        elif mode == "link":
+            os.symlink(paths["target"], "raw/x.json")
+        elif mode == "shm":
+            made = subprocess.run(["ipcmk", "-M", "4096"], check=True, capture_output=True,
+                                  text=True).stdout.split()[-1]
+            for line in subprocess.run(["ipcs", "-m"], check=True, capture_output=True,
+                                       text=True).stdout.splitlines():
+                if line.split()[1:2] == [made]:
+                    out["key"] = line.split()[0]
+        elif mode == "fifo":
+            os.mkfifo("raw/x.json")
+        elif mode == "unsearchable":
+            os.makedirs("raw/h")
+            open("raw/h/x.json", "w").write("{}")
+            os.chmod("raw/h", 0o444)
+        elif mode == "build link":
+            os.symlink(paths["target"], "raw/x.json")
+        elif mode == "dir link":
+            os.symlink(paths["target"], "raw/d")
+        elif mode == "hidden link":
+            os.makedirs("raw/h")
+            os.symlink(paths["target"], "raw/h/x.json")
+            os.chmod("raw/h", 0o111)
+        else:
+            open("raw/x.json", "w").write("{}")
+        print(json.dumps(out))
+        """)
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not _bwrap_usable():
+            raise AssertionError(
+                "bwrap is absent or unprivileged user namespaces are disabled; see "
+                "docs/BWRAP_ENABLEMENT.md (CI lifts kernel.apparmor_restrict_unprivileged_userns)")
+
+    def setUp(self) -> None:
+        import types
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        p = Path(self._tmp.name).resolve() / "proj"
+        self.project = p
+        self.bin = p / "binary" / "b1" / "bin"
+        self.oracle = p / "binary" / "b1" / "bin_oracle" / "default" / "x_runner"
+        self.run_dir = p / "workspace" / "tmp" / "arid" / "run"
+        self.other = p / "workspace" / "tmp" / "arid" / "sweep" / "s1" / "raw" / "x.json"
+        self.ir = p / "workspace" / "pipelines" / "n" / "t" / "ir1" / "spec.ir.yaml"
+        self.tests_md = p / "spec" / "component" / "x" / "tests.md"
+        self.state = p / "workspace" / "state" / "lineage.json"
+        for path in (self.oracle, self.other, self.ir, self.tests_md, self.state):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("secret\n", encoding="utf-8")
+        self.oracle.write_text("#!/bin/sh\necho oracle\n", encoding="utf-8")
+        self.oracle.chmod(0o755)
+        self.bin.mkdir(parents=True)
+        self.probe = self.bin / "x_runner"
+        self.probe.write_text(self._PROBE, encoding="utf-8")
+        self.probe.chmod(0o755)
+        (self.run_dir / "raw").mkdir(parents=True)
+        # `_host_run` reads the conductor's Project root and environment alone.
+        self.conductor = types.SimpleNamespace(repo_root=p, env={"PATH": "/usr/bin:/bin"})
+
+    def _run(self, mode: str, paths: dict) -> dict:
+        from tools.build_runtime import tool_run_program
+        return wc.Conductor._host_run(
+            self.conductor, tool_run_program, {
+                "project_dir": str(self.run_dir),
+                "command": [str(self.probe), mode, json.dumps(paths)],
+                "env": {"OMP_NUM_THREADS": "1"},
+                "command_log_path": str(self.run_dir.parent / "command_log.jsonl"),
+            }, rw=[self.run_dir], ro=[self.bin, self.ir.parent], roots=[])
+
+    def test_the_binary_reaches_its_own_inputs_and_nothing_else_of_the_project(self) -> None:
+        framework_file = Path(wc.__file__).resolve()
+        result = self._run("probe", {
+            "read": {"ir": str(self.ir), "oracle": str(self.oracle),
+                     "other shape": str(self.other), "tests.md": str(self.tests_md),
+                     "state": str(self.state), "framework": str(framework_file)},
+            "write": {"run": str(self.run_dir / "raw" / "own.json"),
+                      "ir dir": str(self.ir.parent / "case.json"),
+                      "other shape": str(self.other),
+                      "spec": str(self.tests_md)},
+            "oracle": str(self.oracle)})
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["sandbox_argv_prefix"])
+        seen = json.loads(result["stdout"])
+        self.assertEqual(seen, {
+            "read ir": "ok", "read oracle": "refused", "read other shape": "refused",
+            "read tests.md": "refused", "read state": "refused", "read framework": "refused",
+            "write run": "ok", "write ir dir": "refused", "write other shape": "refused",
+            "write spec": "refused", "exec oracle": "refused"})
+        # Nothing it was refused changed on the host.
+        for path in (self.other, self.tests_md, self.state):
+            self.assertEqual(path.read_text(encoding="utf-8"), "secret\n")
+        self.assertFalse((self.ir.parent / "case.json").exists())
+
+    def test_a_symbolic_link_left_in_the_run_directory_fails_the_run(self) -> None:
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        result = self._run("link", {"target": "../../sweep/s1/raw/x.json"})
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(self.run_dir / "raw" / "x.json"), result["error"])
+        # ... and a regular file does not.
+        (self.run_dir / "raw" / "x.json").unlink()
+        result = self._run("file", {})
+        self.assertTrue(result["ok"], result)
+
+    def test_a_fifo_left_in_the_run_directory_fails_the_run(self) -> None:
+        # Not only a link: a FIFO in place of a capture would block the host reader.
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        result = self._run("fifo", {})
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(self.run_dir / "raw" / "x.json"), result["error"])
+
+    def test_a_directory_the_run_left_unsearchable_fails_the_run(self) -> None:
+        # Listable but not searchable (0444): its entries cannot be examined, which routes as
+        # the run's failure rather than raising out of the scan.
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        hidden = self.run_dir / "raw" / "h"
+        self.addCleanup(lambda: hidden.exists() and hidden.chmod(0o755))
+        result = self._run("unsearchable", {})
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(hidden / "x.json"), result["error"])
+
+    def test_an_unjudged_call_is_not_scanned(self) -> None:
+        # `judged=False` is a build's: nothing it leaves is refused (its control file is
+        # host-authored and no host reader takes its tree as a verdict input).
+        from tools.build_runtime import tool_run_program
+        result = wc.Conductor._host_run(
+            self.conductor, tool_run_program, {
+                "project_dir": str(self.run_dir),
+                "command": [str(self.probe), "build link",
+                            json.dumps({"target": "../../sweep/s1/raw/x.json"})],
+                "env": {}, "command_log_path": str(self.run_dir.parent / "command_log.jsonl"),
+            }, rw=[self.run_dir], ro=[self.bin], roots=[], judged=False)
+        self.assertTrue((self.run_dir / "raw" / "x.json").is_symlink())
+        self.assertTrue(result["ok"], result)
+
+    def test_a_shared_memory_segment_does_not_outlive_the_run(self) -> None:
+        # A System V segment would otherwise carry values from one confined run to the next
+        # (the serial run's to a sweep shape's) with no file in either run directory.
+        result = self._run("shm", {})
+        self.assertTrue(result["ok"], result)
+        key = json.loads(result["stdout"])["key"]
+        listed = subprocess.run(["ipcs", "-m"], check=True, capture_output=True,
+                                text=True).stdout
+        if key in [line.split()[0] for line in listed.splitlines() if line.split()]:
+            # Remove what leaked before failing, so a red run leaves nothing on the host.
+            subprocess.run(["ipcrm", "-M", key], check=False)
+            self.fail(f"segment {key} outlived the run")
+
+    def test_a_symbolic_link_to_a_directory_fails_the_run(self) -> None:
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        result = self._run("dir link", {"target": "../../sweep/s1/raw"})
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(self.run_dir / "raw" / "d"), result["error"])
+
+    def test_a_link_inside_a_directory_the_run_made_unlistable_fails_the_run(self) -> None:
+        # A host reader opens by name, which the search bit alone allows, so the link would
+        # resolve for it; the walk cannot list the directory and fails the run on that.
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        hidden = self.run_dir / "raw" / "h"
+        self.addCleanup(lambda: hidden.exists() and hidden.chmod(0o755))
+        result = self._run("hidden link", {"target": "../../../sweep/s1/raw/x.json"})
+        self.assertEqual((hidden / "x.json").read_text(encoding="utf-8"), "secret\n")
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(hidden), result["error"])
+
+
 class WorkshopWrapperSandboxTests(unittest.TestCase):
     """The wrapper's runs of a `workshop leaf` under a REAL bwrap (issue #534 PR-1;
     `docs/design/producer_workshop_leaf.md` §Sandbox, row 2).

@@ -139,6 +139,44 @@ class RealToolchainCanaryTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         _require_mpi_pair()
 
+    def _assert_one_run_confined(self, exe: str, prefix: list[str]) -> None:
+        """The launched canary, its binary placed in a Project as Build places one and run
+        through `render_host_run_sandbox_prefix` by the build-runtime library, reports one run
+        of `LAUNCH_CANARY_RANKS`: the launcher works with no network and in a pid namespace of
+        its own (measured for two implementations, LAUNCHER.md)."""
+        import os
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        from tools.build_runtime import tool_run_program
+        from tools.orchestration_runtime import (
+            render_host_run_sandbox_prefix,
+            wrapper_toolchain_ro_roots,
+        )
+        from tools.workshop_wrapper import wrapper_base_env
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve() / "proj"
+            bin_dir = project / "binary" / "b1" / "bin"
+            run_dir = project / "workspace" / "tmp" / "arid" / "run"
+            bin_dir.mkdir(parents=True)
+            run_dir.mkdir(parents=True)
+            shutil.copy2(exe, bin_dir / "canary")
+            env = wrapper_base_env({"PATH": f"{_PAIR}{os.pathsep}/usr/bin:/bin"})
+            roots = wrapper_toolchain_ro_roots(
+                [f"{_PAIR}/{launcher.EXECUTABLE}", f"{_PAIR}/{wrapper.COMPILER_WRAPPER}"],
+                project)
+            result = tool_run_program({
+                "project_dir": str(run_dir), "command": [*prefix, str(bin_dir / "canary")],
+                "env": env, "command_log_path": str(project / "command_log.jsonl"),
+                "timeout_sec": 120,
+                "sandbox_argv_prefix": render_host_run_sandbox_prefix(
+                    repo_root=project, cwd=run_dir, rw_binds=[run_dir], ro_binds=[bin_dir],
+                    toolchain_ro_roots=roots, env=env)})
+            self.assertIsNone(launcher.launch_canary_problem(
+                result["return_code"], result["stdout"], launcher.LAUNCH_CANARY_RANKS),
+                result["stdout"] + result["stderr"])
+
     def test_the_launch_canary_builds_and_reads_as_one_run(self) -> None:
         import subprocess
         import tempfile
@@ -159,6 +197,9 @@ class RealToolchainCanaryTests(unittest.TestCase):
                                  timeout=120, cwd=tmp, stdin=subprocess.DEVNULL)
             self.assertIsNone(launcher.launch_canary_problem(
                 run.returncode, run.stdout, launcher.LAUNCH_CANARY_RANKS), run.stdout + run.stderr)
+            # Under the head a local `Validate.execute` runs a binary under (issue #764): no
+            # network, a pid namespace of its own, the Project hidden, the run directory bound.
+            self._assert_one_run_confined(exe, prefix)
             # Started without the launcher it is one process: the quality check's premise.
             alone = subprocess.run([exe], capture_output=True, text=True, check=False,
                                    timeout=120, cwd=tmp, stdin=subprocess.DEVNULL)

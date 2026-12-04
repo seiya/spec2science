@@ -48,6 +48,11 @@ from tools.tests.test_workflow_conductor import _build_runtime, _TargetedConduct
 _RUNNER = textwrap.dedent('''\
     #!/usr/bin/env python3
     import json, os, sys
+    # A confined local run is declared no variable of the test's (issue #764): its knobs come
+    # in a file beside the binary, which the run is bound.
+    _knobs = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knobs.json")
+    if os.path.exists(_knobs):
+        os.environ.update(json.load(open(_knobs)))
     spec = sys.argv[sys.argv.index("--cases") + 1]
     cases = sys.argv[sys.argv.index("--cases") + 2:]
     # What the host laid out for this run, read before the runner writes anything of its own:
@@ -92,6 +97,9 @@ _RUNNER = textwrap.dedent('''\
             print("frame %02d " % i + "x" * 300, file=sys.stderr)
         print("launcher summary: one process exited", file=sys.stderr)
         sys.exit(3)
+    # A run that leaves a symbolic link among its captures (issue #764).
+    if os.environ.get("LINK_CAPTURE"):
+        os.symlink(cases[0] + ".json", "raw/state_snapshots/linked.json")
     sys.exit(int(os.environ.get("RUNNER_RC") or 0))
 ''')
 
@@ -216,6 +224,10 @@ class _Node:
         env = {"PATH": f"{self.shims}{os.pathsep}{os.environ['PATH']}",
                "SHIM_LOG": str(self.log)}
         env.update(knobs)
+        # A local run is confined and declared the wrapper's base environment alone (issue
+        # #764), so the runner reads its knobs from a file beside each binary as well.
+        for directory in (self.binary.parent, self.checked_binary.parent):
+            (directory / "knobs.json").write_text(json.dumps(knobs), encoding="utf-8")
         return mock.patch.dict(os.environ, env)
 
     def execute(self, **knobs: str) -> dict:
@@ -917,6 +929,19 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
         return json.loads((n.repo / "workspace" / "tmp" / "arid-1" / "run" / "argv.json")
                           .read_text())["case_inputs"]
 
+    def test_a_run_that_leaves_a_symbolic_link_fails_as_the_kernel_s_failure(self) -> None:
+        """Issue #764: a local run whose directory holds an entry that is neither a regular
+        file nor a directory fails as a run that exited non-zero does — routed to Generate as
+        the source's failure — with the entry named, and nothing of it is promoted."""
+        with tempfile.TemporaryDirectory() as tmp:
+            n = self._node(tmp)
+            out = n.execute(LINK_CAPTURE="1")
+            self.assertEqual(out["returncode"], 0)
+            self.assertIn("[run_program failed: runtime_error]", out["stderr"])
+            self.assertIn(wc.RUN_DIR_ENTRY_REFUSED, out["stderr"])
+            self.assertIn("linked.json", out["stderr"])
+            self.assertFalse((n.node_dir / "trial_meta.json").exists())
+
     def test_a_stale_file_is_replaced_through_a_temporary_name_and_a_sibling_is_left(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             n = self._node(tmp)
@@ -1018,9 +1043,9 @@ class DriverEvidencePromotionTests(unittest.TestCase):
             (n.repo / n.refs.ir_ref / "spec.ir.yaml").write_text(text, encoding="utf-8")
         return n
 
-    def _driver(self, n: _Node, files: str):
+    def _driver(self, n: _Node, files: str, **knobs: str):
         with mock.patch.object(wc.Conductor, "_conductor_authors_runner", return_value=True):
-            return n.execute(DRIVER_FILES=files)
+            return n.execute(DRIVER_FILES=files, **knobs)
 
     def test_a_sample_of_an_earlier_attempt_is_not_promoted_as_this_run_s(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1080,8 +1105,7 @@ class DriverEvidencePromotionTests(unittest.TestCase):
     def test_the_deliverable_gap_names_a_missing_series_on_a_step_series_node(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             n = self._node(tmp, step_series=True)
-            with mock.patch.dict(os.environ, {"NO_SERIES": "1"}):
-                out = self._driver(n, "initial:")
+            out = self._driver(n, "initial:", NO_SERIES="1")
             self.assertIn("snapshot deliverable mismatch", out["stderr"])
             self.assertIn("series/c_alpha__0.json", out["stderr"])
             self.assertIn("series/c_beta__0.json", out["stderr"])
@@ -1123,6 +1147,11 @@ class DriverEvidencePromotionTests(unittest.TestCase):
 _LOOP_RUNNER = textwrap.dedent('''\
     #!/usr/bin/env python3
     import json, os, sys
+    # A confined local run is declared no variable of the test's (issue #764): its knobs come
+    # in a file beside the binary, which the run is bound.
+    _knobs = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knobs.json")
+    if os.path.exists(_knobs):
+        os.environ.update(json.load(open(_knobs)))
     spec = sys.argv[sys.argv.index("--cases") + 1]
     cases = sys.argv[sys.argv.index("--cases") + 2:]
     steps = 0
@@ -1283,6 +1312,31 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             self._assert_continued(n, self._execute(n))
             perf = json.loads((n.node_dir / "perf.json").read_text())
             self.assertEqual(perf["steps"], 4)   # the first pass's: the base alone
+            # Each second-pass command is bound its shape's `restart/` alone (issue #764): its
+            # own IR copy and case files are there, and a continuation that read its base's
+            # end state from the parent would pass the restart test without restarting.
+            from tools.tests.test_workflow_conductor import _head_binds
+            tmp_root = (n.repo / "workspace" / "tmp" / "arid-1").resolve()
+            binary = (n.repo / n.refs.binary_dir()).resolve()
+            restart = {(tmp_root / "run" / "restart"): binary / "bin",
+                       (tmp_root / "qc_run" / "restart"): binary / "bin",
+                       **{(tmp_root / "sweep" / k / "restart"): binary / "bin"
+                          for k in ("threads_2", "threads_3")},
+                       (tmp_root / "sweep" / "checked" / "restart"): binary / "bin_checked"}
+            entries = [e for e in (*n.log_entries(n.node_dir / "command_log.jsonl"),
+                                   *n.log_entries(n.src / "command_log.jsonl"))
+                       if "m0_cont" in e["command"] or "m0_cont" in json.dumps(
+                           e.get("sandbox_argv_prefix", []))]
+            self.assertEqual(len(entries), len(restart))
+            binds = {}
+            for e in entries:
+                rw, ro = _head_binds(e["sandbox_argv_prefix"])
+                (rdir,) = rw
+                binds[Path(rdir)] = ro
+            self.assertEqual(binds, {
+                rdir: ({str(bin_ro), str(n.src.resolve())}
+                       if rdir.parent.name == "qc_run" else {str(bin_ro)})
+                for rdir, bin_ro in restart.items()})
 
     def test_a_continuation_at_a_site_runs_in_a_second_job(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

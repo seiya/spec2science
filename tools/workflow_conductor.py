@@ -36,6 +36,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -3860,6 +3861,48 @@ def _local_site_record() -> dict[str, Any]:
 
     return {"site": LOCAL_SITE, "host": None, "scheduler": DIRECT_SCHEDULER, "job_id": None,
             "remote_dir": None, "queue_wait_ms": 0}
+
+
+#: The `error` a run whose directory holds an entry other than a regular file or a directory is
+#: failed with (`_run_dir_entry_refusal`, issue #764).
+RUN_DIR_ENTRY_REFUSED = "run_dir_entry_refused"
+
+
+def _run_dir_entry_refusal(dirs: Sequence[Path]) -> str | None:
+    """The first entry under `dirs` that is neither a regular file nor a directory, named as the
+    reason the run that wrote it fails; None when there is none (issue #764).
+
+    Placement does not close this route: a confined run can still create a symbolic link in its
+    own read-write directory, which dangles inside the sandbox and resolves for the host, whose
+    readers of captures, `perf.json` and restart points open by path with no confinement. A
+    shape whose captures are links to the serial reference's passes `verdict_match` without
+    computing them (measured on a harness row's sweep shape; on a physics row the state
+    comparison likewise). So the conductor helper that runs the command calls this after the
+    command returns and before any reader opens the directory. `lstat` is used throughout, so
+    no entry is followed. A directory the walk cannot list fails the run the same way: a host
+    reader opens by name, which needs only the search bit, so a link inside a directory the run
+    made unlistable (mode 0111) would resolve for the reader while the walk skipped it."""
+    for root in dirs:
+        unlisted: list[OSError] = []
+        for current, dirnames, filenames in os.walk(root, onerror=unlisted.append):
+            if unlisted:
+                break
+            for name in sorted([*dirnames, *filenames]):
+                path = Path(current) / name
+                try:
+                    mode = path.lstat().st_mode
+                except OSError:
+                    # A directory the run left listable but not searchable: its entries cannot
+                    # be examined, which fails the run as an unlistable one does.
+                    return (f"{RUN_DIR_ENTRY_REFUSED}: {path} cannot be examined; a run leaves "
+                            f"its outputs in directories the host can read")
+                if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                    return (f"{RUN_DIR_ENTRY_REFUSED}: {path} is neither a regular file nor a "
+                            f"directory; a run leaves its outputs as regular files")
+        if unlisted:
+            return (f"{RUN_DIR_ENTRY_REFUSED}: {unlisted[0].filename} cannot be listed; a run "
+                    f"leaves its outputs in directories the host can read")
+    return None
 
 
 def _runner_host_authored_m3c(refs: NodeRefs) -> bool:
@@ -10808,6 +10851,73 @@ class Conductor:
         return (self.repo_root / "workspace" / "orchestrations" / self.orchestration_id
                 / "site_jobs" / f"{tag}.json")
 
+    def _host_run_roots(self, tc: Mapping[str, str], libraries: Sequence[Any],
+                        launch: Any = None) -> tuple[str, ...]:
+        """The install roots a confined host-run command is bound read-only (issue #764): those
+        of the build tool, the compiler the control file pins and, given `launch`, its launcher,
+        found as a wrapper run's are (`wrapper_toolchain_ro_roots`), then every directory of
+        `libraries`, the external libraries the command links or loads
+        (`external_library.bind_roots`)."""
+        from tools import external_library as xl
+        from tools.build_runtime import build_system_executable
+        from tools.orchestration_runtime import wrapper_toolchain_ro_roots
+
+        executables = [build_system_executable(tc["build_system"]), build_compiler(tc),
+                       *(launch.argv_prefix[:1] if launch is not None else ())]
+        return (*wrapper_toolchain_ro_roots(executables, self.repo_root),
+                *xl.bind_roots(libraries))
+
+    def _host_run(self, tool: Callable[[dict[str, Any]], dict[str, Any]],
+                  payload: dict[str, Any], *, rw: Sequence[Path], ro: Sequence[Path] = (),
+                  roots: Sequence[str], confined: bool = True,
+                  judged: bool = True) -> dict[str, Any]:
+        """Run one build-runtime call of `Build` or `Validate.execute` at the `local` site, the
+        one way those bodies run a built or building binary (issue #764).
+
+        Confined (the default): the call is handed the head
+        `orchestration_runtime.render_host_run_sandbox_prefix` renders — no network, a pid
+        namespace of its own, an empty tmpfs at the Project root and at the framework root,
+        then `rw` read-write and `ro` read-only, each at its own path, and `roots` (the install
+        roots, `_host_run_roots`) read-only — and the environment that head declares: the
+        wrapper's base environment (`workshop_wrapper.wrapper_base_env`) under the call's own
+        variables, so a host run and a wrapper run of one tree see one environment. Each `rw`
+        directory is created first: bwrap refuses a bind whose source is absent.
+
+        What each rule is for: the generated binary of a node whose source no scan reads
+        reached the inputs of its own verdict through the paths of the Project (#750 M-X: the
+        sibling oracle binary, captures already judged, another node's artifacts, the
+        reference data, the `spec`, State; issue #764 §3.3). With only the call's own
+        directories bound, none of them is in its mount namespace.
+
+        `confined=False` is the device class's (`LaunchShape.platform_probe`): a head binds no
+        device node, and which nodes to bind is undecided, as for a wrapper run; the call runs
+        as before, under the host's environment.
+
+        `judged` (a run whose directory a host reader opens next — every call but a build):
+        after a confined call returns, an entry of an `rw` directory that is neither a regular
+        file nor a directory, a directory the host cannot list, or an entry it cannot examine,
+        fails the call
+        (`_run_dir_entry_refusal`); its caller routes that failure as it routes any other. An
+        unconfined call is not scanned: it can read its siblings without a link."""
+        if confined:
+            from tools.orchestration_runtime import render_host_run_sandbox_prefix
+            from tools.workshop_wrapper import wrapper_base_env
+
+            env = {**wrapper_base_env(self.env), **(payload.get("env") or {})}
+            for directory in rw:
+                Path(directory).mkdir(parents=True, exist_ok=True)
+            payload = {**payload, "env": env,
+                       "sandbox_argv_prefix": render_host_run_sandbox_prefix(
+                           repo_root=self.repo_root, cwd=Path(payload["project_dir"]),
+                           rw_binds=list(rw), ro_binds=list(ro),
+                           toolchain_ro_roots=list(roots), env=env)}
+        result = tool(payload)
+        refusal = _run_dir_entry_refusal(rw) if confined and judged else None
+        if refusal is not None:
+            result = {**result, "ok": False, "error": refusal,
+                      "stderr": f"{result.get('stderr') or ''}\n[{refusal}]"}
+        return result
+
     def _build_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
         """Deterministic Build: compile_project + binary_meta + post_build gate.
 
@@ -10934,25 +11044,28 @@ class Conductor:
         attribution = {"orchestration_id": self.orchestration_id, "agent_run_id": child_arid}
         checked_result: dict[str, Any] | None = None
         if site is None or site.is_local:
-            result = tool_compile_project({
+            # Confined (issue #764): each build sees `src/` read-only and writes its own object
+            # and binary directories alone (`_host_run`).
+            roots = self._host_run_roots(tc, libraries)
+            result = self._host_run(tool_compile_project, {
                 "project_dir": str(src_dir),
                 "language": language,
                 "build_system": build_system,
                 "extra_args": build_args(str(obj_dir), str(bin_dir)),
                 "capture_limit": _FULL_CAPTURE_LIMIT,
                 **attribution,
-            })
+            }, rw=[obj_dir, bin_dir], ro=[src_dir], roots=roots, judged=False)
             # The checked build only after a build that left its binary: a failed build fails
             # the attempt whatever the second would do.
             if checked_flags and result.get("ok") and (bin_dir / exe).is_file():
-                checked_result = tool_compile_project({
+                checked_result = self._host_run(tool_compile_project, {
                     "project_dir": str(src_dir),
                     "language": language,
                     "build_system": build_system,
                     "extra_args": checked_args(str(obj_checked), str(bin_checked)),
                     "capture_limit": _FULL_CAPTURE_LIMIT,
                     **attribution,
-                })
+                }, rw=[obj_checked, bin_checked], ro=[src_dir], roots=roots, judged=False)
             site_id = LOCAL_SITE
             # A build probes no device: the machine that builds a class's binary need not run
             # one (`gpu` is null here and at a remote site alike).
@@ -11344,7 +11457,9 @@ class Conductor:
             self._stage_dependency_sources(refs, build_obj, phase="build")
             own = xl.resolve_closure(self.repo_root, self.target, build.libraries)
             libraries = [*closure_libraries, *own]
-            result = tool_compile_project({
+            # Confined as every other Build command (issue #764), over its own copy of `src/`
+            # and its own libraries' directories.
+            result = self._host_run(tool_compile_project, {
                 "project_dir": str(build_src),
                 "language": language,
                 "build_system": build_system,
@@ -11355,7 +11470,9 @@ class Conductor:
                 "command_log_path": str(src_dir / "command_log.jsonl"),
                 "orchestration_id": self.orchestration_id,
                 "agent_run_id": child_arid,
-            })
+            }, rw=[build_obj, bin_oracle], ro=[build_src],
+                roots=self._host_run_roots(self._read_toolchain(refs), libraries),
+                judged=False)
             if not result.get("ok") or not (bin_oracle / exe).is_file():
                 if result.get("ok"):
                     outcome = f"left no binary at bin_oracle/{build.build_id}/{exe}"
@@ -12924,7 +13041,15 @@ class Conductor:
         # (`binary_meta.json#library_dirs`), so the run loads from where it was linked.
         from tools import external_library as xl
         library_dirs = xl.built_library_dirs(_read_json(bin_dir.parent / "binary_meta.json"))
-        lib_env = xl.loader_env(target, library_dirs, os.environ)
+        # At the `local` site every command below runs confined (`_host_run`, issue #764) but a
+        # device class's, which no head binds a device node for. A confined command is handed
+        # the wrapper's base environment, so its loader overlay is laid over that one, as a
+        # wrapper run's is; an unconfined or remote one keeps this process's.
+        from tools.workshop_wrapper import wrapper_base_env
+
+        confined = (site is None or site.is_local) and launch.platform_probe is None
+        lib_env = xl.loader_env(target, library_dirs,
+                                wrapper_base_env(self.env) if confined else os.environ)
         checked_env = {**serial_execution_env(target.parallel_backend, target.block_size),
                        **lib_env}
         ir_spec = (self.repo_root / refs.ir_ref / "spec.ir.yaml").resolve()
@@ -13138,15 +13263,27 @@ class Conductor:
             run_argv, qc_env, sweep_argvs, checked_argv = commands(
                 str(binary), str(ir_spec), str(bin_dir), str(qc_tmp), str(obj_tmp),
                 str(checked_binary))
+            # Each command below through `_host_run` (issue #764): it sees its own shape
+            # directory read-write, and read-only only the binary's own directory (`bin/`, or
+            # `bin_checked/` for the checked row — never `binary/<id>/` whole, which holds the
+            # oracle) and the IR directory (the verdict's other input, handed by argument).
+            # The libraries' directories as the closure resolves them (with every hop of a
+            # link chain), and as the Build that linked the binary recorded them.
+            roots = (*self._host_run_roots(self._read_toolchain(refs),
+                                           self._closure_libraries(refs) if library_dirs else (),
+                                           launch),
+                     *library_dirs)
+            ir_dir = ir_spec.parent
+            checked_dir_ro = checked_binary.parent
             # 1. run_program (primary evidence) — include spec.ir.yaml.case per phase_04 §4-1.
-            res_run = tool_run_program({
+            res_run = self._host_run(tool_run_program, {
                 "project_dir": str(run_tmp),
                 "command": run_argv,
                 "env": {**launch.env, **lib_env},
                 "command_log_path": str(cmd_log),
                 "capture_limit": _FULL_CAPTURE_LIMIT,
                 **attribution,
-            })
+            }, rw=[run_tmp], ro=[binary.parent, ir_dir], roots=roots, confined=confined)
             # 1b. The device trace's summary (issue #307), in the run's cwd, after a run that
             #     succeeded and before the quality check — the order the remote job runs them in.
             res_trace = tool_run_program({
@@ -13159,14 +13296,16 @@ class Conductor:
             }) if launch.trace is not None and res_run.get("ok") else None
             # 2. run_quality_checks (the build system's preset re-run; output to a SEPARATE
             #    tmp), only after a run (and its trace summary) that succeeded.
-            res_qc = tool_run_quality_checks({
+            res_qc = self._host_run(tool_run_quality_checks, {
                 "project_dir": str(src_dir),
                 "preset": execute.QUALITY_CHECK_PRESET,
                 "env": qc_env,
                 "command_log_path": str(qc_cmd_log),
                 "capture_limit": _FULL_CAPTURE_LIMIT,
                 **attribution,
-            }) if res_run.get("ok") and (res_trace is None or res_trace.get("ok")) else None
+            }, rw=[qc_tmp], ro=[src_dir, binary.parent, ir_dir], roots=roots,
+                confined=confined,
+            ) if res_run.get("ok") and (res_trace is None or res_trace.get("ok")) else None
             # 3. Each sweep shape (issue #512): the same binary and cases once more per shape,
             #    each in a directory of its own, after a quality check that ran — and, as the
             #    remote job runs them, only while every earlier one succeeded: one failure fails
@@ -13180,14 +13319,15 @@ class Conductor:
                 shape_dir = sweep_tmp / shape.label
                 for raw_dir in run_raw_dirs:
                     shape_dir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
-                res_sweep.append(tool_run_program({
+                res_sweep.append(self._host_run(tool_run_program, {
                     "project_dir": str(shape_dir),
                     "command": argv,
                     "env": {**shape_launch.env, **lib_env},
                     "command_log_path": str(cmd_log),
                     "capture_limit": _FULL_CAPTURE_LIMIT,
                     **attribution,
-                }) if res_qc is not None and res_qc.get("ok") else None)
+                }, rw=[shape_dir], ro=[binary.parent, ir_dir], roots=roots, confined=confined,
+                ) if res_qc is not None and res_qc.get("ok") else None)
             # 4. The checked binary (issue #589 PR-0), last — so an abort cannot suppress a
             #    sweep shape — and only while every earlier command succeeded.
             res_checked: dict[str, Any] | None = None
@@ -13196,14 +13336,15 @@ class Conductor:
                 checked_dir = sweep_tmp / checked.label
                 for raw_dir in run_raw_dirs:
                     checked_dir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
-                res_checked = tool_run_program({
+                res_checked = self._host_run(tool_run_program, {
                     "project_dir": str(checked_dir),
                     "command": checked_argv,
                     "env": dict(checked_env),
                     "command_log_path": str(cmd_log),
                     "capture_limit": _FULL_CAPTURE_LIMIT,
                     **attribution,
-                })
+                }, rw=[checked_dir], ro=[checked_dir_ro, ir_dir], roots=roots,
+                    confined=confined)
             # 5. The second pass (issue #632): per shape whose first pass succeeded, one process
             #    per continuation, in sorted order, from that shape's own samples.
             for label in restart_labels(res_sweep, res_checked):
@@ -13212,24 +13353,31 @@ class Conductor:
                     argv, env = restart_commands(
                         str(binary), str(bin_dir), str(obj_tmp), str(checked_binary),
                         lambda lab: str(shape_dirs[lab] / RESTART_DIRNAME), cf.case_id)[label]
+                    # The second pass sees its shape's `restart/` alone (issue #764): its own
+                    # copy of the IR and case files are there, and a continuation that read its
+                    # base's end state from the parent would pass the restart test without
+                    # restarting.
+                    rdir = shape_dirs[label] / RESTART_DIRNAME
+                    bin_ro = (checked_dir_ro if checked is not None and label == checked.label
+                              else binary.parent)
                     if label == "qc_run":
-                        runs.append(tool_run_quality_checks({
+                        runs.append(self._host_run(tool_run_quality_checks, {
                             "project_dir": str(src_dir),
                             "preset": execute.QUALITY_CHECK_PRESET,
                             "env": env,
                             "command_log_path": str(qc_cmd_log),
                             "capture_limit": _FULL_CAPTURE_LIMIT,
                             **attribution,
-                        }))
+                        }, rw=[rdir], ro=[src_dir, bin_ro], roots=roots, confined=confined))
                     else:
-                        runs.append(tool_run_program({
-                            "project_dir": str(shape_dirs[label] / RESTART_DIRNAME),
+                        runs.append(self._host_run(tool_run_program, {
+                            "project_dir": str(rdir),
                             "command": argv,
                             "env": env,
                             "command_log_path": str(cmd_log),
                             "capture_limit": _FULL_CAPTURE_LIMIT,
                             **attribution,
-                        }))
+                        }, rw=[rdir], ro=[bin_ro], roots=roots, confined=confined))
                 restart_results[label] = runs
             platform_record = local_platform_record(launch.platform_probe,
                                                     runtime_probe=launch.runtime_probe)
@@ -13843,7 +13991,7 @@ class Conductor:
             check = self._compare_with_oracle(
                 refs, child_arid, ir, oracle, reference_dir=qc_tmp, bin_dir=bin_dir, exe=exe,
                 library_dirs=library_dirs, ir_spec=ir_spec, cmd_log=cmd_log,
-                run_raw_dirs=run_raw_dirs)
+                run_raw_dirs=run_raw_dirs, confined=confined)
             self._write_run_node_meta(refs, oracle_mod.CHECK_RECORD, check)
             if check["status"] == "disagree":
                 block = _oracle_disagreement_report(check)
@@ -13877,7 +14025,8 @@ class Conductor:
     def _compare_with_oracle(self, refs: NodeRefs, child_arid: str, ir: dict[str, Any],
                              oracle: Any, *, reference_dir: Path, bin_dir: Path, exe: str,
                              library_dirs: Sequence[str], ir_spec: Path, cmd_log: Path,
-                             run_raw_dirs: Sequence[tuple[str, ...]]) -> dict[str, Any]:
+                             run_raw_dirs: Sequence[tuple[str, ...]],
+                             confined: bool) -> dict[str, Any]:
         """Run the node's oracle (issue #680) on the cases the IR's cross-target predicates
         compare that are not continuation cases (`oracle.compared_cases`, issue #709), and
         compare its captures with the serial reference's under those predicates in those
@@ -13895,11 +14044,17 @@ class Conductor:
         (`oracle_declaration_invalid`), on an oracle run that does not exit 0
         (`oracle_run_failed`), and on a comparison that is `unevaluable` or `not_applicable`
         (`oracle_unevaluable`: the node declares an oracle and its IR compares nothing). Each
-        message ends with its reason and remedy: the run's failure summary keeps the tail."""
+        message ends with its reason and remedy: the run's failure summary keeps the tail.
+
+        Each run goes through `_host_run` (issue #764), `confined` as the node's own runs are:
+        it sees its own run directory, its binary's directory and the IR directory. Its build
+        (`_build_oracle`) copies the node's `src/` and stages the closure's sources, which
+        leaves wrote, so the oracle binary is confined as any built binary is."""
         from tools import external_library as xl
         from tools import oracle as oracle_mod
         from tools.build_runtime import tool_run_program
         from tools.host_execution import serial_execution_env
+        from tools.workshop_wrapper import wrapper_base_env
 
         target = self.target
         declaration = self._rel(oracle_mod.oracle_dir(self.repo_root, refs.spec_path)
@@ -13937,20 +14092,28 @@ class Conductor:
                         for d in lib.get("lib_dirs") or []]
             dirs = list(dict.fromkeys([*library_dirs, *own_dirs]))
             binary = (bin_dir.parent / "bin_oracle" / build.build_id / exe).resolve()
-            res = tool_run_program({
+            libraries = ([*self._closure_libraries(refs),
+                          *xl.resolve_closure(self.repo_root, target, build.libraries)]
+                         if dirs and confined else [])
+            res = self._host_run(tool_run_program, {
                 "project_dir": str(run_dir),
                 "command": [str(binary), "--cases", str(ir_spec), *cases],
                 "env": {**serial_execution_env(target.parallel_backend, target.block_size),
-                        **xl.loader_env(target, dirs, os.environ)},
+                        **xl.loader_env(target, dirs, wrapper_base_env(self.env)
+                                        if confined else os.environ)},
                 "command_log_path": str(cmd_log),
                 "capture_limit": _FULL_CAPTURE_LIMIT,
                 "orchestration_id": self.orchestration_id,
                 "agent_run_id": child_arid,
-            })
+            }, rw=[run_dir], ro=[binary.parent, ir_spec.parent],
+                roots=(*self._host_run_roots(self._read_toolchain(refs), libraries), *dirs)
+                if confined else (), confined=confined)
             entry["command_id"] = res.get("command_id")
             if not res.get("ok"):
-                outcome = (f"did not finish ({res.get('error')})"
-                           if res.get("return_code") is None
+                error = str(res.get("error") or "")
+                outcome = (f"left an entry the host refuses ({error})"
+                           if error.startswith(RUN_DIR_ENTRY_REFUSED)
+                           else f"did not finish ({error})" if res.get("return_code") is None
                            else f"exited {res.get('return_code')}")
                 tail = "\n".join((res.get("stderr") or "").splitlines()[-50:])
                 # The run's tail and the case list first, the verdict last: the run's failure

@@ -13,14 +13,19 @@ profile builder, the leaf-launch path, or the build toolchain.
   `render_bwrap_command`. A unit test confirms the wrapping, but only a full `claude -p`
   run exercises real auth, the in-process build-runtime calls, the
   `--session-id` transcript, and the **compile/build toolchain writing objects, module artifacts and the executable**
-  from the conductor's own process while the leaves run confined.
+  from the conductor's own process while the leaves run confined. Since
+  [issue #764](https://github.com/seiya/spec2science/issues/764) those `Build` and
+  `Validate.execute` commands at the `local` execution site run confined as well, under
+  `render_host_run_sandbox_prefix` (§Host-run criteria below).
 
 ## 0. Preconditions
 
 1. The host supports unprivileged user namespaces and has `bwrap` on `PATH`
    (`bwrap --version` works as the invoking user). WSL2 / some container hosts disable
    user namespaces — if so, this host is unsupported (the conductor fails closed there,
-   which is the correct behavior, not a regression). bwrap is Linux-userns-only.
+   which is the correct behavior, not a regression). bwrap is Linux-userns-only. bwrap
+   also runs every local `Build` and `Validate.execute` command (issue #764), so a host
+   without it cannot build or validate at the `local` site either.
 2. Claude backend preflight already passes: see `docs/RUNBOOK.md` §0-2. Run the normal
    preflight first.
 3. **Run this standalone.** It is a billed, autonomous `--run-conductor` orchestration; do
@@ -78,9 +83,27 @@ A `workshop leaf` ([issue #534](https://github.com/seiya/spec2science/issues/534
 |---|---|---|
 | 1 — the leaf's CLI | the row every leaf takes (system directories and the CLI install root read-only, an empty tmpfs at `repo_root` and at the framework root when it differs, the leaf's two scratch roots) with the operator's `~/.claude` NOT bound: instead its lineage home's `config/` (the CLI's `CLAUDE_CONFIG_DIR`) and `tree/` (its working directory, `--chdir`) read-write, and the operator's `~/.claude/.credentials.json` bound read-write over `config/.credentials.json` (`build_lineage_bwrap_profile` with `claude_workshop_profile_kwargs`). The profile records `leaf_mode: workshop`, `readonly: false`, `write_roots: []`; `spawn_leaf` launches under it only with exactly those two rw paths, for a workshop entry. `--unshare-net` and `--unshare-pid` on both families since issue #534 step 4: the profile's `network` block, the per-launch socket directory bound read-only at `/run/spec2science/net`, and the relay (`/usr/bin/python3 -I /run/spec2science/net/relay.py`, `tools/leaf_netns.py`) as the sandboxed command, the CLI its child; the leaf's routes out are the family's endpoint set through the host's CONNECT proxy and, on a producing launch, the wrapper's port (`docs/ORCHESTRATION.md` §workshop leaf, the network namespace) | `test_bwrap_simulation.WorkshopLeafCliTests` (the real CLI with the production argv, unbilled), `test_workshop_launch.WorkshopProfileTests`, `test_leaf_model.SpawnLeafAdmitsOneWritableProfileTests` |
 | 1 on `codex_cli` (issue #534 step 2 PR-2) | the same row with codex's home: `config/` (the `CODEX_HOME`) and `tree/` read-write, the operator's `auth.json` and the host's `config.toml` remounted read-only into `config/` after its bind, and no credential bound read-write (`codex_workshop_profile_kwargs`); the profile's family is the one home name its environment declares (`workshop_profile_family`), and `spawn_leaf` admits it only for a codex workshop entry. Inside it the CLI runs its own `workspace-write` sandbox (a seccomp filter: a command's socket is refused; the writable set is within this row's), measured to initialize under bwrap | `test_bwrap_simulation.CodexWorkshopLeafCliTests` (the real CLI with the production argv, unbilled), `test_workshop_codex.CodexWorkshopProfileTests`, `test_workshop_codex.CodexAdmissionTests` |
-| 2 — the wrapper's runs | each build-runtime call the wrapper makes for the leaf (a `generate.generate` lineage's; a `compile.generate` lineage's one operation, `check_ir`, runs in the conductor's process and makes none), under `render_wrapper_sandbox_prefix`: `--unshare-net --unshare-pid`, the toolchain read-only, `--tmpfs <repo_root>` and `--tmpfs <framework root>` when it differs, a toolchain virtualenv directory of either root bound back, and per operation only the lineage directories it needs | `test_bwrap_simulation.WorkshopWrapperSandboxTests` |
+| 2 — the wrapper's runs | each build-runtime call the wrapper makes for the leaf (a `generate.generate` lineage's; a `compile.generate` lineage's one operation, `check_ir`, runs in the conductor's process and makes none), under `render_wrapper_sandbox_prefix`: `--unshare-net --unshare-pid --unshare-ipc`, the toolchain read-only, `--tmpfs <repo_root>` and `--tmpfs <framework root>` when it differs, a toolchain virtualenv directory of either root bound back, and per operation only the lineage directories it needs | `test_bwrap_simulation.WorkshopWrapperSandboxTests` |
 
 On a live run: each workshop `launches/<arid>.response.json` carries `workshop_lineage_id` and `claude_workflow_home`, its `sandbox_command` binds nothing under `~/.claude` but the one file mapping `~/.claude/.credentials.json` -> `<home>/config/.credentials.json`, and `--chdir`s into `<homes-root>/<oid>/claude/<lineage_id>/tree`, and, on a producing substep, its `claude_mcp_config` names the loopback endpoint every line of `workspace/orchestrations/<oid>/workshop/<lineage_id>/wrapper_calls.jsonl` was served on; a reading launch (a judging substep, issue #534 step 3a) names no endpoint and has no row 2. A codex workshop launch's response carries `workshop_lineage_id` and `codex_workflow_home` instead, its `sandbox_command` binds `<home>/config` and `<home>/tree` and remounts `auth.json` and `config.toml` read-only into `config/`, it `--chdir`s into `<homes-root>/<oid>/codex/<lineage_id>/tree`, and its `codex_mcp_config` names the endpoint.
+
+## Host-run criteria
+
+Every build-runtime call of `Build` and `Validate.execute` at the `local` execution site
+([issue #764](https://github.com/seiya/spec2science/issues/764); `docs/ORCHESTRATION.md`
+§Execution sites) runs under the head `orchestration_runtime.render_host_run_sandbox_prefix`
+renders (`Conductor._host_run`). It is row 2's head in every flag, system bind, install root
+and tmpfs — the two share one body, `_render_sandbox_prefix` — with one difference: a bind
+strictly under the Project root or the framework root is allowed, mounted after that root's
+tmpfs, and a bind that is such a root or covers one is refused. Each call is bound its own
+object, binary or run directory read-write and the directories it reads read-only. The
+exemptions are the device trace's summary command and every `Validate.execute` command of a
+class that names a device (`LaunchShape.platform_probe`). Pinned by
+`test_bwrap_simulation.HostRunConfinementTests` (the binary reaches its own inputs and nothing
+else of the Project; a symbolic link left in the run directory fails the run) and, for a
+launcher backend, by its launch canary run under this head (`docs/backends/parallel/<id>/`). On a live run, every `command_log.jsonl`
+entry of a local `compile_project`, `run_program` or `run_quality_checks` call but those
+exemptions carries a `sandbox_argv_prefix`.
 
 ## Codex session criteria
 

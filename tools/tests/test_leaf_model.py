@@ -1361,7 +1361,9 @@ class InprocBodiesCallTheServerWithoutATokenTests(unittest.TestCase):
     `tools/workflow_conductor.py` is found by AST, including the ones whose arguments arrive
     through a `**spread` of a dict bound earlier in the same function (`_execute_inproc`
     passes its ids that way, and a sweep that missed the spread would report that body as
-    carrying nothing at all)."""
+    carrying nothing at all). A `Build` or `Validate.execute` call at the `local` site goes
+    through `Conductor._host_run(tool_*, {...}, ...)` (issue #764), which hands the dict on
+    to the tool; it is read as the call of the tool it names."""
 
     CONDUCTOR: ClassVar[Path] = Path(wc.__file__)
     #: The methods that reach the server. Compared as a SET so a body that stops calling
@@ -1424,8 +1426,15 @@ class InprocBodiesCallTheServerWithoutATokenTests(unittest.TestCase):
             if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             for node in ast.walk(func):
-                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                        and node.func.id.startswith("tool_")):
+                if not isinstance(node, ast.Call):
+                    continue
+                if isinstance(node.func, ast.Name) and node.func.id.startswith("tool_"):
+                    tool, payload = node.func.id, node.args[0] if node.args else None
+                elif (isinstance(node.func, ast.Attribute) and node.func.attr == "_host_run"
+                      and len(node.args) >= 2 and isinstance(node.args[0], ast.Name)
+                      and node.args[0].id.startswith("tool_")):
+                    tool, payload = node.args[0].id, node.args[1]
+                else:
                     continue
                 # Only count the call in its INNERMOST enclosing function.
                 inner = any(
@@ -1435,11 +1444,11 @@ class InprocBodiesCallTheServerWithoutATokenTests(unittest.TestCase):
                     for other in ast.walk(func))
                 if inner:
                     continue
-                keys = self._dict_keys(node.args[0] if node.args else None, func)
+                keys = self._dict_keys(payload, func)
                 self.assertIsNotNone(
                     keys, f"{func.name}:{node.lineno} passes arguments this sweep cannot "
                           "read; the pin would silently cover nothing")
-                found.append((func.name, node.func.id, node.lineno, keys or []))
+                found.append((func.name, tool, node.lineno, keys or []))
         return found
 
     def test_every_server_call_carries_attribution_and_no_capability_token(self) -> None:
