@@ -1192,7 +1192,7 @@ class OracleExecuteTest(unittest.TestCase):
     def execute(self, *, oracle_text: str | None = _EXEC_ORACLE, ir: str | None = None,
                 run_value: float = 0.0, qc_value: float | None = None, oracle_value: dict[str, float] | None = None,
                 oracle_rc: int = 0, oracle_skips: tuple[str, ...] = (),
-                oracle_broken: tuple[str, ...] = (),
+                oracle_broken: tuple[str, ...] = (), oracle_link: bool = False,
                 cases: tuple[str, ...] = ("c_alpha", "c_beta"),
                 binary_meta: dict[str, Any] | None = None, ir_hash: str | None = None,
                 repo: Path | None = None) -> tuple[Any, dict[str, Any]]:
@@ -1243,7 +1243,9 @@ class OracleExecuteTest(unittest.TestCase):
                 _write_captures(project, ran, values.get(build_id, 0.0))
                 for case_id in set(ran) & set(oracle_broken):
                     (project / "raw" / "state_snapshots" / f"{case_id}.json").write_text("{")
-                return {"ok": True, "command_id": f"O-{build_id}"}
+                if oracle_link:
+                    (project / "raw" / "elsewhere.json").symlink_to("/nonexistent/x.json")
+                return {"ok": True, "return_code": 0, "command_id": f"O-{build_id}"}
             _write_captures(project, list(cases), run_value)
             return {"ok": True, "command_id": "R"}
 
@@ -1703,6 +1705,19 @@ class OracleExecuteTest(unittest.TestCase):
         self.assertIn("--resume", summary)
         self.assertIn("adapter aborted", result.stderr)
         self.assertIsNone(self.read(oracle.CHECK_RECORD))
+        self.assertIsNone(self.read("verdict.json"))
+
+    def test_an_oracle_run_that_leaves_a_link_names_the_refusal_not_an_exit_code(self) -> None:
+        # Issue #764: a refused run exited 0, so "exited 0" would send the operator after the
+        # adapter's return code; the summary names what the host refused instead.
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        result, seen = self.execute(oracle_link=True)
+        self.assertEqual(result.returncode, 1)
+        summary = self.summary(result)
+        self.assertIn(oracle.RUN_FAILED, summary)
+        self.assertIn("left an entry the host refuses", summary)
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result.stderr)
+        self.assertNotIn("exited 0", result.stderr)
         self.assertIsNone(self.read("verdict.json"))
 
     def test_a_case_plan_the_declaration_breaks_is_oracle_declaration_invalid(self) -> None:

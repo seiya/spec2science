@@ -2044,14 +2044,14 @@ PINNED_BUILD: dict[str, str] = {
     # runs under the host-run head (`Conductor._host_run`, `render_host_run_sandbox_prefix`),
     # `src/` read-only, its own object and binary directories read-write, the wrapper's base
     # environment declared. Not bumped: the head changes nothing a build that reads only its own
-    # inputs produces. Measured on copies of three certified rows (the plan's §3.2): every build
+    # inputs produces. Measured on copies of three certified rows (issue #764, issuecomment-7407711657 §3.2): every build
     # `ok`, the binaries byte-identical to the certified ones where the binary embeds no path of
     # the run; no certified source of the 78 lineages at stake holds an include line, so none
     # reads anything outside `src/` and the staged closure at compile time. (`build_tuple()`
     # against main 899d7741's: `Conductor._build_inproc` and `Conductor._build_oracle` changed,
     # the `host run: *` rows added, no other.) The digest `build-6` shipped with at 899d7741:
     "build-6@899d7741": "81bba0d8861726014f6630ad017c953a0900ecd0055b29e383844ddb8279ac0d",
-    "build-6": "02ab1ea4d79735cf1480a8f0ba1f44b81533508d6b805deb4f262a3e61cd6aaf",
+    "build-6": "d9307fba3ab25d590a94655b049a8ec4138dd573d739869415ee68963fb00abc",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2613,7 +2613,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # re-runs `Validate` alone (no leaf is part of it). (`execute_tuple()` against main
     # 899d7741's: `Conductor._execute_inproc` and `Conductor._compare_with_oracle` changed, the
     # `host run: *` rows and `workflow_conductor._run_dir_entry_refusal` added, no other.)
-    "execute-26": "985b3a7fe5d20af80b422bfe7768c84449652d5e8d1d8448d536753b3dd7f8bc",
+    "execute-26": "b853b5aafd15a49f87e53ed2c15b9936cc614636e7a1d5c7287ef65f58d4a90e",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

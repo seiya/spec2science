@@ -10895,7 +10895,8 @@ class Conductor:
 
         `judged` (a run whose directory a host reader opens next — every call but a build):
         after a confined call returns, an entry of an `rw` directory that is neither a regular
-        file nor a directory, or a directory the host cannot list, fails the call
+        file nor a directory, a directory the host cannot list, or an entry it cannot examine,
+        fails the call
         (`_run_dir_entry_refusal`); its caller routes that failure as it routes any other. An
         unconfined call is not scanned: it can read its siblings without a link."""
         if confined:
@@ -14109,8 +14110,10 @@ class Conductor:
                 if confined else (), confined=confined)
             entry["command_id"] = res.get("command_id")
             if not res.get("ok"):
-                outcome = (f"did not finish ({res.get('error')})"
-                           if res.get("return_code") is None
+                error = str(res.get("error") or "")
+                outcome = (f"left an entry the host refuses ({error})"
+                           if error.startswith(RUN_DIR_ENTRY_REFUSED)
+                           else f"did not finish ({error})" if res.get("return_code") is None
                            else f"exited {res.get('return_code')}")
                 tail = "\n".join((res.get("stderr") or "").splitlines()[-50:])
                 # The run's tail and the case list first, the verdict last: the run's failure
