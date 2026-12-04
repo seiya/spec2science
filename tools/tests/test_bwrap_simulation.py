@@ -1631,7 +1631,10 @@ class HostRunConfinementTests(unittest.TestCase):
         key = json.loads(result["stdout"])["key"]
         listed = subprocess.run(["ipcs", "-m"], check=True, capture_output=True,
                                 text=True).stdout
-        self.assertNotIn(key, [line.split()[0] for line in listed.splitlines() if line.split()])
+        if key in [line.split()[0] for line in listed.splitlines() if line.split()]:
+            # Remove what leaked before failing, so a red run leaves nothing on the host.
+            subprocess.run(["ipcrm", "-M", key], check=False)
+            self.fail(f"segment {key} outlived the run")
 
     def test_a_symbolic_link_to_a_directory_fails_the_run(self) -> None:
         from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
