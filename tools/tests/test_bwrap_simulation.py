@@ -1495,6 +1495,13 @@ class HostRunConfinementTests(unittest.TestCase):
                 out["exec oracle"] = "refused"
         elif mode == "link":
             os.symlink(paths["target"], "raw/x.json")
+        elif mode == "shm":
+            made = subprocess.run(["ipcmk", "-M", "4096"], check=True, capture_output=True,
+                                  text=True).stdout.split()[-1]
+            for line in subprocess.run(["ipcs", "-m"], check=True, capture_output=True,
+                                       text=True).stdout.splitlines():
+                if line.split()[1:2] == [made]:
+                    out["key"] = line.split()[0]
         elif mode == "dir link":
             os.symlink(paths["target"], "raw/d")
         elif mode == "hidden link":
@@ -1584,6 +1591,16 @@ class HostRunConfinementTests(unittest.TestCase):
         (self.run_dir / "raw" / "x.json").unlink()
         result = self._run("file", {})
         self.assertTrue(result["ok"], result)
+
+    def test_a_shared_memory_segment_does_not_outlive_the_run(self) -> None:
+        # A System V segment would otherwise carry values from one confined run to the next
+        # (the serial run's to a sweep shape's) with no file in either run directory.
+        result = self._run("shm", {})
+        self.assertTrue(result["ok"], result)
+        key = json.loads(result["stdout"])["key"]
+        listed = subprocess.run(["ipcs", "-m"], check=True, capture_output=True,
+                                text=True).stdout
+        self.assertNotIn(key, [line.split()[0] for line in listed.splitlines() if line.split()])
 
     def test_a_symbolic_link_to_a_directory_fails_the_run(self) -> None:
         from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED

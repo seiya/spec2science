@@ -7518,6 +7518,11 @@ def _render_sandbox_prefix(*, resolved_repo: Path, cwd: Path, rw: Sequence[str],
         # issue #534 round 1). In its own pid namespace every process of the run dies with the
         # namespace's init, which `--die-with-parent` ties to the launcher.
         "--unshare-pid",
+        # An IPC namespace of its own: a System V shared-memory segment outlives the process
+        # that made it, so without this one confined run (the serial run) could leave values
+        # that the next (a sweep shape, a second pass) reads without a file (measured, issue
+        # #764 review round 1).
+        "--unshare-ipc",
         "--clearenv",
         "--proc", "/proc",
         "--dev", "/dev",

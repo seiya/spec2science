@@ -125,12 +125,14 @@ make test                                                           # the qualit
   `docs/ORCHESTRATION.md` §Execution sites): `mpirun` and every rank it starts run under
   `orchestration_runtime.render_host_run_sandbox_prefix`, with no network (`--unshare-net`:
   the ranks reach each other on this host only), a pid namespace of their own
-  (`--unshare-pid`, kept so that a timeout stops every rank), the launcher's installation root
+  (`--unshare-pid`, kept so that a timeout stops every rank) and an IPC namespace of their own
+  (`--unshare-ipc`; the ranks share it), the launcher's installation root
   bound read-only (`Conductor._host_run_roots`), and only the declared environment — the
   wrapper's base environment under the launch shape's variables; an `OMPI_*`, `I_MPI_*` or
   module variable of the operator's shell does not reach it. Measured working under that head
   (4 ranks, a ring exchange and an all-reduce): Open MPI 4.1.2 and Intel MPI 2021.10, for the
-  launch. A confined `Build` with Intel MPI's `mpif90` fails: the head drops `I_MPI_ROOT`, and
+  launch; with `--unshare-ipc` added, re-measured on Open MPI by the launch canary below and on
+  Intel MPI by its own `IMB-MPI1 Allreduce` at 4 ranks. A confined `Build` with Intel MPI's `mpif90` fails: the head drops `I_MPI_ROOT`, and
   the wrapper then looks for `mpi_f08.mod` under the wrong prefix (measured on 2021.10; the
   workshop wrapper's compile runs under the same environment). Open MPI builds. MPICH is not measured. `tools/tests/test_parallel_mpi.py` runs the launch canary under the head.
 
