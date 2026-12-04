@@ -17078,6 +17078,7 @@ class DeterministicBuildTest(unittest.TestCase):
         import textwrap
         direct: list[tuple[str, str]] = []
         helped: dict[str, int] = {}
+        keywords: list[tuple[str, str, str]] = []
         for name in ("_build_inproc", "_build_oracle", "_execute_inproc",
                      "_compare_with_oracle"):
             tree = ast.parse(textwrap.dedent(inspect.getsource(getattr(wc.Conductor, name))))
@@ -17090,9 +17091,20 @@ class DeterministicBuildTest(unittest.TestCase):
                                    in payload else node.func.id))
                 elif isinstance(node.func, ast.Attribute) and node.func.attr == "_host_run":
                     helped[name] = helped.get(name, 0) + 1
+                    for kw in node.keywords:
+                        if kw.arg in ("judged", "confined"):
+                            keywords.append((name, kw.arg, ast.unparse(kw.value)))
         self.assertEqual(direct, [("_execute_inproc", "trace summary")])
         self.assertEqual(helped, {"_build_inproc": 2, "_build_oracle": 1,
                                   "_execute_inproc": 6, "_compare_with_oracle": 1})
+        # Only a build goes unjudged (its control file is host-authored and no reader opens
+        # its tree as a verdict input), and only the device class's `confined` flag, computed
+        # once, turns the head off: every run whose directory a reader opens next is scanned.
+        self.assertEqual(sorted(keywords), sorted([
+            ("_build_inproc", "judged", "False"), ("_build_inproc", "judged", "False"),
+            ("_build_oracle", "judged", "False"),
+            *[("_execute_inproc", "confined", "confined")] * 6,
+            ("_compare_with_oracle", "confined", "confined")]))
 
     def test_build_inproc_records_the_compiler_identity_the_key_hashes(self) -> None:
         """`binary_meta.json#target_id` / `#compiler` / `#compiler_version` (issues #250,

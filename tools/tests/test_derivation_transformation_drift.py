@@ -2051,7 +2051,7 @@ PINNED_BUILD: dict[str, str] = {
     # against main 899d7741's: `Conductor._build_inproc` and `Conductor._build_oracle` changed,
     # the `host run: *` rows added, no other.) The digest `build-6` shipped with at 899d7741:
     "build-6@899d7741": "81bba0d8861726014f6630ad017c953a0900ecd0055b29e383844ddb8279ac0d",
-    "build-6": "5034d5e2b5f3275b9c0f261249cc874da6946b35e7bcf17d40299b12e39db611",
+    "build-6": "8f8731fc005f6db4f99f86e033a303ac5bfeb9033d35852371460c1e338a60a2",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2613,7 +2613,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # re-runs `Validate` alone (no leaf is part of it). (`execute_tuple()` against main
     # 899d7741's: `Conductor._execute_inproc` and `Conductor._compare_with_oracle` changed, the
     # `host run: *` rows and `workflow_conductor._run_dir_entry_refusal` added, no other.)
-    "execute-26": "49fa6361e33a9e51b1c6155af461502c71a01a2e59750ae6fca668215b7c7d27",
+    "execute-26": "93d2c65d0126194f3a6c386a31973f3e2c0d8d07b309e046ad1fd74f96880574",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

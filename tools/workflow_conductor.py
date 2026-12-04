@@ -10888,8 +10888,10 @@ class Conductor:
         as before, under the host's environment.
 
         `judged` (a run whose directory a host reader opens next — every call but a build):
-        after the call returns, an entry of an `rw` directory that is neither a regular file nor
-        a directory fails it as the source's failure (`_run_dir_entry_refusal`)."""
+        after a confined call returns, an entry of an `rw` directory that is neither a regular
+        file nor a directory, or a directory the host cannot list, fails the call
+        (`_run_dir_entry_refusal`); its caller routes that failure as it routes any other. An
+        unconfined call is not scanned: it can read its siblings without a link."""
         if confined:
             from tools.orchestration_runtime import render_host_run_sandbox_prefix
             from tools.workshop_wrapper import wrapper_base_env
@@ -10903,7 +10905,7 @@ class Conductor:
                            rw_binds=list(rw), ro_binds=list(ro),
                            toolchain_ro_roots=list(roots), env=env)}
         result = tool(payload)
-        refusal = _run_dir_entry_refusal(rw) if judged else None
+        refusal = _run_dir_entry_refusal(rw) if confined and judged else None
         if refusal is not None:
             result = {**result, "ok": False, "error": refusal,
                       "stderr": f"{result.get('stderr') or ''}\n[{refusal}]"}
