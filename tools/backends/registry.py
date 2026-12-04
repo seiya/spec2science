@@ -336,8 +336,9 @@ CAPABILITIES: dict[str, tuple[tuple[str, ...], str]] = {
     "execution_env": (
         ("parallel",),
         "The host knows the environment overrides a binary built for this parallel model is "
-        "launched with (`tools/host_execution.py`; `run_program` merges them over the host "
-        "process's own environment), and, for a launcher backend, how it imposes a target's "
+        "launched with (`tools/host_execution.py`; `run_program` merges them over the environment "
+        "it is handed: the host process's own, or at the `local` site, for a confined run, the "
+        "wrapper's base environment, issue #764), and, for a launcher backend, how it imposes a target's "
         "process grid on the ranks (`environment(threads_per_rank, process_grid=)`), and, for a "
         "backend whose kernel launches the host configures, the thread-block size it imposes on "
         "them (a module-level `BLOCK_SIZES`, the values it admits, and "
@@ -347,8 +348,7 @@ CAPABILITIES: dict[str, tuple[tuple[str, ...], str]] = {
         "count above one on a value with no such member "
         "(`target_profile._thread_count_violations`, issue #700). A malformed argument is "
         "refused with `ValueError`. An empty set is an answer — the binary is handed no variable "
-        "of its own (at the `local` site it then runs under the wrapper's base environment "
-        "alone, issue #764) — and a value that does not declare this job has no answer: the "
+        "of its own — and a value that does not declare this job has no answer: the "
         "launch shape refuses it rather than guessing which of the two it meant.",
     ),
     "execution": (
