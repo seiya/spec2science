@@ -1495,6 +1495,12 @@ class HostRunConfinementTests(unittest.TestCase):
                 out["exec oracle"] = "refused"
         elif mode == "link":
             os.symlink(paths["target"], "raw/x.json")
+        elif mode == "dir link":
+            os.symlink(paths["target"], "raw/d")
+        elif mode == "hidden link":
+            os.makedirs("raw/h")
+            os.symlink(paths["target"], "raw/h/x.json")
+            os.chmod("raw/h", 0o111)
         else:
             open("raw/x.json", "w").write("{}")
         print(json.dumps(out))
@@ -1578,6 +1584,25 @@ class HostRunConfinementTests(unittest.TestCase):
         (self.run_dir / "raw" / "x.json").unlink()
         result = self._run("file", {})
         self.assertTrue(result["ok"], result)
+
+    def test_a_symbolic_link_to_a_directory_fails_the_run(self) -> None:
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        result = self._run("dir link", {"target": "../../sweep/s1/raw"})
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(self.run_dir / "raw" / "d"), result["error"])
+
+    def test_a_link_inside_a_directory_the_run_made_unlistable_fails_the_run(self) -> None:
+        # A host reader opens by name, which the search bit alone allows, so the link would
+        # resolve for it; the walk cannot list the directory and fails the run on that.
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
+        hidden = self.run_dir / "raw" / "h"
+        self.addCleanup(lambda: hidden.exists() and hidden.chmod(0o755))
+        result = self._run("hidden link", {"target": "../../../sweep/s1/raw/x.json"})
+        self.assertEqual((hidden / "x.json").read_text(encoding="utf-8"), "secret\n")
+        self.assertFalse(result["ok"])
+        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
+        self.assertIn(str(hidden), result["error"])
 
 
 class WorkshopWrapperSandboxTests(unittest.TestCase):

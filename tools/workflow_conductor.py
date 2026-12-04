@@ -3879,15 +3879,23 @@ def _run_dir_entry_refusal(dirs: Sequence[Path]) -> str | None:
     computing them (measured on a harness row's sweep shape; on a physics row the state
     comparison likewise). So the conductor helper that runs the command calls this after the
     command returns and before any reader opens the directory. `lstat` is used throughout, so
-    no entry is followed."""
+    no entry is followed. A directory the walk cannot list fails the run the same way: a host
+    reader opens by name, which needs only the search bit, so a link inside a directory the run
+    made unlistable (mode 0111) would resolve for the reader while the walk skipped it."""
     for root in dirs:
-        for current, dirnames, filenames in os.walk(root):
+        unlisted: list[OSError] = []
+        for current, dirnames, filenames in os.walk(root, onerror=unlisted.append):
+            if unlisted:
+                break
             for name in sorted([*dirnames, *filenames]):
                 path = Path(current) / name
                 mode = path.lstat().st_mode
                 if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
                     return (f"{RUN_DIR_ENTRY_REFUSED}: {path} is neither a regular file nor a "
                             f"directory; a run leaves its outputs as regular files")
+        if unlisted:
+            return (f"{RUN_DIR_ENTRY_REFUSED}: {unlisted[0].filename} cannot be listed; a run "
+                    f"leaves its outputs in directories the host can read")
     return None
 
 
