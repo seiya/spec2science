@@ -2613,7 +2613,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # re-runs `Validate` alone (no leaf is part of it). (`execute_tuple()` against main
     # 899d7741's: `Conductor._execute_inproc` and `Conductor._compare_with_oracle` changed, the
     # `host run: *` rows and `workflow_conductor._run_dir_entry_refusal` added, no other.)
-    "execute-26": "93d2c65d0126194f3a6c386a31973f3e2c0d8d07b309e046ad1fd74f96880574",
+    "execute-26": "03d5711f02709ac359bda268f9729be361fa8553874bdba7ec48284fca543409",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

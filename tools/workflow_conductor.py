@@ -14040,9 +14040,9 @@ class Conductor:
         message ends with its reason and remedy: the run's failure summary keeps the tail.
 
         Each run goes through `_host_run` (issue #764), `confined` as the node's own runs are:
-        it sees its own run directory, its binary's directory and the IR directory. No code a
-        leaf wrote runs here; the reason is the single rule that every built binary runs
-        through one helper."""
+        it sees its own run directory, its binary's directory and the IR directory. Its build
+        (`_build_oracle`) copies the node's `src/` and stages the closure's sources, which
+        leaves wrote, so the oracle binary is confined as any built binary is."""
         from tools import external_library as xl
         from tools import oracle as oracle_mod
         from tools.build_runtime import tool_run_program

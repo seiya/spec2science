@@ -129,8 +129,10 @@ make test                                                           # the qualit
   bound read-only (`Conductor._host_run_roots`), and only the declared environment — the
   wrapper's base environment under the launch shape's variables; an `OMPI_*`, `I_MPI_*` or
   module variable of the operator's shell does not reach it. Measured working under that head
-  (4 ranks, a ring exchange and an all-reduce): Open MPI 4.1.2 and Intel MPI 2021.10. MPICH is
-  not measured. `tools/tests/test_parallel_mpi.py` runs the launch canary under the head.
+  (4 ranks, a ring exchange and an all-reduce): Open MPI 4.1.2 and Intel MPI 2021.10, for the
+  launch. A confined `Build` with Intel MPI's `mpif90` fails: the head drops `I_MPI_ROOT`, and
+  the wrapper then looks for `mpi_f08.mod` under the wrong prefix (measured on 2021.10; the
+  workshop wrapper's compile runs under the same environment). Open MPI builds. MPICH is not measured. `tools/tests/test_parallel_mpi.py` runs the launch canary under the head.
 
 ## 4. Sites
 

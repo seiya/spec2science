@@ -346,8 +346,9 @@ CAPABILITIES: dict[str, tuple[tuple[str, ...], str]] = {
         "profile's thread count; every other one is handed one, and the launch gate refuses a "
         "count above one on a value with no such member "
         "(`target_profile._thread_count_violations`, issue #700). A malformed argument is "
-        "refused with `ValueError`. An empty set is an answer — the binary inherits the host's "
-        "environment unchanged — and a value that does not declare this job has no answer: the "
+        "refused with `ValueError`. An empty set is an answer — the binary is handed no variable "
+        "of its own (at the `local` site it then runs under the wrapper's base environment "
+        "alone, issue #764) — and a value that does not declare this job has no answer: the "
         "launch shape refuses it rather than guessing which of the two it meant.",
     ),
     "execution": (
