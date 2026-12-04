@@ -17115,9 +17115,13 @@ class DeterministicBuildTest(unittest.TestCase):
                     payload = ast.unparse(node.args[0]) if node.args else ""
                     direct.append((name, "trace summary" if "launch.trace.summary_argv"
                                    in payload else node.func.id))
-                elif isinstance(node.func, ast.Attribute) and node.func.attr == "_host_run":
-                    helped[name] = helped.get(name, 0) + 1
+                elif isinstance(node.func, ast.Attribute) and node.func.attr in (
+                        "_host_run", "_compare_with_oracle"):
+                    if node.func.attr == "_host_run":
+                        helped[name] = helped.get(name, 0) + 1
                     for kw in node.keywords:
+                        # A `**` mapping would carry a keyword this census cannot read.
+                        self.assertIsNotNone(kw.arg, f"{name}: {ast.unparse(node)}")
                         if kw.arg in ("judged", "confined"):
                             keywords.append((name, kw.arg, ast.unparse(kw.value)))
         self.assertEqual(direct, [("_execute_inproc", "trace summary")])
@@ -17129,8 +17133,14 @@ class DeterministicBuildTest(unittest.TestCase):
         self.assertEqual(sorted(keywords), sorted([
             ("_build_inproc", "judged", "False"), ("_build_inproc", "judged", "False"),
             ("_build_oracle", "judged", "False"),
-            *[("_execute_inproc", "confined", "confined")] * 6,
+            *[("_execute_inproc", "confined", "confined")] * 7,
             ("_compare_with_oracle", "confined", "confined")]))
+        # ... and `confined` is the one value the execute body computes, never reassigned.
+        body = ast.parse(textwrap.dedent(inspect.getsource(wc.Conductor._execute_inproc)))
+        assigned = [ast.unparse(n.value) for n in ast.walk(body) if isinstance(n, ast.Assign)
+                    and any(isinstance(t, ast.Name) and t.id == "confined" for t in n.targets)]
+        self.assertEqual(assigned, ["(site is None or site.is_local) and "
+                                    "launch.platform_probe is None"])
 
     def test_build_inproc_records_the_compiler_identity_the_key_hashes(self) -> None:
         """`binary_meta.json#target_id` / `#compiler` / `#compiler_version` (issues #250,
