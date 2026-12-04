@@ -97,6 +97,9 @@ _RUNNER = textwrap.dedent('''\
             print("frame %02d " % i + "x" * 300, file=sys.stderr)
         print("launcher summary: one process exited", file=sys.stderr)
         sys.exit(3)
+    # A run that leaves a symbolic link among its captures (issue #764).
+    if os.environ.get("LINK_CAPTURE"):
+        os.symlink(cases[0] + ".json", "raw/state_snapshots/linked.json")
     sys.exit(int(os.environ.get("RUNNER_RC") or 0))
 ''')
 
@@ -925,6 +928,19 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
     def _seen(self, n: _Node) -> dict:
         return json.loads((n.repo / "workspace" / "tmp" / "arid-1" / "run" / "argv.json")
                           .read_text())["case_inputs"]
+
+    def test_a_run_that_leaves_a_symbolic_link_fails_as_the_kernel_s_failure(self) -> None:
+        """Issue #764: a local run whose directory holds an entry that is neither a regular
+        file nor a directory fails as a run that exited non-zero does — routed to Generate as
+        the source's failure — with the entry named, and nothing of it is promoted."""
+        with tempfile.TemporaryDirectory() as tmp:
+            n = self._node(tmp)
+            out = n.execute(LINK_CAPTURE="1")
+            self.assertEqual(out["returncode"], 0)
+            self.assertIn("[run_program failed: runtime_error]", out["stderr"])
+            self.assertIn(wc.RUN_DIR_ENTRY_REFUSED, out["stderr"])
+            self.assertIn("linked.json", out["stderr"])
+            self.assertFalse((n.node_dir / "trial_meta.json").exists())
 
     def test_a_stale_file_is_replaced_through_a_temporary_name_and_a_sibling_is_left(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
