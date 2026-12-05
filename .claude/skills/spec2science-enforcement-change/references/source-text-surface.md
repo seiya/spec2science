@@ -58,6 +58,15 @@ branches), then ask of each what the compiler does with it UNDER THE FLAGS THE H
 Read the build's flags, not the language's defaults. `model_harness_isolation_violations` now blanks
 the sentinel of a non-directive `!$` line before reading.
 
+**Then two more things, both from issue #775 (the signature gate).** (1) A gate that converts
+`!$` lines and reads ONLY the converted text is blind the other way: a `!$` line can open a
+character literal continued by `&` and swallow the next written line, which a build without
+OpenMP compiles (round 1). Where the gate must hold on both builds, read both texts and refuse
+what either refuses. (2) Convert exactly what the compiler takes for a sentinel, measured:
+gfortran wants a blank or a tab after `!$` and accepts a form feed before it, so `!$Id:` stays a
+comment and `\f!$ optional :: n` does not (Codex and the reviewer, round 2). A looser match lets
+a line no build compiles swallow one that a build does.
+
 **A scan by NAME also refuses less than it looks.** `call execute_command_line` and `call system`
 were refused by name, and `bind(c, name='system')` under a local name passed, with an `atexit`
 handler rewriting a capture after the driver wrote it (round 1, measured `guard_pass` 0 to 1, every
