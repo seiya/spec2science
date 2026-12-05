@@ -21388,6 +21388,45 @@ class DeterministicGateTest(unittest.TestCase):
                     self.assertEqual(static["skipped_reason"], "syntax_failed")
                     self.assertEqual(meta["failure_categories"], ["syntax_error"])
 
+    def test_a_static_failure_after_a_clean_syntax_check_fails_the_gate(self) -> None:
+        """Issue #769 review round 1: with lint gone the union is syntax then static, and the one
+        path that carries both new refusals (an unrestricted `use`, an `entry`) is syntax PASS,
+        static FAIL. That must record `gate_status="fail"` with the static checker's category, and
+        route as one warm reuse. A `_gate_inproc` whose verdict ignored the static result, or
+        dropped its category from the union, passed every other row (round 1 measured both)."""
+        import contextlib
+        import tempfile
+        real_run = wc.subprocess.run
+
+        def run(cmd, **kwargs):
+            if list(cmd)[1:] == ["--version"]:
+                return real_run(cmd, **kwargs)
+            return wc.subprocess.CompletedProcess(
+                cmd, 1, "", "generated model source has an unrestricted `use` statement")
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            refs = self._refs()
+            self._seed(repo, refs)
+            c = self._conductor(repo)
+            with contextlib.ExitStack() as stack:
+                for p in self._patches(self._syntax_pass, run):
+                    stack.enter_context(p)
+                out = c._gate_inproc(refs, "child-1")
+            self.assertEqual(out["returncode"], 0)  # content fail, not transport
+            meta = json.loads((repo / refs.source_dir() / "gate_meta.json").read_text())
+            self.assertEqual(meta["checkers"]["syntax"]["status"], "pass")
+            self.assertEqual(meta["checkers"]["static"]["status"], "fail")
+            self.assertEqual(meta["gate_status"], "fail")
+            self.assertEqual(meta["failure_categories"], ["post_generate_violation"])
+            paths = [refs.source_dir() + "/gate_meta.json"]
+            self.assertEqual(
+                c.determine_substep_status(refs, "generate", "gate", paths)[0], "fail")
+            d = c.classify_failure(refs, "generate", [wc.SubstepOutcome("g", "pass", [], 0),
+                                                      wc.SubstepOutcome("gate", "fail", [], 0)])
+            self.assertEqual((d.action, d.target_phase, d.repair_strategy),
+                             ("retry", "generate", "reuse"))
+
     def test_syntax_runtimeerror_suppresses_gate_meta_and_is_transport_fail(self) -> None:
         """New test 5: a syntax attribution RuntimeError (fail_closed) propagates, so NO
         gate_meta is written and the substep is a transport failure (rc != 0), routed through
