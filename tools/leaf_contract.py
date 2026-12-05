@@ -57,7 +57,8 @@ from typing import Any, NamedTuple
 # language fragments and the gate guards state only what a gate still refuses.
 # `leaf-116` (issue #771): the compile producer is served `run_script` beside `check_ir` and is
 # told to write the IR with a generator script; its repair template corrects the script; the
-# HTTP producer row says a file reaches the tree through a host operation too (round 1).
+# HTTP producer row says a file reaches the tree through a host operation too (round 1); the
+# template names `check_ir` where "It" followed the script's sentences (round 2).
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-116"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what

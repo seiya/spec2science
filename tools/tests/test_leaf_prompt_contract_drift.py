@@ -1260,8 +1260,9 @@ PINNED: dict[str, str] = {
     "leaf-115": "668104496bc92fa93a6d578102ea486d3f752bbddd2a0bd3ea580f1dcfdda515",
     # leaf-116 (issue #771): the compile producer is served `run_script` beside `check_ir` and
     # told to write the IR with a generator script; its repair template corrects the script;
-    # the HTTP producer row says a file reaches the tree through a host operation too.
-    "leaf-116": "519d8b9f1d6784d853a0c793dbc0aa689ef788dcb4a54db4fb348e26212d9d02",
+    # the HTTP producer row says a file reaches the tree through a host operation too; the
+    # template names `check_ir` where "It" now followed the script's sentences.
+    "leaf-116": "ad19bb64f6f1ebb84eab6479a89fd5e27a3bf8601502162b865b93db58773950",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
