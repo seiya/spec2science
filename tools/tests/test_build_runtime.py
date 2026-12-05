@@ -98,7 +98,7 @@ class RunSyntaxCheckTests(_StandaloneServerEnvMixin, unittest.TestCase):
         self.assertEqual(
             argv,
             ["gfortran", "-fsyntax-only", "-std=f2008",
-             "-Werror=unused-dummy-argument", "-Werror=ampersand",
+             "-Werror=unused-dummy-argument", "-Werror=return-type", "-Werror=ampersand",
              "-J", ".syntax_check", "-I", ".syntax_check",
              "a.f90", "b.f90"])
         # `-fopenmp` follows the parallel backend's NAME (issue #469), as Build's flags do; a
@@ -114,6 +114,7 @@ class RunSyntaxCheckTests(_StandaloneServerEnvMixin, unittest.TestCase):
         self.assertIn("-std=f2018", argv)
         self.assertIn("-Werror=unused-dummy-argument", argv)
         self.assertNotIn("-Werror=unused-variable", argv)  # dropped in issue #769 (OQ-3)
+        self.assertIn("-Werror=return-type", argv)  # promoted in issue #769 (review round 2)
         self.assertIn("-Werror=ampersand", argv)
         # an architecture is accepted and not read by a CPU front end
         self.assertNotIn("x86_64", " ".join(argv))
@@ -258,6 +259,7 @@ class RunSyntaxCheckTests(_StandaloneServerEnvMixin, unittest.TestCase):
         self.assertIn("-fopenmp", argv)
         self.assertIn("-Werror=unused-dummy-argument", argv)
         self.assertNotIn("-Werror=unused-variable", argv)  # dropped in issue #769 (OQ-3)
+        self.assertIn("-Werror=return-type", argv)  # promoted in issue #769 (review round 2)
         self.assertIn("-Werror=ampersand", argv)
         self.assertEqual(argv[-2:], ["m.f90", "p.f90"])  # topological order
         self.assertTrue(result["ok"])
@@ -415,6 +417,29 @@ class RunSyntaxCheckGfortranSmokeTests(_StandaloneServerEnvMixin, unittest.TestC
             "ok.f90": "program ok\n  implicit none\n  integer :: leftover\n"
                       "  print *, 1\nend program ok\n",
         })
+        self.assertTrue(result["ok"], result.get("stderr"))
+
+    def test_a_function_whose_result_is_never_set_fails(self) -> None:
+        """Issue #769 review round 2: dropping unused-variable had stopped refusing a stub
+        function whose `result(r)` is never set; return-type holds it, and also the form whose
+        function NAME is never set, which unused-variable never held. A result set on one path
+        only is accepted (the warning fires only when nothing sets it)."""
+        for label, body in (
+                ("a result variable", "  function f(a) result(r)\n    real, intent(in) :: a\n"
+                                      "    real :: r\n    if (a > 0.0) continue\n"
+                                      "  end function f\n"),
+                ("the function name", "  function f(a)\n    real, intent(in) :: a\n"
+                                      "    real :: f\n    if (a > 0.0) continue\n"
+                                      "  end function f\n")):
+            with self.subTest(form=label):
+                result = self._check({"m.f90": "module m\n  implicit none\ncontains\n"
+                                               + body + "end module m\n"})
+                self.assertFalse(result["ok"])
+                self.assertIn("return-type", result["stderr"])
+        result = self._check({"m.f90": "module m\n  implicit none\ncontains\n"
+                                       "  function f(a) result(r)\n    real, intent(in) :: a\n"
+                                       "    real :: r\n    if (a > 0.0) r = 1.0\n"
+                                       "  end function f\nend module m\n"})
         self.assertTrue(result["ok"], result.get("stderr"))
 
     def test_canary_source_is_valid_under_every_standard_and_detects_a_bad_std(self) -> None:

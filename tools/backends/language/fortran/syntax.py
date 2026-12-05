@@ -35,19 +35,25 @@ STAGED_SUFFIXES: tuple[str, ...] = SOURCE_SUFFIXES
 #: (`docs/backends/language/fortran/GENERATE_RULES.md`, the gate guards), and this promotion is what makes it
 #: load-bearing rather than advisory. The same class carries "declared INTENT(OUT) but was not
 #: set", an undefined returned value, and both reviewer contracts tell the reviewer the gate held
-#: unused dummies and output-argument dataflow. unused-variable was promoted too until issue #769
-#: (#750 O14): no gate or reviewer text reads an unused local, and each recorded refusal was
-#: repaired by deleting one. ampersand: gfortran's extension of resuming a continued
+#: unused dummies and output-argument dataflow. return-type: a function whose result is never
+#: set ("Return value of function ... not set"), the function-result twin of an unset
+#: `intent(out)` — the reviewers are told output-argument dataflow was gate-checked, so a stub
+#: function no tested case reaches would otherwise certify. Until issue #769 `unused-variable`
+#: held its `result(r)` form alone (an unreferenced result variable is an unused local, while a
+#: never-set function NAME escaped it); #769 dropped `unused-variable`, whose other firings were
+#: each repaired by deleting an unused local, and promoted `return-type`, which holds both forms
+#: and fired on no certified source of either Project (measured in issue #769's review round 2).
+#: ampersand: gfortran's extension of resuming a continued
 #: character literal with NO leading `&` let a counted-`do` spelling written inside a string reach
 #: a PHYSICAL line start, where the fail_closed OpenMP presence floor — anchored at line starts,
 #: deliberately stateless — counted it and falsely rejected a source this gate had passed (issue
 #: #25). Rejecting the shape here is what makes the floor's anchoring argument sound; a
-#: conforming literal resumes with `&` and is unaffected. Only these two: promoting
+#: conforming literal resumes with `&` and is unaffected. Only these three: promoting
 #: -Wall/-Wextra wholesale would reject correct-as-written sources — -Wcompare-reals fires on the
 #: harness self-test runner's deliberate bitwise equality comparisons, which are the point of the
 #: assertion.
 PROMOTED_WARNINGS: tuple[str, ...] = (
-    "-Werror=unused-dummy-argument", "-Werror=ampersand",
+    "-Werror=unused-dummy-argument", "-Werror=return-type", "-Werror=ampersand",
 )
 
 # `module <name>` definitions (excluding submodule-procedure headers) and `use <name>`
