@@ -182,25 +182,23 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     "compile": ("generate", "static", "verify"),
     # generate.gate is a single deterministic in-process substep run by the conductor AFTER
     # generate.generate produces source/<id>/src/ and BEFORE generate.verify. It UNIONS the
-    # three source checkers into ONE verdict (gate_meta.json), so a source with defects in
-    # several classes gets ONE warm repair turn carrying all findings, not one repair turn +
-    # one attempt per class:
-    #   - lint   (Conductor._gate_lint_check):   runs run_linter. Always runs.
+    # two source checkers into ONE verdict (gate_meta.json), so a source with defects in
+    # both classes gets ONE warm repair turn carrying all findings (static lint left the gate
+    # in issue #769):
     #   - syntax (Conductor._gate_syntax_check): runs the build-runtime run_syntax_check compiler
     #     front-end gate (the language's mandatory syntax-only stage, plus optional
     #     target-compiler stages from SPEC2SCIENCE_SYNTAX_COMPILERS) over the staged node +
     #     dependency-closure sources, so the whole class of syntax / standard-conformance
     #     compile_errors surfaces here instead of at Build (a language that declares no
-    #     `syntax_promotions` is a transport fail_closed, not a pass-through). Always runs
-    #     (independent of lint); an unfixable-by-leaf attribution (canary / dependency-closure)
-    #     raises and surfaces as a transport fail_closed, suppressing gate_meta (fail_closed
-    #     dominates a co-occurring lint content-fail — the same order as today, only sooner).
+    #     `syntax_promotions` is a transport fail_closed, not a pass-through). Always runs; an
+    #     unfixable-by-leaf attribution (canary / dependency-closure) raises and surfaces as a
+    #     transport fail_closed, suppressing gate_meta.
     #   - static (Conductor._gate_static_check): runs validate_pipeline_semantics --stage
     #     post_generate; the verify leaf no longer invokes it, so
     #     verify is a pure LLM spec-relative semantic pass reached only on a
-    #     deterministically-clean source. Runs ONLY when lint AND syntax both pass — a dirty source gets the findings
-    #     of the checker that read it rather than a second report (recorded
-    #     checkers.static.status="skipped", skipped_reason="lint_or_syntax_failed"). The gate
+    #     deterministically-clean source. Runs ONLY when syntax passes — a dirty source gets the
+    #     findings of the checker that read it rather than a second report (recorded
+    #     checkers.static.status="skipped", skipped_reason="syntax_failed"). The gate
     #     routes its unioned findings back to generate.generate via a warm-resume reopen
     #     (GATE_FAILURE_ROUTING).
     "generate": ("generate", "gate", "verify"),
@@ -284,17 +282,16 @@ BUILD_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 }
 
 # Generate.gate failure_category -> (retry_target_phase, repair_strategy). The single
-# deterministic gate substep unions the lint / syntax / static checkers; each per-checker
+# deterministic gate substep unions the syntax / static checkers; each per-checker
 # category re-runs generate.generate with a warm resume (reuse) so the same leaf fixes its own
 # source with context intact, avoiding a cold restart. This is a SAME-PHASE reopen
 # (target==generate while the failing substep is generate.gate); conduct() handles that case
-# specially. The table is the union of the three former per-checker tables (lint_findings /
-# syntax_error / post_generate_violation) — every non-terminal
+# specially. The table is the union of the former per-checker tables (syntax_error /
+# post_generate_violation; `lint_findings` left with lint in issue #769) — every non-terminal
 # category routes to ("generate", "reuse"), so a union of several categories in one attempt
 # routes as one warm reuse carrying all findings.
 GATE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "syntax_error": ("generate", "reuse"),
-    "lint_findings": ("generate", "reuse"),
     "post_generate_violation": ("generate", "reuse"),
 }
 
@@ -310,10 +307,10 @@ GATE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # — from the FILE, because the two versions are measured (`MEASURED_PACKAGE_VERSIONS`) — then a
 # resume.
 # A terminal category dominates any co-occurring warm-retry category in classify_gate_failure.
-# `host_rendered_lint_findings` / `host_authored_artifact_violation` — the finding's SUBJECT is a
-# file this repository authors, not the leaf: the runner glue this host renders, or the build
-# control file it writes (`Conductor._host_rendered_src_names` is the one place that names the
-# set, and it derives it from the two authorship predicates rather than restating it).
+# `host_authored_artifact_violation` — the finding's SUBJECT is a file this repository authors,
+# not the leaf: the runner glue this host renders, or the build control file it writes. (Its
+# lint twin `host_rendered_lint_findings`, and `lint_finding_unattributed`, left with lint in
+# issue #769.)
 # `build_launch_request` removes both from the leaf's
 # `allowed_output_paths`, so a warm retry re-authors the two files that were never the cause and
 # meets the identical verdict; issue #110 measured that as four `generate.generate` launches
@@ -324,24 +321,17 @@ GATE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # below routes the same shape at Validate.execute to a COMPILE REOPEN, on the ground that the
 # runner is a pure function of the IR. `classify_gate_failure` has no reopen arm, and issue #112
 # asks for a fail_closed that names the producer, so that route is left for a later change.)
-# `lint_finding_unattributed` — the gate could not place a finding on either side of that
-# partition. Assuming the leaf is how this whole class hides, so it fails closed instead.
 GATE_FAILURE_TERMINAL: frozenset[str] = frozenset(
-    {"static_frontend_unavailable",
-     "host_rendered_lint_findings", "host_authored_artifact_violation",
-     "lint_finding_unattributed"}
+    {"static_frontend_unavailable", "host_authored_artifact_violation"}
 )
 
 # Canonical ordering of gate failure categories in the route reason and the composed excerpt
-# sections: syntax_error -> lint_findings -> static-family categories. `_gate_inproc` records
+# sections: syntax_error -> static-family categories. `_gate_inproc` records
 # gate_meta.failure_categories in this order (static categories only ever appear alone, since
-# static runs only when lint AND syntax passed); classify_gate_failure re-sorts defensively so
+# static runs only when syntax passed); classify_gate_failure re-sorts defensively so
 # the reason is deterministic even for a synthetic multi-category input.
 _GATE_CATEGORY_CANON_ORDER: tuple[str, ...] = (
     "syntax_error",
-    "lint_findings",
-    "host_rendered_lint_findings",
-    "lint_finding_unattributed",
     "post_generate_violation",
     "static_frontend_unavailable",
     "host_authored_artifact_violation",
@@ -565,9 +555,8 @@ VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # diverge as either grows a category the other has no counterpart for. THEY DIVERGED IN ISSUE
 # #112, which is what the separation was for. This set gains
 # `host_authored_artifact_violation`, because `_execute_inproc` reads the same validator exit
-# code (5) and must fail closed on it; it does NOT gain `host_rendered_lint_findings` or
-# `lint_finding_unattributed`, which are produced by the Generate.gate LINT attribution and have
-# no Validate.execute counterpart — nothing at execute runs a linter. The relationship is now
+# code (5) and must fail closed on it. (The two lint-attribution categories it did not gain left
+# `GATE_FAILURE_TERMINAL` with lint in issue #769.) The relationship is now
 # pinned as a strict subset plus the named difference, so a category added to either is still a
 # decision about the other rather than a silent drift.
 #
@@ -1434,7 +1423,7 @@ def node_key_safe(node_key: str) -> str:
 def stage_syntax_inputs(src_dir: Path, stage_dir: Path, staged_suffixes: tuple[str, ...]) -> None:
     """Copy every file of `src_dir` whose suffix is one of `staged_suffixes` (lowercased) into
     `stage_dir`, at ANY depth and at the same relative path, so the syntax stage sees the tree
-    the lint check and Build see (issue #289, R4-b PR-4: flat copying dropped a nested file and
+    Build sees (issue #289, R4-b PR-4: flat copying dropped a nested file and
     failed a correct source). A nested SOURCE is copied so that the stage refuses it — the
     stage compiles the top level only and its `compile_order` walks at any depth (issue #420);
     a nested non-source file an includer reads is copied for the includer. A symbolic link is
@@ -1651,8 +1640,8 @@ def build_launch_request(
         src = refs.source_dir()
         if substep == "gate":
             # Deterministic in-process gate: the conductor authors gate_meta.json (the single
-            # freshness-gated deliverable, unioning the lint / syntax / static checkers). The
-            # lint and syntax checkers both append to the canonical src/command_log.jsonl, so it
+            # freshness-gated deliverable, unioning the syntax / static checkers). The
+            # syntax checker appends to the canonical src/command_log.jsonl, so it
             # MUST be listed: the substep DECLARES what it produces, which is what
             # `post_generate` validates the phase root against. (Until issue #171 PR-2 the
             # listing also had to satisfy the gate child's FS-diff write-attribution, which
@@ -5653,8 +5642,8 @@ class Conductor:
         """The target's toolchain fields every host-side author shares: `language`,
         `standard`, `build_system`, `compiler` (the profile's OPTIONAL pin, `""` when it pins
         none — the language's `default_compiler` is then used) and `backend` (the
-        parallel backend). ONE read, so the control-file FC/FFLAGS derivation, the lint preset
-        pick and the syntax gate's standard and parallel backend cannot diverge from each other.
+        parallel backend). ONE read, so the control-file FC/FFLAGS derivation and the syntax
+        gate's standard and parallel backend cannot diverge from each other.
 
         Read off the target profile (issue #284), not the IR: until R4-a PR-2 this was the
         IR's `impl_defaults.toolchain` / `target.backend`, with a default filled in for every
@@ -5775,8 +5764,8 @@ class Conductor:
         """The basename of the host-rendered runner glue for a node. ONE spelling, and the
         target language's (`bundle_facts.runner_basename`, issue #289).
 
-        Extracted so `_host_rendered_src_names` does not become a second place that says what the
-        renderer's output is called; the build-graph seam reads it too."""
+        ONE place says what the renderer's output is called; the build-graph seam reads it
+        too."""
         return str(self._language_facts().runner_basename(refs.spec_id))
 
     def _model_basename(self, refs: NodeRefs) -> str:
@@ -5797,51 +5786,6 @@ class Conductor:
         launch gate already refuses at launch (`target_profile.toolchain_servable_reasons`)."""
         build_system = self._read_toolchain(refs)["build_system"]
         return str(self._control_file_module(build_system).CONTROL_FILE_BASENAME)
-
-    def _host_rendered_src_names(self, refs: NodeRefs) -> frozenset[str]:
-        """The basenames under `source/<source_id>/src/` that THIS REPOSITORY authors, not the leaf.
-
-        The origin oracle the `Generate.gate` attributes a finding with (issue #112). It ADDS NO
-        PREDICATE: it asks the two that already decide authorship (the runner one and the control
-        file one, immediately below), so the set of files the gate calls host-authored is by
-        construction the set the conductor actually writes, and the write-authorization swap that
-        removes them from the leaf's `allowed_output_paths` reads the same two answers.
-
-        HOW MANY READERS THIS FACT ALREADY HAS. Counted as SITES THAT RE-DERIVE IT, which is
-        the number that matters for drift, there are THREE: the two predicates immediately below
-        this helper and the validator's mirror (`validate_pipeline_semantics._m3c_language`, fed
-        the pipeline's target by `_execution_m3c_language`). A fourth, the runtime's
-        `control_file_host_authored`, stamped a flag no code read and went in issue #643. Since
-        issue #284 all of them read the toolchain off the same target profile (the conductor's,
-        or the one the pipeline path names), so what can still drift is the QUESTION each asks
-        of it, not the value.
-
-        Earlier versions of this count were wrong in opposite ways — "the conductor / validator
-        pair" undercounted, and its replacement said "THREE" and then listed four items — so the
-        unit is written out: a re-derivation is a site that reads the toolchain and answers for
-        itself. This helper adds none; a change to the ANSWER has to visit all three.
-
-        Why a set of BASENAMES: everything the gate scans lives directly under `src/`, and the
-        probe directories the lint attribution builds are flat copies. A caller that needs paths
-        joins them onto `refs.source_dir() / "src"` itself.
-
-        NOT a claim that these files exist. Both writers run at phase start, so on the gate's path
-        they do; a caller that partitions a directory listing intersects with what is actually
-        there rather than assuming.
-        """
-        names: set[str] = set()
-        if self._conductor_authors_runner(refs):
-            names.add(self._runner_basename(refs))
-        if self._conductor_authors_makefile(refs):
-            names.add(self._control_file_basename(refs))
-        header = self._interface_header_module(refs)
-        if header is not None:
-            names.add(header.basename(spec_id_of(refs.node_key)))
-            # The closure's headers, copied beside the node's sources at phase start
-            # (`_write_dependency_headers`): host files, and context the leaf's sources include.
-            names.update(header.basename(spec_id_of(nk))
-                         for nk in self._dependency_closure_nodes(refs))
-        return frozenset(names)
 
     def _conductor_authors_runner(self, refs: NodeRefs) -> bool:
         """The conductor host-renders `src/<spec_id>_runner.f90` (R1/M3c-β) iff the node is a
@@ -5960,7 +5904,7 @@ class Conductor:
         producer, M-C) and `(generate, verify)` (the verdict reviewer, M-D) on a node with a
         bundle shape. The fifth, `(validate, judge)` (the semantic reviewer, Z3), went with the
         substep in issue #724 PR-2. Each pair is dispatched to its own loop in `run_substep`.
-        Deterministic substeps (compile.static, generate lint/syntax/static) are never pure —
+        Deterministic substeps (compile.static, generate.gate) are never pure —
         they run in-process regardless."""
         if (phase, substep) in (("compile", "generate"), ("compile", "verify")):
             return True
@@ -10265,7 +10209,7 @@ class Conductor:
                                 and _fresh_deliverables_written(allowed_output_paths)) else "fail"
         elif phase == "generate" and substep == "gate":
             # Deterministic union gate: the conductor-authored gate_meta records the unioned
-            # lint / syntax / static verdict under a single gate_status. Any checker finding is
+            # syntax / static verdict under a single gate_status. Any checker finding is
             # gate_status=fail with rc 0, so the substep fails here and classify_gate_failure
             # routes back to generate.generate (warm resume), not transport fail_closed.
             # gate_meta.json is the only freshness-gated deliverable (command_log.jsonl is an
@@ -10604,10 +10548,9 @@ class Conductor:
         """Copy each closure member's host-rendered interface header into the node's `src/`, at
         Generate start, for a language that declares `interface_header` (issue #289, R4-b PR-6).
 
-        The node's own sources include `"<dep>_model.cuh"`, and three consumers read `src/`
-        with nothing else on the include path: the `Generate.gate` lint check (which compiles
-        the files of `src/` by name), the syntax stage (which copies `src/`'s sources and headers
-        into its stage directory), and the leaf-authored sources at Build (whose object
+        The node's own sources include `"<dep>_model.cuh"`, and two consumers read `src/`
+        with nothing else on the include path: the syntax stage (which copies `src/`'s sources
+        and headers into its stage directory), and the leaf-authored sources at Build (whose object
         directory is on the include path too, where `_stage_dependency_sources` puts the same
         bytes). The copy is the BOUND one — the header beside the model source the generate
         attempt bound, sha-checked after it lands. The generate key binds the surface the header
@@ -11503,25 +11446,24 @@ class Conductor:
                 "builds": builds}
 
     def _gate_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
-        """Deterministic Generate.gate: run the three source checkers (lint, syntax, static) as
+        """Deterministic Generate.gate: run the two source checkers (syntax, static) as
         a single unioned substep and author ONE gate_meta.json. Replaces the former
-        lint/syntax/static substeps so a source with defects in several classes gets ONE warm
+        per-checker substeps so a source with defects in several classes gets ONE warm
         repair turn carrying every finding (1 attempt = 1 union verdict = 1 warm repair turn),
         instead of one repair turn + one Generate attempt per class.
 
         Order and semantics:
-          - lint   (_gate_lint_check):   always runs.
-          - syntax (_gate_syntax_check): always runs (independent of lint). An attribution error (canary / dependency closure) raises out of
-            here, so gate_meta is NOT written and the substep returns rc 1 (transport
-            fail_closed) — fail_closed dominates a co-occurring lint content-fail, the same order
-            as the pre-merge sequential substeps, only surfaced sooner.
-          - static (_gate_static_check): runs ONLY when lint AND syntax both pass, so a dirty
-            source gets the findings of the checker that read it rather than a second report; skip is
-            recorded as checkers.static.status="skipped", skipped_reason="lint_or_syntax_failed".
+          - syntax (_gate_syntax_check): always runs. An attribution error (canary / dependency
+            closure) raises out of here, so gate_meta is NOT written and the substep returns rc 1
+            (transport fail_closed).
+          - static (_gate_static_check): runs ONLY when syntax passes, so a dirty source gets the
+            findings of the checker that read it rather than a second report; skip is recorded
+            as checkers.static.status="skipped", skipped_reason="syntax_failed".
+        Static lint was the third checker until issue #769 deleted it (#750 O14 (a)).
 
         gate_status = pass iff every checker passed (static counted as pass only when it actually
         ran and passed). failure_categories / the composed excerpt are in canonical order
-        (syntax_error -> lint_findings -> static family). A content failure returns rc 0 so
+        (syntax_error -> static family). A content failure returns rc 0 so
         run_phase routes it via classify_gate_failure -> generate.generate (warm resume);
         determine_substep_status reads gate_meta.gate_status. A DRIFT GUARD
         (`test_mcp_grant_table_matches_conductor_call_sites`) used to walk the
@@ -11530,44 +11472,38 @@ class Conductor:
         capability gate (issue #171 PR-2), so NOTHING reads the shape of these calls any more and
         writing them as anything else breaks no test. They stay explicit because the composition
         above is read line by line, not because a check requires it."""
-        lint = self._gate_lint_check(refs, child_arid)
         syntax = self._gate_syntax_check(refs, child_arid)
-        lint_ok = lint.get("status") == "pass"
         syntax_ok = syntax.get("status") == "pass"
-        if lint_ok and syntax_ok:
+        if syntax_ok:
             static = self._gate_static_check(refs, child_arid)
         else:
             # Skip static: the failure is already recorded above.
             static = {
                 "status": "skipped",
-                "skipped_reason": "lint_or_syntax_failed",
+                "skipped_reason": "syntax_failed",
                 "failure_category": None,
                 "failure_excerpt": None,
             }
         static_ran = static.get("status") in ("pass", "fail")
         static_ok = static.get("status") == "pass"
-        gate_ok = lint_ok and syntax_ok and static_ok
+        gate_ok = syntax_ok and static_ok
 
-        # Canonical order: syntax_error -> lint_findings -> static family. static categories only
-        # ever appear alone (static runs only when lint AND syntax passed).
+        # Canonical order: syntax_error -> static family. static categories only ever appear
+        # alone (static runs only when syntax passed).
         categories: list[str] = []
         if not syntax_ok and syntax.get("failure_category"):
             categories.append(str(syntax["failure_category"]))
-        if not lint_ok and lint.get("failure_category"):
-            categories.append(str(lint["failure_category"]))
         if static_ran and not static_ok and static.get("failure_category"):
             categories.append(str(static["failure_category"]))
         categories = _gate_categories_canonical(categories)
 
         # Composed excerpt: per-checker sections in the same canonical order, each tagged so the
         # repair leaf can tell which checker reported what. Per-checker caps were already applied
-        # inside each helper (lint 50-line / syntax 80-line / static 50-line tails), so the worst
-        # case (~130-210 lines) still fits the slim repair prompt.
+        # inside each helper (syntax 80-line / static 50-line tails), so the worst case still fits
+        # the slim repair prompt.
         sections: list[str] = []
         if not syntax_ok and syntax.get("failure_excerpt"):
             sections.append("[syntax]\n" + str(syntax["failure_excerpt"]))
-        if not lint_ok and lint.get("failure_excerpt"):
-            sections.append("[lint]\n" + str(lint["failure_excerpt"]))
         if static_ran and not static_ok and static.get("failure_excerpt"):
             sections.append("[static]\n" + str(static["failure_excerpt"]))
         failure_excerpt = "\n".join(sections) if sections else None
@@ -11580,7 +11516,7 @@ class Conductor:
             "gate_status": "pass" if gate_ok else "fail",
             "verification_status": "pass" if gate_ok else "fail",
             "status": "pass" if gate_ok else "fail",
-            "checkers": {"lint": lint, "syntax": syntax, "static": static},
+            "checkers": {"syntax": syntax, "static": static},
             "failure_categories": categories,
             "failure_excerpt": failure_excerpt,
         }
@@ -11594,292 +11530,6 @@ class Conductor:
         return {"returncode": 0,
                 "stdout": "",
                 "stderr": "" if gate_ok else (failure_excerpt or "")}
-
-    def _raise_on_unusable_lint_invocation(self, preset: str, result: dict[str, Any]) -> None:
-        """Refuse a lint run that never produced a verdict, before it is read as one.
-
-        The question is the backend's — what its tool's exit status MEANS is exactly the
-        knowledge that lives in the backend package — so this asks and carries the answer,
-        exactly as the gate's other refusals carry the registry's own clause. A preset with no
-        package, or one whose package does not answer, is left as it was: this narrows nothing
-        and adds no second opinion about what a finding is.
-        """
-        from tools.backends import registry as backend_registry
-
-        for sub in (result.get("runs") or [{**result, "sub_preset": preset}]):
-            sub_preset = str(sub.get("sub_preset") or sub.get("preset") or preset)
-            record = backend_registry.get("linter", sub_preset)
-            if "lint" not in record.backend_provides:
-                continue
-            # A run with NO EXIT STATUS never reached a verdict, and that is decided HERE
-            # rather than by the backend: the backend classifies an exit status, and the absence
-            # of one is not an exit status. The live cause is a timeout — `_run_command` records
-            # `return_code: None` on `TimeoutExpired` — and coercing that to 0 handed the
-            # backend the CLEANEST possible status for a run that produced nothing, which it
-            # duly called a verdict. Harmless while the whole-directory run was the only caller
-            # (`ok=False` routed warm either way); not harmless once the ATTRIBUTION PROBES read
-            # the same field, because a timed-out host probe then answers
-            # `host_rendered_lint_findings` and fail_closes a node whose finding is the leaf's.
-            # A timeout is the machine's, not the source's, so it is a transport fail_closed.
-            raw_rc = sub.get("return_code")
-            if not isinstance(raw_rc, int) or isinstance(raw_rc, bool):
-                raise RuntimeError(
-                    f"generate.gate lint check: the {sub_preset} run reported no exit status "
-                    f"(return_code={raw_rc!r}), so it reached no verdict about this source. The "
-                    f"measured cause is a timeout; the run's own report is: "
-                    f"{str(sub.get('error') or sub.get('stderr') or sub.get('stdout') or '').strip()[:400]}")
-            module = backend_registry.capability_module("linter", sub_preset, "lint")
-            classify = getattr(module, "unusable_invocation_reason", None)
-            if classify is None:
-                continue
-            reason = classify(raw_rc,
-                              str(sub.get("stdout") or ""), str(sub.get("stderr") or ""))
-            if reason is not None:
-                raise RuntimeError(f"generate.gate lint check: {reason}")
-
-    def _attribute_lint_findings(
-        self, refs: NodeRefs, child_arid: str, preset: str,
-        whole_dir_excerpts: list[str],
-    ) -> tuple[str, str | None]:
-        """Which SIDE of `src/` a failing lint run's findings are on (issue #112).
-
-        Returns `(failure_category, failure_excerpt)`. The categories are
-        `lint_findings` (the leaf can fix it — the excerpt is the LEAF run's output, so a warm
-        repair is never handed a diagnostic about a file it cannot write),
-        `host_rendered_lint_findings` (this repository's renderer produced it), and
-        `lint_finding_unattributed` (neither side reproduced it). Only the first is a warm retry;
-        `GATE_FAILURE_TERMINAL` holds the other two.
-
-        DECIDED BY THE LINTER'S OWN VERDICT over two isolated copies of `src/`, never by reading a
-        diagnostic. That is the same move `_gate_syntax_check` makes with its canary and
-        dependency-closure probes, and for the same reason: a file name merely APPEARING in the
-        output proves nothing, the leaf chooses those names, and every text-scan version of a
-        classification in this repository has been defeated (see the comment in
-        `_gate_static_check`). It is also format-agnostic — a future linter backend needs no
-        change here.
-
-        THE PARTITION IS TOTAL OVER THE TREE, AND CARRIES NO EXTENSION KNOWLEDGE: every file
-        under `src/`, at any depth, goes to exactly one of the two probe directories —
-        host-authored basenames (`_host_rendered_src_names`) to `host/` and everything else to
-        `leaf/`, subdirectories included and reproduced. So the union of the two probes is the
-        directory the full run scanned, and "which files does this linter look at" stays the
-        backend's question rather than the neutral core's.
-
-        THE DEPTH IS LOAD-BEARING, and the first version of this got it wrong: it copied
-        `src_dir.iterdir()` and was total over the FLAT LISTING only, while the linter recurses
-        (measured on the supported build: a tree whose only finding sits in a NESTED source
-        reports `2 files scanned` and exits 1). A finding below the top level was then in the run
-        and in NEITHER probe, so both halves came back clean and an ordinary leaf-repairable
-        finding was terminalized as `lint_finding_unattributed`. The construct is at zero
-        occurrences in today's corpus (3 of 263 source trees hold a subdirectory, all of them
-        holding only `.jsonl`), which is why nothing caught it; a review round did.
-
-        MEASURED, 2026-08-28, with the declared invocation on the supported linter build, over
-        the real `src_20260827_002` tree of issue #110's node (2 leaf-authored findings + 1 in
-        the host-rendered runner): full=3, leaf=2, host=1, and the host probe — whose module
-        imports are all absent from its directory — produced no finding of its own. That is the
-        premise this partition rests on; a linter that resolved across files would break it. The
-        build the measurement was taken on is recorded in the commit message and in the linter
-        backend's own document, which is where a version belongs.
-
-        A SECOND SHAPE THE MEASUREMENT ABOVE DOES NOT COVER, and it is live: on a node where the
-        host writes the control file but renders no runner — an `infrastructure` node, which the
-        corpus has — the host set is that one file and the host probe runs over a directory the
-        linter reads no source from. If a "no files matched" run exited non-zero, `not leaf_ok and
-        not host_ok` would fire and EVERY ordinary leaf finding on such a node would come back
-        terminal on the first attempt. Measured on the same build rather than assumed: the
-        declared invocation over a control-file-only directory, and over an empty one, both
-        report `0 files scanned` and exit 0. Found by a review round asking what the recorded
-        measurement did not reach.
-
-        The probe runs pass NO `command_log_path`, exactly as `_gate_syntax_check`'s `_sub_check`
-        does: they certify nothing, so keeping them out of `<src>/command_log.jsonl` leaves that
-        log the record of the gate proper.
-        """
-        import shutil
-        from tools.build_runtime import tool_run_linter
-
-        src_dir = self.repo_root / refs.source_dir() / "src"
-        host_names = self._host_rendered_src_names(refs)
-        probe_root = self.repo_root / "workspace" / "tmp" / child_arid / "lint"
-        leaf_dir = probe_root / "leaf"
-        host_dir = probe_root / "host"
-        for d in (leaf_dir, host_dir):
-            if d.exists():
-                shutil.rmtree(d)
-            d.mkdir(parents=True, exist_ok=True)
-        # A linter handed files by name (`SOURCE_SUFFIXES`, issue #289, R4-b PR-4) is a COMPILER:
-        # a leaf source includes the host-rendered header, so that header is CONTEXT the leaf
-        # probe needs to compile at all, not a subject of either probe. A host file of a suffix
-        # the linter does not take is therefore copied to BOTH sides; it cannot make either side
-        # fail on its own (the linter is not handed it), so the partition of what is JUDGED stays
-        # total. A directory-walking linter (`None`) judges every file it walks, so nothing is
-        # context for it and the partition is unchanged.
-        # A composite preset has no package of its own; the one declared today
-        # (`registry.COMPOSITE_LINTERS`) runs directory walkers.
-        lint_suffixes = (
-            backend_registry.capability_module("linter", preset, "lint").SOURCE_SUFFIXES
-            if "lint" in backend_registry.get("linter", preset).backend_provides else None)
-        host_present = False
-        for entry in sorted(p for p in src_dir.rglob("*") if p.is_file()):
-            # The host-authored set is a set of BASENAMES, and the files in it live at the top
-            # level; a same-named file deeper in the tree is not one the host wrote, so the
-            # membership test is anchored to depth 1. Anything else would let a nested file
-            # borrow the host's attribution.
-            relative = entry.relative_to(src_dir)
-            host_authored = len(relative.parts) == 1 and entry.name in host_names
-            context = (host_authored and lint_suffixes is not None
-                       and entry.suffix.lower() not in tuple(s.lower() for s in lint_suffixes))
-            sides = ((leaf_dir, host_dir) if context
-                     else (host_dir,) if host_authored else (leaf_dir,))
-            if host_authored and not context:
-                host_present = True
-            for side in sides:
-                target = side / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(entry, target)
-
-        def _probe(target: Path) -> tuple[bool, str]:
-            out = tool_run_linter({
-                "preset": preset,
-                "project_dir": str(target),
-                "capture_limit": _FULL_CAPTURE_LIMIT,
-                "orchestration_id": self.orchestration_id,
-                "agent_run_id": child_arid,
-            })
-            # A probe that could not JUDGE is not evidence about either side. The classifier is
-            # the same one the main run went through, so a refused invocation here raises to a
-            # transport fail_closed rather than silently attributing the failure to whichever
-            # side happened to be probed second.
-            self._raise_on_unusable_lint_invocation(preset, out)
-            subs = out.get("runs") or [out]
-            text = "\n".join((str(sub.get("stdout") or "") + str(sub.get("stderr") or ""))
-                              for sub in subs)
-            return bool(out.get("ok")), text
-
-        leaf_ok, leaf_text = _probe(leaf_dir)
-        host_ok, host_text = (True, "") if not host_present else _probe(host_dir)
-
-        def _tail(text: str) -> str:
-            return "\n".join(text.splitlines()[-50:])
-
-        host_note = (
-            "[host-authored] the findings below are in a file THIS REPOSITORY authors, not the "
-            "Generate leaf: " + ", ".join(sorted(host_names)) + " is written by "
-            "this host, from the IR, before the leaf runs. "
-            "The leaf has no write authority over it, so re-running Generate cannot change this "
-            "verdict. Fix the producer, or the declared lint rule set in the linter backend "
-            "package (tools/backends/linter/<preset>/), then --resume.")
-
-        if not leaf_ok and not host_ok:
-            # Terminal dominates (classify_gate_failure), but the leaf-side findings are still
-            # reported: the operator fixing the renderer wants to see everything the gate found.
-            return ("host_rendered_lint_findings",
-                    _tail(leaf_text) + "\n" + host_note + "\n" + _tail(host_text))
-        if not leaf_ok:
-            return ("lint_findings", _tail(leaf_text))
-        if not host_ok:
-            return ("host_rendered_lint_findings", host_note + "\n" + _tail(host_text))
-        # Neither isolated half reproduced the failure the whole directory produced. Something
-        # decided this verdict that the partition does not model. "Assume the leaf" is how this
-        # class hides, so it fails closed instead, and says what it could not place.
-        return ("lint_finding_unattributed",
-                "[unattributed] the lint run over source/<source_id>/src/ failed, but neither "
-                "isolated half of that directory reproduces it: the leaf-authored files pass on "
-                "their own and so do the host-authored ones ("
-                + (", ".join(sorted(host_names)) or "none on this node") + "). The verdict is "
-                "therefore decided by something this gate cannot attribute to an author — a rule "
-                "that ranges over the directory rather than a file, or a run that is not "
-                "reproducible. Refusing rather than blaming the leaf (issue #112).\n"
-                + _tail("\n".join(whole_dir_excerpts)))
-
-    def _gate_lint_check(self, refs: NodeRefs, child_arid: str) -> dict[str, Any]:
-        """Generate.gate lint checker: in-process run_linter over source/<id>/src/. Returns the
-        `lint` section of
-        gate_meta (status / preset / language / run_linter / failure_category / failure_excerpt);
-        `_gate_inproc` composes the single gate_meta.json verdict. Lint findings are a CONTENT
-        failure (status="fail") the gate routes to generate.generate via a warm-resume reopen; a
-        genuine tool/infra error raises and surfaces as a transport fail_closed."""
-        from tools.build_runtime import tool_run_linter
-
-        language = self._read_toolchain(refs)["language"]
-        # A language with no linter is refused at launch
-        # (`host_prerequisites.resolve_launch_axis_selection`).
-        preset = backend_registry.linter_for_language(language)
-
-        src_dir = self.repo_root / refs.source_dir() / "src"
-        # Canonical lint command-log placement: <src>/command_log.jsonl (same file the
-        # generate leaf created). _run_command appends, so the lint record is added. The
-        # handler's own command_log_ref is cwd-relative/unreliable for the in-process
-        # caller, so derive the canonical repo-relative ref ourselves (as _build_inproc does).
-        command_log_ref = self._rel(src_dir / "command_log.jsonl")
-        result = tool_run_linter({
-            "preset": preset,
-            "project_dir": str(src_dir),
-            "command_log_path": str(src_dir / "command_log.jsonl"),
-            "capture_limit": _FULL_CAPTURE_LIMIT,
-            "orchestration_id": self.orchestration_id,
-            "agent_run_id": child_arid,
-        })
-
-        # Normalize single vs composite (one sub-run per member) into a uniform run_linter entry
-        # list.
-        # Before anything is classified as a CONTENT failure, ask the linter's own backend
-        # whether the run produced a verdict at all. Declaring the rule set put `--select` in the
-        # argv, and the tool validates it before reading a file: a withdrawn or unknown code
-        # makes the invocation fail without judging anything. That is a defect in this
-        # repository, not in the leaf's source, so it is a transport fail_closed — routing it to
-        # `generate.generate` would send a leaf to fix a file it cannot write, which is the
-        # unwinnable loop of issue #110 in a new place (found by a blank-slate reviewer, whose
-        # reproduction drove exactly this path). Only a preset whose package declares `lint`
-        # answers, which is now every SIMPLE preset (issue #120 moved the last two); a COMPOSITE
-        # declares none of its own and is answered per sub-preset inside the callee. The packages
-        # do not agree on which exit statuses are verdicts about the source, and that disagreement
-        # is exactly why the question is asked of each package rather than answered here — this
-        # file names no status of its own.
-        self._raise_on_unusable_lint_invocation(preset, result)
-
-        run_entries: list[dict[str, Any]] = []
-        excerpts: list[str] = []
-        if backend_registry.composite_linter_members(preset):
-            ok = bool(result.get("ok"))
-            for sub in result.get("runs") or []:
-                run_entries.append({
-                    "preset": str(sub.get("sub_preset") or sub.get("preset") or ""),
-                    "command_id": str(sub.get("command_id") or ""),
-                    "command_log_ref": command_log_ref,
-                    "ok": bool(sub.get("ok")),
-                })
-                excerpts.append((sub.get("stdout", "") or "") + (sub.get("stderr", "") or ""))
-        else:
-            ok = bool(result.get("ok"))
-            run_entries.append({
-                "preset": preset,
-                "command_id": str(result.get("command_id") or ""),
-                "command_log_ref": command_log_ref,
-                "ok": ok,
-            })
-            excerpts.append((result.get("stdout", "") or "") + (result.get("stderr", "") or ""))
-
-        failure_excerpt = None
-        failure_category = None
-        if not ok:
-            # Attribute BEFORE composing the excerpt: on a host-authored finding the leaf must
-            # never receive a diagnostic about a file it cannot write (issue #112). The whole-
-            # directory output is passed in so the unattributed arm can quote what it could not
-            # place; nothing here reads it to decide anything.
-            failure_category, failure_excerpt = self._attribute_lint_findings(
-                refs, child_arid, preset, excerpts)
-
-        # Return the `lint` section of gate_meta; _gate_inproc composes the single verdict.
-        return {
-            "status": "pass" if ok else "fail",
-            "preset": preset,
-            "language": language,
-            "run_linter": run_entries,
-            "failure_category": failure_category,
-            "failure_excerpt": failure_excerpt,
-        }
 
     def _gate_syntax_check(self, refs: NodeRefs, child_arid: str) -> dict[str, Any]:
         """Generate.gate syntax checker: in-process run_syntax_check (a real compiler
@@ -12315,10 +11965,9 @@ class Conductor:
                     # host-rendered runner `use`s the leaf-authored model, so a diagnostic
                     # printed at a runner line can be the LEAF having missed a published
                     # signature, repairable by exactly the warm retry this gate performs. The
-                    # lint checker partitions files, which a compiler cannot. The residual — a
-                    # finding caused by the runner ALONE — is held at the source: the language
-                    # backend's renderer test compiles and lints the rendered runner under this
-                    # gate's flags and rule set. (A leaf-only probe that RECORDED the answer,
+                    # residual — a finding caused by the runner ALONE — is held at the source: the
+                    # language backend's renderer test compiles the rendered runner under this
+                    # gate's flags. (A leaf-only probe that RECORDED the answer,
                     # `attribution`, routed nothing and went in issue #643.) The excerpt is not
                     # narrowed: an interaction diagnostic printed at a runner line is exactly
                     # what the leaf needs in order to fix its ABI.
@@ -12346,7 +11995,7 @@ class Conductor:
         verify leaf used to own (so verify is now a pure LLM spec-relative semantic pass reached
         only on a deterministically-clean source). Returns the `static` section of gate_meta (status /
         failure_category / failure_excerpt); `_gate_inproc` composes the single gate_meta.json
-        verdict and only calls this when lint AND syntax both passed. Runs
+        verdict and only calls this when syntax passed. Runs
         validate_pipeline_semantics --stage post_generate, in the same idiom as the
         post_build gate in _build_inproc. (The whole-workspace scan
         `validate_workspace_root.py` that ran first went with issue #746: no leaf write
@@ -15016,7 +14665,7 @@ class Conductor:
             meta_path = self.repo_root / refs.ir_ref / "compile_static_meta.json"
         elif r.startswith("gate_"):
             # The Generate.gate union verdict: gate_meta.json#failure_excerpt already composes
-            # the per-checker sections ([syntax]/[lint]/[static]) in canonical order.
+            # the per-checker sections ([syntax]/[static]) in canonical order.
             meta_path = self.repo_root / refs.source_dir() / "gate_meta.json"
         elif r.startswith(GENERATE_BUNDLE_REASON_PREFIX):
             # Z2 pure producer: the exhausted bundle repair's terminal category/excerpt.

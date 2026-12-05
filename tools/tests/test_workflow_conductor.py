@@ -47,7 +47,6 @@ _FORTRAN_BUNDLE_FACTS = _bb_registry.capability_module(
     "language", _BB_PROFILE.toolchain["language"], "bundle_facts")
 from tools import orchestration_runtime as ort
 from tools import usage_reset
-from tools.tests import skip_probes
 from tools.tests.orchestration_fixtures import accept_any_certified_ir, certify_node
 from tools.workshop_wrapper import wrapper_base_env as _wrapper_base_env
 
@@ -723,8 +722,8 @@ class BuildLaunchRequestTest(unittest.TestCase):
     def _reuse_repair(self) -> dict[str, str]:
         return {
             "issue_severity": "major", "repair_strategy": "reuse",
-            "repair_target_agent_run_id": "child-1", "repair_reason": "lint_lint_findings",
-            "repair_findings": "x_model.f90:61:17: C061 argument 'u_l' missing 'intent'",
+            "repair_target_agent_run_id": "child-1", "repair_reason": "gate_syntax_error",
+            "repair_findings": "x_model.f90:61:17: Error: Symbol 'u_l' has no IMPLICIT type",
         }
 
     def test_dependency_surface_attached_only_for_compile_generate(self) -> None:
@@ -765,13 +764,13 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
             # The gate union verdict: gate_meta.json#failure_excerpt (composed per-checker
             # sections). Any `gate_*` reason reads it.
             (meta_dir / "gate_meta.json").write_text(
-                json.dumps({"failure_excerpt": "[syntax]\nErr\n[lint]\nC061 argument 'u_l'"}),
+                json.dumps({"failure_excerpt": "[syntax]\nErr\n[static]\nM3c finding"}),
                 encoding="utf-8")
             c = _FakeConductor(repo_root=repo, orchestration_id="o",
                                orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
             self.assertEqual(
-                c._read_repair_findings(refs, "gate_syntax_error+lint_findings"),
-                "[syntax]\nErr\n[lint]\nC061 argument 'u_l'")
+                c._read_repair_findings(refs, "gate_syntax_error+post_generate_violation"),
+                "[syntax]\nErr\n[static]\nM3c finding")
             # verify_* reason -> reads the phase's verify meta last_fail_reason. Absent -> None;
             # present -> returned whole (generate phase reads source_meta.json). The value is
             # the projection's multi-line fold of reason + findings (issue #347), so the read
@@ -945,52 +944,51 @@ class DecisionTableTest(unittest.TestCase):
 
     def test_gate_failure_routing(self) -> None:
         # Ordinary content violations warm-retry generate.generate. Every known non-terminal
-        # gate category (lint/syntax/static family) routes ("retry","generate","reuse").
-        for cat in ("post_generate_violation", "lint_findings", "syntax_error"):
+        # gate category (syntax/static family) routes ("retry","generate","reuse").
+        for cat in ("post_generate_violation", "syntax_error"):
             d = wc.classify_gate_failure([cat])
             self.assertEqual((d.action, d.target_phase, d.repair_strategy),
                              ("retry", "generate", "reuse"), cat)
         # A UNION of several known categories -> one warm reuse; reason lists them canonically.
-        d = wc.classify_gate_failure(["lint_findings", "syntax_error"])
+        # (Synthetic: static runs only when syntax passed; the row defends the classifier.)
+        d = wc.classify_gate_failure(["post_generate_violation", "syntax_error"])
         self.assertEqual((d.action, d.target_phase, d.repair_strategy),
                          ("retry", "generate", "reuse"))
-        self.assertEqual(d.reason, "gate_syntax_error+lint_findings")
+        self.assertEqual(d.reason, "gate_syntax_error+post_generate_violation")
         # A TERMINAL category DOMINATES a co-occurring warm category (reachability note: static
-        # runs only when lint+syntax passed, so this multi-category input cannot arise in
+        # runs only when syntax passed, so this multi-category input cannot arise in
         # practice — the test defends the classifier's totality). The stale-certified-IR
         # category this row drove until issue #643 PR-5 left with its exit code.
-        d = wc.classify_gate_failure(["lint_findings", "static_frontend_unavailable"])
+        d = wc.classify_gate_failure(["syntax_error", "static_frontend_unavailable"])
         self.assertEqual(d.action, "fail_closed")
         # An absent Fortran structure front end is terminal for the same reason and a different
         # owner: the machine running the gate lacks `tree-sitter` / `tree-sitter-fortran`, so no
         # source the leaf can author makes the three `problem` gates readable again.
         # A finding whose SUBJECT is a file this repository authors is terminal for the third
         # version of the same reason (issue #112): re-authoring the leaf's own source cannot
-        # change a verdict about a file the leaf has no write authority over. All three lint /
-        # static attribution categories dominate a co-occurring warm one, because the warm one
-        # cannot be repaired while the unrepairable one is still there.
-        for cat in ("host_rendered_lint_findings", "lint_finding_unattributed",
-                    "host_authored_artifact_violation"):
+        # change a verdict about a file the leaf has no write authority over. It dominates a
+        # co-occurring warm one, because the warm one cannot be repaired while the unrepairable
+        # one is still there. (The two lint attribution categories left with lint, issue #769.)
+        for cat in ("host_authored_artifact_violation",):
             self.assertIn(cat, wc.GATE_FAILURE_TERMINAL, cat)
             self.assertNotIn(cat, wc.GATE_FAILURE_ROUTING, cat)
             self.assertIn(cat, wc._GATE_CATEGORY_CANON_ORDER, cat)
             self.assertEqual(wc.classify_gate_failure([cat]).action, "fail_closed", cat)
             self.assertEqual(
-                wc.classify_gate_failure(["lint_findings", cat]).action, "fail_closed", cat)
+                wc.classify_gate_failure(["syntax_error", cat]).action, "fail_closed", cat)
         # The reason string is the canonical order, so a repair reader keys on a stable value.
         self.assertEqual(
-            wc.classify_gate_failure(["host_rendered_lint_findings", "syntax_error"]).reason,
-            "gate_syntax_error+host_rendered_lint_findings")
-        # The RELATIVE order of the two lint attribution categories, which the row above cannot
-        # see because it pairs each with `syntax_error` instead of with each other. A census
-        # reviewer found the pair swappable while every other entry of the tuple was pinned.
+            wc.classify_gate_failure(["host_authored_artifact_violation", "syntax_error"]).reason,
+            "gate_syntax_error+host_authored_artifact_violation")
+        # The RELATIVE order of the two terminal categories, which the row above cannot see
+        # because it pairs one with `syntax_error` instead of with the other.
         self.assertEqual(
             wc.classify_gate_failure(
-                ["lint_finding_unattributed", "host_rendered_lint_findings"]).reason,
-            "gate_host_rendered_lint_findings+lint_finding_unattributed")
+                ["host_authored_artifact_violation", "static_frontend_unavailable"]).reason,
+            "gate_static_frontend_unavailable+host_authored_artifact_violation")
         d = wc.classify_gate_failure(["static_frontend_unavailable"])
         self.assertEqual(d.action, "fail_closed")
-        d = wc.classify_gate_failure(["lint_findings", "static_frontend_unavailable"])
+        d = wc.classify_gate_failure(["post_generate_violation", "static_frontend_unavailable"])
         self.assertEqual(d.action, "fail_closed")
         self.assertIn("static_frontend_unavailable", wc.GATE_FAILURE_TERMINAL)
         # It must also be a KNOWN category, not merely a terminal one: an unknown category keeps
@@ -999,8 +997,8 @@ class DecisionTableTest(unittest.TestCase):
         # (Found by mutation: nothing noticed when it was dropped from the order tuple.)
         self.assertIn("static_frontend_unavailable", wc._GATE_CATEGORY_CANON_ORDER)
         self.assertEqual(
-            ["lint_findings", "static_frontend_unavailable"],
-            wc._gate_categories_canonical(["static_frontend_unavailable", "lint_findings"]))
+            ["syntax_error", "static_frontend_unavailable"],
+            wc._gate_categories_canonical(["static_frontend_unavailable", "syntax_error"]))
         # An unknown category escalates; an empty list escalates with the no-category reason.
         self.assertEqual(wc.classify_gate_failure(["mystery"]).action, "escalate")
         self.assertEqual(wc.classify_gate_failure([]).reason, "gate_fail_no_category")
@@ -3344,17 +3342,17 @@ class ConductRoutingTest(unittest.TestCase):
         c.status_fn = status_fn
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
             "retry", target_phase="generate", repair_strategy="reuse",
-            reason="gate_syntax_error+lint_findings")
+            reason="gate_syntax_error")
         # Stub the on-disk excerpt read so the threading assertion does not need a real
         # gate_meta.json (the disk read itself is covered by ReuseResumeAndFindingsTest).
-        c._read_repair_findings = lambda refs, reason, phase=None: "C061 argument 'u_l'"  # type: ignore[assignment]
+        c._read_repair_findings = lambda refs, reason, phase=None: "Error: 'u_l' has no type"  # type: ignore[assignment]
         status = c.conduct(self._refs(), "generate")
         self.assertEqual(status, "pass")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
         self.assertEqual(len(revokes), 1)
         self.assertEqual(revokes[0]["--step"], "generate")
-        self.assertEqual(revokes[0]["--reason"], "gate_syntax_error+lint_findings")
-        # generate ran twice (lint-fail attempt, then clean attempt)
+        self.assertEqual(revokes[0]["--reason"], "gate_syntax_error")
+        # generate ran twice (syntax-fail attempt, then clean attempt)
         gen_writes = [cap for s, cap in c.calls
                       if s == "write-step-result" and cap["--step"] == "generate"]
         self.assertEqual(len(gen_writes), 2)
@@ -3366,7 +3364,7 @@ class ConductRoutingTest(unittest.TestCase):
                         and cap["--request-json"].get("substep") == "generate"]
         self.assertEqual(len(gen_launches), 2)
         self.assertNotIn("repair_findings", gen_launches[0])
-        self.assertEqual(gen_launches[1].get("repair_findings"), "C061 argument 'u_l'")
+        self.assertEqual(gen_launches[1].get("repair_findings"), "Error: 'u_l' has no type")
 
     def test_host_authored_gate_finding_terminalizes_without_a_second_generate_launch(
             self) -> None:
@@ -3395,7 +3393,7 @@ class ConductRoutingTest(unittest.TestCase):
 
         c.status_fn = status_fn
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "fail_closed", reason="gate_host_rendered_lint_findings")
+            "fail_closed", reason="gate_host_authored_artifact_violation")
         status = c.conduct(self._refs(), "generate")
         self.assertNotEqual(status, "pass")
         self.assertEqual([], [cap for s, cap in c.calls if s == "reopen-phase"])
@@ -3411,10 +3409,10 @@ class ConductRoutingTest(unittest.TestCase):
         # The reason the classifier actually produces for this category is the one used above,
         # so the row cannot pass on a hand-picked string the route never emits.
         self.assertEqual(
-            wc.classify_gate_failure(["host_rendered_lint_findings"]).reason,
-            "gate_host_rendered_lint_findings")
+            wc.classify_gate_failure(["host_authored_artifact_violation"]).reason,
+            "gate_host_authored_artifact_violation")
         self.assertEqual(
-            wc.classify_gate_failure(["host_rendered_lint_findings"]).action, "fail_closed")
+            wc.classify_gate_failure(["host_authored_artifact_violation"]).action, "fail_closed")
 
     def test_structural_execute_failure_warm_reopens_generate_cross_phase(self) -> None:
         # B1 end to end (prod): a structural validate.execute failure cross-phase revokes
@@ -3904,7 +3902,7 @@ class ConductRoutingTest(unittest.TestCase):
             self.assertEqual(revokes[-1]["--reason"], "the IR under-specifies the halo")
 
     def test_escalated_dev_rollback_revokes_with_the_host_reason_findings(self) -> None:
-        excerpt = "[syntax]\n" + "s" * 2600 + "\n[lint]\n" + "l" * 2600
+        excerpt = "[syntax]\n" + "s" * 2600 + "\n[static]\n" + "l" * 2600
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
                 tmp, "dev", "generate", "gate",
@@ -3944,7 +3942,7 @@ class ConductRoutingTest(unittest.TestCase):
                         wc.RouteDecision(action, target_phase=target, repair_strategy="reuse",
                                          severity="major", reason=directive_reason),
                         {"source_meta.json": {"last_fail_reason": self._FOLD_353},
-                         "gate_meta.json": {"failure_excerpt": "[lint]\nC061"}},
+                         "gate_meta.json": {"failure_excerpt": "[syntax]\nError"}},
                         fail_times=fail_times)
                     self.assertEqual(c.conduct(refs, "generate"), final)
                     revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
@@ -14793,7 +14791,7 @@ class BuildLaunchRequestResolvedDependenciesTest(unittest.TestCase):
             "resolved_dependencies", self._build("build", None, (self.DEP,)))
         # generate.gate is deterministic too: no resolved_dependencies / skill, and the
         # deterministic flag is set with gate-only allowed_output_paths (gate_meta.json plus the
-        # canonical command_log.jsonl the lint/syntax checkers append to).
+        # canonical command_log.jsonl the syntax checker appends to).
         gate_req = self._build("generate", "gate", (self.DEP,))
         self.assertNotIn("resolved_dependencies", gate_req)
         self.assertNotIn("skill_name", gate_req)
@@ -18844,22 +18842,18 @@ class DeterministicBuildTest(unittest.TestCase):
         # The two dev category sets this row also pinned are gone with issue #177: they belonged
         # to the `resume_directive`, which the revocation replaced (the decision is recorded on
         # the artifact, so no resume-time re-derivation reads a category set at all).
-        # The two sets DIVERGED in issue #112: the categories the Generate.gate lint attribution
-        # produces have no Validate.execute counterpart (execute runs no linter). Issue #307
-        # made the difference two-sided: a run's device trace exists only at Validate.execute.
+        # The two sets DIVERGED in issue #112, when the Generate.gate lint attribution produced
+        # two categories with no Validate.execute counterpart; those left with lint in issue
+        # #769, so the gate has no gate-only category now. Issue #307 made the difference
+        # two-sided: a run's device trace exists only at Validate.execute, and issue #680 PR-3
+        # added the oracle comparison's disagreement (Generate.gate runs no oracle).
         # Equality of the remainder is what is pinned, so adding a category to
         # `GATE_FAILURE_TERMINAL` without deciding which side it belongs on still fails here.
-        # (The two differences were named constants with no production reader until issue
-        # #643 PR-5; they are this row's own literals now.) Issue #680 PR-3 added the oracle
-        # comparison's disagreement: Generate.gate runs no oracle.
-        gate_only = frozenset({"host_rendered_lint_findings", "lint_finding_unattributed"})
         execute_only = frozenset({"device_kernels_absent", "oracle_disagreement"})
         self.assertEqual(
-            wc.GATE_FAILURE_TERMINAL - gate_only,
+            wc.GATE_FAILURE_TERMINAL,
             wc.VALIDATE_EXECUTE_FAILURE_TERMINAL - execute_only)
-        self.assertEqual(frozenset(), gate_only & wc.VALIDATE_EXECUTE_FAILURE_TERMINAL)
         self.assertEqual(frozenset(), execute_only & wc.GATE_FAILURE_TERMINAL)
-        self.assertLess(gate_only, wc.GATE_FAILURE_TERMINAL)
         self.assertLess(execute_only, wc.VALIDATE_EXECUTE_FAILURE_TERMINAL)
         # QUANTIFIED OVER BOTH SETS, not over the execute one alone. Splitting the terminal
         # categories in two made the gate-only half exempt from every assertion below, and a
@@ -19690,49 +19684,32 @@ class GateRoutingTerminalCategoryTests(unittest.TestCase):
         received this sentence for some time before Z4;
       * and it is not needed by the leaf that replaced it. The rule says what the gate's verdict
         DOES: a leaf-attributed finding comes back as a repair turn, a host-attributed one
-        (`host_rendered_lint_findings`) terminalizes. A pure leaf does not run the gate and
-        cannot act on either branch — when the first happens it is re-launched with the findings
-        inlined, and when the second happens it is not re-launched at all. There is no decision
-        the sentence informs.
+        terminalizes. A pure leaf does not run the gate and cannot act on either branch — when
+        the first happens it is re-launched with the findings inlined, and when the second
+        happens it is not re-launched at all. There is no decision the sentence informs.
 
     What remains is the CODE half, which was always the authority ("the rule is defined in the
     CODE; this file is checked against it, never the reverse"), and it is what this class keeps.
+    The host-side verdict it pinned was the lint attribution's `host_rendered_lint_findings`
+    until issue #769 deleted static lint from the gate; the surviving host-attribution verdict
+    is the static checker's `host_authored_artifact_violation`.
     """
 
-    #: The lint attribution's host-side verdict.
-    _HOST_CATEGORY = "host_rendered_lint_findings"
+    #: The gate's host-side verdict (the static checker's, since issue #769).
+    _HOST_CATEGORY = "host_authored_artifact_violation"
 
     def test_the_category_this_row_couples_on_is_the_one_the_code_answers(self) -> None:
         """The rule is defined in the CODE; this file is checked against it, never the reverse."""
         self.assertIn(self._HOST_CATEGORY, wc.GATE_FAILURE_TERMINAL)
-        self.assertNotIn(self._HOST_CATEGORY, wc.VALIDATE_EXECUTE_FAILURE_TERMINAL)
+        self.assertNotIn(self._HOST_CATEGORY, wc.GATE_FAILURE_ROUTING)
         self.assertEqual(
             "fail_closed", wc.classify_gate_failure([self._HOST_CATEGORY]).action)
 
-    #: The sentence shape this rule is stated in. Anchored on the gate's own vocabulary so a
-    #: bullet about some other gate's rerun is not swept in.
-    _GATE_RERUN = re.compile(
-        r"On a lint[^.]{0,80}finding[^.]{0,400}?`Generate\.generate`", re.DOTALL)
 
-    #: A list item starts at a line beginning with `- ` or `<n>. `. The rule is stated once in a
-    #: bullet and once in a numbered Operations Rule, so the splitter has to see both.
-    _ITEM_START = re.compile(r"^(?:- |\d+\. )", re.MULTILINE)
-
-    def _items_stating_the_rule(self, text: str) -> list[str]:
-        """The list items that tell the leaf a gate finding comes back to it.
-
-        Item-level, not match-level: the exception sentence follows the anchor, so a window that
-        ends at the anchor cannot see it. The first version did exactly that and reported a
-        correctly-written bullet as missing — a self-inflicted instance of the over-refusal
-        direction this class self-tests for."""
-        starts = [m.start() for m in self._ITEM_START.finditer(text)] + [len(text)]
-        items = [text[a:b] for a, b in zip(starts, starts[1:])]
-        return [it for it in items if self._GATE_RERUN.search(it)]
-
-class DeterministicLintTest(unittest.TestCase):
-    """The generate.gate lint checker (_gate_lint_check) runs in-process: it returns the `lint`
-    section of gate_meta and writes the host-side lint evidence (even on a content fail). The
-    unioned gate_meta.json + routing is exercised by DeterministicGateTest."""
+class ConductorLibraryImportTest(unittest.TestCase):
+    """Issue #422 / #444: the conductor resolves the build-runtime library from the code
+    location. These two rows lived in `DeterministicLintTest`, whose other rows went with the
+    lint checker in issue #769."""
 
     def _conductor(self, repo: Path) -> "wc.Conductor":
         _register_target_harness(repo)
@@ -19744,580 +19721,18 @@ class DeterministicLintTest(unittest.TestCase):
             node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
             ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1")
 
-    def _seed(self, repo: Path, refs: wc.NodeRefs, language: str | None = None) -> None:
+    def _seed(self, repo: Path, refs: wc.NodeRefs) -> None:
         (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
-        ir_dir = repo / refs.ir_ref
-        ir_dir.mkdir(parents=True, exist_ok=True)
-        if language is not None:
-            (ir_dir / "spec.ir.yaml").write_text(
-                f"impl_defaults:\n  toolchain:\n    language: {language}\n", encoding="utf-8")
-            # The language the host reads is the TARGET's (issue #284).
-            from tools.tests.target_fixtures import install_target_profile, profile_with
-            install_target_profile(repo, profile_with(toolchain={"language": language}))
+        (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
 
-    def _patch_linter(self, fn):
-        from unittest import mock
-        build_runtime = _build_runtime()
-        return mock.patch.object(build_runtime, "tool_run_linter", fn)
-
-    _M3C_NODE_KEY = "problem/adv1d@0.1.0"
-
-    def _m3c_refs(self) -> wc.NodeRefs:
-        return wc.NodeRefs(target_id=_TARGET_ID,
-            node_key=self._M3C_NODE_KEY, spec_path="spec/problem/adv1d",
-            ir_id="i1", pipeline_id="p1", source_id="src_1", binary_id="bin_1")
-
-    def _seed_m3c(self, repo: Path, refs: wc.NodeRefs) -> Path:
-        """A REAL M3c node, so `_host_rendered_src_names` answers from the live predicates.
-
-        Nothing about authorship is stubbed here on purpose: issue #112's whole subject is which
-        files the host authors, and a test that mocked that answer would pin the attribution
-        arithmetic while leaving the oracle unwitnessed."""
-        ir_dir = repo / refs.ir_ref
-        ir_dir.mkdir(parents=True, exist_ok=True)
-        (ir_dir / "spec.ir.yaml").write_text(
-            "meta:\n  spec_id: adv1d\n  spec_kind: problem\n"
-            "impl_defaults:\n  toolchain:\n    language: fortran\n    standard: f2008\n"
-            "    build_system: make\n  target:\n    backend: serial\n"
-            "dependency:\n"
-            f'  node_key: "{self._M3C_NODE_KEY}"\n'
-            "  direct_deps:\n"
-            '    - node_key: "infrastructure/harness_fortran_cpu@0.7.0"\n',
-            encoding="utf-8")
-        src = repo / refs.source_dir() / "src"
-        src.mkdir(parents=True, exist_ok=True)
-        (src / "adv1d_model.f90").write_text("! model\n", encoding="utf-8")
-        (src / "adv1d_helper.f90").write_text("! helper\n", encoding="utf-8")
-        (src / "adv1d_runner.f90").write_text("! runner\n", encoding="utf-8")
-        (src / "Makefile").write_text("all:\n", encoding="utf-8")
-        (src / "command_log.jsonl").write_text("", encoding="utf-8")
-        return src
-
-    def _attributing_linter(self, failing_dirs: "set[str]"):
-        """A linter stand-in that fails for the probe directories named in `failing_dirs`.
-
-        Keys are `whole` / `leaf` / `host`, resolved from the call's `project_dir`, which is how
-        the real attribution distinguishes its runs — so the stub answers the same question the
-        tool would."""
-        def _fn(args):
-            pd = str(args.get("project_dir", ""))
-            which = ("leaf" if pd.endswith("/lint/leaf")
-                     else "host" if pd.endswith("/lint/host") else "whole")
-            failing = which in failing_dirs
-            return {"ok": not failing, "return_code": 1 if failing else 0,
-                    "command_id": f"cid-{which}", "preset": "fortitude",
-                    "stdout": f"FINDING in the {which} set" if failing else ""}
-        return _fn
-
-    def test_gate_lint_check_attributes_a_leaf_finding_to_the_leaf(self) -> None:
-        """The measured incident's GOOD case: the leaf's own files fail, so it keeps its retry.
-
-        The excerpt must be the LEAF probe's output, not the whole-directory run's: handing a
-        warm repair a diagnostic about a file it cannot write is the invitation issue #112
-        exists to remove."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            c = self._conductor(repo)
-            with self._patch_linter(self._attributing_linter({"whole", "leaf"})):
-                out = c._gate_lint_check(refs, "child-1")
-        self.assertEqual(out["status"], "fail")
-        self.assertEqual(out["failure_category"], "lint_findings")
-        self.assertIn("leaf set", out["failure_excerpt"])
-        self.assertNotIn("host set", out["failure_excerpt"])
-        self.assertNotIn("whole set", out["failure_excerpt"])
-
-    def test_gate_lint_check_attributes_a_host_finding_terminally(self) -> None:
-        """The measured incident itself: every finding is in a file the leaf cannot write.
-
-        `orch_20260827T105454Z_99f63b7e` spent four `generate.generate` launches here. The
-        category must be one `GATE_FAILURE_TERMINAL` holds, and the excerpt must name the
-        producer so the record points at this repository rather than at the leaf."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            c = self._conductor(repo)
-            with self._patch_linter(self._attributing_linter({"whole", "host"})):
-                out = c._gate_lint_check(refs, "child-1")
-        self.assertEqual(out["status"], "fail")
-        self.assertEqual(out["failure_category"], "host_rendered_lint_findings")
-        self.assertIn(out["failure_category"], wc.GATE_FAILURE_TERMINAL)
-        self.assertIn("adv1d_runner.f90", out["failure_excerpt"])
-        self.assertIn("host-authored", out["failure_excerpt"])
-        self.assertIn("host set", out["failure_excerpt"])
-
-    def test_gate_lint_check_lets_the_host_side_dominate_a_co_occurring_leaf_finding(
-            self) -> None:
-        """Terminal dominates, and the leaf-side findings are still reported.
-
-        Dominance is `classify_gate_failure`'s existing rule and the reason is the same one: the
-        leaf cannot clear the host finding, so a warm retry would spend the whole budget and
-        still fail. The operator fixing the producer wants to see everything the gate found, so
-        both sections stay in the excerpt."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            c = self._conductor(repo)
-            with self._patch_linter(self._attributing_linter({"whole", "leaf", "host"})):
-                out = c._gate_lint_check(refs, "child-1")
-        self.assertEqual(out["failure_category"], "host_rendered_lint_findings")
-        self.assertIn("leaf set", out["failure_excerpt"])
-        self.assertIn("host set", out["failure_excerpt"])
-
-    def test_gate_lint_check_fails_closed_when_it_can_attribute_neither_side(self) -> None:
-        """Neither half reproduces the whole directory's verdict -> terminal, NOT `lint_findings`.
-
-        "Assume the leaf" is how this class hides (issue #112): it spends the retry budget and
-        reports the leaf as the cause of something nothing showed the leaf caused."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            c = self._conductor(repo)
-            with self._patch_linter(self._attributing_linter({"whole"})):
-                out = c._gate_lint_check(refs, "child-1")
-        self.assertEqual(out["failure_category"], "lint_finding_unattributed")
-        self.assertIn(out["failure_category"], wc.GATE_FAILURE_TERMINAL)
-        self.assertIn("unattributed", out["failure_excerpt"])
-
-    def test_the_probe_partition_covers_the_whole_tree_not_just_the_top_level(self) -> None:
-        """A finding below `src/` must land in a probe, or it terminalizes as unattributed.
-
-        The linter RECURSES (measured, fortitude 0.8.0: a tree whose only finding is in
-        `sub/dirty.f90` reports `2 files scanned` and exits 1). A partition built from
-        `iterdir()` is total over the flat listing only, so such a finding was in the full run
-        and in neither half — both halves clean — and an ordinary leaf-repairable finding came
-        back `lint_finding_unattributed`, terminal.
-
-        This drives the real copy and asserts on the FILE SETS the probes were handed, because
-        that is where the defect lived; the categories are covered by the rows above."""
-        import tempfile
-        seen: dict[str, set[str]] = {}
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            src = self._seed_m3c(repo, refs)
-            (src / "sub").mkdir()
-            (src / "sub" / "nested.f90").write_text("! nested\n", encoding="utf-8")
-            c = self._conductor(repo)
-
-            def _fn(args):
-                pd = Path(str(args.get("project_dir", "")))
-                which = ("leaf" if pd.name == "leaf"
-                         else "host" if pd.name == "host" else "whole")
-                if which != "whole":
-                    seen[which] = {
-                        str(p.relative_to(pd)) for p in pd.rglob("*") if p.is_file()}
-                return {"ok": which != "whole", "return_code": 0 if which != "whole" else 1,
-                        "command_id": f"cid-{which}", "preset": "fortitude",
-                        "stdout": "" if which != "whole" else "FINDING somewhere"}
-
-            with self._patch_linter(_fn):
-                out = c._gate_lint_check(refs, "child-1")
-        self.assertIn("sub/nested.f90", seen["leaf"])
-        self.assertEqual({c._runner_basename(refs), c._control_file_basename(refs)}, seen["host"])
-        # Union == the whole tree, which is the property the attribution rests on.
-        self.assertEqual(
-            seen["leaf"] | seen["host"],
-            # `command_log.jsonl` is in there on purpose: the partition copies EVERY file, not
-            # a filtered set, so no file-extension knowledge enters the neutral core.
-            {"adv1d_model.f90", "adv1d_helper.f90", "adv1d_runner.f90", "Makefile",
-             "command_log.jsonl", "sub/nested.f90"})
-        # Both halves clean while the whole directory failed is the arm that must stay reachable
-        # only when the partition genuinely reproduces nothing.
-        self.assertEqual(out["failure_category"], "lint_finding_unattributed")
-
-    def test_a_nested_file_cannot_borrow_the_host_attribution(self) -> None:
-        """The host-authored set is BASENAMES, and the host writes them at the top level.
-
-        A leaf-written `sub/Makefile` matching one of those basenames must go to the LEAF side:
-        letting it into `host/` would hand a leaf a way to move its own file's findings onto the
-        terminal side. That gains the leaf nothing (terminal is still a failure), so it is not a
-        shortcut — but it is a false record, and the depth anchor costs one condition."""
-        import tempfile
-        seen: dict[str, set[str]] = {}
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            src = self._seed_m3c(repo, refs)
-            (src / "sub").mkdir()
-            (src / "sub" / "Makefile").write_text("all:\n", encoding="utf-8")
-            c = self._conductor(repo)
-
-            def _fn(args):
-                pd = Path(str(args.get("project_dir", "")))
-                which = ("leaf" if pd.name == "leaf"
-                         else "host" if pd.name == "host" else "whole")
-                if which != "whole":
-                    seen[which] = {
-                        str(p.relative_to(pd)) for p in pd.rglob("*") if p.is_file()}
-                return {"ok": which != "whole", "return_code": 0 if which != "whole" else 1,
-                        "command_id": f"cid-{which}", "preset": "fortitude", "stdout": "x"}
-
-            with self._patch_linter(_fn):
-                c._gate_lint_check(refs, "child-1")
-        self.assertIn("sub/Makefile", seen["leaf"])
-        self.assertNotIn("sub/Makefile", seen["host"])
-        self.assertEqual({c._runner_basename(refs), c._control_file_basename(refs)}, seen["host"])
-
-    def test_gate_lint_probe_runs_do_not_touch_the_nodes_command_log(self) -> None:
-        """The probes certify nothing, so they must stay out of `<src>/command_log.jsonl`.
-
-        Same rule the syntax checker's `_sub_check` states. A probe recorded there would put a
-        command id in the node's canonical evidence log that no certificate refers to."""
-        import tempfile
-        seen: list[dict] = []
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            c = self._conductor(repo)
-            base = self._attributing_linter({"whole", "host"})
-
-            def _fn(args):
-                seen.append(args)
-                return base(args)
-
-            with self._patch_linter(_fn):
-                c._gate_lint_check(refs, "child-1")
-        self.assertEqual(len(seen), 3)  # whole directory, then the two probes
-        self.assertIn("command_log_path", seen[0])
-        for probe in seen[1:]:
-            self.assertNotIn("command_log_path", probe)
-
-    def test_a_probe_that_judged_nothing_is_a_transport_fail_closed(self) -> None:
-        """The probe asks the SAME question the main run does, and must answer it the same way.
-
-        Left unclassified, a probe whose invocation was REFUSED (exit 2, nothing checked) reads
-        as `ok=False`. On the LEAF probe that becomes `lint_findings`, and a leaf is warm-resumed
-        to fix an argv defect in this repository — the unwinnable loop of issue #110, arriving
-        through the machinery added to close it. A mutation sweep found this call unwitnessed
-        while the main run's identical call was pinned; the pin is at the CALL SITE, because
-        deleting the call is what the sweep showed leaves the suite green."""
-        import tempfile
-        for failing in ("leaf", "host"):
-            with self.subTest(probe=failing):
-                with tempfile.TemporaryDirectory() as td:
-                    repo = Path(td)
-                    refs = self._m3c_refs()
-                    self._seed_m3c(repo, refs)
-                    c = self._conductor(repo)
-
-                    def _fn(args, _failing=failing):
-                        pd = str(args.get("project_dir", ""))
-                        which = ("leaf" if pd.endswith("/lint/leaf")
-                                 else "host" if pd.endswith("/lint/host") else "whole")
-                        if which == _failing:
-                            # exit 2: the tool validated `--select` and never read a file.
-                            return {"ok": False, "return_code": 2, "command_id": "cid",
-                                    "preset": "fortitude", "stdout": "",
-                                    "stderr": "error: invalid value 'ZZZ999' for '--select'"}
-                        return {"ok": which != "whole",
-                                "return_code": 0 if which != "whole" else 1,
-                                "command_id": "cid", "preset": "fortitude",
-                                "stdout": "" if which != "whole" else "FINDING"}
-
-                    with self._patch_linter(_fn):
-                        with self.assertRaises(RuntimeError) as caught:
-                            c._gate_lint_check(refs, "child-1")
-                self.assertIn("without checking anything", str(caught.exception))
-
-    def test_a_run_with_no_exit_status_is_a_transport_fail_closed(self) -> None:
-        """A TIMEOUT reached no verdict, and must not be read as one.
-
-        `_run_command` records `return_code: None` on `TimeoutExpired`. Coercing that to 0 handed
-        the backend the CLEANEST exit status for a run that produced nothing, and the backend
-        duly called it a verdict. That was harmless while the whole-directory run was the only
-        caller — `ok=False` routed warm either way — and stopped being harmless once the probes
-        decide terminal-vs-warm: a timed-out HOST probe answers `host_rendered_lint_findings` and
-        fail_closes a node whose finding is the leaf's.
-
-        Driven on the whole run and on each probe, because the consequence differs by which one
-        times out and all three go through the same classifier."""
-        import tempfile
-        for timing_out in ("whole", "leaf", "host"):
-            with self.subTest(run=timing_out):
-                with tempfile.TemporaryDirectory() as td:
-                    repo = Path(td)
-                    refs = self._m3c_refs()
-                    self._seed_m3c(repo, refs)
-                    c = self._conductor(repo)
-
-                    def _fn(args, _t=timing_out):
-                        pd = str(args.get("project_dir", ""))
-                        which = ("leaf" if pd.endswith("/lint/leaf")
-                                 else "host" if pd.endswith("/lint/host") else "whole")
-                        if which == _t:
-                            return {"ok": False, "return_code": None, "command_id": "cid",
-                                    "preset": "fortitude", "stdout": "", "stderr": "",
-                                    "error": "timeout: exceeded 1800 sec"}
-                        return {"ok": which != "whole",
-                                "return_code": 0 if which != "whole" else 1,
-                                "command_id": "cid", "preset": "fortitude",
-                                "stdout": "" if which != "whole" else "FINDING"}
-
-                    with self._patch_linter(_fn):
-                        with self.assertRaises(RuntimeError) as caught:
-                            c._gate_lint_check(refs, "child-1")
-                self.assertIn("no exit status", str(caught.exception))
-                self.assertIn("timeout", str(caught.exception))
-
-    def test_a_fabricated_boolean_exit_status_is_refused_too(self) -> None:
-        """`True` is an `int` in Python, and it is not an exit status.
-
-        The census reviewer measured the surviving mutant: with the bool clause dropped, a run
-        reporting `return_code=True` passes the guard, `unusable_invocation_reason(1, …)` reads
-        it as the ordinary "there are findings" status, and the gate answers
-        `host_rendered_lint_findings` — a fabricated status terminalizing a node whose finding is
-        the leaf's, which is the failure the arm above it exists to prevent."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            c = self._conductor(repo)
-            with self._patch_linter(lambda args: {
-                    "ok": False, "return_code": True, "command_id": "cid",
-                    "preset": "fortitude", "stdout": "", "stderr": ""}):
-                with self.assertRaises(RuntimeError) as caught:
-                    c._gate_lint_check(refs, "child-1")
-        self.assertIn("no exit status", str(caught.exception))
-        self.assertIn("True", str(caught.exception))
-
-    def test_the_probes_carry_the_capability_gate_fields_the_main_run_carries(self) -> None:
-        """A probe was a GATED MCP call until issue #171 PR-2 (a library call since #444), and
-        every row here stubs the tool.
-
-        So nothing checked that the probes thread `orchestration_id` / `agent_run_id` /
-        `capability_token` through — and the census reviewer confirmed against the real tool that
-        dropping any of them raises `run_linter requires capability_token when orchestration_id
-        is set` under `SPEC2SCIENCE_WORKFLOW_MODE=1`. A regression there breaks BOTH probes in
-        production while the suite stays green, which is the over-refusing direction and the
-        largest unpinned surface the census found.
-
-        Asserted against the CALLER'S arguments rather than against literals, so the row cannot
-        drift from what the gate is actually given, and `capture_limit` is included because an
-        excerpt truncated at the source is a finding the operator never sees."""
-        import tempfile
-        seen: list[dict] = []
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            c = self._conductor(repo)
-            base = self._attributing_linter({"whole", "host"})
-
-            def _fn(args):
-                seen.append(args)
-                return base(args)
-
-            with self._patch_linter(_fn):
-                c._gate_lint_check(refs, "child-1")
-        self.assertEqual(len(seen), 3)
-        for call in seen:
-            self.assertEqual(call["orchestration_id"], c.orchestration_id)
-            self.assertEqual(call["agent_run_id"], "child-1")
-            # The library reads no `repo_root`; the conductor stopped passing it in issue #444.
-            self.assertNotIn("repo_root", call)
-            self.assertEqual(call["capture_limit"], wc._FULL_CAPTURE_LIMIT)
-
-    def test_the_probe_directories_are_emptied_before_each_run(self) -> None:
-        """A probe must judge THIS attempt's source set, not a residue of an earlier one.
-
-        `workspace/tmp/<agent_run_id>/` is a flat namespace with a documented collision risk, and
-        a leftover file in `leaf/` would put a finding on the leaf's side that this attempt's
-        `src/` does not contain — a false record, and on the retry side, so it also spends the
-        budget. Nothing can pre-populate the directory today (the arid is fresh per substep and
-        the gate runs in-process with no leaf), which is exactly why the reset had no witness
-        until a mutation sweep asked for one."""
-        import tempfile
-        seen: dict[str, set[str]] = {}
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            stale = repo / "workspace" / "tmp" / "child-1" / "lint" / "leaf"
-            stale.mkdir(parents=True)
-            (stale / "left_over.f90").write_text("! from an earlier attempt\n", encoding="utf-8")
-            c = self._conductor(repo)
-
-            def _fn(args):
-                pd = Path(str(args.get("project_dir", "")))
-                which = ("leaf" if pd.name == "leaf"
-                         else "host" if pd.name == "host" else "whole")
-                if which != "whole":
-                    seen[which] = {p.name for p in pd.rglob("*") if p.is_file()}
-                return {"ok": which != "whole", "return_code": 0 if which != "whole" else 1,
-                        "command_id": "cid", "preset": "fortitude",
-                        "stdout": "" if which != "whole" else "FINDING"}
-
-            with self._patch_linter(_fn):
-                c._gate_lint_check(refs, "child-1")
-        self.assertNotIn("left_over.f90", seen["leaf"])
-
-    def test_host_rendered_src_names_comes_from_the_authorship_predicates(self) -> None:
-        """The origin oracle is derived, not restated.
-
-        `_host_rendered_src_names` must answer exactly what `_conductor_authors_runner` /
-        `_conductor_authors_makefile` say, so it cannot become a fourth spelling of a predicate
-        that has already drifted once between the conductor and the validator."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._m3c_refs()
-            self._seed_m3c(repo, refs)
-            c = self._conductor(repo)
-            self.assertTrue(c._conductor_authors_runner(refs))
-            self.assertTrue(c._conductor_authors_makefile(refs))
-            self.assertEqual(
-                c._host_rendered_src_names(refs),
-                frozenset({c._runner_basename(refs), c._control_file_basename(refs)}))
-            # A non-M3c node (the default fixture: no infra dep, no meta) renders no runner, so
-            # the runner must drop out of the set rather than be assumed present.
-            plain = self._refs()
-            self._seed(repo, plain, language="fortran")
-            self.assertFalse(c._conductor_authors_runner(plain))
-            self.assertNotIn(c._runner_basename(plain), c._host_rendered_src_names(plain))
-
-    def test_gate_lint_check_pass_returns_the_section(self) -> None:
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)  # default language fortran -> fortitude
-            c = self._conductor(repo)
-            with self._patch_linter(
-                lambda args: {"ok": True, "return_code": 0, "command_id": "cid",
-                              "preset": "fortitude"}):
-                out = c._gate_lint_check(refs, "child-1")
-            self.assertEqual(out["status"], "pass")
-            meta = out
-            self.assertEqual(meta["status"], "pass")
-            self.assertEqual(meta["preset"], "fortitude")
-            self.assertIsNone(meta["failure_category"])
-            ev = out  # the returned section (gate_meta.checkers.lint is not read here)
-            self.assertEqual(ev["status"], "pass")
-            self.assertEqual(ev["run_linter"][0]["command_id"], "cid")
-            self.assertTrue(
-                ev["run_linter"][0]["command_log_ref"].endswith("/src/command_log.jsonl"))
-
-    def test_gate_lint_check_findings_is_content_fail(self) -> None:
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-            with self._patch_linter(
-                lambda args: {"ok": False, "return_code": 1, "command_id": "cid",
-                              "preset": "fortitude", "stdout": "S001 line too long"}):
-                out = c._gate_lint_check(refs, "child-1")
-            self.assertEqual(out["status"], "fail")
-            meta = out
-            self.assertEqual(meta["status"], "fail")
-            self.assertEqual(meta["failure_category"], "lint_findings")
-            self.assertIn("S001", meta["failure_excerpt"])
-            ev = out  # the returned section (gate_meta.checkers.lint is not read here)
-            self.assertEqual(ev["status"], "fail")
-
-    def test_gate_lint_check_refuses_an_invocation_that_judged_nothing(self) -> None:
-        """A refused INVOCATION is a transport fail_closed, not a content failure.
-
-        Declaring the rule set put `--select` in the argv, which the tool validates before it
-        reads a file, so a code it does not know exits without checking anything. Read as a
-        content failure that warm-resumes `generate.generate`, it sends a leaf to fix
-        `tools/backends/linter/fortitude/lint.py` — a file it cannot write, and the unwinnable
-        loop of issue #110 in a new place.
-
-        Pinned at the GATE, not at the classifier: the classifier has its own tests, and the
-        mutation sweep found that deleting the gate's CALL to it left the whole suite green.
-        """
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-            with self._patch_linter(
-                lambda args: {"ok": False, "return_code": 2, "command_id": "cid",
-                              "preset": "fortitude", "stdout": "",
-                              "stderr": "error: invalid value 'ZZZ999' for '--select'"}):
-                with self.assertRaises(RuntimeError) as caught:
-                    c._gate_lint_check(refs, "child-1")
-        self.assertIn("without checking anything", str(caught.exception))
-        self.assertIn("lint.py", str(caught.exception))
-
-    def test_gate_lint_check_mixed_records_two_entries(self) -> None:
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs, language="mixed")
-            c = self._conductor(repo)
-            # `return_code` is present because the real `_run_command` always sets it; a
-            # fixture that omitted it was measuring nothing about exit statuses, and the
-            # no-verdict refusal (which reads exactly that field) made that visible.
-            mixed = {
-                "ok": True, "preset": "mixed",
-                "runs": [
-                    {"sub_preset": "fortitude", "ok": True, "command_id": "f1",
-                     "return_code": 0},
-                    {"sub_preset": "cppcheck", "ok": True, "command_id": "c1",
-                     "return_code": 0},
-                ],
-            }
-            with self._patch_linter(lambda args: mixed):
-                out = c._gate_lint_check(refs, "child-1")
-            ev = out  # the returned section (gate_meta.checkers.lint is not read here)
-            self.assertEqual(ev["preset"], "mixed")
-            self.assertEqual({e["preset"] for e in ev["run_linter"]}, {"fortitude", "cppcheck"})
-
-    def test_gate_lint_check_composite_is_the_registry_s_declaration(self) -> None:
-        """Whether a preset is a composite is `registry.COMPOSITE_LINTERS`' answer (issue #424),
-        not the literal `"mixed"`: a second composite declared there (with its core `lint`
-        record) has its sub-runs recorded one entry each. Restoring `preset == "mixed"` in
-        `_gate_lint_check` records the composite as one simple entry and turns this row red."""
-        import tempfile
-        from tools.backends import registry
-        record = registry.Backend("linter", "zz_comp", None, core_provides=frozenset({"lint"}))
-        with tempfile.TemporaryDirectory() as td, \
-                mock.patch.dict(registry._BACKENDS, {("linter", "zz_comp"): record}), \
-                mock.patch.dict(registry.COMPOSITE_LINTERS,
-                                {"zz_comp": ("cppcheck", "fortitude")}):
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs, language="zz_comp")
-            c = self._conductor(repo)
-            composite = {
-                "ok": True, "preset": "zz_comp",
-                "runs": [
-                    {"sub_preset": "cppcheck", "ok": True, "command_id": "c1",
-                     "return_code": 0},
-                    {"sub_preset": "fortitude", "ok": True, "command_id": "f1",
-                     "return_code": 0},
-                ],
-            }
-            with self._patch_linter(lambda args: composite):
-                out = c._gate_lint_check(refs, "child-1")
-            ev = out  # the returned section (gate_meta.checkers.lint is not read here)
-            self.assertEqual(ev["preset"], "zz_comp")
-            self.assertEqual([e["preset"] for e in ev["run_linter"]], ["cppcheck", "fortitude"])
-            self.assertEqual([e["command_id"] for e in ev["run_linter"]], ["c1", "f1"])
-
-    def test_gate_lint_check_imports_the_library_from_the_code_not_the_repo_root(self) -> None:
+    def test_gate_syntax_check_imports_the_library_from_the_code_not_the_repo_root(self) -> None:
         """Issue #422: the gate body resolves the build-runtime library from the checkout's code
         location, never from `self.repo_root`. With the module out of `sys.modules` (restored on
         exit), a conductor over a seeded repository that holds no `tools/build_runtime.py` still
         reaches its toolchain read, which sits after the gate's library import (made to raise a
         sentinel here; the unknown-language refusal this row first used as its landmark went in
-        issue #643).
+        issue #643). It drove the lint checker's body until issue #769 deleted that checker; the
+        syntax checker's body has the same shape (library import, then the toolchain read).
         Since issue #444 the import is the package import `from tools.build_runtime import`, so
         a `repo_root`-relative spelling would have to be written on purpose; this row is the
         behavioural witness that it was not."""
@@ -20343,7 +19758,9 @@ class DeterministicLintTest(unittest.TestCase):
                                       side_effect=_ReachedPastTheImport):
                 sys.modules.pop("tools.build_runtime", None)
                 with self.assertRaises(_ReachedPastTheImport):
-                    c._gate_lint_check(refs, "child-1")
+                    # The production body, not `_TargetedConductor`'s wrapper: the wrapper's
+                    # closure binding reads the toolchain BEFORE the body's import runs.
+                    wc.Conductor._gate_syntax_check(c, refs, "child-1")
                 # The import really ran again: the popped module came back from the code
                 # location, not from the cache this row emptied.
                 self.assertIn("tools.build_runtime", sys.modules)
@@ -20377,11 +19794,11 @@ class DeterministicLintTest(unittest.TestCase):
                 stray.append(node.lineno)
             if isinstance(node, ast.Import) and any(a.name in bare for a in node.names):
                 stray.append(node.lineno)
-        # The detector's own surface: the five gate bodies issue #422 named must be found, or a
-        # rename that hid them from this walk would leave the row green over nothing.
+        # The detector's own surface: the gate bodies issue #422 named must be found, or a
+        # rename that hid them from this walk would leave the row green over nothing. (Two of
+        # the five it named, the lint checker and its attribution, went in issue #769.)
         self.assertLessEqual(
-            {"_build_inproc", "_attribute_lint_findings", "_gate_lint_check",
-             "_gate_syntax_check", "_execute_inproc"}, importers)
+            {"_build_inproc", "_gate_syntax_check", "_execute_inproc"}, importers)
         self.assertEqual([], stray)
         hits = [
             node.lineno for node in ast.walk(tree)
@@ -20574,12 +19991,13 @@ class DeterministicSyntaxTest(unittest.TestCase):
 
         A diagnostic printed at a line of the host-rendered runner does NOT mean the host is at
         fault: the runner `use`s the leaf-authored model, so the diagnostic can be the leaf
-        having missed a published signature — repairable by exactly this warm retry. Unlike the
-        lint checker, a compiler cannot partition the files, so the gate keeps the retry.
+        having missed a published signature — repairable by exactly this warm retry. A compiler
+        cannot partition the files (the lint checker, deleted in issue #769, could), so the gate
+        keeps the retry.
 
         The excerpt must stay the WHOLE-RUN output: an interaction diagnostic is printed at a
         runner line and is precisely what the leaf needs in order to fix its own ABI. Narrowing
-        it here — which is right for lint — would delete the finding the leaf must act on."""
+        it here would delete the finding the leaf must act on."""
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
@@ -21351,12 +20769,12 @@ class DeterministicSyntaxTest(unittest.TestCase):
     def test_model_alone_probe_stages_the_interface_header_and_no_other_host_header(
             self) -> None:
         """Decision 4 of issue #389's plan: a consumer is staged the model and its INTERFACE
-        header (`_interface_header_module`), never another host header the wider
-        `_host_rendered_src_names` names. A model that included one would pass a probe that
-        carried it and still break every consumer. Driven on a real `cuda_cpp` node so the
-        header module is the language backend's own."""
+        header (`_interface_header_module`), never another header or source of `src/`. A model
+        that included one would pass a probe that carried it and still break every consumer.
+        Driven on a real `cuda_cpp` node so the header module is the language backend's own.
+        (Until issue #769 this row also patched the lint attribution's wider host-file set,
+        which went with lint; the selection it pins never read that set.)"""
         import tempfile
-        from unittest import mock
 
         from tools.tests.target_fixtures import install_target_profile, profile_with
         seen: dict[str, set[str]] = {}
@@ -21382,13 +20800,7 @@ class DeterministicSyntaxTest(unittest.TestCase):
                 seen[d.name] = {p.name for p in d.iterdir() if p.is_file()}
                 return self._pass(args)
 
-            # A wider set than the narrow selection: this fixture's node renders no runner, so
-            # without the patch the two would be equal and the row could not tell them apart.
-            host_names = frozenset({"spec_x_runner.cu", "spec_x_other.cuh", "Makefile",
-                                    "spec_x_model.cuh", "dep_model.cuh"})
-            self.assertIn("spec_x_other.cuh", host_names)
-            with self._patch_syntax(fake), mock.patch.object(
-                    wc.Conductor, "_host_rendered_src_names", return_value=host_names):
+            with self._patch_syntax(fake):
                 out = c._gate_syntax_check(refs, "child-1")
         self.assertEqual(out["status"], "pass")
         alone = [v for k, v in seen.items() if k.endswith("_model_alone")]
@@ -21748,7 +21160,7 @@ class DeterministicStaticTest(unittest.TestCase):
         self.assertEqual("retry", wc.classify_gate_failure([out["failure_category"]]).action)
 
 class DeterministicGateTest(unittest.TestCase):
-    """generate.gate unions the lint / syntax / static checkers into ONE gate_meta.json
+    """generate.gate unions the syntax / static checkers into ONE gate_meta.json
     (_gate_inproc). These tests drive the REAL writer (mocking only the underlying tools /
     validators, never hand-authoring gate_meta) so the on-disk verdict is the production shape,
     then run it through determine_substep_status -> classify_failure -> _read_repair_findings."""
@@ -21778,11 +21190,10 @@ class DeterministicGateTest(unittest.TestCase):
         from tools.tests.target_fixtures import install_target_profile, profile_with
         install_target_profile(repo, profile_with(toolchain={"language": language}))
 
-    def _patches(self, linter, syntax, run=None):
+    def _patches(self, syntax, run=None):
         from unittest import mock
         build_runtime = _build_runtime()
         ps = [
-            mock.patch.object(build_runtime, "tool_run_linter", linter),
             mock.patch.object(build_runtime, "tool_run_syntax_check", syntax),
         ]
         if run is not None:
@@ -21804,10 +21215,11 @@ class DeterministicGateTest(unittest.TestCase):
                 "compiler": args["compiler"], "compiler_version": "GNU Fortran 13",
                 "skipped": False}
 
-    def test_union_verdict_lint_and_syntax_fail_static_skipped(self) -> None:
-        """New test 1 + 3: lint fail + syntax fail -> one gate_meta with failure_categories
-        [syntax_error, lint_findings], sectioned excerpt, static skipped; the on-disk verdict
-        flows determine -> classify -> read_repair as a single union warm reuse."""
+    def test_syntax_fail_skips_static_and_routes_one_warm_reuse(self) -> None:
+        """New test 1 + 3: syntax fail -> one gate_meta with failure_categories [syntax_error],
+        a sectioned excerpt, static skipped; the on-disk verdict flows determine -> classify ->
+        read_repair as one warm reuse. (Until issue #769 a co-occurring lint failure joined the
+        union here.)"""
         import contextlib
         import tempfile
         with tempfile.TemporaryDirectory() as td:
@@ -21818,11 +21230,7 @@ class DeterministicGateTest(unittest.TestCase):
             ran_static = {"called": False}
             real_run = wc.subprocess.run
 
-            def linter(args):
-                return {"ok": False, "return_code": 1, "command_id": "cid",
-                        "preset": "fortitude", "stdout": "S001 line too long"}
-
-            def run(cmd, **kwargs):  # static must NOT run when lint/syntax failed
+            def run(cmd, **kwargs):  # static must NOT run when syntax failed
                 # The patch is process-wide, and the fixture's harness certification probes the
                 # compiler version through the same subprocess.run whenever its lru_cache is cold
                 # (issue #377). Pass that one probe through; every other call still counts.
@@ -21832,7 +21240,7 @@ class DeterministicGateTest(unittest.TestCase):
                 raise AssertionError("static checker must be skipped on a dirty source")
 
             with contextlib.ExitStack() as stack:
-                for p in self._patches(linter, self._syntax_fail, run):
+                for p in self._patches(self._syntax_fail, run):
                     stack.enter_context(p)
                 out = c._gate_inproc(refs, "child-1")
 
@@ -21840,19 +21248,11 @@ class DeterministicGateTest(unittest.TestCase):
             self.assertFalse(ran_static["called"])
             meta = json.loads((repo / refs.source_dir() / "gate_meta.json").read_text())
             self.assertEqual(meta["gate_status"], "fail")
-            self.assertEqual(meta["failure_categories"], ["syntax_error", "lint_findings"])
-            # Canonical excerpt section order: syntax before lint.
-            self.assertLess(meta["failure_excerpt"].index("[syntax]"),
-                            meta["failure_excerpt"].index("[lint]"))
+            self.assertEqual(meta["failure_categories"], ["syntax_error"])
+            self.assertTrue(meta["failure_excerpt"].startswith("[syntax]\n"))
             self.assertIn("IMPLICIT NONE", meta["failure_excerpt"])
-            self.assertIn("S001", meta["failure_excerpt"])
             self.assertEqual(meta["checkers"]["static"]["status"], "skipped")
-            self.assertEqual(meta["checkers"]["static"]["skipped_reason"],
-                             "lint_or_syntax_failed")
-            # The lint section is recorded even on a content fail.
-            ev = meta["checkers"]["lint"]
-            self.assertEqual(ev["status"], "fail")
-            self.assertEqual(ev["run_linter"][0]["command_id"], "cid")
+            self.assertEqual(meta["checkers"]["static"]["skipped_reason"], "syntax_failed")
 
             # Same on-disk verdict flows the deterministic pipeline as ONE union.
             paths = [refs.source_dir() + "/gate_meta.json"]
@@ -21863,13 +21263,13 @@ class DeterministicGateTest(unittest.TestCase):
             d = c.classify_failure(refs, "generate", outcomes)
             self.assertEqual((d.action, d.target_phase, d.repair_strategy),
                              ("retry", "generate", "reuse"))
-            self.assertEqual(d.reason, "gate_syntax_error+lint_findings")
+            self.assertEqual(d.reason, "gate_syntax_error")
             findings = c._read_repair_findings(refs, d.reason, "generate")
             self.assertIn("[syntax]", findings)
-            self.assertIn("[lint]", findings)
+            self.assertIn("IMPLICIT NONE", findings)
 
     def test_a_failing_model_alone_probe_is_a_warm_syntax_retry_of_generate(self) -> None:
-        """Issue #389, composed: the whole src/ passes, the model alone does not, lint is clean.
+        """Issue #389, composed: the whole src/ passes, the model alone does not.
         The gate is a CONTENT fail (rc 0) whose one category is `syntax_error`, attributed to
         the leaf, and it routes to a warm `generate.generate` retry — never the transport
         fail_closed the incident's dependent ended in."""
@@ -21881,10 +21281,6 @@ class DeterministicGateTest(unittest.TestCase):
             self._seed(repo, refs)
             c = self._conductor(repo)
             real_run = wc.subprocess.run
-
-            def linter(args):
-                return {"ok": True, "return_code": 0, "command_id": "cid",
-                        "preset": "fortitude", "stdout": ""}
 
             def syntax(args):
                 if str(args.get("project_dir", "")).endswith("_model_alone"):
@@ -21900,7 +21296,7 @@ class DeterministicGateTest(unittest.TestCase):
                 raise AssertionError("static checker must be skipped on a dirty source")
 
             with contextlib.ExitStack() as stack:
-                for p in self._patches(linter, syntax, run):
+                for p in self._patches(syntax, run):
                     stack.enter_context(p)
                 out = c._gate_inproc(refs, "child-1")
 
@@ -21921,7 +21317,7 @@ class DeterministicGateTest(unittest.TestCase):
             self.assertEqual(d.reason, "gate_syntax_error")
 
     def test_all_clean_runs_static_and_passes(self) -> None:
-        """New test 3 (pass path): lint+syntax pass -> static runs; all clean -> gate pass."""
+        """New test 3 (pass path): syntax passes -> static runs; all clean -> gate pass."""
         import contextlib
         import tempfile
         with tempfile.TemporaryDirectory() as td:
@@ -21931,16 +21327,13 @@ class DeterministicGateTest(unittest.TestCase):
             c = self._conductor(repo)
             static_calls: list[str] = []
 
-            def linter(args):
-                return {"ok": True, "return_code": 0, "command_id": "cid", "preset": "fortitude"}
-
             def run(cmd, **kwargs):
                 script = next((x for x in cmd if str(x).endswith(".py")), "")
                 static_calls.append(script)
                 return wc.subprocess.CompletedProcess(cmd, 0, "ok", "")
 
             with contextlib.ExitStack() as stack:
-                for p in self._patches(linter, self._syntax_pass, run):
+                for p in self._patches(self._syntax_pass, run):
                     stack.enter_context(p)
                 out = c._gate_inproc(refs, "child-1")
 
@@ -21957,10 +21350,48 @@ class DeterministicGateTest(unittest.TestCase):
             self.assertEqual(
                 c.determine_substep_status(refs, "generate", "gate", paths)[0], "pass")
 
+    def test_gate_runs_static_when_syntax_passes_without_a_lint_stage(self) -> None:
+        """Issue #769: the gate's checkers are exactly syntax and static. On a clean source the
+        recorded checkers are `{"syntax", "static"}` and static ran; on a syntax failure the
+        same two keys are recorded and static is skipped with `skipped_reason="syntax_failed"`.
+        A `_gate_inproc` that ran a lint stage again records a third key (and a lint-gated skip
+        reason), which turns this row red on both paths."""
+        import contextlib
+        import tempfile
+        real_run = wc.subprocess.run
+
+        def run(cmd, **kwargs):
+            if list(cmd)[1:] == ["--version"]:
+                return real_run(cmd, **kwargs)
+            return wc.subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+        for label, syntax in (("clean", self._syntax_pass), ("dirty", self._syntax_fail)):
+            with self.subTest(source=label), tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                refs = self._refs()
+                self._seed(repo, refs)
+                c = self._conductor(repo)
+                with contextlib.ExitStack() as stack:
+                    for p in self._patches(syntax, run):
+                        stack.enter_context(p)
+                    c._gate_inproc(refs, "child-1")
+                meta = json.loads((repo / refs.source_dir() / "gate_meta.json").read_text())
+                self.assertEqual(set(meta["checkers"]), {"syntax", "static"})
+                static = meta["checkers"]["static"]
+                if label == "clean":
+                    self.assertEqual(meta["checkers"]["syntax"]["status"], "pass")
+                    self.assertEqual(static["status"], "pass")
+                    self.assertEqual(meta["gate_status"], "pass")
+                else:
+                    self.assertEqual(meta["checkers"]["syntax"]["status"], "fail")
+                    self.assertEqual(static["status"], "skipped")
+                    self.assertEqual(static["skipped_reason"], "syntax_failed")
+                    self.assertEqual(meta["failure_categories"], ["syntax_error"])
+
     def test_syntax_runtimeerror_suppresses_gate_meta_and_is_transport_fail(self) -> None:
-        """New test 5: a syntax attribution RuntimeError (fail_closed) dominates a co-occurring
-        lint content-fail — it propagates, so NO gate_meta is written and the substep is a
-        transport failure (rc != 0), routed through _run_deterministic_substep."""
+        """New test 5: a syntax attribution RuntimeError (fail_closed) propagates, so NO
+        gate_meta is written and the substep is a transport failure (rc != 0), routed through
+        _run_deterministic_substep."""
         import contextlib
         import tempfile
         with tempfile.TemporaryDirectory() as td:
@@ -21968,10 +21399,6 @@ class DeterministicGateTest(unittest.TestCase):
             refs = self._refs()
             self._seed(repo, refs)
             c = self._conductor(repo)
-
-            def linter(args):  # lint content-fails, but fail_closed must win
-                return {"ok": False, "return_code": 1, "command_id": "cid",
-                        "preset": "fortitude", "stdout": "S001 line too long"}
 
             def syntax(args):
                 # The invocation canary itself fails -> _gate_syntax_check raises RuntimeError.
@@ -21981,7 +21408,7 @@ class DeterministicGateTest(unittest.TestCase):
                         "stderr": "Error"}
 
             with contextlib.ExitStack() as stack:
-                for p in self._patches(linter, syntax):
+                for p in self._patches(syntax):
                     stack.enter_context(p)
                 proc = c._run_deterministic_substep(
                     refs, "generate", "gate", "child-1",
@@ -21991,8 +21418,8 @@ class DeterministicGateTest(unittest.TestCase):
 
     def test_static_checker_exception_is_transport_fail_not_content_pass(self) -> None:
         """An unexpected error in the static checker (e.g. the validator subprocess raising)
-        must propagate out of _gate_inproc — NOT be swallowed into a content pass. lint+syntax
-        pass so static runs; its subprocess raises; _run_deterministic_substep converts it to a
+        must propagate out of _gate_inproc — NOT be swallowed into a content pass. syntax
+        passes so static runs; its subprocess raises; _run_deterministic_substep converts it to a
         transport failure (rc != 0) with no gate_meta written."""
         import contextlib
         import tempfile
@@ -22002,14 +21429,11 @@ class DeterministicGateTest(unittest.TestCase):
             self._seed(repo, refs)
             c = self._conductor(repo)
 
-            def linter(args):
-                return {"ok": True, "return_code": 0, "command_id": "cid", "preset": "fortitude"}
-
             def run(cmd, **kwargs):  # the static checker's validator subprocess blows up
                 raise OSError("python3 not found")
 
             with contextlib.ExitStack() as stack:
-                for p in self._patches(linter, self._syntax_pass, run):
+                for p in self._patches(self._syntax_pass, run):
                     stack.enter_context(p)
                 proc = c._run_deterministic_substep(
                     refs, "generate", "gate", "child-1",
@@ -25529,8 +24953,8 @@ class CudaCppPhysicsHostFilesTest(unittest.TestCase):
     """The host files a `cuda_cpp` physics node's Generate carries beside the leaf's (issue #289,
     R4-b PR-6): each closure member's interface
     header `_write_dependency_headers` copies into `src/` and `_stage_dependency_sources` stages
-    into the object directory — from the BOUND file, sha-checked. And the gates attribute
-    all of them to the host (`_host_rendered_src_names`)."""
+    into the object directory — from the BOUND file, sha-checked. (The row that pinned the lint
+    attribution's host-file set, `_host_rendered_src_names`, went with lint in issue #769.)"""
 
     SID = "boundary_x"
     DEP = "component/dep_a@0.1.0"
@@ -25580,20 +25004,6 @@ class CudaCppPhysicsHostFilesTest(unittest.TestCase):
                     (src / f"{sid}_model.cuh").read_bytes()).hexdigest()})
         return out
 
-    def test_every_host_file_is_attributed_to_the_host(self) -> None:
-        from unittest import mock
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-            with mock.patch.object(wc.Conductor, "_dependency_closure_nodes",
-                                   return_value=[self.HARNESS, self.DEP]):
-                names = c._host_rendered_src_names(refs)
-            self.assertEqual({f"{self.SID}_runner.cu", "Makefile",
-                              f"{self.SID}_model.cuh", "harness_cpp_gpu_model.cuh",
-                              "dep_a_model.cuh"}, set(names))
-
     def test_a_fortran_node_gains_no_host_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -25602,8 +25012,7 @@ class CudaCppPhysicsHostFilesTest(unittest.TestCase):
                                pipeline_id="p1", source_id="s1", binary_id="b1")
             self._seed(repo, refs)
             c = self._conductor(repo, "fortran_cpu")
-            self.assertEqual({f"{self.SID}_runner.f90", "Makefile"},
-                             set(c._host_rendered_src_names(refs)))
+            self.assertIsNone(c._interface_header_module(refs))
             c._phase_closure_bindings[(refs.node_key, "generate")] = [{"node_key": self.DEP}]
             c._write_dependency_headers(refs)  # no interface_header: a no-op
             self.assertFalse((repo / refs.source_dir() / "src").exists())
@@ -25674,91 +25083,3 @@ class CudaCppPhysicsHostFilesTest(unittest.TestCase):
             self.assertEqual(outcome.status, "fail")
             self.assertEqual(outcome.decision.action, "fail_closed")
             self.assertEqual(outcome.decision.reason, "generate_dependency_headers_failed")
-
-
-@skip_probes.skip_unless_installed("cuda_compiler_driver")
-class CudaCppLintAttributionTest(unittest.TestCase):
-    """Decision 10 of issue #289's R4-b PR-6 plan: the lint attribution needs no new rule for a
-    host-rendered runner that includes the harness header and the model's interface header. Both
-    are host files of a suffix the linter is not handed, so they are copied to BOTH probes as
-    context (`_attribute_lint_findings`), and the runner compiles alone in the host probe — a
-    finding in the leaf's model is the leaf's, one in the runner is the host's. Measured with the
-    real linter over a real render of the driver (issue #589)."""
-
-    SID = "drv_toy"
-
-    def _tree(self, src: Path, *, leaf_finding: bool, host_finding: bool,
-              ir: dict | None = None) -> set[str]:
-        from tools.backends.language.cuda_cpp import header as cpp_header
-        from tools.backends.language.cuda_cpp import runner as cpp_runner
-        from tools.tests import test_driver_render as fixtures
-        # The one shape the linter is clean over today: `test_the_driver_of_every_shape_...`.
-        ir = ir if ir is not None else fixtures.init_ir(1)
-        runner = cpp_runner.render_runner(ir, self.SID, "harness_cpp_gpu", target=fixtures.GPU,
-            harness_provides=provides_for("harness_cpp_gpu"))
-        if host_finding:
-            self.assertIn("int main(int argc, char** argv) {", runner)
-            runner = runner.replace("int main(int argc, char** argv) {",
-                                    "int main(int argc, char** argv) {\n  int unused_host = 0;")
-        model = (fixtures.DATA / f"{self.SID}_model.cu").read_text(encoding="utf-8")
-        if leaf_finding:
-            anchor = f"void {self.SID}__apply("
-            self.assertIn(anchor, model)
-            head, _, tail = model.partition(anchor)
-            body_open = tail.index("{") + 1
-            model = (head + anchor + tail[:body_open] + "\n  int unused_leaf = 0;"
-                     + tail[body_open:])
-        files = {
-            f"{self.SID}_runner.cu": runner,
-            "harness_cpp_gpu_model.cuh": cpp_header.render(
-                "harness_cpp_gpu", fixtures._harness_public_api(), spec_kind="infrastructure"),
-            f"{self.SID}_model.cuh": cpp_header.render(
-                self.SID, ir["public_api"], spec_kind="component"),
-            f"{self.SID}_model.cu": model,
-        }
-        src.mkdir(parents=True, exist_ok=True)
-        for rel, body in files.items():
-            (src / rel).write_text(body, encoding="utf-8")
-        return {f"{self.SID}_runner.cu", "harness_cpp_gpu_model.cuh",
-                f"{self.SID}_model.cuh", "Makefile"}
-
-    def _attribute(self, *, leaf_finding: bool, host_finding: bool,
-                   ir: dict | None = None) -> tuple[str, str | None]:
-        from unittest import mock
-
-        from tools import target_profile as tp
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = wc.NodeRefs(target_id="cpp_gpu", node_key=f"component/{self.SID}@0.1.0",
-                               spec_path=f"spec/component/{self.SID}", ir_id="i1",
-                               pipeline_id="p1", source_id="s1", binary_id="b1")
-            host = self._tree(repo / refs.source_dir() / "src", leaf_finding=leaf_finding,
-                              host_finding=host_finding, ir=ir)
-            c = _FakeConductor(repo_root=repo, orchestration_id="o",
-                               orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"),
-                               env={}, target_profile=tp.load_target_profile(SAMPLE_ROOT, "cpp_gpu"))
-            with mock.patch.object(wc.Conductor, "_host_rendered_src_names",
-                                   return_value=frozenset(host)):
-                return c._attribute_lint_findings(refs, "child-lint", "nvcc", [])
-
-    def test_a_finding_in_the_leaf_s_model_is_the_leaf_s(self) -> None:
-        category, excerpt = self._attribute(leaf_finding=True, host_finding=False)
-        self.assertEqual("lint_findings", category)
-        self.assertIn("unused_leaf", excerpt or "")
-        self.assertNotIn("unused_host", excerpt or "")
-
-    def test_the_driver_of_every_shape_is_clean_under_the_declared_lint_set(self) -> None:
-        """A finding the host renders is terminal (`host_rendered_lint_findings`), so a shape the
-        linter refuses fails every node of it at `Generate.gate` with no repair."""
-        from tools.tests import test_driver_render as fixtures
-        for label, ir in (("call", fixtures.call_ir(1)), ("loop", fixtures.loop_ir(1)),
-                          ("init", fixtures.init_ir(1)), ("procedure", fixtures.procedure_ir())):
-            with self.subTest(shape=label):
-                # The leaf's finding, so the attribution has something to say on a clean render.
-                category, excerpt = self._attribute(leaf_finding=True, host_finding=False, ir=ir)
-                self.assertEqual("lint_findings", category, excerpt)
-
-    def test_a_finding_in_the_rendered_runner_is_the_host_s(self) -> None:
-        category, excerpt = self._attribute(leaf_finding=False, host_finding=True)
-        self.assertEqual("host_rendered_lint_findings", category)
-        self.assertIn("unused_host", excerpt or "")
