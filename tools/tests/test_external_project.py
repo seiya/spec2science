@@ -222,10 +222,10 @@ class OperatorToolRootTests(unittest.TestCase):
         class _Stop(Exception):
             pass
 
-        def runtime(repo_root, env, args):
+        def runtime(repo_root, env, args, *, input=None):
             if args[0] != "init":
                 raise _Stop(args[0])
-            return real(repo_root, env, args)
+            return real(repo_root, env, args, input=input)
 
         source = types.SimpleNamespace(meta={"spec_ref": _HARNESS, "source_dependency_ref": ""})
         with mock.patch.object(rw, "_runtime_command", side_effect=runtime), \

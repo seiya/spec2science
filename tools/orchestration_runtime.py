@@ -14320,6 +14320,15 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     init_parser.add_argument(
+        "--invocation-from-stdin",
+        action="store_true",
+        help=(
+            "Read the invocation record (as --invocation-json) from stdin instead. One argv "
+            "string cannot exceed the kernel's per-argument limit (128 KiB on Linux), which a "
+            "judge replay's record, holding its whole --mutate document, can (issue #718)."
+        ),
+    )
+    init_parser.add_argument(
         "--until-phase",
         default=None,
         help=(
@@ -14816,6 +14825,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             invocation_record: dict[str, Any] | None = None
             invocation_json = getattr(args, "invocation_json", None)
+            if getattr(args, "invocation_from_stdin", False):
+                invocation_json = sys.stdin.read()
             if isinstance(invocation_json, str) and invocation_json.strip():
                 invocation_record = json.loads(invocation_json)
             result = init_orchestration(

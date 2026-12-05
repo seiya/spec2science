@@ -407,9 +407,12 @@ def create_replay_orchestration(repo_root: Path, source: SourceLaunch, llm_confi
         "--spec-ref", str(source.meta.get("spec_ref") or ""),
         "--status", "running", "--agent-backend", llm,
         "--source-dependency-ref", str(source.meta.get("source_dependency_ref") or ""),
-        "--invocation-json", json.dumps(invocation, ensure_ascii=False),
+        # On stdin, not argv: the record holds the whole `--mutate` document, and one argv
+        # string above the kernel's per-argument limit (128 KiB) cannot be exec'd (#718).
+        "--invocation-from-stdin",
     ]
-    init = _runtime_command(repo_root, env, init_args).payload
+    init = _runtime_command(repo_root, env, init_args,
+                            input=json.dumps(invocation, ensure_ascii=False)).payload
     orch_arid = str(init.get("orchestration_agent_run_id") or "").strip()
     if not orch_arid:
         raise RuntimeError("init returned no orchestration_agent_run_id")

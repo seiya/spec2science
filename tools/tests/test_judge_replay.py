@@ -61,6 +61,8 @@ _STEP, _SUBSTEP = "generate", "verify"
 #: the pair's CURRENT one, which `check_source` requires (asserted below).
 _TEXT_KEYS = ("controlled_spec_document", "tests_document", "severity_rubric_document")
 _BUNDLE_FILE = "model.src"
+# Linux's per-argv-string limit (`MAX_ARG_STRLEN`, 32 pages), counting the terminating NUL.
+_MAX_ARG_STRLEN = 128 * 1024
 _CONTEXT = {
     **{key: "".join(f"{key} line {n}\n" for n in range(1, 6)) for key in _TEXT_KEYS},
     "target_profile": json.dumps({"target_id": "fixture", "language": "x"}),
@@ -104,6 +106,17 @@ def _in_process_runtime(repo: Path, args: list[str], input: str | None = None) -
         raise RuntimeError(f"runtime {args[0]} failed: rc={rc} {out.getvalue()[:400]}")
     text = out.getvalue().strip()
     return json.loads(text) if text else {}
+
+
+def _runtime_command(root: Path, env: dict, args: list[str], *,
+                     input: str | None = None) -> "rw.RuntimeResult":
+    """`run_workflow._runtime_command` in this process. An argv string the kernel would not
+    exec (above `MAX_ARG_STRLEN`) fails as `execve` does, which the in-process call would
+    otherwise hide (issue #718)."""
+    for arg in args:
+        if len(arg.encode("utf-8")) + 1 > _MAX_ARG_STRLEN:
+            raise OSError(7, "Argument list too long", "python3")
+    return rw.RuntimeResult(_in_process_runtime(root, args, input), "")
 
 
 def _tree_digest(root: Path) -> str:
@@ -169,7 +182,7 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        base = Path(tmp.name)
+        base = self.base = Path(tmp.name)
         self.repo = base / "repo"
         self.repo.mkdir()
         self.homes = base / "homes"
@@ -194,9 +207,7 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
                               lambda: credentials),
             mock.patch.object(ort, "probe_execution_platform",
                               lambda *a, **k: json.loads(json.dumps(preflight))),
-            mock.patch.object(rw, "_runtime_command",
-                              lambda root, env, args: rw.RuntimeResult(
-                                  _in_process_runtime(root, args), "")),
+            mock.patch.object(rw, "_runtime_command", _runtime_command),
             mock.patch.object(wc.Conductor, "runtime",
                               lambda self, args, *, input=None: _in_process_runtime(
                                   self.repo_root, args, input)),
@@ -411,6 +422,24 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
                          {"lines": 5, "covered": 5, "fraction": 1.0, "ranges": [[1, 5]]})
         self.assertEqual(row["coverage"]["controlled_spec.md"]["covered"], 0)
         self.assertNotIn("prompt_matches_record", row)
+
+    def test_a_mutate_document_above_the_argv_string_limit_replays(self) -> None:
+        """Issue #718: the replay's invocation record holds the whole `--mutate` document, and
+        it reached `init` as one argv string, so a document above 128 KiB failed with E2BIG
+        before any orchestration existed. It is read from stdin now; the record is whole."""
+        old = "tests_document line 3\n"
+        new = "x" * (_MAX_ARG_STRLEN + 1024) + "\n"
+        mutate = self.base / "mutate.json"
+        mutate.write_text(json.dumps({"tests_document": [{"old": old, "new": new}]}),
+                          encoding="utf-8")
+        rc, out = self._main("--mutate", f"@{mutate}")
+        self.assertEqual(rc, 0, out)
+        [replay] = self._replays()
+        [row] = self._rows(replay)
+        self.assertEqual(row["mutated_keys"], ["tests_document"])
+        meta = json.loads((replay / "orchestration_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["invocation"]["mutations"],
+                         {"tests_document": [{"old": old, "new": new}]})
 
     def test_the_replay_s_own_seed_build_names_the_provider(self) -> None:
         """Issue #534 PR-J3-a: `_workshop_seeds` places the codex reading helper by the
