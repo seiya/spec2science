@@ -10779,7 +10779,12 @@ class TargetProfileLaunchTests(unittest.TestCase):
             self.assertEqual(calls, [], "refused before any orchestration state is touched")
             refusal = self._last_events[-1]  # type: ignore[attr-defined]
             self.assertEqual(refusal["reason"], "missing_required_host_tools")
-            self.assertEqual(refusal["missing"], [hidden])
+            # `hidden`, and any other of the target's tools this host lacks: on a host without
+            # the GPU compiler (CI) it is missing too, now that the first role is the build
+            # system's rather than the linter's (issue #769).
+            self.assertEqual(refusal["missing"], [name for name in required
+                                                  if name == hidden or original_which(name) is None])
+            self.assertIn(hidden, refusal["missing"])
             self.assertEqual(refusal["required"], required)
 
     def test_a_target_s_python_modules_are_its_language_s(self) -> None:
