@@ -2468,6 +2468,18 @@ class ComposingInitEndToEndTest(unittest.TestCase):
                 self.assertNotEqual(model, text)
                 found = gates(model)
                 self.assertTrue(any(phrase in v for v in found), found)
+        # Issue #778 review round 1: the PRESENCE twin. A `!$` literal swallows the written call
+        # in `__init`, so the OpenMP build never runs the member's `__init` (gfortran 11.4).
+        with self.subTest(issue_778="a member call in __init the OpenMP build swallows"):
+            swallowed_init = text.replace(call, "    !$ n_plan = len('&\n" + call.rstrip("\n")
+                                          + " ! &\n    !$ &')\n")
+            self.assertNotEqual(swallowed_init, text)
+            found = gates(swallowed_init)
+            self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found), found)
+        # Both readings refuse a written call from `__step` in the same words: it is reported once.
+        with self.subTest(issue_778="one refusal per occurrence"):
+            found = gates(text.replace(in_step, in_step + again))
+            self.assertEqual(1, sum("`cmp_mem__init` is named outside" in v for v in found), found)
         with self.subTest(issue_778="a swallowed member call in another source"):
             found = gates(text, {"helper.f90": "subroutine y()\n  integer :: j\n"
                                  + swallowed("  call cmp_mem__init()") + "end\n"})
