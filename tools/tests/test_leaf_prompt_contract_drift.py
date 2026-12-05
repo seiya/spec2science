@@ -1385,20 +1385,23 @@ PINNED_READER: dict[str, str] = {
     # the default reviewer's members (`component`, `problem`), and the harness reviewer's
     # (`infrastructure`), whose keys carry the `harness:` prefix (`_pin_key`):
     # generate-verify-18 re-pinned in place by issue #769 under the operator decision OQ-4 (a)
-    # (c-7431171413), behaviour-preserving: the reviewer is told the gate unions the syntax /
-    # static checkers (lint left it); the `cuda_cpp` fragment names the classes the static check
-    # refuses instead of the warnings lint held (OQ-5 (a)). The instruction that follows is
-    # unchanged. The digest it shipped with at 13af67c8:
+    # (c-7431171413): the reviewer is told the gate unions the syntax /
+    # static checkers (lint left it); on `cuda_cpp` the classes it must not re-check name what the
+    # static check refuses instead of the warnings lint held (OQ-5 (a)), and on Fortran the
+    # instruction that follows is unchanged. The digest it shipped with at 13af67c8:
     "generate-verify-18@13af67c8": "9eb4e1caf0c905b43968b57b186fbf1c654014e9ff10a241c4b63361905cdb42",
     "generate-verify-18": "e7e33401d5102ee1235a24014cd785bfb19a130aec1d4f69c4bbc1baf687a665",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
-    # harness:generate-verify-harness-19 re-pinned in place by issue #769 under the operator decision OQ-4 (a)
-    # (c-7431171413), behaviour-preserving: the reviewer is told the gate unions the syntax /
-    # static checkers (lint left it); the `cuda_cpp` fragment names the classes the static check
-    # refuses instead of the warnings lint held (OQ-5 (a)). The instruction that follows is
-    # unchanged. The digest it shipped with at 13af67c8:
+    # harness:generate-verify-harness-19 re-pinned in place by issue #769: the reviewer is told
+    # the gate unions the syntax / static checkers (lint left it; OQ-4 (a), c-7431171413), and
+    # the classes it must not re-check become a language marker. Fortran renders the old words
+    # byte for byte; on `cuda_cpp` "unused arguments, or output-argument dataflow" (held only by
+    # the deleted lint, the second by no gate) becomes what its static check refuses — an
+    # instruction change approved for an in-place re-pin by the operator in issue #769's review
+    # round 2 (no `cuda_cpp` harness certified in the sample). The digest it shipped with at
+    # 13af67c8:
     "harness:generate-verify-harness-19@13af67c8": "e32da5bbd296dc34b363f5a8405867a0942142ff0532dc2a42a937f9498ff091",
     "harness:generate-verify-harness-19": "16d3464eb863eb6331a41b62aa570a0ca5490342c3584a12b9f0cb19d8f0c61c",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
