@@ -141,8 +141,8 @@ phases:
       # The IR producer. The host seeds the controlled spec, the tests, the dependency
       # declaration and the phase contract into its tree; the leaf writes the whole IR there as
       # `spec.ir.yaml` (or `compile_fail.json`), with a generator script it runs with
-      # `run_script` as its launch prompt tells it to (issue #771; not yet measured on a billed
-      # run, `TODO.md`), and checks it with `check_ir`. Every seed page
+      # `run_script` as its launch prompt tells it to (issue #771; measured once on
+      # `anthropic_api`, `docs/ORCHESTRATION.md` §workshop leaf), and checks it with `check_ir`. Every seed page
       # it reads stays in the conversation each later request re-sends, so its seeds are the
       # floor of its context. THE SEEDS ARE LARGE, and these are BOUNDS rather than constants:
       # most of their bytes are the phase contract's files, seeded in full — the producer's all
