@@ -736,6 +736,21 @@ class ModelHarnessIsolationScanTests(unittest.TestCase):
                 self.assertEqual(1, len(found), found)
                 self.assertIn(cue, found[0])
 
+    def test_an_occurrence_both_readings_hold_is_refused_once(self) -> None:
+        """Issue #778 review round 3: the two readings' statements are united by count, not as a
+        set. A written statement both readings hold is one refusal; the same text written again
+        on a `!$` line is a second occurrence and a second refusal."""
+        allowed = {"harness_d_model": {"harness_d__partition"}}
+        refused = "use harness_d_model, only: harness_d__capture_real"
+        # The written line is indented to match the `!$` line once its sentinel is blanked, so
+        # the two statements have the same text (a set union would merge them).
+        written = " " * len("    !$ ") + refused
+        self.assertEqual(fortran_source.conditional_lines_as_code(f"    !$ {refused}"), written)
+        for body, count in ((written, 1), (f"{written}\n    !$ {refused}", 2)):
+            with self.subTest(body=body):
+                found = self._scan(body, allowed_harness_uses=allowed)
+                self.assertEqual(count, sum("not one of them" in v for v in found), found)
+
     def test_every_leaf_source_is_read_and_the_host_rendered_runner_is_not(self) -> None:
         opening = "subroutine h(u)\n  integer :: u\n  open(newunit=u)\nend subroutine h\n"
         found = self._scan("    u = 1", helper=opening)

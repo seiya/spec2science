@@ -23,6 +23,7 @@ lazily, so a back-import would be a cycle through a half-initialized module.
 from __future__ import annotations
 
 import bisect
+from collections import Counter
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -2639,15 +2640,13 @@ def validate_member_init_placement(
         return
     node_init = f"{node_spec_id.lower()}__init"
     members = sorted({m.lower() for m in init_member_ids})
-    # Issue #778: each reading is judged and a refusal of either is a refusal, duplicates dropped
-    # (the signature gate's shape, `signatures.generated_source_violations`).
+    # Issue #778: each reading is judged and a refusal of either is a refusal; an occurrence both
+    # readings refuse is reported once (`readings_union`).
     found_written: list[str] = []
     found_built: list[str] = []
     for reading, found in ((as_written, found_written), (as_built, found_built)):
         _placement_absence_violations(reading, node_init, members, model_file, found)
-    seen = set(found_written)
-    violations.extend(found_written)
-    violations.extend(v for v in found_built if v not in seen)
+    violations.extend(readings_union(found_written, found_built))
     _validate_init_names_outside_model(node_init, members, model_file, violations)
     has_init = any(procedure.name.strip().lower() == node_init
                    for procedure in as_written[1].procedures)
@@ -2993,6 +2992,23 @@ def conditional_lines_as_code(text: str) -> str:
     return _CONDITIONAL_LINE_RE.sub(lambda m: m.group(1) + "  ", text)
 
 
+def readings_union(as_written: list[str], as_code: list[str]) -> list[str]:
+    """What either reading of one source holds, each item as many times as the reading holding it
+    more often: `as_written`, then the items of `as_code` beyond the count `as_written` already
+    holds. An occurrence both readings see (a written line) appears once; two occurrences with
+    the same text (a written call and the same call on a `!$` line) stay two, so each gets its own
+    refusal (issue #778 review round 3). Items are compared by text: a statement, or a message
+    that quotes one."""
+    remaining = Counter(as_written)
+    extra: list[str] = []
+    for item in as_code:
+        if remaining[item]:
+            remaining[item] -= 1
+        else:
+            extra.append(item)
+    return [*as_written, *extra]
+
+
 def conditional_ampersand_violation(path: Path, text: str) -> str | None:
     """The refusal of a `!$&` line in `text`, or None (`_CONDITIONAL_AMPERSAND_RE`). Read by the
     isolation gate over every leaf source and by the signature gate over the model file."""
@@ -3069,8 +3085,7 @@ def model_harness_isolation_violations(
         ampersand = conditional_ampersand_violation(f, text)
         if ampersand is not None:
             violations.append(ampersand)
-        stmts = list(dict.fromkeys([*statements(text),
-                                    *statements(conditional_lines_as_code(text))]))
+        stmts = readings_union(statements(text), statements(conditional_lines_as_code(text)))
         uses = [stmt.strip() for stmt in stmts if use_harness_re.match(stmt.strip())]
         refused = [u for u in uses if _harness_use_refusal(u, allowed) is not None]
         if refused and not allowed:

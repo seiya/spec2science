@@ -2495,10 +2495,16 @@ class ComposingInitEndToEndTest(unittest.TestCase):
             with self.subTest(issue_778=f"the remedy: {label}"):
                 self.assertNotEqual(remedied, renamed_call)
                 self.assertEqual(gates(remedied), [])
-        # Both readings refuse a written call from `__step` in the same words: it is reported once.
-        with self.subTest(issue_778="one refusal per occurrence"):
-            found = gates(text.replace(in_step, in_step + again))
-            self.assertEqual(1, sum("`cmp_mem__init` is named outside" in v for v in found), found)
+        # Both readings refuse a written call from `__step` in the same words: it is reported
+        # once. The same call written again on a `!$` line is a second occurrence, refused too
+        # (review round 3: a set union had merged the two).
+        for label, added, count in (
+                ("a written call: one refusal", again, 1),
+                ("the same call again on a `!$` line: two", again + "    !$ " + again.lstrip(), 2)):
+            with self.subTest(issue_778=label):
+                found = gates(text.replace(in_step, in_step + added))
+                self.assertEqual(count, sum("`cmp_mem__init` is named outside" in v
+                                            for v in found), found)
         with self.subTest(issue_778="a swallowed member call in another source"):
             found = gates(text, {"helper.f90": "subroutine y()\n  integer :: j\n"
                                  + swallowed("  call cmp_mem__init()") + "end\n"})
