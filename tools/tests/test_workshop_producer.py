@@ -1840,6 +1840,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
             roots_calls.append((list(executables), repo_root))
             return real_roots(executables, repo_root)
 
+        self.c.env = {"PATH": "/opt/conductor-771/bin:/usr/bin:/bin"}
         with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy), \
                 mock.patch.object(orchestration_runtime, "wrapper_toolchain_ro_roots", roots_spy):
             self.run_substep()
@@ -1849,9 +1850,8 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         # is bound as its own directory rather than as the whole (refused) checkout.
         self.assertEqual(roots_calls, [([sys.executable], self.c.repo_root)])
         env = dict(ctx.base_env)
-        # `PATH` is the conductor's environment's, not this process's.
-        self.assertNotEqual(self.c.env.get("PATH"), os.environ.get("PATH"))
-        self.assertEqual(env["PATH"], wrapper_base_env(self.c.env)["PATH"])
+        # `PATH` is the conductor's environment's: neither this process's nor the fallback.
+        self.assertEqual(env["PATH"], "/opt/conductor-771/bin:/usr/bin:/bin")
         site = Path(_yaml.__file__).resolve().parent.parent
         self.assertEqual(env["PYTHONPATH"], str(site))
         self.assertEqual((env["HOME"], env["TMPDIR"]), ("/tmp", "/tmp"))
@@ -1861,6 +1861,8 @@ class WorkshopCompileProducerTests(unittest.TestCase):
     def test_a_yaml_outside_every_bind_is_bound_as_an_install_root(self) -> None:
         """The user-site branch (issue #771, finding 3): a `yaml` package whose directory no
         system bind and no interpreter root covers is added to the install roots."""
+        import sys
+
         from tools import workshop_wrapper
         site = self.repo.parent / (self.repo.name + "_usersite")
         (site / "yaml").mkdir(parents=True)
@@ -1878,6 +1880,22 @@ class WorkshopCompileProducerTests(unittest.TestCase):
             fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
         self.assertNotIn(str(system_site), fields["toolchain_ro_roots"])
         self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(system_site))
+        # Nor does a `yaml` inside the interpreter's own root: a conductor in a virtualenv
+        # kept in the checkout binds `.venv` alone, and the renderer would refuse its
+        # `site-packages` as a second root inside the checkout.
+        venv = self.repo / ".venv"
+        (venv / "bin").mkdir(parents=True)
+        python = venv / "bin" / "python3"
+        python.write_text("#!/bin/sh\n")
+        python.chmod(0o755)
+        venv_site = venv / "lib" / "python3" / "site-packages"
+        (venv_site / "yaml").mkdir(parents=True)
+        with mock.patch.object(sys, "executable", str(python)), \
+                mock.patch.object(workshop_wrapper.yaml, "__file__",
+                                  str(venv_site / "yaml" / "__init__.py")):
+            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
+        self.assertEqual(fields["toolchain_ro_roots"], (str(venv.resolve()),))
+        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(venv_site.resolve()))
 
     def test_a_declaration_is_the_third_exit_and_ends_the_lineage(self) -> None:
         self.c.leaf_actions = [_writes_declaration]
