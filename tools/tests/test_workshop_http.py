@@ -581,7 +581,7 @@ class _CompileProducer(_Dialect):
         outcome = c.run_substep(self.refs, "compile", "generate", dependency_surface=())
         self.assertEqual(outcome.status, "pass", outcome)
         bodies = self.api.main_requests()
-        self.assertEqual(self.declared(bodies[0]), [*FILES, "check_ir"])
+        self.assertEqual(self.declared(bodies[0]), [*FILES, "run_script", "check_ir"])
         [check] = self.results(bodies[2])[-1:]
         # `check_ir` RAN, in process, on the tree's IR: its answer is the static gate's (this
         # fixture's IR is not gate-clean, so it reports findings; the host's own document
@@ -593,6 +593,44 @@ class _CompileProducer(_Dialect):
             orchestration_dir=self.repo / "workspace" / "orchestrations" / _ORCH,
             backend="http"))
         self.assertEqual(record["wrapper_calls_used"], 1)
+
+    def test_a_generator_script_writes_the_ir_through_run_script(self) -> None:
+        """Issue #771: on a transport whose replies are bounded the leaf writes a generator
+        with `write_file`, runs it with `run_script` under the REAL wrapper sandbox, and the IR
+        the host takes is the one the script wrote."""
+        ir = yaml.safe_dump(_assembled_ir(), sort_keys=False)
+        script = ("import yaml\n"
+                  f"doc = yaml.safe_load({ir!r})\n"
+                  "with open('spec.ir.yaml', 'w') as f:\n"
+                  "    yaml.safe_dump(doc, f, sort_keys=False)\n"
+                  "print('wrote', len(doc))\n")
+        self.api = self.server([
+            self.calls(("w", "write_file", {"path": "build_ir.py", "content": script})),
+            self.calls(("r", "run_script", {"script": "build_ir.py"})),
+            self.calls(("k", "check_ir", {})), self.done()])
+        self.addCleanup(self.api.close)
+        c = _HttpProducerFake(
+            repo_root=self.repo, orchestration_id=_ORCH, orchestration_agent_run_id="orch",
+            llm_config=_config(self.repo, self.PROVIDER, self.api.base_url, "compile",
+                               "generate", True), env={"HTTP_KEY": SECRET})
+        c.homes = self.repo.parent / (self.repo.name + "_homes")
+        self.addCleanup(lambda: shutil.rmtree(c.homes, ignore_errors=True))
+        c.leaf_actions = []
+        outcome = c.run_substep(self.refs, "compile", "generate", dependency_surface=())
+        self.assertEqual(outcome.status, "pass", outcome)
+        bodies = self.api.main_requests()
+        [ran] = self.results(bodies[2])[-1:]
+        self.assertEqual((ran.get("ok"), ran.get("rc")), (True, 0), ran)
+        self.assertIn("wrote", ran["stdout"])
+        self.assertEqual((self.repo / self.refs.ir_ref / "spec.ir.yaml").read_text(),
+                         wc.Conductor._leaf_ir_yaml(_assembled_ir()))
+        paths = workshop_tree.LineagePaths(
+            homes_root=c.homes, orchestration_id=_ORCH, lineage_id="child-1",
+            orchestration_dir=self.repo / "workspace" / "orchestrations" / _ORCH,
+            backend="http")
+        self.assertEqual(workshop_tree.read_lineage_record(paths)["wrapper_calls_used"], 2)
+        rows = [json.loads(line) for line in paths.command_log.read_text().splitlines()]
+        self.assertEqual([(r["tool_name"], r["ok"]) for r in rows][:1], [("run_program", True)])
 
 
 class AnthropicCompileProducerTests(_CompileProducer, unittest.TestCase):
@@ -825,7 +863,7 @@ class OpsTableTests(unittest.TestCase):
         self.assertEqual(ww.WrapperContext.__dataclass_fields__["ops"].default,
                          ww.WORKSHOP_OPS_BY_PAIR[("generate", "generate")])
         self.assertEqual(set(ww.WORKSHOP_OPS_BY_PAIR), set(leaf_contract.WORKSHOP_PRODUCING_PAIRS))
-        self.assertEqual(ww.WORKSHOP_OPS_BY_PAIR[("compile", "generate")], ww.IR_CHECK_OPS)
+        self.assertEqual(ww.WORKSHOP_OPS_BY_PAIR[("compile", "generate")], ww.IR_OPS)
 
 
 if __name__ == "__main__":

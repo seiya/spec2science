@@ -24,7 +24,7 @@ from unittest import mock
 
 from tools import workshop_mcp, workshop_tree
 from tools.workshop_tree import LineagePaths
-from tools.workshop_wrapper import ALL_OPS, IR_CHECK_OPS, WRAPPER_OPS
+from tools.workshop_wrapper import ALL_OPS, IR_OPS, WRAPPER_OPS
 
 #: The local port of the last request `_http` made, so a row can match the recorded peer.
 _LAST_LOCAL_PORT: list[int] = []
@@ -137,14 +137,17 @@ class ProtocolTests(_Fixture):
         self.assertEqual(set(run["inputSchema"]["properties"]),
                          {"binary", "cases_file", "case_ids"})
 
-    def test_an_ir_lineage_is_served_check_ir_and_nothing_else(self) -> None:
-        """Issue #534 step 2: the tools are the context's operations. A bundle operation named
-        on an IR lineage's endpoint is refused there, never dispatched."""
-        self.ctx.ops = IR_CHECK_OPS
+    def test_an_ir_lineage_is_served_its_two_operations_and_nothing_else(self) -> None:
+        """Issue #534 step 2, issue #771: the tools are the context's operations. A bundle
+        operation named on an IR lineage's endpoint is refused there, never dispatched."""
+        self.ctx.ops = IR_OPS
         server = self._server()
         body = _post(server.url, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})[1]
-        self.assertEqual([t["name"] for t in body["result"]["tools"]], ["check_ir"])
-        self.assertIs(body["result"]["tools"][0]["inputSchema"]["additionalProperties"], False)
+        tools = body["result"]["tools"]
+        self.assertEqual([t["name"] for t in tools], ["run_script", "check_ir"])
+        for tool in tools:
+            self.assertIs(tool["inputSchema"]["additionalProperties"], False, msg=tool["name"])
+        self.assertEqual(tools[0]["inputSchema"]["required"], ["script"])
         for name in ("compile", "run"):
             refused = _post(server.url, {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                                          "params": {"name": name, "arguments": {}}})[1]

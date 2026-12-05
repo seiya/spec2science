@@ -1101,7 +1101,17 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     "compile-docs-41": "fc87fb01c3dc69d49353a3c7838ccd4abe3aaf3d4d7b7f05205e669cf7d3f52f",
     # compile-docs-42 (issue #726 change 2): the IR schema says a `derived` entry with no value
     # at its inputs is evaluated as 1 on a case only `xfail` tests target.
-    "compile-docs-42": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
+    # compile-docs-42 re-pinned in place by issue #771 (operator decision OQ-5 (a),
+    # 2026-12-05): `phase_01_compile.md` §Overview's tool-surface sentence names the producer's
+    # second operation, `run_script`, beside `check_ir`. No obligation on what a `Compile` leaf
+    # writes is added, removed or changed, and no gate moved: the sentence is seeded to the
+    # producer, whose launch prompt names the same two operations, and no reader of a certified
+    # result reads it (the reviewer is seeded two other parts). A bump would re-derive every
+    # `Compile` for a statement about the tool surface. (Measured by diffing
+    # `compile_documents_tuple()` against main 4bac82fb's: the `phase_contract_document` row
+    # alone.) The digest `compile-docs-42` shipped with at 4bac82fb:
+    "compile-docs-42@4bac82fb": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
+    "compile-docs-42": "b90ca05469af7cc86bf33ad5ad3f331852263ea1ebd534222c3e46bf5157133c",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

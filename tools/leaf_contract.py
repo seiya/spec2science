@@ -55,7 +55,9 @@ from typing import Any, NamedTuple
 # `leaf-115` (issue #769): static lint left `Generate.gate` — the producer is served four wrapper
 # operations, the harness producer is seeded no lint rule set, and the producer templates, the
 # language fragments and the gate guards state only what a gate still refuses.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-115"
+# `leaf-116` (issue #771): the compile producer is served `run_script` beside `check_ir` and is
+# told to write the IR with a generator script; its repair template corrects the script.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-116"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
