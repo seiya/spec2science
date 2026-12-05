@@ -411,8 +411,10 @@ def create_replay_orchestration(repo_root: Path, source: SourceLaunch, llm_confi
         # string above the kernel's per-argument limit (128 KiB) cannot be exec'd (#718).
         "--invocation-from-stdin",
     ]
+    # ASCII-escaped: the child decodes its stdin with `PYTHONIOENCODING` when the operator
+    # sets one, and a non-ASCII record encoded in the locale's codec would be stored garbled.
     init = _runtime_command(repo_root, env, init_args,
-                            input=json.dumps(invocation, ensure_ascii=False)).payload
+                            input=json.dumps(invocation)).payload
     orch_arid = str(init.get("orchestration_agent_run_id") or "").strip()
     if not orch_arid:
         raise RuntimeError("init returned no orchestration_agent_run_id")

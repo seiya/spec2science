@@ -441,6 +441,32 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
         self.assertEqual(meta["invocation"]["mutations"],
                          {"tests_document": [{"old": old, "new": new}]})
 
+    def test_the_record_reaches_init_ascii_escaped_and_whole(self) -> None:
+        """Issue #718 round 1: `init` decodes its stdin with `PYTHONIOENCODING` when the
+        operator sets one, so a non-ASCII record encoded in the locale's codec was stored
+        garbled under `latin-1`. The record is sent ASCII-escaped, which every such codec
+        decodes alike."""
+        inputs: list[str] = []
+
+        def spy(root, env, args, *, input=None):
+            if args[0] == "init":
+                inputs.append(input)
+            return _runtime_command(root, env, args, input=input)
+
+        old = "tests_document line 3\n"
+        new = "ラベル é 😀\n"
+        mutation = json.dumps({"tests_document": [{"old": old, "new": new}]})
+        with mock.patch.object(rw, "_runtime_command", spy):
+            rc, out = self._main("--mutate", mutation, "--label", "ラベル")
+        self.assertEqual(rc, 0, out)
+        [sent] = inputs
+        self.assertTrue(sent.isascii(), sent[:200])
+        [replay] = self._replays()
+        meta = json.loads((replay / "orchestration_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["invocation"]["label"], "ラベル")
+        self.assertEqual(meta["invocation"]["mutations"],
+                         {"tests_document": [{"old": old, "new": new}]})
+
     def test_the_replay_s_own_seed_build_names_the_provider(self) -> None:
         """Issue #534 PR-J3-a: `_workshop_seeds` places the codex reading helper by the
         request's `workshop_provider`, so the replay's own call (the coverage seeds) carries
