@@ -14336,7 +14336,7 @@ def main(argv: list[str] | None = None) -> int:
             "resume runs to. A resume may extend the run, and the completion vouch reads "
             "that record to decide which phases must be certified — a stale one would vouch "
             "a four-phase run against one phase. Ignored on a cold init, where the phase "
-            "comes from --invocation-json."
+            "comes from the invocation record (--invocation-json or --invocation-from-stdin)."
         ),
     )
     init_parser.add_argument(
