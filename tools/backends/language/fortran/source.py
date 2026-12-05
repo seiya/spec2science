@@ -2584,9 +2584,11 @@ def validate_member_init_placement(
 
     The absence readings take a `!$` conditional-compilation line as the statement an OpenMP build
     compiles (`_conditional_lines_as_code`); the presence reading takes it as the comment a build
-    without that flag sees, so a call there counts for neither half. An `entry` statement anywhere
-    in the model is refused here (it would give `<node>__init`'s body a second name the token
-    count cannot see; the lint rule `OB021` held this until issue #769).
+    without that flag sees, so a call there counts for neither half. A `!$` line the `!$`-as-code
+    reading cannot parse is refused, and the model is read no further: the absence half and the
+    `entry` refusal read that view. An `entry` statement anywhere in the model is refused here (it
+    would give `<node>__init`'s body a second name the token count cannot see; the lint rule
+    `OB021` held this until issue #769).
 
     The two halves have OPPOSITE polarities, so they do not share a reader: a call reader that
     misses a spelling fails presence closed and absence open (`dependency_call_locals`' trap).
@@ -2614,16 +2616,13 @@ def validate_member_init_placement(
         view, tree, to_view = structure_reading(as_built)
     except SourceStructureError:
         # The caller's own parse of the source as written ran first and resolved, so what failed
-        # is the `!$`-as-code reading. The `entry` refusal does not wait on it: a `!$` line the
-        # reader cannot take as code would otherwise clear an `entry` beside it (review round 2,
-        # Codex), so it reads the source as written instead. The presence and placement checks
-        # below DO still return here, unchecked — a pre-existing hole recorded in TODO.md
-        # ("A `!$` line the structure reader cannot take as code skips member-`__init` placement").
-        try:
-            written_view = structure_reading(lowered)[0]
-        except SourceStructureError:
-            return  # refused by the caller's own parse, which ran first
-        _refuse_entry_statements(written_view, model_file, violations)
+        # is the `!$`-as-code reading: a conditional-compilation line that is no statement. An
+        # OpenMP build compiles it, and the checks below cannot read the model without it
+        # (issue #773: one prose `!$` line returned here before PRESENCE and ABSENCE ran).
+        violations.append(
+            f"{model_file}: a `!$` conditional-compilation line is not a statement an OpenMP "
+            f"build can compile. Write a comment with `!` alone; a `!$` line holds only "
+            f"code.")
         return
     node_init = f"{node_spec_id.lower()}__init"
     spans = []

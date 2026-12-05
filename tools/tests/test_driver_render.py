@@ -2328,15 +2328,31 @@ class ComposingInitEndToEndTest(unittest.TestCase):
             "an entry behind the conditional sentinel": (
                 text.replace(call, call + "    !$ entry cmp_sub_again(nx)\n"),
                 "an `entry` statement"),
+            # Issue #773: a `!$` line the `!$`-as-code reading cannot parse is refused, and the
+            # model is read no further; the `entry` beside it is reached on the next attempt (the
+            # row above keeps the main path's `entry` coverage).
             "an entry beside an unreadable conditional line": (
                 text.replace(call, call + "    entry cmp_sub_again(nx)\n    !$ end do\n"),
-                "an `entry` statement"),
+                "is not a statement an OpenMP build can compile"),
+            # Issue #773: the same line used to return before the PRESENCE and ABSENCE checks.
+            "a prose conditional line hides a call from __step": (
+                text.replace(in_step, in_step + again + "    !$ NOTE: serial here\n"),
+                "is not a statement an OpenMP build can compile"),
+            "a prose conditional line hides a missing call": (
+                text.replace(call, "    u = 1.0_dp\n    dt = 0.25_dp\n    n_plan = 6\n"
+                                   "    init_ok = .true.\n    !$ end do\n"),
+                "is not a statement an OpenMP build can compile"),
         }
         for label, (model, phrase) in mutants.items():
             with self.subTest(mutant=label):
                 self.assertNotEqual(model, text)
                 found = gates(model)
                 self.assertTrue(any(phrase in v for v in found), found)
+        # A `!$` line that IS code (an OpenMP build compiles it) is no refusal: the refusal is
+        # for a line that is not a statement, not for every `!$` line.
+        valid_conditional = text.replace(in_step, in_step + "    !$ u = u\n")
+        self.assertNotEqual(valid_conditional, text)
+        self.assertEqual(gates(valid_conditional), [])
         # A variable named `entry` is no `entry` statement.
         entry_variable = text.replace(in_step, in_step + "    entry = 1\n    entry(1) = 0\n"
                                                          "    entry (2) = 0\n")
