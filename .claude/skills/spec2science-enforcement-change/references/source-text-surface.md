@@ -62,8 +62,9 @@ the sentinel of a non-directive `!$` line before reading.
 `!$` lines and reads ONLY the converted text is blind the other way: a `!$` line can open a
 character literal continued by `&` and swallow the next written line, which a build without
 OpenMP compiles (round 1). Where the gate must hold on both builds, read both texts and refuse
-what either refuses; the signature gate does, and `source.py`'s isolation and member-`__init`
-gates still read the converted text alone (`TODO.md`). (2) Convert what the compiler takes for a
+what either refuses; the signature gate does, and since issue #778 so do `source.py`'s isolation
+gate and both halves of its member-`__init` gate (presence wants the call in BOTH readings: a
+written call a `!$` literal swallows is no call under `-fopenmp`, issue #778 round 1). (2) Convert what the compiler takes for a
 sentinel, measured over every spelling class rather than one: gfortran wants a blank or a tab
 after `!$` and accepts a form feed before it, so `!$Id:` stays a comment and
 `\f!$ optional :: n` does not (Codex and the reviewer, round 2). (3) A spelling whose meaning
