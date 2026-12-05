@@ -1831,11 +1831,27 @@ class WorkshopCompileProducerTests(unittest.TestCase):
             frozen.append(ctx)
             return ctx
 
-        with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy):
+        from tools import orchestration_runtime
+        from tools.workshop_wrapper import wrapper_base_env
+        roots_calls: list = []
+        real_roots = orchestration_runtime.wrapper_toolchain_ro_roots
+
+        def roots_spy(executables, repo_root=None):
+            roots_calls.append((list(executables), repo_root))
+            return real_roots(executables, repo_root)
+
+        with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy), \
+                mock.patch.object(orchestration_runtime, "wrapper_toolchain_ro_roots", roots_spy):
             self.run_substep()
         (ctx,) = frozen
         self.assertEqual(ctx.script_argv_prefix, (sys.executable,))
+        # The interpreter's roots are found against the checkout, so a virtualenv inside it
+        # is bound as its own directory rather than as the whole (refused) checkout.
+        self.assertEqual(roots_calls, [([sys.executable], self.c.repo_root)])
         env = dict(ctx.base_env)
+        # `PATH` is the conductor's environment's, not this process's.
+        self.assertNotEqual(self.c.env.get("PATH"), os.environ.get("PATH"))
+        self.assertEqual(env["PATH"], wrapper_base_env(self.c.env)["PATH"])
         site = Path(_yaml.__file__).resolve().parent.parent
         self.assertEqual(env["PYTHONPATH"], str(site))
         self.assertEqual((env["HOME"], env["TMPDIR"]), ("/tmp", "/tmp"))
