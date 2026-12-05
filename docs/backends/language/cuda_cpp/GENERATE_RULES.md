@@ -355,8 +355,8 @@ and the hand-authored runner of an `infrastructure` node's self-test).
   (`-rdc=true`, as the build compiles it), so a kernel over the device's shared-memory limit is
   refused at Build's link step rather than by the syntax stage.
 - **Only two preprocessor directives.** A leaf-authored source uses `#include "<file>"` /
-  `#include <header>` and `#pragma unroll [<argument>]` (in device code only: the host compiler
-  reports it unknown in a host function), and no other directive — no `#define`, no
+  `#include <header>` and `#pragma unroll [<argument>]` (a device-code unroll hint: in a host
+  function the host compiler ignores it, and no gate refuses it there), and no other directive — no `#define`, no
   `#if` / `#ifdef` / `#endif`, no other `#pragma`, no line
   marker — and no `_Pragma` / `__pragma` operator, no `##` and no digraph. Three more rules
   close the same door from the other side:

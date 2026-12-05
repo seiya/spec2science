@@ -1257,7 +1257,7 @@ PINNED: dict[str, str] = {
     "leaf-114": "ce5950072fad3871b398894a4730a4069210bb8376a9b968a1d77bf722dbd941",
     # leaf-115 (issue #769): static lint left `Generate.gate` — four wrapper operations, no lint
     # rule set seed, producer text states only what a gate still refuses.
-    "leaf-115": "e72d7613b33f3aa0737ee3ae8dca1f549e3bd9b9d7012fd658df6ff25bd607b7",
+    "leaf-115": "ad86053c19bafb4a3ee6201fabd6298db22011df0385fe249846d985226d766e",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1400,7 +1400,7 @@ PINNED_READER: dict[str, str] = {
     # refuses instead of the warnings lint held (OQ-5 (a)). The instruction that follows is
     # unchanged. The digest it shipped with at 13af67c8:
     "harness:generate-verify-harness-19@13af67c8": "e32da5bbd296dc34b363f5a8405867a0942142ff0532dc2a42a937f9498ff091",
-    "harness:generate-verify-harness-19": "c59b0981236a4c1e33f2fe6f691a5bcfd04756a9d2e9223a419607c39636dc08",
+    "harness:generate-verify-harness-19": "16d3464eb863eb6331a41b62aa570a0ca5490342c3584a12b9f0cb19d8f0c61c",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

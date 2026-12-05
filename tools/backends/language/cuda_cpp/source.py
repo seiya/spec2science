@@ -88,8 +88,8 @@ def source_module_deps(src_files: list[Path]) -> dict[str, set[str]]:
 # which is why this is a source rule and not a lint flag.
 
 # `#pragma unroll` takes any argument (`4`, `(4)`, a constant): an unroll hint cannot control a
-# diagnostic. It is a DEVICE-code pragma: in a host function the host compiler reports it unknown
-# (a warning, which no gate promotes since issue #769).
+# diagnostic. It is a DEVICE-code pragma: in a host function the host compiler ignores it (it
+# warned under the static lint's `-Wall` until issue #769), and no gate refuses it there.
 _ALLOWED_DIRECTIVE_RE = re.compile(
     r'^include[^\S\n]*(?:"[^"\n]*"|<[^>\n]*>)[^\S\n]*$|^pragma[^\S\n]+unroll(?:[^\S\n][^\n]*)?$')
 # A directive is a line whose first non-whitespace character is `#` — ANY preprocessing

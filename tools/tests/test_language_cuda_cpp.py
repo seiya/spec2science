@@ -2649,7 +2649,7 @@ class ToolAdapterTests(unittest.TestCase):
         self.assertEqual({"interface_prototypes", "runner_import", "types_and_parameters",
                           "gate_guard_examples", "external_library_use"},
                          set(prompts.fragments("generate_generate_harness")))
-        self.assertEqual({"host_rendered_scope", "external_library_use"},
+        self.assertEqual({"host_rendered_scope", "gate_checked_classes", "external_library_use"},
                          set(prompts.fragments("generate_verify_harness")))
         # The physics templates' fragments (R4-b PR-6): the same marker set as the Fortran
         # files, so a template composed for either language resolves every marker.
