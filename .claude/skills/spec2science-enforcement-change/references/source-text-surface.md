@@ -55,8 +55,9 @@ and the two the previous round had just added) was one sentinel away.
 
 **Rule: list what your reader discards (comments, masked strings, dead code, preprocessor
 branches), then ask of each what the compiler does with it UNDER THE FLAGS THE HOST REALLY USES.**
-Read the build's flags, not the language's defaults. `model_harness_isolation_violations` now blanks
-the sentinel of a non-directive `!$` line before reading.
+Read the build's flags, not the language's defaults. `model_harness_isolation_violations` then
+blanked the sentinel of a non-directive `!$` line before reading (it reads both texts since issue
+#778, below).
 
 **Then two more things, both from issue #775 (the signature gate).** (1) A gate that converts
 `!$` lines and reads ONLY the converted text is blind the other way: a `!$` line can open a

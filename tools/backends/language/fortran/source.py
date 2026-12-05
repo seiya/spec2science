@@ -2601,7 +2601,7 @@ def validate_member_init_placement(
     cannot see; the lint rule `OB021` held this until issue #769).
 
     The two halves have OPPOSITE polarities, so they do not share a reader (they share only the
-    parse of each reading, `structure_reading`, which normalises nothing): a call reader that
+    parse of each reading, `structure_reading`, which applies no `!$` conversion of its own): a call reader that
     misses a spelling fails presence closed and absence open (`dependency_call_locals`' trap).
     Absence therefore counts identifier TOKENS over the masked joined view, dead code included,
     and compares them with the callee tokens inside `<node>__init`: a renamed import, a
