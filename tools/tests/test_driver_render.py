@@ -2323,6 +2323,11 @@ class ComposingInitEndToEndTest(unittest.TestCase):
                 "an `entry` statement"),
             # Review round 2 (Codex): a `!$` line the reader cannot take as code made the
             # `!$`-as-code parse fail, and the refusal returned before reading the `entry`.
+            # Review round 3: an `entry` behind `!$` is live code on an OpenMP target, so the main
+            # path reads the `!$`-as-code view, not the source as written.
+            "an entry behind the conditional sentinel": (
+                text.replace(call, call + "    !$ entry cmp_sub_again(nx)\n"),
+                "an `entry` statement"),
             "an entry beside an unreadable conditional line": (
                 text.replace(call, call + "    entry cmp_sub_again(nx)\n    !$ end do\n"),
                 "an `entry` statement"),

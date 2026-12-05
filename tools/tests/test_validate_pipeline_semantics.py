@@ -14098,6 +14098,25 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("`useaux`", found[0])
 
+    def test_unrestricted_use_is_refused_where_no_name_is_pinned(self) -> None:
+        """Issue #769 review round 3: the refusal runs over every model source, whether or not
+        §5.1 pins a module parameter or a type (C121 refused it everywhere). Restricting it to a
+        node that pins a name left every other row of this file green."""
+        import tempfile
+        from tools.backends.language.fortran import signatures as fortran_signatures
+        with tempfile.TemporaryDirectory() as t:
+            model = Path(t) / "m_model.f90"
+            model.write_text(
+                "module m_model\n  use aux\n  implicit none\ncontains\n"
+                "  subroutine m__step(x)\n    real, intent(inout) :: x\n    x = x + 1.0\n"
+                "  end subroutine m__step\nend module m_model\n", encoding="utf-8")
+            violations: list[str] = []
+            fortran_signatures.generated_source_violations(
+                model_files=[model], target=model, ir_kind="component", op_stanzas={},
+                type_stanzas={}, proto_stanzas={}, module_parameters=[], procedures=[],
+                violations=violations)
+        self.assertEqual(len([v for v in violations if "unrestricted `use`" in v]), 1, violations)
+
     def test_rename_without_only_is_refused(self) -> None:
         # `use :: aux` and the labelled forms: round 1 of the review measured `10 use aux` passing
         # (its label glued to the keyword by normalisation) and no row pinning a bare `use ::`.
