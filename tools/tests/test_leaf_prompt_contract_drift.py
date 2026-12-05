@@ -1259,8 +1259,9 @@ PINNED: dict[str, str] = {
     # rule set seed, producer text states only what a gate still refuses.
     "leaf-115": "668104496bc92fa93a6d578102ea486d3f752bbddd2a0bd3ea580f1dcfdda515",
     # leaf-116 (issue #771): the compile producer is served `run_script` beside `check_ir` and
-    # told to write the IR with a generator script; its repair template corrects the script.
-    "leaf-116": "95a02a2b549cfa7231e8514277d250a849fdb7b97325f91ee7dcc8cc7963837a",
+    # told to write the IR with a generator script; its repair template corrects the script;
+    # the HTTP producer row says a file reaches the tree through a host operation too.
+    "leaf-116": "519d8b9f1d6784d853a0c793dbc0aa689ef788dcb4a54db4fb348e26212d9d02",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

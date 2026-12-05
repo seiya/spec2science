@@ -56,7 +56,8 @@ from typing import Any, NamedTuple
 # operations, the harness producer is seeded no lint rule set, and the producer templates, the
 # language fragments and the gate guards state only what a gate still refuses.
 # `leaf-116` (issue #771): the compile producer is served `run_script` beside `check_ir` and is
-# told to write the IR with a generator script; its repair template corrects the script.
+# told to write the IR with a generator script; its repair template corrects the script; the
+# HTTP producer row says a file reaches the tree through a host operation too (round 1).
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-116"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
@@ -364,8 +365,9 @@ HTTP_PRODUCER_TOOL_SURFACE_TEXT = (
     f"them. `read_file` returns at most {HTTP_READ_PAGE_LINES:,} lines and "
     f"{HTTP_READ_PAGE_BYTES:,} bytes per call and says `next_start_line`; `grep_file` finds "
     "lines in one file; `list_files` says each file's size. The seeds and `CONTRACT.md` are "
-    "read-only: a write to one is refused. A file reaches your tree only through `write_file` "
-    "or `edit_file`, never through the text of your reply. A reply longer than your output "
+    "read-only: a write to one with these tools is refused. A file reaches your tree only "
+    "through `write_file`, `edit_file` or a host operation, never through the text of your "
+    "reply. A reply longer than your output "
     "limit is cut and none of its tool calls run: write one file per reply, and change a long "
     "file with `edit_file` rather than writing it whole again.")
 
