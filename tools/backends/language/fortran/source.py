@@ -2616,7 +2616,9 @@ def validate_member_init_placement(
         # The caller's own parse of the source as written ran first and resolved, so what failed
         # is the `!$`-as-code reading. The `entry` refusal does not wait on it: a `!$` line the
         # reader cannot take as code would otherwise clear an `entry` beside it (review round 2,
-        # Codex), so it reads the source as written instead.
+        # Codex), so it reads the source as written instead. The presence and placement checks
+        # below DO still return here, unchecked — a pre-existing hole recorded in TODO.md
+        # ("A `!$` line the structure reader cannot take as code skips member-`__init` placement").
         try:
             written_view = structure_reading(lowered)[0]
         except SourceStructureError:
