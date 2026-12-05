@@ -1404,6 +1404,7 @@ class WrapperRunScriptTests(_IrLineageCase):
         self.assertEqual(call["command_log_path"], str(self.paths.command_log))
         self.assertEqual((call["orchestration_id"], call["agent_run_id"]),
                          ("orch_1", "arid-ir"))
+        self.assertEqual(call["capture_limit"], ww.DEFAULT_CAPTURE_LIMIT)
         prefix = call["sandbox_argv_prefix"]
         self.assertEqual([prefix[i + 1] for i, a in enumerate(prefix) if a == "--bind"],
                          [str(self.paths.tree.resolve())])
@@ -1411,6 +1412,9 @@ class WrapperRunScriptTests(_IrLineageCase):
         i = prefix.index("PYTHONPATH")
         self.assertEqual((prefix[i - 1], prefix[i + 1]), ("--setenv", "/opt/site"))
         self.assertEqual(wt.read_lineage_record(self.paths)["wrapper_calls_used"], 1)
+        # Each stream is cut at the context's capture limit, not the library's default.
+        self.call(self.context(capture_limit=37), {"script": "b.py"})
+        self.assertEqual(self.calls[-1]["capture_limit"], 37)
 
     def test_run_script_is_bounded_by_its_timeout_and_the_lineage_s_remaining_time(self) -> None:
         self.call(self.context(script_timeout_sec=7), {"script": "b.py"})
