@@ -112,8 +112,9 @@ phases:
     substeps:
       # The IR producer. The host seeds the controlled spec, the tests, the dependency
       # declaration and the phase contract into its tree; the leaf writes the whole IR there as
-      # `spec.ir.yaml` (or `compile_fail.json` to declare an input defect), usually with a
-      # generator script it runs with `run_script`, and checks it with `check_ir`. The hardest structured task in the run, 26.7% of all tokens on the agentic
+      # `spec.ir.yaml` (or `compile_fail.json` to declare an input defect), with a generator
+      # script it runs with `run_script` as its launch prompt tells it to, and checks it with
+      # `check_ir`. The hardest structured task in the run, 26.7% of all tokens on the agentic
       # measurement above, and every later leaf reads what it wrote.
       generate:
         provider: claude_cli
