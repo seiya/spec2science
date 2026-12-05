@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 from tools.backends.language.fortran import lines as fortran_lines
 
@@ -1352,7 +1352,57 @@ def generated_source_violations(
     when the source resolves to one publishing unit through the structure front end. ``target`` is the path findings are reported against;
     ``module_parameters`` are §5.1's structured entries (`load_structured_signatures`), rendered
     here. ``procedures`` (§5.1's structured procedures) is ACCEPTED AND NOT READ: every Fortran
-    procedure is published one way, so ``op_stanzas`` already says everything."""
+    procedure is published one way, so ``op_stanzas`` already says everything.
+
+    TWO PROGRAMS ARE JUDGED (issue #775). A `!$` conditional-compilation line is a comment to a
+    build without OpenMP and code to a build with it, so the source is read both ways — as
+    written, and with each `!$` line as code (`source.conditional_lines_as_code`, the view
+    `source.py`'s gates read) — and a refusal of either reading is a refusal. Target-blind: the
+    gate does not ask which build the target makes. Read as written alone, `!$ use, intrinsic ::
+    iso_fortran_env, dp => real32` bound the pinned kind with 0 violations at `df6f864f`; read as
+    code alone (`e158b0a2`), a `!$` line that opens a character literal continued by `&` turned the next
+    written line into string content, so a narrowed `dp` declared there passed. A `!$&` line is
+    refused outright: the compiler reads it as code or as a comment depending on the line before
+    it, and neither reading of it is safe (`source.conditional_ampersand_violation`)."""
+    from tools.backends.language.fortran import source as fortran_source
+
+    for model_file in model_files:
+        ampersand = fortran_source.conditional_ampersand_violation(
+            model_file, model_file.read_text(encoding="utf-8", errors="ignore"))
+        if ampersand is not None:
+            violations.append(ampersand)
+    as_written: list[str] = []
+    as_code: list[str] = []
+    for as_compiled, found in ((_as_written, as_written),
+                               (fortran_source.conditional_lines_as_code, as_code)):
+        _view_violations(
+            as_compiled=as_compiled, model_files=model_files, target=target, ir_kind=ir_kind,
+            op_stanzas=op_stanzas, type_stanzas=type_stanzas, proto_stanzas=proto_stanzas,
+            module_parameters=module_parameters, procedures=procedures, violations=found)
+    seen = set(as_written)
+    violations.extend(as_written)
+    violations.extend(v for v in as_code if v not in seen)
+
+
+def _as_written(text: str) -> str:
+    return text
+
+
+def _view_violations(
+    *,
+    as_compiled: Callable[[str], str],
+    model_files: list[Path],
+    target: Path,
+    ir_kind: str,
+    op_stanzas: dict[str, list[str]],
+    type_stanzas: dict[str, list[str]],
+    proto_stanzas: dict[str, list[str]],
+    module_parameters: list[dict[str, Any]],
+    procedures: list[dict[str, Any]],
+    violations: list[str],
+) -> None:
+    """`generated_source_violations` over one reading of the source: every text it reads is
+    passed through ``as_compiled`` first."""
     del procedures  # accepted, not read (see the docstring)
     from tools.backends.language.fortran import source as fortran_source
     from tools.backends.language.fortran import structure as fortran_structure
@@ -1386,9 +1436,9 @@ def generated_source_violations(
     # procedure's `procedure(f)` dummy then binds to — stood in for it: 0 violations on
     # `origin/main` at `3ff3f789`, the source compiles, and the consumer-view reader shows a
     # consumer the drifted prototype (issue #504). The splitter reads host-rendered text only now.
-    combined = "\n".join(
+    combined = as_compiled("\n".join(
         model_file.read_text(encoding="utf-8", errors="ignore") for model_file in model_files
-    )
+    ))
 
     # PUBLISHING A HEADER IS NOT IMPLEMENTING IT. A model that declares a §5.1 operation as a
     # PROTOTYPE — the pinned header, verbatim, with no implementation anywhere — satisfied every
@@ -1445,7 +1495,8 @@ def generated_source_violations(
     if pinned_surface and len(model_files) == 1:
         model_file = model_files[0]
         try:
-            source_text = model_file.read_text(encoding="utf-8", errors="ignore").lower()
+            source_text = as_compiled(
+                model_file.read_text(encoding="utf-8", errors="ignore").lower())
             # ONE reading, every question asked of it (`structure_reading` is canonical for why a
             # second reading must not be taken).
             view, tree, to_view = fortran_source.structure_reading(source_text)

@@ -14129,6 +14129,101 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
                     "  use, intrinsic :: iso_fortran_env, only: real64\n" + use_line, 1)
                 self.assertEqual(len(self._unrestricted_use_violations(source)), 1)
 
+    def test_a_conditional_compilation_line_is_read_as_code(self) -> None:
+        """Issue #775: an OpenMP build compiles a `!$` line and a build without OpenMP does not,
+        so the gate judges both readings, on every target, at both of its read points. Rows 1-3
+        ride on the whole-file reading (`combined`), row 4 on the structure reading
+        (`source_text`), all four on the `!$`-as-code reading; row 5 is refused only by the
+        as-written reading (its `!$` line hides the next written line inside a literal); row 6
+        puts a form feed before the sentinel, which gfortran compiles; rows 7 and 8 carry a `!$&`
+        line, refused whatever precedes it (a `!$ &` continuation is the admitted spelling, in the
+        compliant source). The compliant source is
+        the legitimate shape every certified `!$` line takes, plus a `!$` the compiler reads as
+        a comment, and must stay clean."""
+        import tempfile
+        use_line = "  use, intrinsic :: iso_fortran_env, only: real64\n"
+        dead_dp = ("contains\n"
+                   "  subroutine kind_note()\n"
+                   "    integer, parameter :: dp = real64\n"
+                   "    integer :: unused_local\n"
+                   "    unused_local = int(dp)\n"
+                   "  end subroutine kind_note\n")
+
+        def moved_dp(added: str) -> str:
+            # The pinned declaration only in a dead procedure, the `!$` line binding `dp`.
+            return self._GOOD_SOURCE.replace(use_line, use_line + added, 1).replace(
+                "  integer, parameter :: dp = real64\n", "", 1).replace("contains\n", dead_dp, 1)
+
+        def violations_of(source: str) -> list[str]:
+            with tempfile.TemporaryDirectory() as t:
+                tmp = Path(t)
+                return self._run(self._seed(tmp, source=source), tmp)
+
+        rows = (
+            ("unrestricted use",
+             moved_dp("!$ use, intrinsic :: iso_fortran_env, dp => real32\n"),
+             "unrestricted `use`"),
+            ("aliased import",
+             moved_dp("!$ use, intrinsic :: iso_fortran_env, only: dp => real32\n"),
+             "imports the §5.1 module parameter"),
+            ("local shadow",
+             self._GOOD_SOURCE.replace(
+                 "    real(dp),          intent(in) :: x\n",
+                 "!$  integer, parameter :: dp = kind(1.0)\n"
+                 "    real(dp),          intent(in) :: x\n", 1),
+             "binds the §5.1 module parameter `dp`"),
+            ("extra attribute",
+             self._GOOD_SOURCE.replace(
+                 "    integer,           intent(in) :: n\n",
+                 "    integer,           intent(in) :: n\n!$  optional :: n\n", 1),
+             "drifts from controlled_spec §5.1"),
+            ("hidden written line",
+             self._GOOD_SOURCE.replace(
+                 "  integer, parameter :: dp = real64\n",
+                 '!$ integer, parameter :: dp = real64, note_len = len("&\n'
+                 '  integer, parameter :: dp = real32 ! ")\n', 1).replace(
+                 "only: real64", "only: real64, real32", 1),
+             "missing the §5.1 module parameter declaration"),
+            # Round 2 (Codex): gfortran takes a form feed before the sentinel as a blank.
+            ("form feed before the sentinel",
+             self._GOOD_SOURCE.replace(
+                 "    integer,           intent(in) :: n\n",
+                 "    integer,           intent(in) :: n\n\f!$ optional :: n\n", 1),
+             "drifts from controlled_spec §5.1"),
+            # Rounds 3 and 4: a `!$&` line is refused whatever precedes it. As a continuation
+            # it is code under `-fopenmp`; stray, it is a comment, and read as code it opened
+            # a literal that swallowed the `!$` line an OpenMP build compiles.
+            ("stray conditional continuation line",
+             moved_dp('!$& character(len=*), parameter, private :: hide = "&\n'
+                      '!$ integer, parameter :: dp = real32 ! "\n').replace(
+                 "only: real64", "only: real64, real32", 1),
+             "a `!$&` line is code"),
+            ("conditional continuation line",
+             self._GOOD_SOURCE.replace("only: real64", "only: real64, real32", 1).replace(
+                 "  integer, parameter :: dp = real64\n",
+                 "!$ integer, parameter, private :: k0 = 1; &\n"
+                 "!$& integer, parameter :: dp = real32; "
+                 'character(len=*), parameter, private :: hide = "&\n'
+                 '  integer, parameter :: dp = real64 ! "\n', 1),
+             "a `!$&` line is code"),
+        )
+        for label, source, needle in rows:
+            with self.subTest(row=label):
+                self.assertNotEqual(source, self._GOOD_SOURCE)
+                found = violations_of(source)
+                self.assertTrue(any(needle in v for v in found), (label, found))
+        compliant = self._GOOD_SOURCE.replace(
+            use_line, use_line + "!$ use omp_lib, only: omp_get_max_threads\n", 1).replace(
+            "    character(len=32) :: buf\n",
+            "    character(len=32) :: buf\n    integer :: n_threads\n"
+            "    n_threads = 1\n!$  n_threads = omp_get_max_threads() + &\n!$ &  0\n", 1).replace(
+            # Round 2 (Codex): a `!$` with no blank after it is a comment to gfortran in both
+            # builds (a version-control keyword, here).
+            "  implicit none\n", "  implicit none\n!$Id: hx_model.f90 $\n", 1)
+        self.assertNotEqual(compliant, self._GOOD_SOURCE)
+        self.assertIn("!$Id:", compliant)
+        self.assertEqual(violations_of(compliant), [])
+
     def test_use_only_forms_are_not_refused(self) -> None:
         source = self._GOOD_SOURCE.replace(
             "  use, intrinsic :: iso_fortran_env, only: real64\n",

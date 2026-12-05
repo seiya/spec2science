@@ -2412,6 +2412,13 @@ class ComposingInitEndToEndTest(unittest.TestCase):
             "a `!$` call from __step": (
                 text.replace(in_step, in_step + "!$  call cmp_mem__init(nx, 1, u, dts, j, ok)\n"),
                 "`cmp_mem__init` is named outside"),
+            # Issue #775: a continued conditional line, `!$ &`, which `-fopenmp` compiles. (A
+            # `!$&` line is refused by the isolation gate over every leaf source of this node,
+            # pinned in `test_fortran_lines`.)
+            "a `!$ &` call from __step": (
+                text.replace(in_step, in_step + "!$ dts = dts; &\n"
+                             "!$ & call cmp_mem__init(nx, 1, u, dts, j, ok)\n"),
+                "`cmp_mem__init` is named outside"),
             "a `!$` call of the own __init": (
                 text.replace(in_step, in_step + "!$  call cmp_sub__init(nx, 1, u, dts, j, ok)\n"),
                 "`cmp_sub__init` is named outside its own definition"),

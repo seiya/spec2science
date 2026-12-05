@@ -58,6 +58,23 @@ branches), then ask of each what the compiler does with it UNDER THE FLAGS THE H
 Read the build's flags, not the language's defaults. `model_harness_isolation_violations` now blanks
 the sentinel of a non-directive `!$` line before reading.
 
+**Then two more things, both from issue #775 (the signature gate).** (1) A gate that converts
+`!$` lines and reads ONLY the converted text is blind the other way: a `!$` line can open a
+character literal continued by `&` and swallow the next written line, which a build without
+OpenMP compiles (round 1). Where the gate must hold on both builds, read both texts and refuse
+what either refuses; the signature gate does, and `source.py`'s isolation and member-`__init`
+gates still read the converted text alone (`TODO.md`). (2) Convert what the compiler takes for a
+sentinel, measured over every spelling class rather than one: gfortran wants a blank or a tab
+after `!$` and accepts a form feed before it, so `!$Id:` stays a comment and
+`\f!$ optional :: n` does not (Codex and the reviewer, round 2). (3) A spelling whose meaning
+depends on its NEIGHBOUR is refused, not converted: `!$&` is code when it continues a line
+ending in `&` and a comment otherwise. Round 2 measured it alone and kept it a comment, which
+hid a continuation a build compiles (round 3); round 3 converted it always, on the unrun premise
+that a stray one would not parse, and a stray one opened a literal that swallowed a line a build
+compiles (round 4). The gates now refuse the spelling (`source.conditional_ampersand_violation`;
+`!$ &` is the admitted form). A looser match lets a line no build compiles swallow one that a
+build does; a narrower one hides a line a build compiles.
+
 **A scan by NAME also refuses less than it looks.** `call execute_command_line` and `call system`
 were refused by name, and `bind(c, name='system')` under a local name passed, with an `atexit`
 handler rewriting a capture after the driver wrote it (round 1, measured `guard_pass` 0 to 1, every
