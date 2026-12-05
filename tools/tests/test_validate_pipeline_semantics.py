@@ -14135,7 +14135,9 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
         ride on the whole-file reading (`combined`), row 4 on the structure reading
         (`source_text`), all four on the `!$`-as-code reading; row 5 is refused only by the
         as-written reading (its `!$` line hides the next written line inside a literal); row 6
-        is the legitimate shape every certified `!$` line takes, which must stay clean."""
+        puts a form feed before the sentinel, which gfortran compiles. The compliant source is
+        the legitimate shape every certified `!$` line takes, plus a `!$` the compiler reads as
+        a comment, and must stay clean."""
         import tempfile
         use_line = "  use, intrinsic :: iso_fortran_env, only: real64\n"
         dead_dp = ("contains\n"
@@ -14180,6 +14182,12 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
                  '  integer, parameter :: dp = real32 ! ")\n', 1).replace(
                  "only: real64", "only: real64, real32", 1),
              "missing the §5.1 module parameter declaration"),
+            # Round 2 (Codex): gfortran takes a form feed before the sentinel as a blank.
+            ("form feed before the sentinel",
+             self._GOOD_SOURCE.replace(
+                 "    integer,           intent(in) :: n\n",
+                 "    integer,           intent(in) :: n\n\f!$ optional :: n\n", 1),
+             "drifts from controlled_spec §5.1"),
         )
         for label, source, needle in rows:
             with self.subTest(row=label):
@@ -14190,8 +14198,12 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
             use_line, use_line + "!$ use omp_lib, only: omp_get_max_threads\n", 1).replace(
             "    character(len=32) :: buf\n",
             "    character(len=32) :: buf\n    integer :: n_threads\n"
-            "    n_threads = 1\n!$  n_threads = omp_get_max_threads()\n", 1)
+            "    n_threads = 1\n!$  n_threads = omp_get_max_threads()\n", 1).replace(
+            # Round 2 (Codex): a `!$` with no blank after it is a comment to gfortran in both
+            # builds (a version-control keyword, here).
+            "  implicit none\n", "  implicit none\n!$Id: hx_model.f90 $\n", 1)
         self.assertNotEqual(compliant, self._GOOD_SOURCE)
+        self.assertIn("!$Id:", compliant)
         self.assertEqual(violations_of(compliant), [])
 
     def test_use_only_forms_are_not_refused(self) -> None:

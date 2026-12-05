@@ -2930,7 +2930,10 @@ _COMMAND_CALL_RE = re.compile(r"\bcall\s+(?:execute_command_line|system)\b")
 #: review). No §5.1 asks for one (0 occurrences over the certified models), and the C++ backend
 #: refuses `extern "C"` likewise.
 _BIND_C_RE = re.compile(r"\bbind\s*\(\s*c\b")
-_CONDITIONAL_LINE_RE = re.compile(r"(?im)^([ \t]*)!\$(?!omp)")
+#: A conditional-compilation sentinel as gfortran takes it under `-fopenmp` (measured, issue #775
+#: round 2): blanks, tabs, form feeds and carriage returns before `!$`, and a blank or a tab after
+#: it. `!$omp`, `!$x = 2`, `!$Id: …` and `!$&` stay comments in both builds.
+_CONDITIONAL_LINE_RE = re.compile(r"(?m)^([ \t\f\r]*)!\$(?=[ \t])")
 
 
 def conditional_lines_as_code(text: str) -> str:
@@ -2938,7 +2941,8 @@ def conditional_lines_as_code(text: str) -> str:
     takes such a line for a comment, and a build with the shared-memory runtime enabled compiles
     it, so every refusal of this gate would be one sentinel away (measured in review: a model
     whose `!$ call execute_command_line(...)` rewrote the captures certified a guard it did not
-    implement). A directive (`!$omp`) stays a comment. The signature gate
+    implement). A directive (`!$omp`) and a `!$` not followed by a blank or a tab stay comments,
+    as they do to the compiler. The signature gate
     (`signatures.generated_source_violations`) reads the same view."""
     return _CONDITIONAL_LINE_RE.sub(lambda m: m.group(1) + "  ", text)
 
