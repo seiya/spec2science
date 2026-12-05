@@ -2525,7 +2525,7 @@ def _validate_init_names_outside_model(
         if (not source.is_file() or source.is_symlink() or source == model_file
                 or source == runner or source.suffix.lower() not in MODULE_SOURCE_SUFFIXES):
             continue
-        lowered = _conditional_lines_as_code(
+        lowered = conditional_lines_as_code(
             source.read_text(encoding="utf-8", errors="ignore").lower())
         masked = joined_masked_view(lowered)
         targets = {f"{m}__init" for m in members} | {node_init}
@@ -2583,7 +2583,7 @@ def validate_member_init_placement(
       (`_validate_init_names_outside_model`).
 
     The absence readings take a `!$` conditional-compilation line as the statement an OpenMP build
-    compiles (`_conditional_lines_as_code`); the presence reading takes it as the comment a build
+    compiles (`conditional_lines_as_code`); the presence reading takes it as the comment a build
     without that flag sees, so a call there counts for neither half. A `!$` line the `!$`-as-code
     reading cannot parse is refused, and the model is read no further: the absence half and the
     `entry` refusal read that view. An `entry` statement anywhere in the model is refused here (it
@@ -2612,7 +2612,7 @@ def validate_member_init_placement(
         # without the OpenMP flag (`fortran_cpu_mpi`) compiles no such call, so it cannot be the
         # call `__init` owes (review round 3 — the round-2 conversion fed presence as well).
         presence_reading = _member_init_presence_reading(lowered, model_file.stem)
-        as_built = _conditional_lines_as_code(lowered)
+        as_built = conditional_lines_as_code(lowered)
         view, tree, to_view = structure_reading(as_built)
     except SourceStructureError:
         # The caller's own parse of the source as written ran first and resolved, so what failed
@@ -2933,12 +2933,13 @@ _BIND_C_RE = re.compile(r"\bbind\s*\(\s*c\b")
 _CONDITIONAL_LINE_RE = re.compile(r"(?im)^([ \t]*)!\$(?!omp)")
 
 
-def _conditional_lines_as_code(text: str) -> str:
+def conditional_lines_as_code(text: str) -> str:
     """`text` with each conditional-compilation line's `!$` sentinel blanked: the statement reader
     takes such a line for a comment, and a build with the shared-memory runtime enabled compiles
     it, so every refusal of this gate would be one sentinel away (measured in review: a model
     whose `!$ call execute_command_line(...)` rewrote the captures certified a guard it did not
-    implement). A directive (`!$omp`) stays a comment."""
+    implement). A directive (`!$omp`) stays a comment. The signature gate
+    (`signatures.generated_source_violations`) reads the same view."""
     return _CONDITIONAL_LINE_RE.sub(lambda m: m.group(1) + "  ", text)
 
 
@@ -2994,7 +2995,7 @@ def model_harness_isolation_violations(
     use_harness_re = re.compile(
         r"(?i)^\s*use\b\s*(?:,\s*\w+\s*)?(?:::\s*)?" + re.escape(HARNESS_ID_PREFIX))
     for f in _leaf_sources(src_dir, model_files, spec_id):
-        stmts = statements(_conditional_lines_as_code(
+        stmts = statements(conditional_lines_as_code(
             f.read_text(encoding="utf-8", errors="ignore")))
         uses = [stmt.strip() for stmt in stmts if use_harness_re.match(stmt.strip())]
         refused = [u for u in uses if _harness_use_refusal(u, allowed) is not None]

@@ -1699,7 +1699,14 @@ PINNED_RENDER: dict[str, str] = {
     # signature gate refuses an unrestricted `use` (lint rule C121 held it), comments that named
     # lint as a holder are reworded, and the runner's column limit is its own constant
     # (`MAX_RENDERED_LINE`, the value 100 the linter package answered). No rendered byte moves.
-    "render-23": "cd383af08576ceaf543e26d846f66d5daee70400ffba609164f643fcf6e47e21",
+    # The digest `render-23` shipped with at df6f864f:
+    "render-23@df6f864f": "cd383af08576ceaf543e26d846f66d5daee70400ffba609164f643fcf6e47e21",
+    # render-23 re-pinned in place by issue #775: the Fortran signature gate reads a `!$` line
+    # as code (`fortran/signatures.py`; the renderer does not call the gate). No rendered byte
+    # moves (`render_tuple()` against main df6f864f's: the `signatures.py` row and no other;
+    # the 47 runners `test_fortran_runner`'s evidence IRs and MPI fixtures render are
+    # byte-identical).
+    "render-23": "6654affe3b51b126c836f0e192159e45f7964d7e33440821766b36b870785628",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:

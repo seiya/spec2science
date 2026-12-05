@@ -1386,9 +1386,16 @@ def generated_source_violations(
     # procedure's `procedure(f)` dummy then binds to — stood in for it: 0 violations on
     # `origin/main` at `3ff3f789`, the source compiles, and the consumer-view reader shows a
     # consumer the drifted prototype (issue #504). The splitter reads host-rendered text only now.
-    combined = "\n".join(
+    #
+    # BOTH READS TAKE A `!$` LINE AS CODE (issue #775): an OpenMP build compiles a
+    # conditional-compilation line, and read as a comment `!$ use, intrinsic :: iso_fortran_env,
+    # dp => real32` bound the pinned kind with 0 violations at `df6f864f`. Target-blind, as
+    # `source.py`'s gates read it (`conditional_lines_as_code`). The view also lets a `!$` line
+    # SUPPLY a pinned name; a build without OpenMP then lacks it and fails to compile (measured:
+    # a `!$`-only `dp`, a `!$`-only published procedure), so no wrong certification follows.
+    combined = fortran_source.conditional_lines_as_code("\n".join(
         model_file.read_text(encoding="utf-8", errors="ignore") for model_file in model_files
-    )
+    ))
 
     # PUBLISHING A HEADER IS NOT IMPLEMENTING IT. A model that declares a §5.1 operation as a
     # PROTOTYPE — the pinned header, verbatim, with no implementation anywhere — satisfied every
@@ -1445,7 +1452,8 @@ def generated_source_violations(
     if pinned_surface and len(model_files) == 1:
         model_file = model_files[0]
         try:
-            source_text = model_file.read_text(encoding="utf-8", errors="ignore").lower()
+            source_text = fortran_source.conditional_lines_as_code(
+                model_file.read_text(encoding="utf-8", errors="ignore").lower())
             # ONE reading, every question asked of it (`structure_reading` is canonical for why a
             # second reading must not be taken).
             view, tree, to_view = fortran_source.structure_reading(source_text)

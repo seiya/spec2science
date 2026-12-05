@@ -129,7 +129,7 @@ second, and no exclusion list makes both right.
   occurrence, read as identifier tokens: a reader that misses a spelling passes). It was built
   split. Round 2 found that a `!$` conditional-compilation line (a comment to the statement
   reader, a statement to a `-fopenmp` build) carried `call <member>__init` into `__step` past
-  the absence half, and the fix applied `_conditional_lines_as_code` to the gate's input, so to
+  the absence half, and the fix applied `conditional_lines_as_code` to the gate's input, so to
   both halves. A body of `<node>__init` whose only member call was on a `!$` line then
   satisfied presence; on `fortran_cpu_mpi`, which builds without `-fopenmp`, the call is a
   comment. The round-3 disclosure reviewer measured it (`[]` at HEAD, "does not call" at the

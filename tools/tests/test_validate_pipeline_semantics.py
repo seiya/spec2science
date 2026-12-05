@@ -14129,6 +14129,62 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
                     "  use, intrinsic :: iso_fortran_env, only: real64\n" + use_line, 1)
                 self.assertEqual(len(self._unrestricted_use_violations(source)), 1)
 
+    def test_a_conditional_compilation_line_is_read_as_code(self) -> None:
+        """Issue #775: an OpenMP build compiles a `!$` line, so the gate reads it as code on every
+        target, at both of its read points. Rows 1-3 ride on the whole-file reading (`combined`),
+        row 4 on the structure reading (`source_text`); row 5 is the legitimate shape every
+        certified `!$` line takes, which must stay clean."""
+        import tempfile
+        use_line = "  use, intrinsic :: iso_fortran_env, only: real64\n"
+        dead_dp = ("contains\n"
+                   "  subroutine kind_note()\n"
+                   "    integer, parameter :: dp = real64\n"
+                   "    integer :: unused_local\n"
+                   "    unused_local = int(dp)\n"
+                   "  end subroutine kind_note\n")
+
+        def moved_dp(added: str) -> str:
+            # The pinned declaration only in a dead procedure, the `!$` line binding `dp`.
+            return self._GOOD_SOURCE.replace(use_line, use_line + added, 1).replace(
+                "  integer, parameter :: dp = real64\n", "", 1).replace("contains\n", dead_dp, 1)
+
+        def violations_of(source: str) -> list[str]:
+            with tempfile.TemporaryDirectory() as t:
+                tmp = Path(t)
+                return self._run(self._seed(tmp, source=source), tmp)
+
+        rows = (
+            ("unrestricted use",
+             moved_dp("!$ use, intrinsic :: iso_fortran_env, dp => real32\n"),
+             "unrestricted `use`"),
+            ("aliased import",
+             moved_dp("!$ use, intrinsic :: iso_fortran_env, only: dp => real32\n"),
+             "imports the §5.1 module parameter"),
+            ("local shadow",
+             self._GOOD_SOURCE.replace(
+                 "    real(dp),          intent(in) :: x\n",
+                 "!$  integer, parameter :: dp = kind(1.0)\n"
+                 "    real(dp),          intent(in) :: x\n", 1),
+             "binds the §5.1 module parameter `dp`"),
+            ("extra attribute",
+             self._GOOD_SOURCE.replace(
+                 "    integer,           intent(in) :: n\n",
+                 "    integer,           intent(in) :: n\n!$  optional :: n\n", 1),
+             "drifts from controlled_spec §5.1"),
+        )
+        for label, source, needle in rows:
+            with self.subTest(row=label):
+                self.assertNotEqual(source, self._GOOD_SOURCE)
+                found = violations_of(source)
+                self.assertTrue(any(needle in v for v in found), (label, found))
+        compliant = self._GOOD_SOURCE.replace(
+            use_line, use_line + "!$ use omp_lib, only: omp_get_max_threads\n", 1).replace(
+            "    character(len=32) :: buf\n",
+            "    character(len=32) :: buf\n    integer :: n_threads\n"
+            "    n_threads = 1\n!$  n_threads = omp_get_max_threads()\n", 1)
+        self.assertNotEqual(compliant, self._GOOD_SOURCE)
+        self.assertEqual(violations_of(compliant), [])
+
     def test_use_only_forms_are_not_refused(self) -> None:
         source = self._GOOD_SOURCE.replace(
             "  use, intrinsic :: iso_fortran_env, only: real64\n",
