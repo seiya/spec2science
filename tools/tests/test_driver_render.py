@@ -2500,6 +2500,7 @@ class ComposingInitEndToEndTest(unittest.TestCase):
         # (review round 3: a set union had merged the two).
         for label, added, count in (
                 ("a written call: one refusal", again, 1),
+                ("the same call written twice: two", again + again, 2),
                 ("the same call again on a `!$` line: two", again + "    !$ " + again.lstrip(), 2)):
             with self.subTest(issue_778=label):
                 found = gates(text.replace(in_step, in_step + added))

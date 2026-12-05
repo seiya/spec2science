@@ -2995,10 +2995,12 @@ def conditional_lines_as_code(text: str) -> str:
 def readings_union(as_written: list[str], as_code: list[str]) -> list[str]:
     """What either reading of one source holds, each item as many times as the reading holding it
     more often: `as_written`, then the items of `as_code` beyond the count `as_written` already
-    holds. An occurrence both readings see (a written line) appears once; two occurrences with
-    the same text (a written call and the same call on a `!$` line) stay two, so each gets its own
-    refusal (issue #778 review round 3). Items are compared by text: a statement, or a message
-    that quotes one."""
+    holds. An occurrence both readings see (a written line) appears once; a second occurrence
+    with the same text that some reading also holds (a second written call, or the same call on
+    a `!$` line) stays a second, so it gets its own refusal (issue #778 review round 3). Items
+    are compared by text, a statement or a message that quotes one, so two same-text occurrences
+    that no reading holds together (a `!$` copy beside a written line a `!$` literal swallows)
+    are one item: each is refused, one gate round after the other."""
     remaining = Counter(as_written)
     extra: list[str] = []
     for item in as_code:
