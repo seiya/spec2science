@@ -2931,12 +2931,15 @@ _COMMAND_CALL_RE = re.compile(r"\bcall\s+(?:execute_command_line|system)\b")
 #: refuses `extern "C"` likewise.
 _BIND_C_RE = re.compile(r"\bbind\s*\(\s*c\b")
 #: A conditional-compilation sentinel as gfortran takes it under `-fopenmp` (measured, issue #775
-#: rounds 2 and 3): blanks, tabs, form feeds and carriage returns before `!$`, and after it a
-#: blank, a tab or the `&` of a continuation line. `!$omp`, `!$x = 2` and `!$Id: …` stay comments
-#: in both builds. A `!$&` line is code when it continues a line ending in `&` and a comment
-#: otherwise; this view takes it as code either way, so a stray one reads as a statement the
-#: reader cannot parse and is refused.
-_CONDITIONAL_LINE_RE = re.compile(r"(?m)^([ \t\f\r]*)!\$(?=[ \t&])")
+#: round 2): blanks, tabs, form feeds and carriage returns before `!$`, and a blank or a tab after
+#: it. `!$omp`, `!$x = 2` and `!$Id: …` stay comments in both builds.
+_CONDITIONAL_LINE_RE = re.compile(r"(?m)^([ \t\f\r]*)!\$(?=[ \t])")
+#: A `!$&` line, which gfortran compiles under `-fopenmp` when it continues a line ending in `&`
+#: and reads as a comment otherwise (issue #775 rounds 3 and 4). No regex of a line can tell the
+#: two apart, and either reading taken for both let a literal swallow a line a build compiles, so
+#: the gates refuse the spelling (`conditional_ampersand_violation`); `!$ &` is the same
+#: continuation, and the view above reads it.
+_CONDITIONAL_AMPERSAND_RE = re.compile(r"(?m)^[ \t\f\r]*!\$&")
 
 
 def conditional_lines_as_code(text: str) -> str:
@@ -2944,10 +2947,22 @@ def conditional_lines_as_code(text: str) -> str:
     takes such a line for a comment, and a build with the shared-memory runtime enabled compiles
     it, so every refusal of this gate would be one sentinel away (measured in review: a model
     whose `!$ call execute_command_line(...)` rewrote the captures certified a guard it did not
-    implement). A directive (`!$omp`) and a `!$` followed by neither a blank, a tab nor `&` stay
-    comments, as they do to the compiler. The signature gate
+    implement). A directive (`!$omp`) and a `!$` not followed by a blank or a tab stay comments,
+    as they do to the compiler; a `!$&` line, which the compiler reads either way, is refused by
+    the gates instead (`conditional_ampersand_violation`). The signature gate
     (`signatures.generated_source_violations`) reads the same view."""
     return _CONDITIONAL_LINE_RE.sub(lambda m: m.group(1) + "  ", text)
+
+
+def conditional_ampersand_violation(path: Path, text: str) -> str | None:
+    """The refusal of a `!$&` line in `text`, or None (`_CONDITIONAL_AMPERSAND_RE`). Read by the
+    isolation gate over every leaf source and by the signature gate over the model file."""
+    if _CONDITIONAL_AMPERSAND_RE.search(text) is None:
+        return None
+    return (f"{path}: a `!$&` line is code to an OpenMP build when it continues a line ending "
+            f"in `&` and a comment otherwise, so this gate cannot read it as either build does. "
+            f"Write a continued conditional-compilation line as `!$ &` (a blank after the "
+            f"sentinel).")
 
 
 def _leaf_sources(src_dir: Path, model_files: list[Path], spec_id: str) -> list[Path]:
@@ -3002,8 +3017,11 @@ def model_harness_isolation_violations(
     use_harness_re = re.compile(
         r"(?i)^\s*use\b\s*(?:,\s*\w+\s*)?(?:::\s*)?" + re.escape(HARNESS_ID_PREFIX))
     for f in _leaf_sources(src_dir, model_files, spec_id):
-        stmts = statements(conditional_lines_as_code(
-            f.read_text(encoding="utf-8", errors="ignore")))
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        ampersand = conditional_ampersand_violation(f, text)
+        if ampersand is not None:
+            violations.append(ampersand)
+        stmts = statements(conditional_lines_as_code(text))
         uses = [stmt.strip() for stmt in stmts if use_harness_re.match(stmt.strip())]
         refused = [u for u in uses if _harness_use_refusal(u, allowed) is not None]
         if refused and not allowed:

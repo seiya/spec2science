@@ -597,9 +597,16 @@ class ModelHarnessIsolationScanTests(unittest.TestCase):
                 ("!$ open(newunit=n, file='x')", "must not do file I/O"),
                 ("  !$ x = 1; open(7)", "must not do file I/O"),
                 ("!$ print *, 'verdict.json'", "forbidden judge-artifact"),
-                # Issue #775 round 3: a `!$&` continuation line, which `-fopenmp` compiles.
-                ("!$ u = 0; &\n!$& call execute_command_line('x')", "must not start a program"),
-                ("!$ u = 0; &\n!$&open(newunit=u, file='x')", "must not do file I/O"),
+                # Issue #775: a `!$&` line is refused whatever precedes it (rounds 3 and 4: a
+                # continuation, which `-fopenmp` compiles, and a stray one opening a literal
+                # that swallows the next line, which each build compiles).
+                ("!$ u = 0; &\n!$& call execute_command_line('x')", "a `!$&` line is code"),
+                ("!$ u = 0; &\n!$&open(newunit=u, file='x')", "a `!$&` line is code"),
+                ("u = 0\n!$& u = len(\"&\ncall execute_command_line('x') ! \")",
+                 "a `!$&` line is code"),
+                ("!$& u = len(\"&\n!$ call execute_command_line('x') ! \")",
+                 "a `!$&` line is code"),
+                ("!$ u = 0; &\n!$ & call execute_command_line('x')", "must not start a program"),
                 ("!$\tcall execute_command_line('x')", "must not start a program")):
             with self.subTest(body=body):
                 self.assertTrue(any(needle in v for v in self._scan(

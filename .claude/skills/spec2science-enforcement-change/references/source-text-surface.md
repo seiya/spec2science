@@ -64,13 +64,16 @@ character literal continued by `&` and swallow the next written line, which a bu
 OpenMP compiles (round 1). Where the gate must hold on both builds, read both texts and refuse
 what either refuses; the signature gate does, and `source.py`'s isolation and member-`__init`
 gates still read the converted text alone (`TODO.md`). (2) Convert what the compiler takes for a
-sentinel, measured over every spelling class rather than one: gfortran wants a blank, a tab or a
-continuation `&` after `!$` and accepts a form feed before it, so `!$Id:` stays a comment and
-`\f!$ optional :: n` does not (Codex and the reviewer, round 2). Round 2 measured `!$&` only on
-its own, where it is a comment, and excluded it; as the continuation of a line ending in `&` it
-is code, and the exclusion reopened the isolation and placement gates against `origin/main`
-(round 3). A looser match lets a line no build compiles swallow one that a build does; a
-narrower one hides a line a build compiles.
+sentinel, measured over every spelling class rather than one: gfortran wants a blank or a tab
+after `!$` and accepts a form feed before it, so `!$Id:` stays a comment and
+`\f!$ optional :: n` does not (Codex and the reviewer, round 2). (3) A spelling whose meaning
+depends on its NEIGHBOUR is refused, not converted: `!$&` is code when it continues a line
+ending in `&` and a comment otherwise. Round 2 measured it alone and kept it a comment, which
+hid a continuation a build compiles (round 3); round 3 converted it always, on the unrun premise
+that a stray one would not parse, and a stray one opened a literal that swallowed a line a build
+compiles (round 4). The gates now refuse the spelling (`source.conditional_ampersand_violation`;
+`!$ &` is the admitted form). A looser match lets a line no build compiles swallow one that a
+build does; a narrower one hides a line a build compiles.
 
 **A scan by NAME also refuses less than it looks.** `call execute_command_line` and `call system`
 were refused by name, and `bind(c, name='system')` under a local name passed, with an `atexit`

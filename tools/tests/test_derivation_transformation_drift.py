@@ -1702,11 +1702,11 @@ PINNED_RENDER: dict[str, str] = {
     # The digest `render-23` shipped with at df6f864f:
     "render-23@df6f864f": "cd383af08576ceaf543e26d846f66d5daee70400ffba609164f643fcf6e47e21",
     # render-23 re-pinned in place by issue #775: the Fortran signature gate judges a source both
-    # as written and with each `!$` line as code (`fortran/signatures.py`; the renderer does not
-    # call the gate). No rendered byte moves (`render_tuple()` against main df6f864f's: the
+    # as written and with each `!$` line as code, and refuses a `!$&` line (`fortran/signatures.py`;
+    # the renderer does not call the gate). No rendered byte moves (`render_tuple()` against main df6f864f's: the
     # `signatures.py` row and no other; the 47 runners `test_fortran_runner`'s evidence IRs and
     # MPI fixtures render are byte-identical).
-    "render-23": "196d7c8d36f1c816e3b7cc53df7bbb2d8f086616db34ae02cbdb980caea188f3",
+    "render-23": "998e3b7814cbd37b545db3a21e8aeaea88fa6fc9f87418556eb164005b96cdc4",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:

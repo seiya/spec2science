@@ -1361,9 +1361,16 @@ def generated_source_violations(
     gate does not ask which build the target makes. Read as written alone, `!$ use, intrinsic ::
     iso_fortran_env, dp => real32` bound the pinned kind with 0 violations at `df6f864f`; read as
     code alone (`e158b0a2`), a `!$` line that opens a character literal continued by `&` turned the next
-    written line into string content, so a narrowed `dp` declared there passed."""
+    written line into string content, so a narrowed `dp` declared there passed. A `!$&` line is
+    refused outright: the compiler reads it as code or as a comment depending on the line before
+    it, and neither reading of it is safe (`source.conditional_ampersand_violation`)."""
     from tools.backends.language.fortran import source as fortran_source
 
+    for model_file in model_files:
+        ampersand = fortran_source.conditional_ampersand_violation(
+            model_file, model_file.read_text(encoding="utf-8", errors="ignore"))
+        if ampersand is not None:
+            violations.append(ampersand)
     as_written: list[str] = []
     as_code: list[str] = []
     for as_compiled, found in ((_as_written, as_written),
