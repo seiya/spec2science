@@ -275,14 +275,11 @@ class HostPrerequisiteCombinationTests(unittest.TestCase):
         self.assertEqual(hp.execution_executables(selection),
                          hp.execution_executables(hp.resolve_launch_axis_selection(MPI)))
 
-    def test_the_three_probes_run(self) -> None:
+    def test_the_two_probes_run(self) -> None:
+        # (The third, the host tool version probe, left with the static lint in issue #769.)
         selection = hp.resolve_launch_axis_selection(HYBRID)
         mpi = hp.resolve_launch_axis_selection(MPI)
         self.assertEqual(hp.missing_host_executables(selection), hp.missing_host_executables(mpi))
-        self.assertEqual([(v.axis, v.backend_id, v.executable)
-                          for v in hp.unsupported_host_tool_versions(selection)],
-                         [(v.axis, v.backend_id, v.executable)
-                          for v in hp.unsupported_host_tool_versions(mpi)])
         # Not launched, so no rank count is started: the binding canary alone, which this host
         # may or may not resolve; the answer has the shape the one-member value's has.
         with mock.patch.object(hp, "_canary_run", return_value="skipped") as run:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The build-runtime library: compile / run / quality check / lint / syntax check.
+"""The build-runtime library: compile / run / quality check / syntax check.
 
-The conductor imports this module and calls its five `tool_*` entry points in-process
+The conductor imports this module and calls its four `tool_*` entry points in-process
 (`docs/BUILD_RUNTIME.md` is canonical for them and for the validation they apply). It was
 an MCP server until issue #444; no leaf has called it since Z4 (issue #171), so the
 protocol layer was deleted and the functions stayed.
@@ -624,188 +624,16 @@ def tool_run_quality_checks(args: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _lint_preset_command(preset: str) -> tuple[str, ...]:
-    """One preset's argv, asked of the backend package that authors it.
-
-    No simple preset's argv is spelled in this module any more. The preset NAME survives here —
-    naming an axis value is what the neutral core may do; knowing what the value implies (a rule
-    set, a compiler-family argument, an executable) is what it may not
-    (`docs/BACKEND_BOUNDARY.md` §Design Policy). `_INLINE_LINT_PRESET_COMMANDS`, the table this
-    function used to fall back to, held `cppcheck`'s and `ruff`'s argv until issue #120; a
-    `KeyError` from it was how a preset with no package used to surface, and the refusal is now
-    `registry.capability_module`'s, which names the record and the capability.
-
-    `tool_run_linter` runs the result and `lint_preset_executables` answers the launch-time host
-    probe (`tools/host_prerequisites.py`) out of the same rows, so what the probe looks for
-    cannot drift from what the gate later launches.
-    """
-    registry = _backend_registry()
-    return tuple(registry.capability_module("linter", preset, "lint").check_argv())
-
-
-#: The simple `static lint` presets: every linter whose record carries `lint` in
-#: `backend_provides`, read from the registry (issue #424). Each authors its own argv in its
-#: backend package, so the set of NAMES is the registry's too — the literal tuple this replaced
-#: had to be edited beside each new linter record, and the MCP schema text beside it (deleted in
-#: issue #444) had already missed `nvcc`.
-_SIMPLE_LINT_PRESETS: tuple[str, ...] = tuple(
-    bid for bid in _backend_registry().backend_ids("linter")
-    if "lint" in _backend_registry().get("linter", bid).backend_provides
-)
-
-#: The argv each simple preset runs, composed once at import. The KEYS are the set above — the
-#: set every reader below iterates.
-_LINT_PRESET_COMMANDS: dict[str, tuple[str, ...]] = {
-    preset: _lint_preset_command(preset) for preset in _SIMPLE_LINT_PRESETS
-}
-
-#: A preset that runs several linters in order, named by the presets it COMPOSES rather than by
-#: their argv: the previous spelling restated `fortitude`'s and `cppcheck`'s command lines a
-#: second time inside the `mixed` branch, so a flag change reached one invocation and not the
-#: other. Declared once, in the registry (`COMPOSITE_LINTERS`, issue #424).
-_LINT_PRESET_COMPOSITES: dict[str, tuple[str, ...]] = dict(_backend_registry().COMPOSITE_LINTERS)
-
-
-def lint_preset_sub_presets(preset: str) -> tuple[str, ...]:
-    """The simple presets `preset` runs, in order. A simple preset composes itself.
-
-    Raises for an unregistered preset with the same message the dispatch used to end in, so a
-    caller that names one still learns the supported set rather than getting an empty run.
-    """
-    if preset in _LINT_PRESET_COMMANDS:
-        return (preset,)
-    composite = _LINT_PRESET_COMPOSITES.get(preset)
-    if composite is not None:
-        return composite
-    supported = ", ".join(list(_LINT_PRESET_COMMANDS) + list(_LINT_PRESET_COMPOSITES))
-    raise ValueError(f"unsupported preset: {preset}. supported={supported}")
-
-
-def lint_preset_executables(preset: str) -> tuple[str, ...]:
-    """The host executables `preset` needs, in run order and without repeats."""
-    executables: list[str] = []
-    for sub in lint_preset_sub_presets(preset):
-        exe = _LINT_PRESET_COMMANDS[sub][0]
-        if exe not in executables:
-            executables.append(exe)
-    return tuple(executables)
-
-
-def _lint_source_files(project_dir: str, suffixes: tuple[str, ...]) -> list[str]:
-    """Every regular file under `project_dir`, at any depth, carrying one of `suffixes`, as
-    `./<relative path>` sorted — the files a linter that takes files by name is handed. Depth,
-    because the directory linters walk it (the conductor's lint attribution partitions the whole
-    tree between two probes, and a file below the top level must be in one of them). The `./`
-    prefix is what keeps a leaf-chosen name such as `-o.cu` or `@args.cu` from reading as an
-    option or a response file; a symbolic link is not followed."""
-    root = Path(project_dir)
-    lowered = tuple(s.lower() for s in suffixes)
-    return sorted(
-        "./" + path.relative_to(root).as_posix()
-        for path in root.rglob("*")
-        if path.is_file() and not path.is_symlink() and path.suffix.lower() in lowered
-    )
-
-
-def _lint_command_over(preset: str, project_dir: str) -> list[str] | None:
-    """The argv `preset` runs over `project_dir`, or `None` when it takes files by name and the
-    directory holds none.
-
-    A linter's backend says which kind it is (`SOURCE_SUFFIXES`, part of the `lint` capability
-    contract): `None` for one that walks the directory it is pointed at, the suffixes it is
-    handed otherwise (issue #289, R4-b PR-4: the CUDA compiler driver, which walks nothing)."""
-    module = _backend_registry().capability_module("linter", preset, "lint")
-    suffixes = module.SOURCE_SUFFIXES
-    if suffixes is None:
-        return list(_LINT_PRESET_COMMANDS[preset])
-    sources = _lint_source_files(project_dir, tuple(suffixes))
-    if not sources:
-        return None
-    return list(module.source_argv(sources))
-
-
-def _no_lint_sources_result(preset: str) -> dict[str, Any]:
-    """The result of a file-taking linter over a directory with no file of its suffixes: nothing
-    was judged and nothing ran, which is CLEAN — the answer a directory-walking linter gives an
-    empty directory (0 files scanned, exit 0), so the conductor's lint attribution probes read
-    the two kinds alike. No command runs, so nothing is logged: a certification cites a logged
-    run, and a node whose lint directory holds no source has no run to cite."""
-    return {
-        "ok": True,
-        "return_code": 0,
-        "stdout": "",
-        "stderr": "",
-        "command": list(_LINT_PRESET_COMMANDS[preset]),
-        "skipped": True,
-        "reason": f"no source file for {preset} under the lint target",
-    }
-
-
-def tool_run_linter(args: dict[str, Any]) -> dict[str, Any]:
-    """Run static analysis linters for generated sources (Generate stage only).
-
-    Presets invoke fixed commands. This is not compile_project and does not route through build_system.
-    """
-    project_dir = str(args.get("project_dir", "."))
-    timeout_sec = _int_arg(args.get("timeout_sec"), 1800)
-    capture_limit = _int_arg(args.get("capture_limit"), 120000)
-    command_log_path = args.get("command_log_path")
-    env = args.get("env")
-    sandbox = _sandbox_args(args)
-
-    # No default: which linter a node is linted with is its language's answer
-    # (`registry.linter_for_language`), and a default here was one language's (issue #289).
-    preset = args["preset"].strip().lower()
-
-    run_env: dict[str, str] | None
-    if env is None:
-        run_env = None
-    else:
-        run_env = {str(k): str(v) for k, v in env.items()}
-
-    # The unsupported-preset refusal comes first, out of the same table the runs come from, so
-    # it cannot drift from what is actually runnable.
-    sub_presets = lint_preset_sub_presets(preset)
-    runs = []
-    for sub in sub_presets:
-        command = _lint_command_over(sub, project_dir)
-        if command is None:
-            runs.append(_no_lint_sources_result(sub))
-            continue
-        runs.append(_run_command(
-            command=command,
-            cwd=project_dir,
-            tool_name="run_linter",
-            timeout_sec=timeout_sec,
-            env=run_env,
-            capture_limit=capture_limit,
-            command_log_path=command_log_path,
-            attribution=_attribution(args),
-        **sandbox,
-        ))
-    # A simple preset keeps the FLAT result shape (the command's own keys plus `preset`); a
-    # composite keeps the `runs` shape, one entry per sub-run in order. Both are what the
-    # conductor's `_gate_lint_check` normalizes into the gate's `run_linter` entries.
-    if preset in _LINT_PRESET_COMMANDS:
-        return runs[0] | {"preset": preset}
-    return {
-        "ok": all(bool(run.get("ok")) for run in runs),
-        "preset": preset,
-        "runs": [{"sub_preset": sub, **run} for sub, run in zip(sub_presets, runs)],
-    }
-
-
 # --- run_syntax_check: compiler-frontend syntax gate (Generate stage only) ----------------
 #
 # Runs a real compiler front-end in syntax-only mode over the staged sources so the Generate
 # stage catches, before Build, the whole class of syntax / standard-conformance errors the
 # (non-compiling) post_generate text heuristics could only approximate one observed failure at
 # a time. Producing NO build artifacts (module files go to a throwaway scratch dir inside
-# project_dir), this is lint-class, not a build — it sits with run_linter outside the "compile
-# must go through a standard build tool" rule.
+# project_dir), this is a check, not a build — it sits outside the "compile must go through a
+# standard build tool" rule.
 #
-# Compilers are the `syntax_check` capability of the `compiler` axis (no custom commands,
-# mirroring run_linter's preset-only rule): each adapter builds the full argv, knows its
+# Compilers are the `syntax_check` capability of the `compiler` axis (no custom commands): each adapter builds the full argv, knows its
 # executable, its version probe and a canary source, and names the LANGUAGE whose sources it
 # reads. That language's `syntax_promotions` says which files are sources, their order and the
 # warning classes the stage promotes to errors — the facts this section held inline for one
@@ -902,7 +730,7 @@ def tool_run_syntax_check(args: dict[str, Any]) -> dict[str, Any]:
     """Run a compiler front-end in syntax-only mode over staged sources.
 
     Registered adapters only; the command is the adapter's argv. Produces no
-    build artifacts (lint-class, not a build; does not route through build_system).
+    build artifacts (a check, not a build; does not route through build_system).
     A missing compiler binary returns {ok: True, skipped: True, ...} — whether a
     stage may be skipped (an optional stage) or must hard-fail (the language's
     mandatory stage) is the caller's policy, not this tool's.

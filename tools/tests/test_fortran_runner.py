@@ -60,26 +60,6 @@ def _require_gfortran() -> None:
         raise AssertionError("gfortran is not on PATH; install gfortran (docs/RUNBOOK.md#0-1)")
 
 
-def _require_declared_linter() -> None:
-    """The declared lint invocation can decide a verdict on this host, or a failure that says
-    what to install.
-
-    Asks the linter backend the two questions it owns — is the executable here, and is this build
-    inside the range the declared rule set was measured on — so the test never passes silently
-    on a machine with no linter, nor on one whose linter the rule set was not measured on."""
-    from tools.backends.linter.fortitude import lint as _lint
-    if shutil.which(_lint.EXECUTABLE) is None:
-        raise AssertionError(
-            f"{_lint.EXECUTABLE} is not on PATH; the workflow's lint gate cannot run and neither "
-            f"can these checks — install {_lint.SUPPORTED_VERSION_SPEC} (docs/RUNBOOK.md#0-1)")
-    probe = subprocess.run(list(_lint.version_argv()), capture_output=True, text=True)
-    reason = _lint.unsupported_version_reason(probe.stdout or probe.stderr)
-    if reason is not None:
-        raise AssertionError(
-            f"{_lint.EXECUTABLE} is installed but outside the range the declared rule set was "
-            f"measured on: {reason}; install {_lint.SUPPORTED_VERSION_SPEC}")
-
-
 REAL = {"type": "real", "kind": "dp"}
 DRIVER_E2E = Path(__file__).parent / "data" / "driver_e2e"
 DRIVE_IR_EVIDENCE = Path(__file__).parent / "data" / "drive_ir" / "pr3_evidence"
@@ -662,15 +642,10 @@ class RenderShapeTest(unittest.TestCase):
         over = [ln for ln in self.txt.splitlines() if len(ln) > 100]
         self.assertEqual(over, [], f"lines over 100 cols: {over}")
 
-    def test_lint_shape_markers(self) -> None:
-        """The runner must be lint-clean under the gate's DECLARED rule set, and the polarity of
-        the allow directive inverted when that set was declared (issue #111).
-
-        This file is host-rendered, so a finding in it routes a retry to a leaf with no write
-        authority over it — the unwinnable loop issue #110 recorded. The gate now runs with
-        `--ignore-allow-comments`, which makes any directive here a `FORT005` finding, and `C003`
-        is out of the declared set, so the bare form is the clean one. Asserted as an ABSENCE
-        because the old assertion was the presence of exactly the line that would break it."""
+    def test_implicit_none_is_the_bare_form(self) -> None:
+        """The runner declares a bare `implicit none` and carries no `! allow(...)` directive
+        (issue #111 inverted the directive's polarity while static lint was a gate; lint left
+        `Generate.gate` in issue #769, and the rendered text is unchanged)."""
         self.assertNotIn("allow(", self.txt)
         self.assertIn("implicit none", self.txt)
 
@@ -859,10 +834,10 @@ class RenderErrorMatrixTest(unittest.TestCase):
             _flit_for_test("error.ℓ2")
 
     def test_extreme_name_length_fails_closed(self) -> None:
-        # A long name pushes a rendered line past the 100-col lint limit; since the runner is
+        # A long name pushes a rendered line past the 100-col render limit; since the runner is
         # host-rendered (unrepairable by a leaf), fail closed at render time. The name must be a
         # snapshot variable, not a case_id: the runner embeds no case id any more.
-        with self.assertRaisesRegex(RenderError, "reaches the linter's 100-column limit"):
+        with self.assertRaisesRegex(RenderError, "reaches the renderer's 100-column limit"):
             ir = copy.deepcopy(_boundary_ir())
             _long_name_mut(ir)
             render_runner(ir, BOUNDARY_SID, HARNESS, target=_TARGET_PROFILE.doc,
@@ -874,14 +849,14 @@ def _over_long_case_id_mut(ir: dict) -> None:
 
 
 #: The widest line a rank-2 state's name reaches: its reader. A name of this many characters puts
-#: it at exactly 100 columns, the linter's limit on the builds where the rule fires at the limit.
+#: it at exactly 100 columns, the renderer's limit (`MAX_RENDERED_LINE`).
 _R2_READER_LINE = "    call harness_fortran_cpu__get_array_r2('', &"
 _NAME_AT_100 = "m" * (100 - len(_R2_READER_LINE))
 
 
 def _long_name_mut(ir: dict) -> None:
     # A SNAPSHOT VARIABLE whose `st_` local fits the identifier limit and whose reader line reaches
-    # the 100-column lint limit.
+    # the 100-column render limit.
     _rename_state(ir, "field_ghost", _NAME_AT_100)
 
 
@@ -1085,7 +1060,7 @@ def _flit_for_test(text: str) -> str:
 
 
 class LineWidthTest(unittest.TestCase):
-    """R1/M3c-β (review round 3): every rendered line must stay within the 100-col lint limit,
+    """R1/M3c-β (review round 3): every rendered line must stay within the 100-col render limit,
     including for long IR-sourced names — the hot lines are wrapped."""
 
     def _maxw(self, txt: str) -> int:
@@ -1099,57 +1074,50 @@ class LineWidthTest(unittest.TestCase):
             harness_provides=provides_for(HARNESS))
         self.assertLessEqual(self._maxw(txt), 100)
 
-    def test_the_column_limit_is_the_linter_s_declaration(self) -> None:
-        """The renderer's column limit is the fortran linter's `LINE_LENGTH_LIMIT`, read through
-        the registry (issue #424), not a literal of its own: lowering the declaration makes a
-        render whose widest line fits under 100 refuse, and the message names the new limit.
-        Restoring a literal 100 in the renderer turns this row red."""
-        from tools.backends import registry
+    def test_the_column_limit_is_the_renderer_s_constant(self) -> None:
+        """The renderer's column limit is its own `MAX_RENDERED_LINE` (issue #769; the fortran
+        linter's `LINE_LENGTH_LIMIT`, the same value, until lint left `Generate.gate`), read at
+        render time: lowering it makes a render whose widest line fits under 100 refuse, and the
+        message names the new limit. A literal 100 restored at the backstop turns this row red."""
         from tools.backends.language.fortran import runner as fortran_runner
 
-        lint = registry.capability_module(
-            "linter", registry.linter_for_language("fortran"), "lint")
-        self.assertEqual(fortran_runner.max_rendered_line(), lint.LINE_LENGTH_LIMIT)
+        self.assertEqual(fortran_runner.MAX_RENDERED_LINE, 100)
         ir = _boundary_ir()
         txt = render_runner(ir, BOUNDARY_SID, HARNESS, target=_TARGET_PROFILE.doc,
             harness_provides=provides_for(HARNESS))
         widest = self._maxw(txt)
         self.assertLess(widest, 100)
         lowered = widest - 5
-        with mock.patch.object(lint, "LINE_LENGTH_LIMIT", lowered):
-            self.assertEqual(fortran_runner.max_rendered_line(), lowered)
+        with mock.patch.object(fortran_runner, "MAX_RENDERED_LINE", lowered):
             with self.assertRaises(RenderError) as cm:
                 render_runner(_boundary_ir(), BOUNDARY_SID, HARNESS, target=_TARGET_PROFILE.doc,
                     harness_provides=provides_for(HARNESS))
         self.assertIn(f"{lowered}-column limit", str(cm.exception))
 
-    def test_every_limit_read_follows_the_linter_s_declaration_upward(self) -> None:
+    def test_every_limit_read_follows_the_constant_upward(self) -> None:
         """The row above lowers the limit; this one RAISES it, so the refusal must follow the
-        declaration both ways: a 100-column line, which the declared limit refuses, renders under
+        constant both ways: a 100-column line, which the declared limit refuses, renders under
         a raised one. A literal 100 restored at the backstop turns this row red."""
-        from tools.backends import registry
+        from tools.backends.language.fortran import runner as fortran_runner
 
-        lint = registry.capability_module(
-            "linter", registry.linter_for_language("fortran"), "lint")
         raised = 110
         ir = copy.deepcopy(_boundary_ir())
         _long_name_mut(ir)
-        with mock.patch.object(lint, "LINE_LENGTH_LIMIT", raised):
+        with mock.patch.object(fortran_runner, "MAX_RENDERED_LINE", raised):
             txt = render_runner(ir, BOUNDARY_SID, HARNESS, target=_TARGET_PROFILE.doc,
                 harness_provides=provides_for(HARNESS))
         self.assertEqual(self._maxw(txt), 100)
         self.assertIn(f"get_array_r2('{_NAME_AT_100}', &", txt)
 
     def test_a_snapshot_name_rendering_an_exactly_100_column_line_is_refused(self) -> None:
-        # A name whose reader line is EXACTLY 100 columns would slip a `> 100` backstop and fail
-        # S001 on a host-authored line (a round-1 reviewer measured the shape on fortitude 0.8.0).
-        # The backstop is `>=`, so no rendered line reaches 100.
+        # A name whose reader line is EXACTLY 100 columns would slip a `> 100` backstop. The
+        # backstop is `>=`, so no rendered line reaches 100.
         ir = copy.deepcopy(_boundary_ir())
         _long_name_mut(ir)
         with self.assertRaises(RenderError) as cm:
             render_runner(ir, BOUNDARY_SID, HARNESS, target=_TARGET_PROFILE.doc,
                 harness_provides=provides_for(HARNESS))
-        self.assertIn("reaches the linter's 100-column limit (100 columns", str(cm.exception))
+        self.assertIn("reaches the renderer's 100-column limit (100 columns", str(cm.exception))
         self.assertFalse(cm.exception.identity)
         # one char shorter renders, and every line is at most 99 wide
         ir2 = copy.deepcopy(_boundary_ir())
@@ -1821,97 +1789,6 @@ class CaptureOpenRenderTest(unittest.TestCase):
         self.assertIn("    cvars(1)%shape(1:1) = shape(st_u)\n", serial)
 
 
-class DeclaredLintRuleHoldTest(unittest.TestCase):
-    """Hold the RENDERED runner to the rule set the `Generate.gate` lint check imposes.
-
-    A CLASS OF ITS OWN, because these rows render and lint and never compile: inside
-    `GfortranSmokeTest` they inherited its compiler guard (then a class-level skip) and could
-    not run on a host with a linter and no compiler — their own linter conditions could never
-    fire, because the class guard won first. A review round found it, and the consequence
-    was in the commit message: "a renderer edit that introduces a finding fails in an
-    unbilled unit test rather than at a node's gate" held only where gfortran happened to be
-    installed. Every guard here now FAILS rather than skips (#498), but they stay separate:
-    a missing compiler must not be reported as a lint finding, nor the reverse.
-    """
-
-    def _assert_runner_clean_under_the_declared_lint_rules(
-            self, ir: dict, sid: str, harness: str = HARNESS) -> None:
-        """The rendered runner passes the rule set the `Generate.gate` lint check imposes.
-
-        Issue #112's "worth deciding at the same time": hold the host-authored artifact to the
-        gate's rules AT THE POINT IT IS RENDERED, so a renderer edit that introduces a finding
-        fails here — in an unbilled unit test — instead of at a node's gate, where the finding
-        terminalizes the run.
-
-        THIS IS A SAMPLE, NOT A PIN. It renders the IR fixtures this module happens to carry, so
-        it cannot claim that every IR renders a clean runner; a shape none of these fixtures
-        reaches could still produce one. The gate's `host_rendered_lint_findings` arm remains the
-        backstop, and it is what makes the residual visible rather than silent.
-
-        The invocation is the backend's own `check_argv`, never a hand-spelled command line: a
-        copy here would be a second declaration of the rule set, and the whole point of that
-        declaration is that there is one.
-        """
-        _require_declared_linter()
-        from tools.backends.linter.fortitude import lint as _lint
-        with tempfile.TemporaryDirectory() as td:
-            d = Path(td)
-            target = _MPI_TARGET_DOC if harness == DIST_HARNESS else _TARGET_PROFILE.doc
-            (d / f"{sid}_runner.f90").write_text(render_runner(ir, sid, harness, target=target,
-                harness_provides=provides_for(harness)))
-            r = subprocess.run(list(_lint.check_argv(".")), cwd=d,
-                               capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-
-    def test_rendered_runner_clean_under_the_declared_lint_rules(self) -> None:
-        self._assert_runner_clean_under_the_declared_lint_rules(
-            _boundary_ir(), BOUNDARY_SID)
-
-    def test_rendered_high_rank_runner_clean_under_the_declared_lint_rules(self) -> None:
-        self._assert_runner_clean_under_the_declared_lint_rules(
-            _rank34_metrics_ir(), RANK_SID)
-
-    def test_each_shape_of_driver_is_clean_under_the_declared_lint_rules(self) -> None:
-        # The loop, `init`, one-call and procedure-argument shapes, each with lines the two rows
-        # above never render.
-        # Each form (issue #610: the distributed one renders for every node's Compile dry render
-        # on a launcher target, and a host-rendered lint finding is terminal in a billed run).
-        for harness, _target in _FORMS:
-            for label, ir in (("loop", loop_ir(0)), ("init", init_ir(0)), ("call", call_ir(0)),
-                              ("procedure", procedure_ir())):
-                with self.subTest(label, harness=harness):
-                    self._assert_runner_clean_under_the_declared_lint_rules(ir, "drv_toy",
-                                                                            harness)
-
-    def test_a_list_form_driver_is_clean_under_the_declared_lint_rules(self) -> None:
-        # Both `select case` blocks of the list form need their default arm (C011). Without the
-        # second one, `generate.gate` terminated the saturation node of a billed run.
-        ir = copy.deepcopy(_boundary_ir())
-        step = ir["drive"]["step"]
-        ir["drive"]["step"] = [
-            {**step, "cases": ["l0_periodic_x_wrap_pass", "l0_periodic_y_wrap_pass"]},
-            {**step, "cases": ["l0_invalid_ny_xfail"]}]
-        self._assert_runner_clean_under_the_declared_lint_rules(ir, BOUNDARY_SID)
-
-    def test_every_evidence_ir_renders_a_clean_runner(self) -> None:
-        # The evidence bench builds and runs these runners and never lints them, so the shape of
-        # a real physics node reached the gate first in a billed run.
-        paths = EVIDENCE_IRS
-        self.assertEqual(len(paths), 21)
-        for harness, _target in _FORMS:
-            for path in paths:
-                with self.subTest(path.stem, harness=harness):
-                    self._assert_runner_clean_under_the_declared_lint_rules(
-                        load_yaml_fixture(path), path.stem, harness)
-
-    def test_every_distributed_fixture_renders_a_clean_runner(self) -> None:
-        from tools.tests.test_driver_render import MPI_FIXTURES
-        for sid, builder in MPI_FIXTURES.items():
-            with self.subTest(sid):
-                self._assert_runner_clean_under_the_declared_lint_rules(builder(), sid,
-                                                                        DIST_HARNESS)
-
-
 def _build_and_run(d: Path, ir: dict, sid: str, model: str, flags: list[str] | None = None,
                    env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """Render `ir`'s runner, build it with `model` against the reading harness of
@@ -2056,11 +1933,13 @@ class GfortranSmokeTest(unittest.TestCase):
 
     def _assert_runner_clean_under_promoted_warnings(self, ir: dict, sid: str, model: str,
                                                      harness: str = HARNESS) -> None:
-        """The `Generate.gate` syntax check promotes unused-dummy-argument / unused-variable /
-        ampersand to errors over the whole staged set. The runner is host-rendered, so such a
-        warning is unfixable by the leaf and would spin a futile warm-repair loop — the
-        rendered artifact must be clean under all three. The harness and the model are compiled
+        """The `Generate.gate` syntax check promotes its warning classes (`PROMOTED_WARNINGS`) to
+        errors over the whole staged set. The runner is host-rendered, so such a warning is
+        unfixable by the leaf and would spin a futile warm-repair loop — the rendered artifact
+        must be clean under them. Held to unused-variable as well, which the stage dropped in
+        issue #769: the renderer declares no unused local either. The harness and the model are compiled
         WITHOUT the flags: only the runner, the artifact the renderer owns, is held to them."""
+        from tools.backends.language.fortran import syntax as fortran_syntax
         compiler = "gfortran"
         harness_src = DRIVER_E2E / "harness_fortran_cpu_model.f90"
         target = _TARGET_PROFILE.doc
@@ -2086,8 +1965,7 @@ class GfortranSmokeTest(unittest.TestCase):
             self.assertEqual(pre.returncode, 0, pre.stderr)
             r = subprocess.run(
                 [compiler, "-fsyntax-only", "-std=f2008",
-                 "-Werror=unused-dummy-argument", "-Werror=unused-variable",
-                 "-Werror=ampersand",
+                 *fortran_syntax.PROMOTED_WARNINGS, "-Werror=unused-variable",
                  "-J", str(mods), "-I", str(mods), f"{sid}_runner.f90"],
                 cwd=d, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)

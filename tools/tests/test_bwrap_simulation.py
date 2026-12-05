@@ -1670,7 +1670,7 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
     """The wrapper's runs of a `workshop leaf` under a REAL bwrap (issue #534 PR-1;
     `docs/design/producer_workshop_leaf.md` §Sandbox, row 2).
 
-    A two-file bundle that `use`s a staged dependency module is derived, compiled, linted,
+    A two-file bundle that `use`s a staged dependency module is derived, compiled,
     syntax-checked and run through `workshop_wrapper.run_wrapper_op`, each step under
     `render_wrapper_sandbox_prefix`. The built program — leaf-authored code — then probes what
     it can reach: the staged dependency SOURCE, the checkout's `tools/`, the lineage's config
@@ -1727,7 +1727,7 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
             raise AssertionError(
                 "bwrap is absent or unprivileged user namespaces are disabled; see "
                 "docs/BWRAP_ENABLEMENT.md (CI lifts kernel.apparmor_restrict_unprivileged_userns)")
-        for tool in ("gfortran", "make", "fortitude"):
+        for tool in ("gfortran", "make"):
             if shutil.which(tool) is None:
                 raise AssertionError(
                     f"{tool} is not installed (docs/DEVELOPMENT.md §Fresh-machine setup)")
@@ -1737,7 +1737,6 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
 
         from tools import workshop_tree as wt
         from tools import workshop_wrapper as ww
-        from tools.build_runtime import lint_preset_executables
         from tools.orchestration_runtime import wrapper_toolchain_ro_roots
 
         self.wt, self.ww = wt, ww
@@ -1769,13 +1768,13 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
             language="fortran", build_system="make",
             build_overrides=(f"OBJDIR={self.paths.staged_obj}", f"BINDIR={self.paths.staged_bin}",
                              "BIN=x_runner"),
-            lint_preset="fortitude", syntax_compiler="gfortran", syntax_std="f2008",
+            syntax_compiler="gfortran", syntax_std="f2008",
             syntax_architecture=None, syntax_parallel_backend=None,
             syntax_staged_suffixes=(".f90",), model_basename="x_model.f90",
             interface_header_basename=None, launch_argv_prefix=(), launch_env=(),
             run_unavailable=None, base_env=tuple(sorted(ww.wrapper_base_env().items())),
             toolchain_ro_roots=tuple(wrapper_toolchain_ro_roots(
-                ["make", "gfortran", "python3", *lint_preset_executables("fortitude")])),
+                ["make", "gfortran", "python3"])),
             max_wrapper_calls=20, lineage_deadline=time.time() + 900,
             seed_texts=(("spec.ir.yaml", "case:\n  test_case_set:\n  - case_id: c1\n"),))
 
@@ -1885,10 +1884,6 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
 
         syntax = self.op("syntax_check")
         self.assertTrue(syntax["ok"], syntax)
-        lint = self.op("lint")
-        # A verdict, not a refusal to start: the linter scanned the tree's sources.
-        self.assertIsNotNone(lint.get("rc"), lint)
-        self.assertIn("files scanned", lint["stdout"], lint)
 
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
@@ -1936,7 +1931,7 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
             self.assertEqual(entry["sandbox_argv_prefix"][:4],
                              ["bwrap", "--die-with-parent", "--new-session", "--unshare-net"])
             self.assertEqual(entry["agent_run_id"], "arid-sim")
-        self.assertEqual(self.wt.read_lineage_record(self.paths)["wrapper_calls_used"], 5)
+        self.assertEqual(self.wt.read_lineage_record(self.paths)["wrapper_calls_used"], 4)
 
     def test_a_rendered_driver_runs_its_seeded_cases_through_the_operation(self) -> None:
         """The whole composition under the real sandbox: a driver the host renders, reading the
@@ -2259,7 +2254,7 @@ class WorkshopLeafCliTests(unittest.TestCase):
         tools = {t["name"] for t in api.main_requests()[0]["tools"]}
         self.assertTrue({"Read", "Write", "Edit", "Glob", "Grep"} <= tools, tools)
         self.assertTrue({f"mcp__wrapper__{op}" for op in
-                         ("derive", "compile", "lint", "syntax_check", "run")} <= tools, tools)
+                         ("derive", "compile", "syntax_check", "run")} <= tools, tools)
         self.assertFalse(tools & {"Bash", "WebFetch"}, tools)
         result = api.tool_results()[0]
         self.assertIn("WRAPPER-DERIVED-42", json.dumps(result))
@@ -2796,7 +2791,7 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         for method in ("initialize", "tools/list", "tools/call"):
             self.assertIn(method, methods)
         output = api.tool_output(1)
-        for op in ("derive", "compile", "lint", "syntax_check", "run"):
+        for op in ("derive", "compile", "syntax_check", "run"):
             self.assertIn(f"mcp__wrapper__{op}", output)
         self.assertIn("WRAPPER-DERIVED-42", output)
         calls.clear()

@@ -29,21 +29,25 @@ STAGED_SUFFIXES: tuple[str, ...] = SOURCE_SUFFIXES
 #: mandatory syntax compiler (`bundle.MANDATORY_SYNTAX_COMPILER`) takes them. `-Werror=<class>`
 #: self-enables the warning, so no companion `-W<class>` is needed.
 #:
-#: unused-dummy-argument and unused-variable: a dummy an interface fixes but the algorithm never
-#: consumes (an inert input, an ABI-fixed `name` / `case_id`) must stay a live dummy bound by
+#: unused-dummy-argument: a dummy an interface fixes but the algorithm never consumes (an inert
+#: input, an ABI-fixed `name` / `case_id`) must stay a live dummy bound by
 #: `associate (unused_<name> => <name>); end associate` — the canonical idiom is the generate rules'
 #: (`docs/backends/language/fortran/GENERATE_RULES.md`, the gate guards), and this promotion is what makes it
-#: load-bearing rather than advisory. ampersand: gfortran's extension of resuming a continued
+#: load-bearing rather than advisory. The same class carries "declared INTENT(OUT) but was not
+#: set", an undefined returned value, and both reviewer contracts tell the reviewer the gate held
+#: unused dummies and output-argument dataflow. unused-variable was promoted too until issue #769
+#: (#750 O14): no gate or reviewer text reads an unused local, and each recorded refusal was
+#: repaired by deleting one. ampersand: gfortran's extension of resuming a continued
 #: character literal with NO leading `&` let a counted-`do` spelling written inside a string reach
 #: a PHYSICAL line start, where the fail_closed OpenMP presence floor — anchored at line starts,
 #: deliberately stateless — counted it and falsely rejected a source this gate had passed (issue
 #: #25). Rejecting the shape here is what makes the floor's anchoring argument sound; a
-#: conforming literal resumes with `&` and is unaffected. Only these three: promoting
+#: conforming literal resumes with `&` and is unaffected. Only these two: promoting
 #: -Wall/-Wextra wholesale would reject correct-as-written sources — -Wcompare-reals fires on the
 #: harness self-test runner's deliberate bitwise equality comparisons, which are the point of the
 #: assertion.
 PROMOTED_WARNINGS: tuple[str, ...] = (
-    "-Werror=unused-dummy-argument", "-Werror=unused-variable", "-Werror=ampersand",
+    "-Werror=unused-dummy-argument", "-Werror=ampersand",
 )
 
 # `module <name>` definitions (excluding submodule-procedure headers) and `use <name>`

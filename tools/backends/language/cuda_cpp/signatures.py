@@ -242,7 +242,7 @@ def render_module_parameter(mp: dict[str, Any]) -> str:
         return f"using {name} = {_NEUTRAL_KIND_TO_CPP[value.lower()]};"
     # `inline`: the declaration lives in a header every file of a program includes, and an
     # unreferenced namespace-scope `inline constexpr` draws no unused-variable diagnostic there
-    # (measured with the lint rule set; a plain `constexpr` in the including file is #177-D).
+    # (measured under `-Wall -Wextra`; a plain `constexpr` in the including file is #177-D).
     return f"inline constexpr int {name} = {value};"
 
 

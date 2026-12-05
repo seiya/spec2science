@@ -1124,8 +1124,8 @@ def _gate_guards_section(text: str) -> str:
 
     WHY A LEAF NEEDS IT, and why it is the one section a pure `generate.generate` leaf on the
     `harness` shape is shown. The section applies to every leaf-authored source of any `Generate`
-    node, and it carries the rules of the deterministic `Generate.gate` lint and syntax checkers,
-    which are this REPOSITORY's rule set rather than the language's. The agentic leaf received it
+    node, and it carries the rules of the deterministic `Generate.gate` checkers, which are
+    this REPOSITORY's rule set rather than the language's. The agentic leaf received it
     as a force-read must-read, from a selector whose docstring named this very leaf as the reason
     not to gate that injection on the node's shape (`orchestration_runtime.leaf_contract_doc_refs`,
     deleted with the force-read set in Z4 — issue #171). A pure leaf force-reads nothing, so
@@ -6330,19 +6330,13 @@ class Conductor:
         branch of `leaf_contract_doc_refs`, deleted with that leaf in Z4 — issue #171). Whole, not sliced: every section of it
         governs a leaf that writes the program.
 
-        The SEVENTH document is the static lint check's DECLARED RULE SET, asked of the linter
-        backend the node's language resolves to (`lint_rules_document`). §5 below states the
-        obligations that are this repository's in prose, and a round-4 review measured that it
-        states three of the seven rule codes this leaf must satisfy; the other four reach it only
-        this way. The rule set is the linter backend's knowledge, so a `neutral core` prompt
-        template may not carry it (`docs/BACKEND_BOUNDARY.md`) — asking the registry and inlining
-        the answer is the placement that rule prescribes, and it means a code added to the
-        declared set reaches the leaf in the same edit that starts enforcing it.
+        The static lint check's declared rule set was a seventh document until issue #769 deleted
+        lint from `Generate.gate`; nothing applies a rule set any more, so nothing states one.
 
         The SIXTH document is the `Legality and gate guards` section of the target language's
         generate rules (`docs/backends/language/<language>/GENERATE_RULES.md`, reached through the
         `prompt_fragments` capability), sliced by `_gate_guards_section`. It is the
-        rule set the deterministic `Generate.gate` lint and syntax checkers apply to every
+        rule set the deterministic `Generate.gate` checkers apply to every
         leaf-authored source, and it reached this leaf as a force-read must-read while the leaf
         was agentic. A pure leaf force-reads nothing, so without this it would be held to seven
         active rules no document it receives states — and to rules that are this repository's
@@ -6377,7 +6371,6 @@ class Conductor:
             raise RuntimeError(
                 f"pure_gate_guards_document_unsliceable: the "
                 f"{self.target.toolchain['language']} generate rules: {exc}") from exc
-        lint_rules = self._lint_rules_document(refs)
         spec_ref = f"{refs.spec_path}/controlled_spec.md"
         try:
             spec_sections = _harness_controlled_spec_sections(
@@ -6398,49 +6391,7 @@ class Conductor:
             "runner_output_contract_document": self._runner_output_contract_with_binding(
                 contract_text),
             "gate_guards_document": gate_guards,
-            "lint_rules_document": lint_rules,
         }
-
-    def _lint_rules_document(self, refs: NodeRefs) -> str:
-        """The static lint check's declared rule set, from the backend that imposes it.
-
-        The preset comes from the SAME table `_gate_lint_check` resolves it with, so the rules
-        the leaf is shown are by construction the rules its source is checked against; the
-        module comes through `capability_module` under the `lint_rules` capability — NOT `lint`.
-        A round-5 review measured why that distinction is the whole value of the call: `lint`
-        succeeds for every registered linter, because they all RUN, and the code then reached
-        `lint_rules_document` by `getattr` — the same-named-attribute dispatch
-        `capability_module`'s own docstring says it exists to prevent, leaving five of eight
-        languages resolving a module that answers nothing. `lint_rules` is declared by the
-        backend that implements it and by no other, so the refusal is the registry's.
-
-        Every failure is NAMED and RAISES, on the same fail-closed disposition as the two
-        repository documents beside it: a leaf that is not shown the rule set cannot satisfy
-        it, and shipping one that has not been shown it is how issue #169's round 4 defined the
-        defect this closes. The caller turns the raise into `pure_context_assembly_failed`."""
-        from tools.backends import registry as backend_registry
-        language = self._read_toolchain(refs)["language"]
-        preset = backend_registry.linter_for_language(language)
-        if preset is None:
-            raise RuntimeError(
-                f"pure_lint_rules_document_unavailable: toolchain.language={language!r} has no "
-                f"static lint preset: no linter backend declares it in LANGUAGES")
-        try:
-            module = backend_registry.capability_module("linter", preset, "lint_rules")
-        except Exception as exc:
-            raise RuntimeError(
-                f"pure_lint_rules_document_unavailable: linter preset {preset!r}: {exc}") from exc
-        render = getattr(module, "lint_rules_document", None)
-        if render is None:
-            raise RuntimeError(
-                f"pure_lint_rules_document_unavailable: linter preset {preset!r} states no "
-                "declared rule set for a leaf")
-        text = render()
-        if not (isinstance(text, str) and text.strip()):
-            raise RuntimeError(
-                f"pure_lint_rules_document_unavailable: linter preset {preset!r} returned an "
-                f"empty rule set ({text!r})")
-        return text
 
     def _leaf_bundle_violations(self, refs: NodeRefs,
                                 doc: Any) -> tuple[str, str] | None:
@@ -7530,7 +7481,6 @@ class Conductor:
             "controlled_spec_sections_document": "controlled_spec_sections.md",
             "runner_output_contract_document": "runner_output_contract.md",
             "gate_guards_document": "gate_guards.md",
-            "lint_rules_document": "lint_rules.md",
         }),
         "compile": MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
@@ -10615,8 +10565,7 @@ class Conductor:
         """The `workshop_wrapper.WrapperContext` of one launch of a lineage, computed here, in
         the main thread, from the same inputs the host's own gates read: the bundle contract
         (`_leaf_bundle_violation_inputs`), the build graph (`_leaf_bundle_graph_inputs`), the
-        control file (`_control_file_render_inputs`), the lint preset `_gate_lint_check` runs,
-        the mandatory syntax stage `_gate_syntax_check` runs, and the target's launch shape at
+        control file (`_control_file_render_inputs`), the mandatory syntax stage `_gate_syntax_check` runs, and the target's launch shape at
         the LOCAL site (`host_execution.launch_shape`, as `_execute_inproc` asks it, with the
         local site's own `executes` from `sites.yaml`, `_local_execution_site`): a wrapper run
         happens where the conductor runs, whatever site the target's Validate maps to. Every
@@ -10626,20 +10575,19 @@ class Conductor:
         What it does NOT carry is what the gates' DIRECTORY holds: the host gates read `src/`
         with the host-rendered files in it (the runner, the node's interface header and checks
         header, and each closure member's interface header `_write_dependency_headers`
-        copies), while the wrapper's compile, lint and syntax stages read a source view of the
+        copies), while the wrapper's compile and syntax stages read a source view of the
         manifest's files and the SEEDS (`workshop_wrapper._source_view`), so every one of those
         files has to be a seed of the tree (issue #534 PR-3; measured on a `cuda_cpp` node,
-        where a correct tree without the headers fails the wrapper's lint and syntax and passes
+        where a correct tree without the headers fails the wrapper's syntax stage and passes
         the host's).
 
-        A language with no lint preset or no syntax stage is refused before any phase (the
+        A language with no syntax stage is refused before any phase (the
         launch-time host prerequisites and the launch gate). A target whose class this host
         cannot run leaves `run` unavailable rather than failing the launch."""
         from functools import partial
 
         from tools.build_runtime import (
             build_system_executable,
-            lint_preset_executables,
             syntax_adapter,
             syntax_compiler_wrapper,
         )
@@ -10654,7 +10602,6 @@ class Conductor:
         violations = partial(pure_bundle_contract_violation,
                              **self._leaf_bundle_violation_inputs(refs), build_graph=build_graph)
         render, render_inputs = self._control_file_render_inputs(refs)
-        lint_preset = backend_registry.linter_for_language(language)
         syntax_facts = backend_registry.capability_module(
             "language", language, "syntax_promotions")
         syntax_compiler = str(backend_registry.capability_module(
@@ -10692,7 +10639,6 @@ class Conductor:
                 launch_env = tuple(sorted(launch.env.items()))
         executables = [
             build_system_executable(tc["build_system"]), build_compiler(tc),
-            *lint_preset_executables(lint_preset),
             str(adapter.EXECUTABLE) if wrapper is None else str(wrapper.COMPILER_WRAPPER),
             *(launch_prefix[:1] if launch_prefix else ()),
         ]
@@ -10713,7 +10659,6 @@ class Conductor:
             build_overrides=(*self._library_build_args(libraries, execute),
                              *execute.build_overrides(
                                  str(paths.staged_obj), str(paths.staged_bin), exe)),
-            lint_preset=lint_preset,
             syntax_compiler=syntax_compiler,
             syntax_std=tc["standard"],
             syntax_architecture=self._target_architecture(),

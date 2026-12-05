@@ -74,8 +74,10 @@ def source_module_deps(src_files: list[Path]) -> dict[str, set[str]]:
 # An ALLOWLIST, not a list of suppression spellings. A leaf-authored source may use exactly two
 # directives — `#include "<file>"` / `#include <header>` and `#pragma unroll [<n>]` — and no
 # `_Pragma` / `__pragma` operator, no `##` token pasting and no digraph; everything else is refused
-# by presence. Round 1 of this change's review measured why a denylist of suppression pragmas
-# cannot hold: a line continuation inside the directive, the `%:` digraph for `#`, `_Pragma` with
+# by presence. The rule was written against SUPPRESSION of the static lint, which left
+# `Generate.gate` in issue #769; it is kept for its second reason below (the §5.1 pin), and its
+# lint-motivated parts are listed in `TODO.md` as candidates for deletion on their own evidence.
+# Round 1 of this change's review measured why a denylist of suppression pragmas cannot hold: a line continuation inside the directive, the `%:` digraph for `#`, `_Pragma` with
 # its argument on the next line, a `_Pragma` built by `##` pasting, and a GNU linemarker
 # (`# 1 "f" 3`, which makes what follows a system header whose warnings are not reported) each
 # silenced a lint finding with the denylist green, and `#pragma hd_warning_disable` /
@@ -86,13 +88,13 @@ def source_module_deps(src_files: list[Path]) -> dict[str, set[str]]:
 # which is why this is a source rule and not a lint flag.
 
 # `#pragma unroll` takes any argument (`4`, `(4)`, a constant): an unroll hint cannot control a
-# diagnostic. It is a DEVICE-code pragma: in a host function the host compiler reports it unknown,
-# which the lint fails.
+# diagnostic. It is a DEVICE-code pragma: in a host function the host compiler reports it unknown
+# (a warning, which no gate promotes since issue #769).
 _ALLOWED_DIRECTIVE_RE = re.compile(
     r'^include[^\S\n]*(?:"[^"\n]*"|<[^>\n]*>)[^\S\n]*$|^pragma[^\S\n]+unroll(?:[^\S\n][^\n]*)?$')
 # A directive is a line whose first non-whitespace character is `#` — ANY preprocessing
 # whitespace before it: a form feed or a vertical tab there is still a directive to the compiler,
-# and round 2 of this change's review silenced lint findings with `\f#pragma` past a `[ \t]*`.
+# and round 2 of this change's review slipped `\f#pragma` past a `[ \t]*`.
 _DIRECTIVE_RE = re.compile(r"^[^\S\n]*#(?P<body>.*)$", re.MULTILINE)
 # `<:` is a digraph except in `<::` not followed by `:` or `>` (the lexer's own special case).
 _FORBIDDEN_TOKEN_RE = re.compile(r"\b_Pragma\b|\b__pragma\b|##|%:|<%|%>|<:(?!:(?![:>]))|:>")
@@ -110,8 +112,10 @@ _SPLICE_RE = re.compile(r"\\[^\S\n]*\n")
 # CUDA compiler driver includes into EVERY source — define macros under such names that expand to
 # a diagnostic pragma (round 3 of this change's review: `__NV_SILENCE_DEPRECATION_BEGIN`,
 # `_PSTL_PRAGMA(nv_diag_suppress 177)` with no include at all, `_CCCL_DIAG_SUPPRESS_NVCC(177)`
-# after one), which silence a lint finding while no directive or `_Pragma` is spelled in the leaf's
-# text. So a reserved name is refused unless it is one of the language's own CUDA keywords a kernel
+# after one), which silenced a lint finding while no directive or `_Pragma` is spelled in the leaf's
+# text; such a macro can expand to anything, so the §5.1 pin and the compiler could again read two
+# programs (kept on that ground, listed in `TODO.md` with the lint-motivated rules). So a
+# reserved name is refused unless it is one of the language's own CUDA keywords a kernel
 # needs, none of which expands to a pragma (`RealDriverTests` measures the closure).
 _RESERVED_IDENTIFIER_RE = re.compile(r"\b(?:_[A-Z]|__)\w*")
 RESERVED_IDENTIFIERS_ALLOWED: frozenset[str] = frozenset({
@@ -122,8 +126,10 @@ RESERVED_IDENTIFIERS_ALLOWED: frozenset[str] = frozenset({
 
 #: The headers a leaf source may include with `<...>`: the C++17 standard library, and the CUDA
 #: runtime header the driver includes anyway. A header outside the toolchain's standard surface may
-#: define a suppression macro under an ordinary name (the reserved-identifier rule above covers only
-#: reserved ones), so any other `<...>` include is refused; `"..."` names a bundle or host file,
+#: define a macro under an ordinary name (the reserved-identifier rule above covers only reserved
+#: ones) that makes the §5.1 pin read another program than the compiler builds, so any other
+#: `<...>` include is refused (kept on that ground since issue #769 deleted the static lint, its
+#: first reason; listed in `TODO.md`); `"..."` names a bundle or host file,
 #: which these gates read themselves.
 STANDARD_HEADERS: frozenset[str] = frozenset((
     "algorithm any array atomic bitset cassert ccomplex cctype cerrno cfenv cfloat charconv chrono "
@@ -163,14 +169,14 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
                 f"{include.group('name')[:60]}>` is refused — a leaf-authored source includes "
                 "only a C++17 standard library header or `cuda_runtime.h` with `<...>`, and "
                 "bundle or host files with `\"...\"` (another header may define a macro that "
-                "switches the static lint off)")
+                "makes the §5.1 pin read another program than the compiler builds)")
         elif not _ALLOWED_DIRECTIVE_RE.match(body):
             out.append(
                 f"{path}:{cpp_lines.line_of(code, m.start())}: preprocessor directive "
                 f"`#{body[:60]}` is refused — a leaf-authored source may use only `#include` and "
-                "`#pragma unroll` (no macro, no conditional, no other pragma: a suppression "
-                "pragma would switch the static lint off, and a macro or a conditional would make "
-                "the §5.1 pin read another program than the compiler builds)")
+                "`#pragma unroll` (no macro, no conditional, no other pragma: a macro or a "
+                "conditional would make the §5.1 pin read another program than the compiler "
+                "builds)")
     for m in _FORBIDDEN_TOKEN_RE.finditer(code):
         out.append(
             f"{path}:{cpp_lines.line_of(code, m.start())}: `{m.group(0)}` is refused — a "
@@ -182,8 +188,8 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
             out.append(
                 f"{path}:{cpp_lines.line_of(code, m.start())}: identifier `{m.group(0)[:60]}` "
                 "is refused — a name starting with `_` and a capital letter, or with `__`, is "
-                "reserved to the implementation, whose headers define such macros to switch "
-                "diagnostics off; a leaf-authored source uses only the CUDA keywords "
+                "reserved to the implementation, whose headers define macros under such names; "
+                "a leaf-authored source uses only the CUDA keywords "
                 f"{', '.join(f'`{n}`' for n in sorted(RESERVED_IDENTIFIERS_ALLOWED))}")
     return out
 

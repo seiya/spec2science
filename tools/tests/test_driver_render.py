@@ -1623,8 +1623,8 @@ class FortranWrapTest(unittest.TestCase):
         out = json.loads(proc.stdout)
         self.assertEqual(out["wrap"], ["y " * 39 + "y &", "  " + "z" * 95])
         render = out["render"]
-        self.assertLess(render["17"], f_runner.max_rendered_line())
-        self.assertLess(render["18"], f_runner.max_rendered_line())
+        self.assertLess(render["17"], f_runner.MAX_RENDERED_LINE)
+        self.assertLess(render["18"], f_runner.MAX_RENDERED_LINE)
         self.assertIsInstance(render["30"], str)
         self.assertIn("column limit", render["30"])
 

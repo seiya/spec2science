@@ -53,12 +53,10 @@ jobs:
       - name: Install host tools
         # Not statically compared to any document, and that is a decision rather than an omission:
         # matching this line to `docs/RUNBOOK.md` §0-1 would need a hand-written executable-name ->
-        # package-name map (the sandbox runtime's two spellings differ) and a pip-or-apt column
-        # (one linter's distribution name is not its executable), which is a third copy of a fact
-        # two documents already carry. What witnesses this line instead is the suite it installs for:
-        # `tools/tests/test_host_prerequisites.py` asserts the derived executables are on PATH at a
-        # supported version, and each linter backend's tests FAIL rather than skip when their tool
-        # is absent (`docs/DEVELOPMENT.md` §Fresh-machine setup step 6 says why). MPI is here
+        # package-name map (the sandbox runtime's two spellings differ), which is a third copy of
+        # a fact two documents already carry. What witnesses this line instead is the suite it
+        # installs for: `tools/tests/test_host_prerequisites.py` asserts the derived executables
+        # are on PATH. MPI is here
         # because the suite's MPI rows fail without it (issue #498): the only rows that still skip
         # on this runner are the ones `tools/tests/skip_probes.py` exempts. LAPACK is here for the
         # same reason: the rows of the `dense_solve_lu` sample link the library the compiler's own
@@ -68,7 +66,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             gfortran make \
-            cppcheck \
             jq \
             bubblewrap \
             libopenmpi-dev openmpi-bin \
@@ -110,7 +107,7 @@ jobs:
         run: |
           which python3 && python3 --version
           pip freeze
-          for tool in fortitude ruff cppcheck gfortran make bwrap mpirun; do
+          for tool in ruff gfortran make bwrap mpirun; do
             "$tool" --version 2>&1 | head -1 || true
           done
 

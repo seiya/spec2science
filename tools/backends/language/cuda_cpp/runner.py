@@ -28,8 +28,8 @@ declared across two translation units.
 
 The language-neutral IR readers — the snapshot schema, the cases, and their refusals — are `tools/runner_ir.py`'s, shared with every backend that renders a runner.
 This module adds the refusals CUDA C++ imposes on a driver variable's name (`_check_snapshot_name`). It
-imposes no rendered-line width: the declared lint rule set of this language reads no column
-(`tools/backends/linter/nvcc/lint.py`), so a width bound here would refuse IR the lint accepts.
+imposes no rendered-line width: no compiler of this language bounds a line, and no gate reads a
+column, so a width bound here would refuse IR that every stage accepts.
 
 ``render_runner`` raises ``RenderError`` (transport fail_closed, never a Generate retry) for an IR
 it cannot faithfully render; ``ir_content_violations`` reports the same refusals at Compile.
@@ -117,8 +117,8 @@ def _clit(value: str) -> str:
 
     IR-sourced names (case ids, snapshot variable names, test ids) are only
     required to be non-empty by the compile gates, so each is escaped: `\\`, `"` and `?` (a `??`
-    sequence would be a trigraph to a compiler that reads them, and a warning under the lint's
-    `-Wall` where it does not). Everything embedded must be printable ASCII, as the Fortran
+    sequence would be a trigraph to a compiler that reads them, and a `-Wtrigraphs` warning where
+    it does not). Everything embedded must be printable ASCII, as the Fortran
     renderer requires of its literals: a control character has no plain literal form, and the
     neutral bounds (`runner_ir.CASE_ID_LEN`) count code points."""
     bad = sorted({ch for ch in value if not (0x20 <= ord(ch) <= 0x7E)})

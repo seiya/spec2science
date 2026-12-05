@@ -250,7 +250,7 @@ class RecordTests(_Fixture):
         _post(server.url, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}})
         _post(server.url, {"jsonrpc": "2.0", "method": "notifications/initialized"})
         _post(server.url, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                           "params": {"name": "lint", "arguments": {}}})
+                           "params": {"name": "syntax_check", "arguments": {}}})
         _request(server.url, "GET")
         log = self._log()
         self.assertEqual([(e["http_method"], (e["request"] or {}).get("method"), e["status"])
@@ -265,7 +265,7 @@ class RecordTests(_Fixture):
         # left from.
         self.assertEqual(log[-1]["peer"], f"127.0.0.1:{_LAST_LOCAL_PORT[0]}")
         self.assertEqual(json.loads(log[2]["response"]["result"]["content"][0]["text"]),
-                         {"ok": True, "op": "lint"})
+                         {"ok": True, "op": "syntax_check"})
 
 
 class FailureTests(_Fixture):
@@ -275,7 +275,7 @@ class FailureTests(_Fixture):
 
         server = self._server(run_op=boom)
         status, body, _ = _post(server.url, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
-                                             "params": {"name": "lint", "arguments": {}}})
+                                             "params": {"name": "syntax_check", "arguments": {}}})
         self.assertEqual((status, body["id"], body["error"]["code"]), (200, 9, -32603))
         self.assertIn("operation failed", body["error"]["message"])
         self.assertEqual(self._log()[-1]["response"], body)
@@ -413,7 +413,7 @@ class EndAndTeardownTests(_Fixture):
         conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=10)
         self.addCleanup(conn.close)
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                           "params": {"name": "lint", "arguments": {}}})
+                           "params": {"name": "syntax_check", "arguments": {}}})
         conn.request("POST", parts.path, body=body,
                      headers={"Content-Type": "application/json"})
         self.assertEqual(conn.getresponse().read() != b"", True)
@@ -426,7 +426,7 @@ class EndAndTeardownTests(_Fixture):
             conn.request("POST", parts.path, body=body,
                          headers={"Content-Type": "application/json"})
             conn.getresponse().read()
-        self.assertEqual([op for op, _ in self.calls], ["lint"])
+        self.assertEqual([op for op, _ in self.calls], ["syntax_check"])
 
     def test_a_call_while_stopping_runs_no_operation(self) -> None:
         server = self._server()

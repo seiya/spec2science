@@ -10121,7 +10121,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
                              "the OpenMP reviewer paragraph states the gate's floor or the plan "
                              "again; the spec-relative reviewer judges neither (issue #724)")
         verify_prompt = composed_pure_template("workshop generate.verify")
-        for stated in ("The deterministic `Generate.gate` union of its lint / syntax / static "
+        for stated in ("The deterministic `Generate.gate` union of its syntax / static "
                        "checkers already ran and passed before you",
                        "parallelization or performance (a serial source, or one parallelized, "
                        "scheduled, laid out, fused, tiled or vectorized differently from the "

@@ -4,7 +4,7 @@
 The `prompt_fragments` capability. The neutral templates (`tools/prompt_templates/workshop_*.txt`)
 state the contract every language shares and mark the places a language's rules go with
 `{{language:<name>}}`; the fragment files under `tools/prompt_templates/backends/language/fortran/`
-hold what goes there for Fortran — the lint and syntax idioms, the lowering of neutral signature
+hold what goes there for Fortran — the syntax-gate idioms, the lowering of neutral signature
 tokens. `tools/orchestration_runtime.py` composes the two before it
 substitutes anything, so a composed template is exactly the text the leaf reads. The fragment
 files' format is neutral (`tools/prompt_fragments.py`).

@@ -554,8 +554,8 @@ def parse_declaration(text: str, *, has_type_spec: bool) -> list[tuple[str, Enti
     x``), whose first top-level item before ``::`` is the type-spec, or an attribute statement
     (``optional :: n``, ``dimension :: x(:)``, ``intent(in) x``), all of whose items are
     attributes. A type declaration without ``::`` is refused (`SignatureParseError`): F2008 allows
-    it only with no attribute and no initialiser, the lint gate refuses the form anyway, and
-    reading it would need a grammar of type-specs this module does not keep. An attribute
+    it only with no attribute and no initialiser, no source the producer is told to write uses
+    the form, and reading it would need a grammar of type-specs this module does not keep. An attribute
     statement without ``::`` is read as its keyword (with its parenthesised part) then the
     entity list.
 
@@ -1218,7 +1218,7 @@ def _render_interface_block(interfaces: list[dict[str, Any]]) -> list[str]:
     """One ``abstract interface`` block holding every prototype. The canonical form carries no
     ``import`` / ``implicit none`` line: it exists to be compared (the stanza splitter drops both
     from a source prototype anyway), not to be compiled. The source a leaf writes needs both
-    (the kind symbol is host-associated only through ``import``; the lint gate's C002 wants
+    (the kind symbol is host-associated only through ``import``; the producer's rules ask for
     ``implicit none``), which is the Generate template's business, not this renderer's."""
     lines = ["abstract interface"]
     for iface in interfaces:
@@ -1631,7 +1631,7 @@ def generated_source_violations(
     # (`module_level_prototypes`; issue #504) and is skipped on the same conditions as the
     # procedures (no single publisher, or a source the front end could not resolve, both already
     # refused above). The two scope statements a source prototype must carry (host association of
-    # the kind symbol, and the implicit-typing rule the lint gate requires) are neither a type
+    # the kind symbol, and the implicit-typing rule the producer's rules ask for) are neither a type
     # declaration nor an attribute statement, so the reader does not collect them.
     proto_remedy = (
         "declare it in the one abstract interface block of the model module's specification "
@@ -1876,7 +1876,7 @@ def generated_source_violations(
         # left the family open; round 2 found the next member — a module-level declaration of the
         # SAME name with a NARROWER value, plus the pinned text inside a contained procedure, where
         # a local `parameter` legally shadows the host one. Measured: 0 violations, the source
-        # compiles, the linter passes, and every published argument is single precision while §5.1
+        # compiles, the linter of the day passed, and every published argument is single precision while §5.1
         # pins double. The stanza comparison pins types only SYMBOLICALLY (`real(dp)`), so all
         # precision information routes through this one check.
         #

@@ -52,7 +52,10 @@ from typing import Any, NamedTuple
 # labels the four seeds and names the three new `compile_fail` inputs, the reviewer's labels the
 # two it is seeded (the IR schema and its own part). No rule changes.
 # `leaf-114` (issue #757): the harness reviewer states what a finding is and what is not one.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-114"
+# `leaf-115` (issue #769): static lint left `Generate.gate` — the producer is served four wrapper
+# operations, the harness producer is seeded no lint rule set, and the producer templates, the
+# language fragments and the gate guards state only what a gate still refuses.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-115"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

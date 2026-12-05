@@ -1,7 +1,7 @@
 """The CUDA C++ language backend and its companions (issue #289, R4-b PR-4).
 
 `tools/backends/language/cuda_cpp/` (the masking, the declaration reader, the §5.1 lowering and
-source pin, the source gates), `tools/backends/compiler/nvcc`, `tools/backends/linter/nvcc` and
+source pin, the source gates), `tools/backends/compiler/nvcc` and
 `tools/backends/parallel/cuda`. Rows that launch the real CUDA compiler driver are skipped where
 `nvcc` is not on `PATH` (the CI image does not install the CUDA toolkit), and say so.
 """
@@ -27,7 +27,6 @@ from tools.backends.language.cuda_cpp import lines as cpp_lines
 from tools.backends.language.cuda_cpp import signatures as cs
 from tools.backends.language.cuda_cpp import source as cpp_source
 from tools.backends.language.cuda_cpp import syntax as cpp_syntax
-from tools.backends.linter.nvcc import lint as nvcc_lint
 from tools.backends.parallel.cuda import directives as cuda_directives
 from tools.backends.parallel.cuda import execution as cuda_execution
 from tools.backends.parallel.cuda import trace as cuda_trace
@@ -2538,7 +2537,7 @@ class ToolAdapterTests(unittest.TestCase):
             self.assertEqual(["a.cu", "b.cu", "sub/n.cu"], cpp_syntax.compile_order(Path(tmp)))
 
     def test_relocatable_device_code_is_in_every_argv_that_compiles_device_code(self) -> None:
-        """Issue #380: the build, the syntax stage and the lint all compile a kernel's call to a
+        """Issue #380: the build and the syntax stage both compile a kernel's call to a
         `__host__ __device__` operation of another file, which only relocatable device code
         resolves (the real-driver row below measures why)."""
         from tools.backends.language.cuda_cpp import control_file as cpp_control_file
@@ -2549,30 +2548,6 @@ class ToolAdapterTests(unittest.TestCase):
         self.assertIn("-rdc=true", nvcc_syntax.argv(
             standard="c++17", scratch_dir=".m", parallel_backend=None, promotions=(),
             architecture=None, sources=["a.cu"]))
-        self.assertIn("-rdc=true", nvcc_lint.CHECK_FLAGS)
-        self.assertIn("-rdc=true", nvcc_lint.self_check_argv("/x"))
-
-    def test_linter_declaration(self) -> None:
-        self.assertEqual(("nvcc", *nvcc_lint.CHECK_FLAGS), nvcc_lint.check_argv())
-        self.assertEqual((*nvcc_lint.check_argv(), "./a.cu"), nvcc_lint.source_argv(["./a.cu"]))
-        banner = ("nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2026 NVIDIA\n"
-                  "Cuda compilation tools, release 13.4, V13.4.92\n")
-        self.assertEqual((13, 4, 92), nvcc_lint.parse_version(banner))
-        # Only the `release` line is read: a dotted number earlier in the output is not the build.
-        self.assertEqual((13, 4, 92), nvcc_lint.parse_version("driver 2.0\n" + banner))
-        self.assertIsNone(nvcc_lint.unsupported_version_reason(banner))
-        self.assertIsNotNone(nvcc_lint.unsupported_version_reason(banner.replace("13.4", "12.9")))
-        self.assertIsNotNone(nvcc_lint.unsupported_version_reason(banner.replace("13.4", "14.0")))
-        self.assertIsNotNone(nvcc_lint.unsupported_version_reason("Copyright (c) 2005-2026"))
-        for rc in (0, 1, 2):
-            self.assertIsNone(nvcc_lint.unusable_invocation_reason(rc, "", ""))
-        self.assertIsNone(nvcc_lint.unusable_invocation_reason(255, "", ""))  # a ptxas error
-        self.assertIsNotNone(nvcc_lint.unusable_invocation_reason(3, "", ""))
-        self.assertEqual(("-x", "cu", "/dev/null"), nvcc_lint.self_check_argv("/x")[-3:])
-        self.assertIsNone(nvcc_lint.self_check_reason(0, "", ""))
-        self.assertIsNotNone(nvcc_lint.self_check_reason(1, "", ""))
-        document = nvcc_lint.lint_rules_document()
-        self.assertIn(" ".join(nvcc_lint.check_argv()), document)
 
     def test_parallel_backend(self) -> None:
         self.assertEqual({}, cuda_execution.environment(1))
@@ -2596,7 +2571,7 @@ class ToolAdapterTests(unittest.TestCase):
     def test_the_leaf_is_told_the_device_callable_binding(self) -> None:
         """Issue #380 (B1): what a `cuda_cpp` leaf reads about a pointwise operation agrees with
         what the header and the pin do — the producer's rule 6a, the language's legality section
-        and the lint flags it is shown. (The reviewer's dependency-call item and its pointwise
+        and the syntax flags it is shown. (The reviewer's dependency-call item and its pointwise
         paragraph went with the spec-relative review of issue #724 PR-3: the reviewer judges what
         a source computes, and the call rule is the template's, language-neutral.) A literal guard on
         the removed phrasing ("a HOST function: no `__device__`") as much as on the new one: a
@@ -2612,13 +2587,10 @@ class ToolAdapterTests(unittest.TestCase):
         self.assertIn("`__host__ __device__` as its header declares", legality)
         self.assertNotIn("Published operations are host functions", legality)
         self.assertNotIn("a kernel over the shared-memory limit)", legality)
-        self.assertIn("-rdc=true", nvcc_lint.lint_rules_document())
         # Round 1 of #380 PR-1's review: what the producer and reviewer read beside the binding.
-        # The lint argv rule (1) quotes is the declared one, derived from the code; the syntax
-        # argv carries the build's relocatable device code; a pointwise operation's plan
-        # declares `none`.
+        # The syntax argv carries the build's relocatable device code; a pointwise operation's
+        # plan declares `none`.
         rules = prompts.fragments("generate_generate")["authoring_rules_1_to_4"]
-        self.assertIn(f"`{' '.join(nvcc_lint.check_argv())}`", rules)
         self.assertIn("-Xcompiler -fsyntax-only -rdc=true -c`", rules)
         self.assertIn("-Xcompiler -fsyntax-only -rdc=true -c`", legality)
         self.assertIn('declares `"model": "none"`', rule)
@@ -2673,7 +2645,6 @@ class ToolAdapterTests(unittest.TestCase):
             with self.subTest(capability=capability):
                 registry.capability_module("language", "cuda_cpp", capability)
         self.assertFalse(registry.provides("language", "fortran", "interface_header"))
-        self.assertEqual("nvcc", registry.linter_for_language("cuda_cpp"))
         prompts = registry.capability_module("language", "cuda_cpp", "prompt_fragments")
         self.assertEqual({"interface_prototypes", "runner_import", "types_and_parameters",
                           "gate_guard_examples", "external_library_use"},
@@ -3122,26 +3093,12 @@ class MakeGateTests(unittest.TestCase):
 
 @skip_probes.skip_unless_installed("cuda_compiler_driver")
 class RealDriverTests(unittest.TestCase):
-    """Measured claims of `docs/backends/linter/nvcc/RULES.md` and the syntax adapter, run."""
-
-    def _lint(self, source: str) -> int:
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "x.cu").write_text(source)
-            return subprocess.run(list(nvcc_lint.source_argv(["./x.cu"])), cwd=tmp,
-                                  capture_output=True, check=False).returncode
-
-    def test_lint_verdicts(self) -> None:
-        self.assertEqual(0, self._lint(
-            "__global__ void k(int n, double* y) { if (n) y[0] = 0; }\n"
-            "void run(double* y) { k<<<1, 32>>>(1, y); }\n"))
-        self.assertIn(self._lint("int g(int p) { return 2; }\n"), (1, 2))
-        self.assertIn(self._lint("int f() { int v = 1; return 2; }\n"), (1, 2))
-        self.assertEqual(0, self._lint("int g(int p) { (void)p; return 2; }\n"))
+    """Measured claims of the syntax adapter and the build's flags, run."""
 
     def test_a_kernel_may_call_a_pointwise_operation_of_another_file(self) -> None:
         """Issue #380, measured with the repository's own argv builders: a consumer kernel calling
-        a component's `__host__ __device__` operation (header rendered by the host) lints, passes
-        the syntax stage, compiles with the build's flags and links; without `-rdc=true` the
+        a component's `__host__ __device__` operation (header rendered by the host) passes the
+        syntax stage, compiles with the build's flags and links; without `-rdc=true` the
         device code generator refuses the same source (`Unresolved extern function`)."""
         from tools.backends.language.cuda_cpp import control_file as cpp_control_file
         consumer = ('#include "c_model.cuh"\n'
@@ -3161,8 +3118,6 @@ class RealDriverTests(unittest.TestCase):
 
             def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(argv, cwd=tmp, capture_output=True, text=True, check=False)
-            lint = run(list(nvcc_lint.source_argv(["./c_model.cu", "./p.cu"])))
-            self.assertEqual(0, lint.returncode, lint.stderr[-2000:])
             (d / ".m").mkdir()
             syntax = run(nvcc_syntax.argv(standard="c++17", scratch_dir=".m", parallel_backend=None,
                                           promotions=(), architecture=None,
@@ -3175,14 +3130,10 @@ class RealDriverTests(unittest.TestCase):
                 self.assertEqual(0, built.returncode, built.stderr[-2000:])
             linked = run([NVCC, *flags, "c_model.o", "p.o", "-o", "p_bin"])
             self.assertEqual(0, linked.returncode, linked.stderr[-2000:])
-            without = run([a for a in nvcc_lint.source_argv(["./p.cu"]) if a != "-rdc=true"])
+            without = run([NVCC, *[a for a in flags if a != "-rdc=true"], "-c", "p.cu",
+                           "-o", "p_without.o"])
             self.assertNotEqual(0, without.returncode)
             self.assertIn("Unresolved extern function", without.stderr + without.stdout)
-
-    def test_self_check_accepts_the_declared_flags(self) -> None:
-        proc = subprocess.run(list(nvcc_lint.self_check_argv("/unused")), capture_output=True,
-                              text=True, check=False)
-        self.assertIsNone(nvcc_lint.self_check_reason(proc.returncode, proc.stdout, proc.stderr))
 
     def test_syntax_adapter_and_canary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -3204,7 +3155,7 @@ class RealDriverTests(unittest.TestCase):
         `<...>` headers (and the runtime header the driver includes into every source) define,
         and whose expansion reaches `_Pragma` / `__pragma` through any chain of macros, is refused
         by name — except `sigmask`, which expands to a `GCC warning` pragma that RAISES a
-        diagnostic, so using it fails the lint rather than silencing it."""
+        diagnostic rather than silencing one."""
         import re
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -3237,10 +3188,10 @@ class RealDriverTests(unittest.TestCase):
             self.assertIn("__glibc_macro_warning", definitions["sigmask"])
             self.assertIn("GCC warning", definitions["__glibc_macro_warning"])
 
-    def test_every_rendered_header_in_the_tree_is_lint_clean(self) -> None:
-        """The host-rendered header is CONTEXT to the lint (a leaf source includes it), so a
-        warning in it would be charged to the leaf: every §5.1 in spec/ renders to a header a
-        source including it lints clean under the declared rule set."""
+    def test_every_rendered_header_in_the_tree_passes_the_syntax_stage(self) -> None:
+        """The host-rendered header is CONTEXT to the syntax stage (a leaf source includes it), so
+        an error in it would be charged to the leaf: every §5.1 in spec/ renders to a header a
+        source including it passes the syntax stage's own argv."""
         specs = sorted(p for root in (SAMPLE_ROOT, SCALE_FIXTURE_ROOT)
                        for p in (root / "spec").rglob("controlled_spec.md") if _section51(p))
         for path in specs:
@@ -3253,14 +3204,18 @@ class RealDriverTests(unittest.TestCase):
                             spec_id, _public_api(struct),
                             spec_kind=path.parents[3].name))
                     (Path(tmp) / "x.cu").write_text(f'#include "{cpp_header.basename(spec_id)}"\n')
-                    proc = subprocess.run(list(nvcc_lint.source_argv(["./x.cu"])), cwd=tmp,
-                                          capture_output=True, text=True, check=False)
+                    (Path(tmp) / ".m").mkdir()
+                    proc = subprocess.run(
+                        nvcc_syntax.argv(standard="c++17", scratch_dir=".m",
+                                         parallel_backend=None, promotions=(),
+                                         architecture=None, sources=["x.cu"]),
+                        cwd=tmp, capture_output=True, text=True, check=False)
                     self.assertEqual(0, proc.returncode, proc.stderr[-2000:])
 
     def test_a_harness_shaped_node_passes_every_gate_and_builds(self) -> None:
         """The whole local path of a `cuda_cpp` harness, with the real driver: the host header and
         Makefile, a leaf model and runner written to the binding, the preprocessor allowlist, the
-        §5.1 pin, the lint and the syntax stage through the build-runtime library, then `make`."""
+        §5.1 pin and the syntax stage through the build-runtime library, then `make`."""
         from tools.backends import registry
         from tools.codegen_bundle import derive_build_graph
         from tools import build_runtime as server
@@ -3300,8 +3255,6 @@ class RealDriverTests(unittest.TestCase):
                 proto_stanzas=ifaces, module_parameters=_HARNESS_LIKE["module_parameters"],
                 procedures=_HARNESS_LIKE["procedures"], violations=pin)
             self.assertEqual([], pin)
-            lint = server.tool_run_linter({"preset": "nvcc", "project_dir": str(src)})
-            self.assertTrue(lint["ok"], lint.get("stderr"))
             syntax = server.tool_run_syntax_check({
                 "compiler": "nvcc", "std": "c++17", "architecture": "sm_90",
                 "project_dir": str(src)})

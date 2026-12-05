@@ -1368,21 +1368,16 @@ class InprocBodiesCallTheServerWithoutATokenTests(unittest.TestCase):
     CONDUCTOR: ClassVar[Path] = Path(wc.__file__)
     #: The methods that reach the server. Compared as a SET so a body that stops calling
     #: it — or a new one that starts — is a failure rather than a quietly narrower sweep.
-    #: The name is the INNERMOST enclosing function, so two of them are nested helpers:
-    #: `_probe` (inside `_gate_lint_check`, the host/leaf attribution re-run) and
+    #: The name is the INNERMOST enclosing function, so one of them is a nested helper:
     #: `_sub_check` (inside `_gate_syntax_check`, the per-source attribution re-runs and the
     #: model-alone probe of issue #389). The attribution re-runs certify nothing, which is why
     #: they carry no `command_log_path` (`_sub_check` passes `None` for them); the model-alone
     #: probe certifies and passes the canonical log. All are calls into the server and the
     #: attribution rule is the same for them.
-    #: `_compile_static_inproc` reaches the server through `_gate_lint_check` /
-    #: `_gate_syntax_check` rather than a body of its own.
     CALLING_METHODS: ClassVar[frozenset[str]] = frozenset({
         "_build_inproc",            # compile_project
         "_build_oracle",            # compile_project     (the oracle's builds, issue #680)
         "_compare_with_oracle",     # run_program         (the oracle's runs, issue #680)
-        "_gate_lint_check",         # run_linter          (generate.gate, compile.static)
-        "_probe",                   # run_linter          (attribution re-run)
         "_gate_syntax_check",       # run_syntax_check    (generate.gate, compile.static)
         "_sub_check",               # run_syntax_check    (attribution re-runs, model-alone probe)
         "_execute_inproc",          # run_program + run_quality_checks

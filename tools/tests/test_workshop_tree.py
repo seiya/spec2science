@@ -361,7 +361,7 @@ def _context(paths: wt.LineagePaths, reserved, **over) -> ww.WrapperContext:
         violations=lambda doc: None, build_graph=lambda doc: {"compile_units": []},
         render_control_file=lambda *, graph: "all:\n", closure_file_names=(),
         seed_names=tuple(sorted(_SEEDS)), run_raw_dirs=(),
-        language="fortran", build_system="make", build_overrides=(), lint_preset="fortitude",
+        language="fortran", build_system="make", build_overrides=(),
         syntax_compiler="gfortran", syntax_std="f2008", syntax_architecture=None,
         syntax_parallel_backend=None, syntax_staged_suffixes=(".f90",),
         model_basename="x_model.f90", interface_header_basename=None,
@@ -409,7 +409,7 @@ class WrapperBoundsAndDeriveTests(_LineageCase):
         # The count persists: a second launch's context over the same record is refused too.
         second = _context(self.paths, self.reserved, agent_run_id="arid-2",
                           max_wrapper_calls=2)
-        self.assertEqual(ww.run_wrapper_op(second, "lint")["category"],
+        self.assertEqual(ww.run_wrapper_op(second, "syntax_check")["category"],
                          ww.CATEGORY_MAX_WRAPPER_CALLS)
         other = wt.LineagePaths(self.paths.homes_root, "orch_1", "arid-9",
                                 self.paths.orchestration_dir)
@@ -417,7 +417,7 @@ class WrapperBoundsAndDeriveTests(_LineageCase):
         other.make_work_dirs()
         wt.write_lineage_record(other, node_key="n", started_at_utc="t")
         wt.end_lineage(other, "leaf_exit")
-        self.assertEqual(ww.run_wrapper_op(_context(other, self.reserved), "lint")["category"],
+        self.assertEqual(ww.run_wrapper_op(_context(other, self.reserved), "syntax_check")["category"],
                          ww.CATEGORY_LINEAGE_ENDED)
 
     def test_the_lineage_deadline_ends_the_lineage_without_counting(self) -> None:
@@ -625,9 +625,10 @@ class WrapperCallCompositionTests(_LineageCase):
         # The closure the copies come from is bound into no run.
         self.assertNotIn(str(self.paths.staged_closure.resolve()), prefix)
         self.assertNotIn(str(self.paths.staged.resolve()), prefix)
-        with mock.patch("tools.build_runtime.tool_run_linter", self.recorder()):
-            ww.run_wrapper_op(ctx, "lint", on_spawn=seen.append)
-        self.assertEqual(seen, [4242, 4242])
+        with mock.patch("tools.build_runtime.tool_run_syntax_check", self.recorder()):
+            ww.run_wrapper_op(ctx, "syntax_check", on_spawn=seen.append)
+        # One spawn for the compile, one for each of the syntax check's two stages.
+        self.assertEqual(seen, [4242, 4242, 4242])
 
     def test_each_syntax_stage_starts_from_an_empty_directory(self) -> None:
         from unittest import mock
@@ -655,28 +656,16 @@ class WrapperCallCompositionTests(_LineageCase):
         self.assertEqual(staged[0], ["deep/inc.f90", "x_model.f90", "x_runner.f90"])
         self.assertEqual(staged[1], ["x_model.f90"])
 
-    def test_lint_reads_what_src_would_hold(self) -> None:
+    def test_a_syntax_check_with_no_manifest_starts_nothing(self) -> None:
         from unittest import mock
 
         self.write("x_model.f90", "module x\nend module x\n")
-        self.write("scratch_try.f90", "a note the leaf kept\n")
-        self.manifest("x_model.f90")
-        seen: list[list[str]] = []
-
-        def record(args):
-            root = Path(args["project_dir"])
-            seen.append(sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
-                               if p.is_file()))
-            return {"ok": True, "return_code": 0, "stdout": "", "stderr": ""}
-
-        with mock.patch("tools.build_runtime.tool_run_linter", record):
-            self.assertTrue(ww.run_wrapper_op(_context(self.paths, self.reserved), "lint")["ok"])
-        self.assertEqual(seen[0], sorted(["x_model.f90", *_SEEDS]))
-        # No manifest: the assembly's own finding, and nothing linted.
-        (self.paths.tree / "bundle.yaml").unlink()
-        out = ww.run_wrapper_op(_context(self.paths, self.reserved), "lint")
+        seen: list[dict] = []
+        # No manifest: the assembly's own finding, and nothing checked.
+        with mock.patch("tools.build_runtime.tool_run_syntax_check", seen.append):
+            out = ww.run_wrapper_op(_context(self.paths, self.reserved), "syntax_check")
         self.assertEqual(out["category"], wt.WORKSHOP_TREE_EMPTY)
-        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen, [])
 
     def test_the_model_alone_probe_stages_the_interface_header(self) -> None:
         from unittest import mock
@@ -1065,7 +1054,7 @@ class WrapperCallCompositionTests(_LineageCase):
 
     def test_calls_of_one_lineage_run_one_after_the_other(self) -> None:
         # The operations empty and refill the lineage's shared directories, so two calls of one
-        # lineage (a harness's sub-agents) must not overlap (round 3: 5 of 8 concurrent lint /
+        # lineage (a harness's sub-agents) must not overlap (round 3: 5 of 8 concurrent
         # syntax_check calls failed on a correct tree before the lock).
         from unittest import mock
 
@@ -1084,10 +1073,10 @@ class WrapperCallCompositionTests(_LineageCase):
             return {"ok": True, "return_code": 0, "stdout": "", "stderr": ""}
 
         ctx = _context(self.paths, self.reserved, max_wrapper_calls=100)
-        with mock.patch("tools.build_runtime.tool_run_linter", record), \
+        with mock.patch("tools.build_runtime.tool_compile_project", record), \
                 mock.patch("tools.build_runtime.tool_run_syntax_check", record):
             threads = [threading.Thread(target=ww.run_wrapper_op, args=(ctx, op))
-                       for op in ("lint", "syntax_check") * 4]
+                       for op in ("compile", "syntax_check") * 4]
             for t in threads:
                 t.start()
             for t in threads:
@@ -1108,18 +1097,20 @@ class WrapperCallCompositionTests(_LineageCase):
             return {"ok": True, "return_code": 0, "stdout": "", "stderr": ""}
 
         ctx = _context(self.paths, self.reserved, max_wrapper_calls=10)
-        with mock.patch("tools.build_runtime.tool_run_linter", record):
-            ww.run_wrapper_op(ctx, "lint")
+        with mock.patch("tools.build_runtime.tool_run_syntax_check", record):
+            ww.run_wrapper_op(ctx, "syntax_check")
+            first = len(seen)
             self.manifest("x_model.f90")  # the leaf drops the helper from its bundle
-            ww.run_wrapper_op(ctx, "lint")
+            ww.run_wrapper_op(ctx, "syntax_check")
+        # The first stage of each call stages the whole bundle.
         self.assertIn("x_helper.f90", seen[0])
-        self.assertNotIn("x_helper.f90", seen[1])
+        self.assertNotIn("x_helper.f90", seen[first])
 
     def test_the_recorded_reason_answers_whatever_else_is_spent(self) -> None:
         # Ended by the cap, then past its deadline too: the record's reason is the answer.
         wt.end_lineage(self.paths, "max_wrapper_calls")
         late = _context(self.paths, self.reserved, lineage_deadline=time.time() - 5)
-        out = ww.run_wrapper_op(late, "lint")
+        out = ww.run_wrapper_op(late, "syntax_check")
         self.assertEqual((out["category"], out["ended"]), (ww.CATEGORY_MAX_WRAPPER_CALLS, True))
 
     def test_truncated_output_is_flagged(self) -> None:

@@ -2250,7 +2250,7 @@ class RegistryConsistencyTests(unittest.TestCase):
         caller fails here until it is declared declaration-only; and none of it constrains what
         anyone registers.
         """
-        dispatched = {"control_file", "build_execute", "runner_render", "lint", "lint_rules",
+        dispatched = {"control_file", "build_execute", "runner_render",
                       "execution", "execution_env", "perf_facts", "bundle_facts",
                       "syntax_check", "syntax_promotions", "prompt_fragments",
                       "source_reading", "signatures", "parallel_directives",
@@ -2285,23 +2285,9 @@ class RegistryConsistencyTests(unittest.TestCase):
         # (`remote_execution._submission`) when it renders a job and when the launch probe lists
         # the programs a site needs.
         # `interface_header` joined them with issue #289 (R4-b PR-4): the conductor asks
-        # `provides` / `capability_module` for it when it writes a bundle's files, and when it
-        # names the files it authors (`_host_rendered_src_names`).
-        # `lint` joined them when the first linter's argv moved into its package (issue #111):
-        # `tools/build_runtime.py`'s `_lint_preset_command` asks `capability_module`
-        # for it. Note the asymmetry the instrument's own comment below records — the conductor's
-        # `{"lint": ...}` dict key is NOT what makes it dispatched, and never was.
-        #
-        # `lint` reached every linter that HAS an argv when issue #120 moved `cppcheck` and
-        # `ruff` too; `mixed` is the one linter record still answering from `core_provides`, and
-        # it has no argv of its own to move (it is a composite).
-        #
-        # `lint_rules` joined them with issue #169: `Conductor._lint_rules_document` asks
-        # `capability_module` for it when assembling a pure `harness`-shape producer's context.
-        # It is a SECOND capability on the same axis and the same submodule as `lint`, and the
-        # split is the point — every registered linter RUNS, so `lint` would have answered for
-        # all of them and left the dispatch to a `getattr`, which is what this registry's
-        # `capability_module` exists to prevent. Only `fortitude` declares it today.
+        # `provides` / `capability_module` for it when it writes a bundle's files.
+        # `lint` (issue #111) and `lint_rules` (issue #169) left with the `linter` axis in
+        # issue #769.
         #
         # `execution`, `execution_env` and `perf_facts` joined them with issue #289 (R4-b PR-1):
         # the launch gate (`target_profile.hardware_violations`) asks all three, and
@@ -2370,10 +2356,10 @@ class RegistryConsistencyTests(unittest.TestCase):
         # The filter is a no-op over today's declarations (every live record is implemented, by
         # the test above), so replacing it with `backend_ids` survives the suite. Driven with a
         # synthetic record, or the narrowing this function exists for has no witness at all.
-        record = registry.Backend("linter", "zz_named_only", None)
-        with mock.patch.dict(registry._BACKENDS, {("linter", "zz_named_only"): record}):
-            self.assertIn("zz_named_only", registry.backend_ids("linter"))
-            self.assertNotIn("zz_named_only", registry.implemented_backend_ids("linter"))
+        record = registry.Backend("build_system", "zz_named_only", None)
+        with mock.patch.dict(registry._BACKENDS, {("build_system", "zz_named_only"): record}):
+            self.assertIn("zz_named_only", registry.backend_ids("build_system"))
+            self.assertNotIn("zz_named_only", registry.implemented_backend_ids("build_system"))
 
     def test_the_membership_refusal_says_declared_and_lists_the_declared_set(self) -> None:
         """Wording, pinned — because this string reaches a leaf verbatim.
@@ -2470,58 +2456,6 @@ class RegistryConsistencyTests(unittest.TestCase):
                 self.assertTrue(message.strip(), f"{axis}/{value}: refused with an empty message")
                 self.assertIn(value, message)
                 self.assertIn("tools/backends/", message)
-
-    def test_the_lint_gate_keeps_no_preset_list_of_its_own(self) -> None:
-        """One owner, checked at the only place a second one could appear.
-
-        This test used to compare the registry's linter ids against `vps._LINT_ALLOWED_PRESETS`,
-        which was the second owner: comparing two copies keeps them equal but does not remove
-        the copy, and the gate's refusal still spelled its own set instead of carrying the
-        registry's clause. The set is gone and the gate asks `unimplemented_reason` per value, so
-        what is left to pin is that no new list appears — read from the source, since a list that
-        exists but is never consulted would pass any behavioural probe.
-        """
-        source = Path(vps.__file__).read_text(encoding="utf-8")
-        linter_ids = set(registry.backend_ids("linter"))
-        # SEQUENCE literals only. Extending this to dict VALUES was tried and reverted: it
-        # flagged the validator's language -> linter table, which was a legitimate structure
-        # carrying a different fact (which linter a language is linted with). That fact is the
-        # linter backends' own declaration since issue #289 (R4-b PR-2), answered by
-        # `registry.linter_for_language`, and its drift is pinned below.
-        literals = [
-            node.lineno for node in ast.walk(ast.parse(source))
-            if isinstance(node, (ast.Set, ast.List, ast.Tuple))
-            and {getattr(e, "value", None) for e in node.elts} >= linter_ids
-        ]
-        self.assertEqual(
-            [], literals,
-            "a collection in the validator enumerates the linter backends; ask "
-            f"registry.unimplemented_reason instead (line(s) {literals})")
-
-    def test_the_language_to_linter_answer_is_the_linters_own_declaration(self) -> None:
-        """Which linter a language is linted with is declared by each linter (`LANGUAGES` in its
-        `lint` module) and answered by `registry.linter_for_language` (issue #289, R4-b PR-2).
-
-        It was a table in the validator whose VALUES could drift from the registry — review
-        measured dropping the `ruff` member leaving the table producing `ruff` for `python`
-        while the gate refused it, suite green. Now: every implemented language has an answer,
-        every answer is an implemented linter, and no language is declared by two linters."""
-        implemented = set(registry.implemented_backend_ids("linter"))
-        for language in registry.implemented_backend_ids("language"):
-            with self.subTest(language=language):
-                linter = registry.linter_for_language(language)
-                self.assertIsNotNone(
-                    linter, f"implemented language '{language}' has no linter declaring it, so "
-                    "its Generate.gate lint check fails closed on every node")
-                self.assertIn(linter, implemented)
-        declared: dict[str, list[str]] = {}
-        for linter in registry.implemented_backend_ids("linter"):
-            if "lint" not in registry.get("linter", linter).backend_provides:
-                continue
-            for language in registry.capability_module("linter", linter, "lint").LANGUAGES:
-                declared.setdefault(language, []).append(linter)
-        self.assertEqual({}, {k: v for k, v in declared.items() if len(v) > 1})
-        self.assertIn(registry.linter_for_language("mixed"), implemented)
 
     def test_compiled_is_the_backends_declaration(self) -> None:
         """`registry.is_compiled_language` answers the language backend's `COMPILED`, not the
@@ -2674,19 +2608,6 @@ class RegistryConsistencyTests(unittest.TestCase):
                 self.assertTrue(fragments.runner_output_document().strip())
                 self.assertTrue(fragments.generate_rules_document().strip())
 
-    def test_a_language_two_linters_declare_is_refused_not_resolved_by_order(self) -> None:
-        import types
-        pkg = types.ModuleType("zz_second_fortran_linter")
-        pkg.lint = types.ModuleType("zz_second_fortran_linter.lint")
-        pkg.lint.LANGUAGES = ("fortran",)
-        record = registry.Backend("linter", "zzlint", "zz_second_fortran_linter",
-                                  backend_provides=frozenset({"lint"}))
-        with mock.patch.dict(sys.modules, {"zz_second_fortran_linter": pkg}), \
-                mock.patch.dict(registry._BACKENDS, {("linter", "zzlint"): record}):
-            with self.assertRaises(registry.UnsupportedBackend) as ctx:
-                registry.linter_for_language("fortran")
-        self.assertIn("more than one linter", str(ctx.exception))
-
     def test_a_registered_backend_module_lives_under_the_backend_package(self) -> None:
         for axis in registry.AXES:
             for backend_id in registry.backend_ids(axis):
@@ -2730,32 +2651,6 @@ class CapabilityOwnershipTests(unittest.TestCase):
             with self.assertRaises(registry.UnsupportedBackend) as ctx:
                 registry._check_declarations()
         self.assertIn("BOTH", str(ctx.exception))
-
-    def test_each_composite_linter_arm_refuses(self) -> None:
-        """`COMPOSITE_LINTERS` (issue #424) is checked at import: a composite with no record, one
-        whose record is an extracted linter (two invocations under one name), one that composes
-        nothing, and one naming a member that is not a `lint`-extracted linter are each refused,
-        and the message names the offender. The live declaration passes (the other direction)."""
-        registry._check_declarations()
-        extracted_composite = registry.Backend(
-            "linter", "mixed", "tools.backends.linter.fortitude",
-            backend_provides=frozenset({"lint"}))
-        cases = (
-            ("composite with no record", {"zz_comp": ("fortitude",)}, None, "zz_comp"),
-            ("composite that is an extracted linter", None, extracted_composite, "mixed"),
-            ("composite composing nothing", {"mixed": ()}, None, "composes no linter"),
-            ("member with no record", {"mixed": ("fortitude", "zz_absent")}, None, "zz_absent"),
-            ("member without a lint package", {"mixed": ("fortitude", "zz_core")},
-             registry.Backend("linter", "zz_core", None, core_provides=frozenset({"lint"})),
-             "zz_core"),
-        )
-        for label, composites, record, expected in cases:
-            with self.subTest(arm=label), \
-                    mock.patch.dict(registry.COMPOSITE_LINTERS, composites or {}), \
-                    (self._patched(record) if record is not None else contextlib.nullcontext()):
-                with self.assertRaises(registry.UnsupportedBackend) as ctx:
-                    registry._check_declarations()
-                self.assertIn(expected, str(ctx.exception))
 
     def test_a_package_capability_needs_a_place_to_be_reached(self) -> None:
         # W1b. A `backend_provides` entry with no `CAPABILITY_MODULE_ATTR` row is a capability
@@ -2825,11 +2720,11 @@ class CapabilityOwnershipTests(unittest.TestCase):
             with self.assertRaises(registry.UnsupportedBackend) as ctx:
                 registry._check_declarations()
         self.assertIn("unknown capability", str(ctx.exception))
-        # `lint` IS a capability — of the `linter` axis. Declared on a `language` record it must
-        # be refused as a wrong-axis question, not as a missing reach convention.
+        # `syntax_check` IS a capability — of the `compiler` axis. Declared on a `language` record
+        # it must be refused as a wrong-axis question, not as a missing reach convention.
         wrong_axis = registry.Backend(
             "language", "zz_wrong_axis", "tools.backends.language.fortran",
-            backend_provides=frozenset({"lint"}))
+            backend_provides=frozenset({"syntax_check"}))
         with self._patched(wrong_axis):
             with self.assertRaises(registry.UnsupportedBackend) as ctx:
                 registry._check_declarations()
@@ -2868,7 +2763,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
         # that one input must not be one kind of failure at one entry point and another kind at
         # the next, and the second message sends a reader to declare a capability that does not
         # exist. The class is the assertion; the message would pass either way.
-        for capability, ground in (("lint", "axis"), ("zz_not_a_capability", "unknown")):
+        for capability, ground in (("syntax_check", "axis"), ("zz_not_a_capability", "unknown")):
             with self.assertRaises(registry.UnsupportedBackend, msg=capability) as ctx:
                 registry.capability_module("language", "fortran", capability)
             self.assertIn(ground, str(ctx.exception))
@@ -2926,8 +2821,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
         it is knowable: the reachability loop below for the live tree, the seam's refusal, and
         the gates that report that refusal as a violation.
         """
-        for axis, backend_id, capability in (("linter", "fortitude", "lint"),
-                                             ("parallel", "openmp", "parallel_directives"),
+        for axis, backend_id, capability in (("parallel", "openmp", "parallel_directives"),
                                              ("build_system", "make", "control_file")):
             migrated = registry.Backend(
                 axis, backend_id, "tools.backends.language.fortran",
@@ -3435,11 +3329,11 @@ class CapabilityOwnershipTests(unittest.TestCase):
         # separating shape is a record with a capability and NO module, which is the honest
         # state of a value whose job the neutral core does.
         record = registry.Backend(
-            "linter", "zz_inlined_only", None, core_provides=frozenset({"lint"}))
+            "build_system", "zz_inlined_only", None, core_provides=frozenset({"control_file"}))
         with self._patched(record):
             self.assertTrue(record.implemented)
-            self.assertIn("zz_inlined_only", registry.implemented_backend_ids("linter"))
-            self.assertIsNone(registry.unimplemented_reason("linter", "zz_inlined_only"))
+            self.assertIn("zz_inlined_only", registry.implemented_backend_ids("build_system"))
+            self.assertIsNone(registry.unimplemented_reason("build_system", "zz_inlined_only"))
 
     def test_capability_module_normalizes_the_value_like_every_other_entry_point(self) -> None:
         # `capability_module` lower-cases and strips before the lookup, and dropping that

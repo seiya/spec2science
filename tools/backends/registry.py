@@ -15,9 +15,8 @@ It does NOT enforce that the neutral core goes through it — nothing at import 
 where the knowledge belongs, the ratchet says the neutral core is not accumulating more of it.
 
 `extracted=False` is the state of a record whose job the neutral core does itself. Every such
-record today is deliberately neutral rather than a debt — `linter/mixed` is a composite of other
-presets, and `parallel/none`, `hardware/cpu` and `scheduler/none` name the absence of a
-technology — so there is no technology knowledge for a package to hold (the migration that
+record today is deliberately neutral rather than a debt — `parallel/none`, `hardware/cpu` and
+`scheduler/none` name the absence of a technology — so there is no technology knowledge for a package to hold (the migration that
 extracted every other record closed with issue #469). It is not a stub and not a plan — it is a
 member whose module is `None`, so `load()` raises instead of returning something that pretends
 to work.
@@ -152,14 +151,6 @@ AXES: dict[str, Axis] = {
             "and its objects then read (`library_flags`, `library_binary`). The library "
             "knowledge lives on this axis rather than a new one because the compiler driver "
             "chooses the linker and, through it, the dynamic loader's input."
-        ),
-    ),
-    "linter": Axis(
-        name="linter",
-        source="the static-lint step's configured linter",
-        description=(
-            "The static linter the `Generate` lint step runs: its invocation, its rule ids, "
-            "and which of them the prompts ask a leaf to satisfy."
         ),
     ),
     "parallel": Axis(
@@ -316,19 +307,6 @@ CAPABILITIES: dict[str, tuple[tuple[str, ...], str]] = {
          "shared object's load name, and an object's imported and defined symbols and a "
          "library's exported ones, which the post-build library checks read (issue #644)."),
     ),
-    "lint": (
-        ("linter",),
-        "The static-lint step can run this linter and read its findings.",
-    ),
-    "lint_rules": (
-        ("linter",),
-        "This linter states its declared rule set as a document a leaf can be handed, so a "
-        "closed-context leaf can be told which rules its source will be judged by. A separate "
-        "capability from `lint` because running a linter and being able to EXPLAIN its rule set "
-        "to a leaf are different jobs, and a package that does the first does not thereby do "
-        "the second — reaching it through `lint` alone would be the same-named-attribute "
-        "dispatch `capability_module` exists to prevent.",
-    ),
     "parallel_directives": (
         ("parallel",),
         "The host renders this parallel model's directives and knobs into the generated source.",
@@ -431,8 +409,8 @@ CAPABILITIES: dict[str, tuple[tuple[str, ...], str]] = {
 #: This table says WHERE a package re-exports a capability, and NOTHING about who still has an
 #: inlined implementation of it. Two rules were written on the opposite assumption and both were
 #: wrong: keyed by capability, the first axis to migrate `control_file` refused the second axis'
-#: still-inlined declaration; keyed by axis, migrating one `linter` adapter refused the other
-#: three, which are genuinely separate inlined adapters — and that refusal is an ImportError for
+#: still-inlined declaration; keyed by axis, migrating one adapter of an axis refused the other
+#: still-inlined adapters of that axis — and that refusal is an ImportError for
 #: a module the whole tree imports. "Does the neutral core still implement this job for THIS
 #: value" is a fact about the tree, per (axis, value), and no other record carries it. It is not
 #: checkable here; see `docs/BACKEND_BOUNDARY.md` §Design Policy for where it IS caught.
@@ -442,10 +420,6 @@ CAPABILITY_MODULE_ATTR: dict[str, str] = {
     "control_file": "control_file",
     "build_execute": "execute",
     "runner_render": "runner",
-    "lint": "lint",
-    # Same submodule as `lint`, a different declared job — the case this table's docstring
-    # contemplates when it says a package with two capabilities has no single "the module".
-    "lint_rules": "lint",
     "execution_env": "execution",
     # Same submodule name as `execution_env`, on another axis: the `hardware` package's.
     "execution": "execution",
@@ -562,37 +536,6 @@ _BACKENDS: dict[tuple[str, str], Backend] = {
             "compiler", "nvcc", "tools.backends.compiler.nvcc",
             backend_provides=frozenset({"syntax_check", "checked_flags"}),
         ),
-        # Every linter that HAS an invocation now authors it in its own package, and
-        # `tools/build_runtime.py` composes each row through `capability_module`.
-        # What forced each move is the argv itself: a lint rule id, and a compiler-family
-        # argument, are the examples `docs/BACKEND_BOUNDARY.md` §Design Policy gives of knowledge
-        # the neutral core may not hold (issue #111 for the first of them, issue #120 for the
-        # other two).
-        Backend(
-            "linter", "fortitude", "tools.backends.linter.fortitude",
-            backend_provides=frozenset({"lint", "lint_rules"}),
-        ),
-        Backend(
-            "linter", "cppcheck", "tools.backends.linter.cppcheck",
-            backend_provides=frozenset({"lint"}),
-        ),
-        Backend(
-            "linter", "ruff", "tools.backends.linter.ruff",
-            backend_provides=frozenset({"lint"}),
-        ),
-        # The CUDA compiler driver with every warning an error is the `cuda_cpp` lint (issue
-        # #289, R4-b PR-4): the C-family linter misreads a kernel launch.
-        Backend(
-            "linter", "nvcc", "tools.backends.linter.nvcc",
-            backend_provides=frozenset({"lint", "lint_rules"}),
-        ),
-        # `mixed` stays in the neutral core, and the ground is that it has no invocation of its
-        # own: it is a COMPOSITE, defined by the presets it runs in order (`COMPOSITE_LINTERS`
-        # below), and naming an axis value is what the neutral core may do. It holds no rule id, no flag, and no executable name. Issue #120's
-        # acceptance was written as "core_provides={'lint'} appears on no linter record"; this
-        # row is the exception to that wording, and the wording rather than the row is what was
-        # wrong — the rule the migration serves is about knowing, not about naming.
-        Backend("linter", "mixed", None, core_provides=frozenset({"lint"})),
         # Extracted for its launch environment (issue #289, R4-b PR-1): the thread-count
         # variables the runtime reads are this model's knowledge, and until then the build-runtime
         # server set them itself, for `hardware.class == cpu` alone. Its directive knowledge — the
@@ -686,22 +629,6 @@ _BACKENDS: dict[tuple[str, str], Backend] = {
 }
 
 
-#: The linters that run several linters in order, each named by the presets it COMPOSES, in
-#: run order — declared once, here, beside the records (issue #424): the build-runtime server
-#: runs them from this, and
-#: `linter_for_language` answers a composite's own token from it. A composite token is also the
-#: `language` value it lints: `mixed` names a COMPOSITE, not a language any backend implements,
-#: so no linter's `LANGUAGES` can carry it. Naming axis values is what the neutral core may do
-#: (`docs/BACKEND_BOUNDARY.md` §Design Policy); no member's argv or rule is spelled here.
-COMPOSITE_LINTERS: dict[str, tuple[str, ...]] = {"mixed": ("fortitude", "cppcheck")}
-
-
-def composite_linter_members(preset: str) -> tuple[str, ...] | None:
-    """The linters composite `preset` runs, in order, or `None` when `preset` is not a
-    composite (a simple linter, or no linter at all)."""
-    return COMPOSITE_LINTERS.get(str(preset or "").strip().lower())
-
-
 def _check_declarations() -> None:
     """Fail at import on a declaration this module's own vocabulary does not admit.
 
@@ -751,26 +678,6 @@ def _check_declarations() -> None:
                 f"{sorted(backend.backend_provides)} but has no backend package (module=None); "
                 f"a capability implemented in the neutral core belongs in core_provides"
             )
-    # A composite runs its members' own invocations, so each member must be a registered linter
-    # whose package carries `lint`; a member without one would be refused by `capability_module`
-    # mid-run, after the earlier members had executed. A composite that is itself an extracted
-    # linter would answer two invocations under one name. A composite with no record would be
-    # a preset no gate accepts (`unimplemented_reason`), and its record says the neutral core
-    # implements it — which is only true because it has no invocation of its own.
-    for composite, members in COMPOSITE_LINTERS.items():
-        record = _BACKENDS.get(("linter", composite))
-        if record is None or "lint" not in record.core_provides:
-            raise UnsupportedBackend(
-                f"composite linter '{composite}' needs a linter record carrying 'lint' in "
-                f"core_provides; it has no invocation of its own")
-        if not members:
-            raise UnsupportedBackend(f"composite linter '{composite}' composes no linter")
-        for member in members:
-            member_record = _BACKENDS.get(("linter", member))
-            if member_record is None or "lint" not in member_record.backend_provides:
-                raise UnsupportedBackend(
-                    f"composite linter '{composite}' composes '{member}', which is not a linter "
-                    f"whose package declares 'lint' (backend_provides)")
 
 
 _check_declarations()
@@ -915,32 +822,6 @@ def implemented_backend_ids(axis: str) -> tuple[str, ...]:
     return tuple(bid for bid in backend_ids(axis) if _BACKENDS[(axis, bid)].implemented)
 
 
-
-
-def linter_for_language(language: str) -> str | None:
-    """The linter a node of `language` is linted with, or `None` when no linter declares it.
-
-    Answered from each `lint`-capable linter backend's own `LANGUAGES` declaration, so the
-    language -> linter fact is written where the linter's knowledge is (issue #289, R4-b PR-2;
-    it was a table in the post_generate validator, carrying tokens no backend implements). A
-    language two linters declare RAISES: resolving it by order would make the gate run one
-    linter and the launch probe look for whichever the next reader happened to pick.
-
-    Loads the linter packages it asks — the reason this is a function rather than a table built
-    at import (this module imports no backend package at import time)."""
-    normalized = str(language or "").strip().lower()
-    if normalized in COMPOSITE_LINTERS:
-        return normalized
-    matches = [
-        bid for bid in backend_ids("linter")
-        if "lint" in _BACKENDS[("linter", bid)].backend_provides
-        and normalized in capability_module("linter", bid, "lint").LANGUAGES
-    ]
-    if len(matches) > 1:
-        raise UnsupportedBackend(
-            f"language '{language}' is declared by more than one linter ({', '.join(matches)}); "
-            f"a language is linted by exactly one — see docs/BACKEND_BOUNDARY.md")
-    return matches[0] if matches else None
 
 
 def is_compiled_language(language: str) -> bool:

@@ -92,11 +92,6 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
          "description": "Build your tree's bundle with the target's toolchain and the staged "
                         "dependency closure. Returns ok, the return code and the build output.",
          "inputSchema": _NO_ARGUMENTS},
-    "lint":
-        {"name": "lint",
-         "description": "Run the target's static lint over your bundle's sources. Returns ok, "
-                        "the return code and the lint output.",
-         "inputSchema": _NO_ARGUMENTS},
     "syntax_check":
         {"name": "syntax_check",
          "description": "Run the target's syntax-only compiler check over your bundle, "

@@ -354,21 +354,14 @@ and the hand-authored runner of an `infrastructure` node's self-test).
   and that launches nothing, so a consumer's kernel may call it. Every other published operation carries
   no `__global__`, `__device__` or vendor attribute: its device work sits in kernels it launches;
   a kernel is internal, and its name does not start with `<spec_id>__`.
-- **Every warning is an error.** The deterministic `Generate.gate` lint check compiles each
-  source with the host compiler's `-Wall -Wextra -Werror` and `--Werror all-warnings`
-  (`tools/backends/linter/nvcc/lint.py`), under `-std=c++17`. An unused parameter, an unused
-  variable, and a comparison between signed and unsigned integers are therefore failures. Every
-  source is compiled as relocatable device code (`-rdc=true`, as the build compiles it), so a
-  kernel over the device's shared-memory limit is refused at Build's link step rather than by
-  this check.
-- **Intentionally-unused parameters.** When an interface FIXES a parameter the body never reads
-  (a name the §5.1 signature pins), the parameter keeps its name and the body opens with
-  `(void)<name>;`. A parameter no interface fixes — in a helper the leaf itself declared — is
-  deleted from the signature and from every call site instead. An unused local variable is not
-  declared at all.
+- **No warning class is promoted.** The `Generate.gate` syntax stage answers whether a source
+  compiles; a compiler warning fails no gate (the static lint that made every warning an error
+  left `Generate.gate` in issue #769). Every source is compiled as relocatable device code
+  (`-rdc=true`, as the build compiles it), so a kernel over the device's shared-memory limit is
+  refused at Build's link step rather than by the syntax stage.
 - **Only two preprocessor directives.** A leaf-authored source uses `#include "<file>"` /
   `#include <header>` and `#pragma unroll [<argument>]` (in device code only: the host compiler
-  reports it unknown in a host function, which fails the lint), and no other directive — no `#define`, no
+  reports it unknown in a host function), and no other directive — no `#define`, no
   `#if` / `#ifdef` / `#endif`, no other `#pragma` (in particular no diagnostic pragma), no line
   marker — and no `_Pragma` / `__pragma` operator, no `##` and no digraph. Three more rules
   close the same door from the other side:
@@ -385,9 +378,8 @@ and the hand-authored runner of an `infrastructure` node's self-test).
     is read one way by the compiler and another by the static check.
 
   The deterministic `Generate.gate` static check refuses each by presence
-  (`tools/backends/language/cuda_cpp/source.py` `preprocessor_violations`): a suppression pragma
-  would switch the lint off, and a macro or a conditional would make the §5.1 check read another
-  program than the compiler builds. The host-rendered header is not a leaf source and is not
+  (`tools/backends/language/cuda_cpp/source.py` `preprocessor_violations`): a macro or a
+  conditional would make the §5.1 check read another program than the compiler builds. The host-rendered header is not a leaf source and is not
   held to this.
 - **The syntax stage compiles for the target.** The `Generate.gate` syntax check runs
   `nvcc -std=<toolchain.standard> -arch=<hardware.architecture> -Xcompiler -fsyntax-only -rdc=true -c` over

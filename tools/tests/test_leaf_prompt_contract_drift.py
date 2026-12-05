@@ -1255,6 +1255,9 @@ PINNED: dict[str, str] = {
     "leaf-113": "962988b4d2e897532f36404c069f2fbd569cd6dd4544c48d11956e79b331a22e",
     # leaf-114 (issue #757): the harness reviewer states what a finding is and what is not one.
     "leaf-114": "ce5950072fad3871b398894a4730a4069210bb8376a9b968a1d77bf722dbd941",
+    # leaf-115 (issue #769): static lint left `Generate.gate` — four wrapper operations, no lint
+    # rule set seed, producer text states only what a gate still refuses.
+    "leaf-115": "e06b3dde5bd641882fe39a152c7f5260572ab1f5de15e940aebaf60ca3e51d54",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1381,11 +1384,23 @@ PINNED_READER: dict[str, str] = {
     "generate-verify-18@5ea8e52a": "f6ad3bf2d0e5dc538c538469032d813cc8c4878fd624eea484fedac93b9b7c00",
     # the default reviewer's members (`component`, `problem`), and the harness reviewer's
     # (`infrastructure`), whose keys carry the `harness:` prefix (`_pin_key`):
-    "generate-verify-18": "9eb4e1caf0c905b43968b57b186fbf1c654014e9ff10a241c4b63361905cdb42",
+    # generate-verify-18 re-pinned in place by issue #769 under the operator decision OQ-4 (a)
+    # (c-7431171413), behaviour-preserving: the reviewer is told the gate unions the syntax /
+    # static checkers (lint left it); the `cuda_cpp` fragment names the classes the static check
+    # refuses instead of the warnings lint held (OQ-5 (a)). The instruction that follows is
+    # unchanged. The digest it shipped with at 13af67c8:
+    "generate-verify-18@13af67c8": "9eb4e1caf0c905b43968b57b186fbf1c654014e9ff10a241c4b63361905cdb42",
+    "generate-verify-18": "e7e33401d5102ee1235a24014cd785bfb19a130aec1d4f69c4bbc1baf687a665",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
-    "harness:generate-verify-harness-19": "e32da5bbd296dc34b363f5a8405867a0942142ff0532dc2a42a937f9498ff091",
+    # harness:generate-verify-harness-19 re-pinned in place by issue #769 under the operator decision OQ-4 (a)
+    # (c-7431171413), behaviour-preserving: the reviewer is told the gate unions the syntax /
+    # static checkers (lint left it); the `cuda_cpp` fragment names the classes the static check
+    # refuses instead of the warnings lint held (OQ-5 (a)). The instruction that follows is
+    # unchanged. The digest it shipped with at 13af67c8:
+    "harness:generate-verify-harness-19@13af67c8": "e32da5bbd296dc34b363f5a8405867a0942142ff0532dc2a42a937f9498ff091",
+    "harness:generate-verify-harness-19": "c59b0981236a4c1e33f2fe6f691a5bcfd04756a9d2e9223a419607c39636dc08",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",
@@ -1494,24 +1509,11 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         "runner_output_contract_document": (
             Path(wc.__file__).resolve().parents[1]
             / "docs" / "workflow" / "RUNNER_OUTPUT_CONTRACT.md").read_text(encoding="utf-8"),
-        # The static lint rule set as the harness producer is shown it. A leaf INPUT like the
-        # slices beside it, and the one member that comes from a BACKEND rather than a document:
-        # adding a code to `RULE_CODES` changes what the leaf is told, which is a contract change
-        # and has to bump the version rather than ship silently.
+        # PER LANGUAGE, derived from the registry (issue #289, R4-b PR-4): every language that
+        # declares `prompt_fragments` (the capability a launch of that language composes its
+        # prompts with) contributes its entry to this member and the ones below, so a `cuda_cpp`
+        # leaf's gate guards and runner-output binding cannot change with the digest unmoved.
         #
-        # PER LANGUAGE, derived from the registry (issue #289, R4-b PR-4): until the second
-        # language this member and the ones below named the Fortran backend's modules, so a
-        # `cuda_cpp` leaf's rule set, gate guards and runner-output binding could change with
-        # the digest unmoved. Every language that declares `prompt_fragments` (the capability a
-        # launch of that language composes its prompts with) contributes its entry; the linter
-        # is the one `registry.linter_for_language` resolves for it, as `_gate_lint_check` and
-        # the prompt assembly both do.
-        "lint_rules_document": {
-            language: _registry.capability_module(
-                "linter", _registry.linter_for_language(language), "lint_rules"
-            ).lint_rules_document()
-            for language in _prompt_languages()
-        },
         # The `Legality and gate guards` SLICE of the language's generate rules, which the
         # `harness` producer is seeded (`gate_guards.md`), read as production reads it
         # (`Conductor._generate_rules_text`, then `_gate_guards_section`): so a rewired read, a moved
@@ -1661,7 +1663,6 @@ ADVISORY_MEMBERS: frozenset[str] = frozenset({
     "system_prompts/producing",
     "tool_surface_text/producing",
     "gate_guards_section",
-    "lint_rules_document",
     "exemplar_gate_drift_note",
     "dependency_surface_render",
 })
@@ -1745,7 +1746,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
             "prompt_templates/backends/, the two workshop system prompts, a <tool_surface> row, "
             "the cut-read or schema-repair scope paragraph, the document fence, the "
             "verdict-repair slots, the codex reading helper, the HTTP "
-            "file-tool declarations, the language backends' lint rules, gate-guard section, "
+            "file-tool declarations, the language backends' gate-guard section, "
             "runner-output binding or exemplar note, or an inlined document slice — "
             "phase_02_generate.md's severity rubric, "
             "the whole of RUNNER_OUTPUT_CONTRACT.md, or the fixed text of "
@@ -1897,14 +1898,12 @@ class PurePromptContractDriftTests(unittest.TestCase):
         base = _digest()
         from unittest import mock
         prompts = _registry.capability_module("language", "cuda_cpp", "prompt_fragments")
-        lint = _registry.capability_module("linter", "nvcc", "lint_rules")
         for label, target, attribute, value in (
                 ("gate guards", prompts, "generate_rules_document",
                  lambda: _with_a_gate_guard(prompts.GENERATE_RULES_DOCUMENT.read_text(
                      encoding="utf-8"))),
                 ("runner-output binding", prompts, "runner_output_document", lambda: "changed"),
-                ("exemplar gate-drift note", prompts, "EXEMPLAR_GATE_DRIFT_NOTE", "changed"),
-                ("lint rule set", lint, "lint_rules_document", lambda: "changed")):
+                ("exemplar gate-drift note", prompts, "EXEMPLAR_GATE_DRIFT_NOTE", "changed")):
             with self.subTest(label=label), mock.patch.object(target, attribute, value):
                 self.assertNotEqual(base, _digest())
 
@@ -1916,7 +1915,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
     def test_each_member_class_of_the_union_moves_the_digest(self) -> None:
         """Issue #534 PR-J4-b's union: each class of leaf-read text — a template (the escalate
         diagnostician's), a fragment file, a document slice, a tool-surface row, a system
-        prompt, the codex reading helper, an HTTP tool declaration, a lint rule set and a
+        prompt, the codex reading helper, an HTTP tool declaration and a
         gate-guards section — is witnessed by changing it and watching the digest move."""
         from unittest import mock
         base = _digest()
@@ -1930,8 +1929,6 @@ class PurePromptContractDriftTests(unittest.TestCase):
             return read_text
 
         fortran = _registry.capability_module("language", "fortran", "prompt_fragments")
-        lint = _registry.capability_module(
-            "linter", _registry.linter_for_language("fortran"), "lint_rules")
         for label, patcher in (
                 ("escalate template", mock.patch.object(
                     Path, "read_text", _patched("workshop_escalate_diagnose.txt"))),
@@ -1957,8 +1954,6 @@ class PurePromptContractDriftTests(unittest.TestCase):
                     ort, "PURE_REPAIR_SCOPE_PARAGRAPH", "changed")),
                 ("document fence", mock.patch.object(
                     leaf_contract, "PURE_DOC_FENCE_END", "changed")),
-                ("lint rule set", mock.patch.object(lint, "lint_rules_document",
-                                                    lambda: "changed")),
                 ("gate guards", mock.patch.object(
                     fortran, "generate_rules_document",
                     lambda: _with_a_gate_guard(fortran.GENERATE_RULES_DOCUMENT.read_text(
