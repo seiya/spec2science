@@ -2321,6 +2321,11 @@ class ComposingInitEndToEndTest(unittest.TestCase):
             "a labelled entry after a semicolon": (
                 text.replace(call, call + "    u = 1.0_dp; 10 entry cmp_sub_again(nx)\n"),
                 "an `entry` statement"),
+            # Review round 2 (Codex): a `!$` line the reader cannot take as code made the
+            # `!$`-as-code parse fail, and the refusal returned before reading the `entry`.
+            "an entry beside an unreadable conditional line": (
+                text.replace(call, call + "    entry cmp_sub_again(nx)\n    !$ end do\n"),
+                "an `entry` statement"),
         }
         for label, (model, phrase) in mutants.items():
             with self.subTest(mutant=label):
