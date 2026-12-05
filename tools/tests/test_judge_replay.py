@@ -442,10 +442,12 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
                          {"tests_document": [{"old": old, "new": new}]})
 
     def test_the_record_reaches_init_ascii_escaped_and_whole(self) -> None:
-        """Issue #718 round 1: `init` decodes its stdin with `PYTHONIOENCODING` when the
-        operator sets one, so a non-ASCII record encoded in the locale's codec was stored
-        garbled under `latin-1`. The record is sent ASCII-escaped, which every such codec
-        decodes alike."""
+        """Issue #718: `init` decodes its stdin with `PYTHONIOENCODING` when the operator sets
+        one, so a non-ASCII record sent in the locale's codec would be stored garbled under
+        `latin-1` (the branch's first form did that; `main`'s argv form failed loudly). The
+        record is sent ASCII-escaped, which every ASCII-compatible codec decodes alike. The
+        `isascii` assertion is the pin: this row runs `init` in-process, where no codec step
+        happens, so the stored-record assertion checks only that the escapes decode back."""
         inputs: list[str] = []
 
         def spy(root, env, args, *, input=None):
