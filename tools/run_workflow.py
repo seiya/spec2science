@@ -535,7 +535,8 @@ def _build_invocation_record(
     return record
 
 
-def _runtime_command(repo_root: Path, env: dict[str, str], args: list[str]) -> RuntimeResult:
+def _runtime_command(repo_root: Path, env: dict[str, str], args: list[str],
+                     *, input: str | None = None) -> RuntimeResult:
     command = ["python3", framework_tool("orchestration_runtime.py"), *args]
     completed = subprocess.run(
         command,
@@ -544,6 +545,7 @@ def _runtime_command(repo_root: Path, env: dict[str, str], args: list[str]) -> R
         text=True,
         capture_output=True,
         check=False,
+        input=input,
     )
     if completed.returncode != 0:
         stderr = completed.stderr.strip()

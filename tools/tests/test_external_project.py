@@ -222,19 +222,23 @@ class OperatorToolRootTests(unittest.TestCase):
         class _Stop(Exception):
             pass
 
-        def runtime(repo_root, env, args):
+        def runtime(repo_root, env, args, *, input=None):
             if args[0] != "init":
                 raise _Stop(args[0])
-            return real(repo_root, env, args)
+            return real(repo_root, env, args, input=input)
 
         source = types.SimpleNamespace(meta={"spec_ref": _HARNESS, "source_dependency_ref": ""})
+        # The child reads the record from its stdin (issue #718): it must arrive whole.
+        invocation = {"kind": "judge_replay", "label": "stdin probe"}
         with mock.patch.object(rw, "_runtime_command", side_effect=runtime), \
                 mock.patch.object(jr, "finish_replay_orchestration"), \
                 self.assertRaises(_Stop):
             jr.create_replay_orchestration(self.proj, source,
-                                           load_llm_config(self.proj / "llm.yaml"), {})
+                                           load_llm_config(self.proj / "llm.yaml"), invocation)
         metas = list((self.proj / "workspace" / "orchestrations").glob("*/orchestration_meta.json"))
         self.assertEqual(len(metas), 1, metas)
+        meta = json.loads(metas[0].read_text(encoding="utf-8"))
+        self.assertEqual(meta.get("invocation"), invocation)
 
 
 class RecordedCommandTests(unittest.TestCase):
