@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `test_profile_id`: `dynamics_shallow_water_boundary_2d_periodic_copy_l0`
-- `test_profile_version`: `0.5.0`
+- `test_profile_version`: `0.6.0`
 - `status`: `draft`
 - `spec_ref.spec_kind`: `component`
 - `spec_ref.spec_id`: `dynamics_shallow_water_boundary_2d_periodic_copy`
@@ -10,7 +10,7 @@
 - `spec_ref.controlled_spec_path`: `spec/component/dynamics/shallow_water/dynamics_shallow_water_boundary_2d_periodic_copy/controlled_spec.md`
 
 ## 1. Test purpose
-This suite verifies the published `operation` `dynamics_shallow_water_boundary_2d_periodic_copy__apply` at `L0`: the `x`-direction and `y`-direction periodic ghost-cell mapping (the `y` ghost rows including the corner ghost cells) at the ghost widths `ng=1` and `ng=2`, the three symmetry pairs the mapping admits, the smallest valid grid, a large grid, and the input guard for each invalid input of the Controlled Spec §4 alone at its boundary (`ny<2`, `nx<2`, `ng<1`).
+This suite verifies the published `operation` `dynamics_shallow_water_boundary_2d_periodic_copy__apply` at `L0`: the `x`-direction and `y`-direction periodic ghost-cell mapping (the `y` ghost rows including the corner ghost cells) at the ghost widths `ng=1` and `ng=2`, the three symmetry pairs the mapping admits, the smallest valid grid, the ghost width equal to each interior extent (the inclusive edge of `ng>nx` and `ng>ny`), a large grid, and the input guard for each invalid input of the Controlled Spec §4 alone at its boundary (`ny<2`, `nx<2`, `ng<1`, `ng>nx`, `ng>ny`, and each padded extent both one above and one below `n+2*ng`).
 
 The mapping admits four transformations (`docs/TESTS.md` §Symmetry pairs); the suite carries three of them as pairs and states why it does not carry the fourth, the translation. The **axis exchange**: the padded field transposed, with `nx` and `ny` and `nx_total` and `ny_total` exchanged, maps to the transposed output; the transposed case runs the `x` wrap over what were the base's columns and the `y` wrap over what were its rows, and the exchanged extents bound each loop of the mapping by the other extent. The **mirrors**: the padded field reversed along the first array axis, and along the second, maps to the reversed output; the reversed case fills each left ghost column from what was the base's right interior edge and each bottom ghost row from what was its top interior edge. The mapping is linear in the field and is applied to one field at a time, so the sign reversal of the mirrored momentum component commutes with it and the mirror pairs are judged without it. The **translation** of the periodic interior is admitted by the mapping but is not a transformation of the padded array: a cyclic shift of the padded extent is not the shift of the periodic interior, whose period is `nx` (or `ny`), not `nx_total` (or `ny_total`). The suite carries no translation pair; the `problem` that composes this mapping carries the translation of the whole state.
 
@@ -23,8 +23,9 @@ The mapping admits four transformations (`docs/TESTS.md` §Symmetry pairs); the 
   Under either reversal and under the transpose the sentinel ghost cells stay ghost cells.
 - `l0_ng2` is the grid of `l0_ng1` at the next ghost width: `nx=4`, `ny=3`, `ng=2`, `nx_total=8`, `ny_total=7`, with the interior `U_in(i,j) = 10*i + j` and the ghost cells the sentinel, so that the ghost width enters every index of the mapping.
 - `l0_min_grid` is the smallest valid grid: `nx=2`, `ny=2`, `ng=1`, `nx_total=4`, `ny_total=4`, with the interior `U_in(i,j) = 10*i + j` and the ghost cells the sentinel. A guard written `nx>2` or `ny>2` refuses it.
+- `l0_ng_eq_nx` and `l0_ng_eq_ny` are the valid grids at the inclusive edge of the clauses `ng>nx` and `ng>ny`: `l0_ng_eq_nx` uses `nx=2`, `ny=3`, `ng=2`, `nx_total=6`, `ny_total=7`, and `l0_ng_eq_ny` uses `nx=3`, `ny=2`, `ng=2`, `nx_total=7`, `ny_total=6`, each with the interior `U_in(i,j) = 10*i + j` and the ghost cells the sentinel. Each wrap of width `ng` there reads every interior line along its axis, so a guard written `ng>=nx` or `ng>=ny` refuses one of them.
 - `l0_large_grid` is a large grid: `nx=256`, `ny=256`, `ng=1`, `nx_total=258`, `ny_total=258`, with the interior `U_in(i,j) = 1000*i + j`, pairwise distinct at these extents, and the ghost cells the sentinel. An upper limit on `nx` or `ny` that no clause of the Controlled Spec §4 states refuses it, and the `problem`s that compose this mapping run at such extents.
-- The abnormal cases use the interior and sentinel filling of the normal cases, and each violates one clause of the Controlled Spec §4 alone, at its boundary. `l0_invalid_ny` uses `ny=1` with `nx=4`, `ng=1`, `nx_total=6`, `ny_total=3`. `l0_invalid_nx` uses `nx=1` with `ny=3`, `ng=1`, `nx_total=3`, `ny_total=5`. `l0_invalid_ng` uses `ng=0` with `nx=4`, `ny=3`, `nx_total=4`, `ny_total=3`; every cell of its field is interior.
+- The abnormal cases use the interior and sentinel filling of the normal cases, and each violates one clause of the Controlled Spec §4 alone, at its boundary. `l0_invalid_ny` uses `ny=1` with `nx=4`, `ng=1`, `nx_total=6`, `ny_total=3`. `l0_invalid_nx` uses `nx=1` with `ny=3`, `ng=1`, `nx_total=3`, `ny_total=5`. `l0_invalid_ng` uses `ng=0` with `nx=4`, `ny=3`, `nx_total=4`, `ny_total=3`; every cell of its field is interior. `l0_invalid_ng_over_nx` uses `ng=3` with `nx=2`, `ny=4`, `nx_total=8`, `ny_total=10` (`ng>nx`, `ng<=ny`), and `l0_invalid_ng_over_ny` uses `ng=3` with `nx=4`, `ny=2`, `nx_total=10`, `ny_total=8` (`ng>ny`, `ng<=nx`). The four padded-extent cases use `nx=4`, `ny=3`, `ng=1`: `l0_invalid_nx_total_above` with `nx_total=7`, `ny_total=5` (`U_in` allocated `7` × `5`, one column too many), `l0_invalid_nx_total_below` with `nx_total=5`, `ny_total=5` (`5` × `5`, one column too few), `l0_invalid_ny_total_above` with `nx_total=6`, `ny_total=6` (`6` × `6`), and `l0_invalid_ny_total_below` with `nx_total=6`, `ny_total=4` (`6` × `4`). In these four, `U_in(i,j) = 10*i + j` at every position with `ng+1 <= i <= ng+nx` and `ng+1 <= j <= ng+ny` that the array holds, and the sentinel at every other position. Each padded extent is violated on both sides, so that a guard written as an inequality (`nx_total<=nx+2*ng`) accepts the too-small case.
 - Before the call the state holds `U_in` as above and `U_out` holds the literal `-999` at every element, its pre-call content: `U_out` is an operation-only output, so an element the `operation` does not write is captured as `-999` and fails every judgment of §6 over `U_out`.
 
 ## 3. Execution-control rules
@@ -52,13 +53,13 @@ The host-rendered driver calls the `operation` once per case on the case's state
   - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
   - `expected_outcome`: `pass`
   - `quantities`: `grid_valid`, `x_wrap_residual`
-  - `judgment`: on `l0_ng1`, its three transformed cases, `l0_ng2`, `l0_min_grid` and `l0_large_grid`, `grid_valid == 1` and, for every interior row `j` and every `k` in `1..ng`, the `x` ghost cells satisfy `U_out(k,j) = U_in(k+nx,j)` and `U_out(ng+nx+k,j) = U_in(ng+k,j)` exactly, and the interior cells satisfy `U_out(i,j) = U_in(i,j)` exactly (`x_wrap_residual == 0`). The cross-target judgment is applied: `cross_target_state_agreement` over `U_out` is `<= 1e-12`.
+  - `judgment`: on `l0_ng1`, its three transformed cases, `l0_ng2`, `l0_min_grid`, `l0_ng_eq_nx`, `l0_ng_eq_ny` and `l0_large_grid`, `grid_valid == 1` and, for every interior row `j` and every `k` in `1..ng`, the `x` ghost cells satisfy `U_out(k,j) = U_in(k+nx,j)` and `U_out(ng+nx+k,j) = U_in(ng+k,j)` exactly, and the interior cells satisfy `U_out(i,j) = U_in(i,j)` exactly (`x_wrap_residual == 0`). The cross-target judgment is applied: `cross_target_state_agreement` over `U_out` is `<= 1e-12`.
 - `test_id`: `l0_periodic_y_wrap_pass`
   - `level`: `L0`
   - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
   - `expected_outcome`: `pass`
   - `quantities`: `grid_valid`, `y_wrap_residual`
-  - `judgment`: on `l0_ng1`, its three transformed cases, `l0_ng2`, `l0_min_grid` and `l0_large_grid`, `grid_valid == 1` and, for every column `i` in `1..nx_total` (the `x` ghost columns included) and every `k` in `1..ng`, the `y` ghost cells satisfy `U_out(i,k) = U_in(p(i),k+ny)` and `U_out(i,ng+ny+k) = U_in(p(i),ng+k)` exactly (`y_wrap_residual == 0`), where `p(i) = i` for an interior column, `p(k) = k+nx` and `p(ng+nx+k) = ng+k` for the `x` ghost columns: the `y` mapping is applied after the `x` mapping (Controlled Spec §3), so a corner ghost cell holds the periodic image of the interior along both axes and no cell of `U_out` holds the sentinel. The cross-target judgment is applied: `cross_target_state_agreement` over `U_out` is `<= 1e-12`.
+  - `judgment`: on `l0_ng1`, its three transformed cases, `l0_ng2`, `l0_min_grid`, `l0_ng_eq_nx`, `l0_ng_eq_ny` and `l0_large_grid`, `grid_valid == 1` and, for every column `i` in `1..nx_total` (the `x` ghost columns included) and every `k` in `1..ng`, the `y` ghost cells satisfy `U_out(i,k) = U_in(p(i),k+ny)` and `U_out(i,ng+ny+k) = U_in(p(i),ng+k)` exactly (`y_wrap_residual == 0`), where `p(i) = i` for an interior column, `p(k) = k+nx` and `p(ng+nx+k) = ng+k` for the `x` ghost columns: the `y` mapping is applied after the `x` mapping (Controlled Spec §3), so a corner ghost cell holds the periodic image of the interior along both axes and no cell of `U_out` holds the sentinel. The cross-target judgment is applied: `cross_target_state_agreement` over `U_out` is `<= 1e-12`.
 - `test_id`: `l0_symmetry_pairs_pass`
   - `level`: `L0`
   - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
@@ -86,6 +87,48 @@ The host-rendered driver calls the `operation` once per case on the case's state
   - `xfail_condition`: `ng<1`
   - `quantities`: `grid_valid`
   - `judgment`: on `l0_invalid_ng`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_ng_over_nx_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `ng>nx`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_ng_over_nx`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_ng_over_ny_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `ng>ny`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_ng_over_ny`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_nx_total_above_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `nx_total>nx+2*ng`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_nx_total_above`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_nx_total_below_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `nx_total<nx+2*ng`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_nx_total_below`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_ny_total_above_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `ny_total>ny+2*ng`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_ny_total_above`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_ny_total_below_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_periodic_copy__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `ny_total<ny+2*ng`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_ny_total_below`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
 
 ## 7. Pass/fail aggregation rules
 - `per_test.pass_rule`: `pass` when every predicate of the test holds.

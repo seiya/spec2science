@@ -58,6 +58,7 @@ Place **0. Meta information** at the top. The subsequent sections are fixed per 
 - Required statement: state the domain type and the boundary-condition algorithm in prose.
 - Required statement: state the items that are variable as runtime inputs (`runtime inputs`).
 - Required statement: state that at verification time `tests` provides a partial profile of the runtime input.
+- A boundary algorithm that fills ghost cells, or an operation that takes an array with ghost cells, states the clauses of §"Ghost-extended arrays" below that apply to it.
 
 4. **Dependent `component` and adopted `profile`**
 - Required statement: state the adopted `profile_id` and the `component_id` it selects, the application order, and the compatibility constraints.
@@ -98,6 +99,7 @@ Place **0. Meta information** at the top. The subsequent sections are fixed per 
 
 4. **Failure conditions and constraints**
 - Required statement: state the judgment conditions for invalid input, the error-termination conditions, and the handling of out-of-tolerance.
+- An operation that takes an array with ghost cells states the clauses of §"Ghost-extended arrays" below that apply to it.
 
 5. **Public API and compatibility**
 - Required statement: state the published `operation_id` list (each a backtick span carrying the `<spec_id>__` prefix — a **language-neutral DSL identifier**, the `__` separator a DSL convention the language backend maps 1:1 to a generated symbol), the `major` / `minor` update rules, and the backward-compatibility policy.
@@ -115,6 +117,16 @@ Place **0. Meta information** at the top. The subsequent sections are fixed per 
 
 9. **AD preparation information**
 - Required statement: state the non-differentiable operations, gradient-excluded operations, and branching rules.
+
+### Ghost-extended arrays
+A `spec` whose operation takes an array with ghost cells states the following ([issue #730](https://github.com/seiya/spec2science/issues/730)). Each clause is that `spec`'s own text: no shared document is composed into it, so a reader of the `spec` reads every clause that binds the operation.
+- **Layout.** Along an axis with interior extent `n` and ghost width `ng`, the padded extent is `n + 2*ng` and the interior is the positions `ng+1 .. ng+n`. A `spec` with another layout states it in its input/output contract.
+- **Every admitted value has a defined result.** For each extent and each ghost width, the operation definition defines the result for every value the failure conditions admit. A value it does not define is stated as invalid input, or as outside a caller precondition the `spec` states, with the result there undefined (`docs/TESTS.md` §Coverage rules per `spec_kind`: a value outside a caller precondition is not asked).
+- **An operation that fills ghost cells from interior cells of the same axis** (a periodic image, a mirror) states `ng > n` as invalid input on that axis: a fill of width `ng` reads `ng` interior lines.
+- **An operation that only reads ghost cells its caller filled** states the smallest `ng` its stencil reads and does not refuse `ng > n`: a block of one cell with a wider ghost margin is a valid input (`docs/TESTS.md`, `min_block` of the `distribute` line).
+- **A padded extent that is an argument** is invalid input when it differs from `n + 2*ng` (or from the extent of the layout the `spec` states instead). A padded extent that the `dims` of §5.1 fix cannot differ, and nothing is stated for it. A padded extent that is the size of an array argument with no `dims` (its shape taken from the caller's array) is a caller precondition: the `spec` states it in its input/output contract and states that the result for another size is undefined.
+- **On violation** the operation refuses as it refuses its other invalid inputs (for an operation with a logical result, the result is false), reads no element of a field, and the `spec` states what the outputs then hold or that they are undefined.
+- `tests.md` carries the guard cases of each clause (`docs/TESTS.md` §Coverage rules per `spec_kind`, guard coverage).
 
 ### Required sections of a `profile spec`
 A `profile spec` has FIVE sections and no `tests.md`: nothing is generated or executed for it (issue #175).

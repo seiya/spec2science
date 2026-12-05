@@ -31,7 +31,7 @@ u_{-1}=u_{nx-1},\quad u_{nx}=u_0
 $$
 
 ## 4. Failure conditions and constraints
-Treat `nx<2` and `ng<1` as invalid input and an error.
+Treat `nx<2`, `ng<1`, and `ng>nx` as invalid input and an error: `guard_pass` is false, `u_out` is not defined, and no element of `u_in` is read. `ng>nx` is invalid as it is for every operation that fills ghost cells from interior cells of the same axis (`docs/CONTROLLED_SPEC.md` §Ghost-extended arrays): a ghost region wider than the period would hold more than one image of an interior cell, and the 2D sibling `dynamics_shallow_water_boundary_2d_periodic_copy` refuses the same width. §3's formula is applied on `ng<=nx` only. The padded extent is not an argument: `u_in` and `u_out` hold `nx + 2*ng` elements by the caller's precondition (§2), which no clause refuses; for arrays of another size the result is undefined.
 
 ## 5. Public API and compatibility
 The only published `operation_id` is `dynamics_advection_diffusion_boundary_1d_periodic_copy__apply`. On a `major` compatibility break, separate the `spec_id`.
@@ -88,7 +88,7 @@ Forbid automatic fallback to a non-periodic boundary. Forbid realising the mappi
 Require recording the adoption result in `component_catalog.yaml` and, by the host, in the adopting `spec`'s `<ir_ref>/dependency_graph.json` (`all_nodes`, at the resolved `version`).
 
 ## 8. tests reference
-The corresponding `tests.md` is `spec/component/dynamics/advection_diffusion/dynamics_advection_diffusion_boundary_1d_periodic_copy/tests.md`, with `test_profile_version` of `0.5.0`.
+The corresponding `tests.md` is `spec/component/dynamics/advection_diffusion/dynamics_advection_diffusion_boundary_1d_periodic_copy/tests.md`, with `test_profile_version` of `0.6.0`.
 
 ## 9. AD preparation information
 `ad_readiness.enabled` is `true`. The periodic-index wrap is made explicit as a discrete operation.
