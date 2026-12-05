@@ -26,7 +26,6 @@ from unittest import mock
 from tools.tests.target_fixtures import provides_for
 import tools.codegen_bundle as cb
 import tools.orchestration_runtime as ort
-from tools.tests.target_fixtures import composed_pure_template
 import tools.workflow_conductor as wc
 import tools.validate_pipeline_semantics as vps
 from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
@@ -688,7 +687,6 @@ class WorkshopWrapperContextTests(unittest.TestCase):
                 self.refs, self.c._build_leaf_bundle_graph(self.refs, doc)))
 
     def test_the_toolchain_facts_are_the_gates(self) -> None:
-        self.assertEqual(self.ctx.lint_preset, _backend_registry.linter_for_language("fortran"))
         self.assertEqual(self.ctx.syntax_compiler, str(_backend_registry.capability_module(
             "language", "fortran", "bundle_facts").MANDATORY_SYNTAX_COMPILER))
         self.assertEqual(self.ctx.control_file_basename,
@@ -852,15 +850,13 @@ class WorkshopWrapperContextTests(unittest.TestCase):
 
     def test_the_toolchain_roots_cover_every_program_a_run_starts(self) -> None:
         import tools.orchestration_runtime as ort_mod
-        from tools.build_runtime import lint_preset_executables
 
         with mock.patch.object(ort_mod, "wrapper_toolchain_ro_roots",
                                return_value=["/opt/x"]) as spy:
             ctx = self._freeze()
         executables, repo_root = spy.call_args.args
         tc = self.c._read_toolchain(self.refs)
-        for program in ("make", wc.build_compiler(tc), *lint_preset_executables(
-                ctx.lint_preset)):
+        for program in ("make", wc.build_compiler(tc)):
             self.assertIn(program, executables)
         self.assertEqual(repo_root, self.repo)
         self.assertEqual(ctx.toolchain_ro_roots, ("/opt/x",))
@@ -2455,10 +2451,9 @@ class PureColdRepairPromptTests(unittest.TestCase):
         text = ort._render_leaf_repair_prompt(self._req())
         self.assertIn("Output contract", text)
         self.assertIn("Authoring rules", text)
-        # Rule (2)'s subject, which inverted with issue #111: the template used to MANDATE
-        # `! allow(C003)` and now forbids every allow directive, so the literal that pins the
-        # rule's presence is the prohibition rather than the directive.
-        self.assertIn("--ignore-allow-comments", text)
+        # Rule (2)'s heading pins the rule's presence (issue #769 removed the lint directive
+        # prohibition that pinned it before).
+        self.assertIn("The `implicit none` form", text)
 
     @staticmethod
     def _repair_loop_pairs() -> list[tuple[str, str, str]]:
@@ -2561,20 +2556,7 @@ class PureColdRepairPromptTests(unittest.TestCase):
         # The resumed session already holds the launch prompt's static prefix.
         text = ort._render_leaf_repair_prompt(self._req(warm_resume=True))
         self.assertNotIn("Authoring rules", text)
-        self.assertNotIn("--ignore-allow-comments", text)
-
-    def test_style_lint_distills_c072_character_dummy_widths(self) -> None:
-        # Fail #1 (orch_9a5fe93e): the leaf authored `character(len=*), intent(out)` and
-        # burned a retry on fortitude C072. The doc-blind producer learns the rule only if the
-        # launch template states it. The `status` dummy this rule's example named went with
-        # `checks_compute` (issue #582); the rule itself holds of any such dummy a module declares.
-        template = composed_pure_template("workshop generate.generate")
-        start = template.index("(1) Style lint")
-        end = template.index("\n(2)", start)
-        style = template[start:end]
-        self.assertIn("C072", style)
-        self.assertIn("give every character `intent(out)`/`intent(inout)` dummy an EXPLICIT "
-                      "length", style)
+        self.assertNotIn("The `implicit none` form", text)
 
 
 # ======================================================================================
@@ -2932,71 +2914,6 @@ class PureHarnessShapeTests(unittest.TestCase):
             self.c._leaf_bundle_violation_inputs(self.refs)["harness_provided"]))
         self.assertIn("distributed_state@2", shown["manifests"][0]["provides"])
 
-    def test_the_lint_rule_set_reaches_the_leaf_from_the_BACKEND(self) -> None:
-        """The rules §5 does not state (round 4 measured four of seven missing) reach the leaf
-        only here, and they come from the backend that IMPOSES them rather than from prose in a
-        neutral-core template — which is the placement `docs/BACKEND_BOUNDARY.md` prescribes and
-        the reason they were absent.
-
-        Pinned by IDENTITY against the backend's own renderer and by the property that matters:
-        every code the gate selects is named in what the leaf is shown. A test that only checked
-        non-emptiness is what let the previous document ship unnoticed."""
-        from tools.backends.linter.fortitude import lint as fortitude
-        ctx = self.c._build_leaf_harness_context(self.refs)
-        self.assertEqual(ctx["lint_rules_document"], fortitude.lint_rules_document())
-        for code in fortitude.RULE_CODES:
-            self.assertIn(code, ctx["lint_rules_document"], code)
-            self.assertIn(fortitude.RULE_NAMES[code], ctx["lint_rules_document"], code)
-        # The four this branch's round 4 measured as unreachable, named so a reader can see the
-        # defect this row closes rather than re-deriving it.
-        for code in ("C011", "C122", "C131", "PORT011"):
-            self.assertIn(code, ctx["lint_rules_document"])
-
-    def test_the_lint_rule_set_fails_CLOSED_when_the_backend_cannot_answer(self) -> None:
-        """Every branch of the resolution raises a NAMED reason rather than degrading: a leaf
-        that is not shown the rule set cannot satisfy it, so an empty slot is the defect, not a
-        smaller prompt. The caller turns each into `pure_context_assembly_failed`."""
-        from tools.backends.linter.fortitude import lint as fortitude
-        from tools.backends import registry as backend_registry
-        with mock.patch.object(backend_registry, "linter_for_language", lambda language: None):
-            with self.assertRaises(RuntimeError) as caught:
-                self.c._build_leaf_harness_context(self.refs)
-        self.assertIn("pure_lint_rules_document_unavailable", str(caught.exception))
-        with mock.patch.object(fortitude, "lint_rules_document", lambda: "   "):
-            with self.assertRaises(RuntimeError) as caught:
-                self.c._build_leaf_harness_context(self.refs)
-        self.assertIn("pure_lint_rules_document_unavailable", str(caught.exception))
-        with mock.patch.object(fortitude, "lint_rules_document", None):
-            with self.assertRaises(RuntimeError) as caught:
-                self.c._build_leaf_harness_context(self.refs)
-        self.assertIn("states no declared rule set", str(caught.exception))
-        # The FOURTH branch, which a round-5 sweep found unwitnessed while the commit message
-        # asserted "four named failure modes, all RAISING": a preset whose package does not
-        # DECLARE the `lint_rules` capability. Replacing the registry refusal with a silent
-        # fallback to fortitude survived every test file until this row.
-        with mock.patch.object(backend_registry, "linter_for_language",
-                               lambda language: "cppcheck"):
-            with self.assertRaises(RuntimeError) as caught:
-                self.c._build_leaf_harness_context(self.refs)
-        self.assertIn("pure_lint_rules_document_unavailable", str(caught.exception))
-        self.assertIn("cppcheck", str(caught.exception))
-
-    def test_the_lint_rule_set_is_resolved_from_THIS_NODE_S_language(self) -> None:
-        """The docstring's load-bearing claim — the leaf is shown the rules its own source will
-        be checked against — rests on the language being READ, and a round-5 sweep found
-        hardcoding it to `"fortran"` survived every test file. The preset table is keyed by
-        language, so the witness varies the language and requires the resolution to follow."""
-        # The language is the TARGET's (issue #284): declare a profile variant in the fixture
-        # repository, which the fake's `target` reads.
-        from tools.tests.target_fixtures import install_target_profile, profile_with
-        install_target_profile(self.repo, profile_with(toolchain={"language": "python"}))
-        # `python` resolves to a linter that declares no `lint_rules`, so a resolution that
-        # followed the node would refuse — and one that ignored it would answer fortitude's set.
-        with self.assertRaises(RuntimeError) as caught:
-            self.c._lint_rules_document(self.refs)
-        self.assertIn("pure_lint_rules_document_unavailable", str(caught.exception))
-        self.assertIn("ruff", str(caught.exception))
-
     def test_the_gate_guards_slice_is_the_section_and_not_the_document(self) -> None:
         """CONTENT equality, not non-emptiness. A round-4 sweep found every new refusal of the
         round-3 fix unwitnessed, and the sharpest mutant was swapping the slicer for another one;
@@ -3260,10 +3177,6 @@ class CudaCppHarnessTests(unittest.TestCase):
         self.assertEqual("harness", self.c._bundle_shape(self.refs))
         self.assertTrue(self.c._leaf_substep(self.refs, "generate", "generate"))
 
-    def test_the_host_authors_the_makefile_and_the_header(self) -> None:
-        self.assertEqual({"Makefile", f"{_HARNESS_SPEC_ID}_model.cuh"},
-                         set(self.c._host_rendered_src_names(self.refs)))
-
     def test_the_bundle_write_renders_the_header_and_an_nvcc_makefile(self) -> None:
         from tools.backends.language.cuda_cpp import header as cpp_header
         doc = {
@@ -3292,31 +3205,6 @@ class CudaCppHarnessTests(unittest.TestCase):
         self.assertIn(f"$(OBJDIR)/{_HARNESS_SPEC_ID}_runner.o: {_HARNESS_SPEC_ID}_runner.cu",
                       makefile)
 
-    def test_the_lint_probes_give_the_header_to_both_sides(self) -> None:
-        """A compiling linter needs the host header as CONTEXT on the leaf side, and the header is
-        not a lint subject on either side: a leaf finding stays the leaf's."""
-        src = self.repo / self.refs.source_dir() / "src"
-        src.mkdir(parents=True, exist_ok=True)
-        header = f"{_HARNESS_SPEC_ID}_model.cuh"
-        (src / header).write_text("#pragma once\n", encoding="utf-8")
-        (src / "Makefile").write_text("all:\n", encoding="utf-8")
-        (src / f"{_HARNESS_SPEC_ID}_model.cu").write_text("int x;\n", encoding="utf-8")
-        seen: dict[str, set[str]] = {}
-
-        def fake_linter(args: dict) -> dict:
-            root = Path(args["project_dir"])
-            seen[root.name] = {p.name for p in root.rglob("*") if p.is_file()}
-            return {"ok": root.name != "leaf", "return_code": 0 if root.name != "leaf" else 1,
-                    "stdout": "", "stderr": ""}
-
-        from tools import build_runtime
-        with mock.patch.object(build_runtime, "tool_run_linter", fake_linter):
-            category, _excerpt = self.c._attribute_lint_findings(self.refs, "arid", "nvcc", ["x"])
-        self.assertEqual("lint_findings", category)
-        # Every host file here is of a suffix the linter is not handed (the header, the Makefile),
-        # so each is context on the leaf side and nothing is judged on the host side.
-        self.assertEqual({header, "Makefile", f"{_HARNESS_SPEC_ID}_model.cu"}, seen["leaf"])
-        self.assertNotIn("host", seen)  # the host side holds nothing the linter judges
 
 if __name__ == "__main__":
     unittest.main()

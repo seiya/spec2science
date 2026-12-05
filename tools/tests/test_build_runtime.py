@@ -98,7 +98,7 @@ class RunSyntaxCheckTests(_StandaloneServerEnvMixin, unittest.TestCase):
         self.assertEqual(
             argv,
             ["gfortran", "-fsyntax-only", "-std=f2008",
-             "-Werror=unused-dummy-argument", "-Werror=unused-variable", "-Werror=ampersand",
+             "-Werror=unused-dummy-argument", "-Werror=return-type", "-Werror=ampersand",
              "-J", ".syntax_check", "-I", ".syntax_check",
              "a.f90", "b.f90"])
         # `-fopenmp` follows the parallel backend's NAME (issue #469), as Build's flags do; a
@@ -113,7 +113,8 @@ class RunSyntaxCheckTests(_StandaloneServerEnvMixin, unittest.TestCase):
         self.assertIn("-fopenmp", argv)
         self.assertIn("-std=f2018", argv)
         self.assertIn("-Werror=unused-dummy-argument", argv)
-        self.assertIn("-Werror=unused-variable", argv)
+        self.assertNotIn("-Werror=unused-variable", argv)  # dropped in issue #769 (OQ-3)
+        self.assertIn("-Werror=return-type", argv)  # promoted in issue #769 (review round 2)
         self.assertIn("-Werror=ampersand", argv)
         # an architecture is accepted and not read by a CPU front end
         self.assertNotIn("x86_64", " ".join(argv))
@@ -257,7 +258,8 @@ class RunSyntaxCheckTests(_StandaloneServerEnvMixin, unittest.TestCase):
         self.assertEqual(argv[:3], ["gfortran", "-fsyntax-only", "-std=f2008"])
         self.assertIn("-fopenmp", argv)
         self.assertIn("-Werror=unused-dummy-argument", argv)
-        self.assertIn("-Werror=unused-variable", argv)
+        self.assertNotIn("-Werror=unused-variable", argv)  # dropped in issue #769 (OQ-3)
+        self.assertIn("-Werror=return-type", argv)  # promoted in issue #769 (review round 2)
         self.assertIn("-Werror=ampersand", argv)
         self.assertEqual(argv[-2:], ["m.f90", "p.f90"])  # topological order
         self.assertTrue(result["ok"])
@@ -408,13 +410,37 @@ class RunSyntaxCheckGfortranSmokeTests(_StandaloneServerEnvMixin, unittest.TestC
         self.assertFalse(result["ok"])
         self.assertIn("unused-dummy-argument", result["stderr"])
 
-    def test_unused_variable_fails(self) -> None:
+    def test_an_unused_local_is_not_refused(self) -> None:
+        """Issue #769 (#750 O14, OQ-3): unused-variable is no longer promoted — no gate or
+        reviewer text reads an unused local."""
         result = self._check({
-            "bad.f90": "program bad\n  implicit none\n  integer :: leftover\n"
-                       "  print *, 1\nend program bad\n",
+            "ok.f90": "program ok\n  implicit none\n  integer :: leftover\n"
+                      "  print *, 1\nend program ok\n",
         })
-        self.assertFalse(result["ok"])
-        self.assertIn("unused-variable", result["stderr"])
+        self.assertTrue(result["ok"], result.get("stderr"))
+
+    def test_a_function_whose_result_is_never_set_fails(self) -> None:
+        """Issue #769 review round 2: dropping unused-variable had stopped refusing a stub
+        function whose `result(r)` is never set; return-type holds it, and also the form whose
+        function NAME is never set, which unused-variable never held. A result set on one path
+        only is accepted (the warning fires only when nothing sets it)."""
+        for label, body in (
+                ("a result variable", "  function f(a) result(r)\n    real, intent(in) :: a\n"
+                                      "    real :: r\n    if (a > 0.0) continue\n"
+                                      "  end function f\n"),
+                ("the function name", "  function f(a)\n    real, intent(in) :: a\n"
+                                      "    real :: f\n    if (a > 0.0) continue\n"
+                                      "  end function f\n")):
+            with self.subTest(form=label):
+                result = self._check({"m.f90": "module m\n  implicit none\ncontains\n"
+                                               + body + "end module m\n"})
+                self.assertFalse(result["ok"])
+                self.assertIn("return-type", result["stderr"])
+        result = self._check({"m.f90": "module m\n  implicit none\ncontains\n"
+                                       "  function f(a) result(r)\n    real, intent(in) :: a\n"
+                                       "    real :: r\n    if (a > 0.0) r = 1.0\n"
+                                       "  end function f\nend module m\n"})
+        self.assertTrue(result["ok"], result.get("stderr"))
 
     def test_canary_source_is_valid_under_every_standard_and_detects_a_bad_std(self) -> None:
         # The conductor compiles the adapter's CANARY_SOURCE with the failing stage's own argv to
@@ -549,8 +575,6 @@ class CallerEnvTests(unittest.TestCase):
             args["command"] = ["true"]
         if tool == "compile_project":
             args["build_system"] = "make"
-        if tool == "run_linter":
-            args["preset"] = "fortitude"
         if tool == "run_quality_checks":
             args["preset"] = "make_test"
         if tool == "run_syntax_check":
@@ -575,12 +599,12 @@ class CallerEnvTests(unittest.TestCase):
             self.assertEqual(self.mod.default_build_jobs(), 1)
 
     def test_every_entry_point_hands_the_caller_env_through_unmodified(self) -> None:
-        # No name dropped, no value rewritten, nothing added — on each of the five entry
+        # No name dropped, no value rewritten, nothing added — on each of the four entry
         # points that take `env`.
         # `PATH` and `LD_PRELOAD` among them: names the deleted denylist refused (issue #457).
         payload = {"LDFLAGS": "-lm", "ENVIRONMENT": "ci", "FC": "/usr/bin/gfortran",
                    "PATH": "/opt/x/bin", "LD_PRELOAD": "/opt/x/lib.so"}
-        for tool in ("compile_project", "run_program", "run_quality_checks", "run_linter",
+        for tool in ("compile_project", "run_program", "run_quality_checks",
                      "run_syntax_check"):
             with self.subTest(tool=tool), self._spy_run_command() as run_command, \
                     mock.patch.object(self.mod.shutil, "which", return_value="/bin/true"):
@@ -852,7 +876,7 @@ class BuildCommandTests(unittest.TestCase):
         next spelling: a regex missed an arm reformatted across lines and one written with a
         double space; an `ast` walk over `==` and `in <literal>` missed `bs = build_system` bound
         to an alias, and missed `if build_system in _EXTRA:` against a module-level dict — which
-        is THIS MODULE'S OWN IDIOM (`_LINT_PRESET_COMMANDS` is exactly that). Each fix produced
+        is THIS MODULE'S OWN IDIOM (`_QUALITY_CHECK_PRESET_COMMANDS` is exactly that). Each fix produced
         the next spelling, which `.claude/skills/spec2science-review-loop` names as the sign that the
         pin is in the wrong place rather than the wrong shape.
 
@@ -1163,12 +1187,12 @@ class ArgumentContractTests(unittest.TestCase):
     def test_the_required_set_is_what_the_entry_point_refuses_without(self) -> None:
         """Driven, for the entry points whose required set issue #289 and issue #469 widened:
         dropping any required argument is a refusal naming it, and a call with all of them
-        reaches the tool. The only row observing `run_linter`'s and `run_quality_checks`'
+        reaches the tool. The only row observing `run_quality_checks`'
         refusal of a missing `preset` (the second had a default until issue #469);
         `compile_project`'s refusal of a missing `build_system` over a directory with no marker
         is observed here and by `test_an_unmarked_directory_is_refused_and_says_to_pass_build_system`.
 
-        Since issue #643 deleted the entry points' own non-empty-string refusals, `run_linter`,
+        Since issue #643 deleted the entry points' own non-empty-string refusals,
         `run_program` and `run_syntax_check` index their required arguments, so the refusal is the `KeyError`
         naming it; `run_quality_checks`' is `quality_check_command`'s unsupported preset and
         `compile_project`'s is the recommender's — no default stands in for any of them."""
@@ -1178,11 +1202,10 @@ class ArgumentContractTests(unittest.TestCase):
         full = {
             "run_syntax_check": {"project_dir": str(d), "compiler": "gfortran", "std": "f2008"},
             "run_program": {"project_dir": str(d), "command": ["/bin/true"]},
-            "run_linter": {"project_dir": str(d), "preset": "fortitude"},
             "run_quality_checks": {"project_dir": str(d), "preset": "make_test"},
             "compile_project": {"project_dir": str(d), "build_system": "make"},
         }
-        refusal = {"run_syntax_check": KeyError, "run_program": KeyError, "run_linter": KeyError,
+        refusal = {"run_syntax_check": KeyError, "run_program": KeyError,
                    "run_quality_checks": ValueError, "compile_project": ValueError}
         for tool, args in full.items():
             with self.subTest(tool=tool):
@@ -1214,8 +1237,8 @@ class ArgumentContractTests(unittest.TestCase):
         with mock.patch.object(
                 self.mod, "_run_command",
                 return_value={"ok": True, "return_code": 0}) as run_command:
-            self.mod.tool_run_linter({
-                "project_dir": str(self.project_dir), "preset": "ruff",
+            self.mod.tool_run_program({
+                "project_dir": str(self.project_dir), "command": ["/bin/true"],
                 "orchestration_id": "orch_x", "agent_run_id": "arid_x"})
         self.assertEqual(run_command.call_args.kwargs["attribution"],
                          {"orchestration_id": "orch_x", "agent_run_id": "arid_x"})
@@ -1246,206 +1269,8 @@ class EntryPointTableTests(unittest.TestCase):
         mod = _load_module()
         defined = {name for name in vars(mod)
                    if name.startswith("tool_") and callable(getattr(mod, name))}
-        self.assertEqual(len(defined), 5, defined)
+        self.assertEqual(len(defined), 4, defined)
         self.assertEqual(self._table_entry_points(), defined)
-
-
-class RunLinterPresetDispatchTests(unittest.TestCase):
-    """The preset -> argv table `tool_run_linter` runs and the launch-time host probe reads.
-
-    These were an if-chain with `mixed` restating `fortitude`'s and `cppcheck`'s command lines a
-    second time, and `mixed` had no test at all. The refactor that made the argv readable for the
-    probe (issue #109) rewrote that path, so the shapes are pinned here: a simple preset returns
-    the command's own keys plus `preset`, a composite returns `runs`, and both spellings are what
-    the conductor's `_gate_lint_check` normalizes and what the lint evidence records.
-    """
-
-    def setUp(self) -> None:
-        self.mod = _load_module()
-        self.calls: list[list[str]] = []
-
-        def fake_run_command(*, command, **kwargs):
-            self.calls.append(list(command))
-            return {"ok": True, "command_id": f"cid{len(self.calls)}", "return_code": 0,
-                    "stdout": "", "stderr": "", "command": list(command)}
-
-        self.patch = mock.patch.object(self.mod, "_run_command", fake_run_command)
-        self.patch.start()
-        self.addCleanup(self.patch.stop)
-
-    def test_a_simple_preset_returns_the_flat_shape_and_runs_one_command(self) -> None:
-        result = self.mod.tool_run_linter({"preset": "fortitude", "project_dir": "."})
-        self.assertEqual(result["preset"], "fortitude")
-        self.assertTrue(result["ok"])
-        self.assertNotIn("runs", result)
-        self.assertEqual(self.calls, [list(self.mod._LINT_PRESET_COMMANDS["fortitude"])])
-
-    def test_a_composite_preset_runs_each_sub_preset_in_order(self) -> None:
-        result = self.mod.tool_run_linter({"preset": "mixed", "project_dir": "."})
-        subs = self.mod._LINT_PRESET_COMPOSITES["mixed"]
-        self.assertEqual(result["preset"], "mixed")
-        self.assertEqual([entry["sub_preset"] for entry in result["runs"]], list(subs))
-        self.assertEqual(
-            self.calls, [list(self.mod._LINT_PRESET_COMMANDS[sub]) for sub in subs])
-        # each sub-run keeps its own command_id, which is what the lint evidence records
-        self.assertEqual(
-            len({entry["command_id"] for entry in result["runs"]}), len(subs))
-
-    def test_a_composite_is_not_ok_when_any_sub_run_is_not(self) -> None:
-        original = self.mod._run_command
-
-        def failing_second(*, command, **kwargs):
-            out = original(command=command, **kwargs)
-            if len(self.calls) == 2:
-                out["ok"] = False
-            return out
-
-        with mock.patch.object(self.mod, "_run_command", failing_second):
-            result = self.mod.tool_run_linter({"preset": "mixed", "project_dir": "."})
-        self.assertFalse(result["ok"])
-
-    def test_an_unsupported_preset_names_the_supported_set_before_running_anything(self) -> None:
-        with self.assertRaises(ValueError) as caught:
-            self.mod.tool_run_linter({"preset": "no_such_linter", "project_dir": "."})
-        message = str(caught.exception)
-        self.assertIn("unsupported preset: no_such_linter", message)
-        for preset in list(self.mod._LINT_PRESET_COMMANDS) + list(self.mod._LINT_PRESET_COMPOSITES):
-            self.assertIn(preset, message)
-        self.assertEqual(self.calls, [])
-
-    def test_a_composite_names_only_presets_the_command_table_defines(self) -> None:
-        """A composite that named an unknown sub-preset would `KeyError` mid-run, after its
-        earlier sub-runs had already executed."""
-        for preset, subs in self.mod._LINT_PRESET_COMPOSITES.items():
-            for sub in subs:
-                self.assertIn(sub, self.mod._LINT_PRESET_COMMANDS, f"{preset} -> {sub}")
-
-    def test_no_simple_preset_argv_is_spelled_in_the_neutral_core(self) -> None:
-        """Every simple preset's argv comes from its backend package, not from this module.
-
-        The property issue #120 closed. It is pinned by IDENTITY against the package rather than
-        by the absence of a table: a reinstated table would satisfy "there is no
-        `_INLINE_LINT_PRESET_COMMANDS`" the moment it were given another name, and would not
-        satisfy this.
-        """
-        from tools.backends import registry
-
-        self.assertFalse(hasattr(self.mod, "_INLINE_LINT_PRESET_COMMANDS"))
-        for preset in self.mod._SIMPLE_LINT_PRESETS:
-            record = registry.get("linter", preset)
-            self.assertIn("lint", record.backend_provides, preset)
-            module = registry.capability_module("linter", preset, "lint")
-            self.assertEqual(self.mod._LINT_PRESET_COMMANDS[preset], tuple(module.check_argv()),
-                             preset)
-
-    def test_the_served_presets_are_the_registry_s_linters(self) -> None:
-        """The inverse of the row above: every linter whose record carries `lint` in
-        `backend_provides` IS a served simple preset, and the served composites are the
-        registry's `COMPOSITE_LINTERS` (issue #424). The row above holds for any SUBSET — a
-        literal tuple missing a linter passes it — which is how the served schema's text came to
-        omit `nvcc` while the table carried it; this row makes the set the registry's."""
-        from tools.backends import registry
-
-        extracted = {bid for bid in registry.backend_ids("linter")
-                     if "lint" in registry.get("linter", bid).backend_provides}
-        self.assertTrue(extracted)
-        self.assertEqual(set(self.mod._SIMPLE_LINT_PRESETS), extracted)
-        self.assertEqual(set(self.mod._LINT_PRESET_COMMANDS), extracted)
-        self.assertEqual(self.mod._LINT_PRESET_COMPOSITES, dict(registry.COMPOSITE_LINTERS))
-        for composite, members in registry.COMPOSITE_LINTERS.items():
-            with self.subTest(composite=composite):
-                self.assertEqual(self.mod.lint_preset_sub_presets(composite), members)
-        # ... and it is DERIVED, not merely equal today: a fifth linter record and a second
-        # composite declared in the registry are served by a freshly loaded module with no
-        # library edit. A literal tuple or dict equal to today's registry passes the rows above
-        # and fails here.
-        fifth = registry.Backend("linter", "zz_lint", "tools.backends.linter.ruff",
-                                 backend_provides=frozenset({"lint"}))
-        with mock.patch.dict(registry._BACKENDS, {("linter", "zz_lint"): fifth}), \
-                mock.patch.dict(registry.COMPOSITE_LINTERS, {"zz_comp": ("zz_lint", "ruff")}):
-            fresh = _fresh_module()
-            self.assertIn("zz_lint", fresh._SIMPLE_LINT_PRESETS)
-            self.assertEqual(fresh._LINT_PRESET_COMMANDS["zz_lint"],
-                             fresh._LINT_PRESET_COMMANDS["ruff"])
-            self.assertEqual(fresh.lint_preset_sub_presets("zz_comp"), ("zz_lint", "ruff"))
-        restored = _fresh_module()
-        self.assertNotIn("zz_lint", restored._SIMPLE_LINT_PRESETS)
-
-    def test_a_preset_whose_record_declares_no_package_is_refused_by_name(self) -> None:
-        """`mixed` is the live instance: a composite carries `lint` in `core_provides`, so
-        `_lint_preset_command` must refuse it rather than compose an argv for it.
-
-        Before issue #120 the refusal was a `KeyError` out of the inlined table, which named
-        nothing. It is now the registry's, which names the record and the capability. Driven
-        through the real function on the real declaration, not a synthetic one.
-        """
-        with self.assertRaises(Exception) as caught:
-            self.mod._lint_preset_command("mixed")
-        message = str(caught.exception)
-        self.assertIn("mixed", message)
-        self.assertIn("lint", message)
-
-
-class FileTakingLinterTests(unittest.TestCase):
-    """A linter that is handed its files by name rather than walking a directory (issue #289,
-    R4-b PR-4: the CUDA compiler driver). `SOURCE_SUFFIXES` on the linter's `lint` module is the
-    switch (`_lint_command_over`)."""
-
-    def setUp(self) -> None:
-        self.mod = _load_module()
-        self.calls: list[list[str]] = []
-
-        def fake_run_command(*, command, **kwargs):
-            self.calls.append(list(command))
-            return {"ok": True, "command_id": "cid", "return_code": 0, "stdout": "",
-                    "stderr": "", "command": list(command)}
-
-        patch = mock.patch.object(self.mod, "_run_command", fake_run_command)
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def test_every_lint_backend_states_which_kind_it_is(self) -> None:
-        from tools.backends import registry
-        for preset in self.mod._SIMPLE_LINT_PRESETS:
-            with self.subTest(preset=preset):
-                module = registry.capability_module("linter", preset, "lint")
-                self.assertTrue(module.SOURCE_SUFFIXES is None
-                                or isinstance(module.SOURCE_SUFFIXES, tuple))
-        self.assertIsNone(registry.capability_module("linter", "fortitude", "lint").SOURCE_SUFFIXES)
-        self.assertEqual((".cu",), registry.capability_module("linter", "nvcc", "lint").SOURCE_SUFFIXES)
-
-    def test_sources_are_found_at_depth_prefixed_and_sorted_and_links_are_not_followed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "sub").mkdir()
-            for name in ("b.cu", "-o.cu", "@r.cu", "sub/a.CU", "x.f90"):
-                (root / name).write_text("")
-            (root / "link.cu").symlink_to(root / "b.cu")
-            self.assertEqual(["./-o.cu", "./@r.cu", "./b.cu", "./sub/a.CU"],
-                             self.mod._lint_source_files(tmp, (".cu",)))
-            result = self.mod.tool_run_linter({"preset": "nvcc", "project_dir": tmp})
-        from tools.backends import registry
-        lint = registry.capability_module("linter", "nvcc", "lint")
-        self.assertEqual([list(lint.source_argv(["./-o.cu", "./@r.cu", "./b.cu", "./sub/a.CU"]))],
-                         self.calls)
-        self.assertEqual("nvcc", result["preset"])
-
-    def test_no_source_is_clean_and_runs_nothing(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "Makefile").write_text("")
-            result = self.mod.tool_run_linter({"preset": "nvcc", "project_dir": tmp,
-                                               "command_log_path": str(Path(tmp) / "log.jsonl")})
-            self.assertFalse((Path(tmp) / "log.jsonl").exists())
-        self.assertEqual([], self.calls)
-        self.assertTrue(result["ok"])
-        self.assertEqual(0, result["return_code"])
-        self.assertTrue(result["skipped"])
-
-    def test_a_directory_linter_is_handed_the_directory_as_before(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "a.cu").write_text("")
-            self.mod.tool_run_linter({"preset": "fortitude", "project_dir": tmp})
-        self.assertEqual([list(self.mod._LINT_PRESET_COMMANDS["fortitude"])], self.calls)
 
 
 class BuildExecuteBackendTests(unittest.TestCase):
@@ -1606,7 +1431,6 @@ class SandboxArgvPrefixTests(unittest.TestCase):
             (self.mod.tool_compile_project, {"build_system": "make"}),
             (self.mod.tool_run_program, {"command": ["/bin/true"]}),
             (self.mod.tool_run_quality_checks, {"preset": "make_test"}),
-            (self.mod.tool_run_linter, {"preset": "fortitude"}),
             (self.mod.tool_run_syntax_check, {"compiler": "gfortran", "std": "f2008"}),
         ]
         for fn, args in calls:

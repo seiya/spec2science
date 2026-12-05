@@ -7308,7 +7308,7 @@ def render_bwrap_command(
 
 # --- the wrapper's runs (a `workshop leaf`'s second sandbox row, issue #534) ---------------
 #
-# `docs/design/producer_workshop_leaf.md` §Sandbox, row 2: the toolchain, the lint tool and the
+# `docs/design/producer_workshop_leaf.md` §Sandbox, row 2: the toolchain and the
 # built binary a `workshop leaf`'s wrapper runs are the LEAF's actions, and the binary is
 # leaf-authored code, so each runs confined to what the leaf is confined to and no more. The
 # conductor renders the head below and hands it to the build-runtime library as
@@ -7317,7 +7317,7 @@ def render_bwrap_command(
 def wrapper_toolchain_ro_roots(executables: Sequence[str],
                                repo_root: Path | None = None) -> list[str]:
     """The host directories a wrapper run binds read-only so that `executables` (the compiler,
-    the build tool, the linter, the launcher, as named on `PATH`) start inside it: for each one
+    the build tool, the launcher, as named on `PATH`) start inside it: for each one
     `shutil.which` finds, the install root of that path and of its `os.path.realpath`. Inside
     the checkout (`repo_root`; a virtualenv kept in it, as `docs/DEVELOPMENT.md` suggests) the
     root is the checkout's top-level directory holding the program, which
@@ -7333,9 +7333,9 @@ def wrapper_toolchain_ro_roots(executables: Sequence[str],
     Since issue #705 "the checkout" is each of the two roots a run hides
     (`sandbox_hidden_roots`): the Project root and the framework root. A program under either
     takes that root's rule, and under both (a Project nested in the framework checkout) the rule
-    of the innermost root that holds it. Keyed on the Project root alone, a linter in the
+    of the innermost root that holds it. Keyed on the Project root alone, a tool in the
     framework checkout's virtualenv would bind the whole framework checkout (the home-install
-    rule's answer), which the framework tmpfs then covers, and the linter would not start."""
+    rule's answer), which the framework tmpfs then covers, and the tool would not start."""
     home = (os.environ.get("HOME") or "").strip()
     system = [Path(p) for p in _runtime_ro_bind_paths()]
     checkouts = ([] if repo_root is None
@@ -8480,8 +8480,7 @@ PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE: dict[tuple[str, str, str], tuple[str, ...]]
                                           "ir_document", "tests_document",
                                           "controlled_spec_sections_document",
                                           "runner_output_contract_document",
-                                          "gate_guards_document",
-                                          "lint_rules_document"),
+                                          "gate_guards_document"),
     # Its reviewer: the default generate reviewer's documents and the runner-output contract (a
     # harness bundle carries the executable entry itself).
     ("generate", "verify", "harness"): ("controlled_spec_document", "tests_document",

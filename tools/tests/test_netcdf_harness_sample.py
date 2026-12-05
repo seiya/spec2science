@@ -3,7 +3,7 @@ leaf.
 
 The hand model (`data/driver_e2e/harness_fortran_cpu_netcdf_model.f90`, `netcdf_harness`) is
 what a generated harness model meets on the target `fortran_cpu_netcdf` before it runs: the
-library its `deps.yaml` declares, the launch gate's format check, the static lint rule set, the
+library its `deps.yaml` declares, the launch gate's format check, the
 syntax stage with the library's module directory, and Build's library symbol checks over the
 harness and over a physics node built on it. Its runs are judged elsewhere
 (`test_harness_capture_groups`, `test_driver_render.NetcdfHarnessEndToEndTest`,
@@ -14,7 +14,7 @@ harness and over a physics node built on it. Its runs are judged elsewhere
 * pin that the checked-in target passes the launch gate for its harness, and that the manifest
   row is what passes it: a target reading `netcdf` over a harness that provides
   `capture_format_json@1` is refused, and so is the converse;
-* pin that the hand model is clean under the declared lint rules and the syntax stage (a
+* pin that the hand model passes the syntax stage (a
   generated model is told to `use` the module with an `only:` list,
   `tools/prompt_templates/backends/language/fortran/generate_generate.txt`
   `external_library_use`), and that the syntax stage without the module directory fails;
@@ -39,7 +39,6 @@ from pathlib import Path
 from tools import build_runtime
 from tools import external_library as xl
 from tools import target_profile as tp
-from tools.backends.linter.fortitude import lint
 from tools.tests import netcdf_harness as nh
 from tools.tests.target_fixtures import SAMPLE_ROOT
 
@@ -76,7 +75,7 @@ def _compile(directory: Path, name: str, text: str, extra: list[str] = ()) -> Pa
 class NetcdfHarnessSampleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        for program in ("gfortran", "nm", "objdump", lint.EXECUTABLE):
+        for program in ("gfortran", "nm", "objdump"):
             assert shutil.which(program) is not None, f"{program} is not installed"
         cls.resolved = nh.resolved()
 
@@ -130,12 +129,9 @@ class NetcdfHarnessSampleTest(unittest.TestCase):
             REPO, "component/dynamics_shallow_water_source_2d_coriolis@0.2.0", [json_harness],
             resolver, probe=False))
 
-    def test_the_hand_model_is_clean_under_the_lint_rules_and_the_syntax_stage(self) -> None:
+    def test_the_hand_model_passes_the_syntax_stage(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             shutil.copy(nh.MODEL, td)
-            proc = subprocess.run(list(lint.check_argv()), cwd=td, capture_output=True,
-                                  text=True, check=False)
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
             def syntax(include_dirs: list[str]) -> dict:
                 return build_runtime.tool_run_syntax_check({

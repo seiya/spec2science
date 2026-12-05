@@ -132,14 +132,13 @@ def _check_required_cli_tools() -> list[str]:
     return [tool for tool in REQUIRED_CLI_TOOLS if shutil.which(tool) is None]
 
 
-# Host executables the run's own axis selection implies — the `static lint` tool of the node's
-# language, its build system, and its compiler. Checked here for the third time in this file for
-# the same reason as the two families above, and the reason is measured: an absent `static lint`
-# tool does not stop the run at launch, it stops it at the first `Generate` node's `Generate.gate`
-# lint check — after `Compile` and `Generate.generate` have been billed — and terminalizes
-# (issue #109). An absent COMPILER lands in the same place one check later — the gate turns a
-# skipped mandatory syntax stage into a fail_closed — and an absent BUILD SYSTEM one phase later
-# still, at `Build`.
+# Host executables the run's own axis selection implies — the node's build system and its
+# compiler. Checked here for the third time in this file for the same reason as the two families
+# above, and the reason is measured: an absent tool does not stop the run at launch, it stops it
+# mid-run after billed leaves and terminalizes (issue #109, measured on the `static lint` tool,
+# which left `Generate.gate` in issue #769). An absent COMPILER lands at the first `Generate`
+# node's `Generate.gate` — the gate turns a skipped mandatory syntax stage into a fail_closed —
+# and an absent BUILD SYSTEM one phase later, at `Build`.
 #
 # There is no tuple of names here, deliberately. Every name is argv[0] of the command that will
 # actually run it, read out of the table that runs it (`tools/host_prerequisites.py`), so this
@@ -295,24 +294,6 @@ def _sites_rejection(repo_root: Path, target_profile: TargetProfile, until_phase
                            f"docs/RUNBOOK.md#0-1)"),
                 "docs_ref": "docs/RUNBOOK.md#0-1"}
     return sites_config
-
-
-def _check_host_tool_versions(target_profile: TargetProfile) -> list[Any]:
-    """The required host tools whose installed version this repository has not measured.
-
-    The second half of the check above, and it is checked SECOND for the same reason it is
-    written second: an absent program has no version, so the missing arm is the more reachable
-    failure and its message must be the one an operator on a bare machine sees. Both are launch
-    gates because both otherwise surface mid-run — a linter whose vendor default rule set moved
-    fails at the first `Generate.gate`, three billed leaves in, and burns the whole retry budget
-    on a finding no leaf can act on (issue #110 / #111).
-
-    Named nowhere in this file, like the executables: the range and the probe argv come from the
-    backend package that owns the tool (`tools/host_prerequisites.py`).
-    """
-    from tools.host_prerequisites import unsupported_host_tool_versions
-
-    return list(unsupported_host_tool_versions(_host_probe_selection(target_profile)))
 
 
 def _check_required_python_modules(
@@ -3047,32 +3028,6 @@ def _run_main(
             args.stdout_format,
         )
         return 2
-    unsupported_versions = _check_host_tool_versions(target_profile)
-    if unsupported_versions:
-        _emit_unlogged_event(
-            {
-                "status": "fail",
-                "reason": "unsupported_required_host_tool_versions",
-                "detail": (
-                    "; ".join(item.reason for item in unsupported_versions)
-                    + " (see docs/RUNBOOK.md#0-1)"
-                ),
-                "unsupported": [
-                    {
-                        "executable": item.executable,
-                        "axis": item.axis,
-                        "backend_id": item.backend_id,
-                        "version": item.version,
-                        "reason": item.reason,
-                    }
-                    for item in unsupported_versions
-                ],
-                "docs_ref": "docs/RUNBOOK.md#0-1",
-            },
-            args.stdout_format,
-        )
-        return 2
-
     # The parallel backend's compiler wrapper resolves; whether it is the one this backend's
     # nodes can be built with is asked next (issue #316), still before anything is billed.
     from tools.host_prerequisites import parallel_toolchain_problems

@@ -21,12 +21,12 @@ SOURCE_SUFFIXES: tuple[str, ...] = (".cu",)
 #: headers they include (`header.basename`), which are compiled only through their includers.
 STAGED_SUFFIXES: tuple[str, ...] = (".cu", ".cuh")
 
-#: NONE, deliberately. The warning classes a CUDA C++ source is held to are the static-lint
-#: rule set (`tools/backends/linter/nvcc/lint.py`: every host-compiler warning of `-Wall -Wextra`
-#: and every device-front-end warning, as errors), which the `Generate.gate` lint check applies to
-#: the same files; promoting a subset here as well would state one rule twice, in two places
-#: that could drift. This stage answers "does it compile" for the target's standard and
-#: architecture, which the lint invocation does not pin.
+#: NONE, deliberately. This stage answers "does it compile" for the target's standard and
+#: architecture. Until issue #769 the static lint held every host-compiler warning of
+#: `-Wall -Wextra` and every device-front-end warning as an error; it left `Generate.gate` and
+#: none of its classes moved here (#769 OQ-5 (a)): the one refusal it recorded removed an unused
+#: member function, and the classes with a wrong value behind them (a missing return, a read
+#: before a write) are held on the tested cases by `Validate` and by the reviewer.
 PROMOTED_WARNINGS: tuple[str, ...] = ()
 
 

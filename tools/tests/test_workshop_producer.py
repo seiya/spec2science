@@ -831,7 +831,7 @@ class TemplateTests(unittest.TestCase):
         harness = (_DIR / "workshop_generate_generate_harness.txt").read_text()
         for name in placed:
             self.assertTrue(f"`{name}`" in text or f"`{name}`" in harness, name)
-        for op in ("derive", "compile", "lint", "syntax_check", "run"):
+        for op in ("derive", "compile", "syntax_check", "run"):
             self.assertIn(f"`{op}`", text)
         compile_text = (_DIR / "workshop_compile_generate.txt").read_text()
         compile_placed = set(

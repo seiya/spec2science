@@ -6,7 +6,7 @@
 @@ host_rendered_runner_file
 `<spec_id>_runner.cu` and the headers (`<spec_id>_model.cuh`, each dependency's `<dep>_model.cuh`)
 @@ gate_checked_classes
-an unused parameter of a HOST function, an unused variable
+a preprocessor directive or a reserved identifier the static check refuses
 @@ inert_dummy_binding
 a `(void)x;` binding of an inert parameter
 @@ external_library_use

@@ -33,7 +33,7 @@ This document set is organized so that "the reading order = the way to proceed".
 ### Execution / Performance (implementation and performance)
 - `IMPL_PLAN_SPEC.md`
 - `BACKEND_BOUNDARY.md`
-- `BUILD_RUNTIME.md` (the build-runtime library the conductor calls for compile / run / quality check / lint / syntax check)
+- `BUILD_RUNTIME.md` (the build-runtime library the conductor calls for compile / run / quality check / syntax check)
 - `PERFORMANCE_DIAGNOSTICS.md`
 
 ### Optional flows (optional flows, outside the core workflow)

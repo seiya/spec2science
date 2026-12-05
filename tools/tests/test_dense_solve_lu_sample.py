@@ -14,11 +14,7 @@ predicate is evaluated by the host evaluator. The rows pin that
   neither a case nor a bound: a case changed or a bound widened in `tests.md` alone is red
   nowhere;
 * a model that never reaches the library passes the suite and is refused by the post-build
-  symbol check, the one thing that tells it from a conforming model;
-* a source that calls the library the way the leaf is told to
-  (`tools/prompt_templates/backends/language/fortran/generate_generate.txt`
-  `external_library_use`) is clean under the declared lint rules, and the two shapes that
-  fragment warns against are findings.
+  symbol check, the one thing that tells it from a conforming model.
 
 These rows FAIL, never skip, on a host without the library (issue #498): CI installs it
 (`.github/workflows/tests.yml`; `docs/DEVELOPMENT.md` §Fresh-machine setup step 6).
@@ -39,7 +35,6 @@ from tools import external_library as xl
 from tools import primary_evidence as pe
 from tools import verdict_evaluator
 from tools.backends import registry
-from tools.backends.linter.fortitude import lint
 from tools.tests.target_fixtures import FORTRAN_CPU, SAMPLE_ROOT
 
 REPO = SAMPLE_ROOT
@@ -73,7 +68,7 @@ def _mutated(mutant_id: str | None) -> str:
 class DenseSolveLuSampleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        for program in ("gfortran", "nm", "objdump", lint.EXECUTABLE):
+        for program in ("gfortran", "nm", "objdump"):
             assert shutil.which(program) is not None, f"{program} is not installed"
         cls.bench = _load_bench()
         cls.ir = yaml.safe_load((EVIDENCE / "ir" / f"{SPEC_ID}.yaml").read_text(encoding="utf-8"))
@@ -110,16 +105,6 @@ class DenseSolveLuSampleTest(unittest.TestCase):
                                                  self.resolved, xl.node_library_ids(REPO, SPEC_REF))
         return violation
 
-    def _lint_codes(self, text: str) -> set[str]:
-        with tempfile.TemporaryDirectory() as td:
-            (Path(td) / MODEL.name).write_text(text, encoding="utf-8")
-            proc = subprocess.run(list(lint.check_argv()), cwd=td, capture_output=True,
-                                  text=True, check=False)
-        codes = {line.split()[1] for line in proc.stdout.splitlines()
-                 if line.startswith(f"{MODEL.name}:")}
-        self.assertEqual(proc.returncode == 0, not codes, proc.stdout + proc.stderr)
-        return codes
-
     def test_the_node_declares_the_library_and_the_library_exports_the_declared_procedure(
             self) -> None:
         """The spec's `deps.yaml` names `lapack`; the declaration's one procedure is an export
@@ -149,17 +134,6 @@ class DenseSolveLuSampleTest(unittest.TestCase):
         violation = self._symbol_violation("library-never-reached") or ""
         self.assertIn("library_declared_unused", violation)
         self.assertIn("'lapack'", violation)
-
-    def test_the_hand_model_is_clean_under_the_declared_lint_rules(self) -> None:
-        """The interface-block form the leaf is told to write passes the rule selection, and the
-        two shapes it is warned against are findings: an assumed-size dummy and an interface
-        body without its own `implicit none`."""
-        text = MODEL.read_text(encoding="utf-8")
-        self.assertEqual(self._lint_codes(text), set())
-        self.assertEqual(text.count("a(lda, n)"), 1)
-        self.assertEqual(self._lint_codes(text.replace("a(lda, n)", "a(lda, *)")), {"C071"})
-        self.assertEqual(text.count("      implicit none\n"), 1)
-        self.assertEqual(self._lint_codes(text.replace("      implicit none\n", "")), {"C002"})
 
 
 def _defect_row(mutant_id: str):

@@ -9404,7 +9404,7 @@ end module dynamics_shallow_water_flux_2d_rusanov_p0_model
             # Generate.static signature pin holds the model to.
             model_text = """module shallow_water2d_model
 use iso_fortran_env, only: real64
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
+use dynamics_shallow_water_flux_2d_rusanov_p0_model, only: dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
 implicit none
 integer, parameter :: dp = real64
 contains
@@ -9473,7 +9473,7 @@ end module dynamics_shallow_water_flux_2d_rusanov_p0_model
             # Generate.static signature pin holds the model to.
             model_text = """module shallow_water2d_model
 use iso_fortran_env, only: real64
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
+use dynamics_shallow_water_flux_2d_rusanov_p0_model, only: dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
 implicit none
 integer, parameter :: dp = real64
 contains
@@ -10121,7 +10121,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
                              "the OpenMP reviewer paragraph states the gate's floor or the plan "
                              "again; the spec-relative reviewer judges neither (issue #724)")
         verify_prompt = composed_pure_template("workshop generate.verify")
-        for stated in ("The deterministic `Generate.gate` union of its lint / syntax / static "
+        for stated in ("The deterministic `Generate.gate` union of its syntax / static "
                        "checkers already ran and passed before you",
                        "parallelization or performance (a serial source, or one parallelized, "
                        "scheduled, laid out, fused, tiled or vectorized differently from the "
@@ -14052,11 +14052,10 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
         through, which round 4 measured.
 
         It is the member the import loop above cannot reach — that loop requires `only:` in the atom,
-        and this form has none — so uniqueness is the only place it is seen here. The residual behind
-        it is covered: an unrestricted `use` is refused by the linter's `use-all` rule, and
-        `workflow_conductor` runs static ONLY when lint and syntax both pass, so that refusal
-        arrives strictly earlier. Pinned anyway, because defence-in-depth that no test observes is
-        one edit from not existing, and this check is where all precision information routes."""
+        and this form has none — so uniqueness is one place it is seen here; the unrestricted-`use`
+        refusal (issue #769, `test_rename_without_only_is_refused`) is the other. Pinned anyway,
+        because defence-in-depth that no test observes is one edit from not existing, and this
+        check is where all precision information routes."""
         import tempfile
         source = self._GOOD_SOURCE.replace(
             "contains\n",
@@ -14072,6 +14071,89 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
         self.assertTrue(
             any("binds the §5.1 module parameter `dp`" in v and " times" in v for v in violations),
             violations)
+
+    def _unrestricted_use_violations(self, source: str) -> list[str]:
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            violations = self._run(self._seed(tmp, source=source), tmp)
+        return [v for v in violations if "unrestricted `use`" in v]
+
+    def test_unrestricted_use_is_refused(self) -> None:
+        """Issue #769: a bare module-level `use aux` binds `dp` with nothing in the file for the
+        import loop or the uniqueness count to see, and the pinned declaration then sits in a dead
+        contained procedure. The lint rule `C121` refused it until lint left `Generate.gate`;
+        the signature gate refuses it now."""
+        source = self._GOOD_SOURCE.replace(
+            "  use, intrinsic :: iso_fortran_env, only: real64\n",
+            "  use, intrinsic :: iso_fortran_env, only: real64\n  use aux\n", 1).replace(
+            "contains\n",
+            "contains\n"
+            "  subroutine kind_note()\n"
+            "    integer, parameter :: dp = real64\n"
+            "    integer :: unused_local\n"
+            "    unused_local = int(dp)\n"
+            "  end subroutine kind_note\n", 1)
+        found = self._unrestricted_use_violations(source)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("`useaux`", found[0])
+
+    def test_unrestricted_use_is_refused_where_no_name_is_pinned(self) -> None:
+        """Issue #769 review round 3: the refusal runs over every model source, whether or not
+        §5.1 pins a module parameter or a type (C121 refused it everywhere). Restricting it to a
+        node that pins a name left every other row of this file green."""
+        import tempfile
+        from tools.backends.language.fortran import signatures as fortran_signatures
+        with tempfile.TemporaryDirectory() as t:
+            model = Path(t) / "m_model.f90"
+            model.write_text(
+                "module m_model\n  use aux\n  implicit none\ncontains\n"
+                "  subroutine m__step(x)\n    real, intent(inout) :: x\n    x = x + 1.0\n"
+                "  end subroutine m__step\nend module m_model\n", encoding="utf-8")
+            violations: list[str] = []
+            fortran_signatures.generated_source_violations(
+                model_files=[model], target=model, ir_kind="component", op_stanzas={},
+                type_stanzas={}, proto_stanzas={}, module_parameters=[], procedures=[],
+                violations=violations)
+        self.assertEqual(len([v for v in violations if "unrestricted `use`" in v]), 1, violations)
+
+    def test_rename_without_only_is_refused(self) -> None:
+        # `use :: aux` and the labelled forms: round 1 of the review measured `10 use aux` passing
+        # (its label glued to the keyword by normalisation) and no row pinning a bare `use ::`.
+        for use_line in ("  use aux, dp => sp\n", "  use, non_intrinsic :: aux, dp => sp\n",
+                         "  use, intrinsic :: iso_fortran_env\n", "  use :: aux\n",
+                         "10 use aux\n", "  20 use :: aux, dp => sp\n"):
+            with self.subTest(use=use_line):
+                source = self._GOOD_SOURCE.replace(
+                    "  use, intrinsic :: iso_fortran_env, only: real64\n",
+                    "  use, intrinsic :: iso_fortran_env, only: real64\n" + use_line, 1)
+                self.assertEqual(len(self._unrestricted_use_violations(source)), 1)
+
+    def test_use_only_forms_are_not_refused(self) -> None:
+        source = self._GOOD_SOURCE.replace(
+            "  use, intrinsic :: iso_fortran_env, only: real64\n",
+            "  use, intrinsic :: iso_fortran_env, only: real64\n"
+            "  use aux_mod, only: a\n"
+            "  use :: aux_mod, only: b => c\n"
+            "  use aux_mod, only: d, &\n"
+            "       e\n"
+            "  USE Aux_Mod , ONLY : f\n"
+            "10 use aux_mod, only: g\n", 1)
+        self.assertEqual(self._unrestricted_use_violations(source), [])
+
+    def test_identifier_starting_with_use_is_not_a_use_statement(self) -> None:
+        source = self._GOOD_SOURCE.replace(
+            "contains\n",
+            "contains\n"
+            "  subroutine use_note(use_count)\n"
+            "    integer, intent(inout) :: use_count(2)\n"
+            "    integer :: user, usem\n"
+            "    user = 1\n"
+            "    usem = 2\n"
+            "    use_count(1) = user + usem\n"
+            "  end subroutine use_note\n", 1)
+        self.assertNotEqual(source, self._GOOD_SOURCE)
+        self.assertEqual(self._unrestricted_use_violations(source), [])
 
     def test_a_procedure_prefix_is_refused_and_the_message_says_so(self) -> None:
         """A prefix marking the operation side-effect-free is a header difference, and is refused.
@@ -14114,8 +14196,8 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
         Refusing an IMPORT of the pinned name closes the `only:` forms: an alias and a plain
         `use kinds, only: dp` both bring a binding whose value this gate cannot see. It does NOT
         close the family — an unrestricted `use` supplies the name with nothing to match on — and
-        the sentence here used to claim otherwise. That form is refused by the lint rule `C121` in
-        the same substep instead. With
+        the sentence here used to claim otherwise. That form is refused by the unrestricted-`use`
+        refusal of the same gate (issue #769; the lint rule `C121` held it before). With
         gfortran the pair is complete — a declaration only inside a dead procedure, with nothing
         importing the name, leaves module-level `real(dp)` unresolved."""
         import tempfile
@@ -14123,6 +14205,11 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
             ("aliased narrowing", "  use, intrinsic :: iso_fortran_env, only: dp => real32\n"),
             ("aliased same kind", "  use, intrinsic :: iso_fortran_env, only: dp => real64\n"),
             ("plain import", "  use kinds_mod, only: dp\n"),
+            # Issue #769 review round 2: the statement label is stripped before this reader too
+            # (`10useiso_fortran_env...` matched no import pattern, and only the uniqueness count
+            # was left to refuse it, without this remedy).
+            ("labelled aliased import",
+             "10 use, intrinsic :: iso_fortran_env, only: dp => real32\n"),
         ):
             with self.subTest(form=label):
                 source = self._GOOD_SOURCE.replace(

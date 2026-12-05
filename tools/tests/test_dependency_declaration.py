@@ -10,17 +10,12 @@ compared against a source that already decides the question —
     refuses a host missing a mid-run import, by distribution name;
   * the package table in `docs/RUNBOOK.md` §0-1 — the operator-facing list, which is WIDER than
     the tuple (`PyYAML` is deliberately absent from the tuple: it is imported at module top and
-    already fails legibly at launch, so it carries no reason code);
-  * each `linter` backend's `SUPPORTED_VERSION_SPEC` — the range the launch probe accepts, and
-    the range `docs/RUNBOOK.md` §0-1's table is checked against by
-    `test_host_prerequisites.RunbookVersionRangeTests`.
+    already fails legibly at launch, so it carries no reason code.
 
-The knot the third bullet ties is new: before this file, `docs/DEVELOPMENT.md` §Fresh-machine setup step 6 spelt
-those two linter ranges in an install line that NO test read, so it could tell a developer to
-install a build the launch probe refuses. That line now points at `requirements-dev.txt`, and this
-file is what holds it.
+(A third bullet, each `linter` backend's `SUPPORTED_VERSION_SPEC` held against
+`requirements-dev.txt`, left with the static lint in issue #769.)
 
-A fourth authority joined the three above once round 1 measured that the version half of
+A further authority joined the two above once round 1 measured that the version half of
 `requirements.txt` was held by nothing: `MEASURED_PACKAGE_VERSIONS` in
 `tools/backends/language/fortran/structure.py`, which is what `MeasuredVersionTests` compares the
 two pins and the runbook's table rows against.
@@ -32,8 +27,7 @@ need a hand-written executable-name -> package-name map (`bwrap` -> `bubblewrap`
 pip-or-apt column (`fortitude` -> `fortitude-lint`), which is a third copy of a fact two documents
 already carry — the thing `docs/DEVELOPMENT.md` §Design Policy forbids. What is meant to witness
 that line instead is the suite itself, wherever it runs: `test_host_prerequisites` asserts the
-derived executables are on PATH at a supported version, and each linter backend's tests FAIL
-rather than skip when their tool is absent.
+derived executables are on PATH.
 """
 
 from __future__ import annotations
@@ -79,9 +73,9 @@ _NAME_SEPARATORS = re.compile(r"[-_.]+")
 _VERSION_RE = re.compile(r"\b\d+\.\d+\.\d+\b")
 
 #: ANY version constraint, in any spelling pip accepts. Deliberately wider than the `>=a.b,<c.d`
-#: shape `test_host_prerequisites.RunbookVersionRangeTests` reads out of the runbook's linter
-#: table, because the two are asking opposite questions. That one EXTRACTS the declared range and
-#: compares it, so it must match the declaration's exact spelling; this one is used to REFUSE a
+#: shape the runbook's linter table was read with (until issue #769 deleted that table's check),
+#: because the two asked opposite questions. That one EXTRACTED the declared range and
+#: compared it, so it had to match the declaration's exact spelling; this one is used to REFUSE a
 #: version constraint written where none belongs, and a refusal bound to one spelling refuses
 #: nothing. Measured on this branch: with the narrow shape, re-adding
 #: `pipx install 'ruff>=0.14, <0.17'` (one space), `'ruff<0.17,>=0.14'` (reversed) or
@@ -272,9 +266,10 @@ class CitationTests(unittest.TestCase):
     Round 2 measured why this class exists: five docstrings and comments here named a sibling
     class `LinterVersionRangeTests` — written here without its module, because with one it would
     read as a citation and this row would refuse its own explanation — as the checker of the
-    runbook's linter version ranges. No such class exists; the real one is
+    runbook's linter version ranges. No such class existed; the real one was
     `RunbookVersionRangeTests`. The behaviour described was accurate; the name a reader would go
-    and look up was not, in every place it appeared. Four more citations in these files named a
+    and look up was not, in every place it appeared. (That class, every citation of it, and the
+    row that resolved this file's sibling-class citations left with the static lint, issue #769.) Four more citations in these files named a
     `docs/DEVELOPMENT.md` section that does not exist either (`§Setup`; the real heading is
     `## Fresh-machine setup`).
 
@@ -290,22 +285,6 @@ class CitationTests(unittest.TestCase):
             rel: (REPO_ROOT / rel).read_text()
             for rel in ("tools/tests/test_dependency_declaration.py", "requirements.txt",
                         "requirements-dev.txt")}
-
-    def test_every_sibling_test_class_this_file_names_exists(self) -> None:
-        import test_host_prerequisites  # noqa: PLC0415 - imported only to resolve the citations
-
-        cited = set()
-        for text in self._sources().values():
-            cited.update(re.findall(
-                r"test_host_prerequisites\.([A-Z][A-Za-z0-9_]*)\b", text))
-        self.assertTrue(cited, "no sibling class is cited any more; this row observes nothing")
-        for name in sorted(cited):
-            with self.subTest(name=name):
-                self.assertTrue(
-                    hasattr(test_host_prerequisites, name),
-                    f"this file cites test_host_prerequisites.{name}, which does not exist; a "
-                    "reader following the pointer to decide whether a property is already covered "
-                    "finds nothing")
 
     @staticmethod
     def _headings(rel: str) -> set[str]:
@@ -483,15 +462,11 @@ class RequirementReaderTests(unittest.TestCase):
 class _RunbookReaderMixin:
     """Reading `docs/RUNBOOK.md` §0-1: the section slice, its tables, its install commands.
 
-    One reader shared by the classes below rather than one per class — the sibling
-    `test_host_prerequisites.RunbookVersionRangeTests` reads the same document for the linter table,
-    and a second extractor with different termination semantics is what this file exists to avoid
-    inventing.
+    One reader shared by the classes below rather than one per class — a second extractor with
+    different termination semantics is what this file exists to avoid inventing.
     """
 
-    #: The §0-1 table this check owns, found by its own header rather than by position — the form
-    #: `test_host_prerequisites.RunbookVersionRangeTests` uses for the linter table in the same
-    #: document, so this file does not invent a second table reader.
+    #: The §0-1 table this check owns, found by its own header rather than by position.
     _PACKAGE_TABLE_HEADER = "| package | purpose |"
 
     def _runbook(self) -> str:
@@ -1247,82 +1222,7 @@ class DevelopmentSetupBlockTests(unittest.TestCase):
 
 
 class DevRequirementsTests(unittest.TestCase):
-    """`requirements-dev.txt` against the `linter` backends' own declarations."""
-
-    def _declared_ranges(self) -> dict[str, str]:
-        """backend id -> `SUPPORTED_VERSION_SPEC`, for every implemented linter that lints.
-
-        The sibling `test_host_prerequisites.RunbookVersionRangeTests._declared_ranges` asks the
-        same question with `backend_ids`; this one asks `implemented_backend_ids`, so a linter that
-        is DECLARED but whose package has not been extracted is outside this file rather than
-        inside it with no module to import. The two answers are identical on this tree
-        (`cppcheck`, `fortitude`, `mixed`, `ruff` are all implemented) and are not the same walk —
-        an earlier version of this docstring said they were, which would have sent a later reader
-        past the difference. The walk is repeated rather than imported because importing a sibling
-        test's helper couples the two files' fixtures; what must not be duplicated is the
-        CONSTANT, and it is not — both ask the registry.
-        """
-        found: dict[str, str] = {}
-        for backend_id in backend_registry.implemented_backend_ids("linter"):
-            if "lint" not in backend_registry.get("linter", backend_id).backend_provides:
-                continue
-            module = backend_registry.capability_module("linter", backend_id, "lint")
-            found[backend_id] = module.SUPPORTED_VERSION_SPEC
-        return found
-
-    def _pip_installable_ranges(self) -> dict[str, str]:
-        """The subset of the above whose tool pip can install, keyed by DISTRIBUTION name.
-
-        `cppcheck` is a system package and `nvcc` ships with the CUDA toolkit, so their ranges are
-        documented and not declared here; the map below is the one place this file states a
-        distribution name that a module does not, and it is asserted against the registry's own
-        backend ids so a new linter cannot land unnoticed.
-        """
-        distributions = {"fortitude": "fortitude-lint", "ruff": "ruff"}
-        not_pip = {"cppcheck", "nvcc"}
-        declared = self._declared_ranges()
-        self.assertEqual(
-            set(declared), set(distributions) | not_pip,
-            "a linter backend was added or removed; requirements-dev.txt and this map have to say "
-            "whether pip installs it")
-        return {_canonical(distributions[b]): spec
-                for b, spec in declared.items() if b in distributions}
-
-    def test_every_pip_installable_linter_range_is_the_range_its_backend_declares(self) -> None:
-        """Character for character, in both directions.
-
-        This is the coverage `docs/DEVELOPMENT.md` §Fresh-machine setup step 6 did not have: its two `pipx
-        install '<name><range>'` lines spelt these ranges and no test read them, so they could
-        drift out of the declared range exactly the way `docs/RUNBOOK.md`'s install line did
-        (measured on PR #125). Step 6 now points at this file instead.
-        """
-        expected = self._pip_installable_ranges()
-        parsed = _parsed(REPO_ROOT / "requirements-dev.txt")
-        self.assertEqual(
-            {name: parsed.get(name) for name in expected}, expected,
-            "requirements-dev.txt states a linter version range that is not the one its backend "
-            "declares; a developer following this file installs a build the launch probe refuses")
-
-    def test_no_line_installs_a_linter_backend_under_the_wrong_distribution_name(self) -> None:
-        """The failure this direction exists for: a line spelling a linter's BACKEND ID where its
-        distribution name belongs — `fortitude` rather than `fortitude-lint`.
-
-        Written as an identity against the registry's backend ids, deliberately NOT as a substring
-        search. The first version refused any requirement whose name merely contained `lint` or
-        `ruff`, which makes `pylint`, `yamllint`, `sqlfluff` and every `flake8-*` plugin — all
-        ordinary developer tools with no bearing on a `linter` backend — a test failure. Refusing
-        legitimate work is the error direction this repository's review loop records as its
-        default, and a substring over an open namespace is that error in its cheapest form.
-        """
-        installable = set(self._pip_installable_ranges())
-        declared_ids = {_canonical(b) for b in self._declared_ranges()}
-        wrong = {
-            name for name in _parsed(REPO_ROOT / "requirements-dev.txt")
-            if name in declared_ids and name not in installable}
-        self.assertEqual(
-            set(), wrong,
-            "requirements-dev.txt names a linter by its BACKEND ID; pip installs it under a "
-            f"different distribution name (offending: {sorted(wrong)})")
+    """`requirements-dev.txt`: what running the suite needs on top of `requirements.txt`."""
 
     def test_the_dev_file_installs_the_runner_the_suite_is_started_with(self) -> None:
         """The one line that makes this file's stated purpose true, and nothing read it.

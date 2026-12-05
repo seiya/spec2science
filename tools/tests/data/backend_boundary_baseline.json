@@ -3,12 +3,7 @@
     ".github/workflows/tests.yml": {
       "compiler-driver": 2,
       "fortran": 3,
-      "linter-cppcheck": 2,
-      "linter-fortitude": 1,
       "linter-ruff": 1
-    },
-    ".gitignore": {
-      "linter-fortitude": 3
     },
     "AGENTS.md": {
       "compiler-driver": 4,
@@ -26,11 +21,7 @@
     },
     "docs/BUILD_RUNTIME.md": {
       "compiler-driver": 3,
-      "fortran": 6,
-      "linter-cppcheck": 4,
-      "linter-fortitude": 5,
-      "linter-ruff": 2,
-      "make-control-file": 1
+      "fortran": 5
     },
     "docs/BWRAP_ENABLEMENT.md": {
       "fortran": 1
@@ -41,9 +32,7 @@
     },
     "docs/DEVELOPMENT.md": {
       "compiler-driver": 1,
-      "fortran": 4,
-      "linter-cppcheck": 1,
-      "linter-fortitude": 1
+      "fortran": 3
     },
     "docs/GLOSSARY.md": {
       "fortran": 9
@@ -53,10 +42,7 @@
     },
     "docs/RUNBOOK.md": {
       "compiler-driver": 2,
-      "fortran": 39,
-      "linter-cppcheck": 3,
-      "linter-fortitude": 10,
-      "linter-ruff": 3
+      "fortran": 35
     },
     "docs/SPEC.md": {
       "fortran": 3
@@ -83,8 +69,7 @@
       "parallel-directive": 1
     },
     "requirements-dev.txt": {
-      "linter-fortitude": 1,
-      "linter-ruff": 1
+      "linter-ruff": 2
     },
     "requirements.txt": {
       "fortran": 2
@@ -98,16 +83,10 @@
     "tools/backends/registry.py": {
       "compiler-driver": 3,
       "fortran": 9,
-      "fortran-subroutine": 1,
-      "linter-cppcheck": 3,
-      "linter-fortitude": 3,
-      "linter-ruff": 2
+      "fortran-subroutine": 1
     },
     "tools/build_runtime.py": {
-      "fortran-module-file": 1,
-      "linter-cppcheck": 2,
-      "linter-fortitude": 1,
-      "linter-ruff": 1
+      "fortran-module-file": 1
     },
     "tools/codegen_bundle.py": {
       "compiler-driver": 2,
@@ -140,7 +119,7 @@
       "fortran-implicit-none": 1,
       "fortran-kind": 1,
       "fortran-suffix": 12,
-      "make-control-file": 51,
+      "make-control-file": 50,
       "make-variable": 9
     }
   }

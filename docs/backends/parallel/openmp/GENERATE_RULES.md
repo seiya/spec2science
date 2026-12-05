@@ -28,7 +28,7 @@ target the default is `!$omp parallel do` on the parallelizable loops, declared 
 - **Directives are compiled, not ignored.** On an `openmp` target the `Generate.gate` syntax
   check passes the compiler's OpenMP flag (for `fortran`, `-fopenmp`:
   [GENERATE_RULES.md](../../language/fortran/GENERATE_RULES.md) §2), so a malformed clause is a
-  syntax error. A Fortran directive too long for the linter's column limit continues by repeating
+  syntax error. A Fortran directive too long for the compiler's line limit continues by repeating
   the sentinel on the next line (`!$omp parallel do &`, then `!$omp& schedule(static)`); a bare
   `&` continuation of a directive is a syntax error.
 
@@ -134,5 +134,4 @@ would get, which §4's `OMP_NUM_THREADS` sets. Both `!$` lines are conditional c
 compile with `-fopenmp` (every compile on this backend, §1) keeps them, and one without it reads
 them as comments, so the writer records `1`. Measured with gfortran 11.4 on a module holding a
 writer of this shape, under `-std=f2008 -O2`: with `-fopenmp` it recorded 1, 2, 3 and 4 under
-`OMP_NUM_THREADS` = 1 to 4, and without it, 1 under each; the module passed `fortitude` 0.8.0
-over the rule set the `Generate.gate` lint check selects.
+`OMP_NUM_THREADS` = 1 to 4, and without it, 1 under each.

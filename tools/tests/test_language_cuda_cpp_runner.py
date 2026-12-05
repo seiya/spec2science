@@ -3,8 +3,8 @@
 `render_runner` is a pure function of the IR: these tests pin the rendered shape, determinism, the
 render-error matrix AGAINST the Fortran renderer's (the two share the neutral IR readers,
 `tools/runner_ir.py`, so an IR one target's renderer accepts is not refused by the other's for a
-neutral reason), and the harness signature pin. The rows that run the CUDA compiler driver — the
-declared lint rule set over the rendered files, and a smoke that compiles, links and RUNS the
+neutral reason), and the harness signature pin. The rows that run the CUDA compiler driver — a
+compile of each driver shape's rendered runner, and a smoke that compiles, links and RUNS the
 rendered runner against the reading harness of `data/driver_e2e/` and a host-only model (no kernel,
 so no device is needed) — are skipped where `nvcc` is not on `PATH`. What the driver promises per
 case is `test_driver_render`'s.
@@ -259,7 +259,7 @@ class DeterminismTest(unittest.TestCase):
         self.assertEqual(_render(_smoke_ir(), RANK_SID), _render(_smoke_ir(), RANK_SID))
 
 
-#: The Fortran fail-close rows whose refusal is FORTRAN's: the 100-column lint limit its rendered
+#: The Fortran fail-close rows whose refusal is FORTRAN's: the 100-column limit its rendered
 #: lines are held to, and the spec_id bound its 63-character identifier limit implies. Every
 #: other row is a refusal of a neutral IR fact and must refuse in both renderers.
 _FORTRAN_ONLY_REFUSALS = frozenset({"over_100_col_line", "over_long_spec_id"})
@@ -563,16 +563,10 @@ class CaptureOpenRenderTest(unittest.TestCase):
                       _render(call_ir(0), "drv_toy"))
 
 
-def _nvcc_lint(directory: Path, sources: list[str]) -> subprocess.CompletedProcess:
-    from tools.backends.linter.nvcc import lint as nvcc_lint
-    return subprocess.run(list(nvcc_lint.source_argv(sources)), cwd=directory,
-                          capture_output=True, text=True, check=False)
-
-
 @skip_probes.skip_unless_installed("cuda_compiler_driver")
 class NvccSmokeTest(unittest.TestCase):
-    """The rendered runner, the host-rendered headers, a host-only harness and model: held to the
-    declared lint rule set, then built and RUN (no kernel, so no device is needed)."""
+    """The rendered runner, the host-rendered headers, a host-only harness and model: built and
+    RUN (no kernel, so no device is needed)."""
 
     def _tree(self, d: Path, ir: dict, sid: str, model: str | None = None) -> None:
         (d / "ir").mkdir()
@@ -613,35 +607,30 @@ class NvccSmokeTest(unittest.TestCase):
                               capture_output=True, text=True, check=False,
                               env={**os.environ, "SPEC2SCIENCE_CUDA_BLOCK": "", **(env or {})})
 
-    def _assert_lints_clean(self, ir: dict, sid: str, model: str) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            d = Path(td)
-            self._tree(d, ir, sid, model)
-            r = _nvcc_lint(d, [f"{sid}_runner.cu"])
-            self.assertEqual(0, r.returncode, r.stdout + r.stderr)
-
-    def test_the_rendered_files_pass_the_declared_lint_rules(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            d = Path(td)
-            self._tree(d, _smoke_ir(), RANK_SID)
-            r = _nvcc_lint(d, [f"{RANK_SID}_runner.cu", f"{RANK_SID}_model.cu",
-                               "harness_cpp_gpu_model.cu"])
-            self.assertEqual(0, r.returncode, r.stdout + r.stderr)
-
-    def test_each_shape_of_driver_passes_the_declared_lint_rules(self) -> None:
-        """Not a repeat of `test_workflow_conductor.CudaCppLintAttributionTest
-        .test_the_driver_of_every_shape_is_clean_under_the_declared_lint_set`, though both lint
-        the four shapes' runners with the same argv: that row renders for
-        `test_driver_render.GPU` (`threads_per_rank: 1`), this one for `GPU_TARGET` (3). Measured
-        2026-11-11, on a branch that had dropped this row as a repeat: a runner lint finding
-        rendered only for a loop node under `threads_per_rank != 1` turned this row red and
-        every other lint row green (a finding under `threads_per_rank != 1` on any node is also
-        caught by `test_the_rendered_files_pass_the_declared_lint_rules`)."""
+    def test_each_shape_of_driver_passes_the_syntax_stage(self) -> None:
+        """Each driver shape's rendered runner, for `GPU_TARGET` (`threads_per_rank: 3`), passes
+        the `Generate.gate` syntax stage's own argv (the compiler adapter's, with the language's
+        promotions) beside the host-rendered headers: a finding in the runner alone is one no
+        leaf can repair. `test_driver_render` builds the shapes for `test_driver_render.GPU`
+        (`threads_per_rank: 1`) only; a runner text rendered only under `threads_per_rank != 1`
+        is compiled here and nowhere else."""
+        from tools.backends import registry
+        from tools.backends.compiler.nvcc import syntax as nvcc_syntax
+        promotions = tuple(registry.capability_module(
+            "language", "cuda_cpp", "syntax_promotions").PROMOTED_WARNINGS)
         toy = (DRIVER_E2E / "drv_toy_model.cu").read_text()
         for label, ir in (("loop", loop_ir(0)), ("init", init_ir(0)), ("call", call_ir(0)),
                           ("procedure", procedure_ir())):
-            with self.subTest(label):
-                self._assert_lints_clean(ir, "drv_toy", toy)
+            with self.subTest(label), tempfile.TemporaryDirectory() as td:
+                d = Path(td)
+                self._tree(d, ir, "drv_toy", toy)
+                (d / ".m").mkdir()
+                r = subprocess.run(
+                    nvcc_syntax.argv(standard="c++17", scratch_dir=".m", parallel_backend=None,
+                                     promotions=promotions, architecture=None,
+                                     sources=["drv_toy_runner.cu"]),
+                    cwd=d, capture_output=True, text=True, check=False)
+                self.assertEqual(0, r.returncode, r.stdout + r.stderr)
 
     def test_the_runner_writes_every_output_through_the_harness(self) -> None:
         with tempfile.TemporaryDirectory() as td:

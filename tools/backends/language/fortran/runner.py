@@ -22,9 +22,8 @@ The rendered program ``use``s two modules: ``<harness_spec_id>_model`` (the cert
 ``<spec_id>_model`` (the node's operations), and on a node with a host-rendered procedure argument
 a third of its own, ``<spec_id>_drv``, ahead of the program in the same file. Every snapshot
 variable is a ``real(dp)`` variable of the driver, ``st_<var>``, so no generated procedure can
-filter, compute or rewrite a captured value on its way to the emitters. The text is authored
-lint-clean (``use only:``, a bare ``implicit none`` with NO allow directive, ≤99-column lines) so
-the deterministic Generate.gate lint checker — which lints the whole ``src/`` tree — stays green.
+filter, compute or rewrite a captured value on its way to the emitters. The text is written with
+``use only:`` imports, a bare ``implicit none`` and lines under ``MAX_RENDERED_LINE`` columns.
 
 A harness that runs the program as several ranks (one providing ``distributed_state``) takes the
 DISTRIBUTED form of the same driver (issue #610, Plan B §3.3): every rank reads the whole case; the
@@ -77,8 +76,8 @@ HARNESS_RESERVED_SNAPSHOT_KEYS = runner_ir.HARNESS_RESERVED_SNAPSHOT_KEYS
 # owns (`runner_ir.CASE_ID_LEN`) because it bounds a declared case id for every renderer. The
 # rendered runner declares its `case_ids(:)` buffer `character(len=case_id_len)` and passes it to
 # `__parse_cases` as an `intent(out)` actual, so this MUST equal the harness's own `case_id_len`
-# (harness controlled_spec §3 pins the value; an assumed-length `intent(out)` character dummy is
-# disallowed, which is why the width is fixed at all). `assert_harness_pin` enforces that equality
+# (harness controlled_spec §3 pins the value, and its §5.1 declares the `case_ids` dummy with
+# `len: case_id_len`, which the signature gate holds the source to — why the width is fixed at all). `assert_harness_pin` enforces that equality
 # against the certified harness source, so the two cannot drift.
 CASE_ID_LEN = runner_ir.CASE_ID_LEN
 
@@ -87,26 +86,13 @@ CASE_ID_LEN = runner_ir.CASE_ID_LEN
 MAX_SPEC_ID_LEN = bundle.SPEC_ID_MAX
 
 
-def max_rendered_line() -> int:
-    """The deterministic Generate.gate lint checker's column limit for this language — the
-    linter's own declaration (`LINE_LENGTH_LIMIT` of the linter `registry.linter_for_language`
-    names), read through the registry rather than restated here (issue #424). The rendered
-    runner must stay strictly under it because it is host-authored (a leaf cannot edit it to fix
-    an overlong line). A backend may import the neutral core; the registry loads the linter
-    package lazily, so this module still imports no other backend at import time.
-
-    A failure here is a host defect (two linters declaring this language, or the linter's
-    module lacking the attribute), and inside the Compile dry render `ir_content_violations`'
-    catch-all reports it as "IR is not renderable" — the `compile_static_violation` routing
-    residue TODO.md records for a registry/package disagreement. The first shape raises out of
-    the launch host prerequisite probe (`host_prerequisites.resolve_launch_axis_selection` asks
-    `linter_for_language`), so it does not reach a run. Nothing on the run path refuses the
-    second before the Compile dry render; what catches it is the suite, where most of
-    `test_fortran_runner` turns red."""
-    from tools.backends import registry
-
-    linter = registry.linter_for_language("fortran")
-    return int(registry.capability_module("linter", linter, "lint").LINE_LENGTH_LIMIT)
+#: The column bound of a rendered runner line: the renderer wraps a statement under it and refuses
+#: a line that reaches it, because the runner is host-authored and no leaf can edit an overlong
+#: line. Until issue #769 it was the Fortran linter's `LINE_LENGTH_LIMIT` (the same value),
+#: read through the registry; the linter left `Generate.gate` there and the value stays the
+#: renderer's own, since another value changes rendered bytes. The compiler's own free-form limit
+#: under the profile's standard (132) is wider.
+MAX_RENDERED_LINE = 100
 
 # The harness symbols this template calls (pinned by assert_harness_pin against
 # the certified harness IR). Emitters are added per-rank on demand.
@@ -166,7 +152,7 @@ PHYSICS_CALLABLE_DISTRIBUTED_OPS: tuple[str, ...] = (
 # The language-neutral readers live in `tools/runner_ir.py` (issue #289, R4-b PR-6), shared with
 # every other backend that renders a runner, so the refusals of a neutral IR fact are one set for
 # every target. What stays here is what Fortran adds: the rules on the name of a driver variable, and
-# the bound the linter's column limit implies (`max_rendered_line`).
+# the column bound of a rendered line (`MAX_RENDERED_LINE`).
 
 _dget = runner_ir.dget
 _rank_of_shape = runner_ir.rank_of_shape
@@ -238,7 +224,7 @@ def _flit(value: str) -> str:
     Everything embedded must be **printable ASCII**. A control character (newline/tab)
     cannot appear in a literal at all. A non-ASCII character is worse than it looks: the
     Fortran default character kind counts BYTES, while every length this renderer reasons
-    about — the ``CASE_ID_LEN`` bound, the linter's column limit — counts Python code
+    about — the ``CASE_ID_LEN`` bound, the rendered column limit — counts Python code
     points. A 64-code-point case_id that is 68 UTF-8 bytes therefore slips past the bound
     and is silently truncated into the harness's ``character(len=64)`` slot, producing a
     runner that compiles and then ``error stop``s on every run. Reject the whole class
@@ -320,7 +306,7 @@ def ir_content_violations(ir: dict[str, Any], spec_id: str, harness_spec_id: str
     harness_provides)`` the conductor's ``_write_runner`` passes, and reports whatever
     ``RenderError`` the render raises. No hand-maintained list of preconditions to drift out of sync — every current and
     future content fail-close (reserved-key collision, rank>4, a control char in
-    an IR name, a rendered line over the linter's column limit, …) is caught here the instant the renderer
+    an IR name, a rendered line over the column limit, …) is caught here the instant the renderer
     rejects it.
 
     It EXCLUDES only ``RenderError``s flagged ``identity=True`` — the node-identity defects a
@@ -398,19 +384,18 @@ def render_runner(ir: dict[str, Any], spec_id: str, harness_spec_id: str,
     a = lines.append
     _render_procedure_module(a, plan, spec_id)
     _render_program(a, plan, spec_id, harness_spec_id, H, target_class, devices, dist)
-    # Safety net: the runner is host-rendered, so a line over the deterministic Generate.gate
-    # lint-checker column limit (`max_rendered_line()`) would be an UNREPAIRABLE wedge (no leaf
-    # can edit a host file). Measured per PHYSICAL line. `>=`, not `>`: on some supported linter
-    # builds the column rule fires AT the limit.
-    limit = max_rendered_line()
+    # Safety net: the runner is host-rendered, so a line the renderer could not wrap under
+    # `MAX_RENDERED_LINE` is refused here, naming it, rather than shipped in a file no leaf can
+    # edit. Measured per PHYSICAL line. `>=`, as when the bound was the linter's (issue #769).
+    limit = MAX_RENDERED_LINE
     for entry in lines:
         for ln in entry.split("\n"):
             if len(ln) >= limit:
                 raise RenderError(
-                    f"rendered runner line reaches the linter's {limit}-column limit "
-                    f"({len(ln)} columns; {limit - 1} is the widest that lints everywhere): "
+                    f"rendered runner line reaches the renderer's {limit}-column limit "
+                    f"({len(ln)} columns): "
                     f"{ln.strip()[:80]!r}… — an IR-sourced name (case_id / "
-                    "variable) is too long for the lint column limit; shorten it")
+                    "variable) is too long for the column limit; shorten it")
     return "\n".join(lines) + "\n"
 
 
@@ -538,7 +523,7 @@ def _wrap(text: str, width: int = 88) -> list[str]:
     """One statement over continuation lines of at most `width` columns, cut at a blank.
 
     A remainder with no blank before `width` is left whole, past `width`: the column check of
-    `render_runner` refuses it, naming the line, once it reaches `max_rendered_line()`. A
+    `render_runner` refuses it, naming the line, once it reaches `MAX_RENDERED_LINE`. A
     continuation's cut is searched after its own two-blank indent, whose blank at index 1 would
     otherwise be found, cut nothing, and loop forever."""
     out: list[str] = []
@@ -794,8 +779,6 @@ def _render_program(a: Any, plan: runner_ir.DriverPlan, spec_id: str, harness_sp
         a(f"  use {spec_id}_drv, only: &")
         for i, sym in enumerate(names):
             a(f"    {sym}{', &' if i < len(names) - 1 else ''}")
-    # No `! allow(C003)` above it, deliberately: the lint gate imposes its rule set with
-    # `--ignore-allow-comments`, so a directive here would be reported in a file no leaf can edit.
     a("  implicit none")
     a("")
     a("  integer, parameter :: dp = real64")

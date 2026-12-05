@@ -4411,7 +4411,7 @@ class RunWorkflowTests(unittest.TestCase):
     def test_main_fails_fast_when_a_required_python_package_is_missing(self) -> None:
         """The same guarantee as the CLI-tool check below, for the packages the runtime imports
         MID-RUN. Without this the run does not fail at launch: it fails at the first `Generate`
-        node's gate, after lint and syntax have passed, in a billed run, and terminalizes —
+        node's gate, after syntax has passed, in a billed run, and terminalizes —
         because an absent structure front end is fail-closed by design. The failure is correct
         and the timing is not. This check was written when nothing in the repository installed
         these packages at all (Codex review); `requirements.txt` now declares them, and the check
@@ -4486,10 +4486,9 @@ class RunWorkflowTests(unittest.TestCase):
     def test_main_fails_fast_when_a_required_host_tool_is_missing(self) -> None:
         """The third family, and the one issue #109 reproduced: the executables the run's own
         axis selection implies. Without this the run does not fail at launch — an absent
-        `static lint` tool fails the first `Generate` node's gate, after `Compile` and
+        compiler fails the first `Generate` node's gate, after `Compile` and
         `Generate.generate` have been BILLED, and `--resume` re-runs the whole `generate` phase.
-        An absent compiler lands in the same place one check later, and an absent build system
-        one phase later still, at `Build`.
+        An absent build system lands one phase later, at `Build`.
 
         The tool name is asserted through the probe rather than spelled here: this test must not
         become the place a `neutral core` file learns a technology name either."""
@@ -4553,24 +4552,18 @@ class RunWorkflowTests(unittest.TestCase):
 
         def presence(profile):
             given.append(("presence", profile))
-            return []
-
-        def versions(profile):
-            given.append(("versions", profile))
             raise _Stop
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(run_workflow, "_resolve_launch_target",
                                   return_value=resolved) as resolve, \
                 mock.patch.object(run_workflow, "_check_required_host_tools",
                                   side_effect=presence), \
-                mock.patch.object(run_workflow, "_check_host_tool_versions",
-                                  side_effect=versions), \
                 mock.patch.object(run_workflow, "_runtime_command", side_effect=AssertionError), \
                 redirect_stdout(io.StringIO()), self.assertRaises(_Stop):
             run_workflow.main([*_seed_launch_repo(Path(tmp)), "--stdout-format", "jsonl"])
         resolve.assert_called_once()
         self.assertIsNone(resolve.call_args.args[2], "no --target was passed")
-        self.assertEqual(given, [("presence", resolved), ("versions", resolved)])
+        self.assertEqual(given, [("presence", resolved)])
 
     def test_a_profile_the_launch_gate_refuses_is_not_probed(self) -> None:
         """The gate's structured refusal comes out, and the probes never run: probing a profile
@@ -4583,8 +4576,6 @@ class RunWorkflowTests(unittest.TestCase):
                 mock.patch.object(run_workflow, "_resolve_launch_target", side_effect=
                                   TargetProfileError("target_profile_invalid", "refused")), \
                 mock.patch.object(run_workflow, "_check_required_host_tools",
-                                  side_effect=AssertionError("probed")), \
-                mock.patch.object(run_workflow, "_check_host_tool_versions",
                                   side_effect=AssertionError("probed")), \
                 mock.patch.object(run_workflow, "_runtime_command", side_effect=AssertionError), \
                 redirect_stdout(buf):
@@ -4703,94 +4694,6 @@ class RunWorkflowTests(unittest.TestCase):
         self.assertEqual([entry[1:] for entry in seen],
                          [(False, _TP_RW.ranks), (True, _TP_RW.ranks), (True, _TP_RW.ranks),
                           (False, _TP_RW.ranks)])
-
-    def test_main_fails_fast_when_a_required_host_tool_is_of_an_unmeasured_version(self) -> None:
-        """The VERSION half of the same family (issue #111).
-
-        The tool is present, so the arm above says nothing; what it is, is a build this
-        repository has not measured its gate's rule set against. Left to the gate, that surfaces
-        at the first `Generate.gate` and burns the whole `Generate` retry budget on findings no
-        leaf can act on.
-
-        The refusal is driven through the probe rather than by installing a second build: the
-        version verdict is the backend's, and substituting it here is what keeps this
-        `neutral core` test from learning a tool name or a version number.
-        """
-        from tools import host_prerequisites
-
-        refusal = host_prerequisites.HostToolVersion(
-            "linter", "probe_backend", "probe_tool", "probe_tool 0.0.1",
-            "probe_tool 0.0.1 is outside the measured range")
-        original_arm = host_prerequisites.unsupported_host_tool_versions
-        original_runtime = run_workflow._runtime_command
-        host_prerequisites.unsupported_host_tool_versions = (  # type: ignore[assignment]
-            lambda selection: (refusal,))
-        run_workflow._runtime_command = lambda *a, **k: (_ for _ in ()).throw(  # type: ignore[assignment]
-            AssertionError("orchestration_runtime must not be invoked"))
-        try:
-            buf = io.StringIO()
-            with tempfile.TemporaryDirectory() as tmp, redirect_stdout(buf):
-                code = run_workflow.main([
-                    *_seed_launch_repo(Path(tmp)), "--stdout-format", "jsonl",
-                    "--target", _TARGET_ID])
-        finally:
-            host_prerequisites.unsupported_host_tool_versions = original_arm  # type: ignore[assignment]
-            run_workflow._runtime_command = original_runtime  # type: ignore[assignment]
-
-        self.assertEqual(code, 2)
-        payload = json.loads(buf.getvalue().strip())
-        self.assertEqual(payload.get("status"), "fail")
-        self.assertEqual(payload.get("reason"), "unsupported_required_host_tool_versions")
-        self.assertIn(refusal.reason, payload.get("detail", ""))
-        self.assertEqual(payload.get("unsupported"), [{
-            "executable": "probe_tool",
-            "axis": "linter",
-            "backend_id": "probe_backend",
-            "version": "probe_tool 0.0.1",
-            "reason": refusal.reason,
-        }])
-        self.assertEqual(payload.get("docs_ref"), "docs/RUNBOOK.md#0-1")
-
-    def test_the_version_arm_is_checked_after_the_presence_arm(self) -> None:
-        """Ordered by reachability: an absent program has no version to read.
-
-        A machine with nothing installed must be told to install the tools, not handed a version
-        clause about a program it does not have. Driven by making BOTH arms refuse and asserting
-        which message comes out.
-        """
-        from tools import host_prerequisites
-        from tools.host_prerequisites import (required_host_executables,
-                                              resolve_launch_axis_selection)
-
-        target = required_host_executables(resolve_launch_axis_selection(_TP_RW))[0].executable
-        original_which = run_workflow.shutil.which
-        original_arm = host_prerequisites.unsupported_host_tool_versions
-        original_runtime = run_workflow._runtime_command
-        run_workflow.shutil.which = lambda name: (  # type: ignore[assignment]
-            None if name == target else original_which(name))
-        host_prerequisites.unsupported_host_tool_versions = (  # type: ignore[assignment]
-            lambda selection: (host_prerequisites.HostToolVersion(
-                "linter", "probe_backend", target, None, "must not be reported"),))
-        run_workflow._runtime_command = lambda *a, **k: (_ for _ in ()).throw(  # type: ignore[assignment]
-            AssertionError("orchestration_runtime must not be invoked"))
-        try:
-            buf = io.StringIO()
-            with tempfile.TemporaryDirectory() as tmp, redirect_stdout(buf):
-                code = run_workflow.main([
-                    *_seed_launch_repo(Path(tmp)), "--stdout-format", "jsonl",
-                    "--target", _TARGET_ID])
-        finally:
-            run_workflow.shutil.which = original_which  # type: ignore[assignment]
-            host_prerequisites.unsupported_host_tool_versions = original_arm  # type: ignore[assignment]
-            run_workflow._runtime_command = original_runtime  # type: ignore[assignment]
-
-        self.assertEqual(code, 2)
-        payload = json.loads(buf.getvalue().strip())
-        self.assertEqual(payload.get("reason"), "missing_required_host_tools")
-
-    def test_check_host_tool_versions_returns_empty_when_the_host_is_supported(self) -> None:
-        """The companion sanity row: a workflow started on this machine is not refused here."""
-        self.assertEqual(run_workflow._check_host_tool_versions(_TP_RW), [])
 
     def test_main_fails_fast_when_required_cli_tool_missing(self) -> None:
         """If jq (or any REQUIRED_CLI_TOOLS entry) is not on PATH, main() must
@@ -8918,7 +8821,9 @@ class StartupEnvelopeStdoutFormatTests(unittest.TestCase):
         # first site keeps the neutral packages every run needs).
         # 19 -> 20: issue #644's library verdict — `library_unavailable` and the library
         # configuration refusals, one site, the event built by `_library_verdict`.
-        self.assertEqual(len(helper_calls), 20)
+        # 20 -> 19: issue #769 deleted the host tool VERSION half with the static lint, its
+        # only version-gated capability (`unsupported_required_host_tool_versions`).
+        self.assertEqual(len(helper_calls), 19)
         # Every one of them is handed the parsed flag — a hardcoded "jsonl"/"human" at any
         # site would silently pin that site to one format.
         for call in helper_calls:
@@ -10779,15 +10684,12 @@ class TargetProfileLaunchTests(unittest.TestCase):
             self.assertIsNone(run_node_kwargs)
 
     def _probed_targets(self, argv: list[str]) -> tuple[int, list[tuple[str, str]]]:
-        """Run `main` with both host probes recorded, not answered by the host: which probe
+        """Run `main` with the host probe recorded, not answered by the host: which probe
         was asked about which target id."""
         asked: list[tuple[str, str]] = []
         with _real_target_resolution(), \
                 mock.patch.object(run_workflow, "_check_required_host_tools",
                                   side_effect=lambda p: asked.append(("presence", p.target_id))
-                                  or []), \
-                mock.patch.object(run_workflow, "_check_host_tool_versions",
-                                  side_effect=lambda p: asked.append(("versions", p.target_id))
                                   or []):
             code, _closure, _run_node = RunWorkflowTests._run_main_with_closure_spy(
                 self, argv)  # type: ignore[arg-type]
@@ -10807,7 +10709,7 @@ class TargetProfileLaunchTests(unittest.TestCase):
             code, asked = self._probed_targets(
                 ["--resume", "--repo-root", str(repo_root), "--no-run-conductor"])
             self.assertEqual(code, 0)
-            self.assertEqual(asked, [("presence", "t_b"), ("versions", "t_b")])
+            self.assertEqual(asked, [("presence", "t_b")])
 
     def test_the_harness_of_a_class_this_host_cannot_execute_on_is_probed(self) -> None:
         """Issue #289 (R4-b PR-5), round 1: a `build` run of an `infrastructure` harness for a
@@ -10831,7 +10733,7 @@ class TargetProfileLaunchTests(unittest.TestCase):
                 ["spec/infrastructure/harness_a", "build", "--repo-root", str(repo_root),
                  "--no-run-conductor", "--target", "t_g"])
             self.assertEqual(code, 0)
-            self.assertEqual(asked, [("presence", "t_g"), ("versions", "t_g")])
+            self.assertEqual(asked, [("presence", "t_g")])
 
     def test_the_refusal_names_the_tools_of_the_run_s_own_target(self) -> None:
         """The `missing_required_host_tools` refusal is what an operator installs from: its
@@ -10877,7 +10779,12 @@ class TargetProfileLaunchTests(unittest.TestCase):
             self.assertEqual(calls, [], "refused before any orchestration state is touched")
             refusal = self._last_events[-1]  # type: ignore[attr-defined]
             self.assertEqual(refusal["reason"], "missing_required_host_tools")
-            self.assertEqual(refusal["missing"], [hidden])
+            # `hidden`, and any other of the target's tools this host lacks: on a host without
+            # the GPU compiler (CI) it is missing too, now that the first role is the build
+            # system's rather than the linter's (issue #769).
+            self.assertEqual(refusal["missing"], [name for name in required
+                                                  if name == hidden or original_which(name) is None])
+            self.assertIn(hidden, refusal["missing"])
             self.assertEqual(refusal["required"], required)
 
     def test_a_target_s_python_modules_are_its_language_s(self) -> None:
@@ -10930,8 +10837,6 @@ class TargetProfileLaunchTests(unittest.TestCase):
                         else real_find_spec(name, *a, **k)), \
                         mock.patch.object(run_workflow, "_check_required_host_tools",
                                           side_effect=lambda p: asked.append(p.target_id) or []), \
-                        mock.patch.object(run_workflow, "_check_host_tool_versions",
-                                          return_value=[]), \
                         mock.patch.object(run_workflow, "_run_with_dependency_closure",
                                           return_value=0), \
                         mock.patch.object(run_workflow, "_run_node", return_value=0), \

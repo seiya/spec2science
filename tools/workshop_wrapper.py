@@ -1,7 +1,7 @@
 """The wrapper of a `workshop leaf`: the operations it may ask the host to run.
 
 `docs/design/producer_workshop_leaf.md` §Tool surface (issue #534): a `generate.generate`
-`workshop leaf` derives, compiles, lints, syntax-checks and runs through the host, never by
+`workshop leaf` derives, compiles, syntax-checks and runs through the host, never by
 itself (`WRAPPER_OPS`); a `compile.generate` one has its IR checked the way `Compile.static`
 will check it (`IR_CHECK_OPS`, step 2). Each operation here
 runs in the conductor's process, from a `WrapperContext` the conductor freezes in its main thread
@@ -17,7 +17,7 @@ here, under the lineage's own directories; the build-runtime library checks none
 (`docs/BUILD_RUNTIME.md` §Operations rules, issues #457 and #643). Of the leaf's choices only
 the case file is opened by this (unsandboxed) process, so only its path is held to the tree. Every build-runtime call runs
 under the wrapper's sandbox (`orchestration_runtime.render_wrapper_sandbox_prefix`), because the
-toolchain, the lint tool and above all the built binary act on leaf-authored content.
+toolchain and above all the built binary act on leaf-authored content.
 
 Results are FEEDBACK. The host's own gates run on the snapshot and are the authority; nothing a
 gate reads is written here. Every call is counted against the lineage's `max_wrapper_calls` and
@@ -47,7 +47,7 @@ from tools import capture_store, workshop_tree
 from tools.workshop_tree import AssemblyFailure, LineagePaths
 
 #: The operations of a bundle (`generate.generate`) lineage, in the order the leaf is told them.
-WRAPPER_OPS: tuple[str, ...] = ("derive", "compile", "lint", "syntax_check", "run")
+WRAPPER_OPS: tuple[str, ...] = ("derive", "compile", "syntax_check", "run")
 #: The operation of an IR (`compile.generate`) lineage.
 IR_CHECK_OPS: tuple[str, ...] = ("check_ir",)
 #: Every operation any lineage may serve.
@@ -146,7 +146,6 @@ class WrapperContext:
     build_system: str = ""
     #: The build system's command-line overrides for the staged object / binary directories.
     build_overrides: tuple[str, ...] = ()
-    lint_preset: str = ""
     syntax_compiler: str = ""
     syntax_std: str = ""
     syntax_architecture: str | None = None
@@ -395,10 +394,10 @@ def _op_compile(ctx: WrapperContext, args: Mapping[str, Any],
 
 def _source_view(ctx: WrapperContext, name: str,
                  doc: dict[str, Any] | None = None) -> Path | dict[str, Any]:
-    """What the host's `Generate.gate` reads, laid out for one lint / syntax call: the files
+    """What the host's `Generate.gate` reads, laid out for one syntax call: the files
     the manifest names, with the content assembly reads (`assemble_bundle_document`), plus
     the seeds — among them the host-placed files `src/` also holds (the runner, the headers),
-    and the contract documents `src/` does not hold, which no linter or compiler reads. A file of
+    and the contract documents `src/` does not hold, which no compiler reads. A file of
     the tree the manifest does not name (a note, a scratch source) is not in it, as it would
     not be in `src/`. `doc` is an assembly the caller already holds. Returns the view
     directory, or the assembly's failure as feedback."""
@@ -418,31 +417,6 @@ def _source_view(ctx: WrapperContext, name: str,
         ctx.paths.tree, view,
         [PurePosixPath(n) for n in ctx.seed_names if workshop_tree.plain_relative_path(n)])
     return view
-
-
-def _op_lint(ctx: WrapperContext, args: Mapping[str, Any], on_spawn: Any) -> dict[str, Any]:
-    from tools.build_runtime import tool_run_linter
-
-    view = _source_view(ctx, "_lint")
-    if isinstance(view, dict):
-        return view
-    env = dict(ctx.base_env)
-    result = tool_run_linter({
-        "preset": ctx.lint_preset,
-        "project_dir": str(view),
-        "env": env,
-        "command_log_path": str(ctx.paths.command_log),
-        "capture_limit": ctx.capture_limit,
-        "timeout_sec": _bounded_timeout(ctx, ctx.compile_timeout_sec),
-        "sandbox_argv_prefix": _sandbox(ctx, project_dir=view, rw=[view], env=env),
-        "on_spawn": on_spawn,
-        **_attribution(ctx),
-    })
-    if "runs" in result:
-        return _result(bool(result.get("ok")), preset=ctx.lint_preset,
-                       runs=[{"sub_preset": r.get("sub_preset"), **_command_feedback(r)}
-                             for r in result.get("runs") or []])
-    return _command_feedback(result) | {"preset": ctx.lint_preset}
 
 
 def _syntax_run(ctx: WrapperContext, stage_dir: Path, on_spawn: Any) -> dict[str, Any]:
@@ -698,7 +672,6 @@ _OPS: dict[str, Callable[[WrapperContext, Mapping[str, Any], Any], dict[str, Any
     "check_ir": _op_check_ir,
     "derive": _op_derive,
     "compile": _op_compile,
-    "lint": _op_lint,
     "syntax_check": _op_syntax_check,
     "run": _op_run,
 }

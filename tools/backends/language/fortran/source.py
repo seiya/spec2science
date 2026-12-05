@@ -1156,15 +1156,15 @@ def _validate_problem_model_dependency_dataflow(
     name is also declared as a variable, imported, or `associate`-bound somewhere.
 
     RESIDUES, reproduced and NOT fixed. (a) A bare `use other_module` can import a VARIABLE whose
-    name this file also declares as a constant; nothing in one file can see that. (b) An
-    implicitly typed local is not declared at all, so it cannot disqualify a name. An earlier
-    version of this note called that unreachable because the lint gate (fortitude C001)
-    requires the module-level `implicit none`; a round-2 reviewer of issue #266 PR-2 measured
-    that a routine-local `implicit real(dp) (s)` under it compiles under the gate's standard
-    and passes the declared lint set, so a local named after a constant or a procedure
-    elsewhere in the file can be an undeclared, exempted, discarded output — reachable, zero
-    in the corpus, and the same class as (a). (C003 is a different rule and, since issue
-    #111, not in the gate's declared rule set.) (c) The candidate
+    name this file also declares as a constant; nothing in one file can see that. For a model
+    source of a node with a §5.1 surface the signature gate refuses an unrestricted `use`
+    (issue #769), which closes (a) there; elsewhere it stays open. (b) An implicitly typed local
+    is not declared at all, so it cannot disqualify a name. No gate requires `implicit none`
+    (lint, which did, left `Generate.gate` in issue #769), and even under it a routine-local
+    `implicit real(dp) (s)` compiles under the gate's standard (measured by a round-2 reviewer
+    of issue #266 PR-2), so a local named after a constant or a procedure elsewhere in the file
+    can be an undeclared, exempted, discarded output — reachable, zero in the corpus, and the
+    same class as (a). (c) The candidate
     rule still treats a variable written by an earlier `call` as a candidate, and the consumption
     closure still cannot cross a call; the measured instance is the
     `dynamics_shallow_water_profile_2d_rusanov_p0_ssprk2` model, latent only because of the
@@ -2539,6 +2539,22 @@ def _validate_init_names_outside_model(
                     f"the call in `{node_init}` and add no private file that names either.")
 
 
+def _refuse_entry_statements(view: str, model_file: Path, violations: list[str]) -> None:
+    """Refuse an `entry` statement in a `structure_reading` view. An `entry` gives a procedure
+    body a second name the member-`__init` token count never sees (an `entry` inside
+    `<node>__init`, called from `__step`, runs the member's `__init` from there). The lint rule
+    `OB021` refused it until issue #769 deleted lint from `Generate.gate`; this is its home now.
+    The view holds one statement per line with its label stripped (`10 entry x` and
+    `u = 1; entry x` arrive as `entry x`); a variable named `entry` (`entry = 1`,
+    `entry(i) = 0`) is not followed by a blank and a name."""
+    for line in view.split("\n"):
+        if re.match(r"\s*entry\s+[a-z_]", line):
+            violations.append(
+                f"{model_file}: an `entry` statement (statement {line.strip()!r}): a model "
+                f"source has no `entry` statement — publish each procedure under its own "
+                f"`subroutine` or `function`.")
+
+
 def validate_member_init_placement(
     *,
     node_spec_id: str,
@@ -2568,9 +2584,9 @@ def validate_member_init_placement(
 
     The absence readings take a `!$` conditional-compilation line as the statement an OpenMP build
     compiles (`_conditional_lines_as_code`); the presence reading takes it as the comment a build
-    without that flag sees, so a call there counts for neither half. An `entry` statement inside
-    `<node>__init`, called from `__step`, is not read here: the lint rule set refuses `entry`
-    (OB021, measured in review round 2), and this gate relies on that rule staying enabled.
+    without that flag sees, so a call there counts for neither half. An `entry` statement anywhere
+    in the model is refused here (it would give `<node>__init`'s body a second name the token
+    count cannot see; the lint rule `OB021` held this until issue #769).
 
     The two halves have OPPOSITE polarities, so they do not share a reader: a call reader that
     misses a spelling fails presence closed and absence open (`dependency_call_locals`' trap).
@@ -2594,10 +2610,21 @@ def validate_member_init_placement(
         # without the OpenMP flag (`fortran_cpu_mpi`) compiles no such call, so it cannot be the
         # call `__init` owes (review round 3 — the round-2 conversion fed presence as well).
         presence_reading = _member_init_presence_reading(lowered, model_file.stem)
-        lowered = _conditional_lines_as_code(lowered)
-        view, tree, to_view = structure_reading(lowered)
+        as_built = _conditional_lines_as_code(lowered)
+        view, tree, to_view = structure_reading(as_built)
     except SourceStructureError:
-        return  # refused by the caller's own parse, which ran first
+        # The caller's own parse of the source as written ran first and resolved, so what failed
+        # is the `!$`-as-code reading. The `entry` refusal does not wait on it: a `!$` line the
+        # reader cannot take as code would otherwise clear an `entry` beside it (review round 2,
+        # Codex), so it reads the source as written instead. The presence and placement checks
+        # below DO still return here, unchecked — a pre-existing hole recorded in TODO.md
+        # ("A `!$` line the structure reader cannot take as code skips member-`__init` placement").
+        try:
+            written_view = structure_reading(lowered)[0]
+        except SourceStructureError:
+            return  # refused by the caller's own parse, which ran first
+        _refuse_entry_statements(written_view, model_file, violations)
+        return
     node_init = f"{node_spec_id.lower()}__init"
     spans = []
     for procedure in tree.procedures:
@@ -2617,6 +2644,8 @@ def validate_member_init_placement(
 
     def in_init(at: int) -> bool:
         return any(start <= at < end for start, end in spans)
+
+    _refuse_entry_statements(view, model_file, violations)
 
     # The composite's own `__init`: only its header / `end` statement and an access statement.
     # A `use` that imports it (by any local name) is an occurrence too (review round 2, Codex: an

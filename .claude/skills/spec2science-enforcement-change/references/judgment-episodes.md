@@ -613,7 +613,8 @@ The change moved the OpenMP presence-floor paragraph, verbatim, out of
 marker. The composed prompts of both checked-in targets were byte-identical to `origin/main`, so
 the suite, the hunk sweep (19 of 19 killed) and a rendered-prompt comparison were all clean.
 
-**The move.** `tools/tests/test_linter_fortitude.py`'s
+**The move.** `tools/tests/test_linter_fortitude.py`'s (deleted with the static lint in issue #769;
+the row is in git history)
 `test_no_leaf_read_site_carries_a_copyable_allow_directive` read the Fortran fragment whole
 because that file was one of its hand-listed `_SITES`; the new file was in no list. Round 1's
 regression axis planted `` `! allow(C003)` `` after the paragraph at both revisions: red on

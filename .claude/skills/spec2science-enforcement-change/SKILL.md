@@ -638,6 +638,8 @@ recipes are in `references/input-surfaces.md`:
   configurations and stops, exiting **0** over source it never analysed; the only trace is
   `[toomanyconfigs]`, whose severity is `information`, which the declared severities did not
   enable. A leaf that cannot satisfy a finding wraps the file in `#ifdef`s and the gate passes.
+  (The `cppcheck` backend went with the static lint in issue #769; the question applies to every
+  tool a gate still delegates to, the compiler of the syntax check among them.)
   **Rule: enumerate the tool's OWN limits from its `--help`, not its failure modes**, and for each,
   ask what it reports and where. **Prefer removing the cap to raising it** — `--max-configs=N` only
   moves the hole to `N+1`, `--force` removes it — and check the degenerate case fails CLOSED (there,
@@ -771,8 +773,8 @@ recipes are in `references/input-surfaces.md`:
 went on `run_syntax_check`'s `sources` argument, and the workflow never passes `sources` (the
 auto-discovery side went straight through).
 
-- Read the conductor's in-process calls for real (`_build_inproc` / `_gate_lint_check` /
-  `_gate_syntax_check` / `_execute_inproc`)
+- Read the conductor's in-process calls for real (`_build_inproc` / `_gate_syntax_check` /
+  `_gate_static_check` / `_execute_inproc`)
 - Confirm the **position** of the check too. Placed after a skip or an early return, it is inert
   under that condition
 - Check whether two places read the same fact, via `references/dual-read-pairs.md`

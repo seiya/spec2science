@@ -777,24 +777,15 @@ class PureRenderTests(unittest.TestCase):
         prepared = ort.prepare_launch_request_payload(_workshop_request("generate"))
         prompt = prepared["launch_prompt_full"]
         for token in (
-            # The C003 <-> f2008 escape used to be pinned here verbatim. It is gone: the lint
-            # gate runs with allow comments disabled and C003 is not in its rule set, so the
-            # directive the template used to mandate is now itself a finding. What is pinned
-            # in its place is that the template still says so — a template that simply
-            # dropped the subject would leave a producer to rediscover it at the gate.
-            "--ignore-allow-comments",
-            "-std=f2008",             # ... and why the F2018 spec-list is not the fix
-            "use, intrinsic ::",      # fortitude C122
-            # The C131 pair. The `public ::` half is what the syntax gate needs (a consumer
-            # must resolve the symbol); the bare `private` half is what C131 itself wants.
-            # The first two literals predate the symmetric rewrite and guard only that each
-            # half is still NAMED; the third is the one that guards the rewrite itself — it
-            # appears only in the clause stating what a `public ::` list alone costs, so
-            # deleting that direction fails here (mutation-checked).
+            # The lint rule literals (the allow-directive prohibition, C131, C011) went with the
+            # static lint (issue #769); the line limit, the intrinsic import and the
+            # accessibility rule stay in rule (1).
+            "-std=f2008",             # the line limit's reason
+            "use, intrinsic ::",      # the intrinsic import of a kind value
+            # The `public ::` line is what the syntax gate needs: a consumer must resolve the
+            # symbol, so a default `private` without it publishes nothing.
             "public :: <spec_id>__<op>",
-            "a bare `private` in the specification part",
-            "missing default accessibility statement",
-            "case default",           # fortitude C011
+            "if you give the module a default `private`",
             "associate (unused_<name> => <name>)",  # the unused-dummy bind form
             "intent(out)",            # Generate.static dataflow
             "INERT",                  # the inert dependency-call rule

@@ -202,7 +202,7 @@ phases:
   generate:
     substeps:
       # The CodegenBundle producer: writes the bundle's files and `bundle.yaml` in its tree,
-      # one file per reply, and builds, lints and runs them through the host's operations.
+      # one file per reply, and builds and runs them through the host's operations.
       generate:
         provider: anthropic_api
         api_key_env: ANTHROPIC_API_KEY

@@ -102,7 +102,7 @@ python3 -m pytest tools/tests/ -q -p no:randomly
   CI runs four (`--jobs 4`; `--jobs 0` is the serial order), and every other host difference — other
   compilers on PATH, which MPI comes first, the rest of the environment — is inherited, so green
   means "green without those dependencies and that home", not "green in CI". Prefer it to a
-  hand-built PATH: dropping a whole PATH directory to hide a CLI also drops the linters installed
+  hand-built PATH: dropping a whole PATH directory to hide a CLI also drops the tools installed
   beside it, and an empty `HOME` hides a `pip install --user` pytest unless the user
   site-packages go on `PYTHONPATH`. And read a CI run's result from a fresh
   `gh pr view --json statusCheckRollup`: on the installed `gh` 2.4.0, `gh run watch --exit-status`
@@ -479,10 +479,9 @@ can reach, pass that head (as `tools/tests/test_bwrap_simulation.HostRunConfinem
 a call without it sees the whole checkout and the conductor's environment.
 
 ```bash
-# `compiler` / `std` (run_syntax_check) and `preset` (run_linter) are required since issue #289,
-# and `preset` (run_quality_checks) since issue #469
+# `compiler` / `std` (run_syntax_check) are required since issue #289, and `preset`
+# (run_quality_checks) since issue #469
 python3 -c 'import json; from tools.build_runtime import tool_run_syntax_check as f; print(json.dumps(f({"project_dir": "<abs>", "compiler": "gfortran", "std": "f2008"}), indent=1))'
-python3 -c 'import json; from tools.build_runtime import tool_run_linter as f; print(json.dumps(f({"project_dir": "<abs>", "preset": "fortitude"}), indent=1))'
 ```
 
 A refusal is a `ValueError` raised by the entry point. The library reads no workflow environment

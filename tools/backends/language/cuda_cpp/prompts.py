@@ -66,7 +66,6 @@ def generate_rules_document() -> str:
 #: (`orchestration_runtime._build_exemplar`). It cites no document, and it is a member of the
 #: pure prompt contract digest (`tools/tests/test_leaf_prompt_contract_drift.py`, issue #424).
 EXEMPLAR_GATE_DRIFT_NOTE = (
-    "In particular, the `Generate.gate` lint check fails on EVERY compiler warning, so an "
-    "exemplar that leaves an interface-fixed parameter unread, or declares a variable it never "
-    "reads, does not pass it now: mark such a parameter read with `(void)name;` as the first "
-    "statement of the body, and delete such a variable.")
+    "In particular, an exemplar certified before a `Generate.gate` source rule above (a "
+    "refused preprocessor directive, a reserved identifier) can show a spelling that rule "
+    "now refuses: follow the rule.")

@@ -87,10 +87,8 @@ def registry_attr(capability: str) -> str:
 
 
 def _value_digest_of_column_limit() -> str:
-    from tools.backends import registry
-    linter = registry.linter_for_language("fortran")
-    limit = registry.capability_module("linter", linter, "lint").LINE_LENGTH_LIMIT
-    return hashlib.sha256(f"{linter}:{limit}".encode("utf-8")).hexdigest()
+    from tools.backends.language.fortran import runner
+    return hashlib.sha256(f"fortran:{runner.MAX_RENDERED_LINE}".encode("utf-8")).hexdigest()
 
 
 def render_tuple() -> dict[str, str]:
@@ -114,10 +112,10 @@ def render_tuple() -> dict[str, str]:
             _file_digest("tools/backends/language/fortran/signatures.py"),
         "tools/backends/language/fortran/lines.py":
             _file_digest("tools/backends/language/fortran/lines.py"),
-        # The column limit the renderer keeps every line under (wrapping and refusing by it) is
-        # the fortran linter's `LINE_LENGTH_LIMIT` since issue #424, read through the registry,
-        # so the VALUE and which linter answers it are digested here — not the linter's whole
-        # module, whose rule-set edits do not change a rendered byte.
+        # The column limit the renderer keeps every line under (refusing by it) is the runner's
+        # own `MAX_RENDERED_LINE` since issue #769 (the fortran linter's `LINE_LENGTH_LIMIT` from
+        # issue #424 until then, the same value). The module is digested above; the VALUE is
+        # digested here as well, so the row names what it pins.
         "fortran runner column limit": _value_digest_of_column_limit(),
         "Conductor._write_runner": _source_digest(wc.Conductor._write_runner),
         # The control file's text is the build system's renderer composing the language's
@@ -1685,7 +1683,13 @@ PINNED_RENDER: dict[str, str] = {
     # the plan's PR-3), so the version string costs no run.
     # (`render_tuple()` against main 4b5e9ca1's: the `capture store: tools/capture_store.py` row
     # and no other.)
-    "render-23": "b7e4746adec1f30b4e071085d9d3e4ffee4752c9e6fda7fb9d0a4d727e280d7e",
+    # The digest `render-23` shipped with at 13af67c8:
+    "render-23@13af67c8": "b7e4746adec1f30b4e071085d9d3e4ffee4752c9e6fda7fb9d0a4d727e280d7e",
+    # render-23 re-pinned in place by issue #769 (lint left `Generate.gate`): the Fortran
+    # signature gate refuses an unrestricted `use` (lint rule C121 held it), comments that named
+    # lint as a holder are reworded, and the runner's column limit is its own constant
+    # (`MAX_RENDERED_LINE`, the value 100 the linter package answered). No rendered byte moves.
+    "render-23": "cd383af08576ceaf543e26d846f66d5daee70400ffba609164f643fcf6e47e21",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2051,7 +2055,11 @@ PINNED_BUILD: dict[str, str] = {
     # against main 899d7741's: `Conductor._build_inproc` and `Conductor._build_oracle` changed,
     # the `host run: *` rows added, no other.) The digest `build-6` shipped with at 899d7741:
     "build-6@899d7741": "81bba0d8861726014f6630ad017c953a0900ecd0055b29e383844ddb8279ac0d",
-    "build-6": "d9307fba3ab25d590a94655b049a8ec4138dd573d739869415ee68963fb00abc",
+    # The digest `build-6` shipped with at 13af67c8:
+    "build-6@13af67c8": "d9307fba3ab25d590a94655b049a8ec4138dd573d739869415ee68963fb00abc",
+    # build-6 re-pinned in place by issue #769 (lint left `Generate.gate`): `orchestration_runtime.wrapper_toolchain_ro_roots`'s docstring stops naming the linter
+    # among the programs a wrapper run starts. Docstring only.
+    "build-6": "2c04982d4393654f5cf42210b1759d2eb3beea94927f31154df0e8c86bd64124",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2613,7 +2621,11 @@ PINNED_EXECUTE: dict[str, str] = {
     # re-runs `Validate` alone (no leaf is part of it). (`execute_tuple()` against main
     # 899d7741's: `Conductor._execute_inproc` and `Conductor._compare_with_oracle` changed, the
     # `host run: *` rows and `workflow_conductor._run_dir_entry_refusal` added, no other.)
-    "execute-26": "b853b5aafd15a49f87e53ed2c15b9936cc614636e7a1d5c7287ef65f58d4a90e",
+    # The digest `execute-26` shipped with at 13af67c8:
+    "execute-26@13af67c8": "b853b5aafd15a49f87e53ed2c15b9936cc614636e7a1d5c7287ef65f58d4a90e",
+    # execute-26 re-pinned in place by issue #769 (lint left `Generate.gate`): `orchestration_runtime.wrapper_toolchain_ro_roots`'s docstring stops naming the linter
+    # among the programs a wrapper run starts. Docstring only.
+    "execute-26": "048d38fa31f77cf4a56d003f8b7230dc12145c0065c8c815afecdc019141e669",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3090,7 +3102,6 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     "severity_rubric_document": "contract",
     "runner_output_contract_document": "contract",
     "gate_guards_document": "contract",
-    "lint_rules_document": "contract",
     # §1 to §4 and §6 of the harness node's own spec (issue #644 P4b): `spec.controlled_spec`
     "controlled_spec_sections_document": "input",
     "diagnosis_document": "diagnosis",
@@ -3123,7 +3134,6 @@ class InlinedDocumentCensusTests(unittest.TestCase):
             "severity_rubric_document": "generate_verify_severity_rubric_section",
             "runner_output_contract_document": "runner_output_contract_document",
             "gate_guards_document": "gate_guards_section",
-            "lint_rules_document": "lint_rules_document",
         }
         contract_keys = {k for k, v in INLINED_DOCUMENT_CLASS.items() if v == "contract"}
         self.assertEqual(contract_keys, set(expected_member))

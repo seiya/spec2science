@@ -8,8 +8,8 @@ independently (`validate_pipeline_semantics._iter_fortran_logical_lines` and
 `._fortran_logical_lines`, `orchestration_runtime._fortran_logical_lines`), and between them
 they mis-read six inputs (issue #23) — three that all three get wrong, one where the copies are
 wrong in opposite directions, and two that only `_iter_fortran_logical_lines` gets wrong. Each
-defect's harm direction is a false `Generate fail` / `Compile fail` on a source gfortran and
-fortitude both accept:
+defect's harm direction is a false `Generate fail` / `Compile fail` on a source gfortran
+accepts (and so did the linter `Generate.gate` ran until issue #769):
 
 * **`str.splitlines()`** breaks on eight separators Fortran does not treat as line ends
   (`\\f`, `\\v`, `\\x85`, `\\u2028`, …), so a form feed inside a comment ended the comment early

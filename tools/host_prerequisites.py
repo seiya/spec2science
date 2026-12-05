@@ -4,17 +4,17 @@ A prerequisite whose absence terminalizes a run is checked at launch. This repos
 re-derived that rule more than once — `tools/run_workflow.py`'s `REQUIRED_CLI_TOOLS` and
 `REQUIRED_PYTHON_MODULES` comments state it. What this module enumerates is the family that
 depends on the run's own axis selection: the Python modules its language's source reader
-imports (`required_python_modules`, issue #469), and the executables that selection implies — the `static lint` tool of the node's language, its build
-system, and its compiler. Without this, an absent linter first surfaces at `Generate.gate`, after
-`Compile` and `Generate.generate` have already been billed; an absent compiler lands in the same
-place one check later (the gate turns a skipped mandatory syntax stage into a fail_closed), and an
-absent build system one phase later still, at `Build` (issue #109).
+imports (`required_python_modules`, issue #469), and the executables that selection implies — the
+node's build system and its compiler. Without this, an absent compiler first surfaces at
+`Generate.gate`, after `Compile` and `Generate.generate` have already been billed (the gate turns
+a skipped mandatory syntax stage into a fail_closed), and an absent build system one phase later
+still, at `Build` (issue #109). (The node language's `static lint` tool was the first member until
+issue #769 deleted lint from `Generate.gate`.)
 
 Two properties are the point:
 
 - **No tool name is written here.** Every executable is argv[0] of the command that will
-  actually run it, read out of the table that runs it — `lint_preset_executables` /
-  `build_system_executable` / `syntax_compiler_executable` in
+  actually run it, read out of the table that runs it — `build_system_executable` / `syntax_compiler_executable` in
   `tools/build_runtime.py`. A probe that spelled its own name could look for a
   program the gate never launches. This one cannot, and it adds no technology knowledge to a
   `neutral core` file (`AGENTS.md` §Backend boundary rules, `docs/BACKEND_BOUNDARY.md`).
@@ -66,20 +66,6 @@ class HostExecutable(NamedTuple):
     executable: str
 
 
-class HostToolVersion(NamedTuple):
-    """One required program whose installed version is refused, and why.
-
-    `version` is what the program reported, or `None` when nothing could be read — both states
-    are refusals, and keeping the text lets the launch message say which one happened.
-    """
-
-    axis: str
-    backend_id: str
-    executable: str
-    version: str | None
-    reason: str
-
-
 def _require_implemented(axis: str, backend_id: str) -> None:
     """Refuse an axis value the registry does not answer for, carrying its clause verbatim."""
     from tools.backends import registry as backend_registry
@@ -95,26 +81,16 @@ def resolve_launch_axis_selection(target) -> dict[str, str]:
     """The axis values a run for `target` (a `TargetProfile`) will select. There is no default
     target: the checkout declares several profiles (issue #289, R4-b PR-5), and which one a run
     builds for is the launch's own target resolution (`tools/run_workflow.py`)."""
-    # The language -> linter answer is the registry's, the one the conductor's
-    # `_gate_lint_check` runs: a second copy would be a drift pair, and this one would send the
-    # probe after a linter the gate never runs.
     from tools.backends import registry as backend_registry
 
     # The values are the profile's; nothing is defaulted, so this file spells no technology.
     language = target.toolchain["language"]
     build_system = target.toolchain["build_system"]
 
-    preset = backend_registry.linter_for_language(language)
-    if preset is None:
-        raise RuntimeError(
-            f"launch host prerequisite probe: toolchain.language={language!r} has no static lint "
-            f"preset: no linter backend declares it in LANGUAGES (tools/backends/linter/)"
-        )
     _require_implemented("language", language)
     return {
         "language": language,
         "build_system": build_system,
-        "linter": preset,
         # The build control file's `FC` default and the mandatory syntax stage are this one
         # value, and it is the language backend's (`bundle_facts`); see the constant's comment.
         "compiler": str(backend_registry.capability_module(
@@ -164,14 +140,6 @@ def required_host_executables(
 
     _require_implemented("language", selection["language"])
 
-    # A composite preset (one that runs several linters in order) is attributed to the SUB-preset
-    # that needs each program, not to the composite: the sub-preset is the registered `linter`
-    # member, so it is what the registry can be asked about and what an operator installs.
-    for sub_preset in build_runtime.lint_preset_sub_presets(selection["linter"]):
-        _require_implemented("linter", sub_preset)
-        for executable in build_runtime.lint_preset_executables(sub_preset):
-            add("linter", sub_preset, executable)
-
     build_system = selection["build_system"]
     _require_implemented("build_system", build_system)
     add("build_system", build_system, build_runtime.build_system_executable(build_system))
@@ -181,9 +149,9 @@ def required_host_executables(
     add("compiler", compiler, build_runtime.syntax_compiler_executable(compiler))
 
     # The program that stands in for the compiler at build and at the syntax stage (issue #316).
-    # Attributed to the MEMBER that owns the wrapper, as a composite linter's program is to its
-    # sub-preset above: on a value that combines several models (issue #700) the member is the
-    # registered record the version gate can ask, and the whole value has none.
+    # Attributed to the MEMBER that owns the wrapper: on a value that combines several models
+    # (issue #700) the member is the registered record the registry can be asked about, and the
+    # whole value has none.
     parallel = selection.get("parallel")
     wrapper = _parallel_capability_module(parallel, "compiler_wrapper") if parallel else None
     if wrapper is not None:
@@ -383,117 +351,6 @@ def required_site_executables(selection: dict[str, str], *, scheduler: str,
                        *scheduler_executables(scheduler)):
         if executable not in found:
             found.append(executable)
-    return tuple(found)
-
-
-def _tool_version_text(version_argv: tuple[str, ...]) -> str | None:
-    """What the program prints for its own version, whole, or `None` when it cannot be read.
-
-    Copied in shape from `_syntax_compiler_version` in `tools/build_runtime.py`,
-    including the failure polarity: a program that cannot be started, times out, or prints
-    nothing yields `None`, and the CALLER decides what an unreadable version means. Here the
-    caller is a launch gate, and the backend's own clause refuses it.
-
-    WHOLE, not the first line: where the version sits in the output is the backend's knowledge
-    (its `parse_version` reads it), and one supported program prints it on the fourth line
-    (issue #289, R4-b PR-4: the CUDA compiler driver's first line is its name). The other
-    backends' programs print one line, so for them the two are the same text.
-    """
-    try:
-        completed = subprocess.run(
-            list(version_argv), text=True, capture_output=True, timeout=30, check=False
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    text = (completed.stdout or completed.stderr or "").strip()
-    return text or None
-
-
-#: The capabilities whose backend package decides whether the installed build of its program may
-#: run at all. Membership here is what MAKES the two-name protocol below mandatory: a capability
-#: outside this tuple is not asked (its package need not answer, and a `runner_render` package
-#: does not), and one inside it that cannot answer fails the suite rather than the launch
-#: (`tools/tests/test_host_prerequisites.py`).
-#:
-#: An explicit tuple rather than "ask whichever module happens to have the names": duck-typing a
-#: MANDATORY protocol makes a rename in a backend package turn this whole arm off silently, which
-#: is the fail-open shape this repository keeps re-introducing. The first version of this module
-#: asked every `backend_provides` capability and would have raised `AttributeError` at launch the
-#: first time a language-axis executable reached it.
-#:
-#: These are capability names, not technology names — the property the module docstring states.
-_VERSION_GATED_CAPABILITIES = ("lint",)
-
-
-def _version_gated_capability_modules(item: HostExecutable):
-    """The capability modules of `item`'s record that gate on the installed version.
-
-    The protocol is two names — `version_argv` and `unsupported_version_reason` — mandatory for
-    every `_VERSION_GATED_CAPABILITIES` member a record implements in its own package.
-
-    A capability the neutral core implements (`core_provides`) declares no package and is not
-    reached here; its version, if it ever needs one, is added when it moves into a package.
-    """
-    from tools.backends import registry as backend_registry
-
-    record = backend_registry.get(item.axis, item.backend_id)
-    for capability in sorted(record.backend_provides & set(_VERSION_GATED_CAPABILITIES)):
-        yield backend_registry.capability_module(item.axis, item.backend_id, capability)
-
-
-def _self_check_reason(module) -> str | None:
-    """Run a capability module's own launch self-check, or `None` when it has none to run.
-
-    The version arm answers "is this build one we measured against"; this answers the question
-    that survives a yes — "can this build actually run what we declare". They are different: a
-    supported version can still refuse the declared invocation if a code in it was withdrawn in
-    a patch release nobody measured. The check runs over an EMPTY directory, so the answer is a
-    bare exit status and nothing is parsed; the backend module that answers it states why.
-    """
-    build = getattr(module, "self_check_argv", None)
-    verdict = getattr(module, "self_check_reason", None)
-    if build is None or verdict is None:
-        return None
-    with tempfile.TemporaryDirectory() as empty:
-        try:
-            completed = subprocess.run(
-                list(build(empty)), text=True, capture_output=True, timeout=120, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return f"the launch self-check could not be run ({exc})"
-    return verdict(completed.returncode, completed.stdout or "", completed.stderr or "")
-
-
-def unsupported_host_tool_versions(
-    selection: dict[str, str],
-) -> tuple[HostToolVersion, ...]:
-    """Those required programs whose installed version must not decide a certification.
-
-    The second half of the same launch-time question `missing_host_executables` asks. A tool that
-    is PRESENT but of an unmeasured version is the failure this half exists for, and it is not
-    hypothetical: a `linter` vendor turned 18 rules on by default in one minor release, which
-    made every node of that language uncertifiable on a freshly installed host while nothing in
-    this repository had changed (issue #110 / #111).
-
-    No version, range, or tool name is written in this module — the same property the executable
-    half has, for the same reason. Both the probe argv and the verdict come from the backend
-    package that declares the capability, so this file cannot look for a build the gate never
-    runs, and cannot disagree with the rule set that build will be handed.
-    """
-    found: list[HostToolVersion] = []
-    for item in required_host_executables(selection):
-        for module in _version_gated_capability_modules(item):
-            version_text = _tool_version_text(tuple(module.version_argv()))
-            reason = module.unsupported_version_reason(version_text)
-            # A supported version that still cannot run what this repository declares is refused
-            # here too, and for the same reason the version half exists: the alternative is that
-            # it surfaces mid-run as a gate failure attributed to a leaf's source.
-            if reason is None:
-                reason = _self_check_reason(module)
-            if reason is not None:
-                found.append(
-                    HostToolVersion(item.axis, item.backend_id, item.executable,
-                                    version_text, reason)
-                )
     return tuple(found)
 
 

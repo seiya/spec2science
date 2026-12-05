@@ -12,8 +12,8 @@ What this script reproduces:
 * HOME is a fresh empty directory.
 * PATH keeps every directory that holds none of the hidden executables. A directory that holds
   one is replaced, at its own position, by a shim directory of symlinks to everything else in
-  it, because dropping the whole directory also drops the linters installed beside a CLI and
-  every lint row then fails.
+  it, because dropping the whole directory also drops the other tools installed beside a CLI
+  (a compiler, `make`), and the rows that run them then fail or skip.
 * PYTHONPATH carries the user site-packages: under an empty HOME the interpreter no longer finds
   packages installed with `pip install --user`, pytest among them.
 * Every `CLAUDE*` and `CODEX*` variable an agent session sets, and `PYTEST_ADDOPTS` /

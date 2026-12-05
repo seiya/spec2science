@@ -486,7 +486,7 @@ class PureCompileContextTests(_Fixture):
         """
         english_words = {"make"}
         tokens = set()
-        for axis in ("language", "build_system", "compiler", "linter"):
+        for axis in ("language", "build_system", "compiler"):
             tokens |= set(backend_registry.implemented_backend_ids(axis))
         self.assertTrue(tokens, "no backend ids; this observes nothing")
         # Self-test of the exclusion: every excluded name must still BE a registered id, so a

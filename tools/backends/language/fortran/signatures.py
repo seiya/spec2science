@@ -554,8 +554,8 @@ def parse_declaration(text: str, *, has_type_spec: bool) -> list[tuple[str, Enti
     x``), whose first top-level item before ``::`` is the type-spec, or an attribute statement
     (``optional :: n``, ``dimension :: x(:)``, ``intent(in) x``), all of whose items are
     attributes. A type declaration without ``::`` is refused (`SignatureParseError`): F2008 allows
-    it only with no attribute and no initialiser, the lint gate refuses the form anyway, and
-    reading it would need a grammar of type-specs this module does not keep. An attribute
+    it only with no attribute and no initialiser, no source the producer is told to write uses
+    the form, and reading it would need a grammar of type-specs this module does not keep. An attribute
     statement without ``::`` is read as its keyword (with its parenthesised part) then the
     entity list.
 
@@ -676,6 +676,10 @@ def _entity_differences(want: Entity, have: Entity) -> list[str]:
 # A normalised (lower-case, whitespace-free) `use` statement with an `only:` list: the module and
 # the list. A plain and an intrinsic-module import are both imports, with or without `::`.
 _USE_ONLY_RE = re.compile(r"use(?:,(?:non_)?intrinsic)?(?:::)?([a-z_][a-z0-9_]*),only:(.*)")
+# Any normalised `use` statement, restricted or not. An assignment to a name starting with `use`
+# (`user=1`, `use_count(i)=0`) has `=` or `(` after the name and does not match.
+_USE_STATEMENT_RE = re.compile(r"use(?:,(?:non_)?intrinsic)?(?:::)?[a-z_][a-z0-9_]*(?:,.*)?")
+_STATEMENT_LABEL_RE = re.compile(r"^\s*\d{1,5}\s+")
 _DERIVED_TYPE_SPEC_RE = re.compile(r"(?:type|class)\(([a-z_][a-z0-9_]*)\)")
 
 
@@ -1215,7 +1219,7 @@ def _render_interface_block(interfaces: list[dict[str, Any]]) -> list[str]:
     """One ``abstract interface`` block holding every prototype. The canonical form carries no
     ``import`` / ``implicit none`` line: it exists to be compared (the stanza splitter drops both
     from a source prototype anyway), not to be compiled. The source a leaf writes needs both
-    (the kind symbol is host-associated only through ``import``; the lint gate's C002 wants
+    (the kind symbol is host-associated only through ``import``; the producer's rules ask for
     ``implicit none``), which is the Generate template's business, not this renderer's."""
     lines = ["abstract interface"]
     for iface in interfaces:
@@ -1628,7 +1632,7 @@ def generated_source_violations(
     # (`module_level_prototypes`; issue #504) and is skipped on the same conditions as the
     # procedures (no single publisher, or a source the front end could not resolve, both already
     # refused above). The two scope statements a source prototype must carry (host association of
-    # the kind symbol, and the implicit-typing rule the lint gate requires) are neither a type
+    # the kind symbol, and the implicit-typing rule the producer's rules ask for) are neither a type
     # declaration nor an attribute statement, so the reader does not collect them.
     proto_remedy = (
         "declare it in the one abstract interface block of the model module's specification "
@@ -1715,8 +1719,8 @@ def generated_source_violations(
     # rule. An earlier version of this comment said it "closes the family rather than the witness",
     # which overstated it in the direction that matters: an UNRESTRICTED `use` supplies the name
     # with nothing here to match on, and no declaration reader can see it either. That construct is
-    # refused by the lint rule `C121` (`use-all`) in this same `Generate.gate` substep — executed,
-    # not assumed — so it is covered, by another layer and not by this one. This half alone is NOT complete, and an earlier version of this comment
+    # refused below, beside the `use` reader (the lint rule `C121` held it until issue #769
+    # deleted lint from `Generate.gate`). This half alone is NOT complete, and an earlier version of this comment
     # claimed it was: it enumerated "imported, or declared only in a dead procedure" and omitted the
     # case where the module declares the name ITSELF with another value — which resolves, compiles,
     # and publishes the wrong precision. The uniqueness check below is what closes that; this one
@@ -1734,9 +1738,8 @@ def generated_source_violations(
     # from the publishing module can only stand in a helper module of the same file (a module
     # cannot `use` itself), where it changes no published declaration; eight certified harness
     # sources' helper modules import the pinned types that way (census, 2026-10-06), so it is not
-    # refused. A rename
-    # without `only:` (`use m, a => b`) and a bare `use m` are refused by the lint gate (C121,
-    # measured) in the same substep, which is why this loop reads `only:` lists alone.
+    # refused. A rename without `only:` (`use m, a => b`) and a bare `use m` are refused by the
+    # unrestricted-`use` refusal below, which is why this loop reads `only:` lists alone.
     type_names = sorted(type_stanzas)
     publishing_units = {model_file.stem.lower() for model_file in model_files}
     # Read each `use` statement WHOLE: one normalised statement per `;`-split logical line. The atom
@@ -1745,13 +1748,26 @@ def generated_source_violations(
     # which only the second carried `only:` — a pinned name after the first in a `::`-form list was
     # never examined, and the module read as empty (which refused a same-file helper's identity
     # import written `use :: <publisher>, only: t`).
-    use_statements = [
+    # A statement label (`10 use m`) is dropped first: normalisation deletes the blank after it,
+    # and `10usem` would match neither pattern below (round 1 of issue #769's review).
+    all_statements = [
         statement
         for line in fortran_lines.fortran_logical_line_texts(combined)
-        for statement in (fortran_lines.normalize_fortran_line(part)
+        for statement in (fortran_lines.normalize_fortran_line(_STATEMENT_LABEL_RE.sub("", part))
                           for part in fortran_lines.split_fortran_statements(line))
-        if _USE_ONLY_RE.match(statement)
     ]
+    # An UNRESTRICTED `use` (`use m`, or a rename without `only:`, `use m, a => b`) binds names
+    # with nothing in this file for the loops below or the uniqueness count to see, so a pinned
+    # kind or type name can arrive by it while its declaration sits in a dead procedure. The lint
+    # rule `C121` refused it until issue #769 deleted lint from `Generate.gate`; this refusal is
+    # its home now, over every model source, whether or not the node pins a name.
+    for statement in all_statements:
+        if _USE_STATEMENT_RE.fullmatch(statement) and not _USE_ONLY_RE.match(statement):
+            violations.append(
+                f"{target}: generated model source has an unrestricted `use` statement "
+                f"(`{statement}`) — import by `use <module>, only: <names>`; an unrestricted "
+                "`use` binds names this gate cannot see")
+    use_statements = [s for s in all_statements if _USE_ONLY_RE.match(s)]
     for name in [n for n in param_names if n] + type_names:
         is_type = name in type_stanzas
         for statement in use_statements:
@@ -1863,7 +1879,7 @@ def generated_source_violations(
         # left the family open; round 2 found the next member — a module-level declaration of the
         # SAME name with a NARROWER value, plus the pinned text inside a contained procedure, where
         # a local `parameter` legally shadows the host one. Measured: 0 violations, the source
-        # compiles, the linter passes, and every published argument is single precision while §5.1
+        # compiles, the linter of the day passed, and every published argument is single precision while §5.1
         # pins double. The stanza comparison pins types only SYMBOLICALLY (`real(dp)`), so all
         # precision information routes through this one check.
         #
