@@ -622,6 +622,29 @@ class ModelHarnessIsolationScanTests(unittest.TestCase):
             with self.subTest(admitted=body):
                 self.assertEqual(self._scan(body, forbidden_outputs=("verdict.json",)), [])
 
+    def test_a_written_line_a_conditional_literal_swallows_is_read_as_written_too(self) -> None:
+        """Issue #778: a `!$` line that opens a character literal continued by `&` makes the next
+        written line string content in the `!$`-as-code reading, and a build without OpenMP
+        takes the `!$` line for a comment and compiles the next line (gfortran 11.4 ran the
+        command without `-fopenmp` and not with it). The gate judges both readings."""
+        swallow = "!$ u = len(\"&\n{} ! \")"
+        for line, needle in (
+                ("call execute_command_line('x')", "must not start a program"),
+                ("call system('x')", "must not start a program"),
+                ("open(newunit=u, file='x')", "must not do file I/O"),
+                ("interface; subroutine q() bind(c); end subroutine; end interface",
+                 "`bind(c)`")):
+            with self.subTest(line=line):
+                self.assertTrue(any(needle in v for v in self._scan(swallow.format(line))), line)
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            model = src / "p_model.f90"
+            model.write_text("module p_model\n!$ integer, parameter :: k = len(\"&\n"
+                             "use harness_fortran_cpu_model, only: dp ! \")\n"
+                             "end module p_model\n", encoding="utf-8")
+            found = fortran_source.model_harness_isolation_violations(src, [model], "p")
+        self.assertTrue(any(self._USE in v for v in found), found)
+
     def test_a_use_of_the_harness_on_a_conditional_line_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)

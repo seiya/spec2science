@@ -2444,6 +2444,35 @@ class ComposingInitEndToEndTest(unittest.TestCase):
                 self.assertNotEqual(model, text)
                 found = gates(model)
                 self.assertTrue(any(phrase in v for v in found), found)
+        # Issue #778: a `!$` line that opens a character literal continued by `&` makes the next
+        # written line string content in the `!$`-as-code reading; a build without OpenMP takes
+        # the `!$` line for a comment and compiles the next line. The absence half judges both
+        # readings, in the model and in another source of the bundle.
+        def swallowed(line: str) -> str:
+            return f"    !$ j = len(\"&\n{line} ! \")\n"
+
+        issue_778 = {
+            "a swallowed member call from __step": (
+                text.replace(in_step, in_step + swallowed(again.rstrip("\n"))),
+                "`cmp_mem__init` is named outside"),
+            "a swallowed own __init call from __step": (
+                text.replace(in_step, in_step + swallowed(
+                    again.rstrip("\n").replace("cmp_mem__init", "cmp_sub__init"))),
+                "`cmp_sub__init` is named outside its own definition"),
+            "a swallowed entry in __step": (
+                text.replace(in_step, in_step + swallowed("    entry cmp_sub_again(nx)")),
+                "an `entry` statement"),
+        }
+        for label, (model, phrase) in issue_778.items():
+            with self.subTest(issue_778=label):
+                self.assertNotEqual(model, text)
+                found = gates(model)
+                self.assertTrue(any(phrase in v for v in found), found)
+        with self.subTest(issue_778="a swallowed member call in another source"):
+            found = gates(text, {"helper.f90": "subroutine y()\n  integer :: j\n"
+                                 + swallowed("  call cmp_mem__init()") + "end\n"})
+            self.assertTrue(any("`cmp_mem__init` is named in a source other than" in v
+                                and "helper.f90" in v for v in found), found)
         # Codex's form: the reused local's other target belongs to a second `__init` member and
         # sorts first, so a one-target-per-local map kept that one and dropped `cmp_mem__init`.
         two = text.replace(use, use + "  use aaa_mem_model, only: mi => aaa_mem__step, "
