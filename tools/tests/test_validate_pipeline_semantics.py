@@ -14135,7 +14135,8 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
         ride on the whole-file reading (`combined`), row 4 on the structure reading
         (`source_text`), all four on the `!$`-as-code reading; row 5 is refused only by the
         as-written reading (its `!$` line hides the next written line inside a literal); row 6
-        puts a form feed before the sentinel, which gfortran compiles. The compliant source is
+        puts a form feed before the sentinel, which gfortran compiles; row 7 continues a `!$` line
+        on a `!$&` line, which `-fopenmp` compiles. The compliant source is
         the legitimate shape every certified `!$` line takes, plus a `!$` the compiler reads as
         a comment, and must stay clean."""
         import tempfile
@@ -14188,6 +14189,16 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
                  "    integer,           intent(in) :: n\n",
                  "    integer,           intent(in) :: n\n\f!$ optional :: n\n", 1),
              "drifts from controlled_spec §5.1"),
+            # Round 3: a `!$&` continuation line is code under `-fopenmp`; read as a comment it
+            # let the `&`-ended line continue into the written one and hide its literal.
+            ("conditional continuation line",
+             self._GOOD_SOURCE.replace("only: real64", "only: real64, real32", 1).replace(
+                 "  integer, parameter :: dp = real64\n",
+                 "!$ integer, parameter, private :: k0 = 1; &\n"
+                 "!$& integer, parameter :: dp = real32; "
+                 'character(len=*), parameter, private :: hide = "&\n'
+                 '  integer, parameter :: dp = real64 ! "\n', 1),
+             "missing the §5.1 module parameter declaration"),
         )
         for label, source, needle in rows:
             with self.subTest(row=label):
@@ -14198,7 +14209,7 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
             use_line, use_line + "!$ use omp_lib, only: omp_get_max_threads\n", 1).replace(
             "    character(len=32) :: buf\n",
             "    character(len=32) :: buf\n    integer :: n_threads\n"
-            "    n_threads = 1\n!$  n_threads = omp_get_max_threads()\n", 1).replace(
+            "    n_threads = 1\n!$  n_threads = omp_get_max_threads() + &\n!$&  0\n", 1).replace(
             # Round 2 (Codex): a `!$` with no blank after it is a comment to gfortran in both
             # builds (a version-control keyword, here).
             "  implicit none\n", "  implicit none\n!$Id: hx_model.f90 $\n", 1)

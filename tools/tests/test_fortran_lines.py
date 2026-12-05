@@ -596,13 +596,19 @@ class ModelHarnessIsolationScanTests(unittest.TestCase):
                 ("!$  call system( &\n!$    'x')", "must not start a program"),
                 ("!$ open(newunit=n, file='x')", "must not do file I/O"),
                 ("  !$ x = 1; open(7)", "must not do file I/O"),
-                ("!$ print *, 'verdict.json'", "forbidden judge-artifact")):
+                ("!$ print *, 'verdict.json'", "forbidden judge-artifact"),
+                # Issue #775 round 3: a `!$&` continuation line, which `-fopenmp` compiles.
+                ("!$ u = 0; &\n!$& call execute_command_line('x')", "must not start a program"),
+                ("!$ u = 0; &\n!$&open(newunit=u, file='x')", "must not do file I/O"),
+                ("!$\tcall execute_command_line('x')", "must not start a program")):
             with self.subTest(body=body):
                 self.assertTrue(any(needle in v for v in self._scan(
                     body, forbidden_outputs=("verdict.json",))), body)
         for body in ("!$omp parallel do\ndo i = 1, 2\nx = 1\nend do\n!$omp end parallel do",
                      "!$OMP parallel do\ndo i = 1, 2\nx = 1\nend do\n!$OMP END PARALLEL DO",
-                     "!$ x = omp_get_max_threads()", "x = 1 ! !$ call system('x')"):
+                     "!$ x = omp_get_max_threads()", "x = 1 ! !$ call system('x')",
+                     # Issue #775: gfortran reads these as comments in both builds.
+                     "!$call system('x')", "!$\fcall system('x')"):
             with self.subTest(admitted=body):
                 self.assertEqual(self._scan(body, forbidden_outputs=("verdict.json",)), [])
 

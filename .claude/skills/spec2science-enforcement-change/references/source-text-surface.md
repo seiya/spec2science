@@ -62,10 +62,15 @@ the sentinel of a non-directive `!$` line before reading.
 `!$` lines and reads ONLY the converted text is blind the other way: a `!$` line can open a
 character literal continued by `&` and swallow the next written line, which a build without
 OpenMP compiles (round 1). Where the gate must hold on both builds, read both texts and refuse
-what either refuses. (2) Convert exactly what the compiler takes for a sentinel, measured:
-gfortran wants a blank or a tab after `!$` and accepts a form feed before it, so `!$Id:` stays a
-comment and `\f!$ optional :: n` does not (Codex and the reviewer, round 2). A looser match lets
-a line no build compiles swallow one that a build does.
+what either refuses; the signature gate does, and `source.py`'s isolation and member-`__init`
+gates still read the converted text alone (`TODO.md`). (2) Convert what the compiler takes for a
+sentinel, measured over every spelling class rather than one: gfortran wants a blank, a tab or a
+continuation `&` after `!$` and accepts a form feed before it, so `!$Id:` stays a comment and
+`\f!$ optional :: n` does not (Codex and the reviewer, round 2). Round 2 measured `!$&` only on
+its own, where it is a comment, and excluded it; as the continuation of a line ending in `&` it
+is code, and the exclusion reopened the isolation and placement gates against `origin/main`
+(round 3). A looser match lets a line no build compiles swallow one that a build does; a
+narrower one hides a line a build compiles.
 
 **A scan by NAME also refuses less than it looks.** `call execute_command_line` and `call system`
 were refused by name, and `bind(c, name='system')` under a local name passed, with an `atexit`

@@ -2412,6 +2412,11 @@ class ComposingInitEndToEndTest(unittest.TestCase):
             "a `!$` call from __step": (
                 text.replace(in_step, in_step + "!$  call cmp_mem__init(nx, 1, u, dts, j, ok)\n"),
                 "`cmp_mem__init` is named outside"),
+            # Issue #775 round 3: on a `!$&` continuation line, which `-fopenmp` compiles.
+            "a `!$&` call from __step": (
+                text.replace(in_step, in_step + "!$ dts = dts; &\n"
+                             "!$&call cmp_mem__init(nx, 1, u, dts, j, ok)\n"),
+                "`cmp_mem__init` is named outside"),
             "a `!$` call of the own __init": (
                 text.replace(in_step, in_step + "!$  call cmp_sub__init(nx, 1, u, dts, j, ok)\n"),
                 "`cmp_sub__init` is named outside its own definition"),
