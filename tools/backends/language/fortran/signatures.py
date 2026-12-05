@@ -679,6 +679,7 @@ _USE_ONLY_RE = re.compile(r"use(?:,(?:non_)?intrinsic)?(?:::)?([a-z_][a-z0-9_]*)
 # Any normalised `use` statement, restricted or not. An assignment to a name starting with `use`
 # (`user=1`, `use_count(i)=0`) has `=` or `(` after the name and does not match.
 _USE_STATEMENT_RE = re.compile(r"use(?:,(?:non_)?intrinsic)?(?:::)?[a-z_][a-z0-9_]*(?:,.*)?")
+_STATEMENT_LABEL_RE = re.compile(r"^\s*\d{1,5}\s+")
 _DERIVED_TYPE_SPEC_RE = re.compile(r"(?:type|class)\(([a-z_][a-z0-9_]*)\)")
 
 
@@ -1747,10 +1748,12 @@ def generated_source_violations(
     # which only the second carried `only:` — a pinned name after the first in a `::`-form list was
     # never examined, and the module read as empty (which refused a same-file helper's identity
     # import written `use :: <publisher>, only: t`).
+    # A statement label (`10 use m`) is dropped first: normalisation deletes the blank after it,
+    # and `10usem` would match neither pattern below (round 1 of issue #769's review).
     all_statements = [
         statement
         for line in fortran_lines.fortran_logical_line_texts(combined)
-        for statement in (fortran_lines.normalize_fortran_line(part)
+        for statement in (fortran_lines.normalize_fortran_line(_STATEMENT_LABEL_RE.sub("", part))
                           for part in fortran_lines.split_fortran_statements(line))
     ]
     # An UNRESTRICTED `use` (`use m`, or a rename without `only:`, `use m, a => b`) binds names

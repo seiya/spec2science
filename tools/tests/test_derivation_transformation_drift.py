@@ -1689,7 +1689,7 @@ PINNED_RENDER: dict[str, str] = {
     # signature gate refuses an unrestricted `use` (lint rule C121 held it), comments that named
     # lint as a holder are reworded, and the runner's column limit is its own constant
     # (`MAX_RENDERED_LINE`, the value 100 the linter package answered). No rendered byte moves.
-    "render-23": "b98e8822c12cf48eaa6477a781259757a05e48689a83dde95b4d20c92f5d400d",
+    "render-23": "cd383af08576ceaf543e26d846f66d5daee70400ffba609164f643fcf6e47e21",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:

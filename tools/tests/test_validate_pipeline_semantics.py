@@ -14099,8 +14099,11 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
         self.assertIn("`useaux`", found[0])
 
     def test_rename_without_only_is_refused(self) -> None:
+        # `use :: aux` and the labelled forms: round 1 of the review measured `10 use aux` passing
+        # (its label glued to the keyword by normalisation) and no row pinning a bare `use ::`.
         for use_line in ("  use aux, dp => sp\n", "  use, non_intrinsic :: aux, dp => sp\n",
-                         "  use, intrinsic :: iso_fortran_env\n"):
+                         "  use, intrinsic :: iso_fortran_env\n", "  use :: aux\n",
+                         "10 use aux\n", "  20 use :: aux, dp => sp\n"):
             with self.subTest(use=use_line):
                 source = self._GOOD_SOURCE.replace(
                     "  use, intrinsic :: iso_fortran_env, only: real64\n",
@@ -14115,7 +14118,8 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
             "  use :: aux_mod, only: b => c\n"
             "  use aux_mod, only: d, &\n"
             "       e\n"
-            "  USE Aux_Mod , ONLY : f\n", 1)
+            "  USE Aux_Mod , ONLY : f\n"
+            "10 use aux_mod, only: g\n", 1)
         self.assertEqual(self._unrestricted_use_violations(source), [])
 
     def test_identifier_starting_with_use_is_not_a_use_statement(self) -> None:
