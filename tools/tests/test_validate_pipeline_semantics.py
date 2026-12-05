@@ -14186,6 +14186,11 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
             ("aliased narrowing", "  use, intrinsic :: iso_fortran_env, only: dp => real32\n"),
             ("aliased same kind", "  use, intrinsic :: iso_fortran_env, only: dp => real64\n"),
             ("plain import", "  use kinds_mod, only: dp\n"),
+            # Issue #769 review round 2: the statement label is stripped before this reader too
+            # (`10useiso_fortran_env...` matched no import pattern, and only the uniqueness count
+            # was left to refuse it, without this remedy).
+            ("labelled aliased import",
+             "10 use, intrinsic :: iso_fortran_env, only: dp => real32\n"),
         ):
             with self.subTest(form=label):
                 source = self._GOOD_SOURCE.replace(

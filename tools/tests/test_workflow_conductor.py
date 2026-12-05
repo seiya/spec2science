@@ -21419,6 +21419,9 @@ class DeterministicGateTest(unittest.TestCase):
             self.assertEqual(meta["checkers"]["static"]["status"], "fail")
             self.assertEqual(meta["gate_status"], "fail")
             self.assertEqual(meta["failure_categories"], ["post_generate_violation"])
+            # The warm repair reads this excerpt: the static section must carry the finding.
+            self.assertTrue(meta["failure_excerpt"].startswith("[static]\n"), meta["failure_excerpt"])
+            self.assertIn("unrestricted `use` statement", meta["failure_excerpt"])
             paths = [refs.source_dir() + "/gate_meta.json"]
             self.assertEqual(
                 c.determine_substep_status(refs, "generate", "gate", paths)[0], "fail")
