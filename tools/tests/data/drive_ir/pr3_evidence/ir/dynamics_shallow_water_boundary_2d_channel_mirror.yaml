@@ -23,7 +23,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -44,7 +44,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -65,7 +65,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -86,7 +86,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -107,7 +107,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -128,7 +128,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -149,7 +149,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -170,7 +170,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -191,7 +191,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -212,7 +212,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -233,7 +233,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -254,7 +254,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -275,7 +275,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -296,7 +296,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -317,7 +317,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -338,7 +338,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -359,7 +359,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -380,7 +380,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -401,7 +401,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -422,7 +422,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -443,7 +443,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -464,7 +464,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -485,7 +485,91 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_nx_total_above
+    inputs:
+      grid:
+        nx: 4
+        ny: 3
+        ng: 1
+        nx_total: 7
+        ny_total: 5
+      boundary:
+        wall_axis: 2
+        odd_at_wall: 0
+        wall_sign: 1
+      test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_nx_total_below
+    inputs:
+      grid:
+        nx: 4
+        ny: 3
+        ng: 1
+        nx_total: 5
+        ny_total: 5
+      boundary:
+        wall_axis: 2
+        odd_at_wall: 0
+        wall_sign: 1
+      test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_ny_total_above
+    inputs:
+      grid:
+        nx: 4
+        ny: 3
+        ng: 1
+        nx_total: 6
+        ny_total: 6
+      boundary:
+        wall_axis: 2
+        odd_at_wall: 0
+        wall_sign: 1
+      test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_ny_total_below
+    inputs:
+      grid:
+        nx: 4
+        ny: 3
+        ng: 1
+        nx_total: 6
+        ny_total: 4
+      boundary:
+        wall_axis: 2
+        odd_at_wall: 0
+        wall_sign: 1
+      test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -506,7 +590,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -527,7 +611,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -548,7 +632,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -569,7 +653,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -590,7 +674,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -611,7 +695,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -632,7 +716,91 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * ((x + 0.5) + 10*(y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_nx_total_above_axis
+    inputs:
+      grid:
+        nx: 3
+        ny: 4
+        ng: 1
+        nx_total: 5
+        ny_total: 7
+      boundary:
+        wall_axis: 1
+        odd_at_wall: 0
+        wall_sign: 1
+      test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * ((x + 0.5) + 10*(y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_nx_total_below_axis
+    inputs:
+      grid:
+        nx: 3
+        ny: 4
+        ng: 1
+        nx_total: 5
+        ny_total: 5
+      boundary:
+        wall_axis: 1
+        odd_at_wall: 0
+        wall_sign: 1
+      test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * ((x + 0.5) + 10*(y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_ny_total_above_axis
+    inputs:
+      grid:
+        nx: 3
+        ny: 4
+        ng: 1
+        nx_total: 6
+        ny_total: 6
+      boundary:
+        wall_axis: 1
+        odd_at_wall: 0
+        wall_sign: 1
+      test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * ((x + 0.5) + 10*(y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_ny_total_below_axis
+    inputs:
+      grid:
+        nx: 3
+        ny: 4
+        ng: 1
+        nx_total: 4
+        ny_total: 6
+      boundary:
+        wall_axis: 1
+        odd_at_wall: 0
+        wall_sign: 1
+      test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -653,7 +821,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -674,7 +842,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -695,7 +863,7 @@ case:
         odd_at_wall: 0
         wall_sign: 1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -716,7 +884,7 @@ case:
         odd_at_wall: 1
         wall_sign: -1
       test_profile_id: dynamics_shallow_water_boundary_2d_channel_mirror_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -739,11 +907,12 @@ algorithm:
     outputs:
     - grid_valid_op
     description: First action of dynamics_shallow_water_boundary_2d_channel_mirror__apply (controlled spec section
-      4). grid_valid_op = (nx >= 2) and (ny >= 2) and (ng >= 1) and (ng <= nx) and (ng <= ny) and (wall_axis ==
-      1 or wall_axis == 2). Every clause is checked independently of wall_axis, so ng>nx and ng>ny are refused in
-      either orientation. If grid_valid_op is false the operation returns immediately with grid_valid = false, performs
-      no index access into U_in, and U_out is not a valid mapping (it must still be assigned, e.g. left as a copy-free
-      defined value such as zeros; no test reads it). No fallback to another boundary treatment.
+      4). grid_valid_op = (nx >= 2) and (ny >= 2) and (ng >= 1) and (ng <= nx) and (ng <= ny) and (nx_total == nx
+      + 2*ng) and (ny_total == ny + 2*ng) and (wall_axis == 1 or wall_axis == 2). Every clause is checked independently
+      of wall_axis, so ng>nx and ng>ny are refused in either orientation. If grid_valid_op is false the operation
+      returns immediately with grid_valid = false, performs no index access into U_in, and U_out is not a valid
+      mapping (it must still be assigned, e.g. left as a copy-free defined value such as zeros; no test reads it).
+      No fallback to another boundary treatment.
   - step_id: step_02_periodic_wrap
     step_kind: boundary_apply
     operation_ref: periodic_wrap
@@ -1054,6 +1223,34 @@ io_contract:
     expected_outcome: xfail
     target_cases:
     - l0_invalid_wall_axis_3
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_nx_total_above_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_nx_total_above
+    - l0_invalid_ny_total_above_axis
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_nx_total_below_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_nx_total_below
+    - l0_invalid_ny_total_below_axis
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_ny_total_above_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ny_total_above
+    - l0_invalid_nx_total_above_axis
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_ny_total_below_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ny_total_below
+    - l0_invalid_nx_total_below_axis
     quantities:
     - grid_valid
   predicates:
@@ -1709,6 +1906,42 @@ io_contract:
     expr: norm2(final.U_out - transpose(at('l0_large_odd').final.U_out)) / norm2(at('l0_large_odd').final.U_out)
     op: le
     value: 1.0e-12
+  - test_id: l0_invalid_nx_total_above_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_nx_total_above
+    - l0_invalid_ny_total_above_axis
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
+  - test_id: l0_invalid_nx_total_below_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_nx_total_below
+    - l0_invalid_ny_total_below_axis
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
+  - test_id: l0_invalid_ny_total_above_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_ny_total_above
+    - l0_invalid_nx_total_above_axis
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
+  - test_id: l0_invalid_ny_total_below_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_ny_total_below
+    - l0_invalid_nx_total_below_axis
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
 dependency:
   node_key: component/dynamics_shallow_water_boundary_2d_channel_mirror@0.2.0
   direct_deps: []
@@ -1729,6 +1962,10 @@ public_api:
     - l0_invalid_ng_over_nx_xfail
     - l0_invalid_wall_axis_zero_xfail
     - l0_invalid_wall_axis_three_xfail
+    - l0_invalid_nx_total_above_xfail
+    - l0_invalid_nx_total_below_xfail
+    - l0_invalid_ny_total_above_xfail
+    - l0_invalid_ny_total_below_xfail
   published_types: []
   module_parameters:
   - name: dp

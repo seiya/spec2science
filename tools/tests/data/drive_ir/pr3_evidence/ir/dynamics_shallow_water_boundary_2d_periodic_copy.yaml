@@ -19,7 +19,7 @@ case:
         nx_total: 6
         ny_total: 5
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -36,7 +36,7 @@ case:
         nx_total: 5
         ny_total: 6
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -53,7 +53,7 @@ case:
         nx_total: 6
         ny_total: 5
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -70,7 +70,7 @@ case:
         nx_total: 6
         ny_total: 5
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -87,7 +87,7 @@ case:
         nx_total: 8
         ny_total: 7
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -104,7 +104,41 @@ case:
         nx_total: 4
         ny_total: 4
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_ng_eq_nx
+    inputs:
+      grid:
+        nx: 2
+        ny: 3
+        ng: 2
+        nx_total: 6
+        ny_total: 7
+      test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_ng_eq_ny
+    inputs:
+      grid:
+        nx: 3
+        ny: 2
+        ng: 2
+        nx_total: 7
+        ny_total: 6
+      test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -121,7 +155,7 @@ case:
         nx_total: 258
         ny_total: 258
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -138,7 +172,7 @@ case:
         nx_total: 6
         ny_total: 3
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -155,7 +189,7 @@ case:
         nx_total: 3
         ny_total: 5
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -172,7 +206,109 @@ case:
         nx_total: 4
         ny_total: 3
       test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_ng_over_nx
+    inputs:
+      grid:
+        nx: 2
+        ny: 4
+        ng: 3
+        nx_total: 8
+        ny_total: 10
+      test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_ng_over_ny
+    inputs:
+      grid:
+        nx: 4
+        ny: 2
+        ng: 3
+        nx_total: 10
+        ny_total: 8
+      test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_nx_total_above
+    inputs:
+      grid:
+        nx: 4
+        ny: 3
+        ng: 1
+        nx_total: 7
+        ny_total: 5
+      test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_nx_total_below
+    inputs:
+      grid:
+        nx: 4
+        ny: 3
+        ng: 1
+        nx_total: 5
+        ny_total: 5
+      test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_ny_total_above
+    inputs:
+      grid:
+        nx: 4
+        ny: 3
+        ng: 1
+        nx_total: 6
+        ny_total: 6
+      test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
+        + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
+        1 - (y + 0.5))) * (10*(x + 0.5) + (y + 0.5)) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0,
+        min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) *
+        max(0, min(1, inputs.grid.ng + inputs.grid.ny + 1 - (y + 0.5))))
+      U_out: -999.0
+  - case_id: l0_invalid_ny_total_below
+    inputs:
+      grid:
+        nx: 4
+        ny: 3
+        ng: 1
+        nx_total: 6
+        ny_total: 4
+      test_profile_id: dynamics_shallow_water_boundary_2d_periodic_copy_l0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * max(0, min(1, (y + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.ny +
@@ -195,13 +331,16 @@ algorithm:
     - ny_total
     outputs:
     - grid_valid
-    description: "Input guard of controlled_spec \xA74. grid_valid = (nx >= 2) .and. (ny >= 2) .and. (ng >= 1).\
-      \ nx < 2, ny < 2 or ng < 1 is invalid input and an error: grid_valid is set false and the operation returns\
-      \ WITHOUT running steps 02-04 (no fallback to any non-periodic mapping; the content of U_out on a rejected\
-      \ input is not defined by the spec). On valid input grid_valid is set true and steps 02-04 run. The grid values\
-      \ come per case from inputs.grid; they fix the interior ranges i = ng+1..ng+nx, j = ng+1..ng+ny and the padded\
-      \ extents of U_in / U_out (nx_total x ny_total). l0_invalid_ny (ny = 1), l0_invalid_nx (nx = 1) and l0_invalid_ng\
-      \ (ng = 0) are each rejected on that one input."
+    description: "Input guard of controlled_spec \xA74. grid_valid = (nx >= 2) .and. (ny >= 2) .and. (ng >= 1) .and.\
+      \ (ng <= nx) .and. (ng <= ny) .and. (nx_total == nx + 2*ng) .and. (ny_total == ny + 2*ng). Any other input\
+      \ is invalid and an error: grid_valid is set false and the operation returns WITHOUT running steps 02-04 and\
+      \ without reading any element of U_in (no fallback to any non-periodic mapping; the content of U_out on a\
+      \ rejected input is not defined by the spec). On valid input grid_valid is set true and steps 02-04 run. The\
+      \ grid values come per case from inputs.grid; they fix the interior ranges i = ng+1..ng+nx, j = ng+1..ng+ny\
+      \ and the padded extents of U_in / U_out (nx_total x ny_total). l0_invalid_ny (ny = 1), l0_invalid_nx (nx\
+      \ = 1), l0_invalid_ng (ng = 0), l0_invalid_ng_over_nx (ng = 3 > nx = 2), l0_invalid_ng_over_ny (ng = 3 > ny\
+      \ = 2) and the four padded-extent cases (nx_total 7 or 5, ny_total 6 or 4, against 6 and 5) are each rejected\
+      \ on that one input; l0_ng_eq_nx and l0_ng_eq_ny (ng = 2 equal to an extent) are valid."
   - step_id: step_02_interior_copy
     step_kind: pointwise_process
     operation_ref: interior_copy
@@ -371,6 +510,8 @@ io_contract:
     - l0_ng1_ymir
     - l0_ng2
     - l0_min_grid
+    - l0_ng_eq_nx
+    - l0_ng_eq_ny
     - l0_large_grid
     quantities:
     - grid_valid
@@ -409,6 +550,42 @@ io_contract:
     - l0_invalid_ng
     quantities:
     - grid_valid
+  - test_id: l0_invalid_ng_over_nx_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ng_over_nx
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_ng_over_ny_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ng_over_ny
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_nx_total_above_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_nx_total_above
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_nx_total_below_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_nx_total_below
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_ny_total_above_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ny_total_above
+    quantities:
+    - grid_valid
+  - test_id: l0_invalid_ny_total_below_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ny_total_below
+    quantities:
+    - grid_valid
   predicates:
   - test_id: l0_periodic_x_wrap_pass
     quantity: grid_valid
@@ -419,6 +596,8 @@ io_contract:
     - l0_ng1_ymir
     - l0_ng2
     - l0_min_grid
+    - l0_ng_eq_nx
+    - l0_ng_eq_ny
     - l0_large_grid
     per_case: true
     expr: final.grid_valid
@@ -433,6 +612,8 @@ io_contract:
     - l0_ng1_ymir
     - l0_ng2
     - l0_min_grid
+    - l0_ng_eq_nx
+    - l0_ng_eq_ny
     - l0_large_grid
     per_case: true
     bind:
@@ -455,6 +636,8 @@ io_contract:
     - l0_ng1_ymir
     - l0_ng2
     - l0_min_grid
+    - l0_ng_eq_nx
+    - l0_ng_eq_ny
     - l0_large_grid
     per_case: true
     expr: maxabs(final.U_out - comparand.final.U_out) / max(maxabs(final.U_out), maxabs(comparand.final.U_out),
@@ -470,6 +653,8 @@ io_contract:
     - l0_ng1_ymir
     - l0_ng2
     - l0_min_grid
+    - l0_ng_eq_nx
+    - l0_ng_eq_ny
     - l0_large_grid
     per_case: true
     expr: final.grid_valid
@@ -484,6 +669,8 @@ io_contract:
     - l0_ng1_ymir
     - l0_ng2
     - l0_min_grid
+    - l0_ng_eq_nx
+    - l0_ng_eq_ny
     - l0_large_grid
     per_case: true
     bind:
@@ -506,6 +693,8 @@ io_contract:
     - l0_ng1_ymir
     - l0_ng2
     - l0_min_grid
+    - l0_ng_eq_nx
+    - l0_ng_eq_ny
     - l0_large_grid
     per_case: true
     expr: maxabs(final.U_out - comparand.final.U_out) / max(maxabs(final.U_out), maxabs(comparand.final.U_out),
@@ -592,6 +781,54 @@ io_contract:
     expr: final.grid_valid
     op: eq
     value: 0.0
+  - test_id: l0_invalid_ng_over_nx_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_ng_over_nx
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
+  - test_id: l0_invalid_ng_over_ny_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_ng_over_ny
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
+  - test_id: l0_invalid_nx_total_above_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_nx_total_above
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
+  - test_id: l0_invalid_nx_total_below_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_nx_total_below
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
+  - test_id: l0_invalid_ny_total_above_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_ny_total_above
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
+  - test_id: l0_invalid_ny_total_below_xfail
+    quantity: grid_valid
+    target_cases:
+    - l0_invalid_ny_total_below
+    per_case: true
+    expr: final.grid_valid
+    op: eq
+    value: 0.0
 dependency:
   node_key: component/dynamics_shallow_water_boundary_2d_periodic_copy@0.2.1
   direct_deps: []
@@ -605,6 +842,12 @@ public_api:
     - l0_invalid_ny_xfail
     - l0_invalid_nx_xfail
     - l0_invalid_ng_xfail
+    - l0_invalid_ng_over_nx_xfail
+    - l0_invalid_ng_over_ny_xfail
+    - l0_invalid_nx_total_above_xfail
+    - l0_invalid_nx_total_below_xfail
+    - l0_invalid_ny_total_above_xfail
+    - l0_invalid_ny_total_below_xfail
   published_types: []
   module_parameters:
   - name: dp

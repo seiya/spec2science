@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `test_profile_id`: `dynamics_shallow_water_boundary_2d_channel_mirror_l0`
-- `test_profile_version`: `0.5.0`
+- `test_profile_version`: `0.6.0`
 - `status`: `draft`
 - `spec_ref.spec_kind`: `component`
 - `spec_ref.spec_id`: `dynamics_shallow_water_boundary_2d_channel_mirror`
@@ -10,7 +10,7 @@
 - `spec_ref.controlled_spec_path`: `spec/component/dynamics/shallow_water/dynamics_shallow_water_boundary_2d_channel_mirror/controlled_spec.md`
 
 ## 1. Test purpose
-This suite verifies the published `operation` `dynamics_shallow_water_boundary_2d_channel_mirror__apply` at `L0`: with the walls on the second axis (`wall_axis=2`), the `x`-direction periodic ghost mapping, the `y`-direction even mirror (`odd_at_wall=0`), the `y`-direction odd mirror (`odd_at_wall=1`), the corner ghost cells — each at the two ghost widths `ng=1` and `ng=2`, so that the general-`ng` index formulas of the Controlled Spec §3 are observed and not only their `ng=1` instance; the walls on the first axis (`wall_axis=1`) through the axis-exchange pair; the two mirror pairs; and the input guard for each clause of the Controlled Spec §4: an invalid interior extent (`ny<2`, `nx<2`), a ghost width below one (`ng<1`), a ghost width the interior cannot supply (`ng>ny`, `ng>nx`), and a wall axis that is neither `1` nor `2` (below and above).
+This suite verifies the published `operation` `dynamics_shallow_water_boundary_2d_channel_mirror__apply` at `L0`: with the walls on the second axis (`wall_axis=2`), the `x`-direction periodic ghost mapping, the `y`-direction even mirror (`odd_at_wall=0`), the `y`-direction odd mirror (`odd_at_wall=1`), the corner ghost cells — each at the two ghost widths `ng=1` and `ng=2`, so that the general-`ng` index formulas of the Controlled Spec §3 are observed and not only their `ng=1` instance; the walls on the first axis (`wall_axis=1`) through the axis-exchange pair; the two mirror pairs; and the input guard for each clause of the Controlled Spec §4: an invalid interior extent (`ny<2`, `nx<2`), a ghost width below one (`ng<1`), a ghost width the interior cannot supply (`ng>ny`, `ng>nx`), a padded extent that differs from `n+2*ng` (`nx_total`, `ny_total`, each one above and one below), and a wall axis that is neither `1` nor `2` (below and above).
 
 The mapping admits four transformations (`docs/TESTS.md` §Symmetry pairs); the suite carries three of them as pairs and states why it does not carry the fourth, the translation. The **axis exchange**: every normal case at `wall_axis=2` has a transposed copy at `wall_axis=1`, whose `U_out` is the transpose of the base's (Controlled Spec §3, the last paragraph). The `wall_axis=1` mapping is judged by that pair alone (its guard by the abnormal `_axis` copies of §2): the base's `U_out` is pinned cell by cell by the four judgments of §6, so a `wall_axis=1` output equal to its transpose is the mapping of §3 in that orientation. The **mirrors**: the padded field reversed along the first array axis, and along the second, maps to the reversed output. The mapping is linear in the field, so the sign reversal of the mirrored velocity component commutes with it and the mirror pairs are judged without it. The **translation** along the periodic axis is admitted by the mapping but is not a transformation of the padded array: a cyclic shift of the padded extent is not the shift of the periodic interior, whose period is `nx`, not `nx_total`. The suite carries no translation pair; the `problem` that composes this mapping carries the translation of the whole state.
 
@@ -20,7 +20,7 @@ The mapping admits four transformations (`docs/TESTS.md` §Symmetry pairs); the 
 - The even-mirror judgment uses the base cases with `odd_at_wall=0`; the odd-mirror judgment uses those with `odd_at_wall=1`; the `x`-wrap judgment and the corner judgment use every base normal case (the periodic mapping does not depend on `odd_at_wall`).
 - **Axis-exchange cases.** Each base normal case `<base>` has a transposed copy `<base>_axis` at `wall_axis=1`, with `nx` and `ny` exchanged, `nx_total` and `ny_total` exchanged, the same `ng` and `odd_at_wall`, and `U_in` the transpose of the base's padded `U_in` (interior `U_in(i,j) = 10*j + i`, or `1000*j + i` on the large grid, ghost cells the sentinel). The ten are `l0_ng1_even_axis` … `l0_large_odd_axis`; each sorts after its base. The transposed `ng=ny` case is a `ng=nx` edge at `wall_axis=1` and the transposed `ng=nx` case a `ng=ny` edge, so each edge of §4 is reached in both orientations.
 - **Mirror cases.** `l0_ng2_odd_xmir` and `l0_ng2_odd_ymir` are `l0_ng2_odd` (`wall_axis=2`, `odd_at_wall=1`) with the padded `U_in` reversed along the first array axis (`U_in'(i,j) = U_in(nx_total+1-i, j)`, the reversal along the periodic axis) and along the second (`U_in'(i,j) = U_in(i, ny_total+1-j)`, the reversal across the walls) respectively; the sentinel ghost cells stay ghost cells under either reversal. Each sorts after its base.
-- The abnormal cases use `wall_axis=2` (but for the two wall-axis cases and the five `_axis` copies below), `odd_at_wall=0` and the sentinel-filled ghost cells of the normal cases; each violates exactly one clause of the Controlled Spec §4. The invalid-`ny` case uses `ny=1` with `nx=4`, `ng=1`, `nx_total=6`, `ny_total=3`. The invalid-`nx` case uses `nx=1` with `ny=4`, `ng=1`, `nx_total=3`, `ny_total=6`. The invalid-`ng`-below-one case uses `ng=0` with `nx=4`, `ny=3`, `nx_total=4`, `ny_total=3`. The invalid-`ng`-over-`ny` case uses `ng=3`, `nx=4`, `ny=2`, `nx_total=10`, `ny_total=8` (`ng>ny`, `ng<=nx`). The invalid-`ng`-over-`nx` case uses `ng=3`, `nx=2`, `ny=4`, `nx_total=8`, `ny_total=10` (`ng>nx`, `ng<=ny`). The two invalid-wall-axis cases use the grid of `l0_ng1_even` with `wall_axis=0` and `wall_axis=3`, so that a guard written as `wall_axis>2` accepts the first and one written as `wall_axis<1` accepts the second. The abnormal cases are `l0_invalid_ny`, `l0_invalid_nx`, `l0_invalid_ng_zero`, `l0_invalid_ng_over_ny`, `l0_invalid_ng_over_nx`, `l0_invalid_wall_axis_0`, `l0_invalid_wall_axis_3`. Each of the five grid cases has a transposed copy `<case>_axis` at `wall_axis=1` (`nx` and `ny` exchanged, `nx_total` and `ny_total` exchanged, the same `ng`), so that a guard evaluated in one orientation's branch only is visible: §4 rejects each grid in either orientation. The copy violates the transposed clause — `l0_invalid_ny_axis` has `nx=1`, `l0_invalid_nx_axis` has `ny=1`, `l0_invalid_ng_over_ny_axis` has `ng>nx`, `l0_invalid_ng_over_nx_axis` has `ng>ny`, `l0_invalid_ng_zero_axis` has `ng=0` — and is judged by the test of the clause it violates.
+- The abnormal cases use `wall_axis=2` (but for the two wall-axis cases and the nine `_axis` copies below), `odd_at_wall=0` and the sentinel-filled ghost cells of the normal cases; each violates exactly one clause of the Controlled Spec §4. The invalid-`ny` case uses `ny=1` with `nx=4`, `ng=1`, `nx_total=6`, `ny_total=3`. The invalid-`nx` case uses `nx=1` with `ny=4`, `ng=1`, `nx_total=3`, `ny_total=6`. The invalid-`ng`-below-one case uses `ng=0` with `nx=4`, `ny=3`, `nx_total=4`, `ny_total=3`. The invalid-`ng`-over-`ny` case uses `ng=3`, `nx=4`, `ny=2`, `nx_total=10`, `ny_total=8` (`ng>ny`, `ng<=nx`). The invalid-`ng`-over-`nx` case uses `ng=3`, `nx=2`, `ny=4`, `nx_total=8`, `ny_total=10` (`ng>nx`, `ng<=ny`). The two invalid-wall-axis cases use the grid of `l0_ng1_even` with `wall_axis=0` and `wall_axis=3`, so that a guard written as `wall_axis>2` accepts the first and one written as `wall_axis<1` accepts the second. The four padded-extent cases use the grid of `l0_ng1_even` (`nx=4`, `ny=3`, `ng=1`) with one padded extent off by one: `l0_invalid_nx_total_above` with `nx_total=7`, `ny_total=5` (`U_in` allocated `7` × `5`, one column too many), `l0_invalid_nx_total_below` with `nx_total=5`, `ny_total=5` (`5` × `5`, one column too few), `l0_invalid_ny_total_above` with `nx_total=6`, `ny_total=6` (`6` × `6`), and `l0_invalid_ny_total_below` with `nx_total=6`, `ny_total=4` (`6` × `4`); in these four `U_in(i,j) = 10*i + j` at every position with `ng+1 <= i <= ng+nx` and `ng+1 <= j <= ng+ny` that the array holds, and the sentinel at every other position. Each padded extent is violated on both sides, so that a guard written as an inequality (`nx_total<=nx+2*ng`) accepts the too-small case. The abnormal cases are `l0_invalid_ny`, `l0_invalid_nx`, `l0_invalid_ng_zero`, `l0_invalid_ng_over_ny`, `l0_invalid_ng_over_nx`, `l0_invalid_nx_total_above`, `l0_invalid_nx_total_below`, `l0_invalid_ny_total_above`, `l0_invalid_ny_total_below`, `l0_invalid_wall_axis_0`, `l0_invalid_wall_axis_3`. Each of the nine grid cases has a transposed copy `<case>_axis` at `wall_axis=1` (`nx` and `ny` exchanged, `nx_total` and `ny_total` exchanged, the same `ng`), so that a guard evaluated in one orientation's branch only is visible: §4 rejects each grid in either orientation. The copy violates the transposed clause — `l0_invalid_ny_axis` has `nx=1`, `l0_invalid_nx_axis` has `ny=1`, `l0_invalid_ng_over_ny_axis` has `ng>nx`, `l0_invalid_ng_over_nx_axis` has `ng>ny`, `l0_invalid_ng_zero_axis` has `ng=0`, `l0_invalid_nx_total_above_axis` and `l0_invalid_nx_total_below_axis` have `ny_total` above and below `ny+2*ng`, `l0_invalid_ny_total_above_axis` and `l0_invalid_ny_total_below_axis` have `nx_total` above and below `nx+2*ng` — and is judged by the test of the clause it violates.
 - Before the call the state holds `U_in` as above and `U_out` holds the literal `-999` at every element, its pre-call content: `U_out` is an operation-only output, so an element the `operation` does not write is captured as `-999` and fails every judgment of §6 over `U_out`.
 
 ## 3. Execution-control rules
@@ -131,6 +131,34 @@ The host-rendered driver calls the `operation` once per case on the case's state
   - `xfail_condition`: `wall_axis>2`
   - `quantities`: `grid_valid`
   - `judgment`: on `l0_invalid_wall_axis_3`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_nx_total_above_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_channel_mirror__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `nx_total>nx+2*ng`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_nx_total_above` at `wall_axis=2` and on `l0_invalid_ny_total_above_axis` at `wall_axis=1`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_nx_total_below_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_channel_mirror__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `nx_total<nx+2*ng`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_nx_total_below` at `wall_axis=2` and on `l0_invalid_ny_total_below_axis` at `wall_axis=1`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_ny_total_above_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_channel_mirror__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `ny_total>ny+2*ng`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_ny_total_above` at `wall_axis=2` and on `l0_invalid_nx_total_above_axis` at `wall_axis=1`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
+- `test_id`: `l0_invalid_ny_total_below_xfail`
+  - `level`: `L0`
+  - `operation_id`: `dynamics_shallow_water_boundary_2d_channel_mirror__apply`
+  - `expected_outcome`: `xfail`
+  - `xfail_condition`: `ny_total<ny+2*ng`
+  - `quantities`: `grid_valid`
+  - `judgment`: on `l0_invalid_ny_total_below` at `wall_axis=2` and on `l0_invalid_nx_total_below_axis` at `wall_axis=1`, the `operation` refuses the input: `grid_valid == 0`, in the failure direction. The cross-target judgment is not applied.
 
 ## 7. Pass/fail aggregation rules
 - `per_test.pass_rule`: `pass` when every predicate of the test holds.

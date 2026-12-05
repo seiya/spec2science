@@ -17,7 +17,7 @@ case:
         ng: 1
         nx_total: 6
       test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       u_in:
       - -999.0
@@ -36,7 +36,7 @@ case:
         ng: 1
         nx_total: 6
       test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       u_in:
       - -999.0
@@ -55,7 +55,7 @@ case:
         ng: 2
         nx_total: 8
       test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       u_in:
       - -999.0
@@ -76,13 +76,32 @@ case:
         ng: 1
         nx_total: 4
       test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       u_in:
       - -999.0
       - 0.3
       - 1.7
       - -999.0
+      u_out: -999.0
+    derived:
+      nx_total: inputs.grid.nx + 2 * inputs.grid.ng
+  - case_id: l0_ng_eq_nx
+    inputs:
+      grid:
+        nx: 2
+        ng: 2
+        nx_total: 6
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - -999
+      - 0.3
+      - 1.7
+      - -999
+      - -999
       u_out: -999.0
     derived:
       nx_total: inputs.grid.nx + 2 * inputs.grid.ng
@@ -93,7 +112,7 @@ case:
         ng: 1
         nx_total: 258
       test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       u_in: max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng + inputs.grid.nx + 1 - (x
         + 0.5))) * (x + 0.5) - 999 * (1 - max(0, min(1, (x + 0.5) - inputs.grid.ng)) * max(0, min(1, inputs.grid.ng
@@ -108,7 +127,7 @@ case:
         ng: 1
         nx_total: 3
       test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       u_in:
       - -999.0
@@ -124,13 +143,34 @@ case:
         ng: 0
         nx_total: 4
       test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       u_in:
       - 0.3
       - 1.7
       - 0.2
       - 2.9
+      u_out: -999.0
+    derived:
+      nx_total: inputs.grid.nx + 2 * inputs.grid.ng
+  - case_id: l0_invalid_ng_over_nx
+    inputs:
+      grid:
+        nx: 2
+        ng: 3
+        nx_total: 8
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - -999
+      - -999
+      - 0.3
+      - 1.7
+      - -999
+      - -999
+      - -999
       u_out: -999.0
     derived:
       nx_total: inputs.grid.nx + 2 * inputs.grid.ng
@@ -153,11 +193,13 @@ algorithm:
     - ng
     outputs:
     - guard_pass
-    description: "guard_pass = (nx >= 2) .and. (ng >= 1). nx < 2 or ng < 1 is invalid input and an error (controlled\
-      \ spec \xA74): guard_pass is set .false. and the operation returns without performing steps 02 and 03 (u_out\
-      \ is then not defined by the spec; no fallback to a non-periodic or any other boundary is applied). Otherwise\
-      \ guard_pass = .true. nx fixes the interior extent and ng the ghost width in every case (l0_periodic / l0_periodic_xmir:\
-      \ nx=4, ng=1 -> valid; l0_invalid_nx: nx=1, ng=1 -> rejected, guard_pass false)."
+    description: "guard_pass = (nx >= 2) .and. (ng >= 1) .and. (ng <= nx). nx < 2, ng < 1 or ng > nx is invalid\
+      \ input and an error (controlled spec \xA74): guard_pass is set .false. and the operation returns without\
+      \ performing steps 02 and 03 and without reading u_in (u_out is then not defined by the spec; no fallback\
+      \ to a non-periodic or any other boundary is applied). Otherwise guard_pass = .true. nx fixes the interior\
+      \ extent and ng the ghost width in every case (l0_periodic / l0_periodic_xmir: nx=4, ng=1 -> valid; l0_invalid_nx:\
+      \ nx=1, ng=1 -> rejected, guard_pass false; l0_ng_eq_nx: nx=2, ng=2 -> valid; l0_invalid_ng_over_nx: nx=2,\
+      \ ng=3 -> rejected)."
   - step_id: step_02_interior_copy
     step_kind: pointwise_process
     operation_ref: interior_copy
@@ -291,6 +333,7 @@ io_contract:
     - l0_periodic
     - l0_periodic_ng2
     - l0_min_nx
+    - l0_ng_eq_nx
     - l0_large_nx
     quantities:
     - guard_pass
@@ -321,6 +364,12 @@ io_contract:
     - l0_invalid_ng
     quantities:
     - guard_pass
+  - test_id: l0_invalid_ng_over_nx_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ng_over_nx
+    quantities:
+    - guard_pass
   predicates:
   - test_id: l0_periodic_left_wrap_pass
     quantity: guard_pass
@@ -328,6 +377,7 @@ io_contract:
     - l0_periodic
     - l0_periodic_ng2
     - l0_min_nx
+    - l0_ng_eq_nx
     - l0_large_nx
     per_case: true
     expr: final.guard_pass
@@ -351,6 +401,7 @@ io_contract:
     - l0_periodic
     - l0_periodic_ng2
     - l0_min_nx
+    - l0_ng_eq_nx
     - l0_large_nx
     per_case: true
     expr: maxabs(final.u_out - comparand.final.u_out) / max(maxabs(final.u_out), maxabs(comparand.final.u_out),
@@ -363,6 +414,7 @@ io_contract:
     - l0_periodic
     - l0_periodic_ng2
     - l0_min_nx
+    - l0_ng_eq_nx
     - l0_large_nx
     per_case: true
     expr: final.guard_pass
@@ -386,6 +438,7 @@ io_contract:
     - l0_periodic
     - l0_periodic_ng2
     - l0_min_nx
+    - l0_ng_eq_nx
     - l0_large_nx
     per_case: true
     expr: maxabs(final.u_out - comparand.final.u_out) / max(maxabs(final.u_out), maxabs(comparand.final.u_out),
@@ -434,6 +487,14 @@ io_contract:
     expr: final.guard_pass
     op: eq
     value: 0.0
+  - test_id: l0_invalid_ng_over_nx_xfail
+    quantity: guard_pass
+    target_cases:
+    - l0_invalid_ng_over_nx
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 0.0
 dependency:
   node_key: component/dynamics_advection_diffusion_boundary_1d_periodic_copy@0.2.1
   direct_deps: []
@@ -446,6 +507,7 @@ public_api:
     - l0_mirror_pair_pass
     - l0_invalid_nx_xfail
     - l0_invalid_ng_xfail
+    - l0_invalid_ng_over_nx_xfail
   published_types: []
   module_parameters:
   - name: dp

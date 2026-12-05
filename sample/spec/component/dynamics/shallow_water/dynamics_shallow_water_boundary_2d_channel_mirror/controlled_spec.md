@@ -60,7 +60,7 @@ In either orientation, step 2 reads the lines that step 1 has already completed,
 The two orientations are each other's transpose: the mapping at `wall_axis = 1` of a field $V$ with extents $(nx, ny)$ equals the transpose of the mapping at `wall_axis = 2` of $V^T$ with extents $(ny, nx)$, cell by cell. The mapping also commutes with the reversal of either array axis (the padded field read from its last index to its first), because the periodic images and the mirror images of a reversed field are the reversed images. Neither statement is an instruction to compute one orientation from the other: §6 forbids that, and `tests.md` compares the two orientations as a symmetry pair (`docs/TESTS.md` §Symmetry pairs).
 
 ## 4. Failure conditions and constraints
-Treat `nx<2`, `ny<2`, `ng<1`, `ng>nx`, `ng>ny`, and a `wall_axis` other than `1` or `2` as invalid input and an error: `grid_valid` is false and `U_out` is not a valid mapping. `ng>nx` and `ng>ny` are invalid in either orientation, because a periodic wrap of width `ng` reads `ng` interior lines along the periodic axis and a mirror of width `ng` reads `ng` interior lines along the wall axis, which the interior does not hold; either reads outside the interior — a ghost line of `U_in` for the wrap, a line of `U_out` that step 1 never wrote for the mirror — which §3 never does.
+Treat `nx<2`, `ny<2`, `ng<1`, `ng>nx`, `ng>ny`, `nx_total/=nx+2*ng`, `ny_total/=ny+2*ng`, and a `wall_axis` other than `1` or `2` as invalid input and an error: `grid_valid` is false, `U_out` is not a valid mapping, and no element of `U_in` is read. `ng>nx` and `ng>ny` are invalid in either orientation, because a periodic wrap of width `ng` reads `ng` interior lines along the periodic axis and a mirror of width `ng` reads `ng` interior lines along the wall axis, which the interior does not hold; either reads outside the interior — a ghost line of `U_in` for the wrap, a line of `U_out` that step 1 never wrote for the mirror — which §3 never does. The two padded-extent clauses are invalid because the index ranges of §3 address `U_in` and `U_out` through `nx`, `ny` and `ng`, and an extent that disagrees with them addresses cells the arrays do not hold or leaves cells unwritten (`docs/CONTROLLED_SPEC.md` §Ghost-extended arrays).
 
 ## 5. Public API and compatibility
 The only published `operation_id` is `dynamics_shallow_water_boundary_2d_channel_mirror__apply`.
@@ -148,7 +148,7 @@ Forbid automatic fallback to a periodic boundary on the wall axis or to any othe
 Require recording the adoption result in `component_catalog.yaml` and, by the host, in the adopting `spec`'s `<ir_ref>/dependency_graph.json` (`all_nodes`, at the resolved `version`).
 
 ## 8. tests reference
-The corresponding `tests.md` is `spec/component/dynamics/shallow_water/dynamics_shallow_water_boundary_2d_channel_mirror/tests.md`, with `test_profile_version` of `0.5.0`.
+The corresponding `tests.md` is `spec/component/dynamics/shallow_water/dynamics_shallow_water_boundary_2d_channel_mirror/tests.md`, with `test_profile_version` of `0.6.0`.
 
 ## 9. AD preparation information
 `ad_readiness.enabled` is `true`. The periodic-index wrap and the sign reversal at the wall are made explicit as discrete operations; the choice of `wall_axis` is a selection between two such mappings, not a non-differentiable operation on the field.

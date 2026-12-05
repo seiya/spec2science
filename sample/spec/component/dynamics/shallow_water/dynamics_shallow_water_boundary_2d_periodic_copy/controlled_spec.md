@@ -17,10 +17,26 @@ The inputs are the interior extents `nx`, `ny`, the ghost width `ng`, the padded
 **Published signature.** §5.1 pins the operation's full argument list, and this paragraph describes it: a reader must be able to check the two against each other. The published arguments are exactly those eight, in that order. Input and output are SEPARATE arrays, not one field mapped in place: that keeps the operation free of the aliasing an `intent(inout)` argument would allow, where a caller passing one array for both would read cells the mapping had already overwritten. This paragraph described the in-place form until issue #153 pinned the ABI; the 1D sibling `dynamics_advection_diffusion_boundary_1d_periodic_copy` cites this spec as the convention it follows, so the two must not disagree.
 
 ## 3. Operation definition
-The published `operation` is `dynamics_shallow_water_boundary_2d_periodic_copy__apply`. It applies the periodic mapping in the `x` and `y` directions in order.
+The published `operation` is `dynamics_shallow_water_boundary_2d_periodic_copy__apply`. The padded index ranges are $i=1..nx_{total}$ and $j=1..ny_{total}$ with $nx_{total}=nx+2ng$ and $ny_{total}=ny+2ng$ (§4 refuses any other padded extent); the interior is $i=ng+1..ng+nx$, $j=ng+1..ng+ny$. The operation applies the periodic mapping in the `x` and `y` directions in this order.
+
+1. **Periodic mapping along `x` over the interior rows.** For every interior row $j=ng+1..ng+ny$:
+$$
+U_{out}(i,j)=U_{in}(i,j)\quad (i=ng+1..ng+nx)
+$$
+$$
+U_{out}(k,j)=U_{in}(k+nx,j),\qquad
+U_{out}(ng+nx+k,j)=U_{in}(ng+k,j)\qquad (k=1..ng)
+$$
+2. **Periodic mapping along `y` over every column, read from the result of step 1.** For every column $i=1..nx_{total}$ and $k=1..ng$:
+$$
+U_{out}(i,k)=U_{out}(i,k+ny),\qquad
+U_{out}(i,ng+ny+k)=U_{out}(i,ng+k)
+$$
+
+Step 2 reads the interior rows that step 1 has completed, so a corner ghost cell holds the periodic image of an interior cell along both axes, and every cell of `U_out` is defined. The ghost rows and ghost columns of `U_in` are never read. Each step reads `ng` interior lines along its axis, which is why §4 refuses `ng>nx` and `ng>ny`.
 
 ## 4. Failure conditions and constraints
-Treat `nx<2`, `ny<2`, and `ng<1` as invalid input and an error.
+Treat `nx<2`, `ny<2`, `ng<1`, `ng>nx`, `ng>ny`, `nx_total/=nx+2*ng`, and `ny_total/=ny+2*ng` as invalid input and an error: `grid_valid` is false, `U_out` is not defined, and no element of `U_in` is read. `ng>nx` and `ng>ny` are invalid because a periodic wrap of width `ng` reads `ng` interior lines along its axis, which the interior does not hold; the two padded-extent clauses are invalid because the index ranges of §3 address `U_in` and `U_out` through `nx`, `ny` and `ng`, and an extent that disagrees with them addresses cells the arrays do not hold or leaves cells unwritten (`docs/CONTROLLED_SPEC.md` §Ghost-extended arrays).
 
 ## 5. Public API and compatibility
 The only published `operation_id` is `dynamics_shallow_water_boundary_2d_periodic_copy__apply`.
@@ -98,7 +114,7 @@ Forbid automatic fallback to a non-periodic boundary. Forbid computing a call th
 Require recording the adoption result in `component_catalog.yaml` and, by the host, in the adopting `spec`'s `<ir_ref>/dependency_graph.json` (`all_nodes`, at the resolved `version`).
 
 ## 8. tests reference
-The corresponding `tests.md` is `spec/component/dynamics/shallow_water/dynamics_shallow_water_boundary_2d_periodic_copy/tests.md`, with `test_profile_version` of `0.5.0`.
+The corresponding `tests.md` is `spec/component/dynamics/shallow_water/dynamics_shallow_water_boundary_2d_periodic_copy/tests.md`, with `test_profile_version` of `0.6.0`.
 
 ## 9. AD preparation information
 `ad_readiness.enabled` is `true`. The periodic-index wrap is made explicit as a discrete operation.
