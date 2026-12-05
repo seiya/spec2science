@@ -1370,6 +1370,8 @@ class WrapperRunScriptTests(_IrLineageCase):
             # What the script would find in its tree when it starts.
             self.calls.append(dict(args) | {"_tests_md": (
                 Path(args["project_dir"]) / "tests.md").read_text(encoding="utf-8")})
+            if args.get("on_spawn"):
+                args["on_spawn"](4242)
             return result or {"ok": True, "return_code": 0, "stdout": "built\n", "stderr": ""}
         return record
 
@@ -1381,15 +1383,19 @@ class WrapperRunScriptTests(_IrLineageCase):
         fields.update(over)
         return _ir_context(self.paths, self.reserved, [], **fields)
 
-    def call(self, ctx, arguments, result=None):
+    def call(self, ctx, arguments, result=None, on_spawn=None):
         from unittest import mock
 
         with mock.patch("tools.build_runtime.tool_run_program", self.recorder(result)):
-            return ww.run_wrapper_op(ctx, "run_script", arguments)
+            return ww.run_wrapper_op(ctx, "run_script", arguments, on_spawn=on_spawn)
 
     def test_run_script_composes_the_interpreter_the_script_and_the_tree(self) -> None:
-        out = self.call(self.context(), {"script": "gen/build.py"})
+        spawned: list[int] = []
+        out = self.call(self.context(), {"script": "gen/build.py"}, on_spawn=spawned.append)
         self.assertTrue(out["ok"], out)
+        # The process group reaches the host, which kills a script still running when the
+        # lineage ends.
+        self.assertEqual(spawned, [4242])
         call = self.calls[0]
         self.assertEqual(call["command"], ["/opt/py/bin/python3", "gen/build.py"])
         self.assertEqual(call["project_dir"], str(self.paths.tree))

@@ -1854,6 +1854,14 @@ class WorkshopCompileProducerTests(unittest.TestCase):
             fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
         self.assertIn(str(site.resolve()), fields["toolchain_ro_roots"])
         self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(site.resolve()))
+        # A `yaml` a system bind already covers adds no root (inside a checkout an extra root
+        # would be refused by the sandbox renderer, failing every `run_script`).
+        system_site = Path("/usr/lib/python3/dist-packages")
+        with mock.patch.object(workshop_wrapper.yaml, "__file__",
+                               str(system_site / "yaml" / "__init__.py")):
+            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
+        self.assertNotIn(str(system_site), fields["toolchain_ro_roots"])
+        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(system_site))
 
     def test_a_declaration_is_the_third_exit_and_ends_the_lineage(self) -> None:
         self.c.leaf_actions = [_writes_declaration]
