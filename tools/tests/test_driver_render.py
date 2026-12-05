@@ -2313,12 +2313,25 @@ class ComposingInitEndToEndTest(unittest.TestCase):
             "the composite's own __init from __step": (
                 text.replace(in_step, in_step + again.replace("cmp_mem__init", "cmp_sub__init")),
                 "`cmp_sub__init` is named outside its own definition"),
+            # Issue #769: the lint rule OB021 held this until lint left `Generate.gate`.
+            "an entry statement in __init": (
+                text.replace(call, call + "    entry cmp_sub_again(nx, mode, u, dt, n_plan, "
+                                          "init_ok)\n"),
+                "an `entry` statement"),
+            "a labelled entry after a semicolon": (
+                text.replace(call, call + "    u = 1.0_dp; 10 entry cmp_sub_again(nx)\n"),
+                "an `entry` statement"),
         }
         for label, (model, phrase) in mutants.items():
             with self.subTest(mutant=label):
                 self.assertNotEqual(model, text)
                 found = gates(model)
                 self.assertTrue(any(phrase in v for v in found), found)
+        # A variable named `entry` is no `entry` statement.
+        entry_variable = text.replace(in_step, in_step + "    entry = 1\n    entry(1) = 0\n"
+                                                         "    entry (2) = 0\n")
+        self.assertNotEqual(entry_variable, text)
+        self.assertFalse([v for v in gates(entry_variable) if "`entry` statement" in v])
         # Review round 1: a private file beside the model (a submodule the model's `__step`
         # reaches through a separate module procedure) holds the member's `__init` call; the
         # model itself names it only in `__init`. The host-rendered runner, which calls the

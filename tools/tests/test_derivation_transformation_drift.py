@@ -1685,7 +1685,13 @@ PINNED_RENDER: dict[str, str] = {
     # the plan's PR-3), so the version string costs no run.
     # (`render_tuple()` against main 4b5e9ca1's: the `capture store: tools/capture_store.py` row
     # and no other.)
-    "render-23": "b7e4746adec1f30b4e071085d9d3e4ffee4752c9e6fda7fb9d0a4d727e280d7e",
+    # The digest `render-23` shipped with at 13af67c8:
+    "render-23@13af67c8": "b7e4746adec1f30b4e071085d9d3e4ffee4752c9e6fda7fb9d0a4d727e280d7e",
+    # render-23 re-pinned in place by issue #769 (lint left `Generate.gate`): the Fortran
+    # signature gate refuses an unrestricted `use` (lint rule C121 held it), comments that named
+    # lint as a holder are reworded, and the runner's column limit is its own constant
+    # (`MAX_RENDERED_LINE`, the value 100 the linter package answered). No rendered byte moves.
+    "render-23": "94d8e2f0b451ab4fcaa8b49aeafb29fffd29252e342406dccf9600115eacb59c",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:

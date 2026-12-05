@@ -676,6 +676,9 @@ def _entity_differences(want: Entity, have: Entity) -> list[str]:
 # A normalised (lower-case, whitespace-free) `use` statement with an `only:` list: the module and
 # the list. A plain and an intrinsic-module import are both imports, with or without `::`.
 _USE_ONLY_RE = re.compile(r"use(?:,(?:non_)?intrinsic)?(?:::)?([a-z_][a-z0-9_]*),only:(.*)")
+# Any normalised `use` statement, restricted or not. An assignment to a name starting with `use`
+# (`user=1`, `use_count(i)=0`) has `=` or `(` after the name and does not match.
+_USE_STATEMENT_RE = re.compile(r"use(?:,(?:non_)?intrinsic)?(?:::)?[a-z_][a-z0-9_]*(?:,.*)?")
 _DERIVED_TYPE_SPEC_RE = re.compile(r"(?:type|class)\(([a-z_][a-z0-9_]*)\)")
 
 
@@ -1715,8 +1718,8 @@ def generated_source_violations(
     # rule. An earlier version of this comment said it "closes the family rather than the witness",
     # which overstated it in the direction that matters: an UNRESTRICTED `use` supplies the name
     # with nothing here to match on, and no declaration reader can see it either. That construct is
-    # refused by the lint rule `C121` (`use-all`) in this same `Generate.gate` substep — executed,
-    # not assumed — so it is covered, by another layer and not by this one. This half alone is NOT complete, and an earlier version of this comment
+    # refused below, beside the `use` reader (the lint rule `C121` held it until issue #769
+    # deleted lint from `Generate.gate`). This half alone is NOT complete, and an earlier version of this comment
     # claimed it was: it enumerated "imported, or declared only in a dead procedure" and omitted the
     # case where the module declares the name ITSELF with another value — which resolves, compiles,
     # and publishes the wrong precision. The uniqueness check below is what closes that; this one
@@ -1734,9 +1737,8 @@ def generated_source_violations(
     # from the publishing module can only stand in a helper module of the same file (a module
     # cannot `use` itself), where it changes no published declaration; eight certified harness
     # sources' helper modules import the pinned types that way (census, 2026-10-06), so it is not
-    # refused. A rename
-    # without `only:` (`use m, a => b`) and a bare `use m` are refused by the lint gate (C121,
-    # measured) in the same substep, which is why this loop reads `only:` lists alone.
+    # refused. A rename without `only:` (`use m, a => b`) and a bare `use m` are refused by the
+    # unrestricted-`use` refusal below, which is why this loop reads `only:` lists alone.
     type_names = sorted(type_stanzas)
     publishing_units = {model_file.stem.lower() for model_file in model_files}
     # Read each `use` statement WHOLE: one normalised statement per `;`-split logical line. The atom
@@ -1745,13 +1747,24 @@ def generated_source_violations(
     # which only the second carried `only:` — a pinned name after the first in a `::`-form list was
     # never examined, and the module read as empty (which refused a same-file helper's identity
     # import written `use :: <publisher>, only: t`).
-    use_statements = [
+    all_statements = [
         statement
         for line in fortran_lines.fortran_logical_line_texts(combined)
         for statement in (fortran_lines.normalize_fortran_line(part)
                           for part in fortran_lines.split_fortran_statements(line))
-        if _USE_ONLY_RE.match(statement)
     ]
+    # An UNRESTRICTED `use` (`use m`, or a rename without `only:`, `use m, a => b`) binds names
+    # with nothing in this file for the loops below or the uniqueness count to see, so a pinned
+    # kind or type name can arrive by it while its declaration sits in a dead procedure. The lint
+    # rule `C121` refused it until issue #769 deleted lint from `Generate.gate`; this refusal is
+    # its home now, over every model source, whether or not the node pins a name.
+    for statement in all_statements:
+        if _USE_STATEMENT_RE.fullmatch(statement) and not _USE_ONLY_RE.match(statement):
+            violations.append(
+                f"{target}: generated model source has an unrestricted `use` statement "
+                f"(`{statement}`) — import by `use <module>, only: <names>`; an unrestricted "
+                "`use` binds names this gate cannot see")
+    use_statements = [s for s in all_statements if _USE_ONLY_RE.match(s)]
     for name in [n for n in param_names if n] + type_names:
         is_type = name in type_stanzas
         for statement in use_statements:
