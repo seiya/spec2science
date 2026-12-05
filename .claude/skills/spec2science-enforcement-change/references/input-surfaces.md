@@ -402,7 +402,9 @@ declares the path, and a probe that refuses everything measures nothing.
 
 PR #125 (issue #120), found by a round-3 security axis after two rounds had attacked the same
 backend and missed it. It is the only reachable `leaf shortcut` that branch produced, and the
-mechanism is the tool's, not the gate's.
+mechanism is the tool's, not the gate's. (The `cppcheck` backend and `run_linter` went with the
+static lint in issue #769; the episode is kept for the procedure, which applies to every tool a gate
+still delegates to.)
 
 `cppcheck` analyses at most **12** preprocessor configurations and then stops. Measured identically
 on 2.7, 2.16.0 and 2.17.1, under the gate's own declared argv:

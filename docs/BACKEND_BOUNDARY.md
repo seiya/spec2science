@@ -14,17 +14,17 @@ rule that keeps it out of everything else.
 - Every document under `docs/`, recursively.
 - `README.md`, `AGENTS.md`, `CLAUDE.md`.
 - `requirements*.txt`, the dependency declaration. These name the pip distributions of a
-  `language` backend's parser and of the `linter` backends' tools, which is the same kind of
+  `language` backend's parser and of the development tools, which is the same kind of
   statement as an install line — backend knowledge, which is why the install lines
   `docs/RUNBOOK.md` carried moved to the backend documents (issue #424 PR-4).
 - `.github/**`, the CI workflow definitions and anything they run. A workflow's install step and
-  its command lines name a `linter`'s distribution, a `compiler`'s executable and a
+  its command lines name a `compiler`'s executable and a
   `build_system`'s package, so they are in scope for the same reason. Every file under it, not
   only `*.yml`: a `- run:` step is one line away from calling a shell script beside it. Nothing
   matches this today; it is here so the first workflow file lands inside the measured set.
 - `.gitignore`, `pytest.ini` and `LICENSE` — the rest of the tracked files at the
-  repository root. They are in scope because the ROOT is: `.gitignore` already names a `linter`'s
-  cache directory, and a root file is where a declaration lands when nobody has decided where it
+  repository root. They are in scope because the ROOT is: `.gitignore` already names a
+  development tool's cache directory, and a root file is where a declaration lands when nobody has decided where it
   belongs. `TODO.md` is the one tracked root file left out, and
   `tools/tests/test_backend_boundary.py:_UNSCANNED_ROOT_FILES` carries the reason — it records
   backend facts as HISTORY, the same ground on which `docs/design/` is excluded below.
@@ -47,7 +47,7 @@ Out of scope, each for a stated reason:
 
 ## Definitions
 - **target-stack axis** (**axis**): one dimension of the technology choice a run makes. The
-  declared axes are `language`, `build_system`, `compiler`, `linter`, `parallel`, `hardware`, `scheduler`, and `output_format`. Each axis
+  declared axes are `language`, `build_system`, `compiler`, `parallel`, `hardware`, `scheduler`, and `output_format`. Each axis
   and the artifact key its value is read from is declared in `tools/backends/registry.py`, which
   is the source of truth; this sentence is the only place the list is written out, and
   `tools/tests/test_backend_boundary.py` compares it against `registry.AXES` and fails on any
@@ -133,7 +133,7 @@ Out of scope, each for a stated reason:
   value stays one string wherever it is recorded or keyed.
 - A record with `module=None` and a `core_provides` entry has its job done by the neutral core
   (one with neither is the bare declaration above, which nothing implements). Every such record
-  today is deliberately neutral — `linter/mixed` is a composite of other presets, and `parallel/none`,
+  today is deliberately neutral — `parallel/none`,
   `hardware/cpu` and `scheduler/none` name the absence of a technology — so there is no
   technology knowledge for a package to hold. `registry.load` raises for it. A new TECHNOLOGY
   value is not registered this way: it enters with its package (§Operations Rules). The
@@ -220,9 +220,7 @@ asks the registry nothing.
     `pure_language`; a parallel backend's `prompt_fragments` is composed after them by
     `pure_parallel` (issue #316). A parallel model's rules go there; the `cuda` floor alone was
     left in the `cuda_cpp` language fragment, because the one checked-in `cuda_cpp` target runs
-    `cuda` and moving it would only widen the byte-identity check of that change. Which
-    linter a language is linted with is each linter backend's `LANGUAGES`
-    (`registry.linter_for_language`).
+    `cuda` and moving it would only widen the byte-identity check of that change.
   - **Every deterministic gate that READS a node's source reads it through the target
     language's backend** (issue #289, R4-b PR-3): the model-source, runner-output
     and dependency-use gates through `source_reading`; the §5.1 signature gates through
@@ -257,8 +255,7 @@ asks the registry nothing.
   - **`interface_header`** is the one capability a language declares when its sources are
     compiled against another's DECLARATIONS: the host renders them from the node's IR
     `public_api` and writes them beside the bundle's files (`Conductor._write_interface_header`),
-    names the file among those it authors, and the lint attribution treats it as context on both
-    sides when the linter is handed files by name.
+    and names the file among those it authors.
   - **An `external library` is reached through the target compiler** (issue #644): `library_flags`
     (the words a build adds to reach the library, and the files a link name and a module resolve
     to) and `library_binary` (the loader variable a run is prefixed with, a shared object's load
@@ -293,23 +290,6 @@ asks the registry nothing.
     backend's `bundle_facts.COMPILED` (`registry.is_compiled_language`); the two token sets that
     answered it in the neutral core (`MAKE_QUALITY_CHECK_REQUIRED_LANGUAGES`, `FORTRAN_C_FAMILY`)
     are gone (issue #289).
-  - The `static lint` step reaches a registered linter's argv through `capability_module` only
-    where that record declares `lint` in `backend_provides`. Every linter that HAS an argv does
-    (issues #111 and #120), so no linter invocation is spelled in
-    `tools/build_runtime.py` any more. The preset NAMES are the registry's too since
-    issue #424: the library serves every linter record carrying `lint` in `backend_provides`, and
-    the composites in `registry.COMPOSITE_LINTERS`, so registering another linter widens the
-    library and the evidence gate together, with no library edit. A linter's backend also says whether it walks the lint directory or is
-    handed its files by name (`SOURCE_SUFFIXES`, issue #289, R4-b PR-4), so the library lists no
-    suffix of its own either. The criterion that forced each move is worth stating: the argv carries the
-    RULE SET the gate applies, or the compiler-family arguments it applies it under, and both are
-    knowledge this document forbids the neutral core.
-    - **One linter record still declares `lint` in `core_provides`, and it is not an exception to
-      the rule.** `mixed` is a COMPOSITE: it is defined by the presets it runs in order, holds no
-      rule id, no flag and no executable name, and naming an axis value is what the neutral core
-      may do. Issue #120's acceptance was written as "`core_provides={"lint"}` appears on no
-      `linter` record"; that wording was wrong rather than the row, because the rule this document
-      states is about knowing, not about naming.
 
   Stated this way because the first version of this section claimed the procedure was sufficient,
   and following it produced a backend nothing accepted — and then, after a partial fix, a backend

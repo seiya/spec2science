@@ -83,7 +83,7 @@
 #
 # A workshop leaf works in a host-seeded tree. The two producing substeps, `compile.generate`
 # and `generate.generate`, edit that tree: `generate.generate` asks the host to derive, compile,
-# lint, syntax-check and run its bundle; `compile.generate` writes the WHOLE IR in its tree and
+# syntax-check and run its bundle; `compile.generate` writes the WHOLE IR in its tree and
 # asks the host to check it the way `Compile.static` will. Their entries state both bounds,
 # `max_wrapper_calls` (wrapper calls per lineage: its cold launch and resumes) and
 # `lineage_timeout_s` (seconds per lineage, from its cold launch). The two judging substeps,
@@ -135,7 +135,7 @@ phases:
   generate:
     substeps:
       # The CodegenBundle producer: writes the bundle's files and `bundle.yaml` in its tree and
-      # builds, lints and runs them through the host's operations. 45.3% of all tokens and the
+      # builds and runs them through the host's operations. 45.3% of all tokens and the
       # only leaf that routinely re-runs (30.2% of its spend is re-runs, tail to 7 attempts).
       # The last leaf to economise.
       generate:

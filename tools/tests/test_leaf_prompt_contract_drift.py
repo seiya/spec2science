@@ -1257,7 +1257,7 @@ PINNED: dict[str, str] = {
     "leaf-114": "ce5950072fad3871b398894a4730a4069210bb8376a9b968a1d77bf722dbd941",
     # leaf-115 (issue #769): static lint left `Generate.gate` — four wrapper operations, no lint
     # rule set seed, producer text states only what a gate still refuses.
-    "leaf-115": "e06b3dde5bd641882fe39a152c7f5260572ab1f5de15e940aebaf60ca3e51d54",
+    "leaf-115": "e72d7613b33f3aa0737ee3ae8dca1f549e3bd9b9d7012fd658df6ff25bd607b7",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

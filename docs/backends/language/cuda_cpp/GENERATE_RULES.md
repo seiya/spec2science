@@ -2,9 +2,8 @@
 
 > **Audience: the maintainer of the CUDA C++ `Generate` prompts and gates.** No leaf reads this
 > document from disk; the rules it states reach the `generate.generate` leaf through the CUDA
-> C++ prompt fragments (`tools/prompt_templates/backends/language/cuda_cpp/`), the static-lint
-> rule set the linter backend renders (`tools/backends/linter/nvcc/lint.py`
-> `lint_rules_document`), and §Legality and gate guards below, which the host seeds into the
+> C++ prompt fragments (`tools/prompt_templates/backends/language/cuda_cpp/`) and §Legality and
+> gate guards below, which the host seeds into the
 > `harness`-shape producer's work tree as `gate_guards.md`. It is the
 > canonical checklist behind them (`docs/workflow/phases/phase_02_generate.md` §2-1 states the
 > language-neutral rules and points here).
@@ -16,12 +15,8 @@ whose leaf authors the model and the runner, and the `component` / `problem` nod
 authors the model while the host renders the driver over the certified harness
 (`tools/backends/language/cuda_cpp/runner.py`, issue #589).
 
-## 1. Lint idioms
+## 1. Source idioms
 
-- The lint check is the CUDA compiler driver with every warning an error
-  (`docs/backends/linter/nvcc/RULES.md`), so the idioms are those of a warning-free build under
-  `-std=c++17`: no unused parameter (mark an interface-fixed one with `(void)name;`), no unused
-  variable, no signed/unsigned comparison, a `return` on every path of a non-`void` function.
 - Only `#include` and `#pragma unroll`: every other directive, `_Pragma`, `##` and every digraph
   is refused by the static check, and so are a `<...>` include of anything but a standard library
   header or `cuda_runtime.h`, a reserved identifier other than the CUDA keywords, and a
@@ -32,8 +27,8 @@ authors the model while the host renders the driver over the certified harness
 The mandatory syntax stage for `cuda_cpp` is
 `nvcc -std=<toolchain.standard> -arch=<hardware.architecture> -Xcompiler -fsyntax-only -odir <scratch> -rdc=true -c <sources>`
 over every `.cu` of the staged directory (all at its top level: the stage refuses a nested one itself, and the static check refuses it as well), each its own translation unit, with the host-rendered
-header staged beside them (`STAGED_SUFFIXES`; `tools/backends/compiler/nvcc/syntax.py`). It promotes no warning class: the lint rule set
-already makes every warning an error. `-rdc=true` is the build's relocatable device code
+header staged beside them (`STAGED_SUFFIXES`; `tools/backends/compiler/nvcc/syntax.py`). It promotes no warning class: a compiler warning
+fails no gate. `-rdc=true` is the build's relocatable device code
 (`BUNDLE_BINDING.md` §4): without it a kernel's call to a `__host__ __device__` operation of
 another file fails this stage although the build links it. A failing stage is attributed by re-running the same argv
 over a canary translation unit with one kernel; a canary failure is an invocation the driver
@@ -362,7 +357,7 @@ and the hand-authored runner of an `infrastructure` node's self-test).
 - **Only two preprocessor directives.** A leaf-authored source uses `#include "<file>"` /
   `#include <header>` and `#pragma unroll [<argument>]` (in device code only: the host compiler
   reports it unknown in a host function), and no other directive — no `#define`, no
-  `#if` / `#ifdef` / `#endif`, no other `#pragma` (in particular no diagnostic pragma), no line
+  `#if` / `#ifdef` / `#endif`, no other `#pragma`, no line
   marker — and no `_Pragma` / `__pragma` operator, no `##` and no digraph. Three more rules
   close the same door from the other side:
   - `#include <...>` names a C++17 standard library header or `cuda_runtime.h` only
@@ -371,9 +366,9 @@ and the hand-authored runner of an `infrastructure` node's self-test).
     or with `__` — except the CUDA keywords `__global__`, `__device__`, `__host__`, `__shared__`,
     `__constant__`, `__managed__`, `__restrict__`, `__launch_bounds__`, `__forceinline__`,
     `__noinline__`, `__syncthreads`, `__syncwarp` and `__func__`
-    (`RESERVED_IDENTIFIERS_ALLOWED`). The toolchain's headers define macros under reserved names
-    that expand to a diagnostic pragma, the runtime header the driver includes into every source
-    among them.
+    (`RESERVED_IDENTIFIERS_ALLOWED`). The toolchain's headers define macros under reserved names,
+    the runtime header the driver includes into every source among them, and such a macro can
+    expand to anything.
   - No backslash at the end of a line, in a comment or a literal included: a continued comment
     is read one way by the compiler and another by the static check.
 
