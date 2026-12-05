@@ -2476,6 +2476,25 @@ class ComposingInitEndToEndTest(unittest.TestCase):
             self.assertNotEqual(swallowed_init, text)
             found = gates(swallowed_init)
             self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found), found)
+        # Review round 2 (Codex): with the call made through a module-level rename, a `!$ use`
+        # without `only:` in `__init` may bind the local in the OpenMP reading, so presence
+        # refuses; the refusal names that cause, and each remedy it gives passes.
+        header = "subroutine cmp_sub__init(nx, mode, u, dt, n_plan, init_ok)\n"
+        renamed_call = renamed.replace(header, header + "    !$ use omp_lib\n")
+        self.assertNotEqual(renamed_call, renamed)
+        with self.subTest(issue_778="an unrestricted `!$ use` beside a renamed call"):
+            found = gates(renamed_call)
+            self.assertTrue(any("does not call `cmp_mem__init`" in v
+                                and "a `use` without `only:`" in v for v in found), found)
+        for label, remedied in (
+                ("an only: list", renamed_call.replace(
+                    "!$ use omp_lib\n", "!$ use omp_lib, only: omp_get_max_threads\n")),
+                ("the member's own name", renamed_call.replace(
+                    "    call mi(", "    call cmp_mem__init(").replace(
+                    "only: mi => cmp_mem__init,", "only: cmp_mem__init,"))):
+            with self.subTest(issue_778=f"the remedy: {label}"):
+                self.assertNotEqual(remedied, renamed_call)
+                self.assertEqual(gates(remedied), [])
         # Both readings refuse a written call from `__step` in the same words: it is reported once.
         with self.subTest(issue_778="one refusal per occurrence"):
             found = gates(text.replace(in_step, in_step + again))

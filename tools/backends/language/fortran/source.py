@@ -2664,9 +2664,12 @@ def validate_member_init_placement(
                 f"{model_file}: `{node_init}` does not call `{member_init}`: the composite's "
                 f"`__init` calls the member's `__init` (by its name, or by the local name of a "
                 f"`use {member}_model, only: <local> => {member_init}` rename in the module's "
-                f"specification part) in its own body, live, once per case, in a statement a "
-                f"build with OpenMP and a build without it both compile (no `!$` line, and "
-                f"none that continues a character literal into it).")
+                f"specification part) in its own body, live, once per case. The call is "
+                f"read in both builds, with OpenMP and without it, and is missing from one "
+                f"when it is written on a `!$` line, when a `!$` line continues a character "
+                f"literal into it, or, for a renamed local, when a `use` without `only:` in "
+                f"`{node_init}` (a `!$ use` included) may bind that local name: give that "
+                f"`use` an `only:` list, or call `{member_init}` by its own name.")
 
 
 def _placement_absence_violations(
