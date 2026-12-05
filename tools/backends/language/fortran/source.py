@@ -2962,7 +2962,7 @@ def conditional_ampersand_violation(path: Path, text: str) -> str | None:
     return (f"{path}: a `!$&` line is code to an OpenMP build when it continues a line ending "
             f"in `&` and a comment otherwise, so this gate cannot read it as either build does. "
             f"Write a continued conditional-compilation line as `!$ &` (a blank after the "
-            f"sentinel).")
+            f"sentinel), or delete the line if it continues none.")
 
 
 def _leaf_sources(src_dir: Path, model_files: list[Path], spec_id: str) -> list[Path]:

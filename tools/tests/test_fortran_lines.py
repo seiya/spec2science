@@ -607,6 +607,9 @@ class ModelHarnessIsolationScanTests(unittest.TestCase):
                 ("!$& u = len(\"&\n!$ call execute_command_line('x') ! \")",
                  "a `!$&` line is code"),
                 ("!$ u = 0; &\n!$ & call execute_command_line('x')", "must not start a program"),
+                # Round 5: indented, and after a form feed, as gfortran compiles it.
+                ("    !$ u = 0; &\n    !$&call execute_command_line('x')", "a `!$&` line is code"),
+                ("!$ u = 0; &\n\f!$&call execute_command_line('x')", "a `!$&` line is code"),
                 ("!$\tcall execute_command_line('x')", "must not start a program")):
             with self.subTest(body=body):
                 self.assertTrue(any(needle in v for v in self._scan(
