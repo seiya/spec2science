@@ -140,7 +140,9 @@ phases:
     substeps:
       # The IR producer. The host seeds the controlled spec, the tests, the dependency
       # declaration and the phase contract into its tree; the leaf writes the whole IR there as
-      # `spec.ir.yaml` (or `compile_fail.json`) and checks it with `check_ir`. Every seed page
+      # `spec.ir.yaml` (or `compile_fail.json`), with a generator script it runs with
+      # `run_script` as its launch prompt tells it to (issue #771; measured once on
+      # `anthropic_api`, `docs/ORCHESTRATION.md` §workshop leaf), and checks it with `check_ir`. Every seed page
       # it reads stays in the conversation each later request re-sends, so its seeds are the
       # floor of its context. THE SEEDS ARE LARGE, and these are BOUNDS rather than constants:
       # most of their bytes are the phase contract's files, seeded in full — the producer's all
@@ -168,8 +170,8 @@ phases:
         # the MAXIMUM is 63,009 either way.) The `shallow_water2d_channel` 0.2.4 IR is larger:
         # 168,735 bytes of JSON, written at 85,325 output tokens as the CLI result envelope
         # reported them (claude-opus-5-5) — more than one reply at this cap holds, so on a node
-        # that size the leaf builds the file across replies with `edit_file`, as its tool
-        # surface tells it to. 65536 was taken from the part-split leaf that wrote that IR's
+        # that size the leaf writes a generator and runs it with `run_script`, as its launch
+        # prompt tells it to. 65536 was taken from the part-split leaf that wrote that IR's
         # 60,447-byte core in one call, roughly 30k tokens on that ratio (issue #526; the split
         # went with the pure leaf in PR #557). A reply cut at the limit runs none of its tool
         # calls and is a wasted turn, so 65536 is a BOUND and not a requirement — re-measure

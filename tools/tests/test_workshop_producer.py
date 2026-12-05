@@ -837,7 +837,8 @@ class TemplateTests(unittest.TestCase):
         compile_placed = set(
             wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"].values()) | {
             wc.Conductor._WORKSHOP_DEPENDENCIES_SEED, wc.Conductor._WORKSHOP_CONTRACT_SEED,
-            workshop_tree.IR_DOCUMENT_NAME, workshop_tree.COMPILE_FAIL_NAME, "check_ir"}
+            workshop_tree.IR_DOCUMENT_NAME, workshop_tree.COMPILE_FAIL_NAME, "check_ir",
+            "run_script"}
         for name in sorted(compile_placed):
             self.assertIn(f"`{name}`", compile_text, name)
         self.assertNotIn("`derive`", compile_text)
@@ -1743,6 +1744,29 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertIn(leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT["claude_cli"], prompt)
         self.assertIn("`check_ir`", prompt)
 
+    def test_the_compile_producer_prompt_renders_for_every_declared_provider(self) -> None:
+        """Issue #771: one template text for every provider. The cold launch prompt holds each
+        provider's tool-surface row and names both IR operations; the cold `ir_repair` prompt
+        holds the row and `run_script`."""
+        from tools import llm_config
+        self.assertEqual(set(leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT),
+                         set(llm_config.SUPPORTED_PROVIDERS))
+        self.run_substep()
+        (request,) = self.requests()
+        for provider, row in leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT.items():
+            with self.subTest(provider=provider):
+                payload = ort.prepare_launch_request_payload(
+                    dict(request, workshop_provider=provider))
+                prompt = ort.render_launch_prompt_text(payload)
+                self.assertIn(row, prompt)
+                for op in ("run_script", "check_ir"):
+                    self.assertIn(f"`{op}`", prompt)
+                repair = ort.render_launch_prompt_text(dict(
+                    payload, repair_findings="compile_static_violation: x", warm_resume=False))
+                self.assertIn("repair turn for `compile.generate`", repair)
+                self.assertIn(row, repair)
+                self.assertIn("running it again with `run_script`", repair)
+
     def test_the_tree_holds_the_compile_documents_and_the_published_catalog(self) -> None:
         self.run_substep()
         tree = self.paths("child-1").tree
@@ -1771,7 +1795,8 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertEqual(set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]),
                          set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"]))
 
-    def test_the_wrapper_context_serves_check_ir_over_the_host_s_sidecars(self) -> None:
+    def test_the_wrapper_context_serves_the_ir_operations_over_the_host_s_sidecars(
+            self) -> None:
         frozen: list = []
         real = wc.Conductor._freeze_ir_check_context
 
@@ -1783,11 +1808,94 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy):
             self.run_substep()
         (ctx,) = frozen
-        self.assertEqual(ctx.ops, ("check_ir",))
+        self.assertEqual(ctx.ops, ("run_script", "check_ir"))
         self.assertEqual({n for n, _ in ctx.sidecar_texts},
                          {"dependency_graph.json", "dependency_surface.json"})
         self.assertIn(workshop_tree.IR_DOCUMENT_NAME, ctx.reserved_names)
         self.assertIn(workshop_tree.COMPILE_FAIL_NAME, ctx.reserved_names)
+
+    def test_the_ir_context_freezes_the_conductor_s_interpreter_and_its_reach(self) -> None:
+        """Issue #771: `run_script` runs the conductor's own interpreter, the directory its
+        `yaml` was imported from is on `PYTHONPATH`, and that directory is reached inside the
+        sandbox: under a system bind or one of the context's install roots."""
+        import sys
+
+        import yaml as _yaml
+
+        from tools.orchestration_runtime import _runtime_ro_bind_paths
+        frozen: list = []
+        real = wc.Conductor._freeze_ir_check_context
+
+        def spy(conductor, refs, paths, **kw):
+            ctx = real(conductor, refs, paths, **kw)
+            frozen.append(ctx)
+            return ctx
+
+        from tools import orchestration_runtime
+        from tools.workshop_wrapper import wrapper_base_env
+        roots_calls: list = []
+        real_roots = orchestration_runtime.wrapper_toolchain_ro_roots
+
+        def roots_spy(executables, repo_root=None):
+            roots_calls.append((list(executables), repo_root))
+            return real_roots(executables, repo_root)
+
+        self.c.env = {"PATH": "/opt/conductor-771/bin:/usr/bin:/bin"}
+        with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy), \
+                mock.patch.object(orchestration_runtime, "wrapper_toolchain_ro_roots", roots_spy):
+            self.run_substep()
+        (ctx,) = frozen
+        self.assertEqual(ctx.script_argv_prefix, (sys.executable,))
+        # The interpreter's roots are found against the checkout, so a virtualenv inside it
+        # is bound as its own directory rather than as the whole (refused) checkout.
+        self.assertEqual(roots_calls, [([sys.executable], self.c.repo_root)])
+        env = dict(ctx.base_env)
+        # `PATH` is the conductor's environment's: neither this process's nor the fallback.
+        self.assertEqual(env["PATH"], "/opt/conductor-771/bin:/usr/bin:/bin")
+        site = Path(_yaml.__file__).resolve().parent.parent
+        self.assertEqual(env["PYTHONPATH"], str(site))
+        self.assertEqual((env["HOME"], env["TMPDIR"]), ("/tmp", "/tmp"))
+        covered = [Path(p) for p in (*_runtime_ro_bind_paths(), *ctx.toolchain_ro_roots)]
+        self.assertTrue(any(site == c or site.is_relative_to(c) for c in covered), covered)
+
+    def test_a_yaml_outside_every_bind_is_bound_as_an_install_root(self) -> None:
+        """The user-site branch (issue #771, finding 3): a `yaml` package whose directory no
+        system bind and no interpreter root covers is added to the install roots."""
+        import sys
+
+        from tools import workshop_wrapper
+        site = self.repo.parent / (self.repo.name + "_usersite")
+        (site / "yaml").mkdir(parents=True)
+        self.addCleanup(lambda: __import__("shutil").rmtree(site, ignore_errors=True))
+        with mock.patch.object(workshop_wrapper.yaml, "__file__",
+                               str(site / "yaml" / "__init__.py")):
+            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
+        self.assertIn(str(site.resolve()), fields["toolchain_ro_roots"])
+        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(site.resolve()))
+        # A `yaml` a system bind already covers adds no root (inside a checkout an extra root
+        # would be refused by the sandbox renderer, failing every `run_script`).
+        system_site = Path("/usr/lib/python3/dist-packages")
+        with mock.patch.object(workshop_wrapper.yaml, "__file__",
+                               str(system_site / "yaml" / "__init__.py")):
+            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
+        self.assertNotIn(str(system_site), fields["toolchain_ro_roots"])
+        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(system_site))
+        # Nor does a `yaml` inside the interpreter's own root: a conductor in a virtualenv
+        # kept in the checkout binds `.venv` alone, and the renderer would refuse its
+        # `site-packages` as a second root inside the checkout.
+        venv = self.repo / ".venv"
+        (venv / "bin").mkdir(parents=True)
+        python = venv / "bin" / "python3"
+        python.write_text("#!/bin/sh\n")
+        python.chmod(0o755)
+        venv_site = venv / "lib" / "python3" / "site-packages"
+        (venv_site / "yaml").mkdir(parents=True)
+        with mock.patch.object(sys, "executable", str(python)), \
+                mock.patch.object(workshop_wrapper.yaml, "__file__",
+                                  str(venv_site / "yaml" / "__init__.py")):
+            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
+        self.assertEqual(fields["toolchain_ro_roots"], (str(venv.resolve()),))
+        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(venv_site.resolve()))
 
     def test_a_declaration_is_the_third_exit_and_ends_the_lineage(self) -> None:
         self.c.leaf_actions = [_writes_declaration]

@@ -2,8 +2,9 @@
 
 `docs/design/producer_workshop_leaf.md` §Tool surface (issue #534): a `generate.generate`
 `workshop leaf` derives, compiles, syntax-checks and runs through the host, never by
-itself (`WRAPPER_OPS`); a `compile.generate` one has its IR checked the way `Compile.static`
-will check it (`IR_CHECK_OPS`, step 2). Each operation here
+itself (`WRAPPER_OPS`); a `compile.generate` one runs a script of its tree — the generator that
+writes its IR (issue #771) — and has its IR checked the way `Compile.static` will check it
+(`IR_OPS`, step 2). Each operation here
 runs in the conductor's process, from a `WrapperContext` the conductor freezes in its main thread
 before the leaf is launched (`Conductor._freeze_wrapper_context` / `_freeze_ir_check_context`),
 so a call — served on a transport thread while the leaf runs — reads no conductor state. The
@@ -12,7 +13,7 @@ one conductor method it calls is the IR contract an IR context binds
 only the frozen node refs and class constants.
 
 What the leaf chooses is the CONTENT of its tree and, for `run`, a binary name, a
-tree-relative case file and case ids. Every path and every build-runtime argument is composed
+tree-relative case file and case ids, and for `run_script` the script's path. Every path and every build-runtime argument is composed
 here, under the lineage's own directories; the build-runtime library checks none of them
 (`docs/BUILD_RUNTIME.md` §Operations rules, issues #457 and #643). Of the leaf's choices only
 the case file is opened by this (unsandboxed) process, so only its path is held to the tree. Every build-runtime call runs
@@ -48,17 +49,18 @@ from tools.workshop_tree import AssemblyFailure, LineagePaths
 
 #: The operations of a bundle (`generate.generate`) lineage, in the order the leaf is told them.
 WRAPPER_OPS: tuple[str, ...] = ("derive", "compile", "syntax_check", "run")
-#: The operation of an IR (`compile.generate`) lineage.
-IR_CHECK_OPS: tuple[str, ...] = ("check_ir",)
+#: The operations of an IR (`compile.generate`) lineage, in the order the leaf is told them:
+#: `run_script` runs the leaf's generator (issue #771), `check_ir` checks what it wrote.
+IR_OPS: tuple[str, ...] = ("run_script", "check_ir")
 #: Every operation any lineage may serve.
-ALL_OPS: tuple[str, ...] = WRAPPER_OPS + IR_CHECK_OPS
+ALL_OPS: tuple[str, ...] = WRAPPER_OPS + IR_OPS
 #: The operations each PRODUCING pair's lineage serves, by `(step, substep)` (issue #534
 #: PR-J3-b): what the conductor's producer specs freeze into `WrapperContext.ops`, and what an
 #: HTTP workshop launch's declared tool surface is composed from. A test pins the specs equal
 #: to this table.
 WORKSHOP_OPS_BY_PAIR: dict[tuple[str, str], tuple[str, ...]] = {
     ("generate", "generate"): WRAPPER_OPS,
-    ("compile", "generate"): IR_CHECK_OPS,
+    ("compile", "generate"): IR_OPS,
 }
 
 #: The categories a refused call carries. A bound's category ends the lineage.
@@ -103,6 +105,32 @@ def wrapper_base_env(host_env: Mapping[str, str] | None = None) -> dict[str, str
     }
 
 
+def script_runtime(host_env: Mapping[str, str] | None,
+                   repo_root: Path) -> dict[str, Any]:
+    """The `WrapperContext` fields `run_script` runs with (issue #771): the conductor's own
+    interpreter (`sys.executable`), whose YAML library is the one the host reads the IR with,
+    so no program is looked up on the operator's `PATH`; its install roots
+    (`wrapper_toolchain_ro_roots`: a link under `$HOME` or a virtualenv, which the system binds
+    do not cover); and the directory the conductor imported `yaml` from, named on
+    `PYTHONPATH` and bound read-only when no bind covers it. That last is a user-site install
+    (`pip install --user`, or a plain `pip install` by a non-root user), which the sandbox's
+    `HOME=/tmp` hides: without it every generator's `import yaml` fails (measured)."""
+    import sys
+
+    from tools.orchestration_runtime import _runtime_ro_bind_paths, wrapper_toolchain_ro_roots
+
+    roots = wrapper_toolchain_ro_roots([sys.executable], repo_root)
+    site = Path(yaml.__file__).resolve().parent.parent
+    covered = [Path(p) for p in (*_runtime_ro_bind_paths(), *roots)]
+    if not any(site == c or site.is_relative_to(c) for c in covered):
+        roots = [*roots, str(site)]
+    return {
+        "script_argv_prefix": (sys.executable,),
+        "base_env": tuple(sorted({**wrapper_base_env(host_env), "PYTHONPATH": str(site)}.items())),
+        "toolchain_ro_roots": tuple(roots),
+    }
+
+
 #: The seed of a `generate.generate` lineage that holds the IR the case files are written from.
 SEEDED_IR_NAME = "spec.ir.yaml"
 
@@ -112,7 +140,7 @@ class WrapperContext:
     """Everything an operation reads, frozen before the launch.
 
     One class for both producing substeps (issue #534 step 2): `ops` names the operations the
-    lineage serves — `WRAPPER_OPS` on a `generate.generate` lineage, `IR_CHECK_OPS` on a
+    lineage serves — `WRAPPER_OPS` on a `generate.generate` lineage, `IR_OPS` on a
     `compile.generate` one — and each operation reads only the fields of its own kind. The
     fields below the common block default to "absent", and an operation whose fields are absent
     is refused by `run_wrapper_op` before it is counted, because `ops` does not name it."""
@@ -167,9 +195,12 @@ class WrapperContext:
     #: The directories `Validate.execute` creates under the run's working directory before it
     #: runs the binary (`Conductor._run_raw_dirs`), each as its path parts.
     run_raw_dirs: tuple[tuple[str, ...], ...] = ()
-    base_env: tuple[tuple[str, str], ...] = ()
-    toolchain_ro_roots: tuple[str, ...] = ()
-    # --- an IR lineage (`IR_CHECK_OPS`) -----------------------------------------------------
+    # --- an IR lineage (`IR_OPS`) -----------------------------------------------------------
+    #: The argv `run_script` puts in front of the script's path: the conductor's own
+    #: interpreter, whose YAML library is the one the host reads the IR with (issue #771).
+    script_argv_prefix: tuple[str, ...] = ()
+    #: The longest a `run_script` may take, before the lineage's remaining time shortens it.
+    script_timeout_sec: int = 600
     #: (tree, reserved names) -> the document, or an `AssemblyFailure`:
     #: `workshop_tree.assemble_ir_document`.
     assemble: Callable[[Path, frozenset[str]], Any] | None = None
@@ -185,6 +216,10 @@ class WrapperContext:
     #: `validate_pipeline_semantics.validate_compile_ir_dir`.
     validate_ir_dir: Callable[[Path, Path], list[str]] | None = None
     # --- both -------------------------------------------------------------------------------
+    #: The environment every sandboxed command is declared, and the install roots its
+    #: programs (the toolchain, the launcher, the interpreter) are bound read-only from.
+    base_env: tuple[tuple[str, str], ...] = ()
+    toolchain_ro_roots: tuple[str, ...] = ()
     #: `(name, text)` of every seed the host re-places before each operation (the contract
     #: copy excepted, which no operation reads), so an operation reads the host's seeds rather
     #: than a copy the leaf edited (issue #534 PR-3). Empty: nothing is re-placed.
@@ -609,6 +644,34 @@ def run_env(ctx: WrapperContext) -> dict[str, str]:
     return dict(ctx.base_env) | dict(ctx.launch_env) | dict(ctx.library_env)
 
 
+def _op_run_script(ctx: WrapperContext, args: Mapping[str, Any],
+                   on_spawn: Any) -> dict[str, Any]:
+    """Run a script of the tree, in the tree (issue #771): the frozen interpreter on the path
+    the leaf names, under the wrapper's sandbox with the tree its one read-write bind. The path
+    is not checked: it reaches only the sandboxed argv, and an absolute, `..` or option-shaped
+    one runs inside the sandbox what the leaf's own script could run anyway. What the script
+    writes is not checked either: the host reads `spec.ir.yaml` (or `compile_fail.json`) of
+    the snapshot through no link, a seed it overwrites is written back before every operation
+    and never snapshotted, and the gates read the host's copies of the spec documents, so a
+    leaf gains nothing toward a verdict from a write elsewhere in its tree."""
+    from tools.build_runtime import tool_run_program
+
+    env = dict(ctx.base_env)
+    result = tool_run_program({
+        "command": [*ctx.script_argv_prefix, str(args["script"])],
+        "project_dir": str(ctx.paths.tree),
+        "env": env,
+        "command_log_path": str(ctx.paths.command_log),
+        "capture_limit": ctx.capture_limit,
+        "timeout_sec": _bounded_timeout(ctx, ctx.script_timeout_sec),
+        "sandbox_argv_prefix": _sandbox(ctx, project_dir=ctx.paths.tree,
+                                        rw=[ctx.paths.tree], env=env),
+        "on_spawn": on_spawn,
+        **_attribution(ctx),
+    })
+    return _command_feedback(result)
+
+
 def _op_check_ir(ctx: WrapperContext, args: Mapping[str, Any],
                  on_spawn: Any) -> dict[str, Any]:
     """Check the tree's IR the way the host will (issue #534 step 2): assemble it
@@ -669,6 +732,7 @@ def _check_ir(ctx: WrapperContext) -> dict[str, Any]:
 
 
 _OPS: dict[str, Callable[[WrapperContext, Mapping[str, Any], Any], dict[str, Any]]] = {
+    "run_script": _op_run_script,
     "check_ir": _op_check_ir,
     "derive": _op_derive,
     "compile": _op_compile,

@@ -119,7 +119,9 @@ phases:
     substeps:
       # The IR producer. The host seeds the controlled spec, the tests, the dependency
       # declaration and the phase contract into its tree; the leaf writes the whole IR there as
-      # `spec.ir.yaml` (or `compile_fail.json`) and checks it with `check_ir`. Every seed page it
+      # `spec.ir.yaml` (or `compile_fail.json`), with a generator script it runs with
+      # `run_script` as its launch prompt tells it to (issue #771; measured once on
+      # `anthropic_api`, `docs/ORCHESTRATION.md` §workshop leaf), and checks it with `check_ir`. Every seed page it
       # reads stays in the conversation each later request re-sends, so the seeds are the floor
       # of its context, and a BOUND, not a constant: most of their bytes are the phase
       # contract's files in full — the producer's all four
@@ -155,8 +157,8 @@ phases:
         # `workspace_2026*/` snapshots and it is 25 from 20,850; the MAXIMUM is 63,009 either
         # way). The larger `shallow_water2d_channel` 0.2.4 IR, 168,735 bytes of JSON, was
         # written at 85,325 output tokens as the CLI result envelope reported them — more than
-        # one reply at this cap holds, so on a node that size the leaf builds the file across
-        # replies with `edit_file`, as its tool surface tells it to. 65536 is a BOUND taken from
+        # one reply at this cap holds, so on a node that size the leaf writes a generator and
+        # runs it with `run_script`, as its launch prompt tells it to. 65536 is a BOUND taken from
         # the part-split leaf that wrote 60,447 bytes of that IR in one call (issue #526; the
         # split went with the pure leaf in PR #557), not a requirement — re-measure against the
         # node you run. The timeout moves with it.

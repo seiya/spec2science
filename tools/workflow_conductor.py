@@ -10693,7 +10693,9 @@ class Conductor:
                                  lineage_deadline: float,
                                  seed_texts: Mapping[str, str] | None = None) -> Any:
         """The `workshop_wrapper.WrapperContext` of one launch of a `compile.generate` lineage
-        (issue #534 step 2), computed in the main thread: the one operation `check_ir`, bound
+        (issue #534 step 2), computed in the main thread: its two operations (`IR_OPS`).
+        `run_script` (issue #771) runs a tree script with the conductor's own interpreter under
+        the wrapper's sandbox (`workshop_wrapper.script_runtime`). `check_ir` is bound
         to what the host's own path runs on the snapshot — the IR assembly, the producer's
         document contract (`_leaf_ir_document_violations`), the declaration reader, the IR
         serializer `_write_leaf_ir_artifacts` writes with, the `<ir_ref>` sidecars as they
@@ -10705,7 +10707,7 @@ class Conductor:
 
         from tools.validate_pipeline_semantics import validate_compile_ir_dir
         from tools.workshop_tree import assemble_ir_document
-        from tools.workshop_wrapper import IR_CHECK_OPS, WrapperContext
+        from tools.workshop_wrapper import IR_OPS, WrapperContext, script_runtime
 
         ir_dir = self.repo_root / refs.ir_ref
         sidecars: list[tuple[str, str]] = []
@@ -10722,8 +10724,9 @@ class Conductor:
             seed_names=tuple(seed_names),
             max_wrapper_calls=max_wrapper_calls,
             lineage_deadline=lineage_deadline,
-            ops=IR_CHECK_OPS,
+            ops=IR_OPS,
             violations=partial(self._leaf_ir_document_violations, refs),
+            **script_runtime(self.env, self.repo_root),
             assemble=assemble_ir_document,
             declared_fail=self._leaf_ir_declared_fail,
             ir_yaml=self._leaf_ir_yaml,

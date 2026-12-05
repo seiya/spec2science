@@ -2,8 +2,8 @@
 
 `docs/design/producer_workshop_leaf.md` §Tool surface: a `workshop leaf` reaches the wrapper's
 operations (`tools/workshop_wrapper.py`) as MCP tools — the operations its lineage serves
-(`WrapperContext.ops`): five on a `generate.generate` lineage, `check_ir` on a
-`compile.generate` one. This module serves them over MCP's
+(`WrapperContext.ops`): four on a `generate.generate` lineage, `run_script` and `check_ir` on
+a `compile.generate` one. This module serves them over MCP's
 streamable-HTTP transport from the conductor's own process — a `ThreadingHTTPServer` on
 `127.0.0.1:<ephemeral port>`, started for ONE launch and stopped when that launch's leaf exits.
 The leaf's CLI is told the URL by `--mcp-config` (`leaf_contract.workshop_mcp_config_json`).
@@ -117,6 +117,19 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
                                              "runs only in Validate.execute)"},
              },
              "required": ["binary"],
+             "additionalProperties": False,
+         }},
+    "run_script":
+        {"name": "run_script",
+         "description": "Run one Python 3 script of your tree, with your tree as its working "
+                        "directory. Returns ok, the return code and the script's output.",
+         "inputSchema": {
+             "type": "object",
+             "properties": {
+                 "script": {"type": "string",
+                            "description": "tree-relative path of the script"},
+             },
+             "required": ["script"],
              "additionalProperties": False,
          }},
     "check_ir":
