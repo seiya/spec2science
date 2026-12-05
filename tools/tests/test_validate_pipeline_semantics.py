@@ -14130,10 +14130,12 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
                 self.assertEqual(len(self._unrestricted_use_violations(source)), 1)
 
     def test_a_conditional_compilation_line_is_read_as_code(self) -> None:
-        """Issue #775: an OpenMP build compiles a `!$` line, so the gate reads it as code on every
-        target, at both of its read points. Rows 1-3 ride on the whole-file reading (`combined`),
-        row 4 on the structure reading (`source_text`); row 5 is the legitimate shape every
-        certified `!$` line takes, which must stay clean."""
+        """Issue #775: an OpenMP build compiles a `!$` line and a build without OpenMP does not,
+        so the gate judges both readings, on every target, at both of its read points. Rows 1-3
+        ride on the whole-file reading (`combined`), row 4 on the structure reading
+        (`source_text`), all four on the `!$`-as-code reading; row 5 is refused only by the
+        as-written reading (its `!$` line hides the next written line inside a literal); row 6
+        is the legitimate shape every certified `!$` line takes, which must stay clean."""
         import tempfile
         use_line = "  use, intrinsic :: iso_fortran_env, only: real64\n"
         dead_dp = ("contains\n"
@@ -14171,6 +14173,13 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
                  "    integer,           intent(in) :: n\n",
                  "    integer,           intent(in) :: n\n!$  optional :: n\n", 1),
              "drifts from controlled_spec §5.1"),
+            ("hidden written line",
+             self._GOOD_SOURCE.replace(
+                 "  integer, parameter :: dp = real64\n",
+                 '!$ integer, parameter :: dp = real64, note_len = len("&\n'
+                 '  integer, parameter :: dp = real32 ! ")\n', 1).replace(
+                 "only: real64", "only: real64, real32", 1),
+             "missing the §5.1 module parameter declaration"),
         )
         for label, source, needle in rows:
             with self.subTest(row=label):
