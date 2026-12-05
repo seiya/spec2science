@@ -2622,9 +2622,10 @@ def validate_member_init_placement(
     # (an `entry` inside `<node>__init`, called from `__step`, runs the member's `__init` from
     # there). The lint rule `OB021` refused it until issue #769 deleted lint from
     # `Generate.gate`; this refusal is its home now. A variable named `entry` (`entry = 1`,
-    # `entry(i) = 0`) is not followed by a blank and a name.
+    # `entry(i) = 0`) is not followed by a blank and a name. The view already holds one statement
+    # per line with its label stripped (`10 entry x` and `u = 1; entry x` arrive as `entry x`).
     for _at, line in statements:
-        if re.search(r"(?:^|;)\s*(?:\d+\s+)?entry\s+[a-z_]", line):
+        if re.match(r"\s*entry\s+[a-z_]", line):
             violations.append(
                 f"{model_file}: an `entry` statement (statement {line.strip()!r}): a model "
                 f"source has no `entry` statement — publish each procedure under its own "
