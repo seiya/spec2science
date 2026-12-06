@@ -231,10 +231,18 @@ class RenderedRunnerThroughTheModelGatesTest(unittest.TestCase):
             model = d / f"{RANK_SID}_model.cu"
             model.write_text(f"namespace {RANK_SID}_model {{}}\n")
             out: list[str] = []
+            # The validator's order (issue #782): the lexical rules over every source the
+            # gates read, then — only when none refuses — the gates over the views.
+            sources = cpp_source.view_sources(d, node_key)
+            for path in sources:
+                out.extend(cpp_source.preprocessor_violations(path, path.read_text()))
+            if out:
+                return out
             cpp_source.model_source_gates(node_key=node_key, model_file=model,
                                           text=model.read_text(), dep_spec_ids=[],
                                           violations=out, multidim_spec_id=None,
-                                          init_member_ids=())
+                                          init_member_ids=(),
+                                          views={p: p.read_text() for p in sources})
             return out
 
     def test_the_rendered_runner_passes_a_physics_node_s_model_gates(self) -> None:

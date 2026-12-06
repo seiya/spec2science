@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import copy
+import contextlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -126,10 +128,59 @@ def _validate_component_generated_surface(repo_root, execution, model_files, vio
         identifier_key=fortran_bundle.identifier_key)
 
 
+def _identity_compiler_views(repo_root, pipeline_dir, language, src_dir, raw):
+    """The validator's view provider for a row driven without the compiler (issue #782 D8): each
+    leaf source's view is its raw text. Sound for the fixtures that use it, which expand no header
+    macro beyond the names the language's `VIEW_KEEPS` keeps; CI installs no compiler for a
+    view-reading language, and the rows that read the real view run where it is installed."""
+    del repo_root, pipeline_dir, language, src_dir
+    return dict(raw), []
+
+
+def _rewriting_compiler_views(old: str, new: str):
+    """A view provider whose view of each source is its raw text with `old` replaced by `new`:
+    a row that drives a gate with it shows the gate reads the VIEW, which the identity provider
+    cannot tell from a read of the raw text (issue #782's round-0 mutation survivors)."""
+    def provider(repo_root, pipeline_dir, language, src_dir, raw):
+        del repo_root, pipeline_dir, language, src_dir
+        return {path: text.replace(old, new) for path, text in raw.items()}, []
+    return provider
+
+
+def _stub_preprocessor(directory: Path, name: str = "nvcc", *, rewrite: str = "",
+                       fail: str = "", status: int = 0) -> Path:
+    """An executable `<directory>/<name>` standing in for a view-reading language's compiler
+    under `-E -o <output> <source>`: it writes a line marker naming the source and then the
+    source's text, with `rewrite` (`"old=new"`) applied — so a CLI row runs the REAL view provider
+    (`_compiler_views`) where CI installs no compiler, and a row can tell its output from the raw
+    text. With `fail`, it prints that to stderr and exits 1 instead, writing nothing; with
+    `status`, it exits with that status after writing its output. Returns `directory`, to put
+    first on PATH."""
+    old, _sep, new = rewrite.partition("=")
+    script = directory / name
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        f"if {fail!r}:\n"
+        f"    sys.stderr.write({fail!r} + '\\n')\n"
+        "    sys.exit(1)\n"
+        "args = sys.argv[1:]\n"
+        "out = args[args.index('-o') + 1]\n"
+        "src = args[-1]\n"
+        "text = open(src, encoding='utf-8').read()\n"
+        f"if {old!r}:\n"
+        f"    text = text.replace({old!r}, {new!r})\n"
+        "open(out, 'w', encoding='utf-8').write('# 1 \"' + src + '\"\\n' + text)\n"
+        f"sys.exit({status})\n",
+        encoding="utf-8")
+    script.chmod(0o755)
+    return directory
+
+
 def _validate_runner_source_files(execution, runner_files, violations):
     vps._validate_runner_source_files(
         execution, runner_files, violations,
-        bundle=fortran_bundle, source_reading=fortran_source)
+        bundle=fortran_bundle, source_reading=fortran_source, views=vps._RAW_TEXT_VIEWS)
 
 from tools.tests.target_fixtures import TARGET_ID as _TARGET_ID
 from tools.tests.target_fixtures import install_target_profile
@@ -10392,7 +10443,7 @@ class TargetLanguageRefusalTest(unittest.TestCase):
             vps._validate_model_source_isolation(
                 NodeExecution(node_key="component/bx@0.1.0", node_dir=src, exec_dir=src,
                               pipeline_dir=src), "zz_lang", src, [src / "bx_model.f90"],
-                violations)
+                violations, views=vps._RAW_TEXT_VIEWS)
         self.assertTrue(any("'zz_lang' declares no 'source_reading'" in v for v in violations),
                         violations)
 
@@ -15902,7 +15953,7 @@ class ModelSourceIsolationGateTests(unittest.TestCase):
                 NodeExecution(node_key="component/bx@0.1.0", node_dir=tmp, exec_dir=tmp,
                               pipeline_dir=tmp), "fortran", src, [src / "bx_model.f90"],
                 violations, harness_spec_id=harness,
-                harness_provides=provides_for(harness) if harness else frozenset())
+                harness_provides=provides_for(harness) if harness else frozenset(), views=vps._RAW_TEXT_VIEWS)
             return violations
 
     def _with(self, statement: str) -> str:
@@ -18524,7 +18575,9 @@ class ComponentGeneratedSurfaceGateTests(unittest.TestCase):
                     self._GOOD_MODEL, encoding="utf-8")
                 execution = vps._stub_execution(pipeline_dir, "component/dep_base@0.1.0")
                 with unittest.mock.patch.object(
-                        vps, "_validate_component_generated_surface", autospec=True) as spy:
+                        vps, "_validate_component_generated_surface", autospec=True) as spy, \
+                        unittest.mock.patch.object(vps, "_compiler_views",
+                                                   _identity_compiler_views):
                     vps._validate_generate_outputs_for_generation(
                         repo_root, execution, "src_20260601_001", [])
                 self.assertEqual(spy.call_count, 1)
@@ -22232,20 +22285,29 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
                                       exec_dir=node_dir.parent, pipeline_dir=pipeline_dir)
         return execution, src_dir
 
-    def _gate(self, *, target="cuda", **tree) -> list[str]:
+    def _gate(self, *, target="cuda", provider=_identity_compiler_views, **tree) -> list[str]:
         profile = self._cuda_profile() if target == "cuda" else target
         with tempfile.TemporaryDirectory() as t:
             repo = Path(t)
             execution, src_dir = self._tree(repo, **tree)
             violations: list[str] = []
             with unittest.mock.patch.object(vps, "_pipeline_target",
-                                            return_value=profile) as seam:
+                                            return_value=profile) as seam, \
+                    unittest.mock.patch.object(vps, "_compiler_views", provider):
                 vps._validate_device_kernel_execution(repo, execution, src_dir, violations)
             seam.assert_called_once_with(repo, execution.pipeline_dir)
         return violations
 
     def test_every_defined_kernel_with_an_instance_passes(self) -> None:
         self.assertEqual([], self._gate())
+
+    def test_the_kernels_are_read_off_the_view(self) -> None:
+        """Issue #782 D7: the defined kernels are those of the compiler's view — a kernel the
+        view defines under another name is one the trace never saw."""
+        violations = self._gate(provider=_rewriting_compiler_views(
+            "void update_kernel(", "void update_kernel_v("))
+        self.assertEqual(1, len(violations), violations)
+        self.assertIn("['update_kernel_v']", violations[0])
 
     def test_a_defined_kernel_the_trace_never_saw_is_a_violation_naming_it(self) -> None:
         csv = self._FULL_CSV.splitlines()
@@ -22358,7 +22420,9 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
                 _write_json(execution.node_dir / "trial_meta.json", meta)
                 violations: list[str] = []
                 with unittest.mock.patch.object(vps, "_pipeline_target",
-                                                return_value=self._cuda_profile()):
+                                                return_value=self._cuda_profile()), \
+                        unittest.mock.patch.object(vps, "_compiler_views",
+                                                   _identity_compiler_views):
                     vps._validate_device_kernel_execution(repo, execution, src_dir, violations)
                 self.assertEqual(1, len(violations), violations)
                 self.assertIn("nothing here says the summary was written by it", violations[0])
@@ -22373,7 +22437,8 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
             _write_json(execution.node_dir / "trial_meta.json", meta)
             violations: list[str] = []
             with unittest.mock.patch.object(vps, "_pipeline_target",
-                                            return_value=self._cuda_profile()):
+                                            return_value=self._cuda_profile()), \
+                    unittest.mock.patch.object(vps, "_compiler_views", _identity_compiler_views):
                 vps._validate_device_kernel_execution(repo, execution, src_dir, violations)
             self.assertEqual(1, len(violations), violations)
             self.assertIn("nothing here says the summary was written by it", violations[0])
@@ -22397,7 +22462,8 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
             (src_dir / "sub" / "extra.cu").write_text(sources["sub/extra.cu"], encoding="utf-8")
             violations: list[str] = []
             with unittest.mock.patch.object(vps, "_pipeline_target",
-                                            return_value=self._cuda_profile()):
+                                            return_value=self._cuda_profile()), \
+                    unittest.mock.patch.object(vps, "_compiler_views", _identity_compiler_views):
                 vps._validate_device_kernel_execution(repo, execution, src_dir, violations)
         self.assertEqual(1, len(violations), violations)
         self.assertIn("['check_kernel', 'extra_kernel']", violations[0])
@@ -22431,7 +22497,8 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
             (src_dir / "linked.cu").symlink_to(elsewhere)
             violations: list[str] = []
             with unittest.mock.patch.object(vps, "_pipeline_target",
-                                            return_value=self._cuda_profile()):
+                                            return_value=self._cuda_profile()), \
+                    unittest.mock.patch.object(vps, "_compiler_views", _identity_compiler_views):
                 vps._validate_device_kernel_execution(repo, execution, src_dir, violations)
         self.assertEqual([], violations)
 
@@ -22489,8 +22556,14 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
             # The fixture's target, now traced: same id, a CUDA parallel backend.
             install_target_profile(repo, profile_with(
                 FORTRAN_CPU, hardware={"class": "gpu"},
-                toolchain={"language": "cuda_cpp", "compiler": "nvcc"},
+                toolchain={"language": "cuda_cpp", "compiler": "nvcc", "standard": "c++17"},
                 parallel={"backend": "cuda"}))
+            # The CLI builds the real view (issue #782): a stand-in compiler first on PATH, so
+            # the row runs where CI installs none.
+            stub = Path(t) / "bin"
+            stub.mkdir()
+            _stub_preprocessor(stub)
+            env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ.get('PATH', '')}"}
             pipeline_dir = (repo / "workspace" / "pipelines" / "problem__shallow_water2d__0.3.0"
                             / _TARGET_ID / "shallow-water2d_20260415_001")
             node_dir = pipeline_dir / "runs" / "run_test_001" / "problem__shallow_water2d__0.3.0"
@@ -22510,7 +22583,7 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
             for label, csv_text in (("empty", ""), ("full", self._FULL_CSV)):
                 (node_dir / "kernel_trace.csv").write_text(csv_text, encoding="utf-8")
                 results[label] = subprocess.run(cli, cwd=here, capture_output=True, text=True,
-                                                check=False)
+                                                check=False, env=env)
         empty = results["empty"]
         self.assertEqual(vps.DEVICE_KERNELS_ABSENT_EXIT_CODE, empty.returncode,
                          (empty.stdout, empty.stderr))
@@ -22524,6 +22597,457 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
                                 capture_output=True, text=True, check=True)
         self.assertIn(f"  {vps.DEVICE_KERNELS_ABSENT_EXIT_CODE}  the traced run executed none",
                       helped.stdout)
+
+
+class GatesReadTheViewTests(unittest.TestCase):
+    """Issue #782 D7: the gates that read a leaf source through the validator read its VIEW —
+    each row's view differs from the raw text, and the verdict follows the view (round 0's
+    mutation check: with the identity provider, a revert to the raw read survived)."""
+
+    _DEP = "dynamics_shallow_water_flux_2d_rusanov_p0"
+
+    def test_the_runner_backstops_read_the_view(self) -> None:
+        from tools.backends.language.cuda_cpp import bundle as cpp_bundle
+        from tools.backends.language.cuda_cpp import source as cpp_source
+        with tempfile.TemporaryDirectory() as t:
+            runner = Path(t) / "harness_x_runner.cu"
+            runner.write_text("int main() { return 0; }\n", encoding="utf-8")
+            execution = vps._stub_execution(Path(t), "infrastructure/harness_x@0.1.0")
+            out: list[str] = []
+            forbidden = sorted(vps.FORBIDDEN_RUNNER_OUTPUTS)[0]
+            vps._validate_runner_source_files(
+                execution, [runner], out, bundle=cpp_bundle, source_reading=cpp_source,
+                views=vps._SourceViews(True, {runner: f'const char* f = "{forbidden}";'}, ()))
+        self.assertTrue(any(forbidden in v for v in out), out)
+
+    def test_the_dependency_use_gate_reads_the_view(self) -> None:
+        from tools.tests.target_fixtures import FORTRAN_CPU, profile_with
+        call = (f'#include "{self._DEP}_model.cuh"\n'
+                f"void use(double* x) {{ {self._DEP}_model::{self._DEP}__flux(x); }}\n")
+        for label, provider, expected in (
+                ("raw", _identity_compiler_views, True),
+                ("view adds the call", _rewriting_compiler_views("// call here\n", call), False)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as t:
+                repo = Path(t)
+                _create_minimal_execution_tree(
+                    repo, dep_spec_id=self._DEP,
+                    model_text="module m\nimplicit none\nend module m\n",
+                    runner_text="program r\nimplicit none\nend program r\n",
+                    run_command=["x", "y"],
+                    extra_sources={"shallow_water2d_model.cu": "// call here\nint k;\n"})
+                install_target_profile(repo, profile_with(
+                    FORTRAN_CPU, hardware={"class": "gpu"},
+                    toolchain={"language": "cuda_cpp", "compiler": "nvcc", "standard": "c++17"},
+                    parallel={"backend": "cuda"}))
+                pipeline_dir = next((repo / "workspace" / "pipelines").glob("*/*/*"))
+                src_dir = pipeline_dir / "source" / "src_20260415_001" / "src"
+                execution = vps._stub_execution(pipeline_dir, "problem/shallow_water2d@0.3.0")
+                out: list[str] = []
+                with unittest.mock.patch.object(vps, "_compiler_views", provider):
+                    vps._validate_dependency_operation_usage(repo, execution, src_dir, out)
+                self.assertEqual(expected,
+                                 any("missing dependency operation call" in v for v in out), out)
+
+    def test_the_component_surface_gate_reads_the_view(self) -> None:
+        from tools.backends.language.cuda_cpp import bundle as cpp_bundle
+        from tools.backends.language.cuda_cpp import source as cpp_source
+        from tools.tests.target_fixtures import profile_with
+        model_text = "namespace dep_base_model {\nvoid dep_base__scale(double x) {}\n}\n"
+        for label, provider, expected in (
+                ("raw", _identity_compiler_views, False),
+                ("view renames it", _rewriting_compiler_views(
+                    "dep_base__scale(", "dep_base__scalf("), True)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as t:
+                repo = Path(t)
+                ir_ref = "workspace/ir/component__dep_base__0.1.0/ir_20260601_001"
+                (repo / ir_ref).mkdir(parents=True)
+                (repo / ir_ref / "spec.ir.yaml").write_text(yaml.safe_dump({
+                    "meta": {"spec_kind": "component", "spec_id": "dep_base"},
+                    "public_api": {"published_operations": [
+                        {"operation_id": "dep_base__scale"}]}}), encoding="utf-8")
+                _seed_catalog(repo, "component", "dep_base")
+                install_target_profile(repo, profile_with(toolchain={"language": "cuda_cpp"}))
+                pipeline_dir = (repo / "workspace/pipelines/component__dep_base__0.1.0"
+                                / _TARGET_ID / "p1")
+                src_dir = pipeline_dir / "source" / "src_20260601_001" / "src"
+                src_dir.mkdir(parents=True)
+                (pipeline_dir / "lineage.json").write_text(json.dumps(
+                    {"node_key": "component/dep_base@0.1.0", "ir_ref": ir_ref}), encoding="utf-8")
+                model = src_dir / "dep_base_model.cu"
+                model.write_text(model_text, encoding="utf-8")
+                execution = vps._stub_execution(pipeline_dir, "component/dep_base@0.1.0")
+                out: list[str] = []
+                with unittest.mock.patch.object(vps, "_compiler_views", provider):
+                    vps._validate_component_generated_surface(
+                        repo, execution, [model], out, source_reading=cpp_source,
+                        identifier_key=cpp_bundle.identifier_key)
+                self.assertEqual(expected, any("dep_base__scale" in v for v in out), out)
+
+
+class ValidatorHandsTheViewTests(unittest.TestCase):
+    """Issue #782 review round 1: the validator's own wiring — the lexical rules it runs before
+    any view, and the view it hands each backend gate at `post_generate` and `post_execute` —
+    driven through the validator's functions with a provider whose view differs from the raw
+    text (`_rewriting_compiler_views`), the backend gates spied on (`wraps`, so they still run)."""
+
+    _DEP = "dynamics_shallow_water_flux_2d_rusanov_p0"
+    _VIEWED = "int viewed_only_in_the_view;"
+
+    def _problem(self, repo: Path, model_text: str) -> tuple[Any, Path, Path]:
+        from tools.tests.target_fixtures import FORTRAN_CPU, profile_with
+        _create_minimal_execution_tree(
+            repo, dep_spec_id=self._DEP, model_text="module m\nend module m\n",
+            runner_text="program r\nend program r\n", run_command=["x", "y"],
+            extra_sources={"shallow_water2d_model.cu": model_text})
+        install_target_profile(repo, profile_with(
+            FORTRAN_CPU, hardware={"class": "gpu"},
+            toolchain={"language": "cuda_cpp", "compiler": "nvcc", "standard": "c++17"},
+            parallel={"backend": "cuda"}))
+        pipeline_dir = next((repo / "workspace" / "pipelines").glob("*/*/*"))
+        src_dir = pipeline_dir / "source" / "src_20260415_001" / "src"
+        node_dir = next((pipeline_dir / "runs").glob("*/*"))
+        execution = vps.NodeExecution(node_key="problem/shallow_water2d@0.3.0",
+                                      node_dir=node_dir, exec_dir=node_dir,
+                                      pipeline_dir=pipeline_dir)
+        return execution, src_dir, src_dir / "shallow_water2d_model.cu"
+
+    def test_a_lexical_refusal_is_reported_and_no_gate_runs(self) -> None:
+        """A lone carriage return ends a line to the compiler, so the validator reads the source
+        with universal newlines and the directive after one is at a line start for the rules
+        (review round 4: the rules called on the untranslated text did not see it)."""
+        from tools.backends.language.cuda_cpp import source as cpp_source
+        for model_text in ("#define X 1\nint k;\n", "int d;\r#define X 1\rint k;\n"):
+            with self.subTest(model_text=model_text), tempfile.TemporaryDirectory() as t:
+                repo = Path(t)
+                execution, src_dir, model = self._problem(repo, model_text)
+                self.assertEqual(model_text.encode(), model.read_bytes())
+                out: list[str] = []
+                with unittest.mock.patch.object(vps, "_compiler_views") as provider, \
+                        unittest.mock.patch.object(cpp_source, "model_source_gates") as gates:
+                    vps._validate_generate_outputs(repo, execution, src_dir, out)
+                self.assertTrue(any("preprocessor directive" in v for v in out), out)
+                provider.assert_not_called()
+                gates.assert_not_called()
+
+    def test_each_gate_is_handed_the_view(self) -> None:
+        from tools.backends.language.cuda_cpp import signatures as cpp_signatures
+        from tools.backends.language.cuda_cpp import source as cpp_source
+        provider = _rewriting_compiler_views("// marker\n", f"// marker\n{self._VIEWED}\n")
+        spied = ((cpp_source, "model_source_gates"),
+                 (cpp_source, "model_harness_isolation_violations"),
+                 (cpp_source, "validate_dependency_operations"),
+                 (cpp_signatures, "generated_source_violations"))
+        for stage in ("_validate_generate_outputs", "_validate_generate_outputs_for_generation"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as t:
+                repo = Path(t)
+                execution, src_dir, model = self._problem(repo, "// marker\nint k;\n")
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(
+                        unittest.mock.patch.object(vps, "_compiler_views", provider))
+                    spies = {name: stack.enter_context(unittest.mock.patch.object(
+                        module, name, wraps=getattr(module, name))) for module, name in spied}
+                    if stage == "_validate_generate_outputs":
+                        vps._validate_generate_outputs(repo, execution, src_dir, [])
+                    else:
+                        vps._validate_generate_outputs_for_generation(
+                            repo, execution, "src_20260415_001", [])
+                expected = ({"model_source_gates"} if stage == "_validate_generate_outputs"
+                            else {name for _module, name in spied})
+                self.assertEqual(expected, {n for n, spy in spies.items() if spy.called})
+                for name in expected:
+                    kwargs = spies[name].call_args.kwargs
+                    self.assertIn(self._VIEWED, kwargs["views"][model], name)
+                gates = spies["model_source_gates"].call_args.kwargs
+                self.assertIn(self._VIEWED, gates["text"])
+
+    def test_a_leaf_runner_is_read_as_its_view_at_both_stages(self) -> None:
+        from tools.tests.target_fixtures import profile_with
+        forbidden = sorted(vps.FORBIDDEN_RUNNER_OUTPUTS)[0]
+        provider = _rewriting_compiler_views("// marker\n", f'const char* f = "{forbidden}";\n')
+        for stage in ("post_generate", "post_execute"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as t:
+                repo = Path(t)
+                install_target_profile(repo, profile_with(
+                    hardware={"class": "gpu"},
+                    toolchain={"language": "cuda_cpp", "compiler": "nvcc", "standard": "c++17"},
+                    parallel={"backend": "cuda"}))
+                pipe = (repo / "workspace/pipelines/infrastructure__harness_x__0.1.0"
+                        / _TARGET_ID / "p1")
+                src = pipe / "source" / "s1" / "src"
+                src.mkdir(parents=True)
+                (src / "harness_x_model.cu").write_text("int m;\n", encoding="utf-8")
+                (src / "harness_x_runner.cu").write_text(
+                    "// marker\nint main() { return 0; }\n", encoding="utf-8")
+                node_dir = pipe / "runs" / "r1" / "infrastructure__harness_x__0.1.0"
+                node_dir.mkdir(parents=True)
+                execution = vps.NodeExecution(node_key="infrastructure/harness_x@0.1.0",
+                                              node_dir=node_dir, exec_dir=node_dir,
+                                              pipeline_dir=pipe)
+                out: list[str] = []
+                with unittest.mock.patch.object(vps, "_compiler_views", provider):
+                    if stage == "post_generate":
+                        vps._validate_generate_outputs_for_generation(repo, execution, "s1", out)
+                    else:
+                        vps._validate_runner_outputs(repo, execution, src, out)
+                self.assertTrue(any("harness_x_runner.cu: forbidden runner output write" in v
+                                    and forbidden in v for v in out), out)
+
+
+class CompilerViewProviderTests(unittest.TestCase):
+    """Issue #782 D6–D8: the validator's view provider (`_compiler_views`, `_source_views`) on
+    the CLI path and at its seams, where CI installs no CUDA compiler — a stand-in on PATH
+    (`_stub_preprocessor`), or none. The rows that run the real driver are
+    `test_language_cuda_cpp.RealCompilerViewTests`."""
+
+    _MODEL = DeviceKernelExecutionGateTests._KERNELS
+    _NODE = "problem__shallow_water2d__0.3.0"
+
+    def _tree(self, repo: Path) -> Path:
+        from tools.tests.target_fixtures import FORTRAN_CPU, profile_with
+        _create_minimal_execution_tree(
+            repo, dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
+            model_text="module m\nimplicit none\nend module m\n",
+            runner_text="program r\nimplicit none\nend program r\n",
+            run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
+            extra_sources={"shallow_water2d_model.cu": self._MODEL})
+        install_target_profile(repo, profile_with(
+            FORTRAN_CPU, hardware={"class": "gpu"},
+            toolchain={"language": "cuda_cpp", "compiler": "nvcc", "standard": "c++17"},
+            parallel={"backend": "cuda"}))
+        return (repo / "workspace" / "pipelines" / self._NODE / _TARGET_ID
+                / "shallow-water2d_20260415_001")
+
+    @staticmethod
+    def _cli(repo: Path, pipeline_dir: Path, stage: str,
+             path: str) -> subprocess.CompletedProcess[str]:
+        cli = [sys.executable, str(Path(vps.__file__).resolve()), "--repo-root", str(repo),
+               "--workspace-root", "workspace", "--stage", stage,
+               "--pipeline-root", str(pipeline_dir)]
+        if stage != "post_generate":
+            cli += ["--run-id", "run_test_001"]
+        return subprocess.run(cli, cwd=str(Path(vps.__file__).resolve().parent.parent),
+                              capture_output=True, text=True, check=False,
+                              env={**os.environ, "PATH": path})
+
+    def test_an_absent_compiler_is_exit_3_at_each_stage(self) -> None:
+        """D6 step 5–6: no compiler on PATH is the operator's failure at every stage that runs
+        the gates, never a violation and never the raw text."""
+        with tempfile.TemporaryDirectory() as t:
+            repo = Path(t)
+            pipeline_dir = self._tree(repo)
+            empty = repo / "nobin"
+            empty.mkdir()
+            for stage in ("post_generate", "post_execute", "pre_judge"):
+                with self.subTest(stage=stage):
+                    proc = self._cli(repo, pipeline_dir, stage, str(empty))
+                    self.assertEqual(vps.SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE, proc.returncode,
+                                     (proc.stdout[-2000:], proc.stderr[-2000:]))
+                    self.assertIn("is not on PATH", proc.stdout)
+
+    def test_the_cli_reads_the_compiler_s_output(self) -> None:
+        """D8: the CLI builds the real provider, never the identity one — a stand-in compiler
+        whose output marks a line past the source's end is refused, which the raw text (or an
+        identity view) would not be; the same stand-in without the forged marker is not."""
+        forged = "{}=\n# 99999 \"shallow_water2d_model.cu\"\n{}"
+        with tempfile.TemporaryDirectory() as t:
+            repo = Path(t)
+            pipeline_dir = self._tree(repo)
+            outs = {}
+            for label, rewrite in (("forged", forged), ("plain", "")):
+                stub = repo / f"bin_{label}"
+                stub.mkdir()
+                _stub_preprocessor(stub, rewrite=rewrite)
+                outs[label] = self._cli(repo, pipeline_dir, "post_generate",
+                                        f"{stub}{os.pathsep}{os.environ.get('PATH', '')}")
+        phrase = "cannot be read back line for line"
+        self.assertIn(phrase, outs["forged"].stdout, outs["forged"].stdout[-2000:])
+        self.assertNotIn(phrase, outs["plain"].stdout)
+
+    def test_a_failing_preprocess_is_a_violation_and_no_gate_reads_raw_text(self) -> None:
+        """D6 step 5: a compiler that refuses the source is a violation naming it and carrying
+        its diagnosis; the views hold nothing, so a gate's read raises rather than falling back."""
+        with tempfile.TemporaryDirectory() as t:
+            repo = Path(t)
+            pipeline_dir = self._tree(repo)
+            stub = repo / "bin"
+            stub.mkdir()
+            _stub_preprocessor(stub, fail="stand-in: no such header")
+            execution = vps._stub_execution(pipeline_dir, "problem/shallow_water2d@0.3.0")
+            src_dir = next(pipeline_dir.glob("source/*/src"))
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.dict(
+                    os.environ, {"PATH": f"{stub}{os.pathsep}{os.environ.get('PATH', '')}"}):
+                views = vps._source_views(repo, execution, src_dir, "cuda_cpp")
+            model = src_dir / "shallow_water2d_model.cu"
+            self.assertEqual({}, views.mapping)
+            self.assertEqual(1, len(views.refusals), views.refusals)
+            self.assertIn(str(model), views.refusals[0])
+            self.assertIn("could not preprocess", views.refusals[0])
+            self.assertIn("stand-in: no such header", views.refusals[0])
+            with self.assertRaises(KeyError):
+                views.text(model)
+            proc = self._cli(repo, pipeline_dir, "post_generate",
+                             f"{stub}{os.pathsep}{os.environ.get('PATH', '')}")
+            self.assertEqual(1, proc.returncode, proc.stdout[-2000:])
+            self.assertIn("stand-in: no such header", proc.stdout)
+            # A compiler that writes its output and still exits non-zero failed too (round 1).
+            written = repo / "bin_written"
+            written.mkdir()
+            _stub_preprocessor(written, status=1)
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.dict(
+                    os.environ, {"PATH": f"{written}{os.pathsep}{os.environ.get('PATH', '')}"}):
+                views = vps._source_views(repo, execution, src_dir, "cuda_cpp")
+            vps._COMPILER_VIEW_CACHE.clear()
+            self.assertEqual({}, views.mapping)
+            self.assertTrue(any("could not preprocess" in r and "(exit 1)" in r
+                                for r in views.refusals), views.refusals)
+
+    def test_a_preprocess_that_times_out_is_a_violation(self) -> None:
+        """Every source without a view has its failure (`_source_views` reads `failures`
+        alone, round 2): a compiler that does not finish is one."""
+        from tools.tests.target_fixtures import profile_with
+        profile = profile_with(hardware={"class": "gpu", "architecture": None},
+                               toolchain={"language": "cuda_cpp", "compiler": "nvcc",
+                                          "standard": "c++17"},
+                               parallel={"backend": "cuda"})
+
+        def hang(argv, **kwargs):
+            raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "src"
+            src.mkdir()
+            model = src / "x_model.cu"
+            model.write_text("int x;\n", encoding="utf-8")
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.object(vps.shutil, "which", lambda c: f"/bin/{c}"), \
+                    unittest.mock.patch.object(vps.subprocess, "run", hang), \
+                    unittest.mock.patch.object(vps, "_pipeline_target", return_value=profile):
+                views, failures = vps._compiler_views(
+                    Path(t), Path(t), "cuda_cpp", src, {model: "int x;\n"})
+            vps._COMPILER_VIEW_CACHE.clear()
+        self.assertEqual({}, views)
+        self.assertEqual(1, len(failures), failures)
+        self.assertIn("did not finish preprocessing", failures[0])
+
+    def test_a_changed_header_misses_the_cache(self) -> None:
+        """The view depends on the headers beside the source (they are copied into the view's
+        directory), so a header whose bytes changed is a new cache entry (review round 3: the
+        key without them survived the suite)."""
+        from tools.tests.target_fixtures import profile_with
+        profile = profile_with(hardware={"class": "gpu", "architecture": None},
+                               toolchain={"language": "cuda_cpp", "compiler": "nvcc",
+                                          "standard": "c++17"},
+                               parallel={"backend": "cuda"})
+        calls: list[list[str]] = []
+
+        def hang(argv, **kwargs):
+            calls.append(argv)
+            raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "src"
+            src.mkdir()
+            model = src / "x_model.cu"
+            model.write_text("int x;\n", encoding="utf-8")
+            header = src / "x_model.cuh"
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.object(vps.shutil, "which", lambda c: f"/bin/{c}"), \
+                    unittest.mock.patch.object(vps.subprocess, "run", hang), \
+                    unittest.mock.patch.object(vps, "_pipeline_target", return_value=profile):
+                for body in ("int a;\n", "int a;\n", "int b;\n"):
+                    header.write_text(body, encoding="utf-8")
+                    vps._compiler_views(Path(t), Path(t), "cuda_cpp", src, {model: "int x;\n"})
+            vps._COMPILER_VIEW_CACHE.clear()
+        self.assertEqual(2, len(calls), calls)
+
+    def test_a_cached_failure_names_its_own_directory(self) -> None:
+        """A failure's text names the source; a second directory holding the same sources is a
+        separate cache entry, so its failure names its own path (round 1)."""
+        from tools.tests.target_fixtures import profile_with
+        profile = profile_with(hardware={"class": "gpu", "architecture": None},
+                               toolchain={"language": "cuda_cpp", "compiler": "nvcc",
+                                          "standard": "c++17"},
+                               parallel={"backend": "cuda"})
+        with tempfile.TemporaryDirectory() as t:
+            stub = Path(t) / "bin"
+            stub.mkdir()
+            _stub_preprocessor(stub, fail="stand-in: refused")
+            failures = {}
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.dict(
+                    os.environ, {"PATH": f"{stub}{os.pathsep}{os.environ.get('PATH', '')}"}), \
+                    unittest.mock.patch.object(vps, "_pipeline_target", return_value=profile):
+                for label in ("a", "b"):
+                    src = Path(t) / label / "src"
+                    src.mkdir(parents=True)
+                    model = src / "x_model.cu"
+                    model.write_text("int x;\n", encoding="utf-8")
+                    _views, failures[label] = vps._compiler_views(
+                        Path(t), Path(t), "cuda_cpp", src, {model: "int x;\n"})
+            vps._COMPILER_VIEW_CACHE.clear()
+        for label in ("a", "b"):
+            self.assertEqual(1, len(failures[label]), failures[label])
+            self.assertIn(str(Path(t) / label / "src" / "x_model.cu"), failures[label][0])
+
+    def test_a_source_outside_the_views_raises(self) -> None:
+        """D7: a view-reading language's source the mapping does not hold raises (a host
+        fault), never read raw; a raw-reading language reads the file."""
+        with tempfile.TemporaryDirectory() as t:
+            path = Path(t) / "x.cu"
+            path.write_text("int x;\n", encoding="utf-8")
+            with self.assertRaises(KeyError):
+                vps._SourceViews(True, {}, ()).text(path)
+            self.assertEqual("int x;\n", vps._RAW_TEXT_VIEWS.text(path))
+            self.assertEqual({}, vps._RAW_TEXT_VIEWS.kwargs)
+            self.assertEqual({"views": {path: "v"}},
+                             vps._SourceViews(True, {path: "v"}, ()).kwargs)
+
+    def test_the_view_reads_the_target_facts_the_conductor_reads(self) -> None:
+        """D6 step 7, a dual read: the standard, architecture and compiler the view's command
+        carries are those the conductor's syntax stage reads off the same profile
+        (`Conductor._read_toolchain`, `_target_architecture`) — on the sample's GPU target,
+        whose architecture the loader fills from the class default."""
+        from tools import workflow_conductor as wc
+        from tools.backends.language.cuda_cpp import bundle as cpp_bundle
+        from tools.backends.language.cuda_cpp import control_file as cpp_control_file
+        from tools.target_profile import load_target_profile
+        from tools.tests.target_fixtures import SAMPLE_ROOT
+        sample = load_target_profile(SAMPLE_ROOT, "cpp_gpu")
+        with tempfile.TemporaryDirectory() as t:
+            repo = Path(t)
+            install_target_profile(repo, sample)
+            pipeline_dir = repo / "workspace" / "pipelines" / self._NODE / "cpp_gpu" / "p1"
+            src_dir = pipeline_dir / "source" / "s1" / "src"
+            src_dir.mkdir(parents=True)
+            model = src_dir / "shallow_water2d_model.cu"
+            model.write_text("int x;\n", encoding="utf-8")
+            seen: list[list[str]] = []
+
+            def run(argv, **_kwargs):
+                seen.append(list(argv))
+                out = Path(argv[argv.index("-o") + 1])
+                out.write_text('# 1 "shallow_water2d_model.cu"\nint x;\n', encoding="utf-8")
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.object(vps.shutil, "which", lambda c: f"/bin/{c}"), \
+                    unittest.mock.patch.object(vps.subprocess, "run", run):
+                views, failures = vps._compiler_views(
+                    repo, pipeline_dir, "cuda_cpp", src_dir, {model: "int x;\n"})
+            vps._COMPILER_VIEW_CACHE.clear()
+            target = load_target_profile(repo, "cpp_gpu")
+        self.assertEqual([], failures)
+        self.assertEqual({model: "int x;"}, {p: v.rstrip("\n") for p, v in views.items()})
+        host = SimpleNamespace(target=target)
+        tc = wc.Conductor._read_toolchain(host, None)
+        architecture = wc.Conductor._target_architecture(host)
+        self.assertIsNotNone(architecture)
+        compiler = tc["compiler"] or cpp_bundle.DEFAULT_COMPILER
+        self.assertEqual(1, len(seen))
+        self.assertEqual(
+            cpp_control_file.preprocessed_view_argv(
+                compiler=f"/bin/{compiler}", standard=tc["standard"], architecture=architecture,
+                source="shallow_water2d_model.cu", output=seen[0][seen[0].index("-o") + 1]),
+            seen[0])
 
 
 class SourceFingerprintTests(unittest.TestCase):

@@ -9,6 +9,9 @@ import json
 import math
 import copy
 import re
+import shutil
+import subprocess
+import tempfile
 import threading
 
 import yaml
@@ -1289,16 +1292,23 @@ def _validate_generate_outputs(
         (_spec_id_from_node_key(execution.node_key) or execution.node_key)
         if _is_multidim_problem_node(execution) else None)
     init_member_ids = _init_publishing_member_ids(repo_root, execution)
-    for model_file in model_files:
-        source_reading.model_source_gates(
-            node_key=execution.node_key,
-            model_file=model_file,
-            text=model_file.read_text(encoding="utf-8", errors="ignore"),
-            dep_spec_ids=dep_spec_ids,
-            violations=violations,
-            multidim_spec_id=multidim_spec_id,
-            init_member_ids=init_member_ids,
-        )
+    # The lexical rules' refusals are reported HERE, once per source directory: every stage runs
+    # this function on the directory before any other gate that reads a view, and those skip on
+    # the same refusals (`_source_views`).
+    views = _source_views(repo_root, execution, src_dir, _language)
+    violations.extend(views.refusals)
+    if not views.refusals:
+        for model_file in model_files:
+            source_reading.model_source_gates(
+                node_key=execution.node_key,
+                model_file=model_file,
+                text=views.text(model_file),
+                dep_spec_ids=dep_spec_ids,
+                violations=violations,
+                multidim_spec_id=multidim_spec_id,
+                init_member_ids=init_member_ids,
+                **views.kwargs,
+            )
 
     _validate_control_file(src_dir, violations, build_system=_build_system, language=_language)
     return model_files, dep_spec_ids, _language
@@ -1449,9 +1459,10 @@ def _execution_m3c_language(repo_root: Path, execution: NodeExecution) -> str | 
 def _validate_model_source_isolation(
     execution: NodeExecution, language: str, src_dir: Path, model_files: list[Path],
     violations: list[str], *, harness_spec_id: str | None = None,
-    harness_provides: frozenset[str] = frozenset(),
+    harness_provides: frozenset[str] = frozenset(), views: _SourceViews,
 ) -> None:
-    """The deterministic isolation gate over an M3c physics node's leaf-authored sources: the
+    """The deterministic isolation gate over an M3c physics node's leaf-authored sources (read as
+    `views` says, `_source_views`): the
     host-rendered driver is the sole caller of the harness's plumbing, so no such source `use`s
     the harness, does file I/O, or names a run output only the host writes
     (`FORBIDDEN_RUNNER_OUTPUTS`) — the language's `model_harness_isolation_violations` holds the
@@ -1505,7 +1516,7 @@ def _validate_model_source_isolation(
                 f"not be stated for language {language!r} ({exc!r})")
     violations.extend(source_reading.model_harness_isolation_violations(
         src_dir, model_files, spec_id, allowed_harness_uses=harness_uses,
-        forbidden_outputs=FORBIDDEN_RUNNER_OUTPUTS))
+        forbidden_outputs=FORBIDDEN_RUNNER_OUTPUTS, **views.kwargs))
 
 
 def _validate_generate_outputs_for_generation(
@@ -1532,6 +1543,11 @@ def _validate_generate_outputs_for_generation(
     # `_validate_generate_outputs` answered, so the target language declares both readers.
     bundle = backend_registry.capability_module("language", language, "bundle_facts")
     source_reading = backend_registry.capability_module("language", language, "source_reading")
+    # The same views `_validate_generate_outputs` made (`_compiler_views` keeps them), which has
+    # reported any refusal; with one, no gate below reads a source.
+    views = _source_views(repo_root, execution, src_dir, language)
+    if views.refusals:
+        return
 
     # The cheap deterministic runner backstops (name / forbidden-output / json-serialization
     # / snapshot-filename) run against every runner — leaf-authored (the `infrastructure`
@@ -1583,9 +1599,10 @@ def _validate_generate_outputs_for_generation(
     leaf_runner_files = [p for p in runner_files if p.name != expected_runner]
     if host_runner_files:
         host_runner_violations: list[str] = []
+        # The host-rendered runner is the host's file, read as written.
         _validate_runner_source_files(
             execution, host_runner_files, host_runner_violations,
-            bundle=bundle, source_reading=source_reading,
+            bundle=bundle, source_reading=source_reading, views=_RAW_TEXT_VIEWS,
         )
         violations.extend(
             _as_host_authored(v, "tools/host_render.render_runner, via "
@@ -1594,7 +1611,7 @@ def _validate_generate_outputs_for_generation(
     if leaf_runner_files:
         _validate_runner_source_files(
             execution, leaf_runner_files, violations,
-            bundle=bundle, source_reading=source_reading,
+            bundle=bundle, source_reading=source_reading, views=views,
         )
     if is_m3c:
         pipeline_target = _pipeline_target(repo_root, execution.pipeline_dir)
@@ -1603,11 +1620,12 @@ def _validate_generate_outputs_for_generation(
             harness_spec_id=(str(pipeline_target.harness.get("infrastructure_id") or "")
                              if pipeline_target is not None else None),
             harness_provides=(harness_capabilities(pipeline_target)
-                              if pipeline_target is not None else frozenset()))
+                              if pipeline_target is not None else frozenset()),
+            views=views)
 
     if dep_spec_ids:
         source_reading.validate_dependency_operations(
-            model_files, dep_spec_ids, violations
+            model_files, dep_spec_ids, violations, **views.kwargs
         )
 
     # §5.1 signature pin: a node whose `spec_kind` publishes an EXACT surface
@@ -1718,8 +1736,11 @@ def _validate_component_generated_surface(
     if not spec_id or not model_files:
         return  # spec_id/model resolution already handled upstream
 
-    combined = "\n".join(
-        f.read_text(encoding="utf-8", errors="ignore") for f in model_files)
+    language = _target_toolchain_from_pipeline_dir(repo_root, execution.pipeline_dir)[1]
+    views = _source_views(repo_root, execution, model_files[0].parent, language)
+    if views.refusals:
+        return  # reported by `_validate_generate_outputs` on the same directory
+    combined = "\n".join(views.text(f) for f in model_files)
     generated = source_reading.published_subroutines(combined, spec_id)
     gen_keys = {identifier_key(g) for g in generated}
     pub_keys = {identifier_key(p) for p in published}
@@ -1829,7 +1850,10 @@ def _validate_parallel_presence_floor(
         backend_registry.capability_module(
             "parallel", member, "parallel_directives").lowering_plan_declines(plan)
         for member in members)
-    model_texts = {f: f.read_text(encoding="utf-8", errors="ignore") for f in model_files}
+    views = _source_views(repo_root, execution, src_dir, language)
+    if views.refusals:
+        return  # reported by `_validate_generate_outputs` on the same directory
+    model_texts = {f: views.text(f) for f in model_files}
     for floor in floors:
         # The launch-configuration half (issue #512, the CUDA backend's): asked of every leaf
         # source, whatever the plan and the loop count, before anything below may skip. A kernel
@@ -1841,8 +1865,7 @@ def _validate_parallel_presence_floor(
             launch_files = [*model_files, *(
                 p for p in source_reading.leaf_sources(src_dir)
                 if p not in model_files and not (p.parent == src_dir and p.stem == runner_stem))]
-            violations.extend(launch_violations(
-                {f: f.read_text(encoding="utf-8", errors="ignore") for f in launch_files}))
+            violations.extend(launch_violations({f: views.text(f) for f in launch_files}))
         # A floor that is a WHOLE-NODE judgment (the MPI one, issue #316: a forbidden direct use
         # of the library does not depend on the plan) states its findings itself, and decides for
         # itself what a declining plan exempts (issue #610: nothing, since the host-rendered
@@ -2092,6 +2115,179 @@ def _language_source_reading(
 ) -> Any | None:
     """`_language_module` for `source_reading`, the capability most source gates ask."""
     return _language_module(language, "source_reading", subject, violations)
+
+
+# --- the compiler's view of a leaf source (issue #782) ----------------------------------------
+#
+# A language whose `source_reading` declares `READS_COMPILER_VIEW` has its gates read the
+# compiler's own preprocessed text of each leaf source rather than the raw text, so a macro or an
+# include changes what a gate reads exactly as it changes what the build compiles. The lexical
+# rules (`preprocessor_violations`) run on the raw text first, and a source directory they refuse
+# gets no view: every gate that reads one skips, and `_validate_generate_outputs` — which every
+# stage runs on the directory before the others — reports the refusals. Every name, flag and
+# grammar is the language backend's (`view_sources`, `view_placeholders`,
+# `control_file.preprocessed_view_argv`, `compiler_view`); what stays here is running the
+# command, which no backend does.
+
+
+class CompilerViewUnavailable(backend_registry.BackendFrontendUnavailable):
+    """The compiler a target builds with is not on PATH, so no view of its sources can be made:
+    the operator's failure, answered with `SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE` (3), never a
+    violation a leaf is asked to repair and never a fall back to the raw text."""
+
+
+@dataclass(frozen=True)
+class _SourceViews:
+    """How the gates read the leaf sources of one source directory.
+
+    `reads_view` False: the language reads its raw text, and `kwargs` passes nothing. True:
+    `mapping` holds the compiler's view of every leaf source (`kwargs` hands it to the backend's
+    gates as `views`), unless `refusals` is non-empty — the lexical rules refused a source, or a
+    view could not be made — in which case no gate that reads a view runs."""
+
+    reads_view: bool
+    mapping: dict[Path, str]
+    refusals: tuple[str, ...]
+
+    @property
+    def kwargs(self) -> dict[str, Any]:
+        return {"views": self.mapping} if self.reads_view else {}
+
+    def text(self, path: Path) -> str:
+        """The text a gate reads of the leaf source `path`: its view, or its raw text for a
+        language that reads raw text. A view-reading language's source outside `mapping` raises."""
+        if not self.reads_view:
+            return path.read_text(encoding="utf-8", errors="ignore")
+        try:
+            return self.mapping[path]
+        except KeyError:
+            raise KeyError(f"{path}: no compiler view of this source was made") from None
+
+
+_RAW_TEXT_VIEWS = _SourceViews(False, {}, ())
+
+#: The views already made in this process, keyed by every input the command reads — the
+#: executable, the standard, the architecture, and the bytes and names of every file in the
+#: directory the driver runs in — so a hit is the result a fresh run gives; and by the source
+#: directory, which a failure's text names.
+_COMPILER_VIEW_CACHE: dict[tuple[Any, ...], tuple[dict[str, str], tuple[str, ...]]] = {}
+
+
+def _compiler_views(repo_root: Path, pipeline_dir: Path, language: str, src_dir: Path,
+                    raw: dict[Path, str]) -> tuple[dict[Path, str], list[str]]:
+    """The compiler's view of each source in `raw` (its raw text by path), and the violations of
+    the sources whose view could not be made.
+
+    The command is the language backend's (`control_file.preprocessed_view_argv`), over the
+    target's compiler (`toolchain.compiler`, else the language's `DEFAULT_COMPILER`, as the
+    control file resolves `NVCC`), standard and `hardware.architecture` — the facts the
+    conductor's syntax stage reads (`Conductor._read_toolchain`, `_target_architecture`), read
+    here off the same profile (`_pipeline_target`). It runs once per source in a fresh temporary
+    directory holding the placeholder copies of the sources (`view_placeholders`) at their paths
+    relative to `src_dir`, and the directory's headers (the language's `STAGED_SUFFIXES` that
+    are not `SOURCE_SUFFIXES`) under their bare names, with that directory as the working
+    directory: a line marker then names the source by that relative path. Nothing is written
+    under `src_dir`, and the output goes to a file, so nothing truncates it.
+
+    An absent executable raises `CompilerViewUnavailable`. A command that fails, or an output the
+    backend's `compiler_view` cannot rebuild the source from, is a violation naming the source;
+    the raw text is never used in its place."""
+    target = _pipeline_target(repo_root, pipeline_dir)
+    if target is None:
+        return {}, [f"{src_dir}: the pipeline's target does not resolve, so no compiler view of "
+                    "its sources can be made"]
+    source_reading = backend_registry.capability_module("language", language, "source_reading")
+    control_file = backend_registry.capability_module("language", language, "control_file")
+    bundle = backend_registry.capability_module("language", language, "bundle_facts")
+    syntax = backend_registry.capability_module("language", language, "syntax_promotions")
+    compiler = str(target.toolchain.get("compiler") or "") or str(bundle.DEFAULT_COMPILER)
+    executable = shutil.which(compiler)
+    if executable is None:
+        raise CompilerViewUnavailable(
+            f"the compiler `{compiler}` this target builds {language} with is not on PATH, so "
+            f"the compiler's view of the sources under {src_dir} cannot be made (the Generate "
+            "gates read the program the compiler builds, never the raw text); put it on PATH "
+            "and --resume")
+    standard = str(target.toolchain["standard"])
+    architecture_value = (target.doc.get("hardware") or {}).get("architecture")
+    architecture = str(architecture_value) if architecture_value else None
+    header_suffixes = {s.lower() for s in syntax.STAGED_SUFFIXES} - {
+        s.lower() for s in syntax.SOURCE_SUFFIXES}
+    headers = {p.name: p.read_bytes() for p in sorted(src_dir.iterdir())
+               if p.is_file() and not p.is_symlink() and p.suffix.lower() in header_suffixes}
+    relative = {path: path.relative_to(src_dir).as_posix() for path in raw}
+    key = (src_dir, executable, standard, architecture, tuple(sorted(headers.items())),
+           tuple(sorted((relative[p], text) for p, text in raw.items())))
+    cached = _COMPILER_VIEW_CACHE.get(key)
+    if cached is None:
+        made: dict[str, str] = {}
+        failures: list[str] = []
+        with tempfile.TemporaryDirectory(prefix="compiler-view-") as tmp:
+            root = Path(tmp) / "src"
+            root.mkdir()
+            out_dir = Path(tmp) / "out"
+            out_dir.mkdir()
+            for name, data in headers.items():
+                (root / name).write_bytes(data)
+            for path, text in raw.items():
+                (root / relative[path]).parent.mkdir(parents=True, exist_ok=True)
+                (root / relative[path]).write_text(
+                    source_reading.view_placeholders(text), encoding="utf-8")
+            for index, (path, text) in enumerate(sorted(raw.items())):
+                output = out_dir / f"{index}.view"
+                argv = control_file.preprocessed_view_argv(
+                    compiler=executable, standard=standard, architecture=architecture,
+                    source=relative[path], output=str(output))
+                try:
+                    proc = subprocess.run(argv, cwd=root, capture_output=True, text=True,
+                                          errors="replace", timeout=600)
+                except subprocess.TimeoutExpired:
+                    failures.append(f"{path}: the compiler did not finish preprocessing this "
+                                    "source within 600 s, so no gate can read it")
+                    continue
+                if proc.returncode != 0 or not output.is_file():
+                    diagnosis = " | ".join(
+                        line.strip() for line in (proc.stderr or proc.stdout or "").splitlines()
+                        if line.strip())[:600]
+                    failures.append(
+                        f"{path}: the compiler could not preprocess this source (exit "
+                        f"{proc.returncode}), so no gate can read it — fix what it reports: "
+                        f"{diagnosis}")
+                    continue
+                try:
+                    made[relative[path]] = source_reading.compiler_view(
+                        relative[path], text,
+                        output.read_text(encoding="utf-8", errors="replace"))
+                except ValueError as exc:
+                    failures.append(f"{path}: the compiler's preprocessed text of this source "
+                                    f"cannot be read back line for line ({exc}), so no gate "
+                                    "can read it")
+        cached = (made, tuple(failures))
+        _COMPILER_VIEW_CACHE[key] = cached
+    made, failures = cached
+    return {path: made[relative[path]] for path in raw if relative[path] in made}, list(failures)
+
+
+def _source_views(repo_root: Path, execution: "NodeExecution", src_dir: Path,
+                  language: str | None) -> _SourceViews:
+    """How the gates read the leaf sources of `src_dir` (`_SourceViews`): the raw text for a
+    language whose `source_reading` does not declare `READS_COMPILER_VIEW`; otherwise the lexical
+    rules over every leaf source's raw text (`view_sources`, `preprocessor_violations`), and,
+    when none refuses, `_compiler_views`. A language without `source_reading` reads raw text here;
+    `_validate_generate_outputs` refuses it on the same directory."""
+    source_reading = _language_source_reading(language, src_dir, [])
+    if source_reading is None or not getattr(source_reading, "READS_COMPILER_VIEW", False):
+        return _RAW_TEXT_VIEWS
+    paths = source_reading.view_sources(src_dir, execution.node_key)
+    raw = {path: path.read_text(encoding="utf-8", errors="ignore") for path in paths}
+    refusals = [v for path in paths for v in source_reading.preprocessor_violations(path, raw[path])]
+    if refusals:
+        return _SourceViews(True, {}, tuple(refusals))
+    views, failures = _compiler_views(repo_root, execution.pipeline_dir, str(language), src_dir,
+                                      raw)
+    if failures:  # every source without a view has its failure (`_compiler_views`)
+        return _SourceViews(True, {}, tuple(failures))
+    return _SourceViews(True, views, ())
 
 
 def _validate_pipeline_targets_resolve(
@@ -4001,9 +4197,11 @@ def _validate_dependency_operation_usage(
         # rename instruction. Stay silent and let the generate-outputs check own
         # the diagnostic.
         return
-
+    views = _source_views(repo_root, execution, src_dir, language)
+    if views.refusals:
+        return  # reported by `_validate_generate_outputs` on the same directory
     source_reading.validate_dependency_operations(
-        model_files, dep_spec_ids, violations
+        model_files, dep_spec_ids, violations, **views.kwargs
     )
 
 
@@ -4043,8 +4241,10 @@ def _validate_runner_source_files(
     *,
     bundle: Any,
     source_reading: Any,
+    views: _SourceViews,
 ) -> None:
-    """The deterministic runner backstops over `runner_files`: the name, the forbidden judge
+    """The deterministic runner backstops over `runner_files` (read as `views` says: a leaf
+    runner's view, a host-rendered runner's own text): the name, the forbidden judge
     artifacts, and the target language's JSON-serialization and capture-directory scans (the
     second refuses a statement that names the capture directory, outside a comment).
 
@@ -4070,7 +4270,7 @@ def _validate_runner_source_files(
                     "— rename to match"
                 )
     for runner_file in runner_files:
-        text = runner_file.read_text(encoding="utf-8", errors="ignore").lower()
+        text = views.text(runner_file).lower()
         for output_name in FORBIDDEN_RUNNER_OUTPUTS:
             if output_name in text:
                 violations.append(
@@ -4101,10 +4301,19 @@ def _validate_runner_outputs(
     runner_files = sorted(src_dir.glob(bundle.runner_basename("*")))
     if not runner_files:
         return
-    _validate_runner_source_files(
-        execution, runner_files, violations,
-        bundle=bundle, source_reading=source_reading,
-    )
+    views = _source_views(repo_root, execution, src_dir, language)
+    if views.refusals:
+        return  # reported by `_validate_generate_outputs` on the same directory
+    # A view-reading language's mapping holds every leaf source, so a runner outside it is the
+    # host-rendered one, read as written.
+    leaf = [p for p in runner_files if not views.reads_view or p in views.mapping]
+    host = [p for p in runner_files if p not in leaf]
+    for files, reading in ((leaf, views), (host, _RAW_TEXT_VIEWS)):
+        if files:
+            _validate_runner_source_files(
+                execution, files, violations,
+                bundle=bundle, source_reading=source_reading, views=reading,
+            )
 
 
 def _canonical_log_ref_for_run_program(
@@ -4176,11 +4385,17 @@ def _validate_device_kernel_execution(
     # followed: the suffixes are the language's (`MODULE_SOURCE_SUFFIXES`, part of the capability
     # contract), so a language without kernels gives none rather than a missing reader.
     suffixes = {str(x).lower() for x in source_reading.MODULE_SOURCE_SUFFIXES}
+    views = _source_views(repo_root, execution, src_dir, target.toolchain["language"])
+    if views.refusals:
+        return  # reported by `_validate_generate_outputs` on the same directory
     defined: set[str] = set()
     for path in sorted(src_dir.rglob("*")):
         if path.is_file() and not path.is_symlink() and path.suffix.lower() in suffixes:
-            defined.update(
-                trace.defined_kernels(path.read_text(encoding="utf-8", errors="ignore")))
+            # A leaf source is read as its view; the host-rendered runner (outside a
+            # view-reading language's mapping) as written.
+            reading = (views if not views.reads_view or path in views.mapping
+                       else _RAW_TEXT_VIEWS)
+            defined.update(trace.defined_kernels(reading.text(path)))
     if not defined:
         return
 
@@ -6363,7 +6578,16 @@ def _validate_generated_signatures(
             "model signatures against it")
         return
 
+    if model_files:
+        views = _source_views(repo_root, execution, model_files[0].parent, language)
+    else:
+        # No source to read; the backend refuses a pinned surface with none.
+        reader = _language_source_reading(language, ir_path, [])
+        views = _SourceViews(bool(getattr(reader, "READS_COMPILER_VIEW", False)), {}, ())
+    if views.refusals:
+        return  # reported by `_validate_generate_outputs` on the same directory
     signatures.generated_source_violations(
+        **views.kwargs,
         model_files=model_files,
         target=model_files[0] if model_files else (repo_root / "<model>"),
         ir_kind=ir_kind,

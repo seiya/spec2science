@@ -452,6 +452,7 @@ def generated_source_violations(
     module_parameters: list[dict[str, Any]],
     procedures: list[dict[str, Any]],
     violations: list[str],
+    views: Any,
 ) -> None:
     """The source half of the validator's `Generate.static` signature gate, in CUDA C++: pin the
     node's published surface against §5.1 already rendered to C++ stanzas.
@@ -470,7 +471,11 @@ def generated_source_violations(
     DEFINED in the model source with the same types (a definition whose types differ from the
     declaration is another overload, refused); every prototype a function-pointer alias with
     exactly the pinned atoms, and no function of its name defined; every module parameter declared
-    exactly once, as rendered."""
+    exactly once, as rendered.
+
+    The model source is read as its compiler's view (`views`, issue #782: `source.compiler_view`),
+    so a macro that respells a declaration is read as the compiler builds it; the header is the
+    host's and is read as written."""
     if ir_kind in DEVICE_CALLABLE_SPEC_KINDS:
         op_stanzas = {**op_stanzas, **_device_callable_stanzas(procedures)}
     if (op_stanzas or type_stanzas) and len(model_files) != 1:
@@ -492,7 +497,11 @@ def generated_source_violations(
             "source, so the published surface has no declaration to pin (a host fault: the "
             "header is written with the bundle's files)")
         return
-    model_text = model_file.read_text(encoding="utf-8", errors="ignore")
+    try:
+        model_text = views[model_file]
+    except KeyError:
+        raise KeyError(f"{model_file}: no compiler view of this source was made (a host fault: "
+                       "the validator makes one for every leaf source before any gate)") from None
     decls = cpp_decls.read(header_text + "\n" + model_text)
     src_ops, src_types, src_ifaces, src_errors = _stanzas(decls, namespace)
     for err in src_errors:

@@ -23,17 +23,39 @@ from tools.backends.language.cuda_cpp.bundle import HOST_SOURCE_EXTENSION
 READS_ARCHITECTURE = True
 
 
-def flags(standard: str, architecture: str | None) -> str:
-    """The compile / link flags: the target's standard, relocatable device code (`-rdc=true`: a
-    kernel may call a `__host__ __device__` operation another translation unit defines, which
-    the device link resolves — BUNDLE_BINDING.md §4), its GPU architecture when the profile
-    names one (`-arch=`), the object directory on the include path, and `$(LIBINC)`, the
-    include flags of the external libraries the closure declares (issue #644), passed on every
-    build's command line and empty when it declares none."""
-    value = f"-std={standard} -O2 -rdc=true"
+def compile_flags(standard: str, architecture: str | None) -> list[str]:
+    """The flags that decide what the compiler BUILDS from a source — the ones its preprocessor
+    sees: the target's standard, `-O2` (it changes the predefined macros, so a header's macro
+    set: issue #782 measured 1,270 more macros, 3 of them dropping an argument, without it),
+    relocatable device code (`-rdc=true`: a kernel may call a `__host__ __device__` operation
+    another translation unit defines, which the device link resolves — BUNDLE_BINDING.md §4),
+    and its GPU architecture when the profile names one (`-arch=`). ONE list, read by the build
+    (`flags`) and by the gates' preprocessed view (`preprocessed_view_argv`), so the view is of
+    the program the build compiles."""
+    value = [f"-std={standard}", "-O2", "-rdc=true"]
     if architecture:
-        value += f" -arch={architecture}"
-    return value + " -I$(OBJDIR) $(LIBINC)"
+        value.append(f"-arch={architecture}")
+    return value
+
+
+def flags(standard: str, architecture: str | None) -> str:
+    """The compile / link flags: `compile_flags`, then the object directory on the include path
+    and `$(LIBINC)`, the include flags of the external libraries the closure declares (issue
+    #644), passed on every build's command line and empty when it declares none."""
+    return " ".join(compile_flags(standard, architecture)) + " -I$(OBJDIR) $(LIBINC)"
+
+
+def preprocessed_view_argv(*, compiler: str, standard: str, architecture: str | None,
+                           source: str, output: str) -> list[str]:
+    """The command that writes the compiler's own preprocessed text of `source` to `output`
+    (issue #782): the build's compiler and `compile_flags`, with `-E -o`. Run with the source's
+    directory as the working directory, so a quoted include resolves as the build resolves it
+    (the source's own directory first). The include-path tail of `flags` adds nothing a
+    leaf source can reach: `$(LIBINC)` is empty for this language, and the object directory holds
+    the same headers the source directory does (`workflow_conductor._stage_dependency_sources`).
+    The driver writes only its FIRST device pass under `-E`; every pass expands every name a leaf
+    source may spell alike (issue #782 M3), given the lexical rules of `source`."""
+    return [compiler, *compile_flags(standard, architecture), "-E", "-o", output, source]
 
 
 def rules(*, standard: str, parallel_backend: str, architecture: str | None = None,

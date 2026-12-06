@@ -30,6 +30,48 @@ def _blank(text: str) -> str:
     return "".join("\n" if ch == "\n" else " " for ch in text)
 
 
+def _ident(c: str) -> bool:
+    """A character the compiler continues an identifier or a pp-number with (`$` is GCC's). Every
+    non-ASCII character counts: `isalnum` is false for some the compiler accepts (`¨`, a combining
+    accent), which then split an identifier ending in `R` before a quote (issue #782 review
+    round 4), and one it does not accept outside a literal fails the build."""
+    return c.isalnum() or c in "_$" or ord(c) > 127
+
+
+def _number_end(text: str, i: int) -> int:
+    """The end of the pp-number that starts at the digit at `i`: identifier
+    characters and `.`, a `'` followed by an identifier character (a digit separator — `1'000`,
+    `1_'0`), and a sign after `e`, `E`, `p` or `P`; a `$` ends it."""
+    n = len(text)
+    j = i + 1
+    while j < n:
+        c = text[j]
+        if c in "+-" and text[j - 1] in "eEpP":
+            j += 1
+        elif c == "'" and j + 1 < n and _ident(text[j + 1]) and text[j + 1] != "$":
+            j += 2
+        # A `$` ends the number: the front end that compiles (nvcc's) reads `1$'a'` as `1`, the
+        # identifier `$` and a character literal, where GCC's preprocessor continues the number
+        # (issue #782 review round 5).
+        elif (_ident(c) and c != "$") or c == ".":
+            j += 1
+        else:
+            break
+    return j
+
+
+def _suffix_end(text: str, j: int) -> int:
+    """The end of the identifier that directly follows a closed literal at `j` — its
+    user-defined suffix to the compiler (`"s"R`, `'a'_km`), copied as it is; an `R` there opens
+    no raw string (issue #782 review round 4). A suffix that names a macro (`"%"PRId64`) is split
+    off by the compiler instead, which reads the same characters as code either way."""
+    if j < len(text) and text[j].isdigit():
+        return j  # no suffix starts with a digit: a pp-number does (`"a"1'0`, review round 5)
+    while j < len(text) and _ident(text[j]):
+        j += 1
+    return j
+
+
 def mask(text: str) -> str:
     """Comments and literal contents blanked, length and newlines preserved.
 
@@ -60,42 +102,46 @@ def mask(text: str) -> str:
             out.append(_blank(text[i:j]))
             i = j
             continue
-        raw = _RAW_OPEN.match(text, i) if ch in "uULR" else None
-        if raw is not None and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
-            close = ")" + raw.group(1) + '"'
-            end = text.find(close, raw.end())
-            j = n if end < 0 else end + len(close)
-            body_end = n if end < 0 else end
-            out.append(text[i:raw.end()])
-            out.append(_blank(text[raw.end():body_end]))
-            out.append(text[body_end:j])
+        # Identifiers and pp-numbers are consumed whole, forward, as the compiler tokenizes: a
+        # raw-string prefix is one only at an identifier's start, and a `'` inside a number
+        # (`1'000`, `.5'0`, `1_'0`) is a separator, not a literal. Telling either by the
+        # characters BEFORE it read `1.R"(` and `a$R"(` as raw strings and `1_'0` as a
+        # literal, each blanking text the compiler compiles (issue #782 review rounds 2-3).
+        # (A pp-number starting `.5` needs no case: the `.` is copied as it is, and the number
+        # from the digit on is the same text.)
+        if ch.isdigit():
+            j = _number_end(text, i)
+            out.append(text[i:j])
+            i = j
+            continue
+        if _ident(ch):
+            raw = _RAW_OPEN.match(text, i) if ch in "uULR" else None
+            if raw is not None:
+                close = ")" + raw.group(1) + '"'
+                end = text.find(close, raw.end())
+                j = n if end < 0 else end + len(close)
+                body_end = n if end < 0 else end
+                out.append(text[i:raw.end()])
+                out.append(_blank(text[raw.end():body_end]))
+                if end >= 0:
+                    j = _suffix_end(text, j)
+                out.append(text[body_end:j])
+                i = j
+                continue
+            j = i + 1
+            while j < n and _ident(text[j]):
+                j += 1
+            out.append(text[i:j])
             i = j
             continue
         if ch in "\"'":
-            # A `'` inside a pp-number is a digit separator (`1'000'000`, `.5'0`, `1e+1'0`), not a
-            # literal: walk back over the digits, letters, `_`, `.` and `'` before it and require
-            # what that reaches to START like a number — a digit, or a `.` followed by a digit.
-            # The walk does not cross a sign: a separator never follows an exponent's sign without
-            # a digit between, so stopping there still starts on a digit, and crossing one read
-            # `e+1'0` (a variable `e` plus `1'0`) as a number starting with `e` — the quote then
-            # opened a literal that blanked the rest of the line (round 3 of this change's review;
-            # the `.5'0` start is round 2's, the same blanking).
-            if ch == "'" and i > 0 and text[i - 1].isalnum() and i + 1 < n and text[i + 1].isalnum():
-                prev = i - 1
-                while prev >= 0 and (text[prev].isalnum() or text[prev] in "_.'"):
-                    prev -= 1
-                first = prev + 1
-                if text[first].isdigit() or (text[first] == "." and first + 1 < n
-                                             and text[first + 1].isdigit()):
-                    out.append(ch)
-                    i += 1
-                    continue
             j = i + 1
             while j < n and text[j] != ch and text[j] != "\n":
                 j += 2 if text[j] == "\\" else 1
             if j < n and text[j] == ch:
-                out.append(ch + _blank(text[i + 1:j]) + ch)
-                i = j + 1
+                k = _suffix_end(text, j + 1)
+                out.append(ch + _blank(text[i + 1:j]) + ch + text[j + 1:k])
+                i = k
             else:
                 out.append(ch + _blank(text[i + 1:j]))
                 i = j

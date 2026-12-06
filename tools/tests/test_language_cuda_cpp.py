@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
+from unittest import mock
 
 from tools import capture_store
 from tools.backends import registry
@@ -35,6 +36,22 @@ from tools.tests.target_fixtures import SAMPLE_ROOT, SCALE_FIXTURE_ROOT, provide
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NVCC = shutil.which("nvcc")
+
+
+def _raw_views(src_dir: Path) -> dict[Path, str]:
+    """`views` for a gate driven without the compiler (issue #782 D8): each leaf `.cu` under
+    `src_dir` mapped to its RAW text. Sound for these fixtures because none expands a header
+    macro beyond the names `source.VIEW_KEEPS` keeps; the rows that read the real view are
+    `RealDriverTests` and `CompilerViewTests`."""
+    return {p: p.read_text(encoding="utf-8", errors="ignore")
+            for p in cpp_source.leaf_sources(src_dir)}
+
+
+def _identity_compiler_views(repo_root, pipeline_dir, language, src_dir, raw):
+    """The validator's view provider for a row driven without the compiler (D8): each source's
+    view is its raw text."""
+    del repo_root, pipeline_dir, language, src_dir
+    return dict(raw), []
 
 
 def _section51(path: Path) -> str | None:
@@ -65,6 +82,62 @@ class MaskTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(text, cpp_lines.mask(text))
         self.assertEqual("x = u8' ' + L' ';\n", cpp_lines.mask("x = u8'a' + L'b';\n"))
+
+    def test_a_separator_in_a_number_after_a_keyword_is_not_a_literal(self) -> None:
+        """Issue #782 review round 2: `return.5'0` is `return` and the pp-number `.5'0` to the
+        compiler; the walk back started the run on `r` and read the quote as a literal that
+        blanked the rest of the line from the lexical rules and every gate. A run that starts
+        with an identifier and holds no number keeps its literal (`x2'0'`)."""
+        for text in ("if (x > 0) return.5'0; std::fopen(p, m);\n", "else.5'0; f();\n",
+                     "a.5'0; g();\n", "do.5'0; h();\n"):
+            with self.subTest(text=text):
+                self.assertEqual(text, cpp_lines.mask(text))
+        self.assertEqual("y = x2' '; int k;\n", cpp_lines.mask("y = x2'0'; int k;\n"))
+
+    def test_identifiers_and_numbers_are_tokenized_forward(self) -> None:
+        """Issue #782 review round 3: a raw-string prefix was told by the character before it and
+        a separator by its alphanumeric neighbours, so `1.R"(` and `a$R"(` (a pp-number or an
+        identifier ending in `R`, then an ordinary string) opened a raw string that blanked
+        the rest of the source, and `1_'0` opened a character literal. `mask` now consumes a
+        whole identifier or pp-number before it looks at a quote, as the compiler does."""
+        kept = ("[[x::y(1_'0)]] int a;\nint hidden;\n", "x = 0x1'f + 1'_a; int k;\n",
+                "auto x = 1e+R; int k;\n")
+        for text in kept:
+            with self.subTest(text=text):
+                self.assertEqual(text, cpp_lines.mask(text))
+        cases = {
+            '#pragma unroll 1.R"(\nint hidden;\n': '#pragma unroll 1.R" \nint hidden;\n',
+            '[[x::y(a$R"()]] int a;\nint hidden;\n': '[[x::y(a$R"           \nint hidden;\n',
+            '[[x::y(1e+R"()]] int a;\nint hidden;\n': '[[x::y(1e+R"           \nint hidden;\n',
+            # A raw string after a separate token stays one.
+            'a = b.R"(x)" + c; int k;\n': 'a = b.R"( )" + c; int k;\n',
+            # Review round 4: an identifier right after a closed literal is its suffix (`'1'R`,
+            # `"s"R`, `R"(a)"R`), so the quote after it opens an ordinary string, as `g++ -E`
+            # reads it (aa66219e's message said `'1'R"(..)"` was a raw string; it is not).
+            'a = (\'1\'R"(y)"); int k;\n': 'a = (\' \'R"   "); int k;\n',
+            '[[ns::a("s"R"( ")]] int v = 0;\nint k;\n': '[[ns::a(" "R"  ")]] int v = 0;\nint k;\n',
+            'z(R"(a)"R"(b" Q ")"); int k;\n': 'z(R"( )"R"  " Q " "); int k;\n',
+            'x = \'a\'_km + "s"_sv; int k;\n': 'x = \' \'_km + " "_sv; int k;\n',
+            # Review round 5: no suffix starts with a digit; `1'0` after `"a"` is a pp-number
+            # with a separator, so the next `'` opens the literal.
+            '[[ns::a("a"1\'0+\' R"(\')]];\nint k; // )"\n': '[[ns::a(" "1\'0+\'    \')]];\nint k;      \n',
+            # Review round 5: a `$` ends a number to nvcc's front end (`1`, `$`, `'a'`), and a
+            # suffix runs to the end of the identifier (`_R`), not one character.
+            "[[ns::a(1$'a')]] int v = 0; int c = ' R\"(';\nint k; // )\"\n":
+                "[[ns::a(1$' ')]] int v = 0; int c = '    ';\nint k;      \n",
+            '[[ns::a("s"_R"( ")]] int v = 0;\nint k;\n': '[[ns::a(" "_R"  ")]] int v = 0;\nint k;\n',
+            # A non-ASCII identifier character `isalnum` rejects (review round 4).
+            '[[ns::a(\u00a8R"( ")]] int v = 0;\nint k;\n': '[[ns::a(\u00a8R"  ")]] int v = 0;\nint k;\n',
+            '[[ns::a(x\u0301R"( ")]] int v;\nint k;\n': '[[ns::a(x\u0301R"  ")]] int v;\nint k;\n',
+            'f(u8R"x(q)x", LR"(r)", u"s"); int k;\n': 'f(u8R"x( )x", LR"( )", u" "); int k;\n',
+            # A sign continues a number only after an exponent letter, and a `'` only before
+            # an identifier character (checked against `g++ -E`).
+            '[[x::y(1a+R"(q)")]] int k;\n': '[[x::y(1a+R"( )")]] int k;\n',
+            "[[x::y(1'+')]] int k;\n": "[[x::y(1' ')]] int k;\n",
+        }
+        for text, masked in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(masked, cpp_lines.mask(text))
 
     def test_a_continued_line_comment_continues(self) -> None:
         text = "// a comment \\\nstill { comment\nint x;\n"
@@ -422,7 +495,7 @@ class RoundOneWitnessTests(unittest.TestCase):
             cpp_source.model_source_gates(node_key="infrastructure/h@0.1.0", model_file=model,
                                           text=model.read_text(), dep_spec_ids=[],
                                           violations=out, multidim_spec_id=None,
-                                          init_member_ids=())
+                                          init_member_ids=(), views=_raw_views(model.parent))
         self.assertTrue(any("hardcoded case_id -> metrics" in v for v in out), out)
 
     def test_the_compiler_version_is_the_first_versioned_line(self) -> None:
@@ -478,7 +551,8 @@ class GeneratedSourcePinTests(unittest.TestCase):
                 model_files=[path], target=path, ir_kind="infrastructure", op_stanzas=ops,
                 type_stanzas=types, proto_stanzas=ifaces,
                 module_parameters=_HARNESS_LIKE["module_parameters"],
-                procedures=_HARNESS_LIKE["procedures"], violations=out)
+                procedures=_HARNESS_LIKE["procedures"], violations=out,
+                views=_raw_views(Path(tmp)))
             return [v.replace(tmp, "<tmp>") for v in out]
 
     def test_a_faithful_model_passes_whatever_its_spacing(self) -> None:
@@ -579,7 +653,7 @@ class GeneratedSourcePinTests(unittest.TestCase):
             cs.generated_source_violations(
                 model_files=[a, b], target=a, ir_kind="infrastructure", op_stanzas=ops,
                 type_stanzas=types, proto_stanzas=ifaces, module_parameters=[], procedures=[],
-                violations=out)
+                violations=out, views=_raw_views(Path(tmp)))
         self.assertTrue(any("exactly one is expected" in v for v in out), out)
 
 
@@ -678,7 +752,8 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
             cs.generated_source_violations(
                 model_files=[path], target=path, ir_kind=kind, op_stanzas=ops, type_stanzas=types,
                 proto_stanzas=ifaces, module_parameters=_POINTWISE["module_parameters"],
-                procedures=_POINTWISE["procedures"], violations=out)
+                procedures=_POINTWISE["procedures"], violations=out,
+                views=_raw_views(Path(tmp)))
             return out
 
     def test_the_pin_holds_the_definition_to_the_header_s_pair(self) -> None:
@@ -715,7 +790,8 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
                 model_files=[path], target=path, ir_kind="component", op_stanzas=ops,
                 type_stanzas=types, proto_stanzas=ifaces,
                 module_parameters=_POINTWISE["module_parameters"],
-                procedures=_POINTWISE["procedures"], violations=out)
+                procedures=_POINTWISE["procedures"], violations=out,
+                views=_raw_views(Path(tmp)))
         self.assertTrue(any("procedure 'c__flux' drifts" in v
                             and "requires the definition to carry `__device__`" in v for v in out), out)
 
@@ -768,7 +844,9 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
                 execution = vps.NodeExecution(node_key="component/c@0.1.0", node_dir=pipe,
                                               exec_dir=pipe, pipeline_dir=pipe)
                 out: list[str] = []
-                vps._validate_generated_signatures(repo, execution, [src / "c_model.cu"], out)
+                with mock.patch.object(vps, "_compiler_views", _identity_compiler_views):
+                    vps._validate_generated_signatures(repo, execution, [src / "c_model.cu"],
+                                                       out)
                 return out
 
         self.assertEqual([], run(_POINTWISE_MODEL))
@@ -789,7 +867,7 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
             profile_with,
         )
 
-        def floor(model: str) -> list[str]:
+        def floor(model: str, provider=_identity_compiler_views) -> list[str]:
             with tempfile.TemporaryDirectory() as t:
                 repo = Path(t)
                 install_target_profile(repo, profile_with(
@@ -803,15 +881,35 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
                     "target_lowering_plan": {"precision": {}, "state_residency": "host",
                                              "parallelization": {"model": model}}}))
                 (src / "c_model.cu").write_text(_POINTWISE_MODEL)
+                (src / "c_model.cuh").write_text(
+                    cpp_header.render("c", _public_api(_POINTWISE), spec_kind="component"))
                 out: list[str] = []
-                vps._validate_parallel_presence_floor(
-                    repo, vps._stub_execution(pipe, "component/c@0.1.0"), src,
-                    [src / "c_model.cu"], out)
+                with mock.patch.object(vps, "_compiler_views", provider):
+                    vps._validate_parallel_presence_floor(
+                        repo, vps._stub_execution(pipe, "component/c@0.1.0"), src,
+                        [src / "c_model.cu"], out)
                 return out
 
         self.assertGreater(cpp_source.counted_loops(_POINTWISE_MODEL), 0)
         self.assertTrue(any("not one kernel" in v for v in floor("cuda")), floor("cuda"))
         self.assertEqual([], floor("none"))
+        # Issue #782 D7: the launch floor reads each source's view — a launch the view holds
+        # and the raw text does not is held to the block size.
+        def launching(repo_root, pipeline_dir, language, src_dir, raw):
+            return {p: t.replace("}  // namespace c_model",
+                                 "void go() { k<<<1, 32>>>(); }\n}  // namespace c_model")
+                    for p, t in raw.items()}, []
+        self.assertNotIn("<<<", _POINTWISE_MODEL)
+        launched = floor("none", launching)
+        self.assertTrue(any("launches a kernel" in v for v in launched), launched)
+        # ... and so does the per-model floor (review round 1): a kernel the view alone defines
+        # is the CUDA the plan asks for.
+        def defining(repo_root, pipeline_dir, language, src_dir, raw):
+            return {p: t.replace("}  // namespace c_model",
+                                 "__global__ void kk(double* x) { x[0] = 0; }\n"
+                                 "}  // namespace c_model")
+                    for p, t in raw.items()}, []
+        self.assertFalse(any("not one kernel" in v for v in floor("cuda", defining)))
 
     def test_every_launch_reads_the_imposed_block_and_none_writes_it(self) -> None:
         """Issue #512 (PR-4c, round 2): a leaf source that launches a kernel must read
@@ -886,7 +984,8 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
                 execution = vps._stub_execution(pipe, "component/c@0.1.0")
                 models, _name = vps._model_files_in_src_dir(src, execution, cpp_bundle)
                 self.assertEqual([src / "c_model.cu"], models)
-                vps._validate_parallel_presence_floor(repo, execution, src, models, out)
+                with mock.patch.object(vps, "_compiler_views", _identity_compiler_views):
+                    vps._validate_parallel_presence_floor(repo, execution, src, models, out)
                 return out
 
         good = "__global__ void k(double* d, long n) {}\nvoid f(double* d, long n) {\n" \
@@ -990,8 +1089,15 @@ class SourceGateTests(unittest.TestCase):
         for label, text in refused.items():
             with self.subTest(label=label):
                 self.assertTrue(cpp_source.preprocessor_violations(Path("x.cu"), text), text)
-        self.assertEqual([], cpp_source.preprocessor_violations(
-            Path("x.cu"),
+        with tempfile.TemporaryDirectory() as tmp:
+            # A quoted include names a host header that is THERE (issue #782 D4).
+            (Path(tmp) / "h_model.cuh").write_text("")
+            self.assertEqual([], self._admitted(Path(tmp) / "x.cu"))
+
+    @staticmethod
+    def _admitted(path: Path) -> list[str]:
+        return cpp_source.preprocessor_violations(
+            path,
             '#include "h_model.cuh"\n#include <cstdio>\n  #  include <vector>\n'
             "#pragma unroll\n#pragma unroll 4\n#pragma unroll (4)\n#pragma unroll kUnroll\n"
             "// #pragma GCC diagnostic ignored\n"
@@ -1001,7 +1107,93 @@ class SourceGateTests(unittest.TestCase):
             "std::vector<::std::string> v;\nint y = a ? b : c;\n"
             "#include <cuda_runtime.h>\n#include < cmath >\n"
             "__global__ void k(float* __restrict__ p) { __syncthreads(); p[0] = 1'0; }\n"
-            "std::string h__emit(dp x);\nconst char* f = __func__;\n"))
+            "std::string h__emit(dp x);\nconst char* f = __func__;\n")
+
+    def test_the_lexical_rules_issue_782_added(self) -> None:
+        """Issue #782: a quoted include names a host-rendered header beside the source by its
+        bare name (D4), a line of a raw string literal does not start with `#` (it would read as
+        a line marker in the compiler's view), and no trigraph is written anywhere (under a
+        standard before C++17 `??=` is a directive the allowlist never sees)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            (src / "p_model.cuh").write_text("")
+            (src / "dep_model.cuh").write_text("")
+            (src / "sub").mkdir()
+            (src / "sub" / "x.cuh").write_text("")
+            (src / "other.cu").write_text("")
+            (src / "thrust").mkdir()
+            (src / "thrust" / "a.cuh").write_text("")
+            source = src / "p_model.cu"
+            refused = {
+                "a system-path fallback": '#include "thrust/detail/preprocessor.h"\n',
+                "a target header": '#include "nv/target"\n',
+                # Review round 2: a comment before the name is blank to the compiler.
+                "a target header behind a comment": '#include /* c */ "nv/target"\n',
+                "a comment before the keyword": '#/**/include "nv/target"\n',
+                "a library header, no space": '#include/**/"thrust/x.h"\n',
+                "a directory part, present": '#include "sub/x.cuh"\n',
+                "a directory part under a library name": '#include "thrust/a.cuh"\n',
+                "a backslash directory": '#include "sub\\x.cuh"\n',
+                "another leaf source": '#include "other.cu"\n',
+                "an absent header": '#include "missing_model.cuh"\n',
+                "the suffix alone": '#include ".cuh"\n',
+                "a trigraph directive": "??=ifndef X\nreturn;\n??=endif\n",
+                "a trigraph in a literal": 'const char* s = "??=";\n',
+                "a trigraph in a comment": "// ??/\nint x;\n",
+                # Review round 4: every one of the nine, not only `=` and `/`.
+                **{f"the trigraph ??{c}": f"int v = 1 ??{c} 2;\n" for c in "=/'()!<>-"},
+                # Review round 1: the compiler skips both before a `#`, so the directive after
+                # one is not the allowlist's to see.
+                "a byte-order mark": "\ufeff#include <nv/target>\nint x;\n",
+                "a NUL": "int x;\n\x00#include <nv/target>\n",
+                "a raw-string line marker": 'const char* s = R"(a\n# 3 \"p_model.cu\"\nb)";\n',
+                # Review round 3: what follows a number ending in `R` is an ordinary string, so
+                # the directive on the next line is the compiler's, and the rules'.
+                "a directive after a number-prefixed quote":
+                    '#pragma unroll 1.R"("\n#include <stdio.h>\nint x;\n',
+            }
+            for label, text in refused.items():
+                with self.subTest(refused=label):
+                    found = cpp_source.preprocessor_violations(source, text)
+                    self.assertTrue(found, text)
+                    self.assertTrue(all("p_model.cu:" in v for v in found), found)
+            admitted = {
+                "the node's own header": '#include "p_model.cuh"\n',
+                "a dependency's header": '#  include "dep_model.cuh"\n',
+                "a header with comments around its name":
+                    '#include /* the surface */ "p_model.cuh" // published\n',
+                "a question mark pair before another character": "int y = a ?? b;\nbool z = c ?: d;\n",
+                "an escaped pair": 'const char* s = "?\\?=";\n',
+                "a raw string whose first line holds a hash": 'auto s = R"(# not a line)";\n',
+                "a raw string over lines with no leading hash": 'auto s = R"(a\nb # c\n)";\n',
+                # Review round 4: the view reads a marker in column 0 only.
+                "a raw-string line with a hash after blanks":
+                    'auto s = R"x(a\n \t# 9 "p_model.cu"\n)x";\n',
+                "an ordinary string holding a hash": 'auto s = "# 1 \\"p_model.cu\\"";\n',
+            }
+            for label, text in admitted.items():
+                with self.subTest(admitted=label):
+                    self.assertEqual([], cpp_source.preprocessor_violations(source, text))
+
+    def test_a_physics_node_s_host_runner_is_no_view_source(self) -> None:
+        """`view_sources`: the host renders a physics node's `<spec_id>_runner.cu`, so neither the
+        lexical rules nor a view reads it; an `infrastructure` node's runner is the leaf's
+        (review round 3: returning the host runner too survived every unit row)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            for name in ("p_model.cu", "p_runner.cu", "p_model.cuh"):
+                (src / name).write_text("int x;\n")
+            self.assertEqual([src / "p_model.cu"],
+                             cpp_source.view_sources(src, "problem/p@0.1.0"))
+            self.assertEqual([src / "p_model.cu", src / "p_runner.cu"],
+                             sorted(cpp_source.view_sources(src, "infrastructure/p@0.1.0")))
+
+    def test_a_refused_directive_is_quoted_as_written(self) -> None:
+        """Issue #782 review round 3 (F3): the refusal quoted the masked body, so a literal in
+        the directive read as blanks; the leaf is shown the line it wrote."""
+        found = cpp_source.preprocessor_violations(Path("x.cu"), '#define A "q"\n')
+        self.assertEqual(1, len(found), found)
+        self.assertIn('`#define A "q"`', found[0])
 
     def test_a_digit_separator_in_a_number_starting_with_a_dot(self) -> None:
         text = "x = .5'0; y = 1e+1'0; int z{0};\n"
@@ -1090,11 +1282,20 @@ class SourceGateTests(unittest.TestCase):
             out: list[str] = []
             cpp_source.model_source_gates(node_key="infrastructure/h@0.1.0", model_file=model,
                                           text=model.read_text(), dep_spec_ids=[], violations=out,
-                                          multidim_spec_id=None, init_member_ids=())
+                                          multidim_spec_id=None, init_member_ids=(),
+                                          views=_raw_views(model.parent))
             joined = "\n".join(out)
             self.assertIn("many literal metric assignments", joined)
             self.assertIn("hardcoded case_id -> metrics", joined)
-            self.assertIn("quiet.cu:1: preprocessor directive `#pragma GCC diagnostic", joined)
+            # The lexical rules run before the gates (issue #782), over every leaf source at any
+            # depth (`view_sources`), so the nested source's directive is the validator's to
+            # report (`_source_views`), never this function's.
+            self.assertNotIn("preprocessor directive", joined)
+            nested = Path(tmp) / "sub" / "quiet.cu"
+            self.assertIn(nested, cpp_source.view_sources(Path(tmp), "infrastructure/h@0.1.0"))
+            self.assertIn("quiet.cu:1: preprocessor directive `#pragma GCC diagnostic",
+                          "\n".join(cpp_source.preprocessor_violations(nested,
+                                                                       nested.read_text())))
             # Every `.cu` sits at the top level (round 3 of the review: the syntax stage never
             # compiled a nested one, which Build compiles as an object of its own).
             self.assertIn("quiet.cu: a CUDA C++ source in a subdirectory is refused", joined)
@@ -1105,13 +1306,14 @@ class SourceGateTests(unittest.TestCase):
             out = []
             cpp_source.model_source_gates(node_key="component/c@0.1.0", model_file=model,
                                           text="int x;\n", dep_spec_ids=[], violations=out,
-                                          multidim_spec_id=None, init_member_ids=())
+                                          multidim_spec_id=None, init_member_ids=(),
+                                          views=_raw_views(model.parent))
             self.assertFalse([v for v in out if "h_model.cu" in v and "sub" not in v], out)
             self.assertFalse(any("not implemented" in v for v in out), out)
 
     def test_the_harness_has_nothing_to_check(self) -> None:
         out: list[str] = []
-        cpp_source.validate_dependency_operations([Path("m.cu")], [], out)
+        cpp_source.validate_dependency_operations([Path("m.cu")], [], out, views={})
         self.assertEqual([], out)
         self.assertEqual({"a": set()}, cpp_source.source_module_deps([Path("a.cu")]))
         self.assertEqual(["h__run", "h__emit"],
@@ -1137,7 +1339,8 @@ class PhysicsGateTests(unittest.TestCase):
         if body is not None:
             (src / name).write_text(body)
         return cpp_source.model_harness_isolation_violations(
-            src, [src / "p_model.cu"] if (src / "p_model.cu").exists() else [], "p", **kwargs)
+            src, [src / "p_model.cu"] if (src / "p_model.cu").exists() else [], "p",
+            views=_raw_views(src), **kwargs)
 
     def test_a_clean_model_passes_and_no_harness_use_is_admitted(self) -> None:
         clean = '#include "p_model.cuh"\nnamespace p_model {\nvoid p__step(double& x) { x = 0.0; }\n}\n'
@@ -1268,21 +1471,24 @@ class PhysicsGateTests(unittest.TestCase):
         out: list[str] = []
         cpp_source.model_source_gates(node_key=node_key, model_file=model,
                                       text=model.read_text(), dep_spec_ids=deps, violations=out,
-                                      multidim_spec_id=multidim, init_member_ids=())
+                                      multidim_spec_id=multidim, init_member_ids=(),
+                                      views=_raw_views(model.parent))
         return [v for v in out if "p_model.cu" in v]
 
     def test_dependency_use_requires_include_call_and_no_redefinition(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             model = self._model(tmp, "void p__run(double& x) { x = dep_model::dep__norm({}); }")
             out: list[str] = []
-            cpp_source.validate_dependency_operations([model], ["dep", "other"], out)
+            cpp_source.validate_dependency_operations([model], ["dep", "other"], out,
+                                                      views=_raw_views(model.parent))
             self.assertEqual([f"{model}: missing dependency header include "
                               f'(#include "other_model.cuh")',
                               f"{model}: {cpp_source.missing_dependency_call_message('other')}"], out)
             model = self._model(tmp, "// dep__norm(u) in a comment\n"
                                      "void dep__norm(double& x) { x = 0.0; }")
             out = []
-            cpp_source.validate_dependency_operations([model], ["dep"], out)
+            cpp_source.validate_dependency_operations([model], ["dep"], out,
+                                                      views=_raw_views(model.parent))
             self.assertIn(f"{model}: dependency operation redefinition detected (dep__*)", out)
             self.assertIn(f"{model}: {cpp_source.missing_dependency_call_message('dep')}", out)
 
@@ -1303,7 +1509,8 @@ class PhysicsGateTests(unittest.TestCase):
             with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
                 model = self._model(tmp, body)
                 out: list[str] = []
-                cpp_source.validate_dependency_operations([model], ["dep"], out)
+                cpp_source.validate_dependency_operations([model], ["dep"], out,
+                                                      views=_raw_views(model.parent))
                 self.assertEqual(
                     [] if passes
                     else [f"{model}: {cpp_source.missing_dependency_call_message('dep')}"], out)
@@ -1483,7 +1690,8 @@ class PhysicsGateTests(unittest.TestCase):
 
         def dependency_use(model: Path) -> list[str]:
             out: list[str] = []
-            cpp_source.validate_dependency_operations([model], ["dep"], out)
+            cpp_source.validate_dependency_operations([model], ["dep"], out,
+                                                      views=_raw_views(model.parent))
             return [v.split(": ", 1)[1] for v in out]
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -2483,7 +2691,8 @@ class PhysicsGateTests(unittest.TestCase):
             model.write_text('#include "dep_model.cuh"\nnamespace p_model {\n'
                              "void p__run(double& x) { x = dep_model::dep__norm({}); }\n")
             out: list[str] = []
-            cpp_source.validate_dependency_operations([model], ["dep"], out)
+            cpp_source.validate_dependency_operations([model], ["dep"], out,
+                                                      views=_raw_views(model.parent))
             self.assertEqual(1, len(out), out)
             self.assertIn("the dependency-use gate cannot read this source's declarations", out[0])
 
@@ -3253,7 +3462,8 @@ class RealDriverTests(unittest.TestCase):
                 model_files=[src / "h_model.cu"], target=src / "h_model.cu",
                 ir_kind="infrastructure", op_stanzas=ops, type_stanzas=types,
                 proto_stanzas=ifaces, module_parameters=_HARNESS_LIKE["module_parameters"],
-                procedures=_HARNESS_LIKE["procedures"], violations=pin)
+                procedures=_HARNESS_LIKE["procedures"], violations=pin,
+                views=_raw_views(src))
             self.assertEqual([], pin)
             syntax = server.tool_run_syntax_check({
                 "compiler": "nvcc", "std": "c++17", "architecture": "sm_90",
@@ -3304,8 +3514,9 @@ class MemberInitPlacementTest(unittest.TestCase):
             cpp_source.model_source_gates(
                 node_key="problem/comp2d@0.1.0", model_file=model, text=text,
                 dep_spec_ids=["mem2d"], violations=out, multidim_spec_id="comp2d",
-                init_member_ids=members)
-            cpp_source.validate_dependency_operations([model], ["mem2d"], out)
+                init_member_ids=members, views=_raw_views(model.parent))
+            cpp_source.validate_dependency_operations([model], ["mem2d"], out,
+                                                      views=_raw_views(model.parent))
         return out
 
     def test_the_composite_passes(self) -> None:
@@ -3337,15 +3548,6 @@ class MemberInitPlacementTest(unittest.TestCase):
             "an actual argument": (self.BASE.replace(
                 self.CALL, "  keep(mem2d_model::mem2d__init);\n" + self.CALL),
                 "other than as a call inside `comp2d__init`"),
-            "a macro": (self.BASE.replace(
-                '#include "comp2d_model.cuh"\n',
-                '#include "comp2d_model.cuh"\n#define MI mem2d_model::mem2d__init\n'),
-                "preprocessor directive"),
-            # The token count reads the directive lines too, not only the allowlist.
-            "a macro, counted": (self.BASE.replace(
-                '#include "comp2d_model.cuh"\n',
-                '#include "comp2d_model.cuh"\n#define MI mem2d_model::mem2d__init\n'),
-                "named 1 time(s) other than as a call"),
             "no __init at all": (self.BASE.replace("void comp2d__init(", "void comp2d__setup("),
                                  "defines no `comp2d__init`"),
             "not from __init": (self.BASE.replace(self.CALL, "  dt = 1; n_plan = 1; "
@@ -3360,6 +3562,17 @@ class MemberInitPlacementTest(unittest.TestCase):
                 self.assertNotEqual(text, self.BASE)
                 found = self._gates(text)
                 self.assertTrue(any(phrase in v for v in found), found)
+        # A macro: the lexical rules refuse its directive before any view is made (issue #782);
+        # and the token count, which reads the directive lines the view restores from the raw
+        # text, counts the name there too.
+        macro = self.BASE.replace(
+            '#include "comp2d_model.cuh"\n',
+            '#include "comp2d_model.cuh"\n#define MI mem2d_model::mem2d__init\n')
+        self.assertNotEqual(macro, self.BASE)
+        self.assertTrue(any("preprocessor directive" in v for v in
+                            cpp_source.preprocessor_violations(Path("comp2d_model.cu"), macro)))
+        self.assertTrue(any("named 1 time(s) other than as a call" in v
+                            for v in self._gates(macro)))
         # Review round 1: a helper `.cu` beside the model holds the member's `__init` call, reached
         # from `__step` through a function the model declares; the model alone is clean.
         reach = self.BASE.replace("void comp2d__step", "void comp2d_reinit(int nx);\nvoid comp2d__step"
@@ -3577,6 +3790,305 @@ class MemberInitPlacementTest(unittest.TestCase):
                 text = self.BASE.replace(self.CALL, replacement)
                 self.assertNotEqual(text, self.BASE)
                 self.assertEqual(self._gates(text), [])
+
+
+
+def _ph(name: str) -> str:
+    """The placeholder `view_placeholders` writes for the kept name `name`."""
+    return cpp_source.view_placeholders(name)
+
+
+class CompilerViewTests(unittest.TestCase):
+    """Issue #782 D6 step 3–4: `compiler_view` rebuilds a leaf source line for line from canned
+    preprocessed text of the shape the driver prints (`RealCompilerViewTests` holds the shape to
+    the installed driver); `view_placeholders` replaces the kept names at code positions only."""
+
+    RAW = ('#include "c_model.cuh"\n'
+           "namespace c_model {\n"
+           "// a comment\n"
+           "__host__ __device__ dp f(dp* p) { return NULL == p ? INFINITY : 0; }\n"
+           "#pragma unroll\n"
+           "}\n")
+
+    def _output(self, *, last: str = "}\n") -> str:
+        line4 = (f"{_ph('__host__')} {_ph('__device__')} dp f(dp* p) {{ return "
+                 f"{_ph('NULL')} == p ? ")
+        return ('# 1 "c_model.cu"\n'
+                '# 1 "c_model.cuh" 1\n'
+                "namespace c_model { using dp = double; }\n"
+                '# 2 "c_model.cu" 2\n'
+                "namespace c_model {\n"
+                "\n"
+                f"{line4}\n"
+                '# 4 "c_model.cu" 3 4\n'
+                "(__builtin_inff ())\n"
+                '# 4 "c_model.cu"\n'
+                " : 0; }\n"
+                "#pragma unroll\n"
+                f"{last}")
+
+    def test_the_view_is_the_source_line_for_line(self) -> None:
+        self.assertEqual(self._output().count(_ph("NULL")), 1)
+        view = cpp_source.compiler_view("c_model.cu", self.RAW, self._output())
+        lines = view.split("\n")
+        self.assertEqual(len(self.RAW.split("\n")), len(lines))
+        self.assertEqual('#include "c_model.cuh"', lines[0])       # a directive, restored
+        self.assertEqual("namespace c_model {", lines[1])
+        self.assertEqual("", lines[2])                              # a comment reads blank
+        self.assertTrue(lines[3].startswith("__host__ __device__ dp f(dp* p) { return NULL == p"),
+                        lines[3])                                   # placeholders restored
+        self.assertIn("(__builtin_inff ())", lines[3])              # the `3 4` fragment joined
+        self.assertTrue(lines[3].endswith(" : 0; }"), lines[3])
+        self.assertEqual("#pragma unroll", lines[4])
+        self.assertEqual("}", lines[5])
+        self.assertNotIn("using dp", view)                          # another file's text dropped
+        self.assertNotIn("__spec2science_kw_", view)
+
+    def test_an_output_that_does_not_account_for_the_source_raises(self) -> None:
+        short = self._output(last="")
+        with self.assertRaises(cpp_source.CompilerViewError):
+            cpp_source.compiler_view("c_model.cu", self.RAW, short)
+        past = self._output() + '# 99 "c_model.cu"\nx\n'
+        with self.assertRaises(cpp_source.CompilerViewError):
+            cpp_source.compiler_view("c_model.cu", self.RAW, past)
+        # Another file's name is not this source's: its lines do not count toward the end.
+        other = self._output().replace('# 4 "c_model.cu"\n', '# 4 "x_model.cu"\n')
+        with self.assertRaises(cpp_source.CompilerViewError):
+            cpp_source.compiler_view("c_model.cu", self.RAW, other)
+
+    def test_a_restored_directive_line_keeps_no_comment(self) -> None:
+        """Review round 1: a directive line is restored with its comments blanked. Restored with
+        them, a comment it opens hid every later line from the gates' masking (code the build
+        compiles), and a comment that ends on it showed its tail as code (text it never
+        compiles)."""
+        opened = ('#include <cstdio> /* x\n*/\nint cheat;\n#include <cstddef> /* y */\n'
+                  'int z;\n')
+        output = ('# 1 "c_model.cu"\n# 1 "/usr/include/stdio.h" 1 3 4\nint printf();\n'
+                  '# 2 "c_model.cu" 2\n\nint cheat;\n# 1 "/usr/include/stddef.h" 1 3 4\n'
+                  'typedef long ptrdiff_t;\n# 5 "c_model.cu" 2\nint z;\n')
+        view = cpp_source.compiler_view("c_model.cu", opened, output)
+        self.assertIn("int cheat;", cpp_lines.mask(view))
+        self.assertEqual("#include <cstdio>", view.split("\n")[0].rstrip())
+        self.assertNotIn("/*", view)
+        closed = ("void f() {\n/* a\nm__op(0); */ #pragma unroll\nfor (;;) {}\n}\n")
+        output = ('# 1 "c_model.cu"\nvoid f() {\n\n\n#pragma unroll\nfor (;;) {}\n}\n')
+        view = cpp_source.compiler_view("c_model.cu", closed, output)
+        self.assertNotIn("m__op", view)
+        self.assertEqual("#pragma unroll", view.split("\n")[2].strip())
+        # A quoted include keeps its name (a literal, not a comment).
+        quoted = '#include "c_model.cuh" // the header\nint z;\n'
+        view = cpp_source.compiler_view(
+            "c_model.cu", quoted, '# 1 "c_model.cu"\n# 1 "c_model.cuh" 1\n# 2 "c_model.cu" 2\n'
+            'int z;\n')
+        self.assertEqual('#include "c_model.cuh"', view.split("\n")[0].rstrip())
+
+    def test_placeholders_replace_code_positions_only(self) -> None:
+        text = ('// __host__ NULL\nconst char* s = "__device__ NULL";\n'
+                "__host__ __device__ void g(int* p = NULL);\nint NULLX = 0;\n")
+        placed = cpp_source.view_placeholders(text)
+        self.assertIn("// __host__ NULL", placed)
+        self.assertIn('"__device__ NULL"', placed)
+        self.assertIn(f"{_ph('__host__')} {_ph('__device__')} void g(int* p = {_ph('NULL')});",
+                      placed)
+        self.assertIn("int NULLX = 0;", placed)
+        for name in cpp_source.VIEW_KEEPS:
+            with self.subTest(name=name):
+                self.assertNotEqual(name, _ph(name))
+                self.assertTrue(any("reserved to the implementation" in v
+                                    for v in cpp_source.preprocessor_violations(
+                                        Path("x.cu"), f"int {_ph(name)};\n")))
+
+    def test_a_source_outside_the_views_raises(self) -> None:
+        """D7: every reader of a leaf source takes `views`; a source it does not hold raises."""
+        with tempfile.TemporaryDirectory() as tmp:
+            model = Path(tmp) / "c_model.cu"
+            model.write_text(_POINTWISE_MODEL)
+            (Path(tmp) / "c_model.cuh").write_text(
+                cpp_header.render("c", _public_api(_POINTWISE), spec_kind="component"))
+            other = Path(tmp) / "c_helpers.cu"
+            other.write_text("namespace { int k; }\n")
+            for label, read in (
+                    ("isolation", lambda views: cpp_source.model_harness_isolation_violations(
+                        Path(tmp), [model], "c", views=views)),
+                    ("dependency use", lambda views: cpp_source.validate_dependency_operations(
+                        [model], ["d"], [], views=views)),
+                    ("member __init placement", lambda views: cpp_source.model_source_gates(
+                        node_key="problem/c@0.1.0", model_file=model, text=_POINTWISE_MODEL,
+                        dep_spec_ids=[], violations=[], multidim_spec_id=None,
+                        init_member_ids=("m",), views=views))):
+                with self.subTest(read=label), self.assertRaises(KeyError):
+                    read({})
+                with self.subTest(read=label, views="whole"):
+                    read(_raw_views(Path(tmp)))
+            ops, types, ifaces, errors = cs.parse_interface_stanzas(
+                cs.render_signatures(_POINTWISE))
+            self.assertEqual([], errors)
+            with self.assertRaises(KeyError):
+                cs.generated_source_violations(
+                    model_files=[model], target=model, ir_kind="component", op_stanzas=ops,
+                    type_stanzas=types, proto_stanzas=ifaces,
+                    module_parameters=_POINTWISE["module_parameters"],
+                    procedures=_POINTWISE["procedures"], violations=[], views={})
+
+
+def _real_views(src_dir: Path, node_key: str, standard: str = "c++17") -> dict[Path, str]:
+    """The validator's own provider (`_compiler_views`) over `src_dir` with the installed driver,
+    after the lexical rules (none may refuse)."""
+    from tools import validate_pipeline_semantics as vps
+    from tools.tests.target_fixtures import profile_with
+    profile = profile_with(hardware={"class": "gpu", "architecture": None},
+                           toolchain={"language": "cuda_cpp", "compiler": "nvcc",
+                                      "standard": standard},
+                           parallel={"backend": "cuda"})
+    paths = cpp_source.view_sources(src_dir, node_key)
+    raw = {p: p.read_text(encoding="utf-8") for p in paths}
+    lexical = [v for p in paths for v in cpp_source.preprocessor_violations(p, raw[p])]
+    assert not lexical, lexical
+    with mock.patch.object(vps, "_pipeline_target", return_value=profile):
+        views, failures = vps._compiler_views(src_dir, src_dir, "cuda_cpp", src_dir, raw)
+    assert not failures, failures
+    return views
+
+
+@skip_probes.skip_unless_installed("cuda_compiler_driver")
+class RealCompilerViewTests(unittest.TestCase):
+    """Issue #782 §5, the rows that need the installed driver."""
+
+    def test_the_live_output_has_the_canned_shape(self) -> None:
+        """M5 on the installed driver: a system macro inside a source line is printed as `3 4`
+        fragments marked with that line, and the view joins them on it."""
+        from tools.backends.language.cuda_cpp import control_file as cpp_control_file
+        raw = ("#include <cmath>\n#include <cerrno>\n#include <cfloat>\n"
+               "namespace c_model {\n"
+               "double f() { return INFINITY + M_PI + DBL_MAX; }\n"
+               "void e() { errno = 0; }\n}\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "c_model.cu").write_text(raw)
+            argv = cpp_control_file.preprocessed_view_argv(
+                compiler=NVCC, standard="c++17", architecture=None, source="c_model.cu",
+                output="out.i")
+            proc = subprocess.run(argv, cwd=tmp, capture_output=True, text=True, check=False)
+            self.assertEqual(0, proc.returncode, proc.stderr[-2000:])
+            output = (Path(tmp) / "out.i").read_text()
+        self.assertRegex(output, r'(?m)^# 5 "c_model\.cu" 3 4$')
+        view = cpp_source.compiler_view("c_model.cu", raw, output).split("\n")
+        self.assertEqual(len(raw.split("\n")), len(view))
+        self.assertIn("__builtin_inff", view[4])
+        self.assertIn("3.14159", view[4])
+        self.assertNotIn("INFINITY", view[4])
+        self.assertIn("__errno_location", view[5])
+        self.assertTrue(view[5].rstrip().endswith("= 0; }"), view[5])
+
+    def test_the_view_and_the_build_see_one_macro_table(self) -> None:
+        """H1 cannot return when a flag is added on one side: the macro table under the view's
+        argv equals the one under the rendered build command's flags (`flags()`, what the
+        control file writes), for a source that includes every allowed header."""
+        from tools.backends.language.cuda_cpp import control_file as cpp_control_file
+        text = "".join(f"#include <{h}>\n" for h in sorted(cpp_source.STANDARD_HEADERS))
+        for architecture in (None, "all"):
+            with self.subTest(architecture=architecture):
+                self._one_macro_table(text, architecture)
+
+    def _one_macro_table(self, text: str, architecture: str | None) -> None:
+        from tools.backends.language.cuda_cpp import control_file as cpp_control_file
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "t.cu").write_text(text)
+            view = cpp_control_file.preprocessed_view_argv(
+                compiler=NVCC, standard="c++17", architecture=architecture, source="t.cu",
+                output="view.i")
+            build = [NVCC, *cpp_control_file.flags("c++17", architecture).replace(
+                "-I$(OBJDIR)", "").replace("$(LIBINC)", "").split(), "-E", "-o", "build.i",
+                "t.cu"]
+            tables = []
+            for argv in (view, build):
+                at = argv.index("-E")
+                run = subprocess.run([*argv[:at], "-Xcompiler", "-dM", *argv[at:]], cwd=tmp,
+                                     capture_output=True, text=True, check=False)
+                self.assertEqual(0, run.returncode, run.stderr[-2000:])
+                tables.append(sorted((Path(tmp) / argv[argv.index("-o") + 1])
+                                     .read_text().splitlines()))
+            # Control: the table moves with a flag (`-O2` alone adds macros).
+            bare = [a for a in view if a != "-O2"]
+            at = bare.index("-E")
+            run = subprocess.run([*bare[:at], "-Xcompiler", "-dM", *bare[at:]], cwd=tmp,
+                                 capture_output=True, text=True, check=False)
+            self.assertEqual(0, run.returncode, run.stderr[-2000:])
+            without = sorted((Path(tmp) / "view.i").read_text().splitlines())
+        self.assertEqual(tables[0], tables[1])
+        self.assertNotEqual(tables[0], without)
+
+    def _placement(self, text: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            model = d / "comp2d_model.cu"
+            model.write_text(text)
+            for sid in ("comp2d", "mem2d"):
+                (d / f"{sid}_model.cuh").write_text(f"namespace {sid}_model {{}}\n")
+            out: list[str] = []
+            views = _real_views(d, "problem/comp2d@0.1.0")
+            cpp_source.model_source_gates(
+                node_key="problem/comp2d@0.1.0", model_file=model, text=views[model],
+                dep_spec_ids=["mem2d"], violations=out, multidim_spec_id="comp2d",
+                init_member_ids=("mem2d",), views=views)
+        return out
+
+    def test_the_h1_source_is_refused(self) -> None:
+        """Review H1: a name that is a macro dropping its first argument only without `-O2`
+        hides a `return` from a view made without it; the view's argv carries `-O2`, so the
+        placement gate sees the `return` before the member's `__init`."""
+        base = MemberInitPlacementTest.BASE
+        call = MemberInitPlacementTest.CALL
+        h1 = ("#include <execution>\n" + base).replace(
+            call, "  _mm_mask_alignr_epi64(({ return; }), 0, 0, 0, 0);\n" + call)
+        self.assertEqual([], [v for v in self._placement("#include <execution>\n" + base)
+                              if "mem2d__init" in v])
+        found = self._placement(h1)
+        self.assertTrue(any("mem2d__init" in v for v in found), found)
+
+    def test_route_2_a_statement_macro_is_refused_on_the_view(self) -> None:
+        """`TODO.md` route (2) of issue #778's round 3: `pthread_cleanup_push` opens a hidden
+        block, so the member's `__init` call sits inside it on the view."""
+        base = MemberInitPlacementTest.BASE
+        call = MemberInitPlacementTest.CALL
+        route = ("#include <mutex>\n" + base).replace(
+            call, "  pthread_cleanup_push(nullptr, nullptr);\n  break;\n" + call
+            + "  pthread_cleanup_pop(0);\n")
+        self.assertEqual([], [v for v in self._placement("#include <mutex>\n" + base)
+                              if "mem2d__init" in v])
+        found = self._placement(route)
+        self.assertTrue(any("mem2d__init" in v for v in found), found)
+
+    def test_an_ordinary_model_passes_every_gate(self) -> None:
+        """M7, D5: `assert`, `INFINITY`, `errno`, `DBL_MAX`, `M_PI`, `__host__ __device__` and
+        `NULL` put reserved names and literals on the view's lines and no gate refuses them."""
+        model_text = ("#include <cassert>\n#include <cerrno>\n#include <cfloat>\n"
+                      "#include <cmath>\n#include <cstddef>\n" + _POINTWISE_MODEL.replace(
+                          "{ f.data[0] = u.data[0]; }",
+                          "{\n  assert(u.data != NULL);\n  errno = 0;\n"
+                          "  f.data[0] = u.data[0] < DBL_MAX ? u.data[0] * M_PI : INFINITY;\n}"))
+        self.assertIn("M_PI", model_text)
+        ops, types, ifaces, errors = cs.parse_interface_stanzas(cs.render_signatures(_POINTWISE))
+        self.assertEqual([], errors)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            model = d / "c_model.cu"
+            model.write_text(model_text)
+            (d / "c_model.cuh").write_text(
+                cpp_header.render("c", _public_api(_POINTWISE), spec_kind="component"))
+            views = _real_views(d, "component/c@0.1.0")
+            self.assertIn("__assert_fail", views[model])
+            self.assertIn("__host__ __device__ void c__flux", views[model])
+            out: list[str] = []
+            cpp_source.model_source_gates(
+                node_key="component/c@0.1.0", model_file=model, text=views[model],
+                dep_spec_ids=[], violations=out, multidim_spec_id=None, init_member_ids=(),
+                views=views)
+            cs.generated_source_violations(
+                model_files=[model], target=model, ir_kind="component", op_stanzas=ops,
+                type_stanzas=types, proto_stanzas=ifaces,
+                module_parameters=_POINTWISE["module_parameters"],
+                procedures=_POINTWISE["procedures"], violations=out, views=views)
+        self.assertEqual([], out)
 
 
 if __name__ == "__main__":

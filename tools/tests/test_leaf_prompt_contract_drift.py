@@ -1266,6 +1266,11 @@ PINNED: dict[str, str] = {
     # leaf-117 (issue #778 follow-up): both language fragments' rule (4) state the
     # member-`__init` path rule.
     "leaf-117": "4eb16f53beecc0599983b7a3777abf57690757c4b47b9388f01c3c4e8cc41983",
+    # leaf-118 (issue #782): the CUDA C++ gate guards and the producer's fragment rule (1) state the
+    # quoted-include rule, the new lexical rules (no `#` line in a raw string, no byte-order mark
+    # or NUL, no trigraph),
+    # and that the other static gates read the compiler's preprocessed view.
+    "leaf-118": "735060eaf215c313a7aa55d210c0cccb948705c00fa28e19241c165004851b59",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

@@ -1706,7 +1706,15 @@ PINNED_RENDER: dict[str, str] = {
     # the renderer does not call the gate). No rendered byte moves (`render_tuple()` against main df6f864f's: the
     # `signatures.py` row and no other; the 47 runners `test_fortran_runner`'s evidence IRs and
     # MPI fixtures render are byte-identical).
-    "render-23": "998e3b7814cbd37b545db3a21e8aeaea88fa6fc9f87418556eb164005b96cdc4",
+    # The digest `render-23` shipped with at c19c0673:
+    "render-23@c19c0673": "998e3b7814cbd37b545db3a21e8aeaea88fa6fc9f87418556eb164005b96cdc4",
+    # render-23 re-pinned in place by issue #782: the `cuda_cpp` gates read the compiler's
+    # preprocessed view of each leaf source. `control_file.py` factors the build's flags into
+    # `compile_flags`, which `flags()` joins as before and the view's argv reuses;
+    # `signatures.py` reads the model's text from the `views` mapping. No rendered byte moves
+    # (`render_tuple()` against main c19c0673's: the `control_file.py` and `signatures.py` rows
+    # and no other).
+    "render-23": "e37f63785972d7c5175aa6e2ccedb6d8d6daed8472bca718c5cc306307f619b0",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:

@@ -232,6 +232,8 @@ the summary's rows (`kernel_instances`):
   without that record, or one the reader refuses (`SummaryUnreadable`) is an ordinary violation.
 
 Two limits of the comparison: kernels of two namespaces with one base name are one name here
-(§4), so one of them running satisfies both; and a `__global__` in a region the preprocessor
-removes (`#if 0`) is read as defined, so it fails the run (fail-closed). The gate does not ask
-which case launched a kernel.
+(§4), so one of them running satisfies both; and a leaf source's kernels are read off its
+compiler's view (`nvcc -E` with the build's flags, the first device pass: issue #782), so a
+kernel the host pass alone defines is not read — the source's lexical rules refuse the
+conditional or macro that could make the passes differ. The gate does not ask which case
+launched a kernel.
