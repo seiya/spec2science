@@ -3386,6 +3386,198 @@ class MemberInitPlacementTest(unittest.TestCase):
         moved = self.BASE.replace(self.IN_STEP, self.IN_STEP + again)
         self.assertFalse(any("mem2d__init" in v for v in self._gates(moved, ())))
 
+    def test_presence_is_read_by_path(self) -> None:
+        """Issue #778 follow-up: presence counts the call only as a top-level statement of the
+        namespace's `comp2d__init`, with no `return` or `goto` before it; a call found by its
+        text alone passed each refused row below."""
+        call = self.CALL.strip()
+        args = "(nx, h, dt, n_plan, init_ok, a, b)"
+        refused = {
+            "if (false)": f"  if (false) {{ {call} }}\n",
+            "unbraced if": f"  if (nx > 0) {call}\n",
+            "a bare block": f"  {{ {call} }}\n",
+            "a for loop": f"  for (int k = 0; k < 1; ++k) {{ {call} }}\n",
+            # a `;` inside parentheses does not end an item, so a loop's increment is no item
+            "a for increment": f"  for (int k = 0; k < 0; mem2d_model::mem2d__init{args}) {{}}\n",
+            "a return before": f"  if (nx < 0) return;\n  {call}\n",
+            "a goto before": f"  goto done;\n  {call}\n  done: ;\n",
+            "an invoked lambda": f"  [&] {{ {call} }}();\n",
+            "a void cast": f"  (void){call}\n",
+            "an expression": f"  (void)(nx > 0 && (mem2d_model::mem2d__init{args}, true));\n",
+            "a switch": f"  switch (nx) {{ default: {call} }}\n",
+            "a label": f"  first: {call}\n",
+            "an else branch": f"  if (nx > 0) {{ dt = 1; }} else {call}\n",
+            # review round 1: a `{` raises the depth, and a braced `return` before counts
+            "second in a block": f"  if (nx < 0) {{ dt = 1; {call} }}\n",
+            "a braced return before": f"  if (nx < 0) {{ return; }}\n  {call}\n",
+            "a return in its arguments": "  mem2d_model::mem2d__init(nx, h, dt, n_plan, init_ok, "
+                                         "a, (({ if (nx > 0) return; }), b));\n",
+            "a local class's static member": (
+                "  struct S { static void mem2d__init(int, spec2science::View<double,1>, "
+                "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
+                f"  S::mem2d__init{args};\n"),
+            "a local class's public static member": (
+                "  class C { public: static void mem2d__init(int, spec2science::View<double,1>, "
+                "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
+                f"  C::mem2d__init{args};\n"),
+            "a local union's static member": (
+                "  union U { static void mem2d__init(int, spec2science::View<double,1>, "
+                "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
+                f"  U::mem2d__init{args};\n"),
+            "a local struct's declarator": (
+                "  struct X { X(int, spec2science::View<double,1>, double&, int&, bool&, "
+                f"double&, double&) {{}} }} mem2d__init{args};\n"),
+            "a local functor": (
+                "  struct F { F(int) {} void operator()(int, spec2science::View<double,1>, "
+                "double&, int&, bool&, double&, double&) const {} };\n"
+                f"  F mem2d__init(0);\n  mem2d__init{args};\n"),
+
+            # review round 2: a keyword before a `::`-qualified call, a variable holding the
+            # name, an enum declarator, and the unqualified spelling
+            "a globally qualified else branch": (
+                f"  if (nx > 0) {{ dt = 1; }} else ::mem2d_model::mem2d__init{args};\n"),
+            "an empty if, then else": f"  if (nx > 0) ; else ::mem2d_model::mem2d__init{args};\n",
+            "a sizeof operand": f"  (void)nx;\n  sizeof ::mem2d_model::mem2d__init{args};\n",
+            "a lambda variable": (
+                "  auto mem2d__init([&](int, spec2science::View<double,1>, double&, int&, bool&, "
+                f"double&, double&) {{ dt = 1; }});\n  mem2d__init{args};\n"),
+            "an enum declarator": f"  enum E {{ A }} mem2d__init((E(nx)));\n  dt = 1;\n",
+            "unqualified": f"  mem2d__init{args};\n",
+            "a local class named for the member's namespace": (
+                "  struct mem2d_model { static void mem2d__init(int, spec2science::View<double,1>, "
+                "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
+                f"  mem2d_model::mem2d__init{args};\n"),
+        }
+        for label, replacement in refused.items():
+            with self.subTest(refused=label):
+                text = self.BASE.replace(self.CALL, replacement)
+                self.assertNotEqual(text, self.BASE)
+                found = self._gates(text)
+                self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                                    for v in found), found)
+        # A same-named `__init` in another namespace holds the call; the namespace's own does not.
+        params = ("int nx, spec2science::View<double,1> h, double& dt, int& n_plan, "
+                  "bool& init_ok, double& a, double& b")
+        other = self.BASE.replace(
+            self.CALL, "  dt = 1; n_plan = 1; init_ok = true; a = 0; b = 0;\n").replace(
+            "\n}\n}\n", f"\n}}\n}}\nnamespace other {{\nvoid comp2d__init({params}) {{\n"
+            f"  {call}\n}}\n}}\n")
+        self.assertIn("namespace other {\nvoid comp2d__init(", other)
+        self.assertEqual(other.count("mem2d__init"), 1)
+        found = self._gates(other)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
+        # Review round 3: a call in another namespace's `comp2d__init`, beside the real call, is
+        # an occurrence other than the call the driver reaches.
+        # ... and so is one in a namespace nested under another whose last name is the stem.
+        beside_nested = self.BASE.replace(
+            "\n}\n}\n", f"\n}}\n}}\nnamespace other {{ namespace comp2d_model {{\nvoid comp2d__init({params}) "
+            f"{{\n  {call}\n}}\n}} }}\n")
+        found = self._gates(beside_nested)
+        self.assertTrue(any("named 1 time(s) other than as a call" in v for v in found), found)
+        # Review round 4: a second definition in the model's namespace, an overload when a nested
+        # namespace shadows a parameter's type, holds the call; the one the driver calls does not.
+        decoy = self.BASE.replace(self.CALL, "  dt = 1; n_plan = 1; init_ok = true; a = 0; b = 0;\n"
+            ).replace("\n}\n}\n", "\n}\nnamespace spec2science { template <class T, int R> struct View "
+            "{ T* data; }; }\n" f"void comp2d__init({params}) {{\n  {call}\n}}\n}}\n")
+        self.assertEqual(decoy.count(f"void comp2d__init({params})"), 2)
+        found = self._gates(decoy)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
+        # ... and with the calling definition FIRST, so reading the first one would answer: the
+        # rule is one definition, whichever holds the call (review round 5; this ordering does not
+        # compile with the shadowing namespace, and witnesses the count, not a route).
+        first = self.BASE.replace(
+            self.CALL, "  dt = 1; n_plan = 1; init_ok = true; a = 0; b = 0;\n").replace(
+            "namespace comp2d_model {\n", f"namespace comp2d_model {{\nvoid comp2d__init({params}) "
+            f"{{\n  {call}\n}}\n")
+        self.assertLess(first.index(call), first.index("dt = 1; n_plan = 1;"))
+        self.assertEqual(first.count(f"void comp2d__init({params})"), 2)
+        self.assertIn(call, first)
+        found = self._gates(first)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
+        # Namespace-scope names that only contain `catch` or `namespace` are no function-try-block.
+        for label, extra in {
+                "catchy": "struct catchy_t { int v; };\ncatchy_t cv{1};\n",
+                "namespaced": "struct namespaced_t { int v; };\nnamespaced_t g() { try { return {1}; } "
+                              "catch (...) { return {0}; } }\n"}.items():
+            with self.subTest(admitted=label):
+                text = self.BASE.replace("void comp2d__step", extra + "void comp2d__step")
+                self.assertNotIn("on every path", " ".join(self._gates(text)))
+        beside = self.BASE.replace(
+            "\n}\n}\n", f"\n}}\n}}\nnamespace other {{\nvoid comp2d__init({params}) {{\n  {call}\n}}\n}}\n")
+        self.assertEqual(beside.count("mem2d__init"), 2)
+        found = self._gates(beside)
+        self.assertTrue(any("named 1 time(s) other than as a call" in v for v in found), found)
+        # ... nor does one in a namespace nested under another whose last name is the stem.
+        nested = other.replace("namespace other {", "namespace other { namespace comp2d_model {"
+                               ) + "}\n"
+        self.assertIn("namespace other { namespace comp2d_model {", nested)
+        found = self._gates(nested)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
+        # Review round 1: a function-try-block reads as its `try` block, and its handler catches
+        # a `throw` before the call and returns normally.
+        head = "bool& init_ok, double& a, double& b) {\n"
+        trying = self.BASE.replace(head, head[:-3] + " try {\n").replace(
+            self.CALL, f"  if (nx > 0) throw 1;\n  {call}\n}} catch (...) {{ dt = 1;\n", 1)
+        self.assertIn(") try {", trying)
+        found = self._gates(trying)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
+        # Review round 2: a functor type at namespace scope, and a function-try-block the name
+        # does not lead to (an attribute or a `noexcept(...)` with braces between them, a
+        # prototype first, a function-try-block on another function).
+        functor = self.BASE.replace(
+            "namespace comp2d_model {\n",
+            "namespace comp2d_model {\nnamespace { struct F { F(int) {} void operator()(int, "
+            "spec2science::View<double,1>, double&, int&, bool&, double&, double&) const {} }; }\n"
+        ).replace(self.CALL, f"  F mem2d__init(0);\n  mem2d__init{args};\n  dt = 1;\n")
+        tried = {
+            "an attribute": trying.replace("void comp2d__init(", "void comp2d__init [[maybe_unused]] ("),
+            "a noexcept with braces": trying.replace(") try {", ") noexcept(int{0} != 0) try {"),
+            "a prototype first": trying.replace(
+                "namespace comp2d_model {\n", f"namespace comp2d_model {{\nvoid comp2d__init({params});\n"),
+            "an inline model namespace": trying.replace(
+                "namespace comp2d_model {\n", "inline namespace comp2d_model {\n"),
+            "a declaration before the namespace": trying.replace(
+                "namespace comp2d_model {\n", "using real = double;\nnamespace comp2d_model {\n"),
+            "another function": self.BASE.replace(
+                "void comp2d__step", "void helper(double& d) try { d = 0; } catch (...) { d = 1; }\n"
+                "void comp2d__step"),
+        }
+        for label, text in {"a namespace-scope functor": functor, **tried}.items():
+            with self.subTest(refused=label):
+                self.assertNotIn(text, (self.BASE, trying))
+                found = self._gates(text)
+                self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                                    for v in found), found)
+        admitted = {
+            "after an if": f"  if (nx > 0) {{ dt = 1; }}\n  {call}\n",
+            "a return after": f"  {call}\n  if (nx < 0) return;\n",
+            "global qualification": f"  ::mem2d_model::mem2d__init{args};\n",
+            "spaced qualification": f"  mem2d_model :: mem2d__init {args} ;\n",
+            "a comment naming return": f"  // return early? no\n  {call}\n",
+            "a literal naming goto": f'  const char* why = "goto";\n  (void)why;\n  {call}\n',
+            "a throw before": f"  if (nx < 0) throw 1;\n  {call}\n",
+            "a try block before": f"  try {{ dt = 1; }} catch (...) {{ dt = 0; }}\n  {call}\n",
+            "an enum class before": f"  enum class Mode {{ A, B }};\n  (void)Mode::A;\n  {call}\n",
+            "a local struct before": f"  struct Plan {{ int n; }};\n  Plan p{{nx}};\n  (void)p;\n  {call}\n",
+            # review round 4: names that only contain a refused word or the member's name
+            "an identifier ending in return": f"  int early_return = 0;\n  (void)early_return;\n  {call}\n",
+            "an identifier ending in the name": f"  int pre_mem2d__init = 0;\n  (void)pre_mem2d__init;\n  {call}\n",
+            "an identifier starting with the name": f"  bool mem2d__init_ok = true;\n  (void)mem2d__init_ok;\n  {call}\n",
+            "a spaced global qualification": f"  :: mem2d_model::mem2d__init{args};\n",
+            "an identifier spelling return": f"  int returned = 0;\n  (void)returned;\n  {call}\n",
+            "a comma after": f"  mem2d_model::mem2d__init{args}, dt = dt;\n",
+        }
+        for label, replacement in admitted.items():
+            with self.subTest(admitted=label):
+                text = self.BASE.replace(self.CALL, replacement)
+                self.assertNotEqual(text, self.BASE)
+                self.assertEqual(self._gates(text), [])
+
 
 if __name__ == "__main__":
     unittest.main()
