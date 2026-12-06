@@ -2518,6 +2518,9 @@ class ComposingInitEndToEndTest(unittest.TestCase):
                 found = gates(model)
                 self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found),
                                 found)
+                # The refusal names the admitted shape, so a leaf can follow it.
+                self.assertTrue(any("at the top level of `cmp_sub__init`" in v
+                                    and "with no `return`" in v for v in found), found)
         def via_helper(head: str, inner: str) -> str:
             return text.replace(call, preset + head + "  contains\n    subroutine helper()\n"
                                 + inner + "    end subroutine helper\n")
