@@ -36,7 +36,7 @@ def _ident(c: str) -> bool:
 
 
 def _number_end(text: str, i: int) -> int:
-    """The end of the pp-number that starts at `i` (a digit, or a `.` before one): identifier
+    """The end of the pp-number that starts at the digit at `i`: identifier
     characters and `.`, a `'` followed by an identifier character (a digit separator — `1'000`,
     `1_'0`), and a sign after `e`, `E`, `p` or `P`."""
     n = len(text)
@@ -89,7 +89,9 @@ def mask(text: str) -> str:
         # (`1'000`, `.5'0`, `1_'0`) is a separator, not a literal. Telling either by the
         # characters BEFORE it read `1.R"(` and `a$R"(` as raw strings and `1_'0` as a
         # literal, each blanking text the compiler compiles (issue #782 review rounds 2-3).
-        if ch.isdigit() or (ch == "." and i + 1 < n and text[i + 1].isdigit()):
+        # (A pp-number starting `.5` needs no case: the `.` is copied as it is, and the number
+        # from the digit on is the same text.)
+        if ch.isdigit():
             j = _number_end(text, i)
             out.append(text[i:j])
             i = j

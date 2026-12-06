@@ -112,6 +112,10 @@ class MaskTests(unittest.TestCase):
             # A raw string after a separate token stays one.
             'a = b.R"(x)" + (\'1\'R"(y)"); int k;\n': 'a = b.R"( )" + (\' \'R"( )"); int k;\n',
             'f(u8R"x(q)x", LR"(r)", u"s"); int k;\n': 'f(u8R"x( )x", LR"( )", u" "); int k;\n',
+            # A sign continues a number only after an exponent letter, and a `'` only before
+            # an identifier character (checked against `g++ -E`).
+            '[[x::y(1a+R"(q)")]] int k;\n': '[[x::y(1a+R"( )")]] int k;\n',
+            "[[x::y(1'+')]] int k;\n": "[[x::y(1' ')]] int k;\n",
         }
         for text, masked in cases.items():
             with self.subTest(text=text):
