@@ -61,7 +61,7 @@ fails only at the dependent's link.
   model defines `<spec_id>__step` (and `<spec_id>__init`) against that declaration.
 - **A member's `__init` is called from `<spec_id>__init` and named nowhere else**
   (`phase_02_generate.md` §2-1). If a dependency `problem` publishes `<member>__init`, the
-  body of `<spec_id>__init` (in namespace `<spec_id>_model`) calls `<member>__init(...)` on
+  body of `<spec_id>__init` (its one definition, in namespace `<spec_id>_model`) calls `<member>__init(...)` on
   every path: a `<member>_model::<member>__init(...);` statement (that namespace spelled, `::`
   before it allowed) at the top level of that body, outside every block, `if`, `else`, loop,
   `switch`, `try`, lambda and expression, the first statement there that names

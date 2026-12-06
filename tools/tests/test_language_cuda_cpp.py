@@ -3469,6 +3469,29 @@ class MemberInitPlacementTest(unittest.TestCase):
                             for v in found), found)
         # Review round 3: a call in another namespace's `comp2d__init`, beside the real call, is
         # an occurrence other than the call the driver reaches.
+        # ... and so is one in a namespace nested under another whose last name is the stem.
+        beside_nested = self.BASE.replace(
+            "\n}\n}\n", f"\n}}\n}}\nnamespace other {{ namespace comp2d_model {{\nvoid comp2d__init({params}) "
+            f"{{\n  {call}\n}}\n}} }}\n")
+        found = self._gates(beside_nested)
+        self.assertTrue(any("named 1 time(s) other than as a call" in v for v in found), found)
+        # Review round 4: a second definition in the model's namespace, an overload when a nested
+        # namespace shadows a parameter's type, holds the call; the one the driver calls does not.
+        decoy = self.BASE.replace(self.CALL, "  dt = 1; n_plan = 1; init_ok = true; a = 0; b = 0;\n"
+            ).replace("\n}\n}\n", "\n}\nnamespace spec2science { template <class T, int R> struct View "
+            "{ T* data; }; }\n" f"void comp2d__init({params}) {{\n  {call}\n}}\n}}\n")
+        self.assertEqual(decoy.count(f"void comp2d__init({params})"), 2)
+        found = self._gates(decoy)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
+        # Namespace-scope names that only contain `catch` or `namespace` are no function-try-block.
+        for label, extra in {
+                "catchy": "struct catchy_t { int v; };\ncatchy_t cv{1};\n",
+                "namespaced": "struct namespaced_t { int v; };\nnamespaced_t g() { try { return {1}; } "
+                              "catch (...) { return {0}; } }\n"}.items():
+            with self.subTest(admitted=label):
+                text = self.BASE.replace("void comp2d__step", extra + "void comp2d__step")
+                self.assertNotIn("on every path", " ".join(self._gates(text)))
         beside = self.BASE.replace(
             "\n}\n}\n", f"\n}}\n}}\nnamespace other {{\nvoid comp2d__init({params}) {{\n  {call}\n}}\n}}\n")
         self.assertEqual(beside.count("mem2d__init"), 2)
@@ -3528,6 +3551,11 @@ class MemberInitPlacementTest(unittest.TestCase):
             "a try block before": f"  try {{ dt = 1; }} catch (...) {{ dt = 0; }}\n  {call}\n",
             "an enum class before": f"  enum class Mode {{ A, B }};\n  (void)Mode::A;\n  {call}\n",
             "a local struct before": f"  struct Plan {{ int n; }};\n  Plan p{{nx}};\n  (void)p;\n  {call}\n",
+            # review round 4: names that only contain a refused word or the member's name
+            "an identifier ending in return": f"  int early_return = 0;\n  (void)early_return;\n  {call}\n",
+            "an identifier ending in the name": f"  int pre_mem2d__init = 0;\n  (void)pre_mem2d__init;\n  {call}\n",
+            "an identifier starting with the name": f"  bool mem2d__init_ok = true;\n  (void)mem2d__init_ok;\n  {call}\n",
+            "a spaced global qualification": f"  :: mem2d_model::mem2d__init{args};\n",
             "an identifier spelling return": f"  int returned = 0;\n  (void)returned;\n  {call}\n",
             "a comma after": f"  mem2d_model::mem2d__init{args}, dt = dt;\n",
         }

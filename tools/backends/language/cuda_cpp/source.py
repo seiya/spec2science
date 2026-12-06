@@ -1480,8 +1480,8 @@ def _member_init_on_every_path(body: str, member: str) -> bool:
     and no item up to and including it holds a `return` or `goto` (`_INIT_PATH_TRANSFER_RE`), at
     any depth.
 
-    A top-level item ends at a `;` at bracket depth 0, or at the `}` closing a `{` opened at depth
-    0, so a call inside a block, an `if` or `else`, a loop (its header included), a `switch`, a
+    A top-level item ends at a `;` at depth 0, or at the `}` closing a `{` opened at depth 0
+    (depth counts `(` and `{`; a `;` or `}` inside `[...]` always sits inside one of those), so a call inside a block, an `if` or `else`, a loop (its header included), a `switch`, a
     `try`, a lambda or an expression (`sizeof` included) is part of an item that begins with
     something else; so is a labelled call and `(void)call;`. Reading the FIRST item that names
     the function, and requiring the member's namespace on the call, is what keeps a block-scope
@@ -1497,9 +1497,9 @@ def _member_init_on_every_path(body: str, member: str) -> bool:
     depth, start = 0, 0
     items: list[str] = []
     for index, ch in enumerate(body):
-        if ch in "([{":
+        if ch in "({":
             depth += 1
-        elif ch in ")]}":
+        elif ch in ")}":
             depth -= 1
             if ch == "}" and depth == 0:
                 items.append(body[start:index + 1])
@@ -1557,7 +1557,7 @@ def validate_member_init_placement(
     dead named lambdas blanked) and the masked source with its preprocessor lines kept:
 
     - PRESENCE: the body of `<node>__init` in namespace `<model stem>` — the definition the §5.1
-      pin binds and the driver calls — calls `<member>_model::<member>__init(...)` on every path
+      pin binds and the driver calls, and the only one there — calls `<member>_model::<member>__init(...)` on every path
       through it (`_member_init_on_every_path`): as the first statement at the top level of
       that body that names `<member>__init`, with no `return` or `goto` before it, and the model
       holds no function-try-block (`_has_function_try_block`). A call matched by its text alone
@@ -1598,6 +1598,12 @@ def validate_member_init_placement(
             f"own `__init` — the driver calls it once per case, and a call from `__step` or any "
             f"other function reaches the member's `__init` from there.")
     function_try = _has_function_try_block(cpp_lines.strip_preprocessor(code))
+    # The definitions presence and the absence count read: those in namespace `<model stem>`,
+    # and only when there is ONE. A second definition there spelled the same way is a different
+    # overload when a nested namespace shadows a parameter's type (`namespace spec2science {
+    # template <class T, int R> struct View … }` inside the model's namespace), the §5.1 pin
+    # compares spellings and does not see it, and the driver never calls it (review round 4).
+    read = [fn for fn in inits if fn.namespace == (model_file.stem,)]
     host_runner = model_file.with_name(model_file.name.removesuffix("_model.cu") + "_runner.cu")
     for source in leaf_sources(model_file.parent):
         if source in (model_file, host_runner):
@@ -1620,12 +1626,13 @@ def validate_member_init_placement(
                 f"defines no `{node_init}`: a composite whose member publishes `__init` defines "
                 f"`{node_init}` (its §5.1 publishes it) and calls `{member_init}(...)` there.")
             continue
-        if function_try or not any(_member_init_on_every_path(fn.body, member)
-                                   for fn in inits if fn.namespace == (model_file.stem,)):
+        if function_try or len(read) != 1 or not _member_init_on_every_path(read[0].body,
+                                                                            member):
             violations.append(
                 f"{model_file}: `{node_init}` does not call `{member_init}(...)` on every path: "
                 f"write `{member}_model::{member_init}(...);` as a statement at the top level "
-                f"of `{node_init}`'s body in namespace `{model_file.stem}` — not inside a "
+                f"of `{node_init}`'s body in namespace `{model_file.stem}`, its one definition "
+                f"there — not inside a "
                 f"block, an `if` or `else`, a loop, a lambda or an expression, and not in a "
                 f"function-try-block (no function of the model is one) — as the first statement "
                 f"that names `{member_init}`, with no `return` or `goto` before it (a lambda's "
@@ -1633,8 +1640,7 @@ def validate_member_init_placement(
         # Over the same definitions presence reads: a same-named `<node>__init` in another
         # namespace is never the one the driver calls, and counting its body's tokens as calls
         # let a local class there hold the member's name (review round 3).
-        calls_in_init = sum(len(callee.findall(fn.body)) for fn in inits
-                            if fn.namespace == (model_file.stem,))
+        calls_in_init = sum(len(callee.findall(fn.body)) for fn in read)
         total = len(token.findall(code))
         if total != calls_in_init:
             violations.append(
