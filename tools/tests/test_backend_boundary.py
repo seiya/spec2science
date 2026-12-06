@@ -3054,7 +3054,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
                 violations: list[str] = []
                 vps._validate_model_source_isolation(
                     SimpleNamespace(node_key="component/bx@0.1.0"), "zz_second", Path(tmp), [],
-                    violations, harness_spec_id="zz_second_harness")
+                    violations, harness_spec_id="zz_second_harness", views=vps._RAW_TEXT_VIEWS)
             self.assertEqual(["zz_second reader ran"], violations)
             self.assertEqual([{"allowed": uses, "spec_id": "bx"}], seen)
 
@@ -3181,7 +3181,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
                 violations: list[str] = []
                 vps._validate_model_source_isolation(
                     SimpleNamespace(node_key="component/bx@0.1.0"), "zz_hollow", Path(tmp), [],
-                    violations)
+                    violations, views=vps._RAW_TEXT_VIEWS)
                 self.assertTrue(
                     any("its runner cannot be rendered for language 'zz_hollow'" in v
                         for v in violations),
@@ -3207,7 +3207,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"zz_no_reader_pkg": pkg}), self._patched(record), \
                 tempfile.TemporaryDirectory() as tmp:
             violations: list[str] = []
-            vps._validate_model_source_isolation(node, "zz_no_reader", Path(tmp), [], violations)
+            vps._validate_model_source_isolation(node, "zz_no_reader", Path(tmp), [], violations, views=vps._RAW_TEXT_VIEWS)
         self.assertEqual(1, len(violations), violations)
         self.assertIn("declares no 'source_reading' capability", violations[0])
         self.assertIn(str(registry.missing_capability_reason(
@@ -3218,7 +3218,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"zz_no_reader_pkg": pkg}), self._patched(record), \
                 tempfile.TemporaryDirectory() as tmp:
             violations = []
-            vps._validate_model_source_isolation(node, "zz_no_reader", Path(tmp), [], violations)
+            vps._validate_model_source_isolation(node, "zz_no_reader", Path(tmp), [], violations, views=vps._RAW_TEXT_VIEWS)
         self.assertEqual(1, len(violations), violations)
         self.assertIn("'source_reading' backend for language 'zz_no_reader' could not be loaded",
                       violations[0])
@@ -3255,7 +3255,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:       # the gate, converted
                 violations = ["a sibling gate already found this"]
                 vps._validate_model_source_isolation(
-                    node, "zz_missing_pkg", Path(tmp), [], violations, harness_spec_id="hx")
+                    node, "zz_missing_pkg", Path(tmp), [], violations, harness_spec_id="hx", views=vps._RAW_TEXT_VIEWS)
         self.assertIn("a sibling gate already found this", violations)
         self.assertTrue(any("could not be loaded" in v for v in violations), violations)
 
@@ -3275,7 +3275,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:       # the gate, converted
                 violations = ["a sibling gate already found this"]
                 vps._validate_model_source_isolation(
-                    node, "zz_broken_runner", Path(tmp), [], violations, harness_spec_id="hx")
+                    node, "zz_broken_runner", Path(tmp), [], violations, harness_spec_id="hx", views=vps._RAW_TEXT_VIEWS)
             self.assertIn("a sibling gate already found this", violations)
             self.assertTrue(any("the distributed binding of harness 'hx' could not be stated for "
                                 "language 'zz_broken_runner'" in v for v in violations), violations)
@@ -3286,7 +3286,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
                     tempfile.TemporaryDirectory() as tmp:
                 violations = ["a sibling gate already found this"]
                 vps._validate_model_source_isolation(
-                    node, "zz_broken_runner", Path(tmp), [], violations)
+                    node, "zz_broken_runner", Path(tmp), [], violations, views=vps._RAW_TEXT_VIEWS)
             self.assertIn("a sibling gate already found this", violations)
             self.assertTrue(any("the backend for language 'zz_broken_runner' could not be loaded"
                                 in v for v in violations), violations)

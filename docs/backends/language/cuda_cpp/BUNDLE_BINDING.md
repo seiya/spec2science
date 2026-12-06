@@ -115,8 +115,9 @@ it; a `__device__`-only definition compares equal, and the compiler merges it wi
 declaration, so it stays callable from the host — and every other operation neither — the expected
 header is rendered from §5.1 with the node's kind, not read off the header beside the source. No
 function may carry a prototype's name, and every module parameter must be
-declared once. Every leaf source is also held to the preprocessor allowlist of `GENERATE_RULES.md` §Legality and gate guards,
-so the text the pin reads is the program the compiler builds.
+declared once. Every leaf source is also held to the lexical rules of `GENERATE_RULES.md` §Legality and gate guards,
+and the pin reads the compiler's preprocessed view of the model, so the text it reads is the
+program the compiler builds.
 
 ## 4. Build graph
 

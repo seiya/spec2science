@@ -14,6 +14,14 @@ node's runner (issue #289, R4-b PR-6) — the leaf-source isolation gate
 (`validate_dependency_operations`). The C++ binding each implements is stated for a reader in
 `docs/backends/language/cuda_cpp/GENERATE_RULES.md`.
 
+WHAT THE GATES READ (issue #782). Every gate here but the lexical rules reads the COMPILER'S
+VIEW of a leaf source — the driver's own preprocessed text of it (`compiler_view`), with every
+macro and include expanded exactly as the build expands them — through a `views` mapping the
+validator builds once per source directory (`READS_COMPILER_VIEW`). The lexical rules
+(`preprocessor_violations`) read the RAW text, before any view is made, and a source they refuse
+gets no view and no further gate: they are what make one view stand for every pass of the build.
+A gate handed a source the mapping does not hold raises; nothing falls back to the raw text.
+
 A source whose structure `declarations.read` cannot resolve (an unbalanced bracket) is REFUSED by
 the gates that read declarations, never passed: a reader that stopped early would report nothing
 found, and for a gate that subtracts candidates that is a silent pass.
@@ -69,54 +77,67 @@ def source_module_deps(src_files: list[Path]) -> dict[str, set[str]]:
     return {path.stem: set() for path in src_files}
 
 
-# --- the preprocessor surface of a leaf-authored source ---------------------------------------
+# --- the lexical rules: what a leaf-authored source's RAW text may contain ---------------------
 #
-# An ALLOWLIST, not a list of suppression spellings. A leaf-authored source may use exactly two
-# directives — `#include "<file>"` / `#include <header>` and `#pragma unroll [<n>]` — and no
-# `_Pragma` / `__pragma` operator, no `##` token pasting and no digraph; everything else is refused
-# by presence. The rule was written against SUPPRESSION of the static lint, which left
-# `Generate.gate` in issue #769; it is kept for its second reason below (the §5.1 pin), and its
-# lint-motivated parts are listed in `TODO.md` as candidates for deletion on their own evidence.
-# Round 1 of this change's review measured why a denylist of suppression pragmas cannot hold: a line continuation inside the directive, the `%:` digraph for `#`, `_Pragma` with
-# its argument on the next line, a `_Pragma` built by `##` pasting, and a GNU linemarker
-# (`# 1 "f" 3`, which makes what follows a system header whose warnings are not reported) each
-# silenced a lint finding with the denylist green, and `#pragma hd_warning_disable` /
-# `nv_exec_check_disable` were two more pragmas it did not list. The same allowlist closes the §5.1
-# pin's blind spots on text the compiler never reads (`#if 0`) or reads otherwise (`#define NS
-# h_model`, `#define double float`): with no conditional and no macro, the reader and the compiler
-# see one program. No flag of the CUDA compiler driver disables an in-source diagnostic pragma,
-# which is why this is a source rule and not a lint flag.
+# Every gate below reads the compiler's preprocessed view of a leaf source (`compiler_view`), so a
+# macro or an include changes what the gates read exactly as it changes what the compiler builds
+# (issue #782, which closed the routes a macro allowlist left open: a quoted include that fell back
+# to the system path, a statement macro from an allowed header, `NV_IF_TARGET` through
+# `#include "nv/target"`). These rules read the RAW text, before the view, and they are what make
+# ONE view — the driver's first device pass, under the build's flags — stand for every pass the
+# build preprocesses (one host pass and one per device architecture; issue #782 M1):
+#
+# * The directive allowlist, `##`, `_Pragma` / `__pragma`: the leaf defines no macro and writes no
+#   conditional, so its own text cannot depend on a flag or a pass. A leaf-authored source may use
+#   exactly two directives — `#include "<file>"` / `#include <header>` and `#pragma unroll [<n>]`.
+# * Reserved identifiers: the macros that differ between passes, and the ones that drop an
+#   argument, live under names reserved to the implementation (issue #782 M8:
+#   `__NV_ATOMIC_REQUIRES(_T)` expands to nothing in the host pass and is absent from sm_75–sm_89;
+#   M3: over `STANDARD_HEADERS`, the one ordinary name that differs by pass is an object-like
+#   `1`, and no ordinary function-like macro drops an argument under the build's flags).
+# * `STANDARD_HEADERS`: the header set over which that measurement holds; outside it a
+#   pass-selecting macro is reachable (M9: `NV_IF_TARGET`).
+# * Quoted includes name a host-rendered header beside the source (`_quoted_include_refusal`): the
+#   host places the node's and its closure's headers there and a leaf writes no header, so a
+#   quoted include cannot fall back to the system search path.
+# * Digraphs: the readers match brackets, and the view keeps the digraph spelling.
+# * Line splices: see `_SPLICE_RE`.
+# * No line inside a raw string literal starts with `#`: the view's reader would take it for a
+#   linemarker, and the lines after it would drop out of the view or be renumbered (built in
+#   review 1 of issue #782's plan).
+# * No trigraph: under a standard before C++17 `??=` is `#`, a directive the allowlist never sees
+#   (built in the same review, under `-std=c++14`; `toolchain.standard` is the operator's token).
 
 # `#pragma unroll` takes any argument (`4`, `(4)`, a constant): an unroll hint cannot control a
-# diagnostic. It is a DEVICE-code pragma: in a host function the host compiler ignores it (it
-# warned under the static lint's `-Wall` until issue #769), and no gate refuses it there.
+# diagnostic. It is a DEVICE-code pragma: in a host function the host compiler ignores it, and no
+# gate refuses it there.
 _ALLOWED_DIRECTIVE_RE = re.compile(
     r'^include[^\S\n]*(?:"[^"\n]*"|<[^>\n]*>)[^\S\n]*$|^pragma[^\S\n]+unroll(?:[^\S\n][^\n]*)?$')
 # A directive is a line whose first non-whitespace character is `#` — ANY preprocessing
 # whitespace before it: a form feed or a vertical tab there is still a directive to the compiler,
-# and round 2 of this change's review slipped `\f#pragma` past a `[ \t]*`.
+# and round 2 of the allowlist's review slipped `\f#pragma` past a `[ \t]*`.
 _DIRECTIVE_RE = re.compile(r"^[^\S\n]*#(?P<body>.*)$", re.MULTILINE)
 # `<:` is a digraph except in `<::` not followed by `:` or `>` (the lexer's own special case).
 _FORBIDDEN_TOKEN_RE = re.compile(r"\b_Pragma\b|\b__pragma\b|##|%:|<%|%>|<:(?!:(?![:>]))|:>")
+# A trigraph: `??` and one of the nine characters a pre-C++17 standard replaces it with a
+# punctuator for. Read on the UNMASKED text, because the replacement happens before a literal or a
+# comment is recognized.
+_TRIGRAPH_RE = re.compile(r"\?\?[=/'()!<>-]")
 
 # A line splice: a backslash before a newline, with or without whitespace between (the compiler
-# joins both). Refused ANYWHERE in a leaf source, a comment and a literal included (round 3 of this
-# change's review): `/\<newline>*` opens a comment the compiler honours and the one-pass readers of
-# `lines` do not see, so a published operation written inside it read as DEFINED to the §5.1 pin
-# while the compiler discarded it, and `*\<newline>/` closed one the literal-metric floor read as
-# still open. Neither permitted directive needs a continuation.
+# joins both). Refused ANYWHERE in a leaf source, a comment and a literal included. `splice_lines`
+# and `lines.mask` join only a backslash IMMEDIATELY before the newline, so without this refusal
+# `_\<blanks><newline>Pragma` or a reserved identifier split the same way hides from every rule
+# here while the compiler joins it (built in review 1 of issue #782's plan); and `/\<newline>*`
+# opens a comment the compiler honours and the one-pass readers of `lines` do not see. Neither
+# permitted directive needs a continuation.
 _SPLICE_RE = re.compile(r"\\[^\S\n]*\n")
 
 # An identifier the language reserves to the implementation: one starting with `_` and an
-# upper-case letter, or with `__`. The toolchain's own headers — including the runtime header the
-# CUDA compiler driver includes into EVERY source — define macros under such names that expand to
-# a diagnostic pragma (round 3 of this change's review: `__NV_SILENCE_DEPRECATION_BEGIN`,
-# `_PSTL_PRAGMA(nv_diag_suppress 177)` with no include at all, `_CCCL_DIAG_SUPPRESS_NVCC(177)`
-# after one), which silenced a lint finding while no directive or `_Pragma` is spelled in the leaf's
-# text; such a macro can expand to anything, so the §5.1 pin and the compiler could again read two
-# programs (kept on that ground, listed in `TODO.md` with the lint-motivated rules). So a
-# reserved name is refused unless it is one of the language's own CUDA keywords a kernel
-# needs, none of which expands to a pragma (`RealDriverTests` measures the closure).
+# upper-case letter, or with `__`. The toolchain's headers define macros under such names — the
+# ones that differ between the passes the build preprocesses among them (see the block above) —
+# so a reserved name is refused unless it is one of the language's own CUDA keywords a kernel
+# needs (`RealDriverTests` measures that none expands to a pragma).
 _RESERVED_IDENTIFIER_RE = re.compile(r"\b(?:_[A-Z]|__)\w*")
 RESERVED_IDENTIFIERS_ALLOWED: frozenset[str] = frozenset({
     "__global__", "__device__", "__host__", "__shared__", "__constant__", "__managed__",
@@ -125,12 +146,10 @@ RESERVED_IDENTIFIERS_ALLOWED: frozenset[str] = frozenset({
 })
 
 #: The headers a leaf source may include with `<...>`: the C++17 standard library, and the CUDA
-#: runtime header the driver includes anyway. A header outside the toolchain's standard surface may
-#: define a macro under an ordinary name (the reserved-identifier rule above covers only reserved
-#: ones) that makes the §5.1 pin read another program than the compiler builds, so any other
-#: `<...>` include is refused (kept on that ground since issue #769 deleted the static lint, its
-#: first reason; listed in `TODO.md`); `"..."` names a bundle or host file,
-#: which these gates read themselves.
+#: runtime header the driver includes anyway. This is the set over which issue #782 measured that
+#: every pass the build preprocesses expands every ordinary name alike (M3); outside it a macro that
+#: selects a pass is reachable (M9), and the one view the gates read would stand for one pass only.
+#: Any other `<...>` include is refused.
 STANDARD_HEADERS: frozenset[str] = frozenset((
     "algorithm any array atomic bitset cassert ccomplex cctype cerrno cfenv cfloat charconv chrono "
     "cinttypes ciso646 climits clocale cmath codecvt complex condition_variable csetjmp csignal "
@@ -142,6 +161,10 @@ STANDARD_HEADERS: frozenset[str] = frozenset((
     "thread tuple type_traits typeindex typeinfo unordered_map unordered_set utility valarray "
     "variant vector cuda_runtime.h").split())
 _ANGLE_INCLUDE_RE = re.compile(r"^include[^\S\n]*<(?P<name>[^>\n]*)>")
+_QUOTED_INCLUDE_RE = re.compile(r'^include[^\S\n]*"(?P<name>[^"\n]*)"')
+
+#: The suffix of the headers the host renders and places beside a node's sources (`header.basename`).
+HEADER_SUFFIX = Path(cpp_header.basename("x")).suffix
 
 
 def splice_lines(text: str) -> str:
@@ -150,33 +173,74 @@ def splice_lines(text: str) -> str:
     return re.sub(r"\\\r?\n", "", text)
 
 
+def _quoted_include_refusal(path: Path, line: int, name: str) -> str | None:
+    """Why `#include "<name>"` in `path` is refused, or None. A quoted include names a bare file
+    (no directory part) with the host header suffix that exists beside `path`: a leaf writes no
+    header (`bundle.SOURCE_EXTENSIONS`), and the host places exactly the node's and its closure's
+    headers there (`workflow_conductor._write_dependency_headers`), so the name resolves to one of
+    those and never falls back to the system search path (issue #782: `"thrust/…"`,
+    `"nv/target"`)."""
+    bare = name.strip()
+    if ("/" in bare or "\\" in bare or not bare.endswith(HEADER_SUFFIX)
+            or bare in (HEADER_SUFFIX, "") or not (path.parent / bare).is_file()):
+        return (f"{path}:{line}: `#include \"{name[:60]}\"` is refused — a quoted include names a "
+                f"host-rendered header (`<spec_id>_model{HEADER_SUFFIX}`) that sits beside the "
+                "source, by its bare file name; a leaf-authored source includes no other file "
+                "with `\"...\"` (it would be found on the system search path, or be another leaf "
+                "source)")
+    return None
+
+
 def preprocessor_violations(path: Path, text: str) -> list[str]:
-    """The allowlist above, over the CODE of `text` after line splicing (a directive or a token
-    inside a comment or a literal is not one). Line numbers are those of the spliced text."""
+    """The lexical rules (the block above) over the RAW `text` of the leaf source at `path`. The
+    directive, token and identifier rules read the CODE of `text` after line splicing (a directive
+    or a token inside a comment or a literal is not one); the splice and trigraph rules read the
+    unmasked text; the raw-string rule reads the literals. Line numbers are those of `text`
+    (the splice refusal guarantees the spliced text has the same lines)."""
     out: list[str] = []
     for m in _SPLICE_RE.finditer(text):
         out.append(
             f"{path}:{cpp_lines.line_of(text, m.start())}: a backslash at the end of a line is "
             "refused — a leaf-authored source continues no line (not in a comment or a literal "
-            "either): a continued comment is read differently by the compiler and by these gates")
-    code = cpp_lines.mask(splice_lines(text))
+            "either): the compiler joins a backslash and the blanks after it to the next line, "
+            "and these gates do not")
+    for m in _TRIGRAPH_RE.finditer(text):
+        out.append(
+            f"{path}:{cpp_lines.line_of(text, m.start())}: `{m.group(0)}` is refused — a "
+            "trigraph is replaced before anything else is read under a standard before C++17; "
+            "spell the character it stands for, and write no `??` before one of `=/'()!<>-`, in "
+            "a literal or a comment either")
+    for start, _stop, contents in cpp_lines.literal_spans(text):
+        for offset, line in enumerate(contents.split("\n")[1:], start=1):
+            if line.lstrip(" \t\f\v").startswith("#"):
+                out.append(
+                    f"{path}:{cpp_lines.line_of(text, start) + offset}: a line of a raw string "
+                    "literal starts with `#` — refused: the compiler's preprocessed text prints "
+                    "the literal verbatim, and such a line reads there as a line marker; start "
+                    "the line with another character, or build the string from pieces")
+    spliced = splice_lines(text)
+    code = cpp_lines.mask(spliced)
     for m in _DIRECTIVE_RE.finditer(code):
         body = m.group("body").strip()
+        line = cpp_lines.line_of(code, m.start())
         include = _ANGLE_INCLUDE_RE.match(body)
+        quoted = _QUOTED_INCLUDE_RE.match(spliced[m.start("body"):m.end("body")].strip())
         if include and include.group("name").strip() not in STANDARD_HEADERS:
             out.append(
-                f"{path}:{cpp_lines.line_of(code, m.start())}: `#include <"
-                f"{include.group('name')[:60]}>` is refused — a leaf-authored source includes "
-                "only a C++17 standard library header or `cuda_runtime.h` with `<...>`, and "
-                "bundle or host files with `\"...\"` (another header may define a macro that "
-                "makes the §5.1 pin read another program than the compiler builds)")
+                f"{path}:{line}: `#include <{include.group('name')[:60]}>` is refused — a "
+                "leaf-authored source includes only a C++17 standard library header or "
+                "`cuda_runtime.h` with `<...>` (another header may hold a macro that expands "
+                "differently in the host pass and in each device pass the build preprocesses)")
+        elif quoted is not None and _ALLOWED_DIRECTIVE_RE.match(body):
+            refusal = _quoted_include_refusal(path, line, quoted.group("name"))
+            if refusal is not None:
+                out.append(refusal)
         elif not _ALLOWED_DIRECTIVE_RE.match(body):
             out.append(
-                f"{path}:{cpp_lines.line_of(code, m.start())}: preprocessor directive "
-                f"`#{body[:60]}` is refused — a leaf-authored source may use only `#include` and "
-                "`#pragma unroll` (no macro, no conditional, no other pragma: a macro or a "
-                "conditional would make the §5.1 pin read another program than the compiler "
-                "builds)")
+                f"{path}:{line}: preprocessor directive `#{body[:60]}` is refused — a "
+                "leaf-authored source may use only `#include` and `#pragma unroll` (no macro, no "
+                "conditional, no other pragma: the gates read one preprocessed pass of the source, "
+                "and a macro or a conditional of its own could make the passes differ)")
     for m in _FORBIDDEN_TOKEN_RE.finditer(code):
         out.append(
             f"{path}:{cpp_lines.line_of(code, m.start())}: `{m.group(0)}` is refused — a "
@@ -192,6 +256,121 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
                 "a leaf-authored source uses only the CUDA keywords "
                 f"{', '.join(f'`{n}`' for n in sorted(RESERVED_IDENTIFIERS_ALLOWED))}")
     return out
+
+
+# --- the compiler's view of a leaf source (issue #782) ----------------------------------------
+
+#: The gates of this language read the compiler's preprocessed view of each leaf source, not its
+#: raw text: the validator builds the `views` mapping (`view_sources`, `view_placeholders`,
+#: `control_file.preprocessed_view_argv`, `compiler_view`) and hands it to every gate that reads
+#: a leaf source.
+READS_COMPILER_VIEW = True
+
+#: The names a gate matches that the driver's headers define as macros (issue #782 M6): the CUDA
+#: keywords a leaf may spell, and `NULL`. Each is replaced by a placeholder before the source is
+#: preprocessed and restored after (`view_placeholders`, `compiler_view`), so `__host__` reads as
+#: `__host__` and not as the attribute it expands to — a program that differs from the build's by
+#: those fixed expansions alone. A leaf cannot spell a placeholder: it is a reserved identifier.
+VIEW_KEEPS: tuple[str, ...] = (*sorted(RESERVED_IDENTIFIERS_ALLOWED), "NULL")
+_PLACEHOLDER_PREFIX = "__spec2science_kw_"
+_PLACEHOLDER_RE = re.compile(rf"\b{_PLACEHOLDER_PREFIX}(\d+)\b")
+_KEPT_NAME_RE = re.compile(r"(?<![\w])(?:" + "|".join(re.escape(n) for n in VIEW_KEEPS) + r")(?!\w)")
+
+
+def view_sources(src_dir: Path, node_key: str) -> list[Path]:
+    """The leaf-authored sources under `src_dir` the gates read, so the ones a view is made of:
+    `leaf_sources`, less the host-rendered runner of a physics node (an `infrastructure` node's
+    runner is the leaf's)."""
+    host_runner = None
+    if not node_key.startswith("infrastructure/"):
+        spec_id = node_key.split("/", 1)[-1].split("@", 1)[0].strip()
+        host_runner = src_dir / f"{spec_id}_runner.cu"
+    return [p for p in leaf_sources(src_dir) if p != host_runner]
+
+
+def view_placeholders(text: str) -> str:
+    """`text` with every CODE occurrence of a `VIEW_KEEPS` name replaced by its placeholder (a
+    comment or a literal is left alone), for the copy the driver preprocesses."""
+    code = cpp_lines.mask(text)
+    out: list[str] = []
+    last = 0
+    for m in _KEPT_NAME_RE.finditer(code):
+        out.append(text[last:m.start()])
+        out.append(f"{_PLACEHOLDER_PREFIX}{VIEW_KEEPS.index(m.group(0))}")
+        last = m.end()
+    out.append(text[last:])
+    return "".join(out)
+
+
+class CompilerViewError(ValueError):
+    """The driver's preprocessed text does not account for the source: the view is refused, never
+    replaced by the raw text."""
+
+
+_LINEMARKER_RE = re.compile(r'^# (?P<line>\d+) "(?P<name>(?:[^"\\]|\\.)*)"(?P<flags>(?: \d+)*)$')
+
+
+def compiler_view(name: str, raw_text: str, output: str) -> str:
+    """The view of the leaf source `raw_text` the gates read, rebuilt from `output`, the driver's
+    preprocessed text of its placeholder copy (`view_placeholders`) compiled as `name` (the path
+    the driver was handed, relative to its working directory).
+
+    Line for line the source's: line `n` of the view is every piece of `output` the driver marked
+    as line `n` of `name` (`# n "name" …`), joined — a macro of a system header that expands
+    inside a source line is printed as fragments, each marked with that line's number and flags
+    `3 4` (issue #782 M5) — the text of other files dropped. A directive line is restored from
+    `raw_text` (an `#include` becomes a line marker), and the placeholders are restored. Comments
+    read as blanks, as the compiler reads them.
+
+    Raises `CompilerViewError` when the markers do not account for the source: a line past the
+    source's end, or no text for the last line that holds code."""
+    raw_lines = raw_text.split("\n")
+    pieces: dict[int, list[str]] = {}
+    current: str | None = None
+    line = 0
+    out_lines = output.split("\n")
+    if out_lines and out_lines[-1] == "":
+        out_lines.pop()
+    for out_line in out_lines:
+        marker = _LINEMARKER_RE.match(out_line)
+        if marker is not None:
+            current = re.sub(r"\\(.)", r"\1", marker.group("name"))
+            line = int(marker.group("line"))
+            continue
+        if current == name:
+            pieces.setdefault(line, []).append(out_line)
+        line += 1
+    if any(number < 1 or number > len(raw_lines) for number in pieces):
+        raise CompilerViewError(
+            f"{name}: the compiler's preprocessed text marks line(s) "
+            f"{sorted(n for n in pieces if n < 1 or n > len(raw_lines))[:5]} of a source of "
+            f"{len(raw_lines)} line(s)")
+    masked_lines = cpp_lines.mask(raw_text).split("\n")
+    directive_lines = {cpp_lines.line_of(raw_text, m.start())
+                       for m in _DIRECTIVE_RE.finditer(cpp_lines.mask(raw_text))}
+    code_lines = [i for i, text in enumerate(masked_lines, start=1)
+                  if text.strip() and i not in directive_lines]
+    if code_lines and max(pieces, default=0) < code_lines[-1]:
+        raise CompilerViewError(
+            f"{name}: the compiler's preprocessed text stops at line {max(pieces, default=0)}, "
+            f"and the source holds code on line {code_lines[-1]}")
+    view_lines: list[str] = []
+    for number, raw_line in enumerate(raw_lines, start=1):
+        if number in directive_lines:
+            view_lines.append(raw_line)
+        else:
+            view_lines.append(" ".join(pieces.get(number, [])))
+    return _PLACEHOLDER_RE.sub(lambda m: VIEW_KEEPS[int(m.group(1))], "\n".join(view_lines))
+
+
+def _view(views: Any, path: Path) -> str:
+    """The view of `path` in `views`; a source the mapping does not hold raises (a host fault —
+    every leaf source has one, or no gate runs)."""
+    try:
+        return views[path]
+    except KeyError:
+        raise KeyError(f"{path}: no compiler view of this source was made (a host fault: the "
+                       "validator makes one for every leaf source before any gate)") from None
 
 
 def leaf_sources(src_dir: Path) -> list[Path]:
@@ -219,17 +398,18 @@ def model_source_gates(
     violations: list[str],
     multidim_spec_id: str | None,
     init_member_ids: Iterable[str],
+    views: Any,
 ) -> None:
-    """The structural gates over one model source.
+    """The structural gates over one model source, `text` its compiler's view (`views`, which
+    holds the view of every leaf source — the lexical rules, `preprocessor_violations`, ran on the
+    raw text before any view was made).
 
     Every node: the case-id-keyed metric floor (a `case_id` comparison beside a literal-indexed
     `metrics[...]`), the literal-metric floor (six or more `metrics[<n>] = <literal>`
-    assignments), and the preprocessor allowlist (`preprocessor_violations`) — the last over EVERY
-    `.cu` under the model's source directory at any depth (`leaf_sources`), because a directive in
-    a file the model or runner includes reaches the gates through it — and the rule that every
-    `.cu` sits at the top level of that directory. On a `problem` node, the three model gates
-    and the member `__init` placement gate (`run_problem_model_gates`; `init_member_ids` the
-    `problem` members whose own §5.1 publishes `__init`)."""
+    assignments), and the rule that every `.cu` under the model's source directory sits at its
+    top level. On a `problem` node, the three model gates and the member `__init` placement gate
+    (`run_problem_model_gates`; `init_member_ids` the `problem` members whose own §5.1 publishes
+    `__init`)."""
     code = cpp_lines.mask(text)
     if _CASE_BRANCH_RE.search(code) and _METRIC_INDEX_RE.search(code):
         violations.append(
@@ -240,19 +420,10 @@ def model_source_gates(
         violations.append(
             f"{model_file}: many literal metric assignments detected "
             f"({literal_like}/{len(assignments)})")
-    # On a physics node the runner is HOST-rendered (`runner.render_runner`) — it is not held to
-    # the leaf's allowlist, and it uses what the allowlist refuses a leaf (`std::_Exit`, a
-    # reserved name). Round 4 of this change's review found every physics node's Generate.gate
-    # refused on that host file, which no leaf can edit. On an `infrastructure` node the leaf
-    # authors the runner, and it is read like any other leaf source.
-    host_runner = (model_file.parent / (model_file.name.removesuffix("_model.cu") + "_runner.cu")
-                   if not node_key.startswith("infrastructure/") else None)
-    for source in leaf_sources(model_file.parent):
-        if source == host_runner:
-            continue
-        source_text = (text if source == model_file
-                       else source.read_text(encoding="utf-8", errors="ignore"))
-        violations.extend(preprocessor_violations(source, source_text))
+    # On a physics node the runner is HOST-rendered (`runner.render_runner`) and is not a leaf
+    # source (`view_sources`); on an `infrastructure` node the leaf authors the runner, and it is
+    # read like any other leaf source.
+    for source in view_sources(model_file.parent, node_key):
         if source.parent != model_file.parent:
             # Build compiles every `.cu` as its own object, and the syntax stage compiles only
             # the top level (the compiler tool takes no path below its directory): a nested one
@@ -266,7 +437,8 @@ def model_source_gates(
                 "translation unit of its own and sits beside the host-rendered header at the top "
                 "of the source directory (move it there, and do not `#include` a `.cu`)")
     run_problem_model_gates(node_key, model_file, text, dep_spec_ids, violations,
-                            multidim_spec_id=multidim_spec_id, init_member_ids=init_member_ids)
+                            multidim_spec_id=multidim_spec_id, init_member_ids=init_member_ids,
+                            views=views)
 
 
 def model_source_not_found_violation(
@@ -599,7 +771,7 @@ def _canonical_type(ctype: str) -> str:
 
 def model_harness_isolation_violations(
     src_dir: Path, model_files: list[Path], spec_id: str,
-    *, allowed_harness_uses: Any = None, forbidden_outputs: Iterable[str] = (),
+    *, allowed_harness_uses: Any = None, forbidden_outputs: Iterable[str] = (), views: Any,
 ) -> list[str]:
     """The isolation gate over a physics node's leaf-authored sources (every `.cu` under `src_dir`
     but the host-rendered runner, by its full path): none includes a harness header or names the
@@ -608,14 +780,16 @@ def model_harness_isolation_violations(
     after `main` (`_LEAF_IO_RE`), or holds a string literal naming a run output
     (`forbidden_outputs`, the file names only the host writes). `allowed_harness_uses` is accepted
     for the neutral caller's sake and must be empty: no harness of this language publishes an
-    operation for a physics source (the Fortran reader's docstring says what it admits)."""
+    operation for a physics source (the Fortran reader's docstring says what it admits). Each
+    source is read as its compiler's view (`views`), so a macro that spells one of these names, or
+    an include that brings one in, is read as the compiler builds it."""
     if allowed_harness_uses:
         raise ValueError("no harness of this language admits a physics-source use")
     violations: list[str] = []
     runner = src_dir / f"{spec_id}_runner.cu"
     others = [p for p in leaf_sources(src_dir) if p != runner and p not in model_files]
     for path in [*model_files, *others]:
-        source = path.read_text(encoding="utf-8", errors="ignore")
+        source = _view(views, path)
         harness_includes = [name for _line, name in quoted_includes(source)
                             if Path(name).name.startswith(HARNESS_ID_PREFIX)]
         code = cpp_lines.strip_preprocessor(cpp_lines.mask(splice_lines(source)))
@@ -680,8 +854,10 @@ def validate_dependency_operations(
     model_files: list[Path],
     dep_spec_ids: list[str],
     violations: list[str],
+    *,
+    views: Any,
 ) -> None:
-    """Each model source uses each direct dependency the way the build links it: it includes the
+    """Each model source (its compiler's view, `views`) uses each direct dependency the way the build links it: it includes the
     dependency's host-rendered header (`"<dep>_model.cuh"`), it defines no `<dep>__*` function
     (a redefinition of the dependency's operation), and it calls at least one `<dep>__*`
     operation from a function body (qualified `<dep>_model::` or not) outside a dead named
@@ -693,7 +869,7 @@ def validate_dependency_operations(
     if not dep_spec_ids:
         return
     for model_file in model_files:
-        text = model_file.read_text(encoding="utf-8", errors="ignore")
+        text = _view(views, model_file)
         includes = {Path(name).name for _line, name in quoted_includes(text)}
         decls = cpp_decls.read(text)
         if decls.errors:
@@ -1551,6 +1727,7 @@ def validate_member_init_placement(
     functions: list[cpp_decls.Function],
     init_member_ids: Iterable[str],
     violations: list[str],
+    views: Any,
 ) -> None:
     """The C++ reading of the Fortran binding's `validate_member_init_placement` (the system
     tier, Part 2; `docs/CONTROLLED_SPEC.md`), over ``functions`` (the source's DEFINED functions,
@@ -1568,9 +1745,9 @@ def validate_member_init_placement(
     - ABSENCE: every token `<member>__init` of the masked source is such a call inside
       `<node>__init`'s body, so a pointer or reference alias (`auto f = &<member>__init;`), an
       actual argument, a declaration and a call from another function are each refused. The C++
-      binding has no import rename, and a macro that respells the name is refused by the
-      preprocessor allowlist (`preprocessor_violations`) before this reads anything — save one
-      a quoted `#include` brings in from the system search path (`TODO.md`);
+      binding has no import rename, and every source is read as its compiler's view (`views`),
+      so a macro that respells the name, or hides a `return` or a `break`, is read expanded, as
+      the compiler builds it (issue #782);
     - the composite's own `<node>__init` token occurs only as the name of a function declaration
       or definition: a call of it from `__step` reaches the member's `__init` from there.
 
@@ -1609,7 +1786,7 @@ def validate_member_init_placement(
     for source in leaf_sources(model_file.parent):
         if source in (model_file, host_runner):
             continue
-        other = cpp_lines.mask(source.read_text(encoding="utf-8", errors="ignore"))
+        other = cpp_lines.mask(_view(views, source))
         for name in sorted({node_init} | {f"{m}__init" for m in init_member_ids}):
             if re.search(rf"(?<![\w]){re.escape(name)}(?!\w)", other):
                 violations.append(
@@ -1662,6 +1839,7 @@ def run_problem_model_gates(
     *,
     multidim_spec_id: str | None,
     init_member_ids: Iterable[str],
+    views: Any,
 ) -> None:
     """The three `problem` model gates over one model source, read once, and the member
     `__init` placement gate (`validate_member_init_placement`) when ``init_member_ids`` names a
@@ -1690,4 +1868,4 @@ def run_problem_model_gates(
         validate_member_init_placement(
             node_spec_id=node_key.split("/", 1)[1].split("@", 1)[0].strip(),
             model_file=model_file, text=text, functions=functions,
-            init_member_ids=init_member_ids, violations=violations)
+            init_member_ids=init_member_ids, violations=violations, views=views)

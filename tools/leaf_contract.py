@@ -61,7 +61,10 @@ from typing import Any, NamedTuple
 # template names `check_ir` where "It" followed the script's sentences (round 2).
 # `leaf-117` (issue #778 follow-up): both language fragments' rule (4) state the member-`__init`
 # path rule.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-117"
+# `leaf-118` (issue #782): the CUDA C++ gate guards and the producer fragment's rule (1) state
+# the quoted-include rule, the two new lexical rules, and that the other static gates read the
+# compiler's preprocessed view.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-118"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

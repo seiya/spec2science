@@ -363,24 +363,30 @@ and the hand-authored runner of an `infrastructure` node's self-test).
   `#include <header>` and `#pragma unroll [<argument>]` (a device-code unroll hint: in a host
   function the host compiler ignores it, and no gate refuses it there), and no other directive — no `#define`, no
   `#if` / `#ifdef` / `#endif`, no other `#pragma`, no line
-  marker — and no `_Pragma` / `__pragma` operator, no `##` and no digraph. Three more rules
-  close the same door from the other side:
+  marker — and no `_Pragma` / `__pragma` operator, no `##` and no digraph, so the source is one
+  text under every flag and compiler pass. More rules close the same door:
   - `#include <...>` names a C++17 standard library header or `cuda_runtime.h` only
-    (`STANDARD_HEADERS`); a bundle or host file is included with `"..."`.
+    (`STANDARD_HEADERS`): outside it, a macro can differ between compiler passes.
+  - `#include "..."` names, by its bare file name, a host header placed beside the source
+    (the node's `<spec_id>_model.cuh` or a dependency's); no other file, a bundle file included.
   - No identifier reserved to the implementation — one starting with `_` and a capital letter,
     or with `__` — except the CUDA keywords `__global__`, `__device__`, `__host__`, `__shared__`,
     `__constant__`, `__managed__`, `__restrict__`, `__launch_bounds__`, `__forceinline__`,
     `__noinline__`, `__syncthreads`, `__syncwarp` and `__func__`
-    (`RESERVED_IDENTIFIERS_ALLOWED`). The toolchain's headers define macros under reserved names,
-    the runtime header the driver includes into every source among them, and such a macro can
-    expand to anything.
-  - No backslash at the end of a line, in a comment or a literal included: a continued comment
-    is read one way by the compiler and another by the static check.
+    (`RESERVED_IDENTIFIERS_ALLOWED`). The toolchain's headers define macros under reserved names
+    that can differ between passes or drop their arguments.
+  - No backslash at the end of a line, in a comment or a literal included: the compiler also
+    joins one followed by blanks, which the check does not, so a name could hide from it.
+  - No line inside a raw string literal starts with `#`: it would read as a line marker.
+  - No trigraph (`??` followed by one of `=`, `/`, `'`, `(`, `)`, `!`, `<`, `>`, `-`), in a
+    comment or a literal included: before C++17 it is replaced first, and `??=` is a `#`.
 
-  The deterministic `Generate.gate` static check refuses each by presence
-  (`tools/backends/language/cuda_cpp/source.py` `preprocessor_violations`): a macro or a
-  conditional would make the §5.1 check read another program than the compiler builds. The host-rendered header is not a leaf source and is not
-  held to this.
+  The deterministic `Generate.gate` static check refuses each by presence, on the source as
+  written and before any other gate (`tools/backends/language/cuda_cpp/source.py`
+  `preprocessor_violations`); a source it refuses is read by no other gate. Every other static
+  gate reads the compiler's preprocessed view of each leaf source (`nvcc -E` with the build's
+  flags), so a standard header's macro reads as it expands. The host-rendered header is not
+  held to these rules.
 - **The syntax stage compiles for the target.** The `Generate.gate` syntax check runs
   `nvcc -std=<toolchain.standard> -arch=<hardware.architecture> -Xcompiler -fsyntax-only -rdc=true -c` over
   every `.cu` of the source directory, each on its own, with the host-rendered header staged
