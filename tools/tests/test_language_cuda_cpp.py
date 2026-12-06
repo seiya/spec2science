@@ -1149,6 +1149,19 @@ class SourceGateTests(unittest.TestCase):
                 with self.subTest(admitted=label):
                     self.assertEqual([], cpp_source.preprocessor_violations(source, text))
 
+    def test_a_physics_node_s_host_runner_is_no_view_source(self) -> None:
+        """`view_sources`: the host renders a physics node's `<spec_id>_runner.cu`, so neither the
+        lexical rules nor a view reads it; an `infrastructure` node's runner is the leaf's
+        (review round 3: returning the host runner too survived every unit row)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            for name in ("p_model.cu", "p_runner.cu", "p_model.cuh"):
+                (src / name).write_text("int x;\n")
+            self.assertEqual([src / "p_model.cu"],
+                             cpp_source.view_sources(src, "problem/p@0.1.0"))
+            self.assertEqual([src / "p_model.cu", src / "p_runner.cu"],
+                             sorted(cpp_source.view_sources(src, "infrastructure/p@0.1.0")))
+
     def test_a_refused_directive_is_quoted_as_written(self) -> None:
         """Issue #782 review round 3 (F3): the refusal quoted the masked body, so a literal in
         the directive read as blanks; the leaf is shown the line it wrote."""
