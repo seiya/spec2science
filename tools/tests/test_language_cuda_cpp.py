@@ -846,6 +846,14 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
         self.assertNotIn("<<<", _POINTWISE_MODEL)
         launched = floor("none", launching)
         self.assertTrue(any("launches a kernel" in v for v in launched), launched)
+        # ... and so does the per-model floor (review round 1): a kernel the view alone defines
+        # is the CUDA the plan asks for.
+        def defining(repo_root, pipeline_dir, language, src_dir, raw):
+            return {p: t.replace("}  // namespace c_model",
+                                 "__global__ void kk(double* x) { x[0] = 0; }\n"
+                                 "}  // namespace c_model")
+                    for p, t in raw.items()}, []
+        self.assertFalse(any("not one kernel" in v for v in floor("cuda", defining)))
 
     def test_every_launch_reads_the_imposed_block_and_none_writes_it(self) -> None:
         """Issue #512 (PR-4c, round 2): a leaf source that launches a kernel must read

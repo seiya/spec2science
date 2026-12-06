@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import contextlib
 import json
 import os
 import re
@@ -147,13 +148,14 @@ def _rewriting_compiler_views(old: str, new: str):
 
 
 def _stub_preprocessor(directory: Path, name: str = "nvcc", *, rewrite: str = "",
-                       fail: str = "") -> Path:
+                       fail: str = "", status: int = 0) -> Path:
     """An executable `<directory>/<name>` standing in for a view-reading language's compiler
     under `-E -o <output> <source>`: it writes a line marker naming the source and then the
     source's text, with `rewrite` (`"old=new"`) applied — so a CLI row runs the REAL view provider
     (`_compiler_views`) where CI installs no compiler, and a row can tell its output from the raw
-    text. With `fail`, it prints that to stderr and exits 1 instead, writing nothing. Returns
-    `directory`, to put first on PATH."""
+    text. With `fail`, it prints that to stderr and exits 1 instead, writing nothing; with
+    `status`, it exits with that status after writing its output. Returns `directory`, to put
+    first on PATH."""
     old, _sep, new = rewrite.partition("=")
     script = directory / name
     script.write_text(
@@ -168,7 +170,8 @@ def _stub_preprocessor(directory: Path, name: str = "nvcc", *, rewrite: str = ""
         "text = open(src, encoding='utf-8').read()\n"
         f"if {old!r}:\n"
         f"    text = text.replace({old!r}, {new!r})\n"
-        "open(out, 'w', encoding='utf-8').write('# 1 \"' + src + '\"\\n' + text)\n",
+        "open(out, 'w', encoding='utf-8').write('# 1 \"' + src + '\"\\n' + text)\n"
+        f"sys.exit({status})\n",
         encoding="utf-8")
     script.chmod(0o755)
     return directory
@@ -22681,6 +22684,110 @@ class GatesReadTheViewTests(unittest.TestCase):
                 self.assertEqual(expected, any("dep_base__scale" in v for v in out), out)
 
 
+class ValidatorHandsTheViewTests(unittest.TestCase):
+    """Issue #782 review round 1: the validator's own wiring — the lexical rules it runs before
+    any view, and the view it hands each backend gate at `post_generate` and `post_execute` —
+    driven through the validator's functions with a provider whose view differs from the raw
+    text (`_rewriting_compiler_views`), the backend gates spied on (`wraps`, so they still run)."""
+
+    _DEP = "dynamics_shallow_water_flux_2d_rusanov_p0"
+    _VIEWED = "int viewed_only_in_the_view;"
+
+    def _problem(self, repo: Path, model_text: str) -> tuple[Any, Path, Path]:
+        from tools.tests.target_fixtures import FORTRAN_CPU, profile_with
+        _create_minimal_execution_tree(
+            repo, dep_spec_id=self._DEP, model_text="module m\nend module m\n",
+            runner_text="program r\nend program r\n", run_command=["x", "y"],
+            extra_sources={"shallow_water2d_model.cu": model_text})
+        install_target_profile(repo, profile_with(
+            FORTRAN_CPU, hardware={"class": "gpu"},
+            toolchain={"language": "cuda_cpp", "compiler": "nvcc", "standard": "c++17"},
+            parallel={"backend": "cuda"}))
+        pipeline_dir = next((repo / "workspace" / "pipelines").glob("*/*/*"))
+        src_dir = pipeline_dir / "source" / "src_20260415_001" / "src"
+        node_dir = next((pipeline_dir / "runs").glob("*/*"))
+        execution = vps.NodeExecution(node_key="problem/shallow_water2d@0.3.0",
+                                      node_dir=node_dir, exec_dir=node_dir,
+                                      pipeline_dir=pipeline_dir)
+        return execution, src_dir, src_dir / "shallow_water2d_model.cu"
+
+    def test_a_lexical_refusal_is_reported_and_no_gate_runs(self) -> None:
+        from tools.backends.language.cuda_cpp import source as cpp_source
+        with tempfile.TemporaryDirectory() as t:
+            repo = Path(t)
+            execution, src_dir, _model = self._problem(repo, "#define X 1\nint k;\n")
+            out: list[str] = []
+            with unittest.mock.patch.object(vps, "_compiler_views") as provider, \
+                    unittest.mock.patch.object(cpp_source, "model_source_gates") as gates:
+                vps._validate_generate_outputs(repo, execution, src_dir, out)
+        self.assertTrue(any("preprocessor directive" in v for v in out), out)
+        provider.assert_not_called()
+        gates.assert_not_called()
+
+    def test_each_gate_is_handed_the_view(self) -> None:
+        from tools.backends.language.cuda_cpp import signatures as cpp_signatures
+        from tools.backends.language.cuda_cpp import source as cpp_source
+        provider = _rewriting_compiler_views("// marker\n", f"// marker\n{self._VIEWED}\n")
+        spied = ((cpp_source, "model_source_gates"),
+                 (cpp_source, "model_harness_isolation_violations"),
+                 (cpp_source, "validate_dependency_operations"),
+                 (cpp_signatures, "generated_source_violations"))
+        for stage in ("_validate_generate_outputs", "_validate_generate_outputs_for_generation"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as t:
+                repo = Path(t)
+                execution, src_dir, model = self._problem(repo, "// marker\nint k;\n")
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(
+                        unittest.mock.patch.object(vps, "_compiler_views", provider))
+                    spies = {name: stack.enter_context(unittest.mock.patch.object(
+                        module, name, wraps=getattr(module, name))) for module, name in spied}
+                    if stage == "_validate_generate_outputs":
+                        vps._validate_generate_outputs(repo, execution, src_dir, [])
+                    else:
+                        vps._validate_generate_outputs_for_generation(
+                            repo, execution, "src_20260415_001", [])
+                expected = ({"model_source_gates"} if stage == "_validate_generate_outputs"
+                            else {name for _module, name in spied})
+                self.assertEqual(expected, {n for n, spy in spies.items() if spy.called})
+                for name in expected:
+                    kwargs = spies[name].call_args.kwargs
+                    self.assertIn(self._VIEWED, kwargs["views"][model], name)
+                gates = spies["model_source_gates"].call_args.kwargs
+                self.assertIn(self._VIEWED, gates["text"])
+
+    def test_a_leaf_runner_is_read_as_its_view_at_both_stages(self) -> None:
+        from tools.tests.target_fixtures import profile_with
+        forbidden = sorted(vps.FORBIDDEN_RUNNER_OUTPUTS)[0]
+        provider = _rewriting_compiler_views("// marker\n", f'const char* f = "{forbidden}";\n')
+        for stage in ("post_generate", "post_execute"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as t:
+                repo = Path(t)
+                install_target_profile(repo, profile_with(
+                    hardware={"class": "gpu"},
+                    toolchain={"language": "cuda_cpp", "compiler": "nvcc", "standard": "c++17"},
+                    parallel={"backend": "cuda"}))
+                pipe = (repo / "workspace/pipelines/infrastructure__harness_x__0.1.0"
+                        / _TARGET_ID / "p1")
+                src = pipe / "source" / "s1" / "src"
+                src.mkdir(parents=True)
+                (src / "harness_x_model.cu").write_text("int m;\n", encoding="utf-8")
+                (src / "harness_x_runner.cu").write_text(
+                    "// marker\nint main() { return 0; }\n", encoding="utf-8")
+                node_dir = pipe / "runs" / "r1" / "infrastructure__harness_x__0.1.0"
+                node_dir.mkdir(parents=True)
+                execution = vps.NodeExecution(node_key="infrastructure/harness_x@0.1.0",
+                                              node_dir=node_dir, exec_dir=node_dir,
+                                              pipeline_dir=pipe)
+                out: list[str] = []
+                with unittest.mock.patch.object(vps, "_compiler_views", provider):
+                    if stage == "post_generate":
+                        vps._validate_generate_outputs_for_generation(repo, execution, "s1", out)
+                    else:
+                        vps._validate_runner_outputs(repo, execution, src, out)
+                self.assertTrue(any("harness_x_runner.cu: forbidden runner output write" in v
+                                    and forbidden in v for v in out), out)
+
+
 class CompilerViewProviderTests(unittest.TestCase):
     """Issue #782 D6–D8: the validator's view provider (`_compiler_views`, `_source_views`) on
     the CLI path and at its seams, where CI installs no CUDA compiler — a stand-in on PATH
@@ -22778,6 +22885,18 @@ class CompilerViewProviderTests(unittest.TestCase):
                              f"{stub}{os.pathsep}{os.environ.get('PATH', '')}")
             self.assertEqual(1, proc.returncode, proc.stdout[-2000:])
             self.assertIn("stand-in: no such header", proc.stdout)
+            # A compiler that writes its output and still exits non-zero failed too (round 1).
+            written = repo / "bin_written"
+            written.mkdir()
+            _stub_preprocessor(written, status=1)
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.dict(
+                    os.environ, {"PATH": f"{written}{os.pathsep}{os.environ.get('PATH', '')}"}):
+                views = vps._source_views(repo, execution, src_dir, "cuda_cpp")
+            vps._COMPILER_VIEW_CACHE.clear()
+            self.assertEqual({}, views.mapping)
+            self.assertTrue(any("could not preprocess" in r and "(exit 1)" in r
+                                for r in views.refusals), views.refusals)
 
     def test_a_source_outside_the_views_raises(self) -> None:
         """D7: a view-reading language's source the mapping does not hold raises (a host
