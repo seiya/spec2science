@@ -3416,6 +3416,14 @@ class MemberInitPlacementTest(unittest.TestCase):
                 "  struct S { static void mem2d__init(int, spec2science::View<double,1>, "
                 "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
                 f"  S::mem2d__init{args};\n"),
+            "a local class's public static member": (
+                "  class C { public: static void mem2d__init(int, spec2science::View<double,1>, "
+                "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
+                f"  C::mem2d__init{args};\n"),
+            "a local union's static member": (
+                "  union U { static void mem2d__init(int, spec2science::View<double,1>, "
+                "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
+                f"  U::mem2d__init{args};\n"),
             "a local struct's declarator": (
                 "  struct X { X(int, spec2science::View<double,1>, double&, int&, bool&, "
                 f"double&, double&) {{}} }} mem2d__init{args};\n"),
