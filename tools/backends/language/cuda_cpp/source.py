@@ -162,7 +162,7 @@ STANDARD_HEADERS: frozenset[str] = frozenset((
     "thread tuple type_traits typeindex typeinfo unordered_map unordered_set utility valarray "
     "variant vector cuda_runtime.h").split())
 _ANGLE_INCLUDE_RE = re.compile(r"^include[^\S\n]*<(?P<name>[^>\n]*)>")
-_QUOTED_INCLUDE_RE = re.compile(r'^include[^\S\n]*"(?P<name>[^"\n]*)"')
+_QUOTED_INCLUDE_CODE_RE = re.compile(r'[^\S\n]*include[^\S\n]*"(?P<name>[^"\n]*)"')
 
 #: The suffix of the headers the host renders and places beside a node's sources (`header.basename`).
 HEADER_SUFFIX = Path(cpp_header.basename("x")).suffix
@@ -231,7 +231,13 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
         body = m.group("body").strip()
         line = cpp_lines.line_of(code, m.start())
         include = _ANGLE_INCLUDE_RE.match(body)
-        quoted = _QUOTED_INCLUDE_RE.match(spliced[m.start("body"):m.end("body")].strip())
+        # The quoted form is told on the CODE of the line (a comment before the name is blank
+        # there, as the compiler reads it) and the name read off the raw text at the same span
+        # (review round 2: told on the raw text, `#include /* c */ "nv/target"` matched neither
+        # this nor the refusal below).
+        quoted_code = _QUOTED_INCLUDE_CODE_RE.match(code, m.start("body"), m.end("body"))
+        quoted = (None if quoted_code is None
+                  else spliced[quoted_code.start("name"):quoted_code.end("name")])
         if include and include.group("name").strip() not in STANDARD_HEADERS:
             out.append(
                 f"{path}:{line}: `#include <{include.group('name')[:60]}>` is refused — a "
@@ -239,7 +245,7 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
                 "`cuda_runtime.h` with `<...>` (another header may hold a macro that expands "
                 "differently in the host pass and in each device pass the build preprocesses)")
         elif quoted is not None and _ALLOWED_DIRECTIVE_RE.match(body):
-            refusal = _quoted_include_refusal(path, line, quoted.group("name"))
+            refusal = _quoted_include_refusal(path, line, quoted)
             if refusal is not None:
                 out.append(refusal)
         elif not _ALLOWED_DIRECTIVE_RE.match(body):

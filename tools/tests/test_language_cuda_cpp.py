@@ -1071,6 +1071,10 @@ class SourceGateTests(unittest.TestCase):
             refused = {
                 "a system-path fallback": '#include "thrust/detail/preprocessor.h"\n',
                 "a target header": '#include "nv/target"\n',
+                # Review round 2: a comment before the name is blank to the compiler.
+                "a target header behind a comment": '#include /* c */ "nv/target"\n',
+                "a comment before the keyword": '#/**/include "nv/target"\n',
+                "a library header, no space": '#include/**/"thrust/x.h"\n',
                 "a directory part, present": '#include "sub/x.cuh"\n',
                 "a directory part under a library name": '#include "thrust/a.cuh"\n',
                 "a backslash directory": '#include "sub\\x.cuh"\n',
@@ -1095,6 +1099,8 @@ class SourceGateTests(unittest.TestCase):
             admitted = {
                 "the node's own header": '#include "p_model.cuh"\n',
                 "a dependency's header": '#  include "dep_model.cuh"\n',
+                "a header with comments around its name":
+                    '#include /* the surface */ "p_model.cuh" // published\n',
                 "a question mark pair before another character": "int y = a ?? b;\nbool z = c ?: d;\n",
                 "an escaped pair": 'const char* s = "?\\?=";\n',
                 "a raw string whose first line holds a hash": 'auto s = R"(# not a line)";\n',
