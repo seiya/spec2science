@@ -1149,6 +1149,13 @@ class SourceGateTests(unittest.TestCase):
                 with self.subTest(admitted=label):
                     self.assertEqual([], cpp_source.preprocessor_violations(source, text))
 
+    def test_a_refused_directive_is_quoted_as_written(self) -> None:
+        """Issue #782 review round 3 (F3): the refusal quoted the masked body, so a literal in
+        the directive read as blanks; the leaf is shown the line it wrote."""
+        found = cpp_source.preprocessor_violations(Path("x.cu"), '#define A "q"\n')
+        self.assertEqual(1, len(found), found)
+        self.assertIn('`#define A "q"`', found[0])
+
     def test_a_digit_separator_in_a_number_starting_with_a_dot(self) -> None:
         text = "x = .5'0; y = 1e+1'0; int z{0};\n"
         self.assertEqual(text, cpp_lines.mask(text))

@@ -252,7 +252,8 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
                 out.append(refusal)
         elif not _ALLOWED_DIRECTIVE_RE.match(body):
             out.append(
-                f"{path}:{line}: preprocessor directive `#{body[:60]}` is refused — a "
+                f"{path}:{line}: preprocessor directive "
+                f"`#{spliced[m.start('body'):m.end('body')].strip()[:60]}` is refused — a "
                 "leaf-authored source may use only `#include` and `#pragma unroll` (no macro, no "
                 "conditional, no other pragma: the gates read one preprocessed pass of the source, "
                 "and a macro or a conditional of its own could make the passes differ)")
