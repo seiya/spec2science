@@ -116,9 +116,23 @@ class HostRoutesTests(unittest.TestCase):
             "recorded_at_utc": self._rows()[0]["recorded_at_utc"], "agent_run_id": "arid-1",
             "target": f"127.0.0.1:{self.upstream.port}", "allowed": True}])
 
-    def test_a_target_host_is_compared_lower_cased(self) -> None:
-        self.assertEqual(leaf_netns.parse_connect_target(b"CONNECT API.Anthropic.COM:443 HTTP/1.1"),
-                         "api.anthropic.com:443")
+    def test_a_target_is_admitted_logged_and_dialled_lower_cased(self) -> None:
+        # A host name in any case is admitted, logged and dialled as its lower-cased form. The
+        # dial is captured and sent to the loopback upstream, so no name is resolved.
+        self._routes(endpoints=["provider.example.invalid:443"])
+        real = socket.create_connection
+        dialled: list = []
+
+        def dial(address, *a, **kw):
+            dialled.append(address)
+            return real(("127.0.0.1", self.upstream.port), *a, **kw)
+        with mock.patch.object(leaf_netns.socket, "create_connection", dial):
+            c = self._client()
+            c.sendall(b"CONNECT PROVIDER.Example.INVALID:443 HTTP/1.1\r\n\r\nping")
+            self.assertIn(b"200 Connection Established", _recv_until(c, b"echo:ping"))
+        self.assertEqual(dialled, [("provider.example.invalid", 443)])
+        self.assertEqual([(r["target"], r["allowed"]) for r in self._rows()],
+                         [("provider.example.invalid:443", True)])
 
     def test_a_connect_to_another_target_is_refused_and_logged(self) -> None:
         self._routes(endpoints=["api.example.invalid:443"])
