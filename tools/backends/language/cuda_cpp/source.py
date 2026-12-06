@@ -221,7 +221,9 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
             "a literal or a comment either")
     for start, _stop, contents in cpp_lines.literal_spans(text):
         for offset, line in enumerate(contents.split("\n")[1:], start=1):
-            if line.lstrip(" \t\f\v").startswith("#"):
+            # Column 0 only: the view reads a line marker there alone (`_LINEMARKER_RE`); an
+            # indented `#` line came back as the literal's text from nvcc (review round 4).
+            if line.startswith("#"):
                 out.append(
                     f"{path}:{cpp_lines.line_of(text, start) + offset}: a line of a raw string "
                     "literal starts with `#` — refused: the compiler's preprocessed text prints "

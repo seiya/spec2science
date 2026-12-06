@@ -1139,7 +1139,6 @@ class SourceGateTests(unittest.TestCase):
                 "a byte-order mark": "\ufeff#include <nv/target>\nint x;\n",
                 "a NUL": "int x;\n\x00#include <nv/target>\n",
                 "a raw-string line marker": 'const char* s = R"(a\n# 3 \"p_model.cu\"\nb)";\n',
-                "a raw-string line after blanks": 'auto s = R"x(a\n \t#x\n)x";\n',
                 # Review round 3: what follows a number ending in `R` is an ordinary string, so
                 # the directive on the next line is the compiler's, and the rules'.
                 "a directive after a number-prefixed quote":
@@ -1159,6 +1158,9 @@ class SourceGateTests(unittest.TestCase):
                 "an escaped pair": 'const char* s = "?\\?=";\n',
                 "a raw string whose first line holds a hash": 'auto s = R"(# not a line)";\n',
                 "a raw string over lines with no leading hash": 'auto s = R"(a\nb # c\n)";\n',
+                # Review round 4: the view reads a marker in column 0 only.
+                "a raw-string line with a hash after blanks":
+                    'auto s = R"x(a\n \t# 9 "p_model.cu"\n)x";\n',
                 "an ordinary string holding a hash": 'auto s = "# 1 \\"p_model.cu\\"";\n',
             }
             for label, text in admitted.items():
