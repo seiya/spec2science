@@ -94,6 +94,29 @@ class MaskTests(unittest.TestCase):
                 self.assertEqual(text, cpp_lines.mask(text))
         self.assertEqual("y = x2' '; int k;\n", cpp_lines.mask("y = x2'0'; int k;\n"))
 
+    def test_identifiers_and_numbers_are_tokenized_forward(self) -> None:
+        """Issue #782 review round 3: a raw-string prefix was told by the character before it and
+        a separator by its alphanumeric neighbours, so `1.R"(` and `a$R"(` (a pp-number or an
+        identifier ending in `R`, then an ordinary string) opened a raw string that blanked
+        the rest of the source, and `1_'0` opened a character literal. `mask` now consumes a
+        whole identifier or pp-number before it looks at a quote, as the compiler does."""
+        kept = ("[[x::y(1_'0)]] int a;\nint hidden;\n", "x = 0x1'f + 1'_a; int k;\n",
+                "auto x = 1e+R; int k;\n")
+        for text in kept:
+            with self.subTest(text=text):
+                self.assertEqual(text, cpp_lines.mask(text))
+        cases = {
+            '#pragma unroll 1.R"(\nint hidden;\n': '#pragma unroll 1.R" \nint hidden;\n',
+            '[[x::y(a$R"()]] int a;\nint hidden;\n': '[[x::y(a$R"           \nint hidden;\n',
+            '[[x::y(1e+R"()]] int a;\nint hidden;\n': '[[x::y(1e+R"           \nint hidden;\n',
+            # A raw string after a separate token stays one.
+            'a = b.R"(x)" + (\'1\'R"(y)"); int k;\n': 'a = b.R"( )" + (\' \'R"( )"); int k;\n',
+            'f(u8R"x(q)x", LR"(r)", u"s"); int k;\n': 'f(u8R"x( )x", LR"( )", u" "); int k;\n',
+        }
+        for text, masked in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(masked, cpp_lines.mask(text))
+
     def test_a_continued_line_comment_continues(self) -> None:
         text = "// a comment \\\nstill { comment\nint x;\n"
         masked = cpp_lines.mask(text)
@@ -1101,6 +1124,10 @@ class SourceGateTests(unittest.TestCase):
                 "a NUL": "int x;\n\x00#include <nv/target>\n",
                 "a raw-string line marker": 'const char* s = R"(a\n# 3 \"p_model.cu\"\nb)";\n',
                 "a raw-string line after blanks": 'auto s = R"x(a\n \t#x\n)x";\n',
+                # Review round 3: what follows a number ending in `R` is an ordinary string, so
+                # the directive on the next line is the compiler's, and the rules'.
+                "a directive after a number-prefixed quote":
+                    '#pragma unroll 1.R"("\n#include <stdio.h>\nint x;\n',
             }
             for label, text in refused.items():
                 with self.subTest(refused=label):

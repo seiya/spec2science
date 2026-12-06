@@ -30,21 +30,28 @@ def _blank(text: str) -> str:
     return "".join("\n" if ch == "\n" else " " for ch in text)
 
 
-def _starts_a_number_before(text: str, first: int, end: int) -> bool:
-    """Whether a pp-number begins somewhere in `text[first:end]` — a run of letters, digits, `_`,
-    `.` and `'` — when the run is tokenized from `first`: a digit, or a `.` followed by a digit,
-    begins one (and it runs to `end`), an identifier is skipped whole."""
-    pos = first
-    while pos < end:
-        c = text[pos]
-        if c.isdigit() or (c == "." and pos + 1 < len(text) and text[pos + 1].isdigit()):
-            return True
-        if c.isalpha() or c == "_":
-            while pos < end and (text[pos].isalnum() or text[pos] == "_"):
-                pos += 1
-            continue
-        pos += 1
-    return False
+def _ident(c: str) -> bool:
+    """A character the compiler continues an identifier or a pp-number with (`$` is GCC's)."""
+    return c.isalnum() or c in "_$"
+
+
+def _number_end(text: str, i: int) -> int:
+    """The end of the pp-number that starts at `i` (a digit, or a `.` before one): identifier
+    characters and `.`, a `'` followed by an identifier character (a digit separator — `1'000`,
+    `1_'0`), and a sign after `e`, `E`, `p` or `P`."""
+    n = len(text)
+    j = i + 1
+    while j < n:
+        c = text[j]
+        if c in "+-" and text[j - 1] in "eEpP":
+            j += 1
+        elif c == "'" and j + 1 < n and _ident(text[j + 1]):
+            j += 2
+        elif _ident(c) or c == ".":
+            j += 1
+        else:
+            break
+    return j
 
 
 def mask(text: str) -> str:
@@ -77,37 +84,35 @@ def mask(text: str) -> str:
             out.append(_blank(text[i:j]))
             i = j
             continue
-        raw = _RAW_OPEN.match(text, i) if ch in "uULR" else None
-        if raw is not None and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
-            close = ")" + raw.group(1) + '"'
-            end = text.find(close, raw.end())
-            j = n if end < 0 else end + len(close)
-            body_end = n if end < 0 else end
-            out.append(text[i:raw.end()])
-            out.append(_blank(text[raw.end():body_end]))
-            out.append(text[body_end:j])
+        # Identifiers and pp-numbers are consumed whole, forward, as the compiler tokenizes: a
+        # raw-string prefix is one only at an identifier's start, and a `'` inside a number
+        # (`1'000`, `.5'0`, `1_'0`) is a separator, not a literal. Telling either by the
+        # characters BEFORE it read `1.R"(` and `a$R"(` as raw strings and `1_'0` as a
+        # literal, each blanking text the compiler compiles (issue #782 review rounds 2-3).
+        if ch.isdigit() or (ch == "." and i + 1 < n and text[i + 1].isdigit()):
+            j = _number_end(text, i)
+            out.append(text[i:j])
+            i = j
+            continue
+        if _ident(ch):
+            raw = _RAW_OPEN.match(text, i) if ch in "uULR" else None
+            if raw is not None:
+                close = ")" + raw.group(1) + '"'
+                end = text.find(close, raw.end())
+                j = n if end < 0 else end + len(close)
+                body_end = n if end < 0 else end
+                out.append(text[i:raw.end()])
+                out.append(_blank(text[raw.end():body_end]))
+                out.append(text[body_end:j])
+                i = j
+                continue
+            j = i + 1
+            while j < n and _ident(text[j]):
+                j += 1
+            out.append(text[i:j])
             i = j
             continue
         if ch in "\"'":
-            # A `'` inside a pp-number is a digit separator (`1'000'000`, `.5'0`, `1e+1'0`), not a
-            # literal: walk back over the digits, letters, `_`, `.` and `'` before it and require
-            # what that reaches to START like a number — a digit, or a `.` followed by a digit.
-            # The walk does not cross a sign: a separator never follows an exponent's sign without
-            # a digit between, so stopping there still starts on a digit, and crossing one read
-            # `e+1'0` (a variable `e` plus `1'0`) as a number starting with `e` — the quote then
-            # opened a literal that blanked the rest of the line (round 3 of this change's review;
-            # the `.5'0` start is round 2's, the same blanking).
-            # The run is then tokenized FORWARD, as the compiler does: an identifier at its head
-            # (`return.5'0` is `return` and the pp-number `.5'0`, issue #782 review round 2)
-            # is a token of its own, and a pp-number starting after it still holds the quote.
-            if ch == "'" and i > 0 and text[i - 1].isalnum() and i + 1 < n and text[i + 1].isalnum():
-                prev = i - 1
-                while prev >= 0 and (text[prev].isalnum() or text[prev] in "_.'"):
-                    prev -= 1
-                if _starts_a_number_before(text, prev + 1, i):
-                    out.append(ch)
-                    i += 1
-                    continue
             j = i + 1
             while j < n and text[j] != ch and text[j] != "\n":
                 j += 2 if text[j] == "\\" else 1
