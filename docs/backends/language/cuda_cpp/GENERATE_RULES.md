@@ -62,10 +62,11 @@ fails only at the dependent's link.
 - **A member's `__init` is called from `<spec_id>__init` and named nowhere else**
   (`phase_02_generate.md` §2-1). If a dependency `problem` publishes `<member>__init`, the
   body of `<spec_id>__init` (in namespace `<spec_id>_model`) calls `<member>__init(...)` on
-  every path: a `<member>_model::<member>__init(...);` statement at the top level of that body,
-  outside every block, `if`, loop, `switch`, `try`, lambda and expression and not in a
-  function-try-block, with no `return` or `goto` before it (a lambda's own `return` included)
-  and no local `struct`, `class` or `union` before it; any other token
+  every path: a `<member>_model::<member>__init(...);` statement (that namespace spelled, `::`
+  before it allowed) at the top level of that body, outside every block, `if`, `else`, loop,
+  `switch`, `try`, lambda and expression, the first statement there that names
+  `<member>__init`, with no `return` or `goto` before it (a lambda's own `return` included);
+  no function of the model is a function-try-block; any other token
   `<member>__init` is refused (a call elsewhere, an alias, an argument, a declaration), and
   `<spec_id>__init` appears only as the name of its own declaration.
 - No leaf source — the model and every helper included — includes or names the harness, or names

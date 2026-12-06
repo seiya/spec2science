@@ -1462,33 +1462,38 @@ def _validate_problem_metric_only_scalar_kernel(
             "array inputs or update loops")
 
 
-#: What, written before the member's `__init` call or inside its own item, makes the call not
-#: count: `return` or `goto`, which carry control past it, and a local `struct`, `class` or
-#: `union`, whose member can take the call's name (`struct S { static void <member>__init(…)
-#: {…} }; S::<member>__init(…);`, or a declarator spelled like the call; issue #778 follow-up
-#: review round 1). Deliberately not here: `throw`, `exit`, `abort`, `std::terminate` (an
-#: exception that escapes `__init`, or a process exit, ends the run, and a run that ends before
-#: its captures certifies nothing; a handler inside `__init` sits in a `try` block, which is not
-#: top level, or in a function-try-block, which `validate_member_init_placement` refuses);
-#: `longjmp` (it jumps back to an earlier `setjmp`, never forward); `co_return` (a `void`
-#: coroutine does not compile without a promise type); an infinite loop (it hangs the run, so no
-#: verdict).
-_INIT_PATH_BLOCKER_RE = re.compile(r"\b(?:return|goto|struct|class|union)\b")
+#: `return` or `goto`: written in `<node>__init` before the member's `__init` call, or inside
+#: the call's own statement, it can carry control past the call. Deliberately not here: `throw`,
+#: `exit`, `abort`, `std::terminate` (an exception that escapes `__init`, or a process exit, ends
+#: the run, and a run that ends before its captures certifies nothing; a handler inside `__init`
+#: sits in a `try` block, which is not top level, or in a function-try-block, which
+#: `_has_function_try_block` refuses); `longjmp` (it jumps back to an earlier `setjmp`, never
+#: forward); `co_return` (a `void` coroutine does not compile without a promise type); an
+#: infinite loop (it hangs the run, so no verdict).
+_INIT_PATH_TRANSFER_RE = re.compile(r"\b(?:return|goto)\b")
 
 
-def _member_init_on_every_path(body: str, member_init: str) -> bool:
+def _member_init_on_every_path(body: str, member: str) -> bool:
     """Whether ``body`` (a function body: masked, its directive lines and dead named lambdas
-    blanked) calls ``member_init`` on every path through it: as an item at its TOP LEVEL that
-    begins with `[::][<ns>::]<member_init>(`, with no `return`, `goto` or local type
-    (`_INIT_PATH_BLOCKER_RE`) in it or in any item before it, at any depth.
+    blanked) calls `<member>__init` on every path through it: the FIRST item at its top level
+    that names `<member>__init` begins with the qualified call `[::]<member>_model::<member>__init(`,
+    and no item up to and including it holds a `return` or `goto` (`_INIT_PATH_TRANSFER_RE`), at
+    any depth.
 
     A top-level item ends at a `;` at bracket depth 0, or at the `}` closing a `{` opened at depth
-    0, so a call inside a block, an `if`, a loop (its header included), a `switch`, a `try`, a
-    lambda or an expression is part of a larger item that begins with something else and does
-    not count; neither does a labelled call (`L: call;`) or `(void)call;`. Splitting an
-    `if (c) {…} else …` in two only refuses more. What follows the call in its item is not read:
-    an expression statement that begins with a call evaluates it (issue #778 follow-up)."""
-    call = re.compile(rf"\s*(?:::\s*)?(?:\w+\s*::\s*)*{re.escape(member_init)}\s*\(")
+    0, so a call inside a block, an `if` or `else`, a loop (its header included), a `switch`, a
+    `try`, a lambda or an expression (`sizeof` included) is part of an item that begins with
+    something else; so is a labelled call and `(void)call;`. Reading the FIRST item that names
+    the function, and requiring the member's namespace on the call, is what keeps a block-scope
+    holder of the name from answering: a local class whose member is `<member>__init`, a variable
+    or functor declared `<member>__init`, and a declarator spelled like an unqualified call each
+    name it in an item that is not the qualified call, or before it (issue #778 follow-up review
+    rounds 1 and 2). What follows the call in its item is not read: an expression statement that
+    begins with a call evaluates it."""
+    member_init = f"{member}__init"
+    name = re.compile(rf"(?<![\w]){re.escape(member_init)}(?!\w)")
+    call = re.compile(
+        rf"\s*(?:::\s*)?{re.escape(member)}_model\s*::\s*{re.escape(member_init)}\s*\(")
     depth, start = 0, 0
     items: list[str] = []
     for index, ch in enumerate(body):
@@ -1503,10 +1508,35 @@ def _member_init_on_every_path(body: str, member_init: str) -> bool:
             items.append(body[start:index + 1])
             start = index + 1
     for item in items:
-        if _INIT_PATH_BLOCKER_RE.search(item):
+        if _INIT_PATH_TRANSFER_RE.search(item):
             return False
-        if call.match(item):
-            return True
+        if name.search(item):
+            return call.match(item) is not None
+    return False
+
+
+def _has_function_try_block(code: str) -> bool:
+    """Whether ``code`` (masked, its directive lines blanked) holds a function-try-block: a `catch` handler that
+    opens at namespace scope (every brace around it a `namespace` or `extern` block). Such a
+    function is read as its `try` block's body, so its handler can catch a `throw` before the
+    member's `__init` call — written there or in a helper it calls — and return normally (issue
+    #778 follow-up review round 1). Found by its handler rather than by the function's name,
+    which an attribute or a `noexcept(...)` between the name and the `try` hid (round 2)."""
+    scopes: list[bool] = []
+    start = 0
+    for index, ch in enumerate(code):
+        if ch == "{":
+            head = code[start:index].strip()
+            if all(scopes) and re.match(r"catch\b", head):
+                return True
+            scopes.append(re.match(r"(?:inline\s+)?namespace\b|extern\b", head) is not None)
+            start = index + 1
+        elif ch == "}":
+            if scopes:
+                scopes.pop()
+            start = index + 1
+        elif ch == ";":
+            start = index + 1
     return False
 
 
@@ -1524,13 +1554,14 @@ def validate_member_init_placement(
     dead named lambdas blanked) and the masked source with its preprocessor lines kept:
 
     - PRESENCE: the body of `<node>__init` in namespace `<model stem>` — the definition the §5.1
-      pin binds and the driver calls — calls `<member>__init(...)` (qualified or not) on every
-      path through it (`_member_init_on_every_path`): as a statement at the top level of that
-      body, with no `return`, `goto` or local `struct` / `class` / `union` before it, and not in
-      a function-try-block. A call matched by its text alone was satisfied by
-      `if (false) { call; }`, by a `return` before the call, by a lambda never invoked, by a
-      same-named `__init` in another namespace, by a local class's static member of the
-      call's name, and by a `throw` a function-try-block catches (issue #778 follow-up);
+      pin binds and the driver calls — calls `<member>_model::<member>__init(...)` on every path
+      through it (`_member_init_on_every_path`): as the first statement at the top level of
+      that body that names `<member>__init`, with no `return` or `goto` before it, and the model
+      holds no function-try-block (`_has_function_try_block`). A call matched by its text alone
+      was satisfied by `if (false) { call; }`, by a `return` before the call, by a lambda never
+      invoked, by a same-named `__init` in another namespace, by a block-scope holder of the
+      name (a local class's member, a variable or functor, a declarator), and by a `throw` a
+      function-try-block catches (issue #778 follow-up);
     - ABSENCE: every token `<member>__init` of the masked source is such a call inside
       `<node>__init`'s body, so a pointer or reference alias (`auto f = &<member>__init;`), an
       actual argument, a declaration and a call from another function are each refused. The C++
@@ -1562,14 +1593,7 @@ def validate_member_init_placement(
             f"occurrence(s), {declared} declaration(s)): the model never calls or references its "
             f"own `__init` — the driver calls it once per case, and a call from `__step` or any "
             f"other function reaches the member's `__init` from there.")
-    # A function-try-block (`void <node>__init(...) try { ... } catch (...) { ... }`) is read as
-    # its `try` block's body, so a `throw` before the call, or from a helper, would skip a
-    # top-level call and return normally (issue #778 follow-up review round 1).
-    function_try = False
-    for match in re.finditer(rf"(?<![\w]){re.escape(node_init)}\s*\(", code):
-        close = _close_paren(code, match.end() - 1)
-        if re.match(r"[^;{}]*\btry\b", code[close + 1:]):
-            function_try = True
+    function_try = _has_function_try_block(cpp_lines.strip_preprocessor(code))
     host_runner = model_file.with_name(model_file.name.removesuffix("_model.cu") + "_runner.cu")
     for source in leaf_sources(model_file.parent):
         if source in (model_file, host_runner):
@@ -1592,15 +1616,16 @@ def validate_member_init_placement(
                 f"defines no `{node_init}`: a composite whose member publishes `__init` defines "
                 f"`{node_init}` (its §5.1 publishes it) and calls `{member_init}(...)` there.")
             continue
-        if function_try or not any(_member_init_on_every_path(fn.body, member_init)
+        if function_try or not any(_member_init_on_every_path(fn.body, member)
                                    for fn in inits if fn.namespace == (model_file.stem,)):
             violations.append(
                 f"{model_file}: `{node_init}` does not call `{member_init}(...)` on every path: "
-                f"write the call as a statement at the top level of `{node_init}`'s body in "
-                f"namespace `{model_file.stem}` — not inside a block, an `if`, a loop, a lambda "
-                f"or an expression, and not in a function-try-block — with no `return` or "
-                f"`goto` before it (a lambda's own `return` included: define a helper lambda "
-                f"after the call) and no local `struct`, `class` or `union` before it.")
+                f"write `{member}_model::{member_init}(...);` as a statement at the top level "
+                f"of `{node_init}`'s body in namespace `{model_file.stem}` — not inside a "
+                f"block, an `if` or `else`, a loop, a lambda or an expression, and not in a "
+                f"function-try-block (no function of the model is one) — as the first statement "
+                f"that names `{member_init}`, with no `return` or `goto` before it (a lambda's "
+                f"own `return` included: define a helper lambda after the call).")
         calls_in_init = sum(len(callee.findall(fn.body)) for fn in inits)
         total = len(token.findall(code))
         if total != calls_in_init:

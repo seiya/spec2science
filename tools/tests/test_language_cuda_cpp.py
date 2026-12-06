@@ -3431,6 +3431,18 @@ class MemberInitPlacementTest(unittest.TestCase):
                 "  struct F { F(int) {} void operator()(int, spec2science::View<double,1>, "
                 "double&, int&, bool&, double&, double&) const {} };\n"
                 f"  F mem2d__init(0);\n  mem2d__init{args};\n"),
+
+            # review round 2: a keyword before a `::`-qualified call, a variable holding the
+            # name, an enum declarator, and the unqualified spelling
+            "a globally qualified else branch": (
+                f"  if (nx > 0) {{ dt = 1; }} else ::mem2d_model::mem2d__init{args};\n"),
+            "an empty if, then else": f"  if (nx > 0) ; else ::mem2d_model::mem2d__init{args};\n",
+            "a sizeof operand": f"  (void)nx;\n  sizeof ::mem2d_model::mem2d__init{args};\n",
+            "a lambda variable": (
+                "  auto mem2d__init([&](int, spec2science::View<double,1>, double&, int&, bool&, "
+                f"double&, double&) {{ dt = 1; }});\n  mem2d__init{args};\n"),
+            "an enum declarator": f"  enum E {{ A }} mem2d__init((E(nx)));\n  dt = 1;\n",
+            "unqualified": f"  mem2d__init{args};\n",
         }
         for label, replacement in refused.items():
             with self.subTest(refused=label):
@@ -3467,6 +3479,29 @@ class MemberInitPlacementTest(unittest.TestCase):
         found = self._gates(trying)
         self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
                             for v in found), found)
+        # Review round 2: a functor type at namespace scope, and a function-try-block the name
+        # does not lead to (an attribute or a `noexcept(...)` with braces between them, a
+        # prototype first, a function-try-block on another function).
+        functor = self.BASE.replace(
+            "namespace comp2d_model {\n",
+            "namespace comp2d_model {\nnamespace { struct F { F(int) {} void operator()(int, "
+            "spec2science::View<double,1>, double&, int&, bool&, double&, double&) const {} }; }\n"
+        ).replace(self.CALL, f"  F mem2d__init(0);\n  mem2d__init{args};\n  dt = 1;\n")
+        tried = {
+            "an attribute": trying.replace("void comp2d__init(", "void comp2d__init [[maybe_unused]] ("),
+            "a noexcept with braces": trying.replace(") try {", ") noexcept(int{0} != 0) try {"),
+            "a prototype first": trying.replace(
+                "namespace comp2d_model {\n", f"namespace comp2d_model {{\nvoid comp2d__init({params});\n"),
+            "another function": self.BASE.replace(
+                "void comp2d__step", "void helper(double& d) try { d = 0; } catch (...) { d = 1; }\n"
+                "void comp2d__step"),
+        }
+        for label, text in {"a namespace-scope functor": functor, **tried}.items():
+            with self.subTest(refused=label):
+                self.assertNotIn(text, (self.BASE, trying))
+                found = self._gates(text)
+                self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                                    for v in found), found)
         admitted = {
             "after an if": f"  if (nx > 0) {{ dt = 1; }}\n  {call}\n",
             "a return after": f"  {call}\n  if (nx < 0) return;\n",
@@ -3475,6 +3510,9 @@ class MemberInitPlacementTest(unittest.TestCase):
             "a comment naming return": f"  // return early? no\n  {call}\n",
             "a literal naming goto": f'  const char* why = "goto";\n  (void)why;\n  {call}\n',
             "a throw before": f"  if (nx < 0) throw 1;\n  {call}\n",
+            "a try block before": f"  try {{ dt = 1; }} catch (...) {{ dt = 0; }}\n  {call}\n",
+            "an enum class before": f"  enum class Mode {{ A, B }};\n  (void)Mode::A;\n  {call}\n",
+            "a local struct before": f"  struct Plan {{ int n; }};\n  Plan p{{nx}};\n  (void)p;\n  {call}\n",
             "an identifier spelling return": f"  int returned = 0;\n  (void)returned;\n  {call}\n",
             "a comma after": f"  mem2d_model::mem2d__init{args}, dt = dt;\n",
         }
