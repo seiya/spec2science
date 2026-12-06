@@ -524,7 +524,7 @@ Optional flows:
 
 When a `node` is fail-closed with `dependency_not_ready` (its detail opens `direct_dependency_compile_readiness_not_pass` before Compile and `dependency_readiness_detail_not_pass:<key>` before a later phase, then, when the check can resolve them, names each dependency that is not ready; §3-1) because its dependency nodes have not been compiled/built/validated yet, there are two ways forward:
 
-1. Run the core workflow for each dependency node manually (bottom-up: components → problem), then run the target. A `profile` is not a node and is never run (issue #175).
+1. Run the core workflow for each dependency node manually (bottom-up: components → problem), then run the target. A `profile` is not a node and is never run (issue #175). Nothing checks an adopting `spec` against a `profile`'s application conditions (`docs/CONTROLLED_SPEC.md` §Required sections of a `profile spec`, item 2): a closure resolves with a `profile` whose conditions the node does not meet ([issue #719](https://github.com/seiya/spec2science/issues/719)).
 2. Run the target with `--with-deps`, which resolves the target's transitive dependency closure (`deps.yaml` + `spec_catalog.yaml`) and runs each not-yet-ready dependency node bottom-up (one orchestration per node) before the target. For a target mapped to a batch-scheduled execution site, each member's `Build` and its `Validate.execute` are separate jobs, so every member waits in the site's queue twice (issue #333).
 
 ```bash
