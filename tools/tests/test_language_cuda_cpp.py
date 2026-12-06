@@ -118,6 +118,9 @@ class MaskTests(unittest.TestCase):
             '[[ns::a("s"R"( ")]] int v = 0;\nint k;\n': '[[ns::a(" "R"  ")]] int v = 0;\nint k;\n',
             'z(R"(a)"R"(b" Q ")"); int k;\n': 'z(R"( )"R"  " Q " "); int k;\n',
             'x = \'a\'_km + "s"_sv; int k;\n': 'x = \' \'_km + " "_sv; int k;\n',
+            # A non-ASCII identifier character `isalnum` rejects (review round 4).
+            '[[ns::a(\u00a8R"( ")]] int v = 0;\nint k;\n': '[[ns::a(\u00a8R"  ")]] int v = 0;\nint k;\n',
+            '[[ns::a(x\u0301R"( ")]] int v;\nint k;\n': '[[ns::a(x\u0301R"  ")]] int v;\nint k;\n',
             'f(u8R"x(q)x", LR"(r)", u"s"); int k;\n': 'f(u8R"x( )x", LR"( )", u" "); int k;\n',
             # A sign continues a number only after an exponent letter, and a `'` only before
             # an identifier character (checked against `g++ -E`).

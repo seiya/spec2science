@@ -31,8 +31,11 @@ def _blank(text: str) -> str:
 
 
 def _ident(c: str) -> bool:
-    """A character the compiler continues an identifier or a pp-number with (`$` is GCC's)."""
-    return c.isalnum() or c in "_$"
+    """A character the compiler continues an identifier or a pp-number with (`$` is GCC's). Every
+    non-ASCII character counts: `isalnum` is false for some the compiler accepts (`¨`, a combining
+    accent), which then split an identifier ending in `R` before a quote (issue #782 review
+    round 4), and one it does not accept outside a literal fails the build."""
+    return c.isalnum() or c in "_$" or ord(c) > 127
 
 
 def _number_end(text: str, i: int) -> int:
