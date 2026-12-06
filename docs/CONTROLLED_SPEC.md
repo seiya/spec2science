@@ -135,7 +135,7 @@ A `profile spec` has FIVE sections and no `tests.md`: nothing is generated or ex
 - Required statement: state the target `component_id`, the target `operation_id`, and the applicable `major` range. This section is the prose mirror of the `profile`'s own `deps.yaml#components`.
 
 2. **Application conditions**
-- Required statement: state the application conditions and the exclusion conditions. Adoption is EXPLICIT — an adopting `spec` names this `profile` in its own `deps.yaml`, and no automatic selection exists — so this section says when adopting is correct, not how a selection is made.
+- Required statement: state the application conditions and the exclusion conditions. Adoption is EXPLICIT — an adopting `spec` names this `profile` in its own `deps.yaml`, and no automatic selection exists — so this section says when adopting is correct, not how a selection is made. No step of the workflow reads this section — the resolver reads only `deps.yaml`, and no gate or leaf checks the adopting `spec` against it — so meeting the application conditions is the responsibility of the author of the adopting `spec`.
 
 3. **Parameter constraints**
 - Required statement: state the default values, allowed ranges, units, and derivation rules.
