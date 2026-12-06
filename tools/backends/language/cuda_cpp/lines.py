@@ -41,16 +41,19 @@ def _ident(c: str) -> bool:
 def _number_end(text: str, i: int) -> int:
     """The end of the pp-number that starts at the digit at `i`: identifier
     characters and `.`, a `'` followed by an identifier character (a digit separator — `1'000`,
-    `1_'0`), and a sign after `e`, `E`, `p` or `P`."""
+    `1_'0`), and a sign after `e`, `E`, `p` or `P`; a `$` ends it."""
     n = len(text)
     j = i + 1
     while j < n:
         c = text[j]
         if c in "+-" and text[j - 1] in "eEpP":
             j += 1
-        elif c == "'" and j + 1 < n and _ident(text[j + 1]):
+        elif c == "'" and j + 1 < n and _ident(text[j + 1]) and text[j + 1] != "$":
             j += 2
-        elif _ident(c) or c == ".":
+        # A `$` ends the number: the front end that compiles (nvcc's) reads `1$'a'` as `1`, the
+        # identifier `$` and a character literal, where GCC's preprocessor continues the number
+        # (issue #782 review round 5).
+        elif (_ident(c) and c != "$") or c == ".":
             j += 1
         else:
             break

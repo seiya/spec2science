@@ -121,6 +121,11 @@ class MaskTests(unittest.TestCase):
             # Review round 5: no suffix starts with a digit; `1'0` after `"a"` is a pp-number
             # with a separator, so the next `'` opens the literal.
             '[[ns::a("a"1\'0+\' R"(\')]];\nint k; // )"\n': '[[ns::a(" "1\'0+\'    \')]];\nint k;      \n',
+            # Review round 5: a `$` ends a number to nvcc's front end (`1`, `$`, `'a'`), and a
+            # suffix runs to the end of the identifier (`_R`), not one character.
+            "[[ns::a(1$'a')]] int v = 0; int c = ' R\"(';\nint k; // )\"\n":
+                "[[ns::a(1$' ')]] int v = 0; int c = '    ';\nint k;      \n",
+            '[[ns::a("s"_R"( ")]] int v = 0;\nint k;\n': '[[ns::a(" "_R"  ")]] int v = 0;\nint k;\n',
             # A non-ASCII identifier character `isalnum` rejects (review round 4).
             '[[ns::a(\u00a8R"( ")]] int v = 0;\nint k;\n': '[[ns::a(\u00a8R"  ")]] int v = 0;\nint k;\n',
             '[[ns::a(x\u0301R"( ")]] int v;\nint k;\n': '[[ns::a(x\u0301R"  ")]] int v;\nint k;\n',
