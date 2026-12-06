@@ -1122,6 +1122,8 @@ class SourceGateTests(unittest.TestCase):
                 "a trigraph directive": "??=ifndef X\nreturn;\n??=endif\n",
                 "a trigraph in a literal": 'const char* s = "??=";\n',
                 "a trigraph in a comment": "// ??/\nint x;\n",
+                # Review round 4: every one of the nine, not only `=` and `/`.
+                **{f"the trigraph ??{c}": f"int v = 1 ??{c} 2;\n" for c in "=/'()!<>-"},
                 # Review round 1: the compiler skips both before a `#`, so the directive after
                 # one is not the allowlist's to see.
                 "a byte-order mark": "\ufeff#include <nv/target>\nint x;\n",
