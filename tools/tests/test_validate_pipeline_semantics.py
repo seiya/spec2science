@@ -22898,6 +22898,35 @@ class CompilerViewProviderTests(unittest.TestCase):
             self.assertTrue(any("could not preprocess" in r and "(exit 1)" in r
                                 for r in views.refusals), views.refusals)
 
+    def test_a_cached_failure_names_its_own_directory(self) -> None:
+        """A failure's text names the source; a second directory holding the same sources is a
+        separate cache entry, so its failure names its own path (round 1)."""
+        from tools.tests.target_fixtures import profile_with
+        profile = profile_with(hardware={"class": "gpu", "architecture": None},
+                               toolchain={"language": "cuda_cpp", "compiler": "nvcc",
+                                          "standard": "c++17"},
+                               parallel={"backend": "cuda"})
+        with tempfile.TemporaryDirectory() as t:
+            stub = Path(t) / "bin"
+            stub.mkdir()
+            _stub_preprocessor(stub, fail="stand-in: refused")
+            failures = {}
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.dict(
+                    os.environ, {"PATH": f"{stub}{os.pathsep}{os.environ.get('PATH', '')}"}), \
+                    unittest.mock.patch.object(vps, "_pipeline_target", return_value=profile):
+                for label in ("a", "b"):
+                    src = Path(t) / label / "src"
+                    src.mkdir(parents=True)
+                    model = src / "x_model.cu"
+                    model.write_text("int x;\n", encoding="utf-8")
+                    _views, failures[label] = vps._compiler_views(
+                        Path(t), Path(t), "cuda_cpp", src, {model: "int x;\n"})
+            vps._COMPILER_VIEW_CACHE.clear()
+        for label in ("a", "b"):
+            self.assertEqual(1, len(failures[label]), failures[label])
+            self.assertIn(str(Path(t) / label / "src" / "x_model.cu"), failures[label][0])
+
     def test_a_source_outside_the_views_raises(self) -> None:
         """D7: a view-reading language's source the mapping does not hold raises (a host
         fault), never read raw; a raw-reading language reads the file."""
