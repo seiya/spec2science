@@ -110,7 +110,14 @@ class MaskTests(unittest.TestCase):
             '[[x::y(a$R"()]] int a;\nint hidden;\n': '[[x::y(a$R"           \nint hidden;\n',
             '[[x::y(1e+R"()]] int a;\nint hidden;\n': '[[x::y(1e+R"           \nint hidden;\n',
             # A raw string after a separate token stays one.
-            'a = b.R"(x)" + (\'1\'R"(y)"); int k;\n': 'a = b.R"( )" + (\' \'R"( )"); int k;\n',
+            'a = b.R"(x)" + c; int k;\n': 'a = b.R"( )" + c; int k;\n',
+            # Review round 4: an identifier right after a closed literal is its suffix (`'1'R`,
+            # `"s"R`, `R"(a)"R`), so the quote after it opens an ordinary string, as `g++ -E`
+            # reads it (aa66219e's message said `'1'R"(..)"` was a raw string; it is not).
+            'a = (\'1\'R"(y)"); int k;\n': 'a = (\' \'R"   "); int k;\n',
+            '[[ns::a("s"R"( ")]] int v = 0;\nint k;\n': '[[ns::a(" "R"  ")]] int v = 0;\nint k;\n',
+            'z(R"(a)"R"(b" Q ")"); int k;\n': 'z(R"( )"R"  " Q " "); int k;\n',
+            'x = \'a\'_km + "s"_sv; int k;\n': 'x = \' \'_km + " "_sv; int k;\n',
             'f(u8R"x(q)x", LR"(r)", u"s"); int k;\n': 'f(u8R"x( )x", LR"( )", u" "); int k;\n',
             # A sign continues a number only after an exponent letter, and a `'` only before
             # an identifier character (checked against `g++ -E`).

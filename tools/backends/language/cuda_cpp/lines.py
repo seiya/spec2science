@@ -54,6 +54,16 @@ def _number_end(text: str, i: int) -> int:
     return j
 
 
+def _suffix_end(text: str, j: int) -> int:
+    """The end of the identifier that directly follows a closed literal at `j` — its
+    user-defined suffix to the compiler (`"s"R`, `'a'_km`), copied as it is; an `R` there opens
+    no raw string (issue #782 review round 4). A suffix that names a macro (`"%"PRId64`) is split
+    off by the compiler instead, which reads the same characters as code either way."""
+    while j < len(text) and _ident(text[j]):
+        j += 1
+    return j
+
+
 def mask(text: str) -> str:
     """Comments and literal contents blanked, length and newlines preserved.
 
@@ -105,6 +115,8 @@ def mask(text: str) -> str:
                 body_end = n if end < 0 else end
                 out.append(text[i:raw.end()])
                 out.append(_blank(text[raw.end():body_end]))
+                if end >= 0:
+                    j = _suffix_end(text, j)
                 out.append(text[body_end:j])
                 i = j
                 continue
@@ -119,8 +131,9 @@ def mask(text: str) -> str:
             while j < n and text[j] != ch and text[j] != "\n":
                 j += 2 if text[j] == "\\" else 1
             if j < n and text[j] == ch:
-                out.append(ch + _blank(text[i + 1:j]) + ch)
-                i = j + 1
+                k = _suffix_end(text, j + 1)
+                out.append(ch + _blank(text[i + 1:j]) + ch + text[j + 1:k])
+                i = k
             else:
                 out.append(ch + _blank(text[i + 1:j]))
                 i = j
