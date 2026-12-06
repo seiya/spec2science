@@ -198,6 +198,12 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
     unmasked text; the raw-string rule reads the literals. Line numbers are those of `text`
     (the splice refusal guarantees the spliced text has the same lines)."""
     out: list[str] = []
+    for char, name in (("\ufeff", "a byte-order mark (U+FEFF)"), ("\x00", "a NUL character")):
+        if char in text:
+            out.append(
+                f"{path}:{cpp_lines.line_of(text, text.index(char))}: {name} is refused — the "
+                "compiler skips it, so a directive after it is one these rules do not see; save "
+                "the source as plain UTF-8 text without it")
     for m in _SPLICE_RE.finditer(text):
         out.append(
             f"{path}:{cpp_lines.line_of(text, m.start())}: a backslash at the end of a line is "
@@ -319,8 +325,8 @@ def compiler_view(name: str, raw_text: str, output: str) -> str:
     as line `n` of `name` (`# n "name" …`), joined — a macro of a system header that expands
     inside a source line is printed as fragments, each marked with that line's number and flags
     `3 4` (issue #782 M5) — the text of other files dropped. A directive line is restored from
-    `raw_text` (an `#include` becomes a line marker), and the placeholders are restored. Comments
-    read as blanks, as the compiler reads them.
+    `raw_text` (an `#include` becomes a line marker) with its comments blanked, and the
+    placeholders are restored. Comments read as blanks, as the compiler reads them.
 
     Raises `CompilerViewError` when the markers do not account for the source: a line past the
     source's end, or no text for the last line that holds code."""
@@ -354,10 +360,17 @@ def compiler_view(name: str, raw_text: str, output: str) -> str:
         raise CompilerViewError(
             f"{name}: the compiler's preprocessed text stops at line {max(pieces, default=0)}, "
             f"and the source holds code on line {code_lines[-1]}")
+    # A directive line is restored with its comments blanked, as the compiler reads them: a
+    # comment it opens or closes would otherwise reach the gates' own masking unbalanced and hide
+    # the lines after it, or show a comment's tail as code (issue #782 review round 1).
+    uncommented = list(cpp_lines.mask(raw_text))
+    for start, stop, _contents in cpp_lines.literal_spans(raw_text):
+        uncommented[start:stop] = raw_text[start:stop]
+    uncommented_lines = "".join(uncommented).split("\n")
     view_lines: list[str] = []
-    for number, raw_line in enumerate(raw_lines, start=1):
+    for number in range(1, len(raw_lines) + 1):
         if number in directive_lines:
-            view_lines.append(raw_line)
+            view_lines.append(uncommented_lines[number - 1])
         else:
             view_lines.append(" ".join(pieces.get(number, [])))
     return _PLACEHOLDER_RE.sub(lambda m: VIEW_KEEPS[int(m.group(1))], "\n".join(view_lines))

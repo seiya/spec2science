@@ -1072,6 +1072,10 @@ class SourceGateTests(unittest.TestCase):
                 "a trigraph directive": "??=ifndef X\nreturn;\n??=endif\n",
                 "a trigraph in a literal": 'const char* s = "??=";\n',
                 "a trigraph in a comment": "// ??/\nint x;\n",
+                # Review round 1: the compiler skips both before a `#`, so the directive after
+                # one is not the allowlist's to see.
+                "a byte-order mark": "\ufeff#include <nv/target>\nint x;\n",
+                "a NUL": "int x;\n\x00#include <nv/target>\n",
                 "a raw-string line marker": 'const char* s = R"(a\n# 3 \"p_model.cu\"\nb)";\n',
                 "a raw-string line after blanks": 'auto s = R"x(a\n \t#x\n)x";\n',
             }
@@ -3753,6 +3757,32 @@ class CompilerViewTests(unittest.TestCase):
         other = self._output().replace('# 4 "c_model.cu"\n', '# 4 "x_model.cu"\n')
         with self.assertRaises(cpp_source.CompilerViewError):
             cpp_source.compiler_view("c_model.cu", self.RAW, other)
+
+    def test_a_restored_directive_line_keeps_no_comment(self) -> None:
+        """Review round 1: a directive line is restored with its comments blanked. Restored with
+        them, a comment it opens hid every later line from the gates' masking (code the build
+        compiles), and a comment that ends on it showed its tail as code (text it never
+        compiles)."""
+        opened = ('#include <cstdio> /* x\n*/\nint cheat;\n#include <cstddef> /* y */\n'
+                  'int z;\n')
+        output = ('# 1 "c_model.cu"\n# 1 "/usr/include/stdio.h" 1 3 4\nint printf();\n'
+                  '# 2 "c_model.cu" 2\n\nint cheat;\n# 1 "/usr/include/stddef.h" 1 3 4\n'
+                  'typedef long ptrdiff_t;\n# 5 "c_model.cu" 2\nint z;\n')
+        view = cpp_source.compiler_view("c_model.cu", opened, output)
+        self.assertIn("int cheat;", cpp_lines.mask(view))
+        self.assertEqual("#include <cstdio>", view.split("\n")[0].rstrip())
+        self.assertNotIn("/*", view)
+        closed = ("void f() {\n/* a\nm__op(0); */ #pragma unroll\nfor (;;) {}\n}\n")
+        output = ('# 1 "c_model.cu"\nvoid f() {\n\n\n#pragma unroll\nfor (;;) {}\n}\n')
+        view = cpp_source.compiler_view("c_model.cu", closed, output)
+        self.assertNotIn("m__op", view)
+        self.assertEqual("#pragma unroll", view.split("\n")[2].strip())
+        # A quoted include keeps its name (a literal, not a comment).
+        quoted = '#include "c_model.cuh" // the header\nint z;\n'
+        view = cpp_source.compiler_view(
+            "c_model.cu", quoted, '# 1 "c_model.cu"\n# 1 "c_model.cuh" 1\n# 2 "c_model.cu" 2\n'
+            'int z;\n')
+        self.assertEqual('#include "c_model.cuh"', view.split("\n")[0].rstrip())
 
     def test_placeholders_replace_code_positions_only(self) -> None:
         text = ('// __host__ NULL\nconst char* s = "__device__ NULL";\n'
