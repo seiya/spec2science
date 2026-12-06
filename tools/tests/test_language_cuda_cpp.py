@@ -118,6 +118,9 @@ class MaskTests(unittest.TestCase):
             '[[ns::a("s"R"( ")]] int v = 0;\nint k;\n': '[[ns::a(" "R"  ")]] int v = 0;\nint k;\n',
             'z(R"(a)"R"(b" Q ")"); int k;\n': 'z(R"( )"R"  " Q " "); int k;\n',
             'x = \'a\'_km + "s"_sv; int k;\n': 'x = \' \'_km + " "_sv; int k;\n',
+            # Review round 5: no suffix starts with a digit; `1'0` after `"a"` is a pp-number
+            # with a separator, so the next `'` opens the literal.
+            '[[ns::a("a"1\'0+\' R"(\')]];\nint k; // )"\n': '[[ns::a(" "1\'0+\'    \')]];\nint k;      \n',
             # A non-ASCII identifier character `isalnum` rejects (review round 4).
             '[[ns::a(\u00a8R"( ")]] int v = 0;\nint k;\n': '[[ns::a(\u00a8R"  ")]] int v = 0;\nint k;\n',
             '[[ns::a(x\u0301R"( ")]] int v;\nint k;\n': '[[ns::a(x\u0301R"  ")]] int v;\nint k;\n',

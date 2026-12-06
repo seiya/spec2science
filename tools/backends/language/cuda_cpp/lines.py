@@ -62,6 +62,8 @@ def _suffix_end(text: str, j: int) -> int:
     user-defined suffix to the compiler (`"s"R`, `'a'_km`), copied as it is; an `R` there opens
     no raw string (issue #782 review round 4). A suffix that names a macro (`"%"PRId64`) is split
     off by the compiler instead, which reads the same characters as code either way."""
+    if j < len(text) and text[j].isdigit():
+        return j  # no suffix starts with a digit: a pp-number does (`"a"1'0`, review round 5)
     while j < len(text) and _ident(text[j]):
         j += 1
     return j
