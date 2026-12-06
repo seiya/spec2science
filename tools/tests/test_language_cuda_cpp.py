@@ -3443,6 +3443,10 @@ class MemberInitPlacementTest(unittest.TestCase):
                 f"double&, double&) {{ dt = 1; }});\n  mem2d__init{args};\n"),
             "an enum declarator": f"  enum E {{ A }} mem2d__init((E(nx)));\n  dt = 1;\n",
             "unqualified": f"  mem2d__init{args};\n",
+            "a local class named for the member's namespace": (
+                "  struct mem2d_model { static void mem2d__init(int, spec2science::View<double,1>, "
+                "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
+                f"  mem2d_model::mem2d__init{args};\n"),
         }
         for label, replacement in refused.items():
             with self.subTest(refused=label):
@@ -3492,6 +3496,8 @@ class MemberInitPlacementTest(unittest.TestCase):
             "a noexcept with braces": trying.replace(") try {", ") noexcept(int{0} != 0) try {"),
             "a prototype first": trying.replace(
                 "namespace comp2d_model {\n", f"namespace comp2d_model {{\nvoid comp2d__init({params});\n"),
+            "a declaration before the namespace": trying.replace(
+                "namespace comp2d_model {\n", "using real = double;\nnamespace comp2d_model {\n"),
             "another function": self.BASE.replace(
                 "void comp2d__step", "void helper(double& d) try { d = 0; } catch (...) { d = 1; }\n"
                 "void comp2d__step"),

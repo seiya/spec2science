@@ -1516,8 +1516,10 @@ def _member_init_on_every_path(body: str, member: str) -> bool:
 
 
 def _has_function_try_block(code: str) -> bool:
-    """Whether ``code`` (masked, its directive lines blanked) holds a function-try-block: a `catch` handler that
-    opens at namespace scope (every brace around it a `namespace` or `extern` block). Such a
+    """Whether ``code`` (masked, its directive lines blanked) holds a function-try-block: a
+    `catch` handler that opens at namespace scope (every brace around it a plain `namespace` block; `<node>__init` is
+    read only in namespace `<model stem>`, and a language linkage block is refused by the
+    isolation gate, so an `inline namespace` or `extern` block needs no reading). Such a
     function is read as its `try` block's body, so its handler can catch a `throw` before the
     member's `__init` call — written there or in a helper it calls — and return normally (issue
     #778 follow-up review round 1). Found by its handler rather than by the function's name,
@@ -1529,7 +1531,7 @@ def _has_function_try_block(code: str) -> bool:
             head = code[start:index].strip()
             if all(scopes) and re.match(r"catch\b", head):
                 return True
-            scopes.append(re.match(r"(?:inline\s+)?namespace\b|extern\b", head) is not None)
+            scopes.append(re.match(r"namespace\b", head) is not None)
             start = index + 1
         elif ch == "}":
             if scopes:
