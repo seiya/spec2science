@@ -482,9 +482,9 @@ class BwrapLineageProfileTests(unittest.TestCase):
         no route (`ENETUNREACH`), and a name does not resolve; a CONNECT through the proxy the
         leaf's `HTTPS_PROXY` names reaches the stand-in when the host half admits it and gets a
         403 when it does not, both logged; the socket directory is read-only and a socket in it
-        stays connectable. The host half here admits the stand-in's `localhost:<port>` (the
-        renderer checks the RECORD against the family's constant; the host half is handed its
-        set by its caller, `_start_leaf_routes` in production)."""
+        stays connectable. The host half here admits the stand-in's `127.0.0.1:<port>`, the
+        address it listens on (the renderer checks the RECORD against the family's constant; the
+        host half is handed its set by its caller, `_start_leaf_routes` in production)."""
         import socket as _socket
         server = _socket.socket()
         server.bind(("127.0.0.1", 0))
@@ -507,7 +507,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
             orch, arid = "orch_net", "arid_net"
             _ensure_orchestration_audit_dirs(repo, orch)
             _iso, kwargs = _prepared_lineage(self, repo, orch, "claude")
-            routes = _leaf_routes(self, "claude", endpoints=(f"localhost:{port}",))
+            routes = _leaf_routes(self, "claude", endpoints=(f"127.0.0.1:{port}",))
             kwargs["network"] = routes.network
             profile = build_lineage_bwrap_profile(
                 repo_root=repo, orchestration_id=orch, agent_run_id=arid,
@@ -538,7 +538,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
                         buf += d
                         if payload and b"echo:" in buf: break
                     return buf
-                tag("ADMITTED", connect("localhost:{port}", b"ping").replace(b"\\r\\n", b"|"))
+                tag("ADMITTED", connect("127.0.0.1:{port}", b"ping").replace(b"\\r\\n", b"|"))
                 tag("REFUSED", connect("example.com:443").split(b"\\r\\n")[0])
                 try:
                     open("{leaf_netns.NET_MOUNT}/planted", "w"); tag("NET_DIR", "WRITABLE")
@@ -560,7 +560,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
         self.assertIn("RO_SOCKET:CONNECTED\n", out, out)
         rows = [json.loads(line) for line in routes.log.read_text().splitlines()]
         self.assertEqual([(r["target"], r["allowed"]) for r in rows],
-                         [(f"localhost:{port}", True), ("example.com:443", False)])
+                         [(f"127.0.0.1:{port}", True), ("example.com:443", False)])
 
     def test_killing_the_outer_bwrap_ends_the_pumps_child_within_the_grace(self) -> None:
         """The kill chain (issue #534 step 4): the sandboxed command is the relay, and the CLI

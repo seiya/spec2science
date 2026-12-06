@@ -26721,6 +26721,46 @@ class LeafNetnsPreflightTests(unittest.TestCase):
         for required in (ort.CLAUDE_REQUIRED_LAUNCH_CHECKS, ort.CODEX_REQUIRED_LAUNCH_CHECKS):
             self.assertLessEqual({"sandbox_netns_python", "sandbox_netns_route"}, required)
 
+    def test_an_ipv6_listener_on_the_stand_ins_port_does_not_take_the_probe(self) -> None:
+        # Issue #717: the host half resolved `localhost` to `::1` first, so an unrelated server
+        # on `[::1]` at the stand-in's port number took the CONNECT and closed it — a false
+        # failure that stopped a run. The decoy below is that server.
+        import socket as _socket
+        import threading
+        try:
+            with _socket.socket(_socket.AF_INET6) as v6:
+                v6.bind(("::1", 0))
+        except OSError as exc:
+            self.skipTest(f"this host has no IPv6 loopback for the decoy: {exc}")
+        real_bind = _socket.socket.bind
+        decoys: list = []
+
+        def bind(sock, addr):
+            real_bind(sock, addr)
+            if sock.family == _socket.AF_INET and addr == ("127.0.0.1", 0) and not decoys:
+                decoy = _socket.socket(_socket.AF_INET6)
+                decoy.setsockopt(_socket.IPPROTO_IPV6, _socket.IPV6_V6ONLY, 1)
+                real_bind(decoy, ("::1", sock.getsockname()[1]))
+                decoy.listen(4)
+                decoys.append(decoy)
+
+                def close_what_arrives() -> None:
+                    try:
+                        conn, _ = decoy.accept()
+                        conn.close()
+                    except OSError:
+                        pass
+                threading.Thread(target=close_what_arrives, daemon=True).start()
+        try:
+            with mock.patch.object(_socket.socket, "bind", bind):
+                rows, enforced = self._rows()
+        finally:
+            for decoy in decoys:
+                decoy.close()
+        self.assertEqual(len(decoys), 1, "the decoy was not installed")
+        self.assertIs(rows["sandbox_netns_route"]["pass"], True, rows)
+        self.assertTrue(enforced)
+
     def test_a_missing_relay_interpreter_fails_closed(self) -> None:
         with mock.patch.object(ort.leaf_netns, "RELAY_PYTHON", "/nonexistent/python3"):
             rows, enforced = self._rows()
