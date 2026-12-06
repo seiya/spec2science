@@ -22712,17 +22712,22 @@ class ValidatorHandsTheViewTests(unittest.TestCase):
         return execution, src_dir, src_dir / "shallow_water2d_model.cu"
 
     def test_a_lexical_refusal_is_reported_and_no_gate_runs(self) -> None:
+        """A lone carriage return ends a line to the compiler, so the validator reads the source
+        with universal newlines and the directive after one is at a line start for the rules
+        (review round 4: the rules called on the untranslated text did not see it)."""
         from tools.backends.language.cuda_cpp import source as cpp_source
-        with tempfile.TemporaryDirectory() as t:
-            repo = Path(t)
-            execution, src_dir, _model = self._problem(repo, "#define X 1\nint k;\n")
-            out: list[str] = []
-            with unittest.mock.patch.object(vps, "_compiler_views") as provider, \
-                    unittest.mock.patch.object(cpp_source, "model_source_gates") as gates:
-                vps._validate_generate_outputs(repo, execution, src_dir, out)
-        self.assertTrue(any("preprocessor directive" in v for v in out), out)
-        provider.assert_not_called()
-        gates.assert_not_called()
+        for model_text in ("#define X 1\nint k;\n", "int d;\r#define X 1\rint k;\n"):
+            with self.subTest(model_text=model_text), tempfile.TemporaryDirectory() as t:
+                repo = Path(t)
+                execution, src_dir, model = self._problem(repo, model_text)
+                self.assertEqual(model_text.encode(), model.read_bytes())
+                out: list[str] = []
+                with unittest.mock.patch.object(vps, "_compiler_views") as provider, \
+                        unittest.mock.patch.object(cpp_source, "model_source_gates") as gates:
+                    vps._validate_generate_outputs(repo, execution, src_dir, out)
+                self.assertTrue(any("preprocessor directive" in v for v in out), out)
+                provider.assert_not_called()
+                gates.assert_not_called()
 
     def test_each_gate_is_handed_the_view(self) -> None:
         from tools.backends.language.cuda_cpp import signatures as cpp_signatures
