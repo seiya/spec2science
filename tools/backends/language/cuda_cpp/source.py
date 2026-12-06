@@ -1786,9 +1786,11 @@ def validate_member_init_placement(
     states. What a token cannot show, and the continuation case judges: a lambda written inside
     `<node>__init` whose body calls the member's `__init` and that is stored beyond the call
     (`g = [&]{ <member>__init(...); };`) BESIDE the top-level call presence reads, and a
-    declaration whose `__asm__` label names the member's linker symbol (`TODO.md`: the isolation
-    gate refuses `asm` and not `__asm__`). A leaf gains no verdict from either: the plain call is
-    the cheaper edit."""
+    declaration `[[gnu::weakref("<member's mangled __init>")]] static void r(...);` that binds a
+    local name to the member's linker symbol (it compiles and links under `-rdc=true`; the
+    `__asm__` / `__asm` label spelling of the same binding is refused by `preprocessor_violations`
+    as a reserved identifier, and `asm` by the isolation gate). A leaf gains no verdict from
+    either: the plain call is the cheaper edit."""
     code = cpp_lines.mask(text)
     node_init = f"{node_spec_id}__init"
     inits = [fn for fn in functions if fn.name == node_init]

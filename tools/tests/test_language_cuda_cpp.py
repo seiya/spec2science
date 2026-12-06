@@ -1083,6 +1083,10 @@ class SourceGateTests(unittest.TestCase):
             "cccl suppression macro": "_CCCL_DIAG_SUPPRESS_NVCC(177)\n",
             "glibc pragma macro": "__glibc_macro_warning1(GCC diagnostic ignored \"-Wall\")\n",
             "reserved name in an unroll": "#pragma unroll __NV_SILENCE_DEPRECATION_BEGIN\n",
+            # The GNU assembler-label spellings, which bind a local name to another linker
+            # symbol (a member's `__init`); the isolation gate's `asm` token is another token.
+            "GNU asm label": 'void r(double& x) __asm__("m__init");\n',
+            "short GNU asm label": 'void r(double& x) __asm("m__init");\n',
             "non-standard header": "#include <cuda/std/cstddef>\n",
             "non-standard header with blanks": "#include < thrust/version.h >\n",
         }
