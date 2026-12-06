@@ -1265,7 +1265,7 @@ PINNED: dict[str, str] = {
     "leaf-116": "ad19bb64f6f1ebb84eab6479a89fd5e27a3bf8601502162b865b93db58773950",
     # leaf-117 (issue #778 follow-up): both language fragments' rule (4) state the
     # member-`__init` path rule.
-    "leaf-117": "fc57ef4d7d3c208024d78d8f6c536d55b5e8df16d63f8b70733cd6bc3cd2e7d3",
+    "leaf-117": "49febb3302b47d4ec8c3d5ac85b85e553037e1b6f314751e97cb6e0f9e5d86ca",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

@@ -3407,6 +3407,22 @@ class MemberInitPlacementTest(unittest.TestCase):
             "a switch": f"  switch (nx) {{ default: {call} }}\n",
             "a label": f"  first: {call}\n",
             "an else branch": f"  if (nx > 0) {{ dt = 1; }} else {call}\n",
+            # review round 1: a `{` raises the depth, and a braced `return` before counts
+            "second in a block": f"  if (nx < 0) {{ dt = 1; {call} }}\n",
+            "a braced return before": f"  if (nx < 0) {{ return; }}\n  {call}\n",
+            "a return in its arguments": "  mem2d_model::mem2d__init(nx, h, dt, n_plan, init_ok, "
+                                         "a, (({ if (nx > 0) return; }), b));\n",
+            "a local class's static member": (
+                "  struct S { static void mem2d__init(int, spec2science::View<double,1>, "
+                "double& d, int&, bool&, double&, double&) { d = 1; } };\n"
+                f"  S::mem2d__init{args};\n"),
+            "a local struct's declarator": (
+                "  struct X { X(int, spec2science::View<double,1>, double&, int&, bool&, "
+                f"double&, double&) {{}} }} mem2d__init{args};\n"),
+            "a local functor": (
+                "  struct F { F(int) {} void operator()(int, spec2science::View<double,1>, "
+                "double&, int&, bool&, double&, double&) const {} };\n"
+                f"  F mem2d__init(0);\n  mem2d__init{args};\n"),
         }
         for label, replacement in refused.items():
             with self.subTest(refused=label):
@@ -3427,6 +3443,22 @@ class MemberInitPlacementTest(unittest.TestCase):
         found = self._gates(other)
         self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
                             for v in found), found)
+        # ... nor does one in a namespace nested under another whose last name is the stem.
+        nested = other.replace("namespace other {", "namespace other { namespace comp2d_model {"
+                               ) + "}\n"
+        self.assertIn("namespace other { namespace comp2d_model {", nested)
+        found = self._gates(nested)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
+        # Review round 1: a function-try-block reads as its `try` block, and its handler catches
+        # a `throw` before the call and returns normally.
+        head = "bool& init_ok, double& a, double& b) {\n"
+        trying = self.BASE.replace(head, head[:-3] + " try {\n").replace(
+            self.CALL, f"  if (nx > 0) throw 1;\n  {call}\n}} catch (...) {{ dt = 1;\n", 1)
+        self.assertIn(") try {", trying)
+        found = self._gates(trying)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
         admitted = {
             "after an if": f"  if (nx > 0) {{ dt = 1; }}\n  {call}\n",
             "a return after": f"  {call}\n  if (nx < 0) return;\n",
@@ -3435,6 +3467,7 @@ class MemberInitPlacementTest(unittest.TestCase):
             "a comment naming return": f"  // return early? no\n  {call}\n",
             "a literal naming goto": f'  const char* why = "goto";\n  (void)why;\n  {call}\n',
             "a throw before": f"  if (nx < 0) throw 1;\n  {call}\n",
+            "an identifier spelling return": f"  int returned = 0;\n  (void)returned;\n  {call}\n",
             "a comma after": f"  mem2d_model::mem2d__init{args}, dt = dt;\n",
         }
         for label, replacement in admitted.items():
