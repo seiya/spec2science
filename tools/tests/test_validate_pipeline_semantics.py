@@ -22925,6 +22925,36 @@ class CompilerViewProviderTests(unittest.TestCase):
         self.assertEqual(1, len(failures), failures)
         self.assertIn("did not finish preprocessing", failures[0])
 
+    def test_a_changed_header_misses_the_cache(self) -> None:
+        """The view depends on the headers beside the source (they are copied into the view's
+        directory), so a header whose bytes changed is a new cache entry (review round 3: the
+        key without them survived the suite)."""
+        from tools.tests.target_fixtures import profile_with
+        profile = profile_with(hardware={"class": "gpu", "architecture": None},
+                               toolchain={"language": "cuda_cpp", "compiler": "nvcc",
+                                          "standard": "c++17"},
+                               parallel={"backend": "cuda"})
+        calls: list[list[str]] = []
+
+        def hang(argv, **kwargs):
+            calls.append(argv)
+            raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "src"
+            src.mkdir()
+            model = src / "x_model.cu"
+            model.write_text("int x;\n", encoding="utf-8")
+            header = src / "x_model.cuh"
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.object(vps.shutil, "which", lambda c: f"/bin/{c}"), \
+                    unittest.mock.patch.object(vps.subprocess, "run", hang), \
+                    unittest.mock.patch.object(vps, "_pipeline_target", return_value=profile):
+                for body in ("int a;\n", "int a;\n", "int b;\n"):
+                    header.write_text(body, encoding="utf-8")
+                    vps._compiler_views(Path(t), Path(t), "cuda_cpp", src, {model: "int x;\n"})
+            vps._COMPILER_VIEW_CACHE.clear()
+        self.assertEqual(2, len(calls), calls)
+
     def test_a_cached_failure_names_its_own_directory(self) -> None:
         """A failure's text names the source; a second directory holding the same sources is a
         separate cache entry, so its failure names its own path (round 1)."""
