@@ -26727,6 +26727,11 @@ class LeafNetnsPreflightTests(unittest.TestCase):
         # failure that stopped a run. The decoy below is that server.
         import socket as _socket
         import threading
+        try:
+            with _socket.socket(_socket.AF_INET6) as v6:
+                v6.bind(("::1", 0))
+        except OSError as exc:
+            self.skipTest(f"this host has no IPv6 loopback for the decoy: {exc}")
         real_bind = _socket.socket.bind
         decoys: list = []
 
