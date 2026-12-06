@@ -1598,11 +1598,12 @@ def validate_member_init_placement(
             f"own `__init` — the driver calls it once per case, and a call from `__step` or any "
             f"other function reaches the member's `__init` from there.")
     function_try = _has_function_try_block(cpp_lines.strip_preprocessor(code))
-    # The definitions presence and the absence count read: those in namespace `<model stem>`,
-    # and only when there is ONE. A second definition there spelled the same way is a different
-    # overload when a nested namespace shadows a parameter's type (`namespace spec2science {
-    # template <class T, int R> struct View … }` inside the model's namespace), the §5.1 pin
-    # compares spellings and does not see it, and the driver never calls it (review round 4).
+    # The definitions in namespace `<model stem>`: presence reads `<node>__init` only when there
+    # is ONE (a second definition there spelled the same way is a different overload when a
+    # nested namespace shadows a parameter's type — `namespace spec2science { template <class T,
+    # int R> struct View … }` inside the model's namespace —, the §5.1 pin compares spellings
+    # and does not see it, and the driver never calls it; review round 4), and the absence
+    # count sums the calls in all of them, which matters only when presence holds.
     read = [fn for fn in inits if fn.namespace == (model_file.stem,)]
     host_runner = model_file.with_name(model_file.name.removesuffix("_model.cu") + "_runner.cu")
     for source in leaf_sources(model_file.parent):

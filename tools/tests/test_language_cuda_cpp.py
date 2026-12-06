@@ -3484,6 +3484,19 @@ class MemberInitPlacementTest(unittest.TestCase):
         found = self._gates(decoy)
         self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
                             for v in found), found)
+        # ... and with the calling definition FIRST, so reading the first one would answer: the
+        # rule is one definition, whichever holds the call (review round 5; this ordering does not
+        # compile with the shadowing namespace, and witnesses the count, not a route).
+        first = self.BASE.replace(
+            self.CALL, "  dt = 1; n_plan = 1; init_ok = true; a = 0; b = 0;\n").replace(
+            "namespace comp2d_model {\n", f"namespace comp2d_model {{\nvoid comp2d__init({params}) "
+            f"{{\n  {call}\n}}\n")
+        self.assertLess(first.index(call), first.index("dt = 1; n_plan = 1;"))
+        self.assertEqual(first.count(f"void comp2d__init({params})"), 2)
+        self.assertIn(call, first)
+        found = self._gates(first)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
         # Namespace-scope names that only contain `catch` or `namespace` are no function-try-block.
         for label, extra in {
                 "catchy": "struct catchy_t { int v; };\ncatchy_t cv{1};\n",
