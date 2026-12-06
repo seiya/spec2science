@@ -1462,6 +1462,52 @@ def _validate_problem_metric_only_scalar_kernel(
             "array inputs or update loops")
 
 
+#: `return` or `goto`: a statement before the member's `__init` call that can carry control past
+#: it. Deliberately not here: `throw`, `exit`, `abort`, `std::terminate` (an exception that
+#: escapes `__init`, or a process exit, ends the run, and a run that ends before its captures
+#: certifies nothing; one caught inside `__init` is thrown in a `try` block, which is not top
+#: level, so it cannot skip a top-level call); `longjmp` (it jumps back to an earlier `setjmp`,
+#: never forward); `co_return` (a `void` coroutine does not compile without a promise type); an
+#: infinite loop (it hangs the run, so no verdict).
+_INIT_PATH_TRANSFER_RE = re.compile(r"\b(?:return|goto)\b")
+
+
+def _member_init_on_every_path(body: str, member_init: str) -> bool:
+    """Whether ``body`` (a function body: masked, its directive lines and dead named lambdas
+    blanked) calls ``member_init`` on every path through it: as an item at its TOP LEVEL whose
+    whole text is `[::][<ns>::]<member_init>(<args>);`, with no `return` or `goto`
+    (`_INIT_PATH_TRANSFER_RE`) in any item before it, at any depth.
+
+    A top-level item ends at a `;` at bracket depth 0, or at the `}` closing a `{` opened at depth
+    0, so a call inside a block, an `if`, a loop, a `switch`, a `try`, a lambda or an expression
+    is part of a larger item and does not count; neither does a labelled call (`L: call;`) or
+    `(void)call;`. Splitting an `if (c) {…} else …` in two only refuses more: an item counts
+    only when it is exactly the call (issue #778 follow-up)."""
+    call = re.compile(rf"\s*(?:::\s*)?(?:\w+\s*::\s*)*{re.escape(member_init)}\s*\(")
+    depth, start = 0, 0
+    items: list[str] = []
+    for index, ch in enumerate(body):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if ch == "}" and depth == 0:
+                items.append(body[start:index + 1])
+                start = index + 1
+        elif ch == ";" and depth == 0:
+            items.append(body[start:index + 1])
+            start = index + 1
+    for item in items:
+        head = call.match(item)
+        if head is not None:
+            close = _close_paren(item, head.end() - 1)
+            if re.fullmatch(r"\)\s*;\s*", item[close:]):
+                return True
+        if _INIT_PATH_TRANSFER_RE.search(item):
+            return False
+    return False
+
+
 def validate_member_init_placement(
     *,
     node_spec_id: str,
@@ -1475,7 +1521,12 @@ def validate_member_init_placement(
     tier, Part 2; `docs/CONTROLLED_SPEC.md`), over ``functions`` (the source's DEFINED functions,
     dead named lambdas blanked) and the masked source with its preprocessor lines kept:
 
-    - PRESENCE: the body of `<node>__init` calls `<member>__init(...)` (qualified or not);
+    - PRESENCE: the body of `<node>__init` in namespace `<model stem>` — the definition the §5.1
+      pin binds and the driver calls — calls `<member>__init(...)` (qualified or not) on every
+      path through it (`_member_init_on_every_path`): as a statement at the top level of that
+      body, with no `return` or `goto` before it. A call matched by its text alone was satisfied
+      by `if (false) { call; }`, by a `return` before the call, by a lambda never invoked, and by
+      a same-named `__init` in another namespace (issue #778 follow-up);
     - ABSENCE: every token `<member>__init` of the masked source is such a call inside
       `<node>__init`'s body, so a pointer or reference alias (`auto f = &<member>__init;`), an
       actual argument, a declaration and a call from another function are each refused. The C++
@@ -1489,12 +1540,13 @@ def validate_member_init_placement(
     is otherwise reached from `__step` through a function whose name the model's count never
     sees (review round 1 of issue #632 P3).
 
-    Absence counts TOKENS, presence reads calls, for the polarity reason the Fortran binding
+    Absence counts TOKENS, presence reads paths, for the polarity reason the Fortran binding
     states. What a token cannot show, and the continuation case judges: a lambda written inside
     `<node>__init` whose body calls the member's `__init` and that is stored beyond the call
-    (`g = [&]{ <member>__init(...); };`), and a declaration whose `__asm__` label names the
-    member's linker symbol (`TODO.md`: the isolation gate refuses `asm` and not `__asm__`). A leaf
-    gains no verdict from either: the plain call is the cheaper edit."""
+    (`g = [&]{ <member>__init(...); };`) BESIDE the top-level call presence reads, and a
+    declaration whose `__asm__` label names the member's linker symbol (`TODO.md`: the isolation
+    gate refuses `asm` and not `__asm__`). A leaf gains no verdict from either: the plain call is
+    the cheaper edit."""
     code = cpp_lines.mask(text)
     node_init = f"{node_spec_id}__init"
     inits = [fn for fn in functions if fn.name == node_init]
@@ -1528,12 +1580,14 @@ def validate_member_init_placement(
                 f"defines no `{node_init}`: a composite whose member publishes `__init` defines "
                 f"`{node_init}` (its §5.1 publishes it) and calls `{member_init}(...)` there.")
             continue
-        calls_in_init = sum(len(callee.findall(fn.body)) for fn in inits)
-        if not calls_in_init:
+        if not any(_member_init_on_every_path(fn.body, member_init) for fn in inits
+                   if fn.namespace == (model_file.stem,)):
             violations.append(
-                f"{model_file}: `{node_init}` does not call `{member_init}(...)`: the "
-                f"composite's `__init` calls the member's `__init` by that name in its own body, "
-                f"live, once per case.")
+                f"{model_file}: `{node_init}` does not call `{member_init}(...)` on every path: "
+                f"write the call as a statement at the top level of `{node_init}`'s body in "
+                f"namespace `{model_file.stem}` — not inside a block, an `if`, a loop, a lambda "
+                f"or an expression — with no `return` or `goto` before it.")
+        calls_in_init = sum(len(callee.findall(fn.body)) for fn in inits)
         total = len(token.findall(code))
         if total != calls_in_init:
             violations.append(

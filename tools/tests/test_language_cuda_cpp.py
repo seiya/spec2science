@@ -3386,6 +3386,60 @@ class MemberInitPlacementTest(unittest.TestCase):
         moved = self.BASE.replace(self.IN_STEP, self.IN_STEP + again)
         self.assertFalse(any("mem2d__init" in v for v in self._gates(moved, ())))
 
+    def test_presence_is_read_by_path(self) -> None:
+        """Issue #778 follow-up: presence counts the call only as a top-level statement of the
+        namespace's `comp2d__init`, with no `return` or `goto` before it; a call found by its
+        text alone passed each refused row below."""
+        call = self.CALL.strip()
+        args = "(nx, h, dt, n_plan, init_ok, a, b)"
+        refused = {
+            "if (false)": f"  if (false) {{ {call} }}\n",
+            "unbraced if": f"  if (nx > 0) {call}\n",
+            "a bare block": f"  {{ {call} }}\n",
+            "a for loop": f"  for (int k = 0; k < 1; ++k) {{ {call} }}\n",
+            "a return before": f"  if (nx < 0) return;\n  {call}\n",
+            "a goto before": f"  goto done;\n  {call}\n  done: ;\n",
+            "an invoked lambda": f"  [&] {{ {call} }}();\n",
+            "a void cast": f"  (void){call}\n",
+            "an expression": f"  (void)(nx > 0 && (mem2d_model::mem2d__init{args}, true));\n",
+            "a switch": f"  switch (nx) {{ default: {call} }}\n",
+            "a label": f"  first: {call}\n",
+            "an else branch": f"  if (nx > 0) {{ dt = 1; }} else {call}\n",
+        }
+        for label, replacement in refused.items():
+            with self.subTest(refused=label):
+                text = self.BASE.replace(self.CALL, replacement)
+                self.assertNotEqual(text, self.BASE)
+                found = self._gates(text)
+                self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                                    for v in found), found)
+        # A same-named `__init` in another namespace holds the call; the namespace's own does not.
+        params = ("int nx, spec2science::View<double,1> h, double& dt, int& n_plan, "
+                  "bool& init_ok, double& a, double& b")
+        other = self.BASE.replace(
+            self.CALL, "  dt = 1; n_plan = 1; init_ok = true; a = 0; b = 0;\n").replace(
+            "\n}\n}\n", f"\n}}\n}}\nnamespace other {{\nvoid comp2d__init({params}) {{\n"
+            f"  {call}\n}}\n}}\n")
+        self.assertIn("namespace other {\nvoid comp2d__init(", other)
+        self.assertEqual(other.count("mem2d__init"), 1)
+        found = self._gates(other)
+        self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
+                            for v in found), found)
+        admitted = {
+            "after an if": f"  if (nx > 0) {{ dt = 1; }}\n  {call}\n",
+            "a return after": f"  {call}\n  if (nx < 0) return;\n",
+            "global qualification": f"  ::mem2d_model::mem2d__init{args};\n",
+            "spaced qualification": f"  mem2d_model :: mem2d__init {args} ;\n",
+            "a comment naming return": f"  // return early? no\n  {call}\n",
+            "a literal naming goto": f'  const char* why = "goto";\n  (void)why;\n  {call}\n',
+            "a throw before": f"  if (nx < 0) throw 1;\n  {call}\n",
+        }
+        for label, replacement in admitted.items():
+            with self.subTest(admitted=label):
+                text = self.BASE.replace(self.CALL, replacement)
+                self.assertNotEqual(text, self.BASE)
+                self.assertEqual(self._gates(text), [])
+
 
 if __name__ == "__main__":
     unittest.main()

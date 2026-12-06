@@ -61,7 +61,10 @@ fails only at the dependent's link.
   model defines `<spec_id>__step` (and `<spec_id>__init`) against that declaration.
 - **A member's `__init` is called from `<spec_id>__init` and named nowhere else**
   (`phase_02_generate.md` §2-1). If a dependency `problem` publishes `<member>__init`, the
-  body of `<spec_id>__init` calls `<member>__init(...)`, live; any other token
+  body of `<spec_id>__init` (in namespace `<spec_id>_model`) calls `<member>__init(...)` on
+  every path: a `<member>_model::<member>__init(...);` statement at the top level of that body,
+  outside every block, `if`, loop, `switch`, `try`, lambda and expression, with no `return` or
+  `goto` before it; any other token
   `<member>__init` is refused (a call elsewhere, an alias, an argument, a declaration), and
   `<spec_id>__init` appears only as the name of its own declaration.
 - No leaf source — the model and every helper included — includes or names the harness, or names

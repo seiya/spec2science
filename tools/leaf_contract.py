@@ -59,7 +59,9 @@ from typing import Any, NamedTuple
 # told to write the IR with a generator script; its repair template corrects the script; the
 # HTTP producer row says a file reaches the tree through a host operation too (round 1); the
 # template names `check_ir` where "It" followed the script's sentences (round 2).
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-116"
+# `leaf-117` (issue #778 follow-up): both language fragments' rule (4) state the member-`__init`
+# path rule.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-117"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
