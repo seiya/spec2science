@@ -22898,6 +22898,33 @@ class CompilerViewProviderTests(unittest.TestCase):
             self.assertTrue(any("could not preprocess" in r and "(exit 1)" in r
                                 for r in views.refusals), views.refusals)
 
+    def test_a_preprocess_that_times_out_is_a_violation(self) -> None:
+        """Every source without a view has its failure (`_source_views` reads `failures`
+        alone, round 2): a compiler that does not finish is one."""
+        from tools.tests.target_fixtures import profile_with
+        profile = profile_with(hardware={"class": "gpu", "architecture": None},
+                               toolchain={"language": "cuda_cpp", "compiler": "nvcc",
+                                          "standard": "c++17"},
+                               parallel={"backend": "cuda"})
+
+        def hang(argv, **kwargs):
+            raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "src"
+            src.mkdir()
+            model = src / "x_model.cu"
+            model.write_text("int x;\n", encoding="utf-8")
+            vps._COMPILER_VIEW_CACHE.clear()
+            with unittest.mock.patch.object(vps.shutil, "which", lambda c: f"/bin/{c}"), \
+                    unittest.mock.patch.object(vps.subprocess, "run", hang), \
+                    unittest.mock.patch.object(vps, "_pipeline_target", return_value=profile):
+                views, failures = vps._compiler_views(
+                    Path(t), Path(t), "cuda_cpp", src, {model: "int x;\n"})
+            vps._COMPILER_VIEW_CACHE.clear()
+        self.assertEqual({}, views)
+        self.assertEqual(1, len(failures), failures)
+        self.assertIn("did not finish preprocessing", failures[0])
+
     def test_a_cached_failure_names_its_own_directory(self) -> None:
         """A failure's text names the source; a second directory holding the same sources is a
         separate cache entry, so its failure names its own path (round 1)."""

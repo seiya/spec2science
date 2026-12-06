@@ -2285,10 +2285,8 @@ def _source_views(repo_root: Path, execution: "NodeExecution", src_dir: Path,
         return _SourceViews(True, {}, tuple(refusals))
     views, failures = _compiler_views(repo_root, execution.pipeline_dir, str(language), src_dir,
                                       raw)
-    if failures or set(views) != set(raw):
-        return _SourceViews(True, {}, tuple(failures) or (
-            f"{src_dir}: no compiler view was made of "
-            f"{sorted(str(p) for p in set(raw) - set(views))}",))
+    if failures:  # every source without a view has its failure (`_compiler_views`)
+        return _SourceViews(True, {}, tuple(failures))
     return _SourceViews(True, views, ())
 
 
