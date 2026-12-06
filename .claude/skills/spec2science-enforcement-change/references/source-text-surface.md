@@ -55,15 +55,17 @@ and the two the previous round had just added) was one sentinel away.
 
 **Rule: list what your reader discards (comments, masked strings, dead code, preprocessor
 branches), then ask of each what the compiler does with it UNDER THE FLAGS THE HOST REALLY USES.**
-Read the build's flags, not the language's defaults. `model_harness_isolation_violations` now blanks
-the sentinel of a non-directive `!$` line before reading.
+Read the build's flags, not the language's defaults. `model_harness_isolation_violations` then
+blanked the sentinel of a non-directive `!$` line before reading (it reads both texts since issue
+#778, below).
 
 **Then two more things, both from issue #775 (the signature gate).** (1) A gate that converts
 `!$` lines and reads ONLY the converted text is blind the other way: a `!$` line can open a
 character literal continued by `&` and swallow the next written line, which a build without
 OpenMP compiles (round 1). Where the gate must hold on both builds, read both texts and refuse
-what either refuses; the signature gate does, and `source.py`'s isolation and member-`__init`
-gates still read the converted text alone (`TODO.md`). (2) Convert what the compiler takes for a
+what either refuses; the signature gate does, and since issue #778 so do `source.py`'s isolation
+gate and both halves of its member-`__init` gate (presence wants the call in BOTH readings: a
+written call a `!$` literal swallows is no call under `-fopenmp`, issue #778 round 1). A third text sits beside the two: an `!$omp` line is a comment in both readings, and its content is a procedure reference no `call` keyword marks (a `declare reduction` combiner ran `execute_command_line`, and a member's `__init` from `__step`, under `-fopenmp`), so those two gates also read the directives' content (`directive_source`; issue #778 rounds 1 and 2, the isolation combiner in round 1, the member's `__init` in round 2). (2) Convert what the compiler takes for a
 sentinel, measured over every spelling class rather than one: gfortran wants a blank or a tab
 after `!$` and accepts a form feed before it, so `!$Id:` stays a comment and
 `\f!$ optional :: n` does not (Codex and the reviewer, round 2). (3) A spelling whose meaning

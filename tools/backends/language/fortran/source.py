@@ -23,6 +23,7 @@ lazily, so a back-import would be a cycle through a half-initialized module.
 from __future__ import annotations
 
 import bisect
+from collections import Counter
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -2482,28 +2483,87 @@ def _init_rename_locals(view: str, targets: set[str]) -> set[str]:
     return out
 
 
-def _member_init_presence_reading(lowered: str, stem: str) -> Callable[[str, str, list[str]], bool]:
-    """The presence half of `validate_member_init_placement`, over the source AS WRITTEN (a `!$`
-    line a comment, dead contained procedures blanked): a function answering whether the body of
-    `node_init` holds a call of `member_init`, by that name or by the local of a module-level
-    rename (`dependency_renames`). Raises `SourceStructureError` when the source does not read,
-    which the caller's own parse has already refused."""
-    view, tree, to_view = structure_reading(lowered)
-    live = _without_dead_contained_procedures(lowered) or view
+#: A statement that can carry control past a later statement of the same body without running
+#: it, as the masked view spells it: `return`, any `go to` (computed and assigned included), and
+#: an I/O label specifier (`err=`, `end=`, `eor=` in an I/O statement's control list, not a
+#: variable or keyword argument of that name); `_transfers_control` adds the arithmetic `if`.
+#: Searched in every top-level item before the member's `__init` call, constructs included, so a `return` inside an
+#: `if` construct counts. `stop` and `error stop` are not here: they end the run, and a run that
+#: stops before its captures are written certifies nothing. An alternate return (`call p(*10)`)
+#: does not parse, so a source holding one never reaches this gate.
+_CONTROL_TRANSFER_RE = re.compile(
+    r"\breturn\b|\bgo\s*to\b"
+    r"|\b(?:read|write|print|open|close|inquire|backspace|endfile|rewind|flush|wait)\s*\("
+    r"[^\n]*?[(,]\s*(?:err|end|eor)\s*=\s*\d")
+#: The labels after an arithmetic `if`'s parenthesised expression, matched from its closing `)`.
+_ARITHMETIC_IF_LABELS_RE = re.compile(r"\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:\n|$)")
+
+
+def _transfers_control(text: str) -> bool:
+    """Whether a statement or construct of the masked view (`text`) holds a statement that can
+    carry control past a later one: `_CONTROL_TRANSFER_RE`, or an arithmetic `if`, found by the
+    three labels right after the `if`'s balanced parentheses (a one-line `if` whose action ends
+    in two numbers, `if (c) write (*, *) 1, 2`, is not one: issue #778 review round 5)."""
+    if _CONTROL_TRANSFER_RE.search(text):
+        return True
+    for match in re.finditer(r"\bif\s*\(", text):
+        close = match.end() + len(extract_balanced_parens(text, match.end() - 1))
+        if _ARITHMETIC_IF_LABELS_RE.match(text, close + 1):
+            return True
+    return False
+_CALL_ITEM_RE = re.compile(r"\s*call\s+([a-z_][a-z0-9_]*)\b")
+
+
+def _member_init_presence_reading(
+    lowered: str, stem: str, reading: tuple[str, Any, Callable[[int], int]],
+) -> Callable[[str, str, list[str]], bool]:
+    """The presence half of `validate_member_init_placement` over one reading of the source: a
+    function answering whether `node_init` calls `member_init` on every path through it, by that
+    name or by the local of a module-level rename (`dependency_renames`). `lowered` is the
+    reading's text and `reading` its `structure_reading`, which the caller also hands the absence
+    half.
+
+    The call counts only as a statement at the TOP LEVEL of `node_init`'s own body
+    (`Procedure.body_items`: not inside a construct, not the action of a one-line `if`), or at
+    the top level of a subroutine `node_init` contains and calls the same way, and only when no
+    item before it, in that body or in the caller's, can carry control past it
+    (`_transfers_control`). A contained procedure referenced any other way (a function in an
+    expression, a call inside a construct) does not count. A call matched by its text alone was satisfied by `if (.false.)
+    call ...` and by a `return` before the call (issue #778 review round 2)."""
+    view, tree, to_view = reading
 
     def answer(node_init: str, member_init: str, members: list[str]) -> bool:
-        spans = []
-        for procedure in tree.procedures:
-            if procedure.name.strip().lower() == node_init:
-                end_line = view.find("\n", to_view(procedure.body_end))
-                spans.append((to_view(procedure.header_start),
-                              len(view) if end_line < 0 else end_line + 1))
         renames = dependency_renames(lowered, stem, members)
-        return any(
-            any(start <= match.start() < end for start, end in spans) and (
-                match.group(1) == member_init
-                or renames.target_at(match.group(1), match.start()) == member_init)
-            for match in _DEPENDENCY_CALL_RE.finditer(live))
+
+        def reaches(procedure, contained: dict[str, Any], seen: frozenset[str]) -> bool:
+            for item in procedure.body_items:
+                start, end = to_view(item.start), to_view(item.end)
+                text = view[start:end]
+                call = _CALL_ITEM_RE.match(text) if item.kind == "subroutine_call" else None
+                if call is not None:
+                    name = call.group(1)
+                    if name in contained:
+                        if name not in seen and reaches(contained[name], contained,
+                                                        seen | {name}):
+                            return True
+                    elif (name == member_init
+                          or renames.target_at(name, start + call.start(1)) == member_init):
+                        return True
+                if _transfers_control(text):
+                    return False
+            return False
+
+        for procedure in tree.procedures:
+            if procedure.name.strip().lower() != node_init:
+                continue
+            contained = {}
+            if procedure.contains_at is not None:
+                contained = {
+                    inner.name.strip().lower(): inner for inner in tree.procedures
+                    if procedure.contains_at <= inner.header_start < procedure.body_end}
+            if reaches(procedure, contained, frozenset()):
+                return True
+        return False
 
     return answer
 
@@ -2518,25 +2578,28 @@ def _validate_init_names_outside_model(
     bundle may carry a private file beside the model (a `helper` / `internal_module`, which the
     producer is told not to add and no gate refuses), and a submodule or helper there that calls
     the member's `__init` is reached from `__step` through a procedure whose name the model's own
-    token count never sees (review round 1 of issue #632 P3). Comments and literals are masked;
-    a `!$` conditional-compilation line is read as the code an OpenMP build compiles."""
+    token count never sees (review round 1 of issue #632 P3). Comments and literals are masked.
+    Each source is read both ways, as written and with each `!$` conditional-compilation line as
+    the code an OpenMP build compiles, and its compiler directives' content (`directive_source`)
+    is read as a third text; a name any of them holds is refused (issue #778)."""
     runner = model_file.with_name(model_file.name.removesuffix("_model.f90") + "_runner.f90")
     for source in sorted(model_file.parent.rglob("*")):
         if (not source.is_file() or source.is_symlink() or source == model_file
                 or source == runner or source.suffix.lower() not in MODULE_SOURCE_SUFFIXES):
             continue
-        lowered = conditional_lines_as_code(
-            source.read_text(encoding="utf-8", errors="ignore").lower())
-        masked = joined_masked_view(lowered)
+        lowered = source.read_text(encoding="utf-8", errors="ignore").lower()
         targets = {f"{m}__init" for m in members} | {node_init}
-        names = targets | _init_rename_locals(masked, targets)
-        for name in sorted(names):
-            if _identifier_count(masked, name):
-                violations.append(
-                    f"{source}: `{name}` is named in a source other than {model_file.name}. A "
-                    f"member's `__init` is called from `{node_init}` in the model file and named "
-                    f"nowhere else, and no other source of the bundle names `{node_init}`: keep "
-                    f"the call in `{node_init}` and add no private file that names either.")
+        named: set[str] = set()
+        for reading in (lowered, conditional_lines_as_code(lowered), directive_source(lowered)):
+            masked = joined_masked_view(reading)
+            named.update(name for name in targets | _init_rename_locals(masked, targets)
+                         if _identifier_count(masked, name))
+        for name in sorted(named):
+            violations.append(
+                f"{source}: `{name}` is named in a source other than {model_file.name}. A "
+                f"member's `__init` is called from `{node_init}` in the model file and named "
+                f"nowhere else, and no other source of the bundle names `{node_init}`: keep "
+                f"the call in `{node_init}` and add no private file that names either.")
 
 
 def _refuse_entry_statements(view: str, model_file: Path, violations: list[str]) -> None:
@@ -2567,8 +2630,10 @@ def validate_member_init_placement(
     Part 2; `docs/CONTROLLED_SPEC.md`): for each member in ``init_member_ids`` (the validator
     passes the `problem` members whose own §5.1 publishes `<member>__init`),
 
-    - PRESENCE: the body of `<node>__init` (the procedures it contains included, dead ones
-      blanked) calls `<member>__init`, by that name or by the local name of a
+    - PRESENCE: `<node>__init` calls `<member>__init` on every path through it: a `call`
+      statement at the top level of its own body (outside every construct, not the action of a
+      one-line `if`), or of a subroutine it contains and calls that way, with no statement before
+      it that can carry control past it (`_member_init_presence_reading`), by that name or by the local name of a
       `use <member>_model, only: <local> => <member>__init` rename of the module's
       specification part (`dependency_renames`, the use gate's reader);
     - ABSENCE: outside `<node>__init`, and outside a `use` statement, the source holds NO token
@@ -2582,15 +2647,22 @@ def validate_member_init_placement(
     - no OTHER Fortran source of the model's directory names either
       (`_validate_init_names_outside_model`).
 
-    The absence readings take a `!$` conditional-compilation line as the statement an OpenMP build
-    compiles (`conditional_lines_as_code`); the presence reading takes it as the comment a build
-    without that flag sees, so a call there counts for neither half. A `!$` line the `!$`-as-code
-    reading cannot parse is refused, and the model is read no further: the absence half and the
-    `entry` refusal read that view. An `entry` statement anywhere in the model is refused here (it
-    would give `<node>__init`'s body a second name the token count cannot see; the lint rule
-    `OB021` held this until issue #769).
+    The absence readings judge TWO PROGRAMS (issue #778): the source as written, where a `!$`
+    conditional-compilation line is the comment a build without OpenMP sees, and the source with
+    each `!$` line as the statement an OpenMP build compiles (`conditional_lines_as_code`); a
+    refusal of either reading is a refusal. Read as code alone, a `!$` line that opens a
+    character literal continued by `&` made the next written line string content, so a member
+    `__init` call written there in `__step` passed while a build without `-fopenmp` compiled it.
+    PRESENCE holds only when BOTH readings hold the call: a call on a `!$` line is no call to the
+    build without OpenMP, and a written call that a `!$` literal swallows is no call to the build
+    with it (issue #778 review round 1: the member's `__init` did not run under `-fopenmp`). A
+    `!$` line the `!$`-as-code reading cannot parse is refused, and the model is read no further:
+    both halves and the `entry` refusal read that view as well. An `entry` statement anywhere in
+    the model is refused here (it would give `<node>__init`'s body a second name the token count
+    cannot see; the lint rule `OB021` held this until issue #769).
 
-    The two halves have OPPOSITE polarities, so they do not share a reader: a call reader that
+    The two halves have OPPOSITE polarities, so they do not share a reader (they share only the
+    parse of each reading, `structure_reading`, which applies no `!$` conversion of its own): a call reader that
     misses a spelling fails presence closed and absence open (`dependency_call_locals`' trap).
     Absence therefore counts identifier TOKENS over the masked joined view, dead code included,
     and compares them with the callee tokens inside `<node>__init`: a renamed import, a
@@ -2605,15 +2677,17 @@ def validate_member_init_placement(
     A source whose structure does not resolve never reaches here: `run_problem_model_gates`
     refuses it first."""
     try:
-        # A `!$` line is a comment to the statement reader and a statement to an OpenMP build
-        # (review round 2: `!$ call <member>__init(...)` in `__step` cleared this gate and ran
-        # on `fortran_cpu`); it is read as code here, as the isolation gate reads it.
-        # The PRESENCE half reads the source as written, where a `!$` line is a comment: a build
-        # without the OpenMP flag (`fortran_cpu_mpi`) compiles no such call, so it cannot be the
-        # call `__init` owes (review round 3 — the round-2 conversion fed presence as well).
-        presence_reading = _member_init_presence_reading(lowered, model_file.stem)
-        as_built = conditional_lines_as_code(lowered)
-        view, tree, to_view = structure_reading(as_built)
+        # Both halves read both programs. The source as written is the build without the OpenMP
+        # flag (`fortran_cpu_mpi`), where a `!$` line is a comment: a `!$`-only call in `__init`
+        # is no call there (issue #632 P3 review round 3). The `!$`-as-code reading is the
+        # OpenMP build: `!$ call <member>__init(...)` in `__step` runs there (round 2), and a
+        # `!$` line opening a literal continued by `&` swallows a written call in `__init`
+        # (issue #778 review round 1).
+        as_code = conditional_lines_as_code(lowered)
+        as_written = structure_reading(lowered)
+        as_built = structure_reading(as_code)
+        presence_readings = (_member_init_presence_reading(lowered, model_file.stem, as_written),
+                             _member_init_presence_reading(as_code, model_file.stem, as_built))
     except SourceStructureError:
         # The caller's own parse of the source as written ran first and resolved, so what failed
         # is the `!$`-as-code reading: a conditional-compilation line that is no statement. An
@@ -2625,6 +2699,66 @@ def validate_member_init_placement(
             f"code.")
         return
     node_init = f"{node_spec_id.lower()}__init"
+    members = sorted({m.lower() for m in init_member_ids})
+    # Issue #778: each reading is judged and a refusal of either is a refusal; an occurrence both
+    # readings refuse is reported once (`readings_union`).
+    found_written: list[str] = []
+    found_built: list[str] = []
+    for reading, found in ((as_written, found_written), (as_built, found_built)):
+        _placement_absence_violations(reading, node_init, members, model_file, found)
+    violations.extend(readings_union(found_written, found_built))
+    # A directive names no member `__init` and not the composite's own: an `!$omp declare
+    # reduction` combiner naming one runs it wherever the reduction runs, `__step` included, and
+    # both readings take the directive for a comment (issue #778 review round 2).
+    targets = {f"{m}__init" for m in members} | {node_init}
+    names = targets | _init_rename_locals(as_written[0], targets) | _init_rename_locals(
+        as_built[0], targets)
+    directives = joined_masked_view(directive_source(lowered))
+    for name in sorted(names):
+        if _identifier_count(directives, name):
+            violations.append(
+                f"{model_file}: `{name}` is named in a compiler directive (a `!$` line such as "
+                f"`!$omp declare reduction`): a directive never names a member's `__init`, the "
+                f"composite's own `{node_init}`, or a local name for either. Call the member's "
+                f"`__init` from `{node_init}` with a `call` statement, and name it in no "
+                f"directive.")
+    _validate_init_names_outside_model(node_init, members, model_file, violations)
+    has_init = any(procedure.name.strip().lower() == node_init
+                   for procedure in as_written[1].procedures)
+    for member in members:
+        member_init = f"{member}__init"
+        if not has_init:
+            violations.append(
+                f"{model_file}: the member `{member}` publishes `{member_init}`, and this model "
+                f"defines no `{node_init}`: a composite whose member publishes `__init` defines "
+                f"`{node_init}` (its §5.1 publishes it) and calls `{member_init}` there.")
+            continue
+        if not all(called(node_init, member_init, members) for called in presence_readings):
+            violations.append(
+                f"{model_file}: `{node_init}` does not call `{member_init}`: the composite's "
+                f"`__init` calls the member's `__init` (by its name, or by the local name of a "
+                f"`use {member}_model, only: <local> => {member_init}` rename in the module's "
+                f"specification part) in its own body, once per case, on every path: as a "
+                f"`call` statement at the top level of `{node_init}`, or of a subroutine it "
+                f"contains and calls that way (not inside an `if`, `do`, `select`, `block` or "
+                f"other construct, not as the action of a one-line `if`), with no `return`, "
+                f"`go to`, arithmetic `if` or I/O `err=` / `end=` / `eor=` label before it. The call is read in both builds, "
+                f"with OpenMP and without it, and is missing from one when it is written on a "
+                f"`!$` line, when a `!$` line continues a character literal into it, when a "
+                f"`!$` line before it returns or jumps, or, for a renamed local, when a `use` "
+                f"without `only:` in `{node_init}` (a `!$ use` included) may bind that local "
+                f"name: give that `use` an `only:` list, or call `{member_init}` by its own "
+                f"name.")
+
+
+def _placement_absence_violations(
+    reading: tuple[str, Any, Callable[[int], int]], node_init: str, members: list[str],
+    model_file: Path, violations: list[str],
+) -> None:
+    """The absence half of `validate_member_init_placement` over one `structure_reading` of the
+    model: the `entry` refusal, the composite's own `__init` named only by its definition and an
+    access statement, and each member's `__init` named only as a callee inside `node_init`."""
+    view, tree, to_view = reading
     spans = []
     for procedure in tree.procedures:
         if procedure.name.strip().lower() != node_init:
@@ -2645,7 +2779,6 @@ def validate_member_init_placement(
         return any(start <= at < end for start, end in spans)
 
     _refuse_entry_statements(view, model_file, violations)
-
     # The composite's own `__init`: only its header / `end` statement and an access statement.
     # A `use` that imports it (by any local name) is an occurrence too (review round 2, Codex: an
     # external procedure after the module did `use <node>_model, only: reset => <node>__init`
@@ -2658,6 +2791,19 @@ def validate_member_init_placement(
                 f"{model_file}: a `use` imports `{node_init}` (statement {line.strip()!r}): "
                 f"the model never calls or references its own `__init` — the driver calls it "
                 f"once per case.")
+    # A `use` that gives another procedure a member's `__init` name as its LOCAL name
+    # (`use m, only: <member>__init => p`) makes a call by that name call `p`: presence, which
+    # reads the callee by its name, took it for the member's call (issue #778 review round 5).
+    for line in view.split("\n"):
+        if _use_only_items(line.strip()) is None:
+            continue
+        for member in members:
+            if re.search(rf"\b{re.escape(member)}__init\s*=>", line):
+                violations.append(
+                    f"{model_file}: a `use` renames another procedure to `{member}__init` "
+                    f"(statement {line.strip()!r}): that name is the member's `__init` alone. "
+                    f"Import it only from `{member}_model`, and give no other procedure its "
+                    f"name.")
     for at, line in statements:
         for local in sorted(own_locals):
             if _identifier_count(line, local):
@@ -2678,24 +2824,9 @@ def validate_member_init_placement(
                 f"(statement {line.strip()!r}): the model never calls or references its own "
                 f"`__init` — the driver calls it once per case, and a call from `__step` or any "
                 f"other procedure reaches the member's `__init` from there.")
-    members = sorted({m.lower() for m in init_member_ids})
-    _validate_init_names_outside_model(node_init, members, model_file, violations)
     for member in members:
         member_init = f"{member}__init"
         names = sorted({member_init} | _init_rename_locals(view, {member_init}))
-        if not spans:
-            violations.append(
-                f"{model_file}: the member `{member}` publishes `{member_init}`, and this model "
-                f"defines no `{node_init}`: a composite whose member publishes `__init` defines "
-                f"`{node_init}` (its §5.1 publishes it) and calls `{member_init}` there.")
-            continue
-        called = presence_reading(node_init, member_init, members)
-        if not called:
-            violations.append(
-                f"{model_file}: `{node_init}` does not call `{member_init}`: the composite's "
-                f"`__init` calls the member's `__init` (by its name, or by the local name of a "
-                f"`use {member}_model, only: <local> => {member_init}` rename in the module's "
-                f"specification part) in its own body, live, once per case.")
         for at, line in statements:
             for name in names:
                 total = _identifier_count(line, name)
@@ -2924,6 +3055,9 @@ def _is_open_statement(statement: str) -> bool:
 #: the driver has written it, which no later gate can tell from the driver's own write. The C++
 #: backend's I/O scan refuses the same by name.
 _COMMAND_CALL_RE = re.compile(r"\bcall\s+(?:execute_command_line|system)\b")
+#: The same names anywhere in a directive's content, where a procedure reference carries no `call`
+#: (an `!$omp declare reduction` combiner or initializer).
+_COMMAND_NAME_RE = re.compile(r"\b(?:execute_command_line|system)\b")
 
 #: `bind(c)`: an interface to a libc name reaches `atexit` and `system` under any local name, and
 #: a handler registered that way rewrites a capture after the driver has written it (measured in
@@ -2952,6 +3086,45 @@ def conditional_lines_as_code(text: str) -> str:
     the gates instead (`conditional_ampersand_violation`). The signature gate
     (`signatures.generated_source_violations`) reads the same view."""
     return _CONDITIONAL_LINE_RE.sub(lambda m: m.group(1) + "  ", text)
+
+
+#: A compiler-directive line: the OpenMP sentinel `!$omp` (any case, its continuation `!$omp&`
+#: included), the one directive sentinel a declared target's build compiles. Both readings take it
+#: for a comment, and a build with `-fopenmp` compiles what it names (issue #778 review rounds 1
+#: and 2). Any other `!$<letters>` (`!$call ...`, `!$Id: ...`) is a comment to gfortran in both
+#: builds and is not read here.
+_DIRECTIVE_LINE_RE = re.compile(r"(?im)^[ \t\f\r]*!\$omp(.*)$")
+
+
+def directive_source(text: str) -> str:
+    """`text` with each compiler-directive line (`_DIRECTIVE_LINE_RE`) reduced to the content after
+    its sentinel and every other line blanked, line count kept: a Fortran text whose statements
+    (`statements`, `joined_masked_view`) are the directives' content, a `&` continuation joined.
+    The isolation and member-`__init` placement gates read it beside the two readings of the
+    source: an `!$omp declare reduction` combiner is a procedure reference no `call` keyword
+    marks, and it ran `execute_command_line`, and a member's `__init` from `__step`, under
+    `-fopenmp` with both gates reading the line as a comment (issue #778 rounds 1 and 2)."""
+    return "\n".join(match.group(1) if (match := _DIRECTIVE_LINE_RE.match(line)) else ""
+                      for line in text.split("\n"))
+
+
+def readings_union(as_written: list[str], as_code: list[str]) -> list[str]:
+    """What either reading of one source holds, each item as many times as the reading holding it
+    more often: `as_written`, then the items of `as_code` beyond the count `as_written` already
+    holds. An occurrence both readings see (a written line) appears once; a second occurrence
+    with the same text that some reading also holds (a second written call, or the same call on
+    a `!$` line) stays a second, so it gets its own refusal (issue #778 review round 3). Items
+    are compared by text, a statement or a message that quotes one, so two same-text occurrences
+    that no reading holds together (a `!$` copy beside a written line a `!$` literal swallows)
+    are one item: each is refused, one gate round after the other."""
+    remaining = Counter(as_written)
+    extra: list[str] = []
+    for item in as_code:
+        if remaining[item]:
+            remaining[item] -= 1
+        else:
+            extra.append(item)
+    return [*as_written, *extra]
 
 
 def conditional_ampersand_violation(path: Path, text: str) -> str | None:
@@ -3000,7 +3173,16 @@ def model_harness_isolation_violations(
     Fortran name holds, and the scan reads comment-free statements with their literal contents
     kept: a filename lives in a string, so a comment naming one is not a hit, and no identifier
     can be. The OPEN scan is `_is_open_statement`'s. Neither is a dataflow claim: a name assembled
-    by concatenation passes the second, which is why the first is there."""
+    by concatenation passes the second, which is why the first is there.
+
+    TWO PROGRAMS ARE JUDGED (issue #778), as the signature gate judges them
+    (`signatures.generated_source_violations`): a `!$` conditional-compilation line is a comment
+    to a build without OpenMP and code to a build with it, so every scan reads the statements of
+    both readings, as written and `!$`-as-code (`conditional_lines_as_code`), and a statement
+    either reading holds is judged. Read as code alone, a `!$` line that opens a character
+    literal continued by `&` (`!$ u = len("&`) made the next written line string content, and
+    `call execute_command_line(...)` written there passed while a build without `-fopenmp` ran
+    it (gfortran 11.4). A `!$&` line is refused outright (`conditional_ampersand_violation`)."""
     violations: list[str] = []
     allowed = {str(m).lower(): frozenset(str(n).lower() for n in names)
                for m, names in (allowed_harness_uses or {}).items()}
@@ -3021,7 +3203,8 @@ def model_harness_isolation_violations(
         ampersand = conditional_ampersand_violation(f, text)
         if ampersand is not None:
             violations.append(ampersand)
-        stmts = statements(conditional_lines_as_code(text))
+        stmts = readings_union(statements(text), statements(conditional_lines_as_code(text)))
+        directives = statements(directive_source(text))
         uses = [stmt.strip() for stmt in stmts if use_harness_re.match(stmt.strip())]
         refused = [u for u in uses if _harness_use_refusal(u, allowed) is not None]
         if refused and not allowed:
@@ -3041,7 +3224,9 @@ def model_harness_isolation_violations(
             violations.append(
                 f"{f}: a physics source must not do file I/O (`open`) — emission is the "
                 "harness's job, through the host-rendered driver; the model only computes")
-        if any(_COMMAND_CALL_RE.search(mask_string_contents(stmt).lower()) for stmt in stmts):
+        if (any(_COMMAND_CALL_RE.search(mask_string_contents(stmt).lower()) for stmt in stmts)
+                or any(_COMMAND_NAME_RE.search(mask_string_contents(stmt).lower())
+                       for stmt in directives)):
             violations.append(
                 f"{f}: a physics source must not start a program (`execute_command_line`, "
                 "`system`) — a child can rewrite what the host-rendered driver captured")
@@ -3050,7 +3235,7 @@ def model_harness_isolation_violations(
                 f"{f}: a physics source must not declare `bind(c)` — an interface to the C "
                 "library reaches what the program's own language refuses here, and the "
                 "published operations are the language's own procedures")
-        lowered = [stmt.lower() for stmt in stmts]
+        lowered = [stmt.lower() for stmt in [*stmts, *directives]]
         violations.extend(
             f"{f}: forbidden judge-artifact filename detected ({output_name})"
             for output_name in forbidden_outputs

@@ -622,6 +622,53 @@ class ModelHarnessIsolationScanTests(unittest.TestCase):
             with self.subTest(admitted=body):
                 self.assertEqual(self._scan(body, forbidden_outputs=("verdict.json",)), [])
 
+    def test_a_written_line_a_conditional_literal_swallows_is_read_as_written_too(self) -> None:
+        """Issue #778: a `!$` line that opens a character literal continued by `&` makes the next
+        written line string content in the `!$`-as-code reading, and a build without OpenMP
+        takes the `!$` line for a comment and compiles the next line (gfortran 11.4 ran the
+        command without `-fopenmp` and not with it). The gate judges both readings."""
+        swallow = "!$ u = len(\"&\n{} ! \")"
+        for line, needle in (
+                ("call execute_command_line('x')", "must not start a program"),
+                ("call system('x')", "must not start a program"),
+                ("open(newunit=u, file='x')", "must not do file I/O"),
+                ("interface; subroutine q() bind(c); end subroutine; end interface",
+                 "`bind(c)`")):
+            with self.subTest(line=line):
+                self.assertTrue(any(needle in v for v in self._scan(swallow.format(line))), line)
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            model = src / "p_model.f90"
+            model.write_text("module p_model\n!$ integer, parameter :: k = len(\"&\n"
+                             "use harness_fortran_cpu_model, only: dp ! \")\n"
+                             "end module p_model\n", encoding="utf-8")
+            found = fortran_source.model_harness_isolation_violations(src, [model], "p")
+        self.assertTrue(any(self._USE in v for v in found), found)
+
+    def test_a_directive_is_read_for_a_program_or_a_judge_artifact(self) -> None:
+        """Issue #778 review round 1: an `!$omp declare reduction` combiner or initializer is a
+        procedure reference no `call` keyword marks, and the `-fopenmp` build ran the command it
+        named (gfortran 11.4) while both readings took the line for a comment."""
+        for body, needle in (
+                ("!$omp declare reduction(sh: integer: execute_command_line('x'))",
+                 "must not start a program"),
+                ("!$OMP DECLARE REDUCTION(sh: integer: EXECUTE_COMMAND_LINE('x'))",
+                 "must not start a program"),
+                ("!$omp declare reduction(sh: integer: execute_comm&\n!$omp&and_line('x'))",
+                 "must not start a program"),
+                ("!$omp declare reduction(sh: integer: omp_out = omp_in) initializer(system('x'))",
+                 "must not start a program"),
+                ("!$omp declare reduction(sh: integer: q('verdict.json'))",
+                 "forbidden judge-artifact")):
+            with self.subTest(body=body):
+                self.assertTrue(any(needle in v for v in self._scan(
+                    body, forbidden_outputs=("verdict.json",))), body)
+        for body in ("!$omp parallel do num_threads(n) ! system\ndo i = 1, 2\nx = 1\nend do",
+                     "!$omp declare reduction(sh: integer: omp_out = omp_out + omp_in)",
+                     "!$call system('x')", "!$Id: execute_command_line"):
+            with self.subTest(admitted=body):
+                self.assertEqual(self._scan(body, forbidden_outputs=("verdict.json",)), [])
+
     def test_a_use_of_the_harness_on_a_conditional_line_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)
@@ -712,6 +759,21 @@ class ModelHarnessIsolationScanTests(unittest.TestCase):
                 found = self._scan(body, allowed_harness_uses=allowed)
                 self.assertEqual(1, len(found), found)
                 self.assertIn(cue, found[0])
+
+    def test_an_occurrence_both_readings_hold_is_refused_once(self) -> None:
+        """Issue #778 review round 3: the two readings' statements are united by count, not as a
+        set. A written statement both readings hold is one refusal; the same text written again
+        on a `!$` line is a second occurrence and a second refusal."""
+        allowed = {"harness_d_model": {"harness_d__partition"}}
+        refused = "use harness_d_model, only: harness_d__capture_real"
+        # The written line is indented to match the `!$` line once its sentinel is blanked, so
+        # the two statements have the same text (a set union would merge them).
+        written = " " * len("    !$ ") + refused
+        self.assertEqual(fortran_source.conditional_lines_as_code(f"    !$ {refused}"), written)
+        for body, count in ((written, 1), (f"{written}\n    !$ {refused}", 2)):
+            with self.subTest(body=body):
+                found = self._scan(body, allowed_harness_uses=allowed)
+                self.assertEqual(count, sum("not one of them" in v for v in found), found)
 
     def test_every_leaf_source_is_read_and_the_host_rendered_runner_is_not(self) -> None:
         opening = "subroutine h(u)\n  integer :: u\n  open(newunit=u)\nend subroutine h\n"

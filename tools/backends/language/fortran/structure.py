@@ -194,6 +194,14 @@ class Procedure:
     ``local_types`` are the lowercased names of the derived types the procedure DEFINES among
     those same direct children. One named like a type a dummy is declared with shadows it: the
     dummy's `type(t)` then names the local type, which no caller can pass (issue #430 round 1).
+
+    ``body_items`` are every DIRECT child of the node between the header and the `contains` part
+    or the END statement, in body order: each statement or construct at the top level of the
+    procedure's own body (an `if` construct, a `block`, a one-line `if` are one item each, holding
+    what they contain), its declarations included, its contained procedures not. ``kind`` is the
+    grammar's node type (`subroutine_call`, `if_statement`, ...); ``start`` / ``end`` as
+    ``declarations`` give them. The member-`__init` placement gate reads them to ask whether a
+    call is made on every path through the body (issue #778).
     """
 
     kind: str
@@ -206,6 +214,7 @@ class Procedure:
     contains_at: int | None
     declarations: tuple[Declaration, ...] = ()
     local_types: tuple[str, ...] = ()
+    body_items: tuple[Declaration, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -617,6 +626,17 @@ def _procedure(view: str, encoded: bytes, node, kind: str, to_char) -> Procedure
         if name_node.is_named and name_node.type == "type_name"
     )
 
+    body_items = tuple(
+        Declaration(
+            kind=child.type,
+            start=_line_start(view, to_char(child.start_byte)),
+            end=_next_line_start(view, max(to_char(child.end_byte) - 1, 0)),
+        )
+        for child in node.children[1:]
+        if child.is_named and child.type != "internal_procedures"
+        and not child.type.startswith("end_")
+    )
+
     return Procedure(
         kind=kind,
         name=name,
@@ -628,6 +648,7 @@ def _procedure(view: str, encoded: bytes, node, kind: str, to_char) -> Procedure
         contains_at=contains_at,
         declarations=declarations,
         local_types=local_types,
+        body_items=body_items,
     )
 
 

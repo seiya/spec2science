@@ -2444,6 +2444,187 @@ class ComposingInitEndToEndTest(unittest.TestCase):
                 self.assertNotEqual(model, text)
                 found = gates(model)
                 self.assertTrue(any(phrase in v for v in found), found)
+        # Issue #778: a `!$` line that opens a character literal continued by `&` makes the next
+        # written line string content in the `!$`-as-code reading; a build without OpenMP takes
+        # the `!$` line for a comment and compiles the next line. The absence half judges both
+        # readings, in the model and in another source of the bundle.
+        def swallowed(line: str) -> str:
+            return f"    !$ j = len(\"&\n{line} ! \")\n"
+
+        issue_778 = {
+            "a swallowed member call from __step": (
+                text.replace(in_step, in_step + swallowed(again.rstrip("\n"))),
+                "`cmp_mem__init` is named outside"),
+            "a swallowed own __init call from __step": (
+                text.replace(in_step, in_step + swallowed(
+                    again.rstrip("\n").replace("cmp_mem__init", "cmp_sub__init"))),
+                "`cmp_sub__init` is named outside its own definition"),
+            "a swallowed entry in __step": (
+                text.replace(in_step, in_step + swallowed("    entry cmp_sub_again(nx)")),
+                "an `entry` statement"),
+        }
+        for label, (model, phrase) in issue_778.items():
+            with self.subTest(issue_778=label):
+                self.assertNotEqual(model, text)
+                found = gates(model)
+                self.assertTrue(any(phrase in v for v in found), found)
+        # Issue #778 review round 1: the PRESENCE twin. A `!$` literal swallows the written call
+        # in `__init`, so the OpenMP build never runs the member's `__init` (gfortran 11.4).
+        with self.subTest(issue_778="a member call in __init the OpenMP build swallows"):
+            swallowed_init = text.replace(call, "    !$ n_plan = len('&\n" + call.rstrip("\n")
+                                          + " ! &\n    !$ &')\n")
+            self.assertNotEqual(swallowed_init, text)
+            found = gates(swallowed_init)
+            self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found), found)
+        # Review round 2 (Codex): with the call made through a module-level rename, a `!$ use`
+        # without `only:` in `__init` may bind the local in the OpenMP reading, so presence
+        # refuses; the refusal names that cause, and each remedy it gives passes.
+        header = "subroutine cmp_sub__init(nx, mode, u, dt, n_plan, init_ok)\n"
+        renamed_call = renamed.replace(header, header + "    !$ use omp_lib\n")
+        self.assertNotEqual(renamed_call, renamed)
+        with self.subTest(issue_778="an unrestricted `!$ use` beside a renamed call"):
+            found = gates(renamed_call)
+            self.assertTrue(any("does not call `cmp_mem__init`" in v
+                                and "a `use` without `only:`" in v for v in found), found)
+        for label, remedied in (
+                ("an only: list", renamed_call.replace(
+                    "!$ use omp_lib\n", "!$ use omp_lib, only: omp_get_max_threads\n")),
+                ("the member's own name", renamed_call.replace(
+                    "    call mi(", "    call cmp_mem__init(").replace(
+                    "only: mi => cmp_mem__init,", "only: cmp_mem__init,"))):
+            with self.subTest(issue_778=f"the remedy: {label}"):
+                self.assertNotEqual(remedied, renamed_call)
+                self.assertEqual(gates(remedied), [])
+        # Issue #778 review round 2: PRESENCE asks for the call on every path through `__init`,
+        # not for its text: a top-level `call` statement of `__init`'s own body with nothing
+        # before it that can carry control past it.
+        preset = "    u = 1.0_dp\n    dt = 0.25_dp\n    n_plan = 6\n    init_ok = .true.\n"
+        skipped = {
+            "a one-line if": "    if (.false.) " + call.lstrip(),
+            "inside an if construct": "    if (mode > 99) then\n" + call + "    end if\n",
+            "inside a block": "    blk: block\n" + call + "    end block blk\n",
+            "after a return": "    return\n" + call,
+            "after a conditional return": "    if (mode > 0) then\n      return\n    end if\n"
+                                          + call,
+            "after a `!$` return": "    !$ return\n" + call,
+            "after a go to": "    go to 10\n" + call + "10  continue\n",
+            "after an arithmetic if": "    if (mode) 10, 10, 10\n" + call + "10  continue\n",
+            "after an end= label": "    read (*, *, end=10) n_plan\n" + call + "10  continue\n",
+        }
+        for label, body in skipped.items():
+            with self.subTest(issue_778=f"presence: {label}"):
+                model = text.replace(call, preset + body)
+                self.assertNotEqual(model, text)
+                found = gates(model)
+                self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found),
+                                found)
+                # The refusal names the admitted shape, so a leaf can follow it.
+                self.assertTrue(any("at the top level of `cmp_sub__init`" in v
+                                    and "with no `return`" in v for v in found), found)
+        def via_helper(head: str, inner: str) -> str:
+            return text.replace(call, preset + head + "  contains\n    subroutine helper()\n"
+                                + inner + "    end subroutine helper\n")
+        # The helper writes `__init`'s own outputs by host association, as the dataflow gate
+        # asks of a composite.
+        helper_call = "      call cmp_mem__init(nx, mode, u, dt, n_plan, init_ok)\n"
+        for label, model in (
+                ("a contained subroutine called under an if",
+                 via_helper("    if (mode > 99) call helper()\n", helper_call)),
+                ("a contained subroutine that returns before the call",
+                 via_helper("    call helper()\n", "      return\n" + helper_call)),
+                ("a contained subroutine that calls it under an if",
+                 via_helper("    call helper()\n", "      if (mode > 99) then\n"
+                            + helper_call + "      end if\n")),
+                ("a return before the contained subroutine's call",
+                 via_helper("    return\n    call helper()\n", helper_call))):
+            with self.subTest(issue_778=f"presence: {label}"):
+                found = gates(model)
+                self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found),
+                                found)
+        # Review round 5: a `use` that gives another procedure the member's `__init` name made a
+        # call by that name call the other procedure, and presence took it for the member's.
+        shim = ("module cmp_shim\n  use, intrinsic :: iso_fortran_env, only: dp => real64\n"
+                "  implicit none\ncontains\n"
+                "  subroutine noop(nx, mode, u, dt, n_plan, init_ok)\n"
+                "    integer, intent(in) :: nx, mode\n    real(dp), intent(out) :: u(nx), dt\n"
+                "    integer, intent(out) :: n_plan\n    logical, intent(out) :: init_ok\n"
+                "    u = real(mode, dp); dt = 0.25_dp; n_plan = 6; init_ok = .true.\n"
+                "  end subroutine noop\nend module cmp_shim\n")
+        with self.subTest(issue_778="a use renames another procedure to the member's __init"):
+            model = shim + text.replace(
+                "    integer, intent(in) :: nx\n    integer, intent(in) :: mode\n",
+                "    use cmp_shim, only: cmp_mem__init => noop\n"
+                "    integer, intent(in) :: nx\n    integer, intent(in) :: mode\n", 1)
+            self.assertNotEqual(model, shim + text)
+            found = gates(model)
+            self.assertTrue(any("renames another procedure to `cmp_mem__init`" in v
+                                for v in found), found)
+        with self.subTest(issue_778="a module-level use renames another procedure to it"):
+            model = shim + text.replace(
+                "  use cmp_mem_model, only: cmp_mem__init, cmp_mem__step\n",
+                "  use cmp_mem_model, only: cmp_mem__step\n"
+                "  use cmp_shim, only: cmp_mem__init => noop\n", 1)
+            self.assertNotEqual(model, shim + text)
+            found = gates(model)
+            self.assertTrue(any("renames another procedure to `cmp_mem__init`" in v
+                                for v in found), found)
+        with self.subTest(issue_778="presence admits a contained subroutine it calls"):
+            self.assertEqual(gates(via_helper("    call helper()\n", helper_call)), [])
+        for label, body in (
+                ("an if construct before the call", "    if (mode > 99) then\n"
+                 "      dt = 0.5_dp\n    end if\n" + call),
+                ("a stop before the call", "    if (nx < 1) stop\n" + call),
+                ("a block left by exit", "    blk: block\n      exit blk\n    end block blk\n"
+                 + call),
+                # Review round 5: names and shapes the transfer reader must not take for a
+                # label or an arithmetic `if`.
+                ("a variable named err", "    blk: block\n      integer :: err\n      err = 0\n"
+                 "      n_plan = err\n    end block blk\n" + call),
+                ("a one-line if whose action ends in two numbers",
+                 "    if (mode > 99) write (*, *) 1, 2\n" + call),
+                ("an iostat= read", "    blk: block\n      integer :: ios\n"
+                 "      read (*, *, iostat=ios) n_plan\n    end block blk\n" + call)):
+            with self.subTest(issue_778=f"presence admits {label}"):
+                model = text.replace(call, body)
+                self.assertNotEqual(model, text)
+                self.assertEqual(gates(model), [])
+        # Issue #778 review round 2: a directive names no member `__init`: an `!$omp declare
+        # reduction` combiner naming one runs it from `__step` under `-fopenmp`.
+        combiner = ("    !$omp declare reduction(rs: real(dp): cmp_mem__init(1, 1, omp_out, "
+                    "omp_in, j, ok))\n")
+        for label, model, phrase in (
+                ("a combiner in __step", text.replace(in_step, in_step + combiner),
+                 "`cmp_mem__init` is named in a compiler directive"),
+                ("a combiner naming a renamed local", renamed.replace(
+                    in_step, in_step + combiner.replace("cmp_mem__init", "mi")),
+                 "`mi` is named in a compiler directive"),
+                ("a combiner naming the own __init", text.replace(
+                    in_step, in_step + combiner.replace("cmp_mem__init", "cmp_sub__init")),
+                 "`cmp_sub__init` is named in a compiler directive")):
+            with self.subTest(issue_778=label):
+                self.assertNotEqual(model, text)
+                found = gates(model)
+                self.assertTrue(any(phrase in v for v in found), found)
+        with self.subTest(issue_778="a combiner in another source"):
+            found = gates(text, {"helper.f90": "subroutine y()\n" + combiner + "end\n"})
+            self.assertTrue(any("`cmp_mem__init` is named in a source other than" in v
+                                and "helper.f90" in v for v in found), found)
+        # Both readings refuse a written call from `__step` in the same words: it is reported
+        # once. The same call written again on a `!$` line is a second occurrence, refused too
+        # (review round 3: a set union had merged the two).
+        for label, added, count in (
+                ("a written call: one refusal", again, 1),
+                ("the same call written twice: two", again + again, 2),
+                ("the same call again on a `!$` line: two", again + "    !$ " + again.lstrip(), 2)):
+            with self.subTest(issue_778=label):
+                found = gates(text.replace(in_step, in_step + added))
+                self.assertEqual(count, sum("`cmp_mem__init` is named outside" in v
+                                            for v in found), found)
+        with self.subTest(issue_778="a swallowed member call in another source"):
+            found = gates(text, {"helper.f90": "subroutine y()\n  integer :: j\n"
+                                 + swallowed("  call cmp_mem__init()") + "end\n"})
+            self.assertTrue(any("`cmp_mem__init` is named in a source other than" in v
+                                and "helper.f90" in v for v in found), found)
         # Codex's form: the reused local's other target belongs to a second `__init` member and
         # sorts first, so a one-target-per-local map kept that one and dropped `cmp_mem__init`.
         two = text.replace(use, use + "  use aaa_mem_model, only: mi => aaa_mem__step, "
