@@ -3895,12 +3895,18 @@ class RealCompilerViewTests(unittest.TestCase):
         control file writes), for a source that includes every allowed header."""
         from tools.backends.language.cuda_cpp import control_file as cpp_control_file
         text = "".join(f"#include <{h}>\n" for h in sorted(cpp_source.STANDARD_HEADERS))
+        for architecture in (None, "all"):
+            with self.subTest(architecture=architecture):
+                self._one_macro_table(text, architecture)
+
+    def _one_macro_table(self, text: str, architecture: str | None) -> None:
+        from tools.backends.language.cuda_cpp import control_file as cpp_control_file
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "t.cu").write_text(text)
             view = cpp_control_file.preprocessed_view_argv(
-                compiler=NVCC, standard="c++17", architecture=None, source="t.cu",
+                compiler=NVCC, standard="c++17", architecture=architecture, source="t.cu",
                 output="view.i")
-            build = [NVCC, *cpp_control_file.flags("c++17", None).replace(
+            build = [NVCC, *cpp_control_file.flags("c++17", architecture).replace(
                 "-I$(OBJDIR)", "").replace("$(LIBINC)", "").split(), "-E", "-o", "build.i",
                 "t.cu"]
             tables = []

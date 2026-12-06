@@ -2168,7 +2168,8 @@ _RAW_TEXT_VIEWS = _SourceViews(False, {}, ())
 
 #: The views already made in this process, keyed by every input the command reads — the
 #: executable, the standard, the architecture, and the bytes and names of every file in the
-#: directory the driver runs in — so a hit is the result a fresh run gives.
+#: directory the driver runs in — so a hit is the result a fresh run gives; and by the source
+#: directory, which a failure's text names.
 _COMPILER_VIEW_CACHE: dict[tuple[Any, ...], tuple[dict[str, str], tuple[str, ...]]] = {}
 
 
@@ -2215,7 +2216,7 @@ def _compiler_views(repo_root: Path, pipeline_dir: Path, language: str, src_dir:
     headers = {p.name: p.read_bytes() for p in sorted(src_dir.iterdir())
                if p.is_file() and not p.is_symlink() and p.suffix.lower() in header_suffixes}
     relative = {path: path.relative_to(src_dir).as_posix() for path in raw}
-    key = (executable, standard, architecture, tuple(sorted(headers.items())),
+    key = (src_dir, executable, standard, architecture, tuple(sorted(headers.items())),
            tuple(sorted((relative[p], text) for p, text in raw.items())))
     cached = _COMPILER_VIEW_CACHE.get(key)
     if cached is None:
