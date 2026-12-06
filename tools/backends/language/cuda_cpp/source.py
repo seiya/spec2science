@@ -1474,15 +1474,16 @@ _INIT_PATH_TRANSFER_RE = re.compile(r"\b(?:return|goto)\b")
 
 def _member_init_on_every_path(body: str, member_init: str) -> bool:
     """Whether ``body`` (a function body: masked, its directive lines and dead named lambdas
-    blanked) calls ``member_init`` on every path through it: as an item at its TOP LEVEL whose
-    whole text is `[::][<ns>::]<member_init>(<args>);`, with no `return` or `goto`
+    blanked) calls ``member_init`` on every path through it: as an item at its TOP LEVEL that
+    begins with `[::][<ns>::]<member_init>(`, with no `return` or `goto`
     (`_INIT_PATH_TRANSFER_RE`) in any item before it, at any depth.
 
     A top-level item ends at a `;` at bracket depth 0, or at the `}` closing a `{` opened at depth
-    0, so a call inside a block, an `if`, a loop, a `switch`, a `try`, a lambda or an expression
-    is part of a larger item and does not count; neither does a labelled call (`L: call;`) or
-    `(void)call;`. Splitting an `if (c) {…} else …` in two only refuses more: an item counts
-    only when it is exactly the call (issue #778 follow-up)."""
+    0, so a call inside a block, an `if`, a loop (its header included), a `switch`, a `try`, a
+    lambda or an expression is part of a larger item that begins with something else and does
+    not count; neither does a labelled call (`L: call;`) or `(void)call;`. Splitting an
+    `if (c) {…} else …` in two only refuses more. What follows the call in its item is not read:
+    an expression statement that begins with a call evaluates it (issue #778 follow-up)."""
     call = re.compile(rf"\s*(?:::\s*)?(?:\w+\s*::\s*)*{re.escape(member_init)}\s*\(")
     depth, start = 0, 0
     items: list[str] = []
@@ -1498,11 +1499,8 @@ def _member_init_on_every_path(body: str, member_init: str) -> bool:
             items.append(body[start:index + 1])
             start = index + 1
     for item in items:
-        head = call.match(item)
-        if head is not None:
-            close = _close_paren(item, head.end() - 1)
-            if re.fullmatch(r"\)\s*;\s*", item[close:]):
-                return True
+        if call.match(item):
+            return True
         if _INIT_PATH_TRANSFER_RE.search(item):
             return False
     return False

@@ -3397,6 +3397,8 @@ class MemberInitPlacementTest(unittest.TestCase):
             "unbraced if": f"  if (nx > 0) {call}\n",
             "a bare block": f"  {{ {call} }}\n",
             "a for loop": f"  for (int k = 0; k < 1; ++k) {{ {call} }}\n",
+            # a `;` inside parentheses does not end an item, so a loop's increment is no item
+            "a for increment": f"  for (int k = 0; k < 0; mem2d_model::mem2d__init{args}) {{}}\n",
             "a return before": f"  if (nx < 0) return;\n  {call}\n",
             "a goto before": f"  goto done;\n  {call}\n  done: ;\n",
             "an invoked lambda": f"  [&] {{ {call} }}();\n",
@@ -3433,6 +3435,7 @@ class MemberInitPlacementTest(unittest.TestCase):
             "a comment naming return": f"  // return early? no\n  {call}\n",
             "a literal naming goto": f'  const char* why = "goto";\n  (void)why;\n  {call}\n',
             "a throw before": f"  if (nx < 0) throw 1;\n  {call}\n",
+            "a comma after": f"  mem2d_model::mem2d__init{args}, dt = dt;\n",
         }
         for label, replacement in admitted.items():
             with self.subTest(admitted=label):
