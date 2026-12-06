@@ -1517,9 +1517,10 @@ def _member_init_on_every_path(body: str, member: str) -> bool:
 
 def _has_function_try_block(code: str) -> bool:
     """Whether ``code`` (masked, its directive lines blanked) holds a function-try-block: a
-    `catch` handler that opens at namespace scope (every brace around it a plain `namespace` block; `<node>__init` is
-    read only in namespace `<model stem>`, and a language linkage block is refused by the
-    isolation gate, so an `inline namespace` or `extern` block needs no reading). Such a
+    `catch` handler that opens at namespace scope (every brace around it a `namespace` or
+    `inline namespace` block: the model's own namespace may be written `inline namespace <model
+    stem> {`, which nvcc accepts with a warning, review round 3; a language linkage block is
+    refused by the isolation gate, so an `extern` block needs no reading). Such a
     function is read as its `try` block's body, so its handler can catch a `throw` before the
     member's `__init` call — written there or in a helper it calls — and return normally (issue
     #778 follow-up review round 1). Found by its handler rather than by the function's name,
@@ -1531,7 +1532,7 @@ def _has_function_try_block(code: str) -> bool:
             head = code[start:index].strip()
             if all(scopes) and re.match(r"catch\b", head):
                 return True
-            scopes.append(re.match(r"namespace\b", head) is not None)
+            scopes.append(re.match(r"(?:inline\s+)?namespace\b", head) is not None)
             start = index + 1
         elif ch == "}":
             if scopes:
@@ -1568,7 +1569,8 @@ def validate_member_init_placement(
       `<node>__init`'s body, so a pointer or reference alias (`auto f = &<member>__init;`), an
       actual argument, a declaration and a call from another function are each refused. The C++
       binding has no import rename, and a macro that respells the name is refused by the
-      preprocessor allowlist (`preprocessor_violations`) before this reads anything;
+      preprocessor allowlist (`preprocessor_violations`) before this reads anything — save one
+      a quoted `#include` brings in from the system search path (`TODO.md`);
     - the composite's own `<node>__init` token occurs only as the name of a function declaration
       or definition: a call of it from `__step` reaches the member's `__init` from there.
 
@@ -1628,7 +1630,11 @@ def validate_member_init_placement(
                 f"function-try-block (no function of the model is one) — as the first statement "
                 f"that names `{member_init}`, with no `return` or `goto` before it (a lambda's "
                 f"own `return` included: define a helper lambda after the call).")
-        calls_in_init = sum(len(callee.findall(fn.body)) for fn in inits)
+        # Over the same definitions presence reads: a same-named `<node>__init` in another
+        # namespace is never the one the driver calls, and counting its body's tokens as calls
+        # let a local class there hold the member's name (review round 3).
+        calls_in_init = sum(len(callee.findall(fn.body)) for fn in inits
+                            if fn.namespace == (model_file.stem,))
         total = len(token.findall(code))
         if total != calls_in_init:
             violations.append(

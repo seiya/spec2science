@@ -3467,6 +3467,13 @@ class MemberInitPlacementTest(unittest.TestCase):
         found = self._gates(other)
         self.assertTrue(any("does not call `mem2d__init(...)` on every path" in v
                             for v in found), found)
+        # Review round 3: a call in another namespace's `comp2d__init`, beside the real call, is
+        # an occurrence other than the call the driver reaches.
+        beside = self.BASE.replace(
+            "\n}\n}\n", f"\n}}\n}}\nnamespace other {{\nvoid comp2d__init({params}) {{\n  {call}\n}}\n}}\n")
+        self.assertEqual(beside.count("mem2d__init"), 2)
+        found = self._gates(beside)
+        self.assertTrue(any("named 1 time(s) other than as a call" in v for v in found), found)
         # ... nor does one in a namespace nested under another whose last name is the stem.
         nested = other.replace("namespace other {", "namespace other { namespace comp2d_model {"
                                ) + "}\n"
@@ -3496,6 +3503,8 @@ class MemberInitPlacementTest(unittest.TestCase):
             "a noexcept with braces": trying.replace(") try {", ") noexcept(int{0} != 0) try {"),
             "a prototype first": trying.replace(
                 "namespace comp2d_model {\n", f"namespace comp2d_model {{\nvoid comp2d__init({params});\n"),
+            "an inline model namespace": trying.replace(
+                "namespace comp2d_model {\n", "inline namespace comp2d_model {\n"),
             "a declaration before the namespace": trying.replace(
                 "namespace comp2d_model {\n", "using real = double;\nnamespace comp2d_model {\n"),
             "another function": self.BASE.replace(
