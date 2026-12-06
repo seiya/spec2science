@@ -2495,6 +2495,82 @@ class ComposingInitEndToEndTest(unittest.TestCase):
             with self.subTest(issue_778=f"the remedy: {label}"):
                 self.assertNotEqual(remedied, renamed_call)
                 self.assertEqual(gates(remedied), [])
+        # Issue #778 review round 2: PRESENCE asks for the call on every path through `__init`,
+        # not for its text: a top-level `call` statement of `__init`'s own body with nothing
+        # before it that can carry control past it.
+        preset = "    u = 1.0_dp\n    dt = 0.25_dp\n    n_plan = 6\n    init_ok = .true.\n"
+        skipped = {
+            "a one-line if": "    if (.false.) " + call.lstrip(),
+            "inside an if construct": "    if (mode > 99) then\n" + call + "    end if\n",
+            "inside a block": "    blk: block\n" + call + "    end block blk\n",
+            "after a return": "    return\n" + call,
+            "after a conditional return": "    if (mode > 0) then\n      return\n    end if\n"
+                                          + call,
+            "after a `!$` return": "    !$ return\n" + call,
+            "after a go to": "    go to 10\n" + call + "10  continue\n",
+            "after an arithmetic if": "    if (mode) 10, 10, 10\n" + call + "10  continue\n",
+            "after an end= label": "    read (*, *, end=10) n_plan\n" + call + "10  continue\n",
+        }
+        for label, body in skipped.items():
+            with self.subTest(issue_778=f"presence: {label}"):
+                model = text.replace(call, preset + body)
+                self.assertNotEqual(model, text)
+                found = gates(model)
+                self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found),
+                                found)
+        def via_helper(head: str, inner: str) -> str:
+            return text.replace(call, preset + head + "  contains\n    subroutine helper()\n"
+                                + inner + "    end subroutine helper\n")
+        # The helper writes `__init`'s own outputs by host association, as the dataflow gate
+        # asks of a composite.
+        helper_call = "      call cmp_mem__init(nx, mode, u, dt, n_plan, init_ok)\n"
+        for label, model in (
+                ("a contained subroutine called under an if",
+                 via_helper("    if (mode > 99) call helper()\n", helper_call)),
+                ("a contained subroutine that returns before the call",
+                 via_helper("    call helper()\n", "      return\n" + helper_call)),
+                ("a contained subroutine that calls it under an if",
+                 via_helper("    call helper()\n", "      if (mode > 99) then\n"
+                            + helper_call + "      end if\n")),
+                ("a return before the contained subroutine's call",
+                 via_helper("    return\n    call helper()\n", helper_call))):
+            with self.subTest(issue_778=f"presence: {label}"):
+                found = gates(model)
+                self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found),
+                                found)
+        with self.subTest(issue_778="presence admits a contained subroutine it calls"):
+            self.assertEqual(gates(via_helper("    call helper()\n", helper_call)), [])
+        for label, body in (
+                ("an if construct before the call", "    if (mode > 99) then\n"
+                 "      dt = 0.5_dp\n    end if\n" + call),
+                ("a stop before the call", "    if (nx < 1) stop\n" + call),
+                ("a block left by exit", "    blk: block\n      exit blk\n    end block blk\n"
+                 + call)):
+            with self.subTest(issue_778=f"presence admits {label}"):
+                model = text.replace(call, body)
+                self.assertNotEqual(model, text)
+                self.assertEqual(gates(model), [])
+        # Issue #778 review round 2: a directive names no member `__init`: an `!$omp declare
+        # reduction` combiner naming one runs it from `__step` under `-fopenmp`.
+        combiner = ("    !$omp declare reduction(rs: real(dp): cmp_mem__init(1, 1, omp_out, "
+                    "omp_in, j, ok))\n")
+        for label, model, phrase in (
+                ("a combiner in __step", text.replace(in_step, in_step + combiner),
+                 "`cmp_mem__init` is named in a compiler directive"),
+                ("a combiner naming a renamed local", renamed.replace(
+                    in_step, in_step + combiner.replace("cmp_mem__init", "mi")),
+                 "`mi` is named in a compiler directive"),
+                ("a combiner naming the own __init", text.replace(
+                    in_step, in_step + combiner.replace("cmp_mem__init", "cmp_sub__init")),
+                 "`cmp_sub__init` is named in a compiler directive")):
+            with self.subTest(issue_778=label):
+                self.assertNotEqual(model, text)
+                found = gates(model)
+                self.assertTrue(any(phrase in v for v in found), found)
+        with self.subTest(issue_778="a combiner in another source"):
+            found = gates(text, {"helper.f90": "subroutine y()\n" + combiner + "end\n"})
+            self.assertTrue(any("`cmp_mem__init` is named in a source other than" in v
+                                and "helper.f90" in v for v in found), found)
         # Both readings refuse a written call from `__step` in the same words: it is reported
         # once. The same call written again on a `!$` line is a second occurrence, refused too
         # (review round 3: a set union had merged the two).

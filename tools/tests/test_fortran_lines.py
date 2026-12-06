@@ -645,6 +645,30 @@ class ModelHarnessIsolationScanTests(unittest.TestCase):
             found = fortran_source.model_harness_isolation_violations(src, [model], "p")
         self.assertTrue(any(self._USE in v for v in found), found)
 
+    def test_a_directive_is_read_for_a_program_or_a_judge_artifact(self) -> None:
+        """Issue #778 review round 1: an `!$omp declare reduction` combiner or initializer is a
+        procedure reference no `call` keyword marks, and the `-fopenmp` build ran the command it
+        named (gfortran 11.4) while both readings took the line for a comment."""
+        for body, needle in (
+                ("!$omp declare reduction(sh: integer: execute_command_line('x'))",
+                 "must not start a program"),
+                ("!$OMP DECLARE REDUCTION(sh: integer: EXECUTE_COMMAND_LINE('x'))",
+                 "must not start a program"),
+                ("!$omp declare reduction(sh: integer: execute_comm&\n!$omp&and_line('x'))",
+                 "must not start a program"),
+                ("!$omp declare reduction(sh: integer: omp_out = omp_in) initializer(system('x'))",
+                 "must not start a program"),
+                ("!$omp declare reduction(sh: integer: q('verdict.json'))",
+                 "forbidden judge-artifact")):
+            with self.subTest(body=body):
+                self.assertTrue(any(needle in v for v in self._scan(
+                    body, forbidden_outputs=("verdict.json",))), body)
+        for body in ("!$omp parallel do num_threads(n) ! system\ndo i = 1, 2\nx = 1\nend do",
+                     "!$omp declare reduction(sh: integer: omp_out = omp_out + omp_in)",
+                     "!$call system('x')", "!$Id: execute_command_line"):
+            with self.subTest(admitted=body):
+                self.assertEqual(self._scan(body, forbidden_outputs=("verdict.json",)), [])
+
     def test_a_use_of_the_harness_on_a_conditional_line_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)
