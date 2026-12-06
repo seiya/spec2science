@@ -811,7 +811,7 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
             profile_with,
         )
 
-        def floor(model: str) -> list[str]:
+        def floor(model: str, provider=_identity_compiler_views) -> list[str]:
             with tempfile.TemporaryDirectory() as t:
                 repo = Path(t)
                 install_target_profile(repo, profile_with(
@@ -828,7 +828,7 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
                 (src / "c_model.cuh").write_text(
                     cpp_header.render("c", _public_api(_POINTWISE), spec_kind="component"))
                 out: list[str] = []
-                with mock.patch.object(vps, "_compiler_views", _identity_compiler_views):
+                with mock.patch.object(vps, "_compiler_views", provider):
                     vps._validate_parallel_presence_floor(
                         repo, vps._stub_execution(pipe, "component/c@0.1.0"), src,
                         [src / "c_model.cu"], out)
@@ -837,6 +837,15 @@ class DeviceCallablePointwiseTests(unittest.TestCase):
         self.assertGreater(cpp_source.counted_loops(_POINTWISE_MODEL), 0)
         self.assertTrue(any("not one kernel" in v for v in floor("cuda")), floor("cuda"))
         self.assertEqual([], floor("none"))
+        # Issue #782 D7: the launch floor reads each source's view — a launch the view holds
+        # and the raw text does not is held to the block size.
+        def launching(repo_root, pipeline_dir, language, src_dir, raw):
+            return {p: t.replace("}  // namespace c_model",
+                                 "void go() { k<<<1, 32>>>(); }\n}  // namespace c_model")
+                    for p, t in raw.items()}, []
+        self.assertNotIn("<<<", _POINTWISE_MODEL)
+        launched = floor("none", launching)
+        self.assertTrue(any("launches a kernel" in v for v in launched), launched)
 
     def test_every_launch_reads_the_imposed_block_and_none_writes_it(self) -> None:
         """Issue #512 (PR-4c, round 2): a leaf source that launches a kernel must read
