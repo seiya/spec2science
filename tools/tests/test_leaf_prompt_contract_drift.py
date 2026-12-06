@@ -1270,7 +1270,7 @@ PINNED: dict[str, str] = {
     # quoted-include rule, the new lexical rules (no `#` line in a raw string, no byte-order mark
     # or NUL, no trigraph),
     # and that the other static gates read the compiler's preprocessed view.
-    "leaf-118": "4b4b1f26b6be4940b1c41d6a97291e75c640d2547c8cef755d8b482d44f1ebdc",
+    "leaf-118": "735060eaf215c313a7aa55d210c0cccb948705c00fa28e19241c165004851b59",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

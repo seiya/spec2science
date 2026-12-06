@@ -378,7 +378,7 @@ and the hand-authored runner of an `infrastructure` node's self-test).
   - No backslash at the end of a line, in a comment or a literal included: the compiler also
     joins one followed by blanks, which the check does not, so a name could hide from it.
   - No line inside a raw string literal starts with `#`: it would read as a line marker.
-  - No byte-order mark and no NUL character: the compiler skips either before a `#`.
+  - No byte-order mark and no NUL: the compiler skips one (a mark at the start) before `#`.
   - No trigraph (`??` followed by one of `=`, `/`, `'`, `(`, `)`, `!`, `<`, `>`, `-`), in a
     comment or a literal included: before C++17 it is replaced first, and `??=` is a `#`.
 
