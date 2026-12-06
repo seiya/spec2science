@@ -2538,6 +2538,33 @@ class ComposingInitEndToEndTest(unittest.TestCase):
                 found = gates(model)
                 self.assertTrue(any("does not call `cmp_mem__init`" in v for v in found),
                                 found)
+        # Review round 5: a `use` that gives another procedure the member's `__init` name made a
+        # call by that name call the other procedure, and presence took it for the member's.
+        shim = ("module cmp_shim\n  use, intrinsic :: iso_fortran_env, only: dp => real64\n"
+                "  implicit none\ncontains\n"
+                "  subroutine noop(nx, mode, u, dt, n_plan, init_ok)\n"
+                "    integer, intent(in) :: nx, mode\n    real(dp), intent(out) :: u(nx), dt\n"
+                "    integer, intent(out) :: n_plan\n    logical, intent(out) :: init_ok\n"
+                "    u = real(mode, dp); dt = 0.25_dp; n_plan = 6; init_ok = .true.\n"
+                "  end subroutine noop\nend module cmp_shim\n")
+        with self.subTest(issue_778="a use renames another procedure to the member's __init"):
+            model = shim + text.replace(
+                "    integer, intent(in) :: nx\n    integer, intent(in) :: mode\n",
+                "    use cmp_shim, only: cmp_mem__init => noop\n"
+                "    integer, intent(in) :: nx\n    integer, intent(in) :: mode\n", 1)
+            self.assertNotEqual(model, shim + text)
+            found = gates(model)
+            self.assertTrue(any("renames another procedure to `cmp_mem__init`" in v
+                                for v in found), found)
+        with self.subTest(issue_778="a module-level use renames another procedure to it"):
+            model = shim + text.replace(
+                "  use cmp_mem_model, only: cmp_mem__init, cmp_mem__step\n",
+                "  use cmp_mem_model, only: cmp_mem__step\n"
+                "  use cmp_shim, only: cmp_mem__init => noop\n", 1)
+            self.assertNotEqual(model, shim + text)
+            found = gates(model)
+            self.assertTrue(any("renames another procedure to `cmp_mem__init`" in v
+                                for v in found), found)
         with self.subTest(issue_778="presence admits a contained subroutine it calls"):
             self.assertEqual(gates(via_helper("    call helper()\n", helper_call)), [])
         for label, body in (
@@ -2545,7 +2572,15 @@ class ComposingInitEndToEndTest(unittest.TestCase):
                  "      dt = 0.5_dp\n    end if\n" + call),
                 ("a stop before the call", "    if (nx < 1) stop\n" + call),
                 ("a block left by exit", "    blk: block\n      exit blk\n    end block blk\n"
-                 + call)):
+                 + call),
+                # Review round 5: names and shapes the transfer reader must not take for a
+                # label or an arithmetic `if`.
+                ("a variable named err", "    blk: block\n      integer :: err\n      err = 0\n"
+                 "      n_plan = err\n    end block blk\n" + call),
+                ("a one-line if whose action ends in two numbers",
+                 "    if (mode > 99) write (*, *) 1, 2\n" + call),
+                ("an iostat= read", "    blk: block\n      integer :: ios\n"
+                 "      read (*, *, iostat=ios) n_plan\n    end block blk\n" + call)):
             with self.subTest(issue_778=f"presence admits {label}"):
                 model = text.replace(call, body)
                 self.assertNotEqual(model, text)

@@ -2484,14 +2484,33 @@ def _init_rename_locals(view: str, targets: set[str]) -> set[str]:
 
 
 #: A statement that can carry control past a later statement of the same body without running
-#: it, as the masked view spells it: `return`, any `go to` (computed and assigned included), an
-#: arithmetic `if`, and an I/O label specifier (`err=`, `end=`, `eor=`). Searched in every
-#: top-level item before the member's `__init` call, constructs included, so a `return` inside an
+#: it, as the masked view spells it: `return`, any `go to` (computed and assigned included), and
+#: an I/O label specifier (`err=`, `end=`, `eor=` in an I/O statement's control list, not a
+#: variable or keyword argument of that name); `_transfers_control` adds the arithmetic `if`.
+#: Searched in every top-level item before the member's `__init` call, constructs included, so a `return` inside an
 #: `if` construct counts. `stop` and `error stop` are not here: they end the run, and a run that
 #: stops before its captures are written certifies nothing. An alternate return (`call p(*10)`)
 #: does not parse, so a source holding one never reaches this gate.
 _CONTROL_TRANSFER_RE = re.compile(
-    r"\breturn\b|\bgo\s*to\b|\bif\s*\([^\n]*\)\s*\d+\s*,\s*\d+|\b(?:err|end|eor)\s*=\s*\d")
+    r"\breturn\b|\bgo\s*to\b"
+    r"|\b(?:read|write|print|open|close|inquire|backspace|endfile|rewind|flush|wait)\s*\("
+    r"[^\n]*?[(,]\s*(?:err|end|eor)\s*=\s*\d")
+#: The labels after an arithmetic `if`'s parenthesised expression, matched from its closing `)`.
+_ARITHMETIC_IF_LABELS_RE = re.compile(r"\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:\n|$)")
+
+
+def _transfers_control(text: str) -> bool:
+    """Whether a statement or construct of the masked view (`text`) holds a statement that can
+    carry control past a later one: `_CONTROL_TRANSFER_RE`, or an arithmetic `if`, found by the
+    three labels right after the `if`'s balanced parentheses (a one-line `if` whose action ends
+    in two numbers, `if (c) write (*, *) 1, 2`, is not one: issue #778 review round 5)."""
+    if _CONTROL_TRANSFER_RE.search(text):
+        return True
+    for match in re.finditer(r"\bif\s*\(", text):
+        close = match.end() + len(extract_balanced_parens(text, match.end() - 1))
+        if _ARITHMETIC_IF_LABELS_RE.match(text, close + 1):
+            return True
+    return False
 _CALL_ITEM_RE = re.compile(r"\s*call\s+([a-z_][a-z0-9_]*)\b")
 
 
@@ -2508,7 +2527,7 @@ def _member_init_presence_reading(
     (`Procedure.body_items`: not inside a construct, not the action of a one-line `if`), or at
     the top level of a subroutine `node_init` contains and calls the same way, and only when no
     item before it, in that body or in the caller's, can carry control past it
-    (`_CONTROL_TRANSFER_RE`). A contained procedure referenced any other way (a function in an
+    (`_transfers_control`). A contained procedure referenced any other way (a function in an
     expression, a call inside a construct) does not count. A call matched by its text alone was satisfied by `if (.false.)
     call ...` and by a `return` before the call (issue #778 review round 2)."""
     view, tree, to_view = reading
@@ -2530,7 +2549,7 @@ def _member_init_presence_reading(
                     elif (name == member_init
                           or renames.target_at(name, start + call.start(1)) == member_init):
                         return True
-                if _CONTROL_TRANSFER_RE.search(text):
+                if _transfers_control(text):
                     return False
             return False
 
@@ -2722,7 +2741,7 @@ def validate_member_init_placement(
                 f"specification part) in its own body, once per case, on every path: as a "
                 f"`call` statement at the top level of `{node_init}`, or of a subroutine it "
                 f"contains and calls that way (not inside an `if`, `do`, `select`, `block` or "
-                f"other construct, not after a one-line `if`), with no `return`, `go to`, arithmetic `if` or "
+                f"other construct, not as the action of a one-line `if`), with no `return`, `go to`, arithmetic `if` or "
                 f"`err=` / `end=` / `eor=` label before it. The call is read in both builds, "
                 f"with OpenMP and without it, and is missing from one when it is written on a "
                 f"`!$` line, when a `!$` line continues a character literal into it, when a "
@@ -2772,6 +2791,19 @@ def _placement_absence_violations(
                 f"{model_file}: a `use` imports `{node_init}` (statement {line.strip()!r}): "
                 f"the model never calls or references its own `__init` — the driver calls it "
                 f"once per case.")
+    # A `use` that gives another procedure a member's `__init` name as its LOCAL name
+    # (`use m, only: <member>__init => p`) makes a call by that name call `p`: presence, which
+    # reads the callee by its name, took it for the member's call (issue #778 review round 5).
+    for line in view.split("\n"):
+        if _use_only_items(line.strip()) is None:
+            continue
+        for member in members:
+            if re.search(rf"\b{re.escape(member)}__init\s*=>", line):
+                violations.append(
+                    f"{model_file}: a `use` renames another procedure to `{member}__init` "
+                    f"(statement {line.strip()!r}): that name is the member's `__init` alone. "
+                    f"Import it only from `{member}_model`, and give no other procedure its "
+                    f"name.")
     for at, line in statements:
         for local in sorted(own_locals):
             if _identifier_count(line, local):

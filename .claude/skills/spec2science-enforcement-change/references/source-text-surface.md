@@ -65,7 +65,7 @@ character literal continued by `&` and swallow the next written line, which a bu
 OpenMP compiles (round 1). Where the gate must hold on both builds, read both texts and refuse
 what either refuses; the signature gate does, and since issue #778 so do `source.py`'s isolation
 gate and both halves of its member-`__init` gate (presence wants the call in BOTH readings: a
-written call a `!$` literal swallows is no call under `-fopenmp`, issue #778 round 1). A third text sits beside the two: an `!$omp` line is a comment in both readings, and its content is a procedure reference no `call` keyword marks (a `declare reduction` combiner ran `execute_command_line`, and a member's `__init` from `__step`, under `-fopenmp`), so those two gates also read the directives' content (`directive_source`, issue #778 round 2). (2) Convert what the compiler takes for a
+written call a `!$` literal swallows is no call under `-fopenmp`, issue #778 round 1). A third text sits beside the two: an `!$omp` line is a comment in both readings, and its content is a procedure reference no `call` keyword marks (a `declare reduction` combiner ran `execute_command_line`, and a member's `__init` from `__step`, under `-fopenmp`), so those two gates also read the directives' content (`directive_source`; issue #778 rounds 1 and 2, the isolation combiner in round 1, the member's `__init` in round 2). (2) Convert what the compiler takes for a
 sentinel, measured over every spelling class rather than one: gfortran wants a blank or a tab
 after `!$` and accepts a form feed before it, so `!$Id:` stays a comment and
 `\f!$ optional :: n` does not (Codex and the reviewer, round 2). (3) A spelling whose meaning
