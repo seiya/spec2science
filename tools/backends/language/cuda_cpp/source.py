@@ -6,8 +6,9 @@ or the inside of a literal never answers a question about code.
 WHAT IS IMPLEMENTED. Every gate a node of this language reaches: the build control file's source
 facts (`MODULE_SOURCE_SUFFIXES`, `source_module_deps`), the runner scans
 (`validate_runner_json_serialization`, `validate_runner_snapshot_filenames`), the model gates
-(`model_source_gates`: the literal-metric floors, the preprocessor allowlist, and on a `problem`
-node the three model gates of `run_problem_model_gates`), the loop count the parallel presence
+(`model_source_gates`: the literal-metric floors, and on a `problem` node the three model gates
+of `run_problem_model_gates`), the lexical rules the validator runs before any of them
+(`preprocessor_violations`), the loop count the parallel presence
 floor reads (`counted_loops`), the absent-model remedy, and — since the host renders a physics
 node's runner (issue #289, R4-b PR-6) — the leaf-source isolation gate
 (`model_harness_isolation_violations`) and the dependency-use gate
@@ -617,9 +618,10 @@ def validate_runner_json_serialization(
     floating-point conversion in a format literal, and the `std::hexfloat` stream manipulator.
     `text` arrives lowercased from the validator, so `%A` reads as `%a`. Descriptor-syntactic like
     the Fortran scan: a runtime fixup does not pass, and a spelling this does not list is the
-    runtime deliverable gate's (every runner document must parse as JSON). A preprocessor
-    directive in a LEAF-authored runner (an `infrastructure` node's) is judged by
-    `model_source_gates`; a physics node's runner is host-rendered and not held to that allowlist."""
+    runtime deliverable gate's (every runner document must parse as JSON). A LEAF-authored runner
+    (an `infrastructure` node's) is held to the lexical rules (`preprocessor_violations`, run by
+    the validator) and read here as its compiler's view; a physics node's runner is host-rendered,
+    held to neither, and read as written."""
     code = cpp_lines.mask(text)
     spans = cpp_lines.literal_spans(text)
     formats: list[tuple[int, str]] = []
