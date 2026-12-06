@@ -11240,7 +11240,7 @@ except OSError as exc:
     if exc.errno != errno.ENETUNREACH:
         print("outside address: %r" % (exc,)); sys.exit(4)
 c = socket.create_connection(("127.0.0.1", 3128), timeout=10)
-c.sendall(("CONNECT localhost:%d HTTP/1.1\\r\\n\\r\\nping" % port).encode())
+c.sendall(("CONNECT 127.0.0.1:%d HTTP/1.1\\r\\n\\r\\nping" % port).encode())
 buf = b""
 while b"echo:ping" not in buf:
     data = c.recv(4096)
@@ -11282,6 +11282,10 @@ def _probe_leaf_netns() -> list[dict[str, Any]]:
                      "detail": (f"{leaf_netns.RELAY_PYTHON} starts under --unshare-net"
                                 if python.returncode == 0 else
                                 (python.stderr.strip() or f"exit={python.returncode}"))})
+        # The stand-in listens on 127.0.0.1 and the CONNECT names that address, not
+        # `localhost`: the host half resolves its target, `localhost` answers `::1` first, and
+        # another process listening on `[::1]` at the same port number took the probe's
+        # connection and closed it (issue #717).
         server = _socket.socket()
         server.bind(("127.0.0.1", 0))
         server.listen(4)
@@ -11297,7 +11301,7 @@ def _probe_leaf_netns() -> list[dict[str, Any]]:
                 pass
         _threading.Thread(target=echo, daemon=True).start()
         log = Path(socket_dir).parent / (Path(socket_dir).name + ".routes.jsonl")
-        routes = leaf_netns.HostRoutes(socket_dir, [f"localhost:{port}"], str(log),
+        routes = leaf_netns.HostRoutes(socket_dir, [f"127.0.0.1:{port}"], str(log),
                                        "preflight").start()
         try:
             route = subprocess.run(

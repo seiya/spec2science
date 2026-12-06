@@ -91,7 +91,7 @@ class HostRoutesTests(unittest.TestCase):
 
     def _routes(self, endpoints: list[str] | None = None, **kw) -> leaf_netns.HostRoutes:
         routes = leaf_netns.HostRoutes(
-            self.dir, endpoints if endpoints is not None else [f"localhost:{self.upstream.port}"],
+            self.dir, endpoints if endpoints is not None else [f"127.0.0.1:{self.upstream.port}"],
             str(self.log), "arid-1", **kw).start()
         self.addCleanup(routes.stop)
         return routes
@@ -108,29 +108,33 @@ class HostRoutesTests(unittest.TestCase):
     def test_a_connect_to_an_admitted_target_is_tunnelled_both_ways(self) -> None:
         self._routes()
         c = self._client()
-        c.sendall(f"CONNECT LOCALHOST:{self.upstream.port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        c.sendall(f"CONNECT 127.0.0.1:{self.upstream.port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
         self.assertIn(b"200 Connection Established", _recv_until(c, b"\r\n\r\n"))
         c.sendall(b"ping")
         self.assertEqual(_recv_until(c, b"echo:ping"), b"echo:ping")
         self.assertEqual(self._rows(), [{
             "recorded_at_utc": self._rows()[0]["recorded_at_utc"], "agent_run_id": "arid-1",
-            "target": f"localhost:{self.upstream.port}", "allowed": True}])
+            "target": f"127.0.0.1:{self.upstream.port}", "allowed": True}])
+
+    def test_a_target_host_is_compared_lower_cased(self) -> None:
+        self.assertEqual(leaf_netns.parse_connect_target(b"CONNECT API.Anthropic.COM:443 HTTP/1.1"),
+                         "api.anthropic.com:443")
 
     def test_a_connect_to_another_target_is_refused_and_logged(self) -> None:
         self._routes(endpoints=["api.example.invalid:443"])
         c = self._client()
-        c.sendall(f"CONNECT localhost:{self.upstream.port} HTTP/1.1\r\n\r\n".encode())
+        c.sendall(f"CONNECT 127.0.0.1:{self.upstream.port} HTTP/1.1\r\n\r\n".encode())
         self.assertTrue(_recv_until(c, b"\r\n\r\n").startswith(b"HTTP/1.1 403 "))
         self.assertEqual(c.recv(10), b"")
         rows = self._rows()
         self.assertEqual([(r["target"], r["allowed"]) for r in rows],
-                         [(f"localhost:{self.upstream.port}", False)])
+                         [(f"127.0.0.1:{self.upstream.port}", False)])
         self.assertEqual(self.upstream.received, b"")
 
     def test_a_non_connect_request_is_refused(self) -> None:
         self._routes()
-        for line in (f"GET http://localhost:{self.upstream.port}/ HTTP/1.1",
-                     f"CONNECT localhost:{self.upstream.port}",
+        for line in (f"GET http://127.0.0.1:{self.upstream.port}/ HTTP/1.1",
+                     f"CONNECT 127.0.0.1:{self.upstream.port}",
                      "CONNECT localhost HTTP/1.1"):
             c = self._client()
             c.sendall(line.encode() + b"\r\n\r\n")
@@ -141,7 +145,7 @@ class HostRoutesTests(unittest.TestCase):
     def test_bytes_pipelined_after_the_connect_header_reach_the_upstream(self) -> None:
         self._routes()
         c = self._client()
-        c.sendall(f"CONNECT localhost:{self.upstream.port} HTTP/1.1\r\n\r\nhello".encode())
+        c.sendall(f"CONNECT 127.0.0.1:{self.upstream.port} HTTP/1.1\r\n\r\nhello".encode())
         got = _recv_until(c, b"echo:hello")
         self.assertIn(b"200 Connection Established", got)
         self.assertIn(b"echo:hello", got)
@@ -151,7 +155,7 @@ class HostRoutesTests(unittest.TestCase):
         with mock.patch.object(leaf_netns, "UPSTREAM_CONNECT_TIMEOUT_S", 0.2):
             self._routes()
             c = self._client()
-            c.sendall(f"CONNECT localhost:{self.upstream.port} HTTP/1.1\r\n\r\n".encode())
+            c.sendall(f"CONNECT 127.0.0.1:{self.upstream.port} HTTP/1.1\r\n\r\n".encode())
             _recv_until(c, b"\r\n\r\n")
             time.sleep(0.6)
             c.sendall(b"late")
@@ -160,9 +164,9 @@ class HostRoutesTests(unittest.TestCase):
     def test_half_close_is_honored(self) -> None:
         upstream = _Upstream(half_close_reply=b"after-eof")
         self.addCleanup(upstream.close)
-        self._routes(endpoints=[f"localhost:{upstream.port}"])
+        self._routes(endpoints=[f"127.0.0.1:{upstream.port}"])
         c = self._client()
-        c.sendall(f"CONNECT localhost:{upstream.port} HTTP/1.1\r\n\r\n".encode())
+        c.sendall(f"CONNECT 127.0.0.1:{upstream.port} HTTP/1.1\r\n\r\n".encode())
         _recv_until(c, b"\r\n\r\n")
         c.sendall(b"request")
         c.shutdown(socket.SHUT_WR)
@@ -186,7 +190,7 @@ class HostRoutesTests(unittest.TestCase):
     def test_stop_closes_live_pumps_and_removes_the_directory(self) -> None:
         routes = self._routes()
         c = self._client()
-        c.sendall(f"CONNECT localhost:{self.upstream.port} HTTP/1.1\r\n\r\n".encode())
+        c.sendall(f"CONNECT 127.0.0.1:{self.upstream.port} HTTP/1.1\r\n\r\n".encode())
         _recv_until(c, b"\r\n\r\n")
         routes.stop()
         self.assertFalse(os.path.exists(self.dir))
@@ -230,7 +234,7 @@ class HostRoutesTests(unittest.TestCase):
     def test_a_non_ascii_digit_port_is_refused_and_logged(self) -> None:
         self._routes()
         c = self._client()
-        c.sendall("CONNECT localhost:44\u00b2 HTTP/1.1\r\n\r\n".encode("latin-1"))
+        c.sendall("CONNECT 127.0.0.1:44\u00b2 HTTP/1.1\r\n\r\n".encode("latin-1"))
         self.assertTrue(_recv_until(c, b"\r\n\r\n").startswith(b"HTTP/1.1 400 "))
         self.assertEqual([r["allowed"] for r in self._rows()], [False])
 
@@ -280,7 +284,7 @@ class RelayMainTests(unittest.TestCase):
         self.upstream = _Upstream()
         self.addCleanup(self.upstream.close)
         self.routes = leaf_netns.HostRoutes(
-            self.dir, [f"localhost:{self.upstream.port}"], str(self.log), "arid-1").start()
+            self.dir, [f"127.0.0.1:{self.upstream.port}"], str(self.log), "arid-1").start()
         self.addCleanup(self.routes.stop)
         self.port = _free_port()
 
@@ -305,7 +309,7 @@ class RelayMainTests(unittest.TestCase):
         # The child's FIRST action is the connect; no retry, so a listener bound after the fork
         # would refuse it.
         code = (f"import socket,sys\ns=socket.create_connection(('127.0.0.1',{self.port}))\n"
-                f"s.sendall(b'CONNECT localhost:{self.upstream.port} HTTP/1.1\\r\\n\\r\\nhi')\n"
+                f"s.sendall(b'CONNECT 127.0.0.1:{self.upstream.port} HTTP/1.1\\r\\n\\r\\nhi')\n"
                 "b=b''\nwhile b'echo:hi' not in b:\n    d=s.recv(999)\n    if not d: break\n"
                 "    b+=d\nsys.stdout.write(b.decode()); sys.exit(0 if b'echo:hi' in b else 3)\n")
         proc = self._relay(code)
