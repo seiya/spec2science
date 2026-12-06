@@ -203,7 +203,8 @@ def preprocessor_violations(path: Path, text: str) -> list[str]:
         if char in text:
             out.append(
                 f"{path}:{cpp_lines.line_of(text, text.index(char))}: {name} is refused — the "
-                "compiler skips a NUL anywhere and a byte-order mark at the start of the file, so "
+                "compiler skips a NUL outside a literal and a byte-order mark at the start of the "
+                "file, so "
                 "a directive after one is one these rules do not see; save the source as plain "
                 "UTF-8 text without it")
     for m in _SPLICE_RE.finditer(text):
