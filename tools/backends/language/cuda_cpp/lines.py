@@ -30,6 +30,23 @@ def _blank(text: str) -> str:
     return "".join("\n" if ch == "\n" else " " for ch in text)
 
 
+def _starts_a_number_before(text: str, first: int, end: int) -> bool:
+    """Whether a pp-number begins somewhere in `text[first:end]` — a run of letters, digits, `_`,
+    `.` and `'` — when the run is tokenized from `first`: a digit, or a `.` followed by a digit,
+    begins one (and it runs to `end`), an identifier is skipped whole."""
+    pos = first
+    while pos < end:
+        c = text[pos]
+        if c.isdigit() or (c == "." and pos + 1 < len(text) and text[pos + 1].isdigit()):
+            return True
+        if c.isalpha() or c == "_":
+            while pos < end and (text[pos].isalnum() or text[pos] == "_"):
+                pos += 1
+            continue
+        pos += 1
+    return False
+
+
 def mask(text: str) -> str:
     """Comments and literal contents blanked, length and newlines preserved.
 
@@ -80,13 +97,14 @@ def mask(text: str) -> str:
             # `e+1'0` (a variable `e` plus `1'0`) as a number starting with `e` — the quote then
             # opened a literal that blanked the rest of the line (round 3 of this change's review;
             # the `.5'0` start is round 2's, the same blanking).
+            # The run is then tokenized FORWARD, as the compiler does: an identifier at its head
+            # (`return.5'0` is `return` and the pp-number `.5'0`, issue #782 review round 2)
+            # is a token of its own, and a pp-number starting after it still holds the quote.
             if ch == "'" and i > 0 and text[i - 1].isalnum() and i + 1 < n and text[i + 1].isalnum():
                 prev = i - 1
                 while prev >= 0 and (text[prev].isalnum() or text[prev] in "_.'"):
                     prev -= 1
-                first = prev + 1
-                if text[first].isdigit() or (text[first] == "." and first + 1 < n
-                                             and text[first + 1].isdigit()):
+                if _starts_a_number_before(text, prev + 1, i):
                     out.append(ch)
                     i += 1
                     continue

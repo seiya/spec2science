@@ -83,6 +83,17 @@ class MaskTests(unittest.TestCase):
                 self.assertEqual(text, cpp_lines.mask(text))
         self.assertEqual("x = u8' ' + L' ';\n", cpp_lines.mask("x = u8'a' + L'b';\n"))
 
+    def test_a_separator_in_a_number_after_a_keyword_is_not_a_literal(self) -> None:
+        """Issue #782 review round 2: `return.5'0` is `return` and the pp-number `.5'0` to the
+        compiler; the walk back started the run on `r` and read the quote as a literal that
+        blanked the rest of the line from the lexical rules and every gate. A run that starts
+        with an identifier and holds no number keeps its literal (`x2'0'`)."""
+        for text in ("if (x > 0) return.5'0; std::fopen(p, m);\n", "else.5'0; f();\n",
+                     "a.5'0; g();\n", "do.5'0; h();\n"):
+            with self.subTest(text=text):
+                self.assertEqual(text, cpp_lines.mask(text))
+        self.assertEqual("y = x2' '; int k;\n", cpp_lines.mask("y = x2'0'; int k;\n"))
+
     def test_a_continued_line_comment_continues(self) -> None:
         text = "// a comment \\\nstill { comment\nint x;\n"
         masked = cpp_lines.mask(text)
