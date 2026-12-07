@@ -1,8 +1,8 @@
 """The wrapper of a `workshop leaf`: the operations it may ask the host to run.
 
 `docs/design/producer_workshop_leaf.md` §Tool surface (issue #534): a `generate.generate`
-`workshop leaf` derives, compiles, syntax-checks and runs through the host, never by
-itself (`WRAPPER_OPS`); a `compile.generate` one runs a script of its tree — the generator that
+`workshop leaf` derives, compiles, syntax-checks, runs and self-tests (issue #788 §1) through
+the host, never by itself (`WRAPPER_OPS`); a `compile.generate` one runs a script of its tree — the generator that
 writes its IR (issue #771) — and has its IR checked the way `Compile.static` will check it
 (`IR_OPS`, step 2). Each operation here
 runs in the conductor's process, from a `WrapperContext` the conductor freezes in its main thread
@@ -16,7 +16,8 @@ What the leaf chooses is the CONTENT of its tree and, for `run`, a binary name, 
 tree-relative case file and case ids, and for `run_script` the script's path. Every path and every build-runtime argument is composed
 here, under the lineage's own directories; the build-runtime library checks none of them
 (`docs/BUILD_RUNTIME.md` §Operations rules, issues #457 and #643). Of the leaf's choices only
-the case file is opened by this (unsandboxed) process, so only its path is held to the tree. Every build-runtime call runs
+the case file is opened by this (unsandboxed) process, so only its path is held to the tree;
+`self_test` opens `dev_cases.yaml` at the tree root, a fixed name. Every build-runtime call runs
 under the wrapper's sandbox (`orchestration_runtime.render_wrapper_sandbox_prefix`), because the
 toolchain and above all the built binary act on leaf-authored content.
 
@@ -624,8 +625,9 @@ def _op_run(ctx: WrapperContext, args: Mapping[str, Any], on_spawn: Any) -> dict
     if named:
         return _result(False, category=CATEGORY_BAD_ARGUMENTS,
                        findings=f"{named} are continuation cases: a continuation runs only in "
-                                "Validate.execute's second pass, from a restart point of its "
-                                "base case in a process of its own; run its base case here")
+                                "self_test and Validate.execute's second pass, from a restart "
+                                "point of its base case in a process of its own; run its base "
+                                "case here, or call self_test")
     if not case_ids:
         # No ids is every case of the case file that is no continuation, as the schema says
         # (issue #534 PR-J3-a: the runner refuses a run naming no case, and a leaf-chosen subset
