@@ -825,17 +825,19 @@ class SelfTestSubmissionTests(_Base):
                 "build_graph": lambda doc: {}, "closure_file_names": (),
                 "self_test_environment": '{"toolchain": "t"}'}
 
-    def record(self, tree: Path, *, ok: bool = True, seed_ir: str | None = None) -> str:
-        """Append the row a `self_test` of `tree` as it stands writes; returns its id."""
+    def record(self, tree: Path, *, ok: bool = True, seed_ir: str | None = None,
+               **moved: str) -> str:
+        """Append the row a `self_test` of `tree` as it stands writes; returns its id. `moved`
+        replaces an argument of the inputs function (the input differs from the check's)."""
         from tools import self_test
 
         extra = self.c.frozen_extra if seed_ir is None else self.frozen(seed_ir=seed_ir)
         doc = workshop_tree.assemble_bundle_document(tree, ())
-        inputs = self_test.self_test_inputs(
-            document=doc, control_text="all:\n", seed_texts=extra["seed_texts"],
-            dev_text=self_test.read_dev_text(tree)[0],
-            closure=self_test.closure_digest(tree.parent / "staged" / "closure", ()),
-            environment=extra["self_test_environment"])
+        inputs = self_test.self_test_inputs(**{
+            "document": doc, "control_text": "all:\n", "seed_texts": extra["seed_texts"],
+            "dev_text": self_test.read_dev_text(tree)[0],
+            "closure": self_test.closure_digest(tree.parent / "staged" / "closure", ()),
+            "environment": extra["self_test_environment"], **moved})
         row_id = f"st-{len(self.rows)}"
         self.rows.append(row_id)
         workshop_tree.append_jsonl(
@@ -910,8 +912,8 @@ class SelfTestSubmissionTests(_Base):
         self.assertIn("st-1", row["failure_excerpt"])
 
     def test_a_self_test_over_other_host_seeds_is_stale(self) -> None:
-        """A warm turn after the host's IR moved (a Compile repair) is re-placed the new seeds;
-        a self-test of the old ones does not cover the submission."""
+        """A self-test whose seeds are not the launch's (here a row written over another IR)
+        does not cover the submission."""
         def tests_old_ir(c, tree, kwargs):
             _write_bundle(tree)
             self.record(tree, seed_ir="ir: OLD\n")
@@ -920,6 +922,39 @@ class SelfTestSubmissionTests(_Base):
         row = self.bundle_meta()["per_attempt"][0]
         self.assertEqual(row["failure_category"], "self_test_unmet")
         self.assertIn("['seeds']", row["failure_excerpt"])
+
+    def stale_on(self, part: str, **moved: str) -> None:
+        """A row over another value of the input `part` — one the check recomputes — does not
+        cover the submission, and the finding names that part."""
+        from unittest import mock
+
+        from tools import self_test
+
+        def tests_moved(c, tree, kwargs):
+            _write_bundle(tree)
+            if part == "self_test_version":
+                with mock.patch.object(self_test, "SELF_TEST_VERSION",
+                                       self_test.SELF_TEST_VERSION + 1):
+                    self.record(tree)
+            else:
+                self.record(tree, **moved)
+
+        self.run_with(tests_moved, _writes_nothing)
+        row = self.bundle_meta()["per_attempt"][0]
+        self.assertEqual(row["failure_category"], "self_test_unmet")
+        self.assertIn(f"['{part}']", row["failure_excerpt"])
+
+    def test_a_self_test_over_another_control_file_is_stale(self) -> None:
+        self.stale_on("control_file", control_text="other:\n")
+
+    def test_a_self_test_over_another_closure_is_stale(self) -> None:
+        self.stale_on("closure", closure="another closure")
+
+    def test_a_self_test_over_another_toolchain_is_stale(self) -> None:
+        self.stale_on("environment", environment='{"toolchain": "moved"}')
+
+    def test_a_self_test_of_another_contract_version_is_stale(self) -> None:
+        self.stale_on("self_test_version")
 
     def test_a_target_not_self_tested_is_accepted_and_says_why(self) -> None:
         self.c.self_test_unavailable = "its binaries are not run here"
