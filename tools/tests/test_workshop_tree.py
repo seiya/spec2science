@@ -1338,6 +1338,37 @@ class WrapperSelfTestTests(_LineageCase):
                          {"candidate", "control_file", "seeds", "dev_cases", "closure",
                           "environment", "self_test_version"})
 
+    def test_the_base_cases_run_in_validate_s_order(self) -> None:
+        """`Validate.execute` hands its first pass the base cases sorted
+        (`Conductor.read_case_ids`), whatever order the IR declares them in; a model that
+        carries state across cases meets them in that order here too, and the run directory's
+        case files are there before the binary starts."""
+        import copy
+
+        ir = _self_test_ir()
+        extra = copy.deepcopy(ir["case"]["test_case_set"][0])
+        extra["case_id"] = "a0"
+        ir["case"]["test_case_set"].append(extra)   # declared after m0, sorted before it
+        seen: list[list[str]] = []
+        real = self.run_program
+
+        def run_program(args):
+            run_dir = Path(args["project_dir"])
+            seen.append([d for d in ("initial", "history", "restart_point", "series")
+                         if (run_dir / "raw" / "state_snapshots" / d).is_dir()])
+            return real(args)
+
+        self.run_program = run_program
+        self.tree()
+        out = self.self_test(self.context(ir))
+        self.assertTrue(out["ok"], out)
+        first, second = self.runs
+        self.assertEqual(first["command"][-2:], ["a0", "m0"])
+        self.assertEqual(second["command"][-1:], ["m0_cont"])
+        # Both passes find every capture group's directory made for them (a real harness
+        # opens a file there; this fixture's runner would make its own).
+        self.assertEqual(seen, [["initial", "history", "restart_point", "series"]] * 2)
+
     def test_it_builds_what_it_read_with_the_host_s_seeds_not_an_earlier_binary(self) -> None:
         self.tree()
         self.write("x_runner.f90", "a runner the leaf edited\n")

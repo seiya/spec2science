@@ -751,7 +751,10 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
         document=doc, control_text=control, seed_texts=ctx.seed_texts, dev_text=dev_text,
         closure=self_test.closure_digest(ctx.paths.staged_closure, ctx.closure_file_names),
         environment=ctx.self_test_environment)
-    public_ids = _declared_order(public_ir, set(base_case_ids(public_ir)))
+    # In the order `Validate.execute`'s first pass hands them to one process (sorted,
+    # `Conductor.read_case_ids`): a model that carries state from one case to the next
+    # meets the cases here as it will there.
+    public_ids = sorted(base_case_ids(public_ir))
     if not public_ids and dev is None:
         return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage="cases",
                        findings="the IR declares no public case, so the self-test runs your "
@@ -796,13 +799,6 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
                        + (f"; continuation cases that did not count: {sorted(causes)}"
                           if causes else ""))
     return _result(True, tests=tests)
-
-
-def _declared_order(ir: Mapping[str, Any], ids: set[str]) -> list[str]:
-    """The ids among `ids`, in `case.test_case_set` order (the order a run is handed them)."""
-    from tools.primary_evidence import _cases_by_id
-
-    return [cid for cid in _cases_by_id(dict(ir)) if cid in ids]
 
 
 def _self_test_build(ctx: WrapperContext, view: Path, doc: Mapping[str, Any], control: str,
