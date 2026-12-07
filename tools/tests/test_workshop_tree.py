@@ -1277,6 +1277,45 @@ class WrapperSelfTestTests(_LineageCase):
         return [json.loads(line) for line in path.read_text().splitlines()] \
             if path.exists() else []
 
+    def test_the_tree_it_tested_is_the_tree_the_submission_check_accepts(self) -> None:
+        """The call computes its inputs from the tree, the submission check from the snapshot
+        and the assembled document (`Conductor._self_test_submission`): driven end to end, so
+        a part one side computes differently — which would refuse every honest submission —
+        is red, and an edit after the call is refused."""
+        from types import SimpleNamespace
+
+        from tools import self_test
+        from tools import workflow_conductor as wc
+
+        host_placed = set(self.reserved) - {wt.BUNDLE_MANIFEST_NAME, self_test.DEV_CASES_NAME}
+        for dev in (None, _dev_cases()):
+            with self.subTest(dev=dev is not None):
+                self.tree(dev=dev)
+                ctx = self.context(_self_test_ir(), self_test_environment='{"tc": 1}')
+                out = self.self_test(ctx)
+                self.assertTrue(out["ok"], out)
+
+                def check(ctx=ctx):
+                    wt.snapshot_tree(self.paths, host_placed)
+                    doc = wt.assemble_bundle_document(self.paths.snapshot, self.reserved)
+                    self.assertIsInstance(doc, dict, doc)
+                    conductor = SimpleNamespace(_self_test_accepted={})
+                    finding = wc.Conductor._self_test_submission(
+                        conductor, SimpleNamespace(node_key="n"), doc,
+                        SimpleNamespace(wrapper_context=ctx))
+                    return finding, conductor._self_test_accepted.get("n")
+
+                finding, accepted = check()
+                self.assertIsNone(finding)
+                self.assertEqual(accepted["self_test_id"], out["self_test_id"])
+                self.assertEqual(accepted["inputs"], self.rows()[-1]["inputs"])
+                self.write(self.MODEL, self.paths.tree.joinpath(self.MODEL).read_text()
+                           + "\n# edited after the self-test\n")
+                finding, accepted = check()
+                self.assertEqual(finding[0], self_test.SELF_TEST_UNMET)
+                self.assertIn("candidate", finding[1])
+                self.assertIsNone(accepted)
+
     def test_every_public_case_runs_and_a_pass_is_recorded(self) -> None:
         self.tree()
         out = self.self_test(self.context(_self_test_ir()))
