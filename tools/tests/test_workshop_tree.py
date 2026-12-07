@@ -1406,6 +1406,21 @@ class WrapperSelfTestTests(_LineageCase):
         self.assertEqual(failed["evaluated"][0]["case"], "m0")
         self.assertFalse(self.rows()[-1]["ok"])
 
+    def test_an_outcome_spelt_in_capitals_is_the_same_outcome(self) -> None:
+        """The schema and `evaluate_verdict` read `expected_outcome` case-blind; so does the
+        call, in a public test and in a development one."""
+        import yaml
+
+        ir = _self_test_ir()
+        ir["io_contract"]["tests"][1]["expected_outcome"] = "PASS"
+        dev = yaml.safe_load(_dev_cases())
+        dev["tests"][0]["expected_outcome"] = "Pass"
+        self.tree(dev=yaml.safe_dump(dev))
+        out = self.self_test(self.context(ir))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual({t["test_id"]: t["expected"] for t in out["tests"]},
+                         {"t_restart": "pass", "t_u": "pass", "d_u": "pass"})
+
     def test_an_xfail_test_off_its_outcome_fails_too(self) -> None:
         """An xfail test whose predicate does not hold is at `fail`, not at its expected
         outcome, so the call fails on it alone, the pass tests passing."""

@@ -298,7 +298,9 @@ def evaluate(ir: Mapping[str, Any], shape_dir: Path, output_format: str,
         return [], f"{type(exc).__name__}: {exc}"
     if not doc["per_test"]:
         return [], "no test to evaluate"
-    expected = {str(t.get("test_id")).strip(): str(t.get("expected_outcome") or "").strip()
+    # Lower-cased as `evaluate_verdict` folds the status, so `PASS` is at `pass`.
+    expected = {str(t.get("test_id")).strip():
+                str(t.get("expected_outcome") or "").strip().lower()
                 for t in tests if isinstance(t, dict)}
     rows = []
     for entry in doc["per_test"]:
