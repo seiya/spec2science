@@ -12092,17 +12092,9 @@ class Conductor:
     @staticmethod
     def _merge_continuation_captures(restart_dir: Path, shape_dir: Path,
                                      case_id: str, output_format: str) -> str | None:
-        """Move continuation ``case_id``'s captures from its shape's `restart/` directory into
-        the shape's own capture directory (issue #632): exactly the files the target's capture
-        store names for the case (`move_case`: its final, initial and series records and its
-        samples) and no other file, so the captures of another continuation
-        that failed its start check stay behind whatever its id (`<C>__x` included). A name that
-        exists there is refused (None when every file moved, else the reason, and nothing is
-        moved)."""
-        reason = capture_store.store(output_format).move_case(
-            capture_store.snapshot_dir(restart_dir), capture_store.snapshot_dir(shape_dir),
-            case_id)
-        return None if reason is None else str(reason)
+        """`case_execution.merge_continuation_captures` (issue #632; moved by issue #788 §1)."""
+        from tools.case_execution import merge_continuation_captures
+        return merge_continuation_captures(restart_dir, shape_dir, case_id, output_format)
 
     def _promote_run_evidence(self, run_tmp: Path, node_dir: Path,
                               artifacts: list[str]) -> list[str]:
@@ -12309,24 +12301,9 @@ class Conductor:
     @staticmethod
     def _shape_verdict(ir: dict[str, Any], shape_dir: Path,
                        output_format: str) -> dict[str, Any] | None:
-        """The host's verdict over one execution shape's captures, as `{self_verdict, per_test:
-        {test_id: status}}` (issue #582, D6), or None when it cannot be evaluated at all (a
-        malformed test or predicate; a capture that is absent or unreadable is a structural record
-        of that test, whose status then differs from a shape that captured it)."""
-        from tools.primary_evidence import evaluate_primary_predicates
-        from tools.verdict_evaluator import evaluate_verdict
-        io_contract = (ir.get("io_contract") or {}) if isinstance(ir, dict) else {}
-        try:
-            doc = evaluate_verdict(io_contract.get("tests"),
-                                   evaluate_primary_predicates(
-                                       ir, shape_dir, output_format=output_format))
-        except Exception:  # noqa: BLE001 - as `_evaluate_execute_verdict`: a malformed IR is a named
-            # outcome, never a transport fail_closed (`target_cases: 5` raises TypeError).
-            return None
-        if not doc["per_test"]:
-            return None
-        return {"self_verdict": doc["self_verdict"],
-                "per_test": {t["test_id"]: t["status"] for t in doc["per_test"]}}
+        """`case_execution.shape_verdict` (issue #582, D6; moved by issue #788 §1)."""
+        from tools.case_execution import shape_verdict
+        return shape_verdict(ir, shape_dir, output_format)
 
     @staticmethod
     def _ir_unevaluable(ir: dict[str, Any], run_dir: Path, output_format: str) -> bool:
@@ -12812,12 +12789,8 @@ class Conductor:
         # The second pass's state (issue #632): per shape label, the continuation files written
         # from that shape's own samples, the refusals of the others, and each continuation's
         # result. A shape runs it only when its first pass succeeded.
-        from tools.primary_evidence import (
-            RESTART_DIRNAME,
-            continuation_start_violation,
-            restart_point_reader,
-            write_continuation_inputs,
-        )
+        from tools import case_execution
+        from tools.primary_evidence import RESTART_DIRNAME
 
         shape_dirs: dict[str, Path] = {"run": run_tmp, "qc_run": qc_tmp,
                                        **{s.label: sweep_tmp / s.label for s, _l in sweep}}
@@ -12828,16 +12801,10 @@ class Conductor:
         restart_results: dict[str, list[dict[str, Any] | None]] = {}
 
         def prepare_restart(label: str) -> list[Any]:
-            """Write the shape's continuation files and lay out its `restart/` directory: the
-            case files (`write_continuation_inputs`), a copy of the IR beside them and the
-            pre-created capture directories."""
-            shape_dir = shape_dirs[label]
-            files, refused = write_continuation_inputs(
-                ir, shape_dir, restart_point_reader(shape_dir, target.output_format))
-            rdir = shape_dir / RESTART_DIRNAME
-            for raw_dir in run_raw_dirs:
-                rdir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ir_spec, rdir / "spec.ir.yaml")
+            """Write the shape's continuation files and lay out its `restart/` directory
+            (`case_execution.prepare_restart`), and keep what it wrote and refused."""
+            files, refused = case_execution.prepare_restart(
+                ir, ir_spec, shape_dirs[label], run_raw_dirs, target.output_format)
             restart_files[label] = files
             restart_refused[label] = refused
             return files
@@ -13182,34 +13149,17 @@ class Conductor:
         restart_causes: dict[str, dict[str, str]] = {}
         restart_failed: dict[str, dict[str, Any]] = {}
         for label, files in restart_files.items():
-            shape_dir = shape_dirs[label]
-            rdir = shape_dir / RESTART_DIRNAME
-            results = restart_results.get(label, [])
-            causes = dict(restart_refused.get(label, {}))
-            rows: list[dict[str, Any]] = []
-            for index, cf in enumerate(files):
-                res = results[index] if index < len(results) else None
-                row: dict[str, Any] = {"case_id": cf.case_id, "base": cf.base,
-                                       "step": cf.step,
-                                       "command_id": res.get("command_id") if res else None,
-                                       "ok": bool(res and res.get("ok"))}
-                if not row["ok"]:
-                    restart_failed.setdefault(label, {
-                        "case_id": cf.case_id,
-                        **({"not_run": "an earlier command of the second job failed first"}
-                           if res is None else
-                           {"return_code": res.get("return_code"), "error": res.get("error"),
-                            **_stderr_head_and_tail(res.get("stderr") or "")})})
-                    causes[cf.case_id] = "its process did not exit 0"
-                else:
-                    why = continuation_start_violation(ir, rdir, cf, target.output_format)
-                    if why is None:
-                        why = self._merge_continuation_captures(rdir, shape_dir, cf.case_id,
-                                                                target.output_format)
-                    if why is not None:
-                        causes[cf.case_id] = why
-                        row["start_check"] = why
-                rows.append(row)
+            rows, causes, failed = case_execution.fold_continuation(
+                ir, shape_dirs[label], files, restart_refused.get(label, {}),
+                restart_results.get(label, []), target.output_format)
+            if failed is not None:
+                case_id, res = failed
+                restart_failed[label] = {
+                    "case_id": case_id,
+                    **({"not_run": "an earlier command of the second job failed first"}
+                       if res is None else
+                       {"return_code": res.get("return_code"), "error": res.get("error"),
+                        **_stderr_head_and_tail(res.get("stderr") or "")})}
             restart_record[label] = {"continuations": rows,
                                      "refused": dict(restart_refused.get(label, {}))}
             restart_causes[label] = causes
