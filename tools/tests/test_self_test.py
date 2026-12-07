@@ -91,9 +91,9 @@ class ParseDevCasesTests(unittest.TestCase):
                  "op": "eq", "value": 0, "per_case": True}]
 
         findings = self.parse(_variant(add_continuation))
-        self.assertEqual(findings, ["dev_cases.yaml: cases[1] (d0_cont): a development case "
-                                    "is no continuation case (the development cases run in "
-                                    "the first pass only)"])
+        self.assertEqual(findings, [("dev_cases.yaml: cases[1] (d0_cont): a development case "
+                                     "is no continuation case (the development cases run in "
+                                     "the first pass only)")])
 
     def test_a_list_form_drive_needs_drive_as_and_the_scalar_form_does_not(self) -> None:
         def drop(d):
