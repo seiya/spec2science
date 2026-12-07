@@ -822,6 +822,59 @@ class WorkshopWrapperContextTests(unittest.TestCase):
                                             ("raw", "state_snapshots", "restart_point"),
                                             ("raw", "state_snapshots", "series")))
 
+    def test_the_self_test_facts_are_wired(self) -> None:
+        """Issue #788 §1: the fields `self_test` and the submission check read are the
+        conductor's, frozen here — the probed toolchain identity, the target's capture format,
+        the node's binary name and catalog kind, and the runner renderer bound to this node."""
+        from tools.orchestration_runtime import _target_toolchain_identity
+        from tools.target_profile import harness_capabilities
+        ctx = self.ctx
+        self.assertIsNone(ctx.self_test_unavailable)
+        self.assertEqual(json.loads(ctx.self_test_environment),
+                         {"toolchain": _target_toolchain_identity(self.c.target, probe=True),
+                          "libraries": None})
+        self.assertEqual(ctx.output_format, self.c.target.output_format)
+        self.assertTrue(ctx.output_format)
+        self.assertEqual(ctx.exe_name, self.c._resolve_exe_name(self.refs))
+        self.assertTrue(ctx.exe_name)
+        # No runner among the seeds: nothing to re-render.
+        self.assertEqual((ctx.runner_seed_name, ctx.render_dev_runner), (None, None))
+        with mock.patch("tools.validate_pipeline_semantics._ir_catalog_spec_kind",
+                        return_value="problem"):
+            self.assertEqual(self._freeze().spec_kind, "problem")
+        runner = self.c._runner_basename(self.refs)
+        seeds = {"spec.ir.yaml": "ir: x\n", runner: "! seeded runner\n"}
+        calls: list = []
+        with mock.patch("tools.host_render.render_runner",
+                        lambda *a, **k: calls.append((a, k)) or "! re-rendered\n"):
+            ctx = self._freeze(seed_names=tuple(sorted(seeds)), seed_texts=seeds)
+            self.assertEqual(ctx.runner_seed_name, runner)
+            self.assertEqual(ctx.render_dev_runner(ir={"the": "dev ir"}), "! re-rendered\n")
+        self.assertEqual(calls, [(("fortran",), {
+            "ir": {"the": "dev ir"}, "spec_id": self.refs.spec_id,
+            "harness_spec_id": "harness_fortran_cpu", "target": self.c.target.doc,
+            "harness_provides": harness_capabilities(self.c.target)})])
+        # A node whose runner the leaf authors: the seed is not the host's to re-render.
+        with mock.patch.object(type(self.c), "_conductor_authors_runner", lambda s, r: False):
+            ctx = self._freeze(seed_names=tuple(sorted(seeds)), seed_texts=seeds)
+        self.assertEqual((ctx.runner_seed_name, ctx.render_dev_runner), (None, None))
+
+    def test_a_target_not_run_here_is_not_self_tested(self) -> None:
+        """Issue #788 §1: a run the wrapper cannot make, and a Validate at another site, each
+        freeze a reason, which exempts the lineage from the submission condition."""
+        import tools.host_execution as he
+        from tools.execution_sites import Site
+        with mock.patch.object(he, "launch_shape", side_effect=he.LaunchUnavailable("no gpu")):
+            ctx = self._freeze()
+        self.assertIn("no gpu", ctx.self_test_unavailable)
+        self.c.local_site = Site(site_id="local", executes=("cpu",))
+        self.c.site = Site(site_id="far", executes=("cpu",), host="h", workdir="/w")
+        ctx = self._freeze()
+        self.assertIsNone(ctx.run_unavailable)
+        self.assertIn("site far", ctx.self_test_unavailable)
+        self.c.site = self.c.local_site
+        self.assertIsNone(self._freeze().self_test_unavailable)
+
     def test_a_device_class_is_not_run_by_the_wrapper(self) -> None:
         # A wrapper run binds no device node, so a class whose launch names a device probe is
         # declared unavailable rather than run to a failure the leaf cannot repair.
