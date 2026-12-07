@@ -1375,6 +1375,20 @@ class WrapperSelfTestTests(_LineageCase):
         self.assertEqual(failed["evaluated"][0]["case"], "m0")
         self.assertFalse(self.rows()[-1]["ok"])
 
+    def test_an_xfail_test_off_its_outcome_fails_too(self) -> None:
+        """An xfail test whose predicate does not hold is at `fail`, not at its expected
+        outcome, so the call fails on it alone, the pass tests passing."""
+        self.tree()
+        ir = _self_test_ir(xfail=True)
+        t_x = next(p for p in ir["io_contract"]["predicates"] if p["test_id"] == "t_x")
+        t_x["value"] = 1.0e9   # min(final.u) >= 1e9
+        out = self.self_test(self.context(ir))
+        self.assertFalse(out["ok"], out)
+        status = {t["test_id"]: (t["expected"], t["status"]) for t in out["tests"]}
+        self.assertEqual(status, {"t_restart": ("pass", "pass"), "t_u": ("pass", "pass"),
+                                  "t_x": ("xfail", "fail")})
+        self.assertIn("['t_x']", out["findings"])
+
     def test_a_continuation_that_restarts_from_its_parent_s_end_does_not_count(self) -> None:
         """A runner that ignores its restart point re-runs the base from step 0: its start check
         fails, so its captures are not merged and the call is not ok."""
