@@ -172,13 +172,15 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
     `tests` (`io_contract.tests` entries) and `predicates` (`io_contract.predicates` entries).
     The checkers are handed the development cases as the cases a development test may target,
     so a test of a public case is refused, and the run IR's duplicate-id check refuses a
-    case id a public case holds. A development test's id is new, so a row names one test."""
+    case id a public case holds. A development test's id is new, so a row names one test, and
+    a development case is no continuation."""
     from tools.primary_evidence import (
         PrimaryEvidenceError,
         _has_drive,
         base_case_ids,
         drive_violations,
         evaluate_case_inputs,
+        is_continuation,
         predicate_schema_context,
         quantity_violations,
         snapshot_schema,
@@ -219,6 +221,12 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
             findings.append(f"{where} ({cid}): {DRIVE_AS_KEY} must name a public case of "
                             f"spec.ir.yaml that is no continuation ({sorted(public_ids)}); "
                             f"it is required when drive.step is a list")
+            continue
+        if is_continuation(raw):
+            # The development cases run in one first pass, which writes no case file for a
+            # continuation: the leaf's binary would fail on a case it was never handed.
+            findings.append(f"{where} ({cid}): a development case is no continuation case "
+                            f"(the development cases run in the first pass only)")
             continue
         case = {k: copy.deepcopy(v) for k, v in raw.items() if k != DRIVE_AS_KEY}
         cases.append(case)

@@ -65,6 +65,34 @@ class ParseDevCasesTests(unittest.TestCase):
                 self.assertIsInstance(findings, list, needle)
                 self.assertTrue(any(needle in f for f in findings), findings)
 
+    def test_a_development_continuation_is_refused_even_well_formed(self) -> None:
+        """A continuation of a development case that gate (p) accepts — no initial state, its
+        base's inputs, a restart test — is still refused: the development cases run in one
+        first pass, which writes no case file for a continuation."""
+        from tools import primary_evidence as pe
+
+        def add_continuation(d):
+            base = d["cases"][0]
+            d["cases"].append({**{k: copy.deepcopy(v) for k, v in base.items()
+                                  if k not in ("case_id", "initial_state")},
+                               "case_id": "d0_cont", "restart": {"from": "d0", "step": 2}})
+            d["tests"].append({"test_id": "d_restart", "expected_outcome": "pass",
+                               "target_cases": ["d0", "d0_cont"],
+                               "quantities": ["restart.u", "restart.w", "run.n_step"]})
+            d["predicates"] += [
+                *({"test_id": "d_restart", "quantity": f"restart.{v}",
+                   "target_cases": ["d0", "d0_cont"], "case": "d0_cont",
+                   "expr": pe.restart_judgment_expr(v, "d0"), "op": "le", "value": 0.0}
+                  for v in ("u", "w")),
+                {"test_id": "d_restart", "quantity": "run.n_step",
+                 "target_cases": ["d0", "d0_cont"], "expr": "final.step - inputs.n_step",
+                 "op": "eq", "value": 0, "per_case": True}]
+
+        findings = self.parse(_variant(add_continuation))
+        self.assertEqual(findings, ["dev_cases.yaml: cases[1] (d0_cont): a development case "
+                                    "is no continuation case (the development cases run in "
+                                    "the first pass only)"])
+
     def test_a_list_form_drive_needs_drive_as_and_the_scalar_form_does_not(self) -> None:
         def drop(d):
             del d["cases"][0]["drive_as"]
