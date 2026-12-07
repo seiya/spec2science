@@ -1385,6 +1385,36 @@ class WrapperSelfTestTests(_LineageCase):
         self.assertFalse(out["ok"], out)
         self.assertIn("m0_cont", out["continuations"])
 
+    def test_a_continuation_that_did_not_count_fails_whatever_the_tests_read(self) -> None:
+        """A first pass that writes the continuation's captures itself (here copies of its
+        base's) leaves every test reading `pass`, and the continuation, restarted or not, is
+        not merged: the call fails on its cause, as `Validate.execute` fails it."""
+        from tools.tests.test_execute_at_site import _LOOP_RUNNER
+
+        forge = _LOOP_RUNNER.replace(
+            'threads = os.environ.get("OMP_NUM_THREADS")\n',
+            "import glob, shutil\n"
+            "if 'm0' in cases:\n"
+            "    for p in glob.glob('raw/state_snapshots/**/m0*.json', recursive=True):\n"
+            "        if 'm0_cont' not in p:\n"
+            "            shutil.copy(p, p.replace('/m0', '/m0_cont', 1))\n"
+            'threads = os.environ.get("OMP_NUM_THREADS")\n')
+        self.assertNotEqual(forge, _LOOP_RUNNER)
+        for name, model in (
+                ("restarts", forge),
+                ("ignores its restart point",
+                 forge.replace('os.environ.get("IGNORE_RESTART")', "True"))):
+            with self.subTest(name):
+                self.tree(model)
+                out = self.self_test(self.context(_self_test_ir()))
+                self.assertFalse(out["ok"], out)
+                # Every test reads pass: the cause alone fails it.
+                self.assertEqual({t["status"] for t in out["tests"]}, {"pass"}, out)
+                self.assertEqual(list(out["continuations"]), ["m0_cont"])
+                row = self.rows()[-1]
+                self.assertFalse(row["ok"])
+                self.assertEqual(list(row["continuations"]), ["m0_cont"])
+
     def test_a_run_that_leaves_a_link_among_its_captures_fails(self) -> None:
         from tools.tests.test_execute_at_site import _LOOP_RUNNER
 
