@@ -615,8 +615,8 @@ VALIDATE_EXECUTE_REASON_PREFIX = "validate_execute_"
 # VALUE comes from the leaf's sources — a placeholder or a per-test status that differs between
 # shapes is what a warm repair fixes. An all-zero state trips neither category since issue #582
 # deleted the all-zero gate: it reaches the predicates, and a test that demands a value fails there.
-# A continuation that did not count (its start check failed, or the merge refused captures the
-# first pass wrote in its name) is this category too, and is the model's doing rather than the
+# A continuation that did not count in the run's own shape (its start check failed, or the merge
+# refused captures the first pass wrote in its name) is this category too, and is the model's doing rather than the
 # IR's; it still reopens Compile here, which costs a leaf but certifies nothing.
 HOST_RENDERED_RUNNER_UNREPAIRABLE: frozenset[str] = frozenset({"snapshot_deliverable_gap"})
 
