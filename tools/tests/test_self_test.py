@@ -56,6 +56,8 @@ class ParseDevCasesTests(unittest.TestCase):
                 lambda d: d["cases"][0]["inputs"].update(n_step="many"),
             "no predicate (one that is not cross-target) judges ['extra_q']":
                 lambda d: d["tests"][0]["quantities"].append("extra_q"),
+            "must be a mapping of ['cases', 'predicates', 'tests']":
+                lambda d: d.update(test=d.pop("tests")),
             "drive_as must name a public case":
                 lambda d: d["cases"][0].update(drive_as="m0_cont"),
         }

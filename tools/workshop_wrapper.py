@@ -694,8 +694,9 @@ def _op_self_test(ctx: WrapperContext, args: Mapping[str, Any],
     a run directory of their own, the continuation cases in a second pass from that run's own
     restart points (`case_execution.prepare_restart` / `fold_continuation`, as
     `Validate.execute` runs them), and the public tests are evaluated with the seeded IR. The
-    development cases run in another directory, on a binary whose runner was rendered from the
-    IR they are added to (a host-rendered runner selects by case id), and are evaluated with
+    development cases run in another directory — when the host renders the node's runner, on a
+    binary whose runner was rendered from the IR they are added to (a host-rendered runner
+    selects by case id), else on the public cases' binary — and are evaluated with
     the development tests alone, so no development case reaches a public test's judgment.
     A run whose directory holds an entry other than a regular file or a directory fails, as on
     the host's own runs (`_run_dir_entry_refusal`).

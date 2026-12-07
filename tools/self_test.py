@@ -201,8 +201,6 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
     if not (isinstance(raw_cases, list) and isinstance(tests, list)
             and isinstance(predicates, list)):
         return [f"{DEV_CASES_NAME}: cases, tests and predicates must each be a list"]
-    if not raw_cases:
-        return [f"{DEV_CASES_NAME} declares no case; delete the file to declare none"]
     findings: list[str] = []
     public_ids = set(base_case_ids(dict(public_ir)))
     drive = public_ir.get("drive")
