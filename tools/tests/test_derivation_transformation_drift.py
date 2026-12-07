@@ -2667,12 +2667,14 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-27 (issue #788 §1 PR-2): `tools/case_execution.py` `merge_continuation_captures`
     # refuses a continuation's captures when the first pass wrote any capture under its id, not
     # only a name the move would overwrite, so a forged final record beside a continuation that
-    # wrote only its initial one no longer passes the restart test. Bumped, not re-pinned: the
+    # wrote only its initial one no longer passes the restart test; and `prepare_restart` empties
+    # the shape's `restart/` directory before the second pass, so a capture the first pass left
+    # there is not moved as the continuation's own (review round 4). Bumped, not re-pinned: the
     # pass condition changed, and that no certified row's first pass wrote a continuation's
     # capture is not something the tuple's members show; the cost is one `Validate` re-run per
     # certified row, which launches no leaf while the row passes. (`execute_tuple()` against
     # the previous pin: the `tools/case_execution.py` row and no other.)
-    "execute-27": "f5a99f27e3a5c5fdf31fc188d9e0f6bae3189651100a0c12ec62749ab453ff8d",
+    "execute-27": "ba74e0976fcfce1723eb6015af9bc28724e83d9b9223051c6e2a49df8bf49089",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

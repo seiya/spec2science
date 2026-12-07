@@ -38,10 +38,18 @@ def prepare_restart(ir: dict[str, Any], ir_spec: Path, shape_dir: Path,
     """Write the shape's continuation files and lay out its `restart/` directory: the case files
     (`write_continuation_inputs`, from the shape's own restart points), a copy of the IR beside
     them and the pre-created capture directories. Returns the files written and the refused
-    continuations with their reasons."""
+    continuations with their reasons.
+
+    The directory starts empty: the first pass ran with the shape directory read-write, and a
+    capture it left under `restart/` in a continuation's name would be moved as that
+    continuation's own (issue #788 §1)."""
+    rdir = shape_dir / RESTART_DIRNAME
+    if rdir.is_dir() and not rdir.is_symlink():
+        shutil.rmtree(rdir)
+    elif rdir.exists() or rdir.is_symlink():
+        rdir.unlink()
     files, refused = write_continuation_inputs(
         ir, shape_dir, restart_point_reader(shape_dir, output_format))
-    rdir = shape_dir / RESTART_DIRNAME
     for raw_dir in run_raw_dirs:
         rdir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
     shutil.copy2(ir_spec, rdir / "spec.ir.yaml")

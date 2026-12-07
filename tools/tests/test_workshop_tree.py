@@ -1488,6 +1488,17 @@ class WrapperSelfTestTests(_LineageCase):
         self.assertIn("the first pass wrote a capture of continuation 'm0_cont'",
                       str(out["continuations"]["m0_cont"]))
 
+    def test_captures_the_first_pass_left_in_restart_are_not_the_continuation_s(self) -> None:
+        """The plant in `restart/` (`test_execute_at_site.ContinuationAtExecuteTests`, the same
+        name) fails the call: the restart test has no final record of the continuation."""
+        from tools.tests.test_execute_at_site import _PLANTED_RESTART_RUNNER
+
+        self.tree(_PLANTED_RESTART_RUNNER)
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertFalse(out["ok"], out)
+        status = {t["test_id"]: t["status"] for t in out["tests"]}
+        self.assertNotEqual(status["t_restart"], "pass", out)
+
     def test_a_run_that_leaves_a_link_among_its_captures_fails(self) -> None:
         from tools.tests.test_execute_at_site import _LOOP_RUNNER
 
