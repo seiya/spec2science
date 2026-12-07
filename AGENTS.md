@@ -30,7 +30,7 @@ The assumptions every design, review, and triage decision in this repository res
 The reason for these rules: CI on GitHub consumes the operator's budget on every run, and a push to a pull request's branch, or opening a pull request, starts one. A run should belong to a state of the change worth paying for, which is the state after review.
 
 - **Push and open the pull request after every review round of the change has finished.** At that point both need no further permission.
-- **Before every review round has finished, do not push and do not open a pull request without the user's permission** — to any branch, a pull request's branch included. Each push needs its own permission; permission for one push does not extend to the next. An approved plan or an instruction to implement is not that permission. The case that may justify asking is CI that must run on the change before review ends (CI runs only for a pull request or a push to `main`).
+- **Before every review round has finished, do not push and do not open a pull request without the user's permission** — to any branch, a pull request's branch included. Each push needs its own permission; permission for one push does not extend to the next. An approved plan or an instruction to implement is not that permission. The case that may justify asking is CI that must run on the change before review ends (CI runs only for a pull request, or when started by hand with `workflow_dispatch`).
 - **Merging is not covered by either rule**: a merge needs the user's explicit instruction.
 
 ## Backend boundary rules
