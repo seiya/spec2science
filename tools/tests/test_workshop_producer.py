@@ -963,6 +963,23 @@ class SelfTestSubmissionTests(_Base):
         self.assertEqual(self.bundle_meta()["self_test"],
                          {"applied": False, "reason": "its binaries are not run here"})
 
+    def test_a_failed_substep_records_no_accepted_self_test(self) -> None:
+        """What the submission check accepted reaches `bundle_meta.json` only with a passing
+        result: a substep that failed after an accepted check (an unencodable document, a host
+        write) records none, and the entry is consumed either way."""
+        accepted = {"applied": True, "self_test_id": "st-0", "lineage_id": "l", "inputs": {}}
+        (self.repo / self.refs.source_dir()).mkdir(parents=True, exist_ok=True)
+        for result in ("fail", "pass"):
+            with self.subTest(result=result):
+                self.c._self_test_accepted[self.refs.node_key] = dict(accepted)
+                self.c._write_bundle_meta(
+                    self.refs, result=result,
+                    failure_category=None if result == "pass" else "bundle_schema_violation",
+                    failure_excerpt=None, attempts=1, per_attempt=[])
+                self.assertEqual(self.bundle_meta().get("self_test"),
+                                 accepted if result == "pass" else None)
+                self.assertNotIn(self.refs.node_key, self.c._self_test_accepted)
+
     def test_the_category_routes_to_a_generate_reuse(self) -> None:
         self.assertEqual(wc.GENERATE_BUNDLE_FAILURE_ROUTING["self_test_unmet"],
                          ("generate", "reuse"))
