@@ -816,6 +816,7 @@ class SelfTestSubmissionTests(_Base):
         super().setUp()
         self.c.self_test_unavailable = None
         self.c.frozen_extra = self.frozen(seed_ir="ir: A\n")
+        self.rows: list[str] = []
 
     @staticmethod
     def frozen(*, seed_ir: str) -> dict:
@@ -841,8 +842,6 @@ class SelfTestSubmissionTests(_Base):
             self.paths(tree.parent.name).record_dir / self_test.RECORD_NAME,
             {"self_test_id": row_id, "ok": ok, "inputs": inputs})
         return row_id
-
-    rows: list = []
 
     def run_with(self, *actions) -> wc.SubstepOutcome:
         self.rows = []

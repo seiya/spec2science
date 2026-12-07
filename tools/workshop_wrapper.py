@@ -877,7 +877,11 @@ def _self_test_pass(ctx: WrapperContext, root: Path, origin: str, ir: dict[str, 
     `judging_ir` when given (the development tests alone) else `ir`. Appends the origin's test
     rows and continuation causes; None, or the feedback of a run that failed."""
     from tools import case_execution, self_test
-    from tools.primary_evidence import RESTART_DIRNAME, continuation_cases, write_case_inputs
+    from tools.primary_evidence import (
+        RESTART_DIRNAME,
+        continuation_cases,
+        write_case_inputs,
+    )
 
     ir_dir = _fresh_dir(root / f"ir_{origin}")
     spec_path = ir_dir / SEEDED_IR_NAME

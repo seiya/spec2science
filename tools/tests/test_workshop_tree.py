@@ -1149,9 +1149,9 @@ def _self_test_ir(*, list_form: bool = False, xfail: bool = False) -> dict:
     if list_form:
         ir["drive"]["step"] = [{**copy.deepcopy(ir["drive"]["step"]),
                                 "cases": ["m0", "m0_cont"]}]
-    n_step = lambda t, cs: {"test_id": t, "quantity": "run.n_step", "target_cases": cs,  # noqa
-                            "expr": "final.step - inputs.n_step", "op": "eq", "value": 0,
-                            "per_case": True}
+    def n_step(t, cs):
+        return {"test_id": t, "quantity": "run.n_step", "target_cases": cs,
+                "expr": "final.step - inputs.n_step", "op": "eq", "value": 0, "per_case": True}
     ir["io_contract"]["tests"] = [
         {"test_id": "t_restart", "expected_outcome": "pass", "target_cases": ["m0", "m0_cont"],
          "quantities": ["restart.u", "restart.w", "run.n_step"]},
@@ -1221,13 +1221,13 @@ class WrapperSelfTestTests(_LineageCase):
 
         seeds = {**{k: v for k, v in _SEEDS.items() if k != "CONTRACT.md"},
                  ww.SEEDED_IR_NAME: yaml.safe_dump(ir, sort_keys=False)}
-        fields = dict(seed_texts=tuple(sorted(seeds.items())), output_format="json",
-                      run_raw_dirs=(("raw", "state_snapshots", "initial"),
-                                    ("raw", "state_snapshots", "history"),
-                                    ("raw", "state_snapshots", "restart_point"),
-                                    ("raw", "state_snapshots", "series")),
-                      exe_name=self.EXE, spec_kind="problem", max_wrapper_calls=50,
-                      self_test_environment="{}")
+        fields = {"seed_texts": tuple(sorted(seeds.items())), "output_format": "json",
+                  "run_raw_dirs": (("raw", "state_snapshots", "initial"),
+                                   ("raw", "state_snapshots", "history"),
+                                   ("raw", "state_snapshots", "restart_point"),
+                                   ("raw", "state_snapshots", "series")),
+                  "exe_name": self.EXE, "spec_kind": "problem", "max_wrapper_calls": 50,
+                  "self_test_environment": "{}"}
         fields.update(over)
         return _context(self.paths, self.reserved, **fields)
 
@@ -1258,7 +1258,7 @@ class WrapperSelfTestTests(_LineageCase):
 
         self.runs.append(dict(args))
         proc = subprocess.run([sys.executable, *args["command"]], cwd=args["project_dir"],
-                              capture_output=True, text=True, env=dict(os.environ))
+                              capture_output=True, text=True, env=dict(os.environ), check=False)
         return {"ok": proc.returncode == 0, "return_code": proc.returncode,
                 "stdout": proc.stdout, "stderr": proc.stderr,
                 "command_id": f"run-{len(self.runs)}"}
@@ -1314,7 +1314,7 @@ class WrapperSelfTestTests(_LineageCase):
         # continuation its `restart/` alone, not the first pass's directory around it.
         for call in self.runs:
             prefix = call["sandbox_argv_prefix"]
-            binds = {prefix[i + 1]: prefix[i] for i, a in enumerate(prefix)
+            binds = {prefix[i + 1]: a for i, a in enumerate(prefix)
                      if a in ("--bind", "--ro-bind")}
             self.assertEqual(binds[str(self.paths.staged_bin.resolve())], "--ro-bind")
             self.assertEqual([k for k, v in binds.items() if v == "--bind"],

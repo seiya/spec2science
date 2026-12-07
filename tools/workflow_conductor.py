@@ -7468,7 +7468,7 @@ class Conductor:
         )
 
     def _self_test_submission(self, refs: NodeRefs, document: dict[str, Any],
-                              turn: "Conductor._WorkshopTurn") -> tuple[str, str] | None:
+                              turn: Conductor._WorkshopTurn) -> tuple[str, str] | None:
         """Whether the lineage's self-test covers the submitted snapshot (issue #788 §1): the
         last `self_test` row of the lineage record succeeded, over the inputs this snapshot
         gives — computed by `self_test.self_test_inputs` from the assembled document, the
