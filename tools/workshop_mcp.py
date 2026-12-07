@@ -100,13 +100,13 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
          "inputSchema": _NO_ARGUMENTS},
     "run":
         {"name": "run",
-         "description": "Run a binary your last compile built on a case file of your tree. "
+         "description": "Run a binary your last compile or self_test built on a case file of your tree. "
                         "Returns ok, the return code and the program's output.",
          "inputSchema": {
              "type": "object",
              "properties": {
                  "binary": {"type": "string",
-                            "description": "basename of a binary the last compile built"},
+                            "description": "basename of a binary the last compile or self_test built"},
                  "cases_file": {"type": "string",
                                 "description": "tree-relative file whose case ids run when case_ids is "
                                                "empty (default spec.ir.yaml); a case runs on "
