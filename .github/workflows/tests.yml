@@ -12,10 +12,12 @@ name: tests
 
 on:
   # `pull_request` builds the merge with `main`, which is what catches a branch that silently
-  # drops a check `main` makes. `push` on `main` catches a direct push, which is possible here:
-  # `docs/DEVELOPMENT.md` §Repository environment records that `main` carries no protection rule.
-  # Not `push` on every branch — the same commit would then run twice per PR, and the two runs
-  # differ in `github.ref` so no concurrency group folds them.
+  # drops a check `main` makes. There is no `push` trigger, on `main` or elsewhere: a change lands
+  # through a pull request one at a time, so the merge commit is the tree the pull request's run
+  # already measured, and a run on it re-certified that tree at the operator's expense (of the last
+  # 100 such runs, the one failure was a crash the pull request's run of the same tree did not
+  # show, not drift). What that gives up: a direct push to `main` and a pull request merged with
+  # `[skip ci]` are checked by nothing unless `workflow_dispatch` is run on `main`.
   #
   # `paths-ignore`: a change that touches nothing but `.claude/skills/` starts no run, because the
   # suite reads no file there (the review instrument's own tests are not run here either —
@@ -26,16 +28,13 @@ on:
   pull_request:
     paths-ignore:
       - ".claude/skills/**"
-  push:
-    branches: [main]
-    paths-ignore:
-      - ".claude/skills/**"
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Superseded pushes to a branch are cancelled; runs on `main` are not, because a `main` run is
-  # the record for that commit and there is nothing later to read it from.
+  # Superseded pushes to a branch are cancelled; a run on `main` (only `workflow_dispatch` starts
+  # one) is not, because it is the record for that commit and there is nothing later to read it
+  # from.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
