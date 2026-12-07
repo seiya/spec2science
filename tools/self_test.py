@@ -170,17 +170,15 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
     `cases` (`case.test_case_set` entries; on an IR whose `drive.step` is a list, each with
     `drive_as: <public base case_id>`, naming the entry that runs it),
     `tests` (`io_contract.tests` entries) and `predicates` (`io_contract.predicates` entries).
-    A development case's id and a development test's id are new; a development test targets
-    development cases alone; a development case is no continuation (it runs in the first pass
-    only)."""
+    The checkers are handed the development cases as the cases a development test may target,
+    so a test of a public case is refused, and the run IR's duplicate-id check refuses a
+    case id a public case holds. A development test's id is new, so a row names one test."""
     from tools.primary_evidence import (
         PrimaryEvidenceError,
-        _cases_by_id,
         _has_drive,
         base_case_ids,
         drive_violations,
         evaluate_case_inputs,
-        is_continuation,
         predicate_schema_context,
         quantity_violations,
         snapshot_schema,
@@ -205,7 +203,6 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
         return [f"{DEV_CASES_NAME} declares no case; delete the file to declare none"]
     findings: list[str] = []
     public_ids = set(base_case_ids(dict(public_ir)))
-    all_public = set(_cases_by_id(dict(public_ir)))
     drive = public_ir.get("drive")
     list_form = isinstance(drive, dict) and isinstance(drive.get("step"), list)
     cases: list[dict[str, Any]] = []
@@ -222,14 +219,6 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
             findings.append(f"{where} ({cid}): {DRIVE_AS_KEY} must name a public case of "
                             f"spec.ir.yaml that is no continuation ({sorted(public_ids)}); "
                             f"it is required when drive.step is a list")
-            continue
-        if cid in all_public:
-            findings.append(f"{where}: case_id {cid!r} is a public case's; a development "
-                            f"case needs an id of its own")
-            continue
-        if is_continuation(raw):
-            findings.append(f"{where} ({cid}): a development case is no continuation case "
-                            f"(it runs in the first pass only)")
             continue
         case = {k: copy.deepcopy(v) for k, v in raw.items() if k != DRIVE_AS_KEY}
         cases.append(case)
@@ -254,15 +243,6 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
     if clash:
         findings.append(f"{DEV_CASES_NAME}: test_id(s) {clash} are public tests'; a "
                         f"development test needs an id of its own")
-    if not test_ids:
-        findings.append(f"{DEV_CASES_NAME} declares no test; a development case is judged by "
-                        f"a development test")
-    for test in tests:
-        if isinstance(test, dict) and isinstance(test.get("target_cases"), list):
-            outside = sorted({str(c) for c in test["target_cases"]} - dev_ids)
-            if outside:
-                findings.append(f"{DEV_CASES_NAME}: test {test.get('test_id')!r} targets "
-                                f"{outside}, which are no development cases")
     for msg in validate_tests_schema(tests, case_ids=dev_ids, test_ids=test_ids):
         findings.append(f"{DEV_CASES_NAME}: {msg}")
     if spec_kind and _has_drive(ir):
