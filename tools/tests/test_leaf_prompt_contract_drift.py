@@ -1271,6 +1271,10 @@ PINNED: dict[str, str] = {
     # or NUL, no trigraph),
     # and that the other static gates read the compiler's preprocessed view.
     "leaf-118": "735060eaf215c313a7aa55d210c0cccb948705c00fa28e19241c165004851b59",
+    # leaf-119 (issue #788 §1): the bundle producers are served a fifth operation, `self_test`,
+    # finish only when the last one returned ok on the tree as they leave it, and may declare
+    # development cases in `dev_cases.yaml`.
+    "leaf-119": "e4ea5c013a6de91ed5ff8d344a69076e38a6d6d631f1d54c9bbd52538673167e",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

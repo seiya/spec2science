@@ -100,7 +100,12 @@ class _WorkshopFakeConductor(_PureFakeConductor):
 
     def _freeze_wrapper_context(self, refs, paths, *, agent_run_id, **kw):  # type: ignore
         self.__dict__.setdefault("frozen", []).append(dict(kw, agent_run_id=agent_run_id))
-        return SimpleNamespace(paths=paths, agent_run_id=agent_run_id)
+        # Not self-tested unless a row says so (issue #788 §1): the rows of this file are about
+        # the loop, and `SelfTestSubmissionTests` holds the submission check.
+        return SimpleNamespace(paths=paths, agent_run_id=agent_run_id,
+                               self_test_unavailable=getattr(
+                                   self, "self_test_unavailable", "a fixture target"),
+                               **getattr(self, "frozen_extra", {}))
 
     def _start_wrapper_endpoint(self, ctx, on_end):  # type: ignore[override]
         endpoint = _FakeEndpoint(ctx, on_end, self.__dict__.setdefault("order", []))
@@ -801,6 +806,134 @@ _WORKSHOP_CONTRACT_DIGESTS = {
 }
 
 
+class SelfTestSubmissionTests(_Base):
+    """Issue #788 §1: a `generate` submission is accepted only when the lineage's last
+    `self_test` row succeeded over the inputs the submitted snapshot gives. The rows are written
+    here as `_op_self_test` writes them (its runs are `test_workshop_tree.WrapperSelfTestTests`'),
+    from the inputs function the check itself calls."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.c.self_test_unavailable = None
+        self.c.frozen_extra = self.frozen(seed_ir="ir: A\n")
+
+    @staticmethod
+    def frozen(*, seed_ir: str) -> dict:
+        return {"seed_texts": (("spec.ir.yaml", seed_ir),),
+                "render_control_file": lambda *, graph: "all:\n",
+                "build_graph": lambda doc: {}, "closure_file_names": (),
+                "self_test_environment": '{"toolchain": "t"}'}
+
+    def record(self, tree: Path, *, ok: bool = True, seed_ir: str | None = None) -> str:
+        """Append the row a `self_test` of `tree` as it stands writes; returns its id."""
+        from tools import self_test
+
+        extra = self.c.frozen_extra if seed_ir is None else self.frozen(seed_ir=seed_ir)
+        doc = workshop_tree.assemble_bundle_document(tree, ())
+        inputs = self_test.self_test_inputs(
+            document=doc, control_text="all:\n", seed_texts=extra["seed_texts"],
+            dev_text=self_test.read_dev_text(tree)[0],
+            closure=self_test.closure_digest(tree.parent / "staged" / "closure", ()),
+            environment=extra["self_test_environment"])
+        row_id = f"st-{len(self.rows)}"
+        self.rows.append(row_id)
+        workshop_tree.append_jsonl(
+            self.paths(tree.parent.name).record_dir / self_test.RECORD_NAME,
+            {"self_test_id": row_id, "ok": ok, "inputs": inputs})
+        return row_id
+
+    rows: list = []
+
+    def run_with(self, *actions) -> wc.SubstepOutcome:
+        self.rows = []
+        self.c.leaf_actions = list(actions)
+        return self.run_substep()
+
+    def test_a_tree_tested_as_it_is_submitted_is_accepted_and_recorded(self) -> None:
+        def tests(c, tree, kwargs):
+            _write_bundle(tree)
+            self.record(tree)
+
+        outcome = self.run_with(tests)
+        self.assertEqual(outcome.status, "pass", outcome)
+        meta = self.bundle_meta()
+        self.assertEqual(meta["self_test"]["applied"], True)
+        self.assertEqual(meta["self_test"]["self_test_id"], "st-0")
+        self.assertEqual(meta["self_test"]["lineage_id"], "child-1")
+        self.assertIn("digest", meta["self_test"]["inputs"])
+
+    def test_no_self_test_is_refused_and_the_same_lineage_repairs_it(self) -> None:
+        def tests(c, tree, kwargs):
+            self.record(tree)
+
+        outcome = self.run_with(_writes_bundle, tests)
+        self.assertEqual(outcome.status, "pass", outcome)
+        first, second = self.bundle_meta()["per_attempt"]
+        self.assertEqual(first["failure_category"], "self_test_unmet")
+        self.assertIn("no self_test", first["failure_excerpt"])
+        self.assertEqual((second["lineage_id"], second["warm"]), ("child-1", True))
+        self.assertIn("self_test", self.requests()[1]["repair_findings"])
+
+    def test_an_edit_after_the_self_test_is_refused(self) -> None:
+        def tests_then_edits(c, tree, kwargs):
+            _write_bundle(tree)
+            self.record(tree)
+            model = next(e["logical_path"] for e in _valid_bundle()["files"])
+            (tree / model).write_text((tree / model).read_text() + "! edited\n")
+
+        outcome = self.run_with(tests_then_edits, _writes_nothing)
+        self.assertEqual(outcome.status, "fail")
+        row = self.bundle_meta()["per_attempt"][0]
+        self.assertEqual(row["failure_category"], "self_test_unmet")
+        self.assertIn("['candidate']", row["failure_excerpt"])
+
+    def test_development_cases_written_after_the_self_test_are_refused(self) -> None:
+        from tools.self_test import DEV_CASES_NAME
+
+        def tests_then_adds_cases(c, tree, kwargs):
+            _write_bundle(tree)
+            self.record(tree)
+            (tree / DEV_CASES_NAME).write_text("cases: []\n")
+
+        self.run_with(tests_then_adds_cases, _writes_nothing)
+        row = self.bundle_meta()["per_attempt"][0]
+        self.assertIn("['dev_cases']", row["failure_excerpt"])
+
+    def test_a_last_self_test_that_failed_is_refused_after_an_earlier_ok(self) -> None:
+        def tests_twice(c, tree, kwargs):
+            _write_bundle(tree)
+            self.record(tree)
+            self.record(tree, ok=False)
+
+        self.run_with(tests_twice, _writes_nothing)
+        row = self.bundle_meta()["per_attempt"][0]
+        self.assertEqual(row["failure_category"], "self_test_unmet")
+        self.assertIn("st-1", row["failure_excerpt"])
+
+    def test_a_self_test_over_other_host_seeds_is_stale(self) -> None:
+        """A warm turn after the host's IR moved (a Compile repair) is re-placed the new seeds;
+        a self-test of the old ones does not cover the submission."""
+        def tests_old_ir(c, tree, kwargs):
+            _write_bundle(tree)
+            self.record(tree, seed_ir="ir: OLD\n")
+
+        self.run_with(tests_old_ir, _writes_nothing)
+        row = self.bundle_meta()["per_attempt"][0]
+        self.assertEqual(row["failure_category"], "self_test_unmet")
+        self.assertIn("['seeds']", row["failure_excerpt"])
+
+    def test_a_target_not_self_tested_is_accepted_and_says_why(self) -> None:
+        self.c.self_test_unavailable = "its binaries are not run here"
+        outcome = self.run_with(_writes_bundle)
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.bundle_meta()["self_test"],
+                         {"applied": False, "reason": "its binaries are not run here"})
+
+    def test_the_category_routes_to_a_generate_reuse(self) -> None:
+        self.assertEqual(wc.GENERATE_BUNDLE_FAILURE_ROUTING["self_test_unmet"],
+                         ("generate", "reuse"))
+
+
 class TemplateTests(unittest.TestCase):
     def test_each_opens_with_the_workshop_sentinel(self) -> None:
         for name in _TEMPLATES:
@@ -831,7 +964,7 @@ class TemplateTests(unittest.TestCase):
         harness = (_DIR / "workshop_generate_generate_harness.txt").read_text()
         for name in placed:
             self.assertTrue(f"`{name}`" in text or f"`{name}`" in harness, name)
-        for op in ("derive", "compile", "syntax_check", "run"):
+        for op in ("derive", "compile", "syntax_check", "run", "self_test"):
             self.assertIn(f"`{op}`", text)
         compile_text = (_DIR / "workshop_compile_generate.txt").read_text()
         compile_placed = set(

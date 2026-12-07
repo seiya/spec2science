@@ -64,7 +64,10 @@ from typing import Any, NamedTuple
 # `leaf-118` (issue #782): the CUDA C++ gate guards and the producer fragment's rule (1) state
 # the quoted-include rule, the new lexical rules, and that the other static gates read the
 # compiler's preprocessed view.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-118"
+# `leaf-119` (issue #788 §1): the bundle producers are served a fifth operation, `self_test`,
+# finish only when the last one returned ok on the tree as they leave it, and may declare
+# development cases in `dev_cases.yaml`.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-119"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

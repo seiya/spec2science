@@ -743,7 +743,8 @@ class NeutralCaptureLiteralTests(unittest.TestCase):
         "tools/validate_pipeline_semantics.py", "tools/raw_evidence_excerpt.py",
         "tools/run_configuration.py", "tools/workshop_wrapper.py",
         "tools/orchestration_runtime.py", "tools/runner_ir.py", "tools/spec_input_gates.py",
-        "tools/remote_execution.py", "tools/host_render.py", "tools/case_execution.py"})
+        "tools/remote_execution.py", "tools/host_render.py", "tools/case_execution.py",
+        "tools/self_test.py"})
     #: `state_snapshots/` followed by a name: a file or a group below the capture directory.
     _CONTINUED = __import__("re").compile(r"state_snapshots/[A-Za-z0-9_<{*$]")
     #: The capture directory's name and every declared store's directories below it.

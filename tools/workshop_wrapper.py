@@ -21,7 +21,9 @@ under the wrapper's sandbox (`orchestration_runtime.render_wrapper_sandbox_prefi
 toolchain and above all the built binary act on leaf-authored content.
 
 Results are FEEDBACK. The host's own gates run on the snapshot and are the authority; nothing a
-gate reads is written here. Every call is counted against the lineage's `max_wrapper_calls` and
+gate reads is written here, with ONE exception: `self_test` (issue #788 §1) appends its row to
+the lineage record's `self_test.jsonl`, which the submission check reads
+(`self_test.submission_finding`). Every call is counted against the lineage's `max_wrapper_calls` and
 refused once the lineage's `lineage_timeout_s` has run out; either bound ends the lineage.
 
 Neutral core (`docs/BACKEND_BOUNDARY.md`): every toolchain fact is a value the conductor froze
@@ -48,7 +50,8 @@ from tools import capture_store, workshop_tree
 from tools.workshop_tree import AssemblyFailure, LineagePaths
 
 #: The operations of a bundle (`generate.generate`) lineage, in the order the leaf is told them.
-WRAPPER_OPS: tuple[str, ...] = ("derive", "compile", "syntax_check", "run")
+#: `self_test` (issue #788 §1) is the one whose record a submission is checked against.
+WRAPPER_OPS: tuple[str, ...] = ("derive", "compile", "syntax_check", "run", "self_test")
 #: The operations of an IR (`compile.generate`) lineage, in the order the leaf is told them:
 #: `run_script` runs the leaf's generator (issue #771), `check_ir` checks what it wrote.
 IR_OPS: tuple[str, ...] = ("run_script", "check_ir")
@@ -71,6 +74,12 @@ CATEGORY_BAD_ARGUMENTS = "wrapper_arguments_invalid"
 CATEGORY_WRAPPER_ERROR = "wrapper_error"
 CATEGORY_RUN_UNAVAILABLE = "run_unavailable"
 CATEGORY_IR_STATIC = "compile_static_violation"
+#: `self_test` on a lineage whose target the host does not self-test (issue #788 §1).
+CATEGORY_SELF_TEST_NOT_APPLICABLE = "self_test_not_applicable"
+#: `self_test` measured the candidate and it did not pass: a build, a run or a test failed.
+CATEGORY_SELF_TEST_FAILED = "self_test_failed"
+#: `self_test` refused the tree's `dev_cases.yaml` before building anything.
+CATEGORY_DEV_CASES_INVALID = "dev_cases_invalid"
 
 #: The text a leaf is shown of a command's output, per stream.
 DEFAULT_CAPTURE_LIMIT = 20000
@@ -195,6 +204,24 @@ class WrapperContext:
     #: The directories `Validate.execute` creates under the run's working directory before it
     #: runs the binary (`Conductor._run_raw_dirs`), each as its path parts.
     run_raw_dirs: tuple[tuple[str, ...], ...] = ()
+    #: Why this lineage's target is not self-tested (issue #788 §1: its binaries are not run
+    #: here, or its Validate runs at another site), or None when it is.
+    self_test_unavailable: str | None = None
+    #: The toolchain and external-library identity the build key probes, as canonical JSON: a
+    #: member of every self-test's inputs.
+    self_test_environment: str = ""
+    #: The node's kind as the catalog answers it (`drive_violations` asks with it).
+    spec_kind: str | None = None
+    #: The target's capture format (`capture_store`).
+    output_format: str = ""
+    #: The basename of the binary a build of the bundle links.
+    exe_name: str = ""
+    #: The seed name of the host-rendered runner, and (ir=...) -> the runner's text rendered
+    #: from an IR: a development case runs on a runner rendered from the IR it is added to.
+    #: Both absent on a lineage whose leaf authors the runner (it reads the case ids it is
+    #: handed).
+    runner_seed_name: str | None = None
+    render_dev_runner: Callable[..., str] | None = None
     # --- an IR lineage (`IR_OPS`) -----------------------------------------------------------
     #: The argv `run_script` puts in front of the script's path: the conductor's own
     #: interpreter, whose YAML library is the one the host reads the IR with (issue #771).
@@ -393,8 +420,6 @@ def _op_compile(ctx: WrapperContext, args: Mapping[str, Any],
     directory holding the staged closure and an empty binary directory, so no object, module
     file or binary of an earlier compile answers for this tree (the host builds in a fresh
     `workspace/tmp/<arid>/build` every time)."""
-    from tools.build_runtime import tool_compile_project
-
     derived = _derivation(ctx)
     if isinstance(derived, dict):
         return derived
@@ -403,12 +428,25 @@ def _op_compile(ctx: WrapperContext, args: Mapping[str, Any],
     if isinstance(view, dict):
         return view
     workshop_tree.write_host_file(view, ctx.control_file_basename, control)
+    result = _compile_view(ctx, view, on_spawn)
+    return _command_feedback(result) | {"binaries": _built_binaries(ctx)}
+
+
+def _built_binaries(ctx: WrapperContext) -> list[str]:
+    return sorted(p.name for p in ctx.paths.staged_bin.iterdir() if p.is_file())
+
+
+def _compile_view(ctx: WrapperContext, view: Path, on_spawn: Any) -> dict[str, Any]:
+    """Build the source view `view` into an emptied object directory holding the staged
+    closure and an emptied binary directory; the build-runtime library's result."""
+    from tools.build_runtime import tool_compile_project
+
     _fresh_dir(ctx.paths.staged_obj)
     _fresh_dir(ctx.paths.staged_bin)
     for name in ctx.closure_file_names:
         shutil.copy2(ctx.paths.staged_closure / name, ctx.paths.staged_obj / name)
     env = dict(ctx.base_env)
-    result = tool_compile_project({
+    return tool_compile_project({
         "project_dir": str(view),
         "language": ctx.language,
         "build_system": ctx.build_system,
@@ -423,8 +461,6 @@ def _op_compile(ctx: WrapperContext, args: Mapping[str, Any],
         "on_spawn": on_spawn,
         **_attribution(ctx),
     })
-    binaries = sorted(p.name for p in ctx.paths.staged_bin.iterdir() if p.is_file())
-    return _command_feedback(result) | {"binaries": binaries}
 
 
 def _source_view(ctx: WrapperContext, name: str,
@@ -644,6 +680,242 @@ def run_env(ctx: WrapperContext) -> dict[str, str]:
     return dict(ctx.base_env) | dict(ctx.launch_env) | dict(ctx.library_env)
 
 
+def _op_self_test(ctx: WrapperContext, args: Mapping[str, Any],
+                  on_spawn: Any) -> dict[str, Any]:
+    """Measure the tree as the leaf would submit it (issue #788 §1; `tools/self_test.py`).
+
+    The tree is read ONCE (`_derivation`: the manifest and the files it names, the producer's
+    contract, the control file; then `dev_cases.yaml`), and everything after runs from what was
+    read: a source view of the bundle files, the host's seeds (`ctx.seed_texts`, never the
+    tree's copies) and the control file, built into the emptied object and binary directories —
+    never a binary the leaf's `compile` left. The public cases of the IR the host seeded run in
+    a run directory of their own, the continuation cases in a second pass from that run's own
+    restart points (`case_execution.prepare_restart` / `fold_continuation`, as
+    `Validate.execute` runs them), and the public tests are evaluated with the seeded IR. The
+    development cases run in another directory, on a binary whose runner was rendered from the
+    IR they are added to (a host-rendered runner selects by case id), and are evaluated with
+    the development tests alone, so no development case reaches a public test's judgment.
+    A run whose directory holds an entry other than a regular file or a directory fails, as on
+    the host's own runs (`_run_dir_entry_refusal`).
+
+    One row per call is appended to the lineage record's `self_test.jsonl` when the call ends,
+    carrying the inputs it measured (`self_test.self_test_inputs`), the command ids of its
+    builds and runs (`command_log.jsonl`), every test's expected and observed outcome, and
+    `ok`. The submission check reads it (`self_test.submission_finding`)."""
+    from tools import self_test
+
+    if ctx.self_test_unavailable is not None:
+        return _result(False, category=CATEGORY_SELF_TEST_NOT_APPLICABLE, applied=False,
+                       findings=f"this lineage's target is not self-tested: "
+                                f"{ctx.self_test_unavailable}; finish when derive returns ok")
+    row: dict[str, Any] = {
+        "version": 1,
+        "self_test_id": uuid.uuid4().hex,
+        "started_at_utc": _utc_now_iso(),
+        **_attribution(ctx),
+        "commands": [],
+        "tests": [],
+    }
+    outcome = _self_test(ctx, row, on_spawn)
+    row["ended_at_utc"] = _utc_now_iso()
+    row["ok"] = bool(outcome.get("ok"))
+    if "category" in outcome:
+        row["category"] = outcome["category"]
+    workshop_tree.append_jsonl(ctx.paths.record_dir / self_test.RECORD_NAME, row)
+    return outcome | {"self_test_id": row["self_test_id"]}
+
+
+def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[str, Any]:
+    from tools import self_test
+    from tools.primary_evidence import base_case_ids
+
+    derived = _derivation(ctx)
+    if isinstance(derived, dict):
+        return derived
+    doc, control = derived
+    dev_text, why = self_test.read_dev_text(ctx.paths.tree)
+    if why is not None:
+        return _result(False, category=CATEGORY_DEV_CASES_INVALID, findings=why)
+    seeds = dict(ctx.seed_texts)
+    public_ir = yaml.safe_load(seeds[SEEDED_IR_NAME]) or {}
+    dev: Any = None
+    if dev_text is not None:
+        dev = self_test.parse_dev_cases(dev_text, public_ir, spec_kind=ctx.spec_kind)
+        if isinstance(dev, list):
+            return _result(False, category=CATEGORY_DEV_CASES_INVALID,
+                           findings="\n".join(dev))
+    row["inputs"] = self_test.self_test_inputs(
+        document=doc, control_text=control, seed_texts=ctx.seed_texts, dev_text=dev_text,
+        closure=self_test.closure_digest(ctx.paths.staged_closure, ctx.closure_file_names),
+        environment=ctx.self_test_environment)
+    public_ids = _declared_order(public_ir, set(base_case_ids(public_ir)))
+    if not public_ids and dev is None:
+        return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage="cases",
+                       findings="the IR declares no public case, so the self-test runs your "
+                                f"development cases: write {self_test.DEV_CASES_NAME}")
+    root = _fresh_dir(ctx.paths.staged / "selftest")
+    tests: list[dict[str, Any]] = []
+    causes: dict[str, str] = {}
+    if public_ids:
+        failed = _self_test_build(ctx, root / "view", doc, control, None, row, on_spawn)
+        if failed is not None:
+            return failed
+        failed = _self_test_pass(ctx, root, "public", public_ir, seeds[SEEDED_IR_NAME],
+                                 public_ids, row, tests, causes, on_spawn)
+        if failed is not None:
+            return failed
+    if dev is not None:
+        dev_ir = self_test.run_ir(public_ir, dev)
+        runner = None
+        if ctx.render_dev_runner is not None and ctx.runner_seed_name is not None:
+            runner = (ctx.runner_seed_name, ctx.render_dev_runner(ir=dev_ir))
+        if runner is not None or not public_ids:
+            failed = _self_test_build(ctx, root / "view_dev", doc, control, runner, row,
+                                      on_spawn)
+            if failed is not None:
+                return failed
+        failed = _self_test_pass(ctx, root, "dev", dev_ir, None, dev.case_ids, row, tests,
+                                 causes, on_spawn,
+                                 judging_ir=self_test.dev_judging_ir(dev_ir, dev))
+        if failed is not None:
+            return failed
+    row["tests"] = tests
+    unmet = [t["test_id"] for t in tests if t["status"] != t["expected"]]
+    if causes:
+        row["continuations"] = causes
+    if unmet or causes:
+        return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage="tests", tests=tests,
+                       continuations=causes or None,
+                       findings=f"tests not at their expected outcome: {unmet}"
+                       + (f"; continuation cases that did not count: {sorted(causes)}"
+                          if causes else ""))
+    return _result(True, tests=tests)
+
+
+def _declared_order(ir: Mapping[str, Any], ids: set[str]) -> list[str]:
+    """The ids among `ids`, in `case.test_case_set` order (the order a run is handed them)."""
+    from tools.primary_evidence import _cases_by_id
+
+    return [cid for cid in _cases_by_id(dict(ir)) if cid in ids]
+
+
+def _self_test_build(ctx: WrapperContext, view: Path, doc: Mapping[str, Any], control: str,
+                     runner: tuple[str, str] | None, row: dict[str, Any],
+                     on_spawn: Any) -> dict[str, Any] | None:
+    """Build the candidate from what the call read: the bundle files of `doc`, the host's
+    seeds, the control file and — for the development binary — the runner `runner` in the
+    host's runner's place. None when the binary was built, else the feedback."""
+    _fresh_dir(view)
+    for entry in doc.get("files") or []:
+        rel = workshop_tree.plain_relative_path(entry["logical_path"])
+        (view / rel).parent.mkdir(parents=True, exist_ok=True)
+        (view / rel).write_text(entry["content"], encoding="utf-8")
+    for name, text in (*ctx.seed_texts, (ctx.control_file_basename, control),
+                       *((runner,) if runner is not None else ())):
+        rel = workshop_tree.plain_relative_path(name)
+        if rel is None:
+            continue
+        (view / rel).parent.mkdir(parents=True, exist_ok=True)
+        (view / rel).write_text(text, encoding="utf-8")
+    result = _compile_view(ctx, view, on_spawn)
+    row["commands"].append({"tool_name": "compile", "view": view.name,
+                            "command_id": result.get("command_id"),
+                            "ok": bool(result.get("ok"))})
+    if not result.get("ok"):
+        return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage="build",
+                       build=_command_feedback(result))
+    if not (ctx.paths.staged_bin / ctx.exe_name).is_file():
+        return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage="build",
+                       findings=f"the build made no {ctx.exe_name}: built "
+                                f"{_built_binaries(ctx)}")
+    return None
+
+
+def _self_test_run(ctx: WrapperContext, run_dir: Path, spec_path: Path, ids: list[str],
+                   row: dict[str, Any], origin: str, on_spawn: Any) -> dict[str, Any]:
+    """Run the built binary on `ids` of the IR at `spec_path`, in `run_dir` (its one
+    read-write bind; the binary and the IR's directory read-only — a continuation's IR is in
+    its own `restart/` directory, as in `Validate.execute`), and refuse the run when it leaves
+    an entry other than a regular file or a directory there."""
+    from tools.build_runtime import tool_run_program
+    from tools.workflow_conductor import _run_dir_entry_refusal
+
+    env = run_env(ctx)
+    command = [*ctx.launch_argv_prefix, str(ctx.paths.staged_bin / ctx.exe_name),
+               "--cases", str(spec_path), *ids]
+    result = tool_run_program({
+        "command": command,
+        "project_dir": str(run_dir),
+        "env": env,
+        "command_log_path": str(ctx.paths.command_log),
+        "capture_limit": ctx.capture_limit,
+        "timeout_sec": _bounded_timeout(ctx, ctx.run_timeout_sec),
+        "sandbox_argv_prefix": _sandbox(
+            ctx, project_dir=run_dir, rw=[run_dir],
+            ro=[ctx.paths.staged_bin,
+                *((spec_path.parent,) if spec_path.parent != run_dir else ())], env=env),
+        "on_spawn": on_spawn,
+        **_attribution(ctx),
+    })
+    refusal = _run_dir_entry_refusal([run_dir]) if result.get("ok") else None
+    if refusal is not None:
+        result = {**result, "ok": False, "error": refusal}
+    row["commands"].append({"tool_name": "run", "origin": origin, "case_ids": list(ids),
+                            "command_id": result.get("command_id"),
+                            "ok": bool(result.get("ok"))})
+    return result
+
+
+def _self_test_pass(ctx: WrapperContext, root: Path, origin: str, ir: dict[str, Any],
+                    ir_text: str | None, ids: list[str], row: dict[str, Any],
+                    tests: list[dict[str, Any]], causes: dict[str, str],
+                    on_spawn: Any, judging_ir: dict[str, Any] | None = None
+                    ) -> dict[str, Any] | None:
+    """One origin's runs and evaluation: the IR (`ir_text` as the host seeded it, else `ir`
+    serialized) and its case files in `ir_<origin>/`, the first pass in `run_<origin>/`, the
+    public continuation cases' second pass under its `restart/`, then the verdict, with
+    `judging_ir` when given (the development tests alone) else `ir`. Appends the origin's test
+    rows and continuation causes; None, or the feedback of a run that failed."""
+    from tools import case_execution, self_test
+    from tools.primary_evidence import RESTART_DIRNAME, continuation_cases, write_case_inputs
+
+    ir_dir = _fresh_dir(root / f"ir_{origin}")
+    spec_path = ir_dir / SEEDED_IR_NAME
+    spec_path.write_text(ir_text if ir_text is not None
+                         else yaml.safe_dump(ir, sort_keys=False, allow_unicode=True),
+                         encoding="utf-8")
+    write_case_inputs(ir, ir_dir)
+    run_dir = _fresh_dir(root / f"run_{origin}")
+    for raw_dir in ctx.run_raw_dirs:
+        run_dir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
+    result = _self_test_run(ctx, run_dir, spec_path, ids, row, origin, on_spawn)
+    if not result.get("ok"):
+        return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage=f"run_{origin}",
+                       case_ids=ids, run=_command_feedback(result))
+    if origin == "public" and continuation_cases(ir):
+        files, refused = case_execution.prepare_restart(
+            ir, spec_path, run_dir, ctx.run_raw_dirs, ctx.output_format)
+        rdir = run_dir / RESTART_DIRNAME
+        results = [_self_test_run(ctx, rdir, rdir / SEEDED_IR_NAME, [cf.case_id], row,
+                                  "continuation", on_spawn) for cf in files]
+        outcome = case_execution.fold_continuation(
+            ir, run_dir, files, refused, results, ctx.output_format)
+        if outcome.failed is not None:
+            case_id, res = outcome.failed
+            return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage="run_continuation",
+                           case_ids=[case_id],
+                           run=_command_feedback(res) if res is not None else None)
+        causes.update(outcome.causes)
+    rows, why = self_test.evaluate(ir if judging_ir is None else judging_ir, run_dir,
+                                   ctx.output_format, origin)
+    if why is not None:
+        return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage=f"evaluate_{origin}",
+                       findings=f"the {origin} tests cannot be evaluated over the captures: "
+                                f"{why}")
+    tests.extend(rows)
+    return None
+
+
 def _op_run_script(ctx: WrapperContext, args: Mapping[str, Any],
                    on_spawn: Any) -> dict[str, Any]:
     """Run a script of the tree, in the tree (issue #771): the frozen interpreter on the path
@@ -738,6 +1010,7 @@ _OPS: dict[str, Callable[[WrapperContext, Mapping[str, Any], Any], dict[str, Any
     "compile": _op_compile,
     "syntax_check": _op_syntax_check,
     "run": _op_run,
+    "self_test": _op_self_test,
 }
 
 

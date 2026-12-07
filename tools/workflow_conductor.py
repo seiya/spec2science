@@ -638,6 +638,11 @@ GENERATE_BUNDLE_FAILURE_CATEGORIES: tuple[str, ...] = (
     # A `workshop leaf`'s tree with no bundle manifest at all (issue #534): the leaf ended
     # without writing one, which its own next turn repairs like any other bundle defect.
     "workshop_tree_empty",
+    # A submission the lineage's self-test does not cover (issue #788 §1): no `self_test` ran,
+    # the last one failed, or the tree (or the host's inputs) changed after it. The same
+    # lineage's next turn repairs it by re-running `self_test`, so the route keeps the
+    # candidate (`reuse`) rather than starting afresh.
+    "self_test_unmet",
 )
 GENERATE_BUNDLE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     category: ("generate", "reuse") for category in GENERATE_BUNDLE_FAILURE_CATEGORIES
@@ -3990,6 +3995,10 @@ class Conductor:
     #: The node's target-free compile claim while this process holds it (issue #374;
     #: `conduct`, `_hold_compile_claim`).
     _compile_claim: contextlib.ExitStack | None = field(default=None, init=False, repr=False)
+    #: The self-test a `generate` submission was accepted against, by node, from the
+    #: submission check to the `bundle_meta.json` it writes (issue #788 §1).
+    _self_test_accepted: dict[str, dict[str, Any]] = field(
+        default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._resolve_claude_model_aliases()
@@ -6638,6 +6647,11 @@ class Conductor:
         meta["leaf_mode"] = "workshop"
         if failure_excerpt:
             meta["failure_excerpt"] = failure_excerpt
+        # The self-test the accepted bundle was checked against (issue #788 §1), or why the
+        # target is not self-tested; a failed substep records none.
+        accepted = self._self_test_accepted.pop(refs.node_key, None)
+        if result == "pass" and accepted is not None:
+            meta["self_test"] = accepted
         path = self.repo_root / refs.source_dir() / "bundle_meta.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -7305,6 +7319,10 @@ class Conductor:
         #: SEVERAL files rather than one (the reviewer's bundle under review). Empty here.
         workshop_seed_expanders: Mapping[str, Callable[[str], dict[str, str]]] = (
             MappingProxyType({}))
+        #: (refs, document, turn) -> None when the document passed the spec's own checks may be
+        #: accepted, or (category, findings): the self-test's coverage of the submission on a
+        #: `generate` lineage (`Conductor._self_test_submission`, issue #788 §1). None: no check.
+        submission_gate: Callable[..., tuple[str, str] | None] | None = None
 
     class _LeafReviewerSpec(NamedTuple):
         """The phase-specific half of the REVIEWER loop (`_run_leaf_reviewer_substep`)."""
@@ -7367,6 +7385,7 @@ class Conductor:
         IR in its tree (issue #534 step 2; the pure core/part split of issue #526 went in
         PR-J4-b)."""
         from tools import workshop_tree
+        from tools.self_test import DEV_CASES_NAME
         if phase == "compile":
             return self._LeafProducerSpec(
                 build_context=self._build_leaf_compile_context,
@@ -7414,13 +7433,14 @@ class Conductor:
                 wants_exemplar=False,
                 runner_host_authored=self._node_runner_host_authored,
                 pure_shape="harness",
-                workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME,),
+                workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME, DEV_CASES_NAME),
                 workshop_document_seeds=self._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["generate"],
                 workshop_seeds_host_sources=True,
                 workshop_control_file=True,
                 workshop_assemble=workshop_tree.assemble_bundle_document,
                 workshop_freeze_context=self._freeze_wrapper_context,
                 workshop_stage_closure=self._stage_workshop_closure,
+                submission_gate=self._self_test_submission,
             )
         return self._LeafProducerSpec(
             build_context=self._build_leaf_context,
@@ -7437,14 +7457,52 @@ class Conductor:
             host_write_failed_reason="pure_host_write_failed",
             wants_exemplar=True,
             runner_host_authored=_runner_host_authored_m3c,
-            workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME,),
+            workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME, DEV_CASES_NAME),
             workshop_document_seeds=self._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["generate"],
             workshop_seeds_host_sources=True,
             workshop_control_file=True,
             workshop_assemble=workshop_tree.assemble_bundle_document,
             workshop_freeze_context=self._freeze_wrapper_context,
             workshop_stage_closure=self._stage_workshop_closure,
+            submission_gate=self._self_test_submission,
         )
+
+    def _self_test_submission(self, refs: NodeRefs, document: dict[str, Any],
+                              turn: "Conductor._WorkshopTurn") -> tuple[str, str] | None:
+        """Whether the lineage's self-test covers the submitted snapshot (issue #788 §1): the
+        last `self_test` row of the lineage record succeeded, over the inputs this snapshot
+        gives — computed by `self_test.self_test_inputs` from the assembled document, the
+        control file the host derives for it, the launch's seeds, the snapshot's
+        `dev_cases.yaml`, the staged closure and the frozen environment. None when it does (or
+        when the target is not self-tested); else `(self_test_unmet, why)`, which the same
+        lineage's next turn repairs. What was accepted is kept for `bundle_meta.json`
+        (`_write_bundle_meta`)."""
+        from tools import self_test
+
+        ctx = turn.wrapper_context
+        assert ctx is not None, "a producing workshop turn carries its wrapper context"
+        if ctx.self_test_unavailable is not None:
+            self._self_test_accepted[refs.node_key] = {
+                "applied": False, "reason": ctx.self_test_unavailable}
+            return None
+        paths = ctx.paths
+        dev_text, why = self_test.read_dev_text(paths.snapshot)
+        if why is not None:
+            return self_test.SELF_TEST_UNMET, why
+        inputs = self_test.self_test_inputs(
+            document=document,
+            control_text=ctx.render_control_file(graph=ctx.build_graph(document)),
+            seed_texts=ctx.seed_texts, dev_text=dev_text,
+            closure=self_test.closure_digest(paths.staged_closure, ctx.closure_file_names),
+            environment=ctx.self_test_environment)
+        finding = self_test.submission_finding(record_dir=paths.record_dir, inputs=inputs)
+        if finding is not None:
+            return self_test.SELF_TEST_UNMET, finding
+        row = self_test.last_row(paths.record_dir) or {}
+        self._self_test_accepted[refs.node_key] = {
+            "applied": True, "self_test_id": row.get("self_test_id"),
+            "lineage_id": paths.lineage_id, "inputs": inputs}
+        return None
 
     def _write_leaf_bundle_artifacts_from_doc(self, refs: NodeRefs, doc: dict[str, Any], *,
                                               attempts: int) -> None:
@@ -7556,6 +7614,9 @@ class Conductor:
         #: launch's spawn (`Conductor._credential_identity`, issue #616). None on an HTTP
         #: launch, and on a CLI launch whose file could not be stat'ed.
         credential_identity: tuple[int, int] | None = None
+        #: The launch's frozen `WrapperContext` (a producing lineage's; None on a reading one):
+        #: what the submission check recomputes the self-test inputs with (issue #788 §1).
+        wrapper_context: Any = None
 
     def _workshop_seeds(self, refs: NodeRefs, pure_context: Mapping[str, str],
                         request: Mapping[str, Any],
@@ -8168,7 +8229,7 @@ class Conductor:
             truncated=(loop.truncated if loop is not None else None),
             ended_reason=(loop.ended if loop is not None else None),
             tool_call_made=(loop.tool_call_made if loop is not None else None),
-            credential_identity=credential_identity)
+            credential_identity=credential_identity, wrapper_context=ctx)
 
     class _WorkshopLineageMachine:
         """The lineage state machine both workshop loops share (issue #534 step 3): which
@@ -8620,6 +8681,8 @@ class Conductor:
             category, findings, assembled, infra_error = machine.assemble(turn)
             if assembled is not None:
                 result = spec.violations(refs, assembled)
+                if result is None and spec.submission_gate is not None:
+                    result = spec.submission_gate(refs, assembled, turn)
                 if result is not None:
                     category, findings = result
                 else:
@@ -10642,6 +10705,7 @@ class Conductor:
             str(adapter.EXECUTABLE) if wrapper is None else str(wrapper.COMPILER_WRAPPER),
             *(launch_prefix[:1] if launch_prefix else ()),
         ]
+        self_test = self._self_test_facts(refs, libraries, run_unavailable, seed_texts or {})
         return WrapperContext(
             paths=paths,
             repo_root=self.repo_root,
@@ -10674,6 +10738,8 @@ class Conductor:
             library_env=library_env,
             run_unavailable=run_unavailable,
             run_raw_dirs=self._run_raw_dirs(refs),
+            exe_name=exe,
+            **self_test,
             base_env=tuple(sorted(wrapper_base_env(self.env).items())),
             toolchain_ro_roots=(*wrapper_toolchain_ro_roots(executables, self.repo_root),
                                 *xl.bind_roots(libraries)),
@@ -10681,6 +10747,51 @@ class Conductor:
             lineage_deadline=lineage_deadline,
             seed_texts=tuple(sorted((seed_texts or {}).items())),
         )
+
+    def _self_test_facts(self, refs: NodeRefs, libraries: Sequence[Any],
+                         run_unavailable: str | None,
+                         seed_texts: Mapping[str, str]) -> dict[str, Any]:
+        """The `WrapperContext` fields `self_test` reads (issue #788 §1), frozen with the rest.
+
+        A target is not self-tested when the wrapper cannot run its binaries here
+        (`run_unavailable`) or its `Validate.execute` runs at another site than this one: the
+        reason is the field, and such a lineage is accepted on the producer's other conditions.
+        The environment is what the build key probes of this host — the toolchain identity and
+        the closure's external libraries — so a toolchain or library that moved makes an earlier
+        self-test stale. A node whose runner the host renders gets the renderer, bound, so a
+        development case runs on a runner rendered from the IR it is added to."""
+        from functools import partial
+
+        from tools import external_library as xl
+        from tools.host_render import render_runner
+        from tools.orchestration_runtime import _target_toolchain_identity
+        from tools.target_profile import harness_capabilities
+        from tools.validate_pipeline_semantics import _ir_catalog_spec_kind
+
+        unavailable = run_unavailable
+        if unavailable is None and self.site is not None and not self.site.is_local:
+            unavailable = (f"the target's Validate.execute runs at site {self.site.site_id}, "
+                           f"not where the conductor runs")
+        ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
+        environment = json.dumps(
+            {"toolchain": _target_toolchain_identity(self.target, probe=True),
+             "libraries": xl.identity(list(libraries)) if libraries else None},
+            sort_keys=True, ensure_ascii=False)
+        runner = self._runner_basename(refs)
+        renders = (self._conductor_authors_runner(refs) and runner in seed_texts)
+        return {
+            "self_test_unavailable": unavailable,
+            "self_test_environment": environment,
+            "spec_kind": _ir_catalog_spec_kind(self.repo_root, ir) if isinstance(ir, dict)
+            else None,
+            "output_format": self.target.output_format,
+            "runner_seed_name": runner if renders else None,
+            "render_dev_runner": (partial(
+                render_runner, self._read_toolchain(refs)["language"], spec_id=refs.spec_id,
+                harness_spec_id=spec_id_of(self._leaf_harness_node_key(refs.node_key)),
+                target=self.target.doc, harness_provides=harness_capabilities(self.target))
+                if renders else None),
+        }
 
     #: The host's `<ir_ref>` sidecars a `check_ir` call's scratch IR directory holds beside the
     #: leaf's IR: what the `Compile.static` validators read there besides the IR and its meta.
