@@ -324,6 +324,22 @@ blank-slate reviewer found it by re-running the published script and reading the
 - `scripts/mutation_check.py` is not exposed to this shape: it reverts whole diff hunks, which
   keep their indentation. The trap is specific to string-substitution harnesses.
 
+## A `SUBFAILED` kill scored as a survivor (issue #788 PR-1, 2026-12-07)
+
+The round-0 sweep over a move PR was a handwritten harness: each mechanism mutant ran six test
+files under `-n 16`, and a mutant counted as killed when its set of `FAILED` test ids differed
+from the baseline's (the baseline was not green, because of environment failures, so the exit
+code alone could not decide). Deleting `shape_verdict`'s `if not doc["per_test"]: return None`
+was scored SURVIVED and the commit message said so. The round-2 reviewer found it killed: the
+`[tests not a list]` subtest of
+`AuthorQualityCheckShapesTests::test_a_malformed_test_entry_is_unevaluable_not_a_crash` fails,
+and pytest reports a failing `subTest` as a `SUBFAILED` line, which the scorer never read. The
+message was reworded before the push. Rule: build the failing-id set from `FAILED`, `SUBFAILED`
+and `ERROR` lines (or from `--junitxml`), and diff that set against the baseline's. The same
+session's branch-against-main suite comparisons read only `FAILED` and `ERROR` lines too. Re-run
+with `SUBFAILED` included, the two sets were identical (75 ids each), so its conclusion held, but
+only by luck of the measurement.
+
 ## A hand-built fixture can test a shape that does not exist (Z2 M-E)
 
 Hunk-level mutation cannot see this either, because nothing is broken — the mechanism runs
