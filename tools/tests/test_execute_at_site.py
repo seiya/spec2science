@@ -1164,7 +1164,7 @@ _LOOP_RUNNER = textwrap.dedent('''\
         n, dt, t0, every = d["inputs.n_step"], d["derived.dt"], d["inputs.t_start"], d["inputs.every"]
         ignore = (os.environ.get("IGNORE_RESTART")
                   or os.environ.get("IGNORE_RESTART_CASE") == c
-                  or os.environ.get("IGNORE_RESTART_THREADS") == os.environ.get("OMP_NUM_THREADS"))
+                  or os.environ.get("IGNORE_RESTART_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS"))
         k0 = 0 if ignore else d["restart.step"]
         if k0 > 0:
             u, w = list(d["restart.u"]), list(d["restart.w"])
@@ -1190,11 +1190,11 @@ _LOOP_RUNNER = textwrap.dedent('''\
         if series["step"] or chunk == 0:
             dump("series/" + c + "__" + str(chunk), series)
         steps += n - k0
-        if k0 == 0 and os.environ.get("FAIL_BASE_THREADS") == os.environ.get("OMP_NUM_THREADS"):
+        if k0 == 0 and os.environ.get("FAIL_BASE_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS"):
             sys.exit(5)
         if os.environ.get("FAIL_CASE") == c:
             sys.exit(3)
-        if k0 > 0 and os.environ.get("FAIL_CONT_THREADS") == os.environ.get("OMP_NUM_THREADS"):
+        if k0 > 0 and os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS"):
             print("bounds error at step " + str(k0 + 1), file=sys.stderr)
             sys.exit(4)
     threads = os.environ.get("OMP_NUM_THREADS")
@@ -1642,7 +1642,7 @@ class ContinuationAtExecuteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             n = self._node(tmp)
             runner = _LOOP_RUNNER.replace(
-                'os.environ.get("FAIL_CONT_THREADS") == os.environ.get("OMP_NUM_THREADS")',
+                'os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS")',
                 '"qc_run" in os.getcwd()')
             n.binary.write_text(runner, encoding="utf-8")
             out = self._execute(n)
@@ -1693,7 +1693,7 @@ class ContinuationAtExecuteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             n = self._node(tmp)
             n.checked_binary.write_text(_LOOP_RUNNER.replace(
-                'os.environ.get("FAIL_CONT_THREADS") == os.environ.get("OMP_NUM_THREADS")',
+                'os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS")',
                 "True"), encoding="utf-8")
             out = self._execute(n)
             self.assertEqual(out["returncode"], 0, out)
