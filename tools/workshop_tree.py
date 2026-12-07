@@ -17,10 +17,12 @@ leaf-side sees the second:
   the codex lineage home of issue #245): `config/` (the CLI's private config home), `tree/` (the
   work tree), `staged/closure` (the staged dependency closure's sources and headers),
   `staged/obj` + `staged/bin` (the wrapper's object and binary directories, made fresh by each
-  `compile`), `syntax/` (syntax-check stage directories) and
+  `compile` and each `self_test`), `staged/selftest/` (a `self_test`'s views, IR copies and
+  run directories), `syntax/` (syntax-check stage directories) and
   `snapshot/` (the tree's non-host-placed files, copied after each launch of the lineage);
 * the LINEAGE RECORD, `workspace/orchestrations/<oid>/workshop/<lineage_id>/`, host-written
-  only: `workshop_lineage.json`, `command_log.jsonl` (every build-runtime call of the wrapper) and
+  only: `workshop_lineage.json`, `command_log.jsonl` (every build-runtime call of the wrapper),
+  `self_test.jsonl` (one row per `self_test` call, which the submission check reads) and
   `wrapper_calls.jsonl` (every request the wrapper's transport, `tools/workshop_mcp.py`,
   served; a CLI lineage's) or `loop_turns.jsonl` (the host loop's record of an HTTP lineage,
   `tools/llm_workshop_loop.py`). An HTTP lineage's home has no `config/`.

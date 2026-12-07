@@ -2664,6 +2664,17 @@ PINNED_EXECUTE: dict[str, str] = {
     # `Conductor._execute_inproc` and `Conductor._merge_continuation_captures` changed,
     # `tools/case_execution.py` added, no other.)
     "execute-26": "7a15aa3d356856990b0383668e24d5fbffbf6a0c63b84fe36f036712f1068743",
+    # execute-27 (issue #788 §1 PR-2): `tools/case_execution.py` `merge_continuation_captures`
+    # refuses a continuation's captures when the first pass wrote any capture under its id, not
+    # only a name the move would overwrite, so a forged final record beside a continuation that
+    # wrote only its initial one no longer passes the restart test; and `prepare_restart` empties
+    # the shape's `restart/` directory before the second pass, so a capture the first pass left
+    # there is not moved as the continuation's own (review round 4). Bumped, not re-pinned: the
+    # pass condition changed, and that no certified row's first pass wrote a continuation's
+    # capture is not something the tuple's members show; the cost is one `Validate` re-run per
+    # certified row, which launches no leaf while the row passes. (`execute_tuple()` against
+    # the previous pin: the `tools/case_execution.py` row and no other.)
+    "execute-27": "ba74e0976fcfce1723eb6015af9bc28724e83d9b9223051c6e2a49df8bf49089",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

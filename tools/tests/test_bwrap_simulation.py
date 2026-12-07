@@ -1826,6 +1826,48 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
     def op(self, name: str, args: dict | None = None) -> dict:
         return self.ww.run_wrapper_op(self.ctx, name, args)
 
+    def test_a_self_test_continuation_writes_its_restart_directory_alone(self) -> None:
+        """Issue #788 §1: `self_test` runs a continuation case under the real sandbox with its
+        shape's `restart/` directory as the one read-write bind, as `Validate.execute` does, so
+        a continuation cannot leave a file in the first pass's directory — whose captures the
+        host reads as the base case's. The "binary" is the loop driver in miniature
+        (`test_execute_at_site._LOOP_RUNNER`), copied by the build, and each continuation
+        tries to write beside its `restart/` directory first."""
+        import dataclasses
+
+        import yaml
+
+        from tools import capture_store
+        from tools.tests.test_execute_at_site import _LOOP_RUNNER
+        from tools.tests.test_workshop_tree import _self_test_ir
+
+        attempt = textwrap.dedent("""\
+            import os as _os
+            _cont = any("restart" in a for a in sys.argv)
+            if _cont:
+                open("escape_attempted", "w").write("x")
+                try:
+                    open(_os.path.join(_os.getcwd(), "..", "escape"), "w").write("x")
+                except OSError:
+                    pass
+            """)
+        runner = _LOOP_RUNNER.replace("steps = 0\n", attempt + "steps = 0\n", 1)
+        (self.paths.tree / "x_model.f90").write_text(runner)
+        self.manifest("x_model.f90")
+        control = ("all:\n\tmkdir -p $(BINDIR)\n\tcp x_model.f90 $(BINDIR)/$(BIN)\n"
+                   "\tchmod +x $(BINDIR)/$(BIN)\n")
+        ir_text = yaml.safe_dump(_self_test_ir(), sort_keys=False)
+        ctx = dataclasses.replace(
+            self.ctx, render_control_file=lambda *, graph: control, closure_file_names=(),
+            seed_texts=(("spec.ir.yaml", ir_text),), exe_name="x_runner",
+            output_format="json", run_raw_dirs=capture_store.run_dirs("json"),
+            spec_kind="problem", self_test_environment="{}")
+        out = self.ww.run_wrapper_op(ctx, "self_test")
+        self.assertTrue(out["ok"], out)
+        run_dir = self.paths.staged / "selftest" / "run_public"
+        self.assertTrue((run_dir / "restart" / "escape_attempted").exists())
+        self.assertFalse((run_dir / "escape").exists())
+
     def test_the_http_host_loop_runs_the_real_operations(self) -> None:
         """Issue #534 PR-J3-b, MH2's bwrap row: an HTTP workshop leaf's host loop
         (`llm_workshop_loop.run_workshop_loop`) answers a scripted Messages-API reply's
@@ -2308,7 +2350,8 @@ class WorkshopLeafCliTests(unittest.TestCase):
         tools = {t["name"] for t in api.main_requests()[0]["tools"]}
         self.assertTrue({"Read", "Write", "Edit", "Glob", "Grep"} <= tools, tools)
         self.assertTrue({f"mcp__wrapper__{op}" for op in
-                         ("derive", "compile", "syntax_check", "run")} <= tools, tools)
+                         ("derive", "compile", "syntax_check", "run", "self_test")} <= tools,
+                        tools)
         self.assertFalse(tools & {"Bash", "WebFetch"}, tools)
         result = api.tool_results()[0]
         self.assertIn("WRAPPER-DERIVED-42", json.dumps(result))
@@ -2854,7 +2897,7 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         for method in ("initialize", "tools/list", "tools/call"):
             self.assertIn(method, methods)
         output = api.tool_output(1)
-        for op in ("derive", "compile", "syntax_check", "run"):
+        for op in ("derive", "compile", "syntax_check", "run", "self_test"):
             self.assertIn(f"mcp__wrapper__{op}", output)
         self.assertIn("WRAPPER-DERIVED-42", output)
         calls.clear()

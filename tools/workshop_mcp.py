@@ -2,7 +2,7 @@
 
 `docs/design/producer_workshop_leaf.md` §Tool surface: a `workshop leaf` reaches the wrapper's
 operations (`tools/workshop_wrapper.py`) as MCP tools — the operations its lineage serves
-(`WrapperContext.ops`): four on a `generate.generate` lineage, `run_script` and `check_ir` on
+(`WrapperContext.ops`): five on a `generate.generate` lineage, `run_script` and `check_ir` on
 a `compile.generate` one. This module serves them over MCP's
 streamable-HTTP transport from the conductor's own process — a `ThreadingHTTPServer` on
 `127.0.0.1:<ephemeral port>`, started for ONE launch and stopped when that launch's leaf exits.
@@ -100,13 +100,13 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
          "inputSchema": _NO_ARGUMENTS},
     "run":
         {"name": "run",
-         "description": "Run a binary your last compile built on a case file of your tree. "
+         "description": "Run a binary your last compile or self_test built on a case file of your tree. "
                         "Returns ok, the return code and the program's output.",
          "inputSchema": {
              "type": "object",
              "properties": {
                  "binary": {"type": "string",
-                            "description": "basename of a binary the last compile built"},
+                            "description": "basename of a binary the last compile or self_test built"},
                  "cases_file": {"type": "string",
                                 "description": "tree-relative file whose case ids run when case_ids is "
                                                "empty (default spec.ir.yaml); a case runs on "
@@ -114,11 +114,21 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
                  "case_ids": {"type": "array", "items": {"type": "string"},
                               "description": "case ids to run (default: every case that "
                                              "is not a continuation; a continuation case "
-                                             "runs only in Validate.execute)"},
+                                             "runs only in self_test and Validate.execute)"},
              },
              "required": ["binary"],
              "additionalProperties": False,
          }},
+    "self_test":
+        {"name": "self_test",
+         "description": "Build your tree's bundle as you would submit it and run every "
+                        "public case of spec.ir.yaml (continuation cases included) and the "
+                        "development cases of dev_cases.yaml, then evaluate the public tests "
+                        "and your development tests with the host's predicates. Returns ok, "
+                        "each test's expected and observed outcome, or the build or run "
+                        "output to fix. Your submission is accepted only when the last "
+                        "self_test returned ok on the tree as you leave it.",
+         "inputSchema": _NO_ARGUMENTS},
     "run_script":
         {"name": "run_script",
          "description": "Run one Python 3 script of your tree, with your tree as its working "

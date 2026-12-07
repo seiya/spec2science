@@ -162,8 +162,12 @@ def netcdf_harness_lib_dir() -> str:
 
 
 def tearDownModule() -> None:
+    # The cache goes with its directory: xdist's worksteal can bring this module back into the
+    # same worker, whose next build would otherwise make its directory under the removed one.
     if _Built._dir is not None:
         shutil.rmtree(_Built._dir, ignore_errors=True)
+    _Built._dir = None
+    _Built._cache.clear()
 
 
 class RunConfigurationTest(unittest.TestCase):

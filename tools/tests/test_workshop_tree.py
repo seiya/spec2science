@@ -1130,6 +1130,467 @@ _IR_SEEDS = {"tests.md": "# tests\n", "controlled_spec.md": "# spec\n", "CONTRAC
 _IR_OUTPUTS = (wt.IR_DOCUMENT_NAME, wt.COMPILE_FAIL_NAME)
 
 
+def _self_test_ir(*, list_form: bool = False, xfail: bool = False) -> dict:
+    """A loop node with one base case `m0` and its continuation `m0_cont` (the fixture of
+    `test_execute_at_site.ContinuationAtExecuteTests`), judged by the restart test and a bound
+    on `u`, each with the loop's step-count predicate; `xfail` adds an xfail test whose
+    predicate holds."""
+    import copy
+
+    from tools import primary_evidence as pe
+    from tools.tests.test_driver_render import loop_ir
+
+    ir = loop_ir(0, every=1, n_step=4)
+    cont = {**{k: v for k, v in ir["case"]["test_case_set"][0].items()
+               if k != "initial_state"}, "case_id": "m0_cont",
+            "restart": {"from": "m0", "step": 2}}
+    ir["case"]["test_case_set"].append(cont)
+    ir["drive"]["distribute"] = {"axes": []}
+    if list_form:
+        ir["drive"]["step"] = [{**copy.deepcopy(ir["drive"]["step"]),
+                                "cases": ["m0", "m0_cont"]}]
+    def n_step(t, cs):
+        return {"test_id": t, "quantity": "run.n_step", "target_cases": cs,
+                "expr": "final.step - inputs.n_step", "op": "eq", "value": 0, "per_case": True}
+    ir["io_contract"]["tests"] = [
+        {"test_id": "t_restart", "expected_outcome": "pass", "target_cases": ["m0", "m0_cont"],
+         "quantities": ["restart.u", "restart.w", "run.n_step"]},
+        {"test_id": "t_u", "expected_outcome": "pass", "target_cases": ["m0"],
+         "quantities": ["u_bound", "run.n_step"]}]
+    ir["io_contract"]["predicates"] = [
+        *({"test_id": "t_restart", "quantity": f"restart.{v}",
+           "target_cases": ["m0", "m0_cont"], "case": "m0_cont",
+           "expr": pe.restart_judgment_expr(v, "m0"), "op": "le", "value": 0.0}
+          for v in ("u", "w")),
+        n_step("t_restart", ["m0", "m0_cont"]),
+        {"test_id": "t_u", "quantity": "u_bound", "target_cases": ["m0"],
+         "expr": "max(final.u)", "op": "le", "value": 100.0, "per_case": True},
+        n_step("t_u", ["m0"])]
+    if xfail:
+        ir["io_contract"]["tests"].append(
+            {"test_id": "t_x", "expected_outcome": "xfail", "target_cases": ["m0"],
+             "quantities": ["u_low"]})
+        ir["io_contract"]["predicates"].append(
+            {"test_id": "t_x", "quantity": "u_low", "target_cases": ["m0"],
+             "expr": "min(final.u)", "op": "ge", "value": 0.0, "per_case": True})
+    ir["io_contract"]["raw_requirements"]["required_evidence"] += [
+        {"artifact": "state_history", "required": True},
+        {"artifact": "restart_points", "required": True},
+        {"artifact": "step_series", "required": True,
+         "names": ["step", "u_min", "u_max", "w_min", "w_max"]}]
+    return ir
+
+
+def _dev_cases(*, bound: float = 100.0, base: str = "m0") -> str:
+    import copy
+
+    import yaml
+
+    case = copy.deepcopy(_self_test_ir()["case"]["test_case_set"][0])
+    case.update({"case_id": "d0", "drive_as": base})
+    case["inputs"]["mode"] = 7
+    return yaml.safe_dump({
+        "cases": [case],
+        "tests": [{"test_id": "d_u", "expected_outcome": "pass", "target_cases": ["d0"],
+                   "quantities": ["u_bound", "run.n_step"]}],
+        "predicates": [
+            {"test_id": "d_u", "quantity": "u_bound", "target_cases": ["d0"],
+             "expr": "max(final.u)", "op": "le", "value": bound, "per_case": True},
+            {"test_id": "d_u", "quantity": "run.n_step", "target_cases": ["d0"],
+             "expr": "final.step - inputs.n_step", "op": "eq", "value": 0, "per_case": True}]})
+
+
+class WrapperSelfTestTests(_LineageCase):
+    """`self_test` (issue #788 §1) with the build-runtime library's two entry points replaced:
+    a "compile" that copies the view's model file — a Python loop driver in miniature
+    (`test_execute_at_site._LOOP_RUNNER`) — to the binary, and a "run" that runs the command
+    the wrapper composed with that interpreter, unsandboxed. So what is tested is the operation:
+    what it builds from, what it runs where, and how it judges and records (the real sandbox is
+    `test_bwrap_simulation`'s)."""
+
+    MODEL = "x_model.f90"
+    EXE = "x_runner"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.builds: list[dict] = []
+        self.runs: list[dict] = []
+
+    def context(self, ir: dict, **over) -> ww.WrapperContext:
+        import yaml
+
+        seeds = {**{k: v for k, v in _SEEDS.items() if k != "CONTRACT.md"},
+                 ww.SEEDED_IR_NAME: yaml.safe_dump(ir, sort_keys=False)}
+        fields = {"seed_texts": tuple(sorted(seeds.items())), "output_format": "json",
+                  "run_raw_dirs": (("raw", "state_snapshots", "initial"),
+                                   ("raw", "state_snapshots", "history"),
+                                   ("raw", "state_snapshots", "restart_point"),
+                                   ("raw", "state_snapshots", "series")),
+                  "exe_name": self.EXE, "spec_kind": "problem", "max_wrapper_calls": 50,
+                  "self_test_environment": "{}"}
+        fields.update(over)
+        return _context(self.paths, self.reserved, **fields)
+
+    def tree(self, model: str | None = None, *, dev: str | None = None) -> None:
+        from tools.self_test import DEV_CASES_NAME
+        from tools.tests.test_execute_at_site import _LOOP_RUNNER
+
+        self.write(self.MODEL, _LOOP_RUNNER if model is None else model)
+        self.manifest(self.MODEL)
+        if dev is not None:
+            self.write(DEV_CASES_NAME, dev)
+
+    def compile_project(self, args):
+        view = Path(args["project_dir"])
+        self.builds.append({"view": view.name,
+                            "files": sorted(p.relative_to(view).as_posix()
+                                            for p in view.rglob("*") if p.is_file()),
+                            "texts": {p.name: p.read_text() for p in view.iterdir()
+                                      if p.is_file()}})
+        binary = self.paths.staged_bin / self.EXE
+        binary.write_text((view / self.MODEL).read_text())
+        return {"ok": True, "return_code": 0, "stdout": "", "stderr": "",
+                "command_id": f"build-{len(self.builds)}"}
+
+    def run_program(self, args):
+        import subprocess
+        import sys
+
+        self.runs.append(dict(args))
+        proc = subprocess.run([sys.executable, *args["command"]], cwd=args["project_dir"],
+                              capture_output=True, text=True, env=dict(os.environ), check=False)
+        return {"ok": proc.returncode == 0, "return_code": proc.returncode,
+                "stdout": proc.stdout, "stderr": proc.stderr,
+                "command_id": f"run-{len(self.runs)}"}
+
+    def self_test(self, ctx: ww.WrapperContext) -> dict:
+        from unittest import mock
+
+        with mock.patch("tools.build_runtime.tool_compile_project", self.compile_project), \
+                mock.patch("tools.build_runtime.tool_run_program", self.run_program):
+            return ww.run_wrapper_op(ctx, "self_test")
+
+    def rows(self) -> list[dict]:
+        from tools.self_test import RECORD_NAME
+
+        path = self.paths.record_dir / RECORD_NAME
+        return [json.loads(line) for line in path.read_text().splitlines()] \
+            if path.exists() else []
+
+    def test_the_tree_it_tested_is_the_tree_the_submission_check_accepts(self) -> None:
+        """The call computes its inputs from the tree, the submission check from the snapshot
+        and the assembled document (`Conductor._self_test_submission`): driven end to end, so
+        a part one side computes differently — which would refuse every honest submission —
+        is red, and an edit after the call is refused."""
+        from types import SimpleNamespace
+
+        from tools import self_test
+        from tools import workflow_conductor as wc
+
+        host_placed = set(self.reserved) - {wt.BUNDLE_MANIFEST_NAME, self_test.DEV_CASES_NAME}
+        for dev in (None, _dev_cases()):
+            with self.subTest(dev=dev is not None):
+                self.tree(dev=dev)
+                ctx = self.context(_self_test_ir(), self_test_environment='{"tc": 1}')
+                out = self.self_test(ctx)
+                self.assertTrue(out["ok"], out)
+
+                def check(ctx=ctx):
+                    wt.snapshot_tree(self.paths, host_placed)
+                    doc = wt.assemble_bundle_document(self.paths.snapshot, self.reserved)
+                    self.assertIsInstance(doc, dict, doc)
+                    conductor = SimpleNamespace(_self_test_accepted={})
+                    finding = wc.Conductor._self_test_submission(
+                        conductor, SimpleNamespace(node_key="n"), doc,
+                        SimpleNamespace(wrapper_context=ctx))
+                    return finding, conductor._self_test_accepted.get("n")
+
+                finding, accepted = check()
+                self.assertIsNone(finding)
+                self.assertEqual(accepted["self_test_id"], out["self_test_id"])
+                self.assertEqual(accepted["inputs"], self.rows()[-1]["inputs"])
+                self.write(self.MODEL, self.paths.tree.joinpath(self.MODEL).read_text()
+                           + "\n# edited after the self-test\n")
+                finding, accepted = check()
+                self.assertEqual(finding[0], self_test.SELF_TEST_UNMET)
+                self.assertIn("candidate", finding[1])
+                self.assertIsNone(accepted)
+
+    def test_every_public_case_runs_and_a_pass_is_recorded(self) -> None:
+        self.tree()
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(sorted((t["test_id"], t["status"]) for t in out["tests"]),
+                         [("t_restart", "pass"), ("t_u", "pass")])
+        # The base case in the first pass, the continuation alone in a process of its own,
+        # from its own restart/ copy of the IR.
+        first, second = self.runs
+        self.assertEqual(first["command"][-1:], ["m0"])
+        self.assertEqual(second["command"][-1:], ["m0_cont"])
+        self.assertTrue(second["command"][-2].endswith("run_public/restart/spec.ir.yaml"))
+        (row,) = self.rows()
+        self.assertTrue(row["ok"])
+        self.assertEqual(row["self_test_id"], out["self_test_id"])
+        self.assertEqual([c["command_id"] for c in row["commands"]],
+                         ["build-1", "run-1", "run-2"])
+        self.assertEqual({t["origin"] for t in row["tests"]}, {"public"})
+        self.assertEqual(set(row["inputs"]["parts"]),
+                         {"candidate", "control_file", "seeds", "dev_cases", "closure",
+                          "environment", "self_test_version"})
+
+    def test_the_base_cases_run_in_validate_s_order(self) -> None:
+        """`Validate.execute` hands its first pass the base cases sorted
+        (`Conductor.read_case_ids`), whatever order the IR declares them in; a model that
+        carries state across cases meets them in that order here too, and the run directory's
+        case files are there before the binary starts."""
+        import copy
+
+        ir = _self_test_ir()
+        extra = copy.deepcopy(ir["case"]["test_case_set"][0])
+        extra["case_id"] = "a0"
+        ir["case"]["test_case_set"].append(extra)   # declared after m0, sorted before it
+        seen: list[list[str]] = []
+        real = self.run_program
+
+        def run_program(args):
+            run_dir = Path(args["project_dir"])
+            seen.append([d for d in ("initial", "history", "restart_point", "series")
+                         if (run_dir / "raw" / "state_snapshots" / d).is_dir()])
+            return real(args)
+
+        self.run_program = run_program
+        self.tree()
+        out = self.self_test(self.context(ir))
+        self.assertTrue(out["ok"], out)
+        first, second = self.runs
+        self.assertEqual(first["command"][-2:], ["a0", "m0"])
+        self.assertEqual(second["command"][-1:], ["m0_cont"])
+        # Both passes find every capture group's directory made for them (a real harness
+        # opens a file there; this fixture's runner would make its own).
+        self.assertEqual(seen, [["initial", "history", "restart_point", "series"]] * 2)
+
+    def test_it_builds_what_it_read_with_the_host_s_seeds_not_an_earlier_binary(self) -> None:
+        self.tree()
+        self.write("x_runner.f90", "a runner the leaf edited\n")
+        (self.paths.staged_bin / self.EXE).write_text("raise SystemExit(9)\n")
+        ctx = self.context(_self_test_ir())
+        out = self.self_test(ctx)
+        self.assertTrue(out["ok"], out)
+        (build,) = self.builds
+        self.assertEqual(build["texts"]["x_runner.f90"], _SEEDS["x_runner.f90"])
+        self.assertEqual(build["texts"][_CONTROL], "all:\n")
+        self.assertEqual(build["files"], sorted([_CONTROL, self.MODEL, *dict(ctx.seed_texts)]))
+        # Each run reads the binary read-only and writes only its own directory: the
+        # continuation its `restart/` alone, not the first pass's directory around it.
+        for call in self.runs:
+            prefix = call["sandbox_argv_prefix"]
+            binds = {prefix[i + 1]: a for i, a in enumerate(prefix)
+                     if a in ("--bind", "--ro-bind")}
+            self.assertEqual(binds[str(self.paths.staged_bin.resolve())], "--ro-bind")
+            self.assertEqual([k for k, v in binds.items() if v == "--bind"],
+                             [str(Path(call["project_dir"]).resolve())])
+        self.assertEqual(Path(self.runs[1]["project_dir"]).name, "restart")
+
+    def test_a_failing_public_test_fails_and_an_xfail_counts_as_expected(self) -> None:
+        self.tree()
+        ir = _self_test_ir(xfail=True)
+        ir["io_contract"]["predicates"][3]["value"] = 1.0   # t_u: max(final.u) <= 1
+        out = self.self_test(self.context(ir))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["category"], ww.CATEGORY_SELF_TEST_FAILED)
+        status = {t["test_id"]: (t["expected"], t["status"]) for t in out["tests"]}
+        self.assertEqual(status, {"t_restart": ("pass", "pass"), "t_u": ("pass", "fail"),
+                                  "t_x": ("xfail", "xfail")})
+        self.assertIn("['t_u']", out["findings"])
+        failed = next(t for t in out["tests"] if t["test_id"] == "t_u")
+        self.assertEqual(failed["evaluated"][0]["case"], "m0")
+        self.assertFalse(self.rows()[-1]["ok"])
+
+    def test_an_outcome_spelt_in_capitals_is_the_same_outcome(self) -> None:
+        """The schema and `evaluate_verdict` read `expected_outcome` case-blind; so does the
+        call, in a public test and in a development one."""
+        import yaml
+
+        ir = _self_test_ir()
+        ir["io_contract"]["tests"][1]["expected_outcome"] = "PASS"
+        dev = yaml.safe_load(_dev_cases())
+        dev["tests"][0]["expected_outcome"] = "Pass"
+        self.tree(dev=yaml.safe_dump(dev))
+        out = self.self_test(self.context(ir))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual({t["test_id"]: t["expected"] for t in out["tests"]},
+                         {"t_restart": "pass", "t_u": "pass", "d_u": "pass"})
+
+    def test_an_xfail_test_off_its_outcome_fails_too(self) -> None:
+        """An xfail test whose predicate does not hold is at `fail`, not at its expected
+        outcome, so the call fails on it alone, the pass tests passing."""
+        self.tree()
+        ir = _self_test_ir(xfail=True)
+        t_x = next(p for p in ir["io_contract"]["predicates"] if p["test_id"] == "t_x")
+        t_x["value"] = 1.0e9   # min(final.u) >= 1e9
+        out = self.self_test(self.context(ir))
+        self.assertFalse(out["ok"], out)
+        status = {t["test_id"]: (t["expected"], t["status"]) for t in out["tests"]}
+        self.assertEqual(status, {"t_restart": ("pass", "pass"), "t_u": ("pass", "pass"),
+                                  "t_x": ("xfail", "fail")})
+        self.assertIn("['t_x']", out["findings"])
+
+    def test_a_continuation_that_restarts_from_its_parent_s_end_does_not_count(self) -> None:
+        """A runner that ignores its restart point re-runs the base from step 0: its start check
+        fails, so its captures are not merged and the call is not ok."""
+        from tools.tests.test_execute_at_site import _LOOP_RUNNER
+
+        self.tree(_LOOP_RUNNER.replace('os.environ.get("IGNORE_RESTART")', "True"))
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertFalse(out["ok"], out)
+        self.assertIn("m0_cont", out["continuations"])
+
+    def test_a_continuation_that_did_not_count_fails_whatever_the_tests_read(self) -> None:
+        """A first pass that writes the continuation's captures itself (here copies of its
+        base's) leaves every test reading `pass`, and the continuation, restarted or not, is
+        not merged: the call fails on its cause, as `Validate.execute` fails it."""
+        from tools.tests.test_execute_at_site import _LOOP_RUNNER
+
+        forge = _LOOP_RUNNER.replace(
+            'threads = os.environ.get("OMP_NUM_THREADS")\n',
+            "import glob, shutil\n"
+            "if 'm0' in cases:\n"
+            "    for p in glob.glob('raw/state_snapshots/**/m0*.json', recursive=True):\n"
+            "        if 'm0_cont' not in p:\n"
+            "            shutil.copy(p, p.replace('/m0', '/m0_cont', 1))\n"
+            'threads = os.environ.get("OMP_NUM_THREADS")\n')
+        self.assertNotEqual(forge, _LOOP_RUNNER)
+        for name, model in (
+                ("restarts", forge),
+                ("ignores its restart point",
+                 forge.replace('os.environ.get("IGNORE_RESTART")', "True"))):
+            with self.subTest(name):
+                self.tree(model)
+                out = self.self_test(self.context(_self_test_ir()))
+                self.assertFalse(out["ok"], out)
+                # Every test reads pass: the cause alone fails it.
+                self.assertEqual({t["status"] for t in out["tests"]}, {"pass"}, out)
+                self.assertEqual(list(out["continuations"]), ["m0_cont"])
+                row = self.rows()[-1]
+                self.assertFalse(row["ok"])
+                self.assertEqual(list(row["continuations"]), ["m0_cont"])
+
+    def test_a_first_pass_capture_of_a_continuation_fails_the_call(self) -> None:
+        """The forge no name collides with — every capture of the continuation but its initial
+        record, beside a continuation that writes only that one — fails the call on the merge's
+        refusal, as it fails `Validate.execute`
+        (`test_execute_at_site.ContinuationAtExecuteTests`)."""
+        from tools.tests.test_execute_at_site import _FORGED_FINAL_RUNNER
+
+        self.tree(_FORGED_FINAL_RUNNER)
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertFalse(out["ok"], out)
+        self.assertIn("the first pass wrote a capture of continuation 'm0_cont'",
+                      str(out["continuations"]["m0_cont"]))
+
+    def test_captures_the_first_pass_left_in_restart_are_not_the_continuation_s(self) -> None:
+        """The plant in `restart/` (`test_execute_at_site.ContinuationAtExecuteTests`, the same
+        name) fails the call: the restart test has no final record of the continuation."""
+        from tools.tests.test_execute_at_site import _PLANTED_RESTART_RUNNER
+
+        self.tree(_PLANTED_RESTART_RUNNER)
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertFalse(out["ok"], out)
+        status = {t["test_id"]: t["status"] for t in out["tests"]}
+        self.assertNotEqual(status["t_restart"], "pass", out)
+
+    def test_a_run_that_leaves_a_link_among_its_captures_fails(self) -> None:
+        from tools.tests.test_execute_at_site import _LOOP_RUNNER
+
+        self.tree(_LOOP_RUNNER + 'os.symlink("m0.json", "raw/state_snapshots/linked.json")\n')
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["stage"], "run_public")
+        self.assertIn("run_dir_entry_refused", out["run"]["error"])
+
+    def test_development_cases_run_apart_and_are_judged_by_their_own_tests(self) -> None:
+        self.tree(dev=_dev_cases())
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(sorted((t["origin"], t["test_id"]) for t in out["tests"]),
+                         [("dev", "d_u"), ("public", "t_restart"), ("public", "t_u")])
+        dev_run = self.runs[-1]
+        self.assertEqual(dev_run["command"][-1:], ["d0"])
+        self.assertTrue(dev_run["project_dir"].endswith("run_dev"))
+        # No runner renderer (the leaf's runner reads the ids it is handed): one build.
+        self.assertEqual(len(self.builds), 1)
+        self.assertIsNotNone(self.rows()[-1]["inputs"]["parts"]["dev_cases"])
+
+    def test_a_failing_development_test_fails_without_touching_the_public_ones(self) -> None:
+        self.tree(dev=_dev_cases(bound=1.0))
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertFalse(out["ok"])
+        status = {(t["origin"], t["test_id"]): t["status"] for t in out["tests"]}
+        self.assertEqual(status, {("public", "t_restart"): "pass", ("public", "t_u"): "pass",
+                                  ("dev", "d_u"): "fail"})
+
+    def test_development_cases_the_host_refuses_stop_before_any_build(self) -> None:
+        for dev, needle in ((_dev_cases(base="m0_cont"), "drive_as"),
+                            ("cases: [1]\n", "case_id"), (": : :", "YAML")):
+            with self.subTest(needle=needle):
+                self.tree(dev=dev)
+                out = self.self_test(self.context(_self_test_ir()))
+                self.assertEqual(out["category"], ww.CATEGORY_DEV_CASES_INVALID, out)
+                self.assertIn(needle, out["findings"])
+                self.assertEqual(self.builds, [])
+
+    def test_a_list_form_drive_runs_development_cases_on_a_runner_rendered_for_them(
+            self) -> None:
+        rendered: list[dict] = []
+
+        def render(*, ir):
+            rendered.append(ir)
+            return "the development runner\n"
+
+        self.tree(dev=_dev_cases())
+        # A list-form `drive.step` is a one-call node's, so `drive_violations` would refuse
+        # this loop IR; the row is about the render, and asks no kind.
+        ctx = self.context(_self_test_ir(list_form=True), runner_seed_name="x_runner.f90",
+                           render_dev_runner=render, spec_kind=None)
+        out = self.self_test(ctx)
+        self.assertTrue(out["ok"], out)
+        (ir,) = rendered
+        self.assertEqual(ir["drive"]["step"][0]["cases"], ["m0", "m0_cont", "d0"])
+        public, dev = self.builds
+        self.assertEqual(public["texts"]["x_runner.f90"], _SEEDS["x_runner.f90"])
+        self.assertEqual(dev["texts"]["x_runner.f90"], "the development runner\n")
+
+    def test_an_ir_with_no_public_case_needs_development_cases(self) -> None:
+        ir = _self_test_ir()
+        ir["case"]["test_case_set"] = []
+        self.tree()
+        out = self.self_test(self.context(ir))
+        self.assertEqual((out["ok"], out["stage"]), (False, "cases"))
+        self.assertIn("dev_cases.yaml", out["findings"])
+        self.assertEqual(self.builds, [])
+        # With development cases they alone run, and their tests decide; a case with no
+        # `drive_as` is driven by the one `drive.step` entry.
+        import yaml
+
+        dev = yaml.safe_load(_dev_cases())
+        del dev["cases"][0]["drive_as"]
+        ir["io_contract"]["tests"] = []
+        ir["io_contract"]["predicates"] = []
+        self.tree(dev=yaml.safe_dump(dev))
+        out = self.self_test(self.context(ir))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual([t["test_id"] for t in out["tests"]], ["d_u"])
+        self.assertEqual([r["command"][-1] for r in self.runs], ["d0"])
+
+    def test_a_target_not_self_tested_says_why_and_records_nothing(self) -> None:
+        self.tree()
+        out = self.self_test(self.context(_self_test_ir(),
+                                          self_test_unavailable="no local run"))
+        self.assertEqual(out["category"], ww.CATEGORY_SELF_TEST_NOT_APPLICABLE)
+        self.assertIn("no local run", out["findings"])
+        self.assertEqual((self.builds, self.rows()), ([], []))
+
+
 class _IrLineageCase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

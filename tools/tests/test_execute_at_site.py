@@ -1164,7 +1164,7 @@ _LOOP_RUNNER = textwrap.dedent('''\
         n, dt, t0, every = d["inputs.n_step"], d["derived.dt"], d["inputs.t_start"], d["inputs.every"]
         ignore = (os.environ.get("IGNORE_RESTART")
                   or os.environ.get("IGNORE_RESTART_CASE") == c
-                  or os.environ.get("IGNORE_RESTART_THREADS") == os.environ.get("OMP_NUM_THREADS"))
+                  or os.environ.get("IGNORE_RESTART_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS"))
         k0 = 0 if ignore else d["restart.step"]
         if k0 > 0:
             u, w = list(d["restart.u"]), list(d["restart.w"])
@@ -1190,11 +1190,11 @@ _LOOP_RUNNER = textwrap.dedent('''\
         if series["step"] or chunk == 0:
             dump("series/" + c + "__" + str(chunk), series)
         steps += n - k0
-        if k0 == 0 and os.environ.get("FAIL_BASE_THREADS") == os.environ.get("OMP_NUM_THREADS"):
+        if k0 == 0 and os.environ.get("FAIL_BASE_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS"):
             sys.exit(5)
         if os.environ.get("FAIL_CASE") == c:
             sys.exit(3)
-        if k0 > 0 and os.environ.get("FAIL_CONT_THREADS") == os.environ.get("OMP_NUM_THREADS"):
+        if k0 > 0 and os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS"):
             print("bounds error at step " + str(k0 + 1), file=sys.stderr)
             sys.exit(4)
     threads = os.environ.get("OMP_NUM_THREADS")
@@ -1203,6 +1203,36 @@ _LOOP_RUNNER = textwrap.dedent('''\
               open("perf.json", "w"))
 ''')
 
+
+# A first pass that writes every capture of continuation `m0_cont` but its initial record — a
+# copy of its base's — beside a continuation process that writes only that initial record: the
+# move alone collides with nothing, and the forged final record reads as the continuation's.
+_FORGED_FINAL_RUNNER = _LOOP_RUNNER.replace(
+    'threads = os.environ.get("OMP_NUM_THREADS")\n',
+    "import glob, shutil\n"
+    "for p in glob.glob('raw/state_snapshots/**/m0*.json', recursive=True):\n"
+    "    if 'm0' in cases and 'm0_cont' not in p and '/initial/' not in p:\n"
+    "        shutil.copy(p, p.replace('/m0', '/m0_cont', 1))\n"
+    "    if 'm0_cont' in cases and 'm0_cont' in p and '/initial/' not in p:\n"
+    "        os.remove(p)\n"
+    'threads = os.environ.get("OMP_NUM_THREADS")\n')
+
+# A continuation process that writes only its initial record, after a first pass that copied its
+# base's other records into `restart/` under the continuation's name: the second pass must start
+# from an empty `restart/`, or the move takes the planted files as the continuation's own.
+_PLANTED_RESTART_RUNNER = _LOOP_RUNNER.replace(
+    'def dump(name, doc):\n',
+    "def dump(name, doc):\n"
+    "    if globals().get('k0', 0) > 0 and not name.startswith('initial/'):\n"
+    "        return\n").replace(
+    'threads = os.environ.get("OMP_NUM_THREADS")\n',
+    "import glob, shutil\n"
+    "for p in glob.glob('raw/state_snapshots/**/m0*.json', recursive=True):\n"
+    "    if 'm0' in cases and 'm0_cont' not in p and '/initial/' not in p:\n"
+    "        q = 'restart/' + p.replace('/m0', '/m0_cont', 1)\n"
+    "        os.makedirs(os.path.dirname(q), exist_ok=True)\n"
+    "        shutil.copy(p, q)\n"
+    'threads = os.environ.get("OMP_NUM_THREADS")\n')
 
 class ContinuationAtExecuteTests(unittest.TestCase):
     """The second pass of `Validate.execute` (issue #632), driven through `_execute_inproc` with
@@ -1446,6 +1476,53 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             self.assertNotIn("snapshot deliverable mismatch", out["stderr"])
             self.assertEqual(meta["failure_category"], "snapshot_deliverable_gap")
 
+    def test_a_first_pass_capture_of_a_continuation_fails_the_run(self) -> None:
+        """Issue #788 §1 (round 3): a first pass that forges the continuation's final, history,
+        series and restart-point records, beside a continuation that writes only its initial
+        record, is refused at the merge, though no name the merge moves collides."""
+        with tempfile.TemporaryDirectory() as tmp:
+            n = self._node(tmp)
+            for b in (n.binary, n.checked_binary):
+                b.write_text(_FORGED_FINAL_RUNNER, encoding="utf-8")
+            out = self._execute(n)
+            self.assertIn("[execute fail: continuation] continuation 'm0_cont' has no captures: "
+                          "the first pass wrote a capture of continuation 'm0_cont'",
+                          out["stderr"])
+            meta = json.loads((n.node_dir / "trial_meta.json").read_text())
+            self.assertEqual(meta["failure_category"], "snapshot_deliverable_gap")
+
+    def test_captures_the_first_pass_left_in_restart_are_not_the_continuation_s(self) -> None:
+        """Issue #788 §1 (round 4): the first pass's run directory is read-write, so it can
+        leave the continuation's final, history, series and restart-point records in
+        `restart/`; the second pass starts from an empty `restart/`, and a continuation that
+        wrote only its initial record has no final record to merge."""
+        with tempfile.TemporaryDirectory() as tmp:
+            n = self._node(tmp)
+            for b in (n.binary, n.checked_binary):
+                b.write_text(_PLANTED_RESTART_RUNNER, encoding="utf-8")
+            out = self._execute(n)
+            self.assertFalse((n.node_dir / "raw" / "state_snapshots" / "m0_cont.json").exists())
+            meta = json.loads((n.node_dir / "trial_meta.json").read_text())
+            self.assertEqual(meta["failure_category"], "snapshot_deliverable_gap", out)
+
+    def test_a_first_pass_series_chunk_of_a_continuation_is_refused(self) -> None:
+        """The merge's refusal reads every capture of the continuation, a series chunk or a
+        history sample as much as its final and initial records (round 4, F3)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for rel in ("series/c__0.json", "history/c__3.json"):
+                with self.subTest(rel):
+                    shape = Path(tmp) / rel.replace("/", "_")
+                    src = shape / "restart" / "raw" / "state_snapshots"
+                    dst = shape / "raw" / "state_snapshots"
+                    for f in (src / "c.json", src / "initial" / "c.json", dst / rel):
+                        f.parent.mkdir(parents=True, exist_ok=True)
+                        f.write_text("{}")
+                    why = wc.Conductor._merge_continuation_captures(shape / "restart", shape,
+                                                                     "c", "json")
+                    self.assertEqual(why, "the first pass wrote a capture of continuation "
+                                          f"'c' ({rel})")
+                    self.assertTrue((src / "c.json").exists())          # nothing moved
+
     def test_of_two_continuations_only_the_one_that_started_right_counts(self) -> None:
         """Round 1 (axis A, F1): the start check's refusal of one continuation holds while
         another continuation of the same shape is merged — its captures stay behind."""
@@ -1565,7 +1642,7 @@ class ContinuationAtExecuteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             n = self._node(tmp)
             runner = _LOOP_RUNNER.replace(
-                'os.environ.get("FAIL_CONT_THREADS") == os.environ.get("OMP_NUM_THREADS")',
+                'os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS")',
                 '"qc_run" in os.getcwd()')
             n.binary.write_text(runner, encoding="utf-8")
             out = self._execute(n)
@@ -1616,7 +1693,7 @@ class ContinuationAtExecuteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             n = self._node(tmp)
             n.checked_binary.write_text(_LOOP_RUNNER.replace(
-                'os.environ.get("FAIL_CONT_THREADS") == os.environ.get("OMP_NUM_THREADS")',
+                'os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS")',
                 "True"), encoding="utf-8")
             out = self._execute(n)
             self.assertEqual(out["returncode"], 0, out)

@@ -267,7 +267,7 @@ class _GenerateProducer(_GenerateHarness):
         self.assertEqual(outcome.status, "pass", outcome)
         first = self.api.main_requests()[0]
         self.assertEqual(self.declared(first), [*FILES, "derive", "compile",
-                                                "syntax_check", "run"])
+                                                "syntax_check", "run", "self_test"])
         self.assertEqual(self.ops, [("derive", {})])
         row = self.meta()["per_attempt"][0]
         self.assertEqual((row["lineage_id"], row["model_provenance"], row["ended_reason"],
@@ -479,7 +479,7 @@ class _GenerateProducer(_GenerateHarness):
         surface = self.c._launch_setting_surface(
             "child-9", {"step": "generate", "substep": "generate"}, entry)
         self.assertEqual(surface, {"http_tool_surface": [
-            *FILES, "derive", "compile", "syntax_check", "run"]})
+            *FILES, "derive", "compile", "syntax_check", "run", "self_test"]})
 
 
 class MachineHistoryTests(unittest.TestCase):
