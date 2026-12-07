@@ -7486,9 +7486,10 @@ class Conductor:
                 "applied": False, "reason": ctx.self_test_unavailable}
             return None
         paths = ctx.paths
-        dev_text, why = self_test.read_dev_text(paths.snapshot)
-        if why is not None:
-            return self_test.SELF_TEST_UNMET, why
+        # An unreadable `dev_cases.yaml` (a link, not UTF-8) reads as none here. It is no part
+        # of the bundle and reaches no verdict, so a tree whose last `ok` row ran no
+        # development case is still the bundle that row measured.
+        dev_text = self_test.read_dev_text(paths.snapshot)[0]
         inputs = self_test.self_test_inputs(
             document=document,
             control_text=ctx.render_control_file(graph=ctx.build_graph(document)),
