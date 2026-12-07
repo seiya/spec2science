@@ -783,13 +783,15 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
     unmet = [t["test_id"] for t in tests if t["status"] != t["expected"]]
     if causes:
         row["continuations"] = causes
-    if unmet or causes:
+    # The tests decide, as on `Validate.execute`: a continuation that did not count has no
+    # captures, so a test that reads it is not at its expected outcome; its cause is feedback.
+    if unmet:
         return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage="tests", tests=tests,
                        continuations=causes or None,
                        findings=f"tests not at their expected outcome: {unmet}"
                        + (f"; continuation cases that did not count: {sorted(causes)}"
                           if causes else ""))
-    return _result(True, tests=tests)
+    return _result(True, tests=tests, continuations=causes or None)
 
 
 def _declared_order(ir: Mapping[str, Any], ids: set[str]) -> list[str]:
