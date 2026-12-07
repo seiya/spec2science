@@ -524,8 +524,11 @@ def execute_tuple() -> dict[str, str]:
         "Conductor._require_build_execute":
             _source_digest(wc.Conductor._require_build_execute),
         "Conductor._promote_run_evidence": _source_digest(wc.Conductor._promote_run_evidence),
-        # The second pass (issue #632): a continuation's captures are moved into its shape's own
-        # capture directory only after the start check, by this method.
+        # The second pass (issue #632): a shape's continuation files and `restart/` layout, and
+        # its outcome — a continuation's captures are moved into its shape's own capture
+        # directory only after the start check — moved out of `_execute_inproc` into this module
+        # by issue #788 §1, with the host verdict over a shape's captures.
+        "tools/case_execution.py": _file_digest("tools/case_execution.py"),
         "Conductor._merge_continuation_captures":
             _source_digest(wc.Conductor._merge_continuation_captures),
         "Conductor.read_base_case_ids": _source_digest(wc.Conductor.read_base_case_ids),
@@ -2650,7 +2653,17 @@ PINNED_EXECUTE: dict[str, str] = {
     "execute-26@13af67c8": "b853b5aafd15a49f87e53ed2c15b9936cc614636e7a1d5c7287ef65f58d4a90e",
     # execute-26 re-pinned in place by issue #769 (lint left `Generate.gate`): `orchestration_runtime.wrapper_toolchain_ro_roots`'s docstring stops naming the linter
     # among the programs a wrapper run starts. Docstring only.
-    "execute-26": "048d38fa31f77cf4a56d003f8b7230dc12145c0065c8c815afecdc019141e669",
+    # The digest `execute-26` shipped with at 2da7a66e:
+    "execute-26@2da7a66e": "048d38fa31f77cf4a56d003f8b7230dc12145c0065c8c815afecdc019141e669",
+    # execute-26 re-pinned in place by issue #788 §1 PR-1: the second pass's per-shape set-up and
+    # outcome leave `Conductor._execute_inproc`'s closures for `tools/case_execution.py`
+    # (`prepare_restart`, `fold_continuation`), which also holds the bodies of
+    # `Conductor._merge_continuation_captures` and `Conductor._shape_verdict`, now delegations.
+    # A move, not a change: the same files are written and moved in the same order, and the run
+    # record is built from the same values. (`execute_tuple()` against main 2da7a66e's:
+    # `Conductor._execute_inproc` and `Conductor._merge_continuation_captures` changed,
+    # `tools/case_execution.py` added, no other.)
+    "execute-26": "7a15aa3d356856990b0383668e24d5fbffbf6a0c63b84fe36f036712f1068743",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
