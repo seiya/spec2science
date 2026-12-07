@@ -312,7 +312,13 @@ when a rule does not obviously apply:
   raises `IndentationError`, every test fails and the harness scores it killed (issue #433 PR-2
   banked one in a published 28/28). Make the harness label a syntax / import error as its own
   outcome, and read the failing test's NAME for any kill you cannot attribute
-  (`references/mutation-testing.md`). **And do not PATCH a mutant list between rounds — write it out**, and **read the RUN's
+  (`references/mutation-testing.md`). **And "green" is not a survivor when the harness reads
+  only `FAILED` lines: a `subTest` failure under pytest prints `SUBFAILED`**, and a scorer that
+  diffs `FAILED` ids against the baseline's scores that mutant SURVIVED (issue #788 PR-1 wrote a
+  false survivor into a commit message that way). The same blind spot holds for any comparison of
+  failure sets, a branch's suite against `origin/main`'s included. Collect the failing ids from
+  `FAILED`, `SUBFAILED` and `ERROR` lines, or from a `--junitxml` report; the bundled script
+  scores by exit code and is unaffected. **And do not PATCH a mutant list between rounds — write it out**, and **read the RUN's
   own output, not only the artifact it produces** (PR #104: three silent misses, two of them
   reporting plausible totals for a sweep that measured nothing new). **The script is
   not universal either: one hunk can bundle a pinned and an unpinned change, so follow up at line
