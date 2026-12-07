@@ -1475,6 +1475,19 @@ class WrapperSelfTestTests(_LineageCase):
                 self.assertFalse(row["ok"])
                 self.assertEqual(list(row["continuations"]), ["m0_cont"])
 
+    def test_a_first_pass_capture_of_a_continuation_fails_the_call(self) -> None:
+        """The forge no name collides with — every capture of the continuation but its initial
+        record, beside a continuation that writes only that one — fails the call on the merge's
+        refusal, as it fails `Validate.execute`
+        (`test_execute_at_site.ContinuationAtExecuteTests`)."""
+        from tools.tests.test_execute_at_site import _FORGED_FINAL_RUNNER
+
+        self.tree(_FORGED_FINAL_RUNNER)
+        out = self.self_test(self.context(_self_test_ir()))
+        self.assertFalse(out["ok"], out)
+        self.assertIn("the first pass wrote a capture of continuation 'm0_cont'",
+                      str(out["continuations"]["m0_cont"]))
+
     def test_a_run_that_leaves_a_link_among_its_captures_fails(self) -> None:
         from tools.tests.test_execute_at_site import _LOOP_RUNNER
 

@@ -98,12 +98,18 @@ def merge_continuation_captures(restart_dir: Path, shape_dir: Path,
     the shape's own capture directory (issue #632): exactly the files the target's capture
     store names for the case (`move_case`: its final, initial and series records and its
     samples) and no other file, so the captures of another continuation
-    that failed its start check stay behind whatever its id (`<C>__x` included). A name that
-    exists there is refused (None when every file moved, else the reason, and nothing is
-    moved)."""
-    reason = capture_store.store(output_format).move_case(
-        capture_store.snapshot_dir(restart_dir), capture_store.snapshot_dir(shape_dir),
-        case_id)
+    that failed its start check stay behind whatever its id (`<C>__x` included). Any capture
+    of the case that the first pass wrote is refused, not only a name the move would
+    overwrite: a first-pass final record beside a continuation that wrote only its initial one
+    would be read as the continuation's result (issue #788 §1). None when every file moved,
+    else the reason, and nothing is moved."""
+    store = capture_store.store(output_format)
+    dst = capture_store.snapshot_dir(shape_dir)
+    written = store.case_paths(dst, case_id)
+    if written:
+        return (f"the first pass wrote a capture of continuation {case_id!r} "
+                f"({written[0].relative_to(dst).as_posix()})")
+    reason = store.move_case(capture_store.snapshot_dir(restart_dir), dst, case_id)
     return None if reason is None else str(reason)
 
 

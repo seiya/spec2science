@@ -1360,7 +1360,8 @@ class _DriverBehaviour:
         self.assertFalse(merged_capture(run))
 
         # a refused merge (round 2, cor-F4): a file of the continuation's name already in the
-        # shape's capture directory; the merge moves nothing and the line names it
+        # shape's capture directory; the merge moves nothing and the line names it (since
+        # issue #788 §1 any capture of the continuation the first pass wrote is refused)
         run = fresh("merge_refused")
         planted = run.snapshots / "initial" / "m0_cont.json"
         planted.write_text("{}")
@@ -1368,7 +1369,8 @@ class _DriverBehaviour:
         self.assertEqual(merged, [])
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("m0_cont", problems[0])
-        self.assertIn("names a file the first pass wrote", problems[0])
+        self.assertIn("the first pass wrote a capture of continuation 'm0_cont' "
+                      "(initial/m0_cont.json)", problems[0])
         self.assertEqual(planted.read_text(), "{}")
         self.assertFalse(merged_capture(run))
 

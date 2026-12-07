@@ -1204,6 +1204,19 @@ _LOOP_RUNNER = textwrap.dedent('''\
 ''')
 
 
+# A first pass that writes every capture of continuation `m0_cont` but its initial record — a
+# copy of its base's — beside a continuation process that writes only that initial record: the
+# move alone collides with nothing, and the forged final record reads as the continuation's.
+_FORGED_FINAL_RUNNER = _LOOP_RUNNER.replace(
+    'threads = os.environ.get("OMP_NUM_THREADS")\n',
+    "import glob, shutil\n"
+    "for p in glob.glob('raw/state_snapshots/**/m0*.json', recursive=True):\n"
+    "    if 'm0' in cases and 'm0_cont' not in p and '/initial/' not in p:\n"
+    "        shutil.copy(p, p.replace('/m0', '/m0_cont', 1))\n"
+    "    if 'm0_cont' in cases and 'm0_cont' in p and '/initial/' not in p:\n"
+    "        os.remove(p)\n"
+    'threads = os.environ.get("OMP_NUM_THREADS")\n')
+
 class ContinuationAtExecuteTests(unittest.TestCase):
     """The second pass of `Validate.execute` (issue #632), driven through `_execute_inproc` with
     the post-execute gate answered 0: the first pass runs the base cases, then each shape runs
@@ -1444,6 +1457,21 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             # same failure category (the route is unchanged)
             self.assertNotIn("Commit each case's record", out["stderr"])
             self.assertNotIn("snapshot deliverable mismatch", out["stderr"])
+            self.assertEqual(meta["failure_category"], "snapshot_deliverable_gap")
+
+    def test_a_first_pass_capture_of_a_continuation_fails_the_run(self) -> None:
+        """Issue #788 §1 (round 3): a first pass that forges the continuation's final, history,
+        series and restart-point records, beside a continuation that writes only its initial
+        record, is refused at the merge, though no name the merge moves collides."""
+        with tempfile.TemporaryDirectory() as tmp:
+            n = self._node(tmp)
+            for b in (n.binary, n.checked_binary):
+                b.write_text(_FORGED_FINAL_RUNNER, encoding="utf-8")
+            out = self._execute(n)
+            self.assertIn("[execute fail: continuation] continuation 'm0_cont' has no captures: "
+                          "the first pass wrote a capture of continuation 'm0_cont'",
+                          out["stderr"])
+            meta = json.loads((n.node_dir / "trial_meta.json").read_text())
             self.assertEqual(meta["failure_category"], "snapshot_deliverable_gap")
 
     def test_of_two_continuations_only_the_one_that_started_right_counts(self) -> None:
