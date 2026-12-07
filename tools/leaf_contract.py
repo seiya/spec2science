@@ -66,7 +66,7 @@ from typing import Any, NamedTuple
 # compiler's preprocessed view.
 # `leaf-119` (issue #788 §1): the bundle producers are served a fifth operation, `self_test`,
 # finish only when the last one returned ok on the tree as they leave it, and may declare
-# development cases in `dev_cases.yaml`.
+# development cases in `dev_cases.yaml`; their bundle repair turn says the same.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-119"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what

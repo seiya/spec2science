@@ -1001,6 +1001,18 @@ class TemplateTests(unittest.TestCase):
         self.assertIn("Work tree contract", cold)
         self.assertNotIn("Work tree contract", warm)
 
+    def test_a_repair_turn_finishes_on_a_self_test(self) -> None:
+        """Issue #788 §1: a warm repair carries no launch body, so its own first paragraph is
+        the finish rule the leaf reads — and it is the launch's: end after a `self_test` that
+        returned ok, never after `derive` alone (a turn that did would be refused
+        `self_test_unmet` again)."""
+        warm = self._render(repair_findings="fix it", repair_strategy="reuse",
+                            repair_target_agent_run_id="ar_w", warm_resume=True)
+        head = warm.split("Target node_key:")[0]
+        self.assertIn("call `self_test` on the tree as you will leave it and end your turn "
+                      "only after it returns ok", head)
+        self.assertNotIn("returns ok, and end your turn", head)
+
 
 
 class DriverPromptTests(unittest.TestCase):
