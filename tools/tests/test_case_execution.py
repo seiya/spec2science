@@ -1,9 +1,10 @@
-"""`tools/case_execution.py` driven directly (issue #788 §1): the per-shape second-pass outcome
-and the shape verdict, which `Validate.execute` reaches through `Conductor._execute_inproc`
-(`test_execute_at_site.py::ContinuationAtExecuteTests` drives that path) and the producer's
-self-test reaches without it. These rows pin what the conductor's run record does not show: the
-order in which a failed continuation is chosen, the cause of one whose process did not exit 0,
-and a result that never arrived."""
+"""`tools/case_execution.py` driven directly (issue #788 §1): the per-shape second-pass set-up
+and outcome and the shape verdict, which `Validate.execute` reaches through
+`Conductor._execute_inproc` (`test_execute_at_site.py::ContinuationAtExecuteTests` drives that
+path) and the producer's self-test will reach without it. These rows pin what that path's fakes
+and run record do not show: the restart layout on every output format, the order in which a
+failed continuation is chosen, the cause of one whose process did not exit 0, and a result that
+never arrived."""
 from __future__ import annotations
 
 import tempfile
@@ -16,6 +17,29 @@ from tools.primary_evidence import ContinuationFile
 
 def _file(case_id: str, base: str = "b", step: int = 2) -> ContinuationFile:
     return ContinuationFile(case_id, base, step, {}, Path(f"/nonexistent/{case_id}.json"))
+
+
+class PrepareRestartTests(unittest.TestCase):
+    def test_the_restart_directory_holds_the_ir_and_every_capture_directory(self) -> None:
+        """A continuation runs in `<shape>/restart/` and the harness opens its capture files
+        there, so the layout is laid out whatever continuation is written: for every store, each
+        of its run directories and the IR copy, even when the IR declares no continuation."""
+        from tools import capture_store
+        from tools.backends import registry
+        for fmt in registry.implemented_backend_ids("output_format"):
+            with self.subTest(output_format=fmt), tempfile.TemporaryDirectory() as tmp:
+                shape, ir_spec = Path(tmp) / "run", Path(tmp) / "spec.ir.yaml"
+                shape.mkdir()
+                ir_spec.write_text("ir: copy\n", encoding="utf-8")
+                raw_dirs = capture_store.run_dirs(fmt)
+                self.assertTrue(raw_dirs)
+                files, refused = case_execution.prepare_restart(
+                    {}, ir_spec, shape, raw_dirs, fmt)
+                self.assertEqual((files, refused), ([], {}))
+                rdir = shape / "restart"
+                self.assertEqual((rdir / "spec.ir.yaml").read_text(encoding="utf-8"), "ir: copy\n")
+                for parts in raw_dirs:
+                    self.assertTrue(rdir.joinpath(*parts).is_dir(), parts)
 
 
 class FoldContinuationTests(unittest.TestCase):
