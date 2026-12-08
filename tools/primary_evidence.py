@@ -298,12 +298,14 @@ _UNDEFINED_AS_ONE: contextvars.ContextVar[bool] = contextvars.ContextVar(
 
 
 class _Taken(np.ndarray):
-    """What `take` (grammar 8) made of an array a reduction admits — one of the case's captured
-    shapes, or itself a `_Taken`: a one-cell state taken at an index reduces (issue #803). The
-    mark is on the value, not its shape, because deleting an axis of one capture can give the
-    shape of a field the host left unexpanded beside another capture of the case (`[4, 3, 1]`
-    from `[4, 3, 5, 1]` beside `[4, 3, 5]`), and that field alone stays refused. Every other
-    operation's result is marked by `_carry_mark`, not by numpy's subclass rule."""
+    """A value `_reducible` admits whatever its extents: what `take` (grammar 8) made of an
+    admitted array, and what is computed from such values alone (`_carry_mark` decides every
+    result's mark, not numpy's subclass rule). A one-cell state taken at an index reduces
+    (issue #803). The mark travels with the value because the result's shape cannot tell it:
+    deleting an axis of one capture can give the shape of a field the host left unexpanded
+    beside another capture of the case (`[4, 3, 1]` from `[4, 3, 5, 1]` beside `[4, 3, 5]`),
+    and that field stays refused. An unmarked operand is admitted by its shape being a captured
+    one, as `_reducible` admits it alone (issue #589 PR-3)."""
 
 
 def _carry_mark(out: Any, operands: Sequence[Any],
@@ -1745,10 +1747,8 @@ def _call(name: str, args: list[Any], srank: int | None = None,
                 ints.append(int(fs))
             return np.roll(arr, tuple(ints), axis=tuple(range(arr.ndim)))
         if name == "take":
-            out = _array_first(name, args)
-            if np.shape(args[0]) in captured_shapes:   # a take of a take: `_carry_mark`
-                return np.asarray(out).view(_Taken)
-            return out
+            # marked here; `_carry_mark` unmarks it unless the operand is admitted
+            return np.asarray(_array_first(name, args)).view(_Taken)
         if name in ("transpose", "flip", "coarsen"):
             return _array_first(name, args)
     raise PrimaryEvidenceError(f"function {name!r} is not admitted")  # unreachable past parse

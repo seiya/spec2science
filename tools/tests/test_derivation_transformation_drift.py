@@ -2712,7 +2712,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # other.) The digest
     # `execute-27` shipped with at 3887a795:
     "execute-27@3887a795": "ba74e0976fcfce1723eb6015af9bc28724e83d9b9223051c6e2a49df8bf49089",
-    "execute-27": "98a1b3181d0a88fee8ff388801db8531e0d3bf14a5f8560d3f4fbdceba751ea1",
+    "execute-27": "f4d6b8456d14d0fb8e22c4e05d7a9855b4475d8dc51fa9987ce06227ca8bf006",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3054,7 +3054,7 @@ PINNED_VERDICT: dict[str, str] = {
     # main 3887a795's: the `tools/primary_evidence.py` row and no other.) The digest
     # `verdict-24` shipped with at 3887a795:
     "verdict-24@3887a795": "cbb69c55c7998570dcc1f4f6e8764a008776d8e49c0bb9d4c1da3bea1ae71331",
-    "verdict-24": "0ff4129656eea18ed0901c5497369621f4e4e3f0b665b65ad8bec3035cd79802",
+    "verdict-24": "f559d27e709d5149311143958127bb74bb079d82afb42f380cab5a96f7a48b31",
 }
 
 
