@@ -148,7 +148,7 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # shipped: one observation, and the cause (length or the empty-list reading) is not told apart.
 # `generate-verify-harness-21` (issue #799 follow-up): §6 of the runner-output contract, which this
 # reviewer reads, admits JSON whitespace (a line feed and a carriage return included) wherever
-# JSON does, in any key order; reads a key's bytes other than `\` as they are; and says exactly
+# JSON does, in any key order; refuses no byte of a key but `\`; and says exactly
 # when `__read_case` refuses. A refusal the documents state stays a finding where the expression
 # that decides it overflows, unless what overflows is an array's extent or a count of its
 # elements. The audit behind it (#799 issuecomment-7508351436) read five `minor` harness failures

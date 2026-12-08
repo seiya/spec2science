@@ -224,7 +224,7 @@ to this document wherever this document is seeded whole.
     succeeded, or when the file is not one JSON object or holds a nested object, a string value,
     `true` / `false` / `null`, a non-finite token, a ragged array, an array deeper than 4, a `\`
     in a key, or a number that does not convert to a finite binary64 value. Of a key's bytes only
-    `\` is refused: any other, one RFC 8259 does not admit in a string included, is read as it is.
+    `\` is refused: no other, one RFC 8259 does not admit in a string included, makes it `false`.
     It never stops the program.
   - `__get_real(name)` reads any number token; `__get_int(name)` an integer token (no fraction, no
     exponent) that fits the default integer; `__get_bool(name)` exactly the token `1` (true) or `0` (false);
