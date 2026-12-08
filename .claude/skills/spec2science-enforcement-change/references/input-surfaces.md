@@ -93,7 +93,10 @@ channel's history, not a live route.) Two things that cost time:
   spawn call, which is what is now counted). Uneditability: codex keeps `/tmp` writable to the
   leaf's shell, so a homes root relocated there made the rollout the leaf's to rewrite (round 3,
   from a measurement the docs already carried for a different reason — surface 9's
-  "it moved under something" in reverse). And the repair: a warm turn after a READING refusal
+  "it moved under something" in reverse). Since issue #795 turned codex's own sandbox off, the
+  rollout and the capture are within the shell's reach wherever the home is, an accepted
+  residual (`docs/ORCHESTRATION.md` §workshop leaf, the cut-read refusal's (iv)), and the
+  `/tmp` refusal went with it. And the repair: a warm turn after a READING refusal
   holds the cut texts and the conclusion drawn from them, so it could rewrite the same `pass`
   from memory and read nothing; the repair became a cold launch from the seeds alone, the
   unfinished-review rule's shape. **Before reading a record as what the leaf saw, enumerate (a)

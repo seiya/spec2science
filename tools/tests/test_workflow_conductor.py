@@ -8243,9 +8243,7 @@ class DiagnosticianTest(unittest.TestCase):
             orchestration_agent_run_id="ORCH", llm_config=llm_config, env={},
         )
         c.calls = []
-        # OUTSIDE /tmp, as production's `~/.spec2science/homes` is: a codex reading lineage whose
-        # home a codex shell can write is refused (`_codex_shell_writable_root`).
-        homes = tempfile.TemporaryDirectory(dir="/var/tmp")
+        homes = tempfile.TemporaryDirectory()
         self.addCleanup(homes.cleanup)
         c.homes = Path(homes.name).resolve()
         return c
@@ -9920,10 +9918,11 @@ class LeafSpawnTest(unittest.TestCase):
         argv = k.leaf_command(k.entry_for("generate", "generate"), session_id="a",
                               **_leaf_kind("generate", "generate"))
         self.assertEqual(argv[:4], ["codex", "exec", "--model", "gpt-6.1-sol"])
-        # The workshop lineage's sandbox policy (issue #534 step 2 PR-2): codex's shell and
-        # patch tool write inside the working directory, which the lineage profile makes the
-        # tree. (`read-only` was the pure leaf's, issue #534 PR-J4-b.)
-        self.assertEqual(argv[argv.index("--sandbox") + 1], "workspace-write")
+        # codex's own sandbox is off: the lineage profile is the one layer (issue #795). One
+        # spelling on both subcommands, the `--config` override (`resume` has no `--sandbox`).
+        self.assertNotIn("--sandbox", argv)
+        self.assertIn('sandbox_mode="danger-full-access"',
+                      [argv[i + 1] for i, tok in enumerate(argv) if tok == "--config"])
         self.assertIn("--skip-git-repo-check", argv)  # issue #227: the sandbox cwd is empty
         self.assertEqual(argv[-2:], ["--json", "-"])
         self.assertNotIn("--dangerously-bypass-hook-trust", argv)
@@ -10045,10 +10044,10 @@ class LeafSpawnTest(unittest.TestCase):
                          ["codex", "exec", "resume", "--model", "gpt-6.1-sol", "thread-123"])
         self.assertEqual(argv[-2:], ["--json", "-"])
         self.assertNotIn("--dangerously-bypass-hook-trust", argv)
-        # `exec resume` takes no `--sandbox`; the lineage's `workspace-write` policy is
-        # re-pinned through the `--config` override both subcommands share.
+        # `exec resume` takes no `--sandbox`; the policy is the `--config` override both
+        # subcommands share (issue #795).
         self.assertNotIn("--sandbox", argv)
-        self.assertIn('sandbox_mode="workspace-write"',
+        self.assertIn('sandbox_mode="danger-full-access"',
                       [argv[i + 1] for i, tok in enumerate(argv) if tok == "--config"])
         self.assertIn("--skip-git-repo-check", argv)  # issue #227: the sandbox cwd is empty
 

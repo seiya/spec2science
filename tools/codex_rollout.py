@@ -38,7 +38,9 @@ its summary has made no read the host can hold to the rule.
 What this does not see, by construction: an output the leaf's script cut itself (a lowered
 `exec_command` budget) and then stripped of both marks before emitting it. The host's own
 capture of each command's bytes (`workflow_conductor`, the byte rule) closes that shape at the
-default budget; the lowered-budget variant is the residual `docs/ORCHESTRATION.md` names.
+default budget; the lowered-budget variant is the residual `docs/ORCHESTRATION.md` names, and
+so is a leaf that edits the rollout or the capture itself (issue #795: codex's own sandbox is
+off, and both are within its command's reach).
 """
 
 from __future__ import annotations

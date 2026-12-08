@@ -2757,10 +2757,10 @@ class _CodexLeafCliCase(unittest.TestCase):
         self.repo = base / "repo"
         self.repo.mkdir()
         self.origin = seed_codex_auth(base / "operator-codex")
-        # The homes root OUTSIDE /tmp, as production's `~/.spec2science/homes` is: codex's own
-        # `workspace-write` sandbox keeps /tmp writable, so a lineage home under it would make
-        # `config/` and the home's other paths writable to the shell and the MX3 row would be
-        # measuring bwrap alone (round 1 of step 2 PR-2 measured exactly that).
+        # The homes root OUTSIDE /tmp, as production's `~/.spec2science/homes` is: codex's
+        # own sandbox, were it on (`workspace-write`), keeps /tmp writable, so with homes under
+        # /tmp a CLI that turned it back on (on a host that allows the nested namespace) would
+        # still let MX3's `config/` write land, and MX3 would not notice the second layer.
         homes = tempfile.TemporaryDirectory(dir="/var/tmp")
         self.addCleanup(homes.cleanup)
         homes_root = Path(homes.name).resolve() / "homes"
@@ -2816,12 +2816,9 @@ class _CodexLeafCliCase(unittest.TestCase):
             self.entry, session_id=self.lineage, resume_session_id=resume,
             mcp_config_json=workshop_mcp_config_json(server.url))
 
-    def _launch(self, api, server, *, resume: str | None = None,
-                drop: tuple[str, ...] = ()) -> subprocess.CompletedProcess:
+    def _launch(self, api, server, *,
+                resume: str | None = None) -> subprocess.CompletedProcess:
         argv = self._argv(server, resume)
-        for token in drop:
-            i = argv.index(token)
-            del argv[i - 1:i + 1]
         self.assertEqual(argv[-2:], ["--json", "-"])
         overrides = ["--config", 'model_provider="loopback"',
                      "--config", 'model_providers.loopback.name="loopback"',
@@ -2880,9 +2877,9 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
     def test_mx2_the_wrapper_is_reached_and_its_answer_returned(self) -> None:
         """MX2: `mcp_servers.wrapper.url` reaches the endpoint (`initialize`, `tools/list`,
         `tools/call`), the wrapper's tools are offered under `mcp__wrapper__<op>`, and the
-        answer is handed back to the model. CONTROL: without
-        `default_tools_approval_mode="approve"` the call is refused before it reaches the
-        endpoint — the override is load-bearing."""
+        answer is handed back to the model. With codex's own sandbox off (issue #795) the call
+        needs no per-server approval override; a CLI that asked for one again would turn this
+        row red."""
         js = ("text(JSON.stringify(ALL_TOOLS.map(t => t.name)));"
               "text(JSON.stringify(await tools.mcp__wrapper__derive({})));")
         calls: list[str] = []
@@ -2900,12 +2897,6 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         for op in ("derive", "compile", "syntax_check", "run", "self_test"):
             self.assertIn(f"mcp__wrapper__{op}", output)
         self.assertIn("WRAPPER-DERIVED-42", output)
-        calls.clear()
-        api = self._api([[_exec_call(js)]])
-        res = self._launch(api, server, drop=(
-            'mcp_servers.wrapper.default_tools_approval_mode="approve"',))
-        self.assertEqual(calls, [])
-        self.assertIn("requires approval", api.tool_output(1))
 
     def test_mx2_an_ir_lineage_is_offered_its_two_operations_and_runs_a_script(self) -> None:
         """MX2's IR twin (issue #771): on an IR lineage's REAL context (the interpreter and its
@@ -2940,12 +2931,15 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         self.assertEqual(workshop_tree.read_lineage_record(self.paths)["wrapper_calls_used"], 1)
 
     def test_mx3_the_shell_writes_the_tree_and_reaches_nothing_else(self) -> None:
-        """MX3: codex's `workspace-write` sandbox initializes inside bwrap: a command writes
-        the tree, and a write beside it or into its own `config/` is refused read-only (with the
-        homes root outside /tmp, as production's is); the checkout is the empty tmpfs; a
-        command's network is refused (the stand-in itself is unreachable from the shell); an
-        escalated command is refused under `approval_policy="never"`. And M2's twin: an
-        `AGENTS.md` and a `.codex/AGENTS.md` planted in the tree reach no request."""
+        """MX3: codex's own sandbox off, the lineage's bwrap the one layer (issue #795): a
+        command writes the tree; a write beside it lands on the sandbox's tmpfs, not in the
+        lineage home; the host-authored `config.toml` and the bound `auth.json` are read-only
+        (`codex_workshop_profile_kwargs`); the checkout is the empty tmpfs; a socket to the
+        stand-in's host port fails (the network namespace, not a seccomp filter); an escalated
+        command is refused under `approval_policy="never"`. The rest of `config/` — the
+        rollout included — and the TMPDIR are writable to a command, an accepted residual
+        (`docs/ORCHESTRATION.md` §workshop leaf). And M2's twin: an `AGENTS.md` and a
+        `.codex/AGENTS.md` planted in the tree reach no request."""
         (self.tree / "AGENTS.md").write_text("PLANTED-AGENTS-MARKER-1\n", encoding="utf-8")
         (self.tree / ".codex").mkdir()
         (self.tree / ".codex" / "AGENTS.md").write_text("PLANTED-AGENTS-MARKER-2\n",
@@ -2954,10 +2948,13 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         probes = {
             "tree": "echo hi > in_tree.txt && cat in_tree.txt",
             "beside": "echo x > ../beside.txt; echo rc=$?",
-            "config": "echo x > ../config/AGENTS.md; echo rc=$?",
+            "config_toml": "echo x >> ../config/config.toml; echo rc=$?",
+            "auth": "echo x >> ../config/auth.json; echo rc=$?",
+            "config_other": "echo x > ../config/probe.txt; echo rc=$?",
+            "tmpdir": 'echo x > "$TMPDIR/probe.txt"; echo rc=$?',
             "checkout": f"ls {self.repo}/tools 2>&1; echo rc=$?",
             "net": ("python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", "
-                    f"{api.port}), 3)' 2>&1 | tail -1; echo rc=$?"),
+                    f"{api.port}), 3); print(\"CONNECTED\")' 2>&1 | tail -1"),
         }
         js = ["const out = {};"]
         for key, cmd in probes.items():
@@ -2975,18 +2972,22 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         out = json.loads(text[text.index("{"):])
         self.assertEqual(out["tree"].strip(), "hi")
         self.assertEqual((self.tree / "in_tree.txt").read_text(), "hi\n")
+        # Measured on codex-cli 0.174.0: rc=0, onto the sandbox's tmpfs.
         self.assertFalse((Path(self.iso["home"]) / "beside.txt").exists())
-        # Refused by codex's own sandbox (bwrap alone would let the beside write land on its
-        # tmpfs), and its own CLI home is read-only to a command.
-        for key in ("beside", "config"):
+        for key in ("config_toml", "auth"):
             self.assertIn("read-only file system", out[key].lower(), key)
-        self.assertFalse((self.config / "AGENTS.md").exists())
+        self.assertNotIn("\nx\n", (self.config / "config.toml").read_text())
+        self.assertEqual((self.origin / "auth.json").read_text(), "{}\n")
+        # The rest of `config/` and the TMPDIR are writable and land on the host: the residual
+        # the docs state. A CLI that closed it again turns this red, and the docs then change.
+        self.assertEqual((self.config / "probe.txt").read_text(), "x\n")
+        self.assertIn("rc=0", out["tmpdir"])
         self.assertIn("No such file or directory", out["checkout"])
-        # Measured: `PermissionError: [Errno 1] Operation not permitted` (codex's seccomp
-        # filter refuses the socket), while the same host reaches the stand-in.
-        self.assertIn("Operation not permitted", out["net"])
+        # Measured: `ConnectionRefusedError` — nothing in the network namespace listens on the
+        # stand-in's host port, while the CLI itself reaches the stand-in.
+        # Not codex's seccomp `PermissionError`, which a second layer would give.
+        self.assertIn("ConnectionRefusedError", out["net"])
         self.assertTrue(out["escalated"].startswith("refused"), out["escalated"])
-        self.assertFalse((Path(self.iso["home"]) / "esc.txt").exists())
         blob = b"".join(api2.bodies)
         self.assertNotIn(b"PLANTED-AGENTS-MARKER", blob)
 
@@ -3018,7 +3019,7 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
                          (first["input_tokens"], first["output_tokens"]))
 
     def test_mx5_a_warm_resume_continues_the_thread_and_reaches_the_wrapper(self) -> None:
-        """MX5: `exec resume <thread>` with `sandbox_mode="workspace-write"` and the same
+        """MX5: `exec resume <thread>` with `sandbox_mode="danger-full-access"` and the same
         overrides, from the lineage home: the resumed thread's history is in the request, a
         command writes the tree, and the wrapper is called."""
         calls: list[str] = []
@@ -3033,7 +3034,8 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(self._thread_id(res.stdout), thread)
         self.assertEqual(calls, ["compile"])
-        # The resumed thread runs under `sandbox_mode="workspace-write"`, not read-only.
+        # The resumed thread's command writes the tree; the wrapper call needs no approval
+        # override on resume either (issue #795).
         self.assertEqual((self.tree / "warm.txt").read_text(), "warm\n")
         self.assertIn("Do the task.", json.dumps(api.requests()[0]["input"]))
         self.assertGreater(len(api.requests()[0]["input"]), 2)
@@ -3417,7 +3419,7 @@ class CodexReadingLeafCliTests(_CodexLeafCliCase):
 
     def test_mr5d_a_warm_repair_resumes_the_thread_and_rewrites_the_document(self) -> None:
         """MR5-d: `exec resume <thread>` with the reading argv continues the thread (the prior
-        turn is in the request) under `sandbox_mode="workspace-write"`, and a command rewrites
+        turn is in the request) under `sandbox_mode="danger-full-access"`, and a command rewrites
         `verdict.json`."""
         first = self._launch(self._api([[_exec_call(
             "await tools.exec_command({cmd: 'echo {} > verdict.json', login: false});"
