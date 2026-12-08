@@ -11875,8 +11875,9 @@ def probe_execution_platform(
         # The codex hooks FEATURE check, and the committed-hook-file check beside it, went
         # with the leaf's hook layer in Z4 (issue #171). A codex leaf is confined by the
         # lineage's bwrap profile alone, its own sandbox off (issue #795); it carries no
-        # hooks, so a CLI with the feature off changes nothing about it. The home-writable probe stays — the private CODEX_HOME still holds
-        # the untrusted marker and the bound credential.
+        # hooks, so a CLI with the feature off changes nothing about it. The home-writable
+        # probe stays — the private CODEX_HOME still holds the untrusted marker and the bound
+        # credential.
         codex_home_check = _probe_codex_home_writable()
         checks.append(codex_home_check)
         can_launch_agents = can_launch_agents and (codex_home_check.get("pass") is True)

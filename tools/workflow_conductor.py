@@ -663,9 +663,10 @@ GENERATE_BUNDLE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 WORKSHOP_CUT_READ = "workshop_cut_read"
 # The rollout that says what the model received could not be read (no thread id, no file, two,
 # an unreadable file, no `task_started`, a row that is not JSON or not an object, no tool output
-# at all while the capture recorded commands, no capture, or a lineage home a codex shell can
-# write). The host's, or the CLI's layout's — not the leaf's: never repaired, and the
-# substep ends `fail_closed` through `run_phase`'s transport branch. After a CLI upgrade,
+# at all while the capture recorded commands, or no capture). The host's, or the CLI's
+# layout's — or a leaf that broke its own rollout (`docs/ORCHESTRATION.md` §workshop leaf, the
+# cut-read refusal's (iv)), which gains nothing by it: never repaired, and the substep ends
+# `fail_closed` through `run_phase`'s transport branch. After a CLI upgrade,
 # re-run `test_bwrap_simulation.CodexReadingLeafCliTests` (MR5-e).
 WORKSHOP_ROLLOUT_UNREADABLE = "workshop_rollout_unreadable"
 # The `repair_reason` of a cut-read repair turn, which selects its `<repair_scope>` paragraph
@@ -3532,7 +3533,10 @@ MAX_STALE_CREDENTIAL_RELAUNCHES = 1
 # Promotion is only upward (`rank < best`), so none of them overrides a stderr `llm_overloaded`
 # / `llm_rate_limit` / `llm_usage_limit` that outranks it.
 # On codex and HTTP stdout is leaf-controlled text, so a leaf's final message can rename a
-# death's tag by promotion. Over a stderr transient that only removes the leaf's own retries;
+# death's tag by promotion; and since issue #795 a codex leaf's command can also write whole
+# records into the CLI's stdout and end the launch, i.e. cause the death it names (bounded as
+# `docs/ORCHESTRATION.md` §workshop leaf "On `codex_cli`" states; a new launch is judged by
+# the same gates). Over a stderr transient that only removes the leaf's own retries;
 # toward a re-launch `llm_auth_expired` needs the operator's own file to change inode during
 # that launch, and the codex `llm_usage_limit` alternative has the same exposure. What the
 # leaf gains is nothing: no re-launch reads its tree into a verdict.
@@ -4219,7 +4223,8 @@ class Conductor:
         # which needs a user namespace nested in the lineage's, and an AppArmor-restricted
         # host or a container refuses that, so every shell command failed (issue #795). The
         # lineage profile (`codex_workshop_profile_kwargs`) is the one layer: the shell writes
-        # the tree, the lineage's `config/` and its TMPDIR, and nothing under the checkout.
+        # the tree, the lineage's `config/`, its TMPDIR and the sandbox's own tmp, and nothing
+        # else under the checkout.
         # One spelling on both subcommands, the `sandbox_mode` override: `codex exec resume`
         # has no `--sandbox`. No `--output-schema` (issue #230: codex-cli sends it with
         # `strict: true` hardcoded). `--skip-git-repo-check`: the tree is not a git checkout,

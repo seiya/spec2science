@@ -2757,9 +2757,14 @@ class _CodexLeafCliCase(unittest.TestCase):
         self.repo = base / "repo"
         self.repo.mkdir()
         self.origin = seed_codex_auth(base / "operator-codex")
-        homes = tempfile.TemporaryDirectory()
+        # The homes root OUTSIDE /tmp, as production's `~/.spec2science/homes` is: codex's
+        # own `workspace-write` sandbox keeps /tmp writable, so with homes under /tmp a CLI
+        # that turned that sandbox back on (on a host that allows the nested namespace) would
+        # still let MX3's `config/` write land, and MX3 would not notice the second layer.
+        homes = tempfile.TemporaryDirectory(dir="/var/tmp")
         self.addCleanup(homes.cleanup)
         homes_root = Path(homes.name).resolve() / "homes"
+        self.assertFalse(homes_root.is_relative_to("/tmp"), homes_root)
         patcher = mock.patch.dict(os.environ, {
             "SPEC2SCIENCE_WORKFLOW_HOMES_ROOT": str(homes_root),
             "CODEX_HOME": str(self.origin)})
@@ -2980,8 +2985,8 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         self.assertIn("No such file or directory", out["checkout"])
         # Measured: `ConnectionRefusedError` — nothing in the network namespace listens on the
         # stand-in's host port, while the CLI itself reaches the stand-in.
-        self.assertNotIn("CONNECTED", out["net"])
-        self.assertIn("Error", out["net"])
+        # Not codex's seccomp `PermissionError`, which a second layer would give.
+        self.assertIn("ConnectionRefusedError", out["net"])
         self.assertTrue(out["escalated"].startswith("refused"), out["escalated"])
         blob = b"".join(api2.bodies)
         self.assertNotIn(b"PLANTED-AGENTS-MARKER", blob)
