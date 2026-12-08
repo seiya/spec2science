@@ -308,20 +308,18 @@ class _Taken(np.ndarray):
 
 def _carry_mark(out: Any, operands: Sequence[Any],
                 captured_shapes: frozenset[tuple[int, ...]]) -> Any:
-    """The mark of an operator's or function's result: `_Taken` when an operand is, unless an
-    unmarked array operand of a shape no capture has keeps an extent-1 axis in the result (an
-    unexpanded field paired with a take of the same extents is still unexpanded; paired with an
-    array that expands that axis, it is not). That rule also holds for a scalar operand: a field
-    scaled by a reduction of a take stays unexpanded (review round 3)."""
-    if not isinstance(out, np.ndarray):
+    """The mark of an operator's or function's result: `_Taken` when an operand is and every
+    array operand is marked or of a captured shape. An unexpanded field paired with a take
+    (review round 3), or taken at an index a take computed (round 4), is still unexpanded, so
+    its result is unmarked; an unmarked operand with no extent-1 axis puts no 1 in the result,
+    whose shape then admits it unmarked."""
+    if not isinstance(out, np.ndarray) or not (
+            isinstance(out, _Taken) or any(isinstance(a, _Taken) for a in operands)):
         return out
     plain = out.view(np.ndarray)
-    if not (isinstance(out, _Taken) or any(isinstance(a, _Taken) for a in operands)):
-        return plain
     for a in operands:
-        if (isinstance(a, np.ndarray) and a.ndim and not isinstance(a, _Taken)
-                and a.shape not in captured_shapes
-                and any(x == 1 and y == 1 for x, y in zip(a.shape, plain.shape))):
+        if (isinstance(a, np.ndarray) and not isinstance(a, _Taken)
+                and a.shape not in captured_shapes):
             return plain
     return plain.view(_Taken)
 
@@ -1748,7 +1746,7 @@ def _call(name: str, args: list[Any], srank: int | None = None,
             return np.roll(arr, tuple(ints), axis=tuple(range(arr.ndim)))
         if name == "take":
             out = _array_first(name, args)
-            if isinstance(args[0], _Taken) or np.shape(args[0]) in captured_shapes:
+            if np.shape(args[0]) in captured_shapes:   # a take of a take: `_carry_mark`
                 return np.asarray(out).view(_Taken)
             return out
         if name in ("transpose", "flip", "coarsen"):

@@ -609,6 +609,18 @@ class EvaluationTest(unittest.TestCase):
                 pe.evaluate(pe.parse_expr(expr), env)
         # paired with the state first, it reduces (the #589 rule, unchanged)
         self.assertEqual(pe.evaluate(pe.parse_expr("sum(derived.vw * final.s)"), env), 60.0)
+        # review round 4: an unexpanded coordinate taken at an index (or along an axis) a take
+        # computed is still unexpanded; the SCALE Project's `xe` is `[1, nx, 1]` beside
+        # `final.mom` `[nz, nx, ny]`
+        m = np.ones((3, 4, 5))
+        cenv = pe.CaseEnv(case_id="c", initial=None, final={"m": m}, inputs={},
+                          coordinates={"xe": np.ones((1, 4, 1))}, state_rank=3,
+                          captured_shapes=frozenset({m.shape}))
+        for expr in ("sum(take(xe, 0, 0 * sum(take(final.m, 0, 0))))",
+                     "sum(take(xe, 0 * sum(take(final.m, 0, 0)), 0))"):
+            with self.subTest(expr=expr), \
+                    self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
+                pe.evaluate(pe.parse_expr(expr), cenv)
 
     def test_an_extent_1_field_that_is_not_the_state_s_shape_is_still_refused(self) -> None:
         """The other side of the one-cell admission: `final.s` of shape [NX, ...] against a field
