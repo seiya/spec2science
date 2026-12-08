@@ -2705,13 +2705,14 @@ PINNED_EXECUTE: dict[str, str] = {
     # the previous pin: the `tools/case_execution.py` row and no other.)
     # execute-27 re-pinned in place by issue #803: `tools/primary_evidence.py` admits to a
     # reduction the value a `take` made of an array it admits, and what is computed from it
-    # (`_Taken`), so a reduction over a `take` of a one-cell state is valued where it was
-    # refused. The case-file writer evaluates with no captured shape, so no `take` there is
-    # marked, and no case file and no run moves.
-    # (`execute_tuple()` against main 3887a795's: that row and no other.) The digest
+    # without an unexpanded field (`_Taken`, `_carry_mark`), so a reduction over a `take` of a
+    # one-cell state is valued where it was refused. The case-file writer evaluates with no
+    # captured shape, so no `take` there is marked, and no case file and no run moves.
+    # (`execute_tuple()` against main 3887a795's: the `tools/primary_evidence.py` row and no
+    # other.) The digest
     # `execute-27` shipped with at 3887a795:
     "execute-27@3887a795": "ba74e0976fcfce1723eb6015af9bc28724e83d9b9223051c6e2a49df8bf49089",
-    "execute-27": "34109143eefba290879db79a943ab967c7f1b8dfbb3c072c2fbcefbd6a3e9db3",
+    "execute-27": "85c18bd478a98dbe1693f38ad74eb7353c04d4bbee5e2bff8f402003837f3ec1",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3042,8 +3043,9 @@ PINNED_VERDICT: dict[str, str] = {
     # `tools/primary_evidence.py` row and no other.) The digest `verdict-24` shipped with at
     # 5ea8e52a:
     "verdict-24@5ea8e52a": "4ea355849a62f92d9c03c3dcd29aa6247ae5acbf6cd298a658accec7a37243b3",
-    # verdict-24 re-pinned in place by issue #803, for the change of execute-27's 3887a795
-    # entry: it only values what was refused, so a record that evaluated keeps its value.
+    # verdict-24 re-pinned in place by issue #803, for the `tools/primary_evidence.py` change
+    # its execute-27 entry above describes: it only values what was refused, so a record that
+    # evaluated keeps its value.
     # Measured over every run with a verdict of both Projects (every `runs/*/*/verdict.json`
     # under a `workspace/pipelines/*/*/*/lineage.json`; sample 764 runs and 18,564 records,
     # SCALE Project 437 runs and 43,219 records), each against the IR its lineage's `ir_ref`
@@ -3052,7 +3054,7 @@ PINNED_VERDICT: dict[str, str] = {
     # main 3887a795's: the `tools/primary_evidence.py` row and no other.) The digest
     # `verdict-24` shipped with at 3887a795:
     "verdict-24@3887a795": "cbb69c55c7998570dcc1f4f6e8764a008776d8e49c0bb9d4c1da3bea1ae71331",
-    "verdict-24": "679b842eb57d99a4f8af3def024f1e5ac90b6dcf9ea148b107febb066809aaa5",
+    "verdict-24": "c7a09c1df36e096429e81792879fc3170f242b742ab1b3c659e87523e7af5d1a",
 }
 
 

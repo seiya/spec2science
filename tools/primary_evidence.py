@@ -302,10 +302,28 @@ class _Taken(np.ndarray):
     shapes, or itself a `_Taken`: a one-cell state taken at an index reduces (issue #803). The
     mark is on the value, not its shape, because deleting an axis of one capture can give the
     shape of a field the host left unexpanded beside another capture of the case (`[4, 3, 1]`
-    from `[4, 3, 5, 1]` beside `[4, 3, 5]`), and that field alone stays refused. numpy keeps the
-    mark through arithmetic, and `transpose` / `flip` / `coarsen` of a marked array keep it; an
-    operation that drops it (`where`) gives an array the extent-1 rule judges by its shape
-    again."""
+    from `[4, 3, 5, 1]` beside `[4, 3, 5]`), and that field alone stays refused. Every other
+    operation's result is marked by `_carry_mark`, not by numpy's subclass rule."""
+
+
+def _carry_mark(out: Any, operands: Sequence[Any],
+                captured_shapes: frozenset[tuple[int, ...]]) -> Any:
+    """The mark of an operator's or function's result: `_Taken` when an operand is, unless an
+    unmarked array operand of a shape no capture has keeps an extent-1 axis in the result (an
+    unexpanded field paired with a take of the same extents is still unexpanded; paired with an
+    array that expands that axis, it is not). That rule also holds for a scalar operand: a field
+    scaled by a reduction of a take stays unexpanded (review round 3)."""
+    if not isinstance(out, np.ndarray):
+        return out
+    plain = out.view(np.ndarray)
+    if not (isinstance(out, _Taken) or any(isinstance(a, _Taken) for a in operands)):
+        return plain
+    for a in operands:
+        if (isinstance(a, np.ndarray) and a.ndim and not isinstance(a, _Taken)
+                and a.shape not in captured_shapes
+                and any(x == 1 and y == 1 for x, y in zip(a.shape, plain.shape))):
+            return plain
+    return plain.view(_Taken)
 
 
 # --------------------------------------------------------------------------------- grammar
@@ -1734,8 +1752,7 @@ def _call(name: str, args: list[Any], srank: int | None = None,
                 return np.asarray(out).view(_Taken)
             return out
         if name in ("transpose", "flip", "coarsen"):
-            out = _array_first(name, args)
-            return np.asarray(out).view(_Taken) if isinstance(args[0], _Taken) else out
+            return _array_first(name, args)
     raise PrimaryEvidenceError(f"function {name!r} is not admitted")  # unreachable past parse
 
 
@@ -1766,6 +1783,7 @@ def _eval_node(node: ast.AST, env: CaseEnv, at_envs: dict[str, CaseEnv],
                 if not _UNDEFINED_AS_ONE.get():
                     raise
                 out = 1.0
+        out = _carry_mark(out, (left, right), env.captured_shapes)
         return _finite(out, f"operator {sym}", UndefinedValueError)
     if isinstance(node, ast.UnaryOp):
         return -_eval_node(node.operand, env, at_envs, binds, cenv)
@@ -1812,6 +1830,7 @@ def _eval_node(node: ast.AST, env: CaseEnv, at_envs: dict[str, CaseEnv],
             if not _UNDEFINED_AS_ONE.get():
                 raise
             out = 1.0
+        out = _carry_mark(out, args, env.captured_shapes)
         return _finite(out, f"{node.func.id}()", UndefinedValueError)
     raise PrimaryEvidenceError(f"{type(node).__name__} is not admitted")  # unreachable past parse
 
