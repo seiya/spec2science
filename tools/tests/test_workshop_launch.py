@@ -41,6 +41,10 @@ from tools.tests.orchestration_fixtures import claude_launch_checks
 from tools.tests.orchestration_fixtures import netns_socket_dir, network_block
 from tools.tests.test_leaf_producer import _PureFakeConductor
 from tools.tests.test_leaf_wiring import (
+    _DEP_REF,
+    _IR_REF,
+    _NODE,
+    _PIPE_REF,
     _mark_dependencies_ready,
     _preflight,
     _pure_request,
@@ -364,6 +368,31 @@ class WorkshopRecordLaunchTests(_Env):
         # The workshop profile passes the persisted-record audit the validator runs.
         import tools.validate_pipeline_semantics as vps
         self.assertEqual(vps._workshop_profile_violations(profile), [])
+
+    def test_the_hosts_remeasurement_records_an_in_process_launch(self) -> None:
+        """Issue #788 §1 PR-3: the host's re-measurement of an earlier Generate output is a
+        `generate.generate` attempt with no leaf (`build_launch_request(host_measure=True)`),
+        recorded as the deterministic substeps are — in-process, no sandbox profile, no lineage
+        home, the deterministic prompt."""
+        refs = wc.NodeRefs(target_id="fortran_cpu", node_key=_NODE, spec_path="spec/x",
+                           ir_id=_IR_REF.rsplit("/", 1)[-1], pipeline_id="p",
+                           source_id="src_20260415_001")
+        req = wc.build_launch_request(
+            refs, step="generate", substep="generate", orchestration_id=_ORCH,
+            orchestration_agent_run_id="orch_run_001", child_agent_run_id="ar_measure",
+            agent_model="opus", workflow_mode="dev", host_measure=True)
+        req.update(ir_ref=_IR_REF, pipeline_ref=_PIPE_REF, dependency_ref=_DEP_REF)
+        self.assertIs(req["deterministic"], True)
+        self.assertEqual(req["allowed_output_paths"], [])
+        self._launch("ar_measure", req)
+        response = json.loads(
+            (self._base() / "launches/ar_measure.response.json").read_text())
+        self.assertEqual(response["leaf_transport"], "in_process")
+        self.assertEqual(response["sandbox_runtime"], "none")
+        self.assertNotIn("workshop_lineage_id", response)
+        self.assertFalse((self._base() / "sandbox_profiles/ar_measure.json").exists())
+        prompt = (self._base() / "launches/ar_measure.prompt.txt").read_text()
+        self.assertTrue(prompt.startswith(ort.DETERMINISTIC_PROMPT_SENTINEL), prompt[:80])
 
     def test_a_warm_launch_resumes_the_lineage_home_it_names(self) -> None:
         self._launch("ar_ws_cold", _workshop_request("ar_ws_cold"))

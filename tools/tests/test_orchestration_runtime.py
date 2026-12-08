@@ -19560,32 +19560,97 @@ class DerivationKeyCertificationTests(unittest.TestCase):
 
     def test_a_regenerated_dependency_source_moves_the_consumer_keys(self) -> None:
         """13b's property. `dep_a` re-certified from DIFFERENT bytes under the same version:
-        the selection moves to the newer output, so `dep_b`'s build key (`closure[].source`) no
-        longer matches and it is not ready for `pipeline_ref`, while its Compile and Generate,
-        which bind `dep_a`'s published surface, unchanged, still stand (issue #574). One level up,
-        `user` stands through Generate too and is refused at Build, by the same binding. Removing
-        `closure` from the build inputs leaves this row red."""
+        the selection moves to the newer output, so `dep_b`'s Generate key and Build key
+        (`closure[].source`) no longer match, while its Compile, which binds `dep_a`'s published
+        surface, unchanged, still stands (issue #574). Generate binds the implementation since
+        issue #788 §1 PR-3: it builds and self-tests against it. One level up, `user` stands at
+        Compile and is refused at Generate by the same binding. Removing `closure` from the build
+        inputs, or `source` from a generate closure entry, leaves this row red."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
             self._recertify_dep(repo_root, model_text="module dep_a_model\n! v2\nend module\n")
             self.assertTrue(self._certified(repo_root, self.DEP_B, "compile")[0])
-            self.assertTrue(self._certified(repo_root, self.DEP_B, "generate")[0])
-            ok, detail = self._certified(repo_root, self.DEP_B, "build")
-            self.assertFalse(ok)
-            self.assertEqual(detail["reason"], "derivation_key_mismatch:closure[0].source")
+            # Build inherits the refusal of the Generate it stands on. The generate closure is
+            # in pipeline order, the harness first.
+            for step in ("generate", "build"):
+                ok, detail = self._certified(repo_root, self.DEP_B, step)
+                self.assertFalse(ok, step)
+                self.assertEqual(detail["reason"], "derivation_key_mismatch:closure[1].source")
             from tools.orchestration_runtime import _verify_dep_stage_detail
             self.assertEqual(
                 _verify_dep_stage_detail(repo_root, "component", "dep_b", "0.1.0", "ir_ref", target=_TP),
                 (True, None))
             self.assertEqual(
                 _verify_dep_stage_detail(repo_root, "component", "dep_b", "0.1.0", "pipeline_ref", target=_TP),
-                (False, f"{self.DEP_B} build: derivation_key_mismatch:closure[0].source"))
+                (False, f"{self.DEP_B} build: derivation_key_mismatch:closure[1].source"))
             self.assertTrue(self._certified(repo_root, self.USER, "compile")[0])
-            self.assertTrue(self._certified(repo_root, self.USER, "generate")[0])
-            ok, detail = self._certified(repo_root, self.USER, "build")
+            ok, detail = self._certified(repo_root, self.USER, "generate")
             self.assertFalse(ok)
-            self.assertEqual(detail["reason"], "derivation_key_mismatch:closure[0].source")
+            self.assertIn(f"dependency {self.DEP_B} has no certified generate output "
+                          "(derivation_key_mismatch:closure[1].source)", detail["reason"])
+            # The output that stood before is what `dep_b`'s next Generate re-measures.
+            with accept_any_certified_ir():
+                sel = ort.DerivationResolver(repo_root, target=_TP).select(self.DEP_B,
+                                                                           "generate")
+                candidate = ort.generate_remeasure_candidate(
+                    repo_root, node_key=self.DEP_B, target_id=_TP.target_id,
+                    derivation={"derivation_key": sel.derivation_key,
+                                "derivation_inputs": sel.derivation_inputs})
+            self.assertIsNotNone(candidate)
+            self.assertTrue(candidate.endswith("/source_meta.json"), candidate)
+            self.assertIn("component__dep_b__0.1.0", candidate)
+
+    def _remeasure_candidate(self, repo_root: Path, node_key: str | None = None) -> str | None:
+        """A node's (`dep_b`'s) re-measure candidate for the derivation its Generate would run
+        under now."""
+        node_key = node_key or self.DEP_B
+        with accept_any_certified_ir():
+            sel = ort.DerivationResolver(repo_root, target=_TP).select(node_key, "generate")
+            assert sel.derivation_inputs is not None, sel.reason
+            return ort.generate_remeasure_candidate(
+                repo_root, node_key=node_key, target_id=_TP.target_id,
+                derivation={"derivation_key": sel.derivation_key,
+                            "derivation_inputs": sel.derivation_inputs})
+
+    def test_a_remeasure_candidate_shares_every_input_but_the_closure_sources(self) -> None:
+        """Issue #788 §1 PR-3: only a key that moved by `closure[].source` alone has a
+        candidate. A dependency surface that moved too, a self-test contract bump (the stamped
+        key no longer recomputes from the stamped inputs) and a revocation each leave none."""
+        new_model = "module dep_a_model\n! v2\nend module\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed(repo_root)
+            self.assertIsNone(self._remeasure_candidate(repo_root),
+                              "a certified output is selected, not re-measured")
+            self._recertify_dep(repo_root, model_text=new_model)
+            self.assertIsNotNone(self._remeasure_candidate(repo_root))
+            # Every Generate key moves under a bump, so the closure's first member (the
+            # harness, whose own closure is itself) is the node to ask.
+            from tools import self_test
+            harness = ort.harness_node_key_for(repo_root, self.DEP_B, _TP)
+            with mock.patch.object(self_test, "SELF_TEST_VERSION",
+                                   self_test.SELF_TEST_VERSION + 1):
+                self.assertIsNone(self._remeasure_candidate(repo_root, harness))
+            meta = next((repo_root / "workspace" / "pipelines").glob(
+                "component__dep_b__0.1.0/*/*/source/*/source_meta.json"))
+            doc = json.loads(meta.read_text(encoding="utf-8"))
+            doc["verification_status"] = "revoked"
+            meta.write_text(json.dumps(doc), encoding="utf-8")
+            self.assertIsNone(self._remeasure_candidate(repo_root))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed(repo_root)
+            self._recertify_dep(repo_root, model_text=new_model)
+            meta = next((repo_root / "workspace" / "pipelines").glob(
+                "component__dep_b__0.1.0/*/*/source/*/source_meta.json"))
+            doc = json.loads(meta.read_text(encoding="utf-8"))
+            doc["derivation_inputs"]["closure"][1]["surface"] = "sha256:" + "0" * 64
+            doc["derivation_key"] = ort._derivation_key(
+                "generate", doc["derivation_inputs"], node_key=self.DEP_B)
+            meta.write_text(json.dumps(doc), encoding="utf-8")
+            self.assertIsNone(self._remeasure_candidate(repo_root),
+                              "a surface that moved is regenerated, not re-measured")
 
     def test_an_identical_source_under_a_new_certification_moves_nothing(self) -> None:
         """The other direction: a re-certification of `dep_a` that reproduces its source byte
@@ -21611,6 +21676,14 @@ class DerivationInputsTests(unittest.TestCase):
         return ort.phase_derivation_inputs(repo, node_key=self._NK, step=step,
                                            target=target or FORTRAN_CPU, **self._own(refs))
 
+    def _sources(self, repo: Path) -> dict[str, str]:
+        """The certified generate output hash of each closure member, as the generate key's
+        `closure[].source` binds it (issue #788 §1 PR-3)."""
+        from tools.tests.target_fixtures import FORTRAN_CPU
+        resolver = ort.DerivationResolver(repo, target=FORTRAN_CPU)
+        return {nk: resolver.select(nk, "generate").output_hash
+                for nk in (self._HARNESS, self._DEP)}
+
     # --- the input SET of each phase ---------------------------------------------------
 
     def test_each_phase_hashes_exactly_its_contract_inputs(self) -> None:
@@ -21779,10 +21852,15 @@ class DerivationInputsTests(unittest.TestCase):
             self._publish(repo, "infrastructure", "harness_fortran_cpu", self._HARNESS,
                           self._SURFACE_B)
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            # The pipeline's order, the harness first, and each member by its §5.1 alone.
+            # The pipeline's order, the harness first, and each member by its §5.1 and its
+            # certified source (issue #788 §1 PR-3).
+            sources = self._sources(repo)
+            self.assertTrue(all(sources.values()), sources)
             self.assertEqual(self._inputs(repo, refs, "generate")["closure"], [
-                {"node_key": self._HARNESS, "surface": self._surface_hash(self._SURFACE_B)},
-                {"node_key": self._DEP, "surface": self._surface_hash(self._SURFACE_A)}])
+                {"node_key": self._HARNESS, "surface": self._surface_hash(self._SURFACE_B),
+                 "source": sources[self._HARNESS]},
+                {"node_key": self._DEP, "surface": self._surface_hash(self._SURFACE_A),
+                 "source": sources[self._DEP]}])
 
     def test_build_and_validate_inputs_bind_their_own_upstream_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -22035,8 +22113,10 @@ class DerivationInputsTests(unittest.TestCase):
     def test_a_dependency_re_derived_to_a_different_ir_with_the_same_surface_moves_no_compile_or_generate_key(
             self) -> None:
         """Issue #574's first Done-when, under one key. A NEWER certified IR and source of `dep_a`
-        under the same `spec_version` and §5.1 leave the consumer's compile and generate inputs
-        as they were, and its Build, which links the source, moves."""
+        under the same `spec_version` and §5.1 leave the consumer's compile inputs as they were;
+        its Generate, which builds and self-tests against the source (issue #788 §1 PR-3), and
+        its Build, which links it, move by `dep_a`'s source alone — the Generate key everywhere
+        else as it was, which is what makes the earlier output a re-measure candidate."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
@@ -22050,7 +22130,11 @@ class DerivationInputsTests(unittest.TestCase):
                          model_text="module dep_a_model\n! v2\nend module\n")
             after = {s: self._inputs(repo, refs, s) for s in ("compile", "generate", "build")}
             self.assertEqual(before["compile"], after["compile"])
-            self.assertEqual(before["generate"], after["generate"])
+            self.assertEqual(tools_derivation.first_differing_input(
+                before["generate"], after["generate"]), "closure[1].source")
+            self.assertEqual(ort._without_closure_sources(before["generate"]),
+                             ort._without_closure_sources(after["generate"]))
+            self.assertEqual(before["generate"]["closure"][0], after["generate"]["closure"][0])
             self.assertEqual(tools_derivation.first_differing_input(before["build"], after["build"]),
                              "closure[0].source")
             # The harness entry did not move: the diff is exactly dep_a's.
@@ -22228,9 +22312,10 @@ class DerivationInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
+            sources = self._sources(repo)
             self.assertEqual(self._inputs(repo, refs, "generate")["closure"], [
-                {"node_key": self._HARNESS, "surface": None},
-                {"node_key": self._DEP, "surface": None}])
+                {"node_key": self._HARNESS, "surface": None, "source": sources[self._HARNESS]},
+                {"node_key": self._DEP, "surface": None, "source": sources[self._DEP]}])
 
     def test_a_spec_with_an_invalid_byte_reads_as_its_gate_reads_it(self) -> None:
         """A byte the gate's reader ignores would otherwise certify the dependency under its own

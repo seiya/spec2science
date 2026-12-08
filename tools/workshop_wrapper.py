@@ -728,6 +728,14 @@ def _op_self_test(ctx: WrapperContext, args: Mapping[str, Any],
     return outcome | {"self_test_id": row["self_test_id"]}
 
 
+def run_self_test(ctx: WrapperContext) -> dict[str, Any]:
+    """`self_test` called by the host itself rather than by a leaf (issue #788 §1 PR-3): the
+    conductor's re-measurement of an earlier output (`Conductor._host_remeasure_turn`), one
+    call on a tree no leaf holds, so it takes no lock, counts against no wrapper-call bound, and
+    has no endpoint whose stop would need a process group. The same operation, the same row."""
+    return _op_self_test(ctx, {}, None)
+
+
 def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[str, Any]:
     from tools import self_test
     from tools.primary_evidence import base_case_ids

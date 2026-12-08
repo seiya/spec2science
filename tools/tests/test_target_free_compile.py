@@ -189,7 +189,7 @@ class DerivationKeyTests(unittest.TestCase):
             gen = json.loads((repo / refs["source_meta"]).read_text())["derivation_inputs"]
             self.assertEqual(gen["harness"]["node_key"], harness_nk)
             self.assertEqual([c["node_key"] for c in gen["closure"]], [harness_nk])
-            self.assertEqual(set(gen["closure"][0]), {"node_key", "surface"})
+            self.assertEqual(set(gen["closure"][0]), {"node_key", "surface", "source"})
             build = json.loads((repo / refs["binary_meta"]).read_text())["derivation_inputs"]
             self.assertEqual([c["node_key"] for c in build["closure"]], [harness_nk])
             # The selected consumer chain stands on the certified harness.

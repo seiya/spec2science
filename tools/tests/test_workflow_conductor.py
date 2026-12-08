@@ -15741,14 +15741,17 @@ class WriteMakefileTest(unittest.TestCase):
             self.assertEqual([b["output_hash"] for b in bound],
                              [e["source"] for e in derivation["derivation_inputs"]["closure"]])
             self.assertEqual(len(bound), 3)  # the target's harness, base and mid
-            # A generate key binds each member's surface and no source: the binding is the
-            # resolver's selection of the same members (issue #574).
+            # A generate key binds each member's surface and its source (issue #788 §1 PR-3),
+            # and the binding is the resolver's selection of the same members: the source the
+            # key bound is the one staged.
             derivation = c._phase_derivation(refs, "generate")
             bound = c._phase_closure_bindings[(refs.node_key, "generate")]
             self.assertEqual([b["node_key"] for b in bound],
                              [e["node_key"] for e in derivation["derivation_inputs"]["closure"]])
             self.assertEqual(set(derivation["derivation_inputs"]["closure"][0]),
-                             {"node_key", "surface"})
+                             {"node_key", "surface", "source"})
+            self.assertEqual([b["output_hash"] for b in bound],
+                             [e["source"] for e in derivation["derivation_inputs"]["closure"]])
             resolver = c._resolver()
             self.assertEqual([b["output_hash"] for b in bound],
                              [resolver.select(b["node_key"], "generate").output_hash

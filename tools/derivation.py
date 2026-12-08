@@ -62,7 +62,11 @@ from typing import Any, NamedTuple
 #: v3 (issue #574): the compile key lost `closure[]`; the generate `closure[]` carries each member's
 #: published surface and no output hash; `dependency_surface` is the canonical §5.1 form; the
 #: tuples carry per-phase reader contracts and no `"pure"` token.
-DERIVATION_KEY_VERSION = 3
+#: v4 (issue #788 §1 PR-3): every generate `closure[]` entry carries the member's certified
+#: generate output hash (`source`) beside its surface — Generate builds and self-tests against
+#: the dependencies' implementations, so its result depends on them (reversing #574's
+#: surface-only choice for this key).
+DERIVATION_KEY_VERSION = 4
 
 #: The version of the eligible-output selection policy (`select_eligible`). v1 = the latest
 #: attempt among the eligible outputs of one key. A performance-aware policy is the `Tune`
@@ -110,7 +114,9 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
     the node key, as `Conductor._bundle_shape` reads it, never off the IR. The other steps
     ignore `node_key`. `generate` without a node key raises: with a default, a caller that
     forgot it would stamp and select a harness node under the default reviewer's version, and a
-    harness reviewer bump would leave that row standing.
+    harness reviewer bump would leave that row standing. Its last member is the self-test
+    contract (`self_test.SELF_TEST_VERSION`, issue #788 §1): a Generate output is accepted only
+    under it, so a change to what the self-test measures re-derives every Generate.
 
     Resolved lazily (the import is of a module that must not be imported by this one at load
     time for the runtime's own import order), so a test that patches a constant sees its patch.
@@ -126,9 +132,11 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
         if not (isinstance(node_key, str) and node_key.strip()):
             raise ValueError("transformation_tuple: the generate tuple is per reviewer shape "
                              "and needs the node key")
+        from tools.self_test import SELF_TEST_VERSION
         harness = node_key.split("/", 1)[0].strip() == "infrastructure"
         return (GENERATE_VERIFY_HARNESS_CONTRACT_VERSION if harness
-                else GENERATE_VERIFY_CONTRACT_VERSION, RENDER_VERSION)
+                else GENERATE_VERIFY_CONTRACT_VERSION, RENDER_VERSION,
+                f"self-test-{SELF_TEST_VERSION}")
     if step == "build":
         return (BUILD_VERSION,)
     if step == "validate":
