@@ -705,9 +705,7 @@ def _codex_reading(case) -> None:
     """Put `case`'s fake on a `codex_cli` reading entry of its pair: the thread a launch emits
     is the one it resumed, else `thread-<arid>` (what `_ReviewerFake` recorded)."""
     case.c.llm_config = _codex_config(case.repo, case.PHASE, case.SUBSTEP)
-    # The homes OUTSIDE /tmp, as production's `~/.spec2science/homes` is: a codex reading lineage
-    # whose home a codex shell can write is refused (`_codex_shell_writable_root`).
-    homes = tempfile.TemporaryDirectory(dir="/var/tmp")
+    homes = tempfile.TemporaryDirectory()
     case.addCleanup(homes.cleanup)
     case.c.homes = Path(homes.name).resolve() / "homes"
     case.c._session_id_for_child = (  # type: ignore[assignment]
@@ -1056,26 +1054,6 @@ class _CodexCutReadRows:
                 self.assertEqual(row["failure_category"], wc.WORKSHOP_ROLLOUT_UNREADABLE)
                 self.assertIsNone(row["cut_outputs"])
 
-    def test_a_lineage_home_a_codex_shell_can_write_is_refused_before_a_launch(self) -> None:
-        """Codex keeps /tmp writable to the leaf's shell, so a home there would let the leaf
-        edit the rollout the refusal reads: the lineage is refused before any launch."""
-        self.c.homes = Path(tempfile.mkdtemp(dir="/tmp")) / "homes"
-        self.addCleanup(shutil.rmtree, self.c.homes.parent, True)
-        self.assertIsNotNone(wc._codex_shell_writable_root(self.c.homes))
-        outcome = self.run_substep()
-        self.assertEqual((outcome.status, outcome.leaf_returncode, outcome.infra_error[0]),
-                         ("fail", 1, "workshop_lineage_setup_failed"))
-        self.assertIn("a codex leaf's shell can write", outcome.infra_error[1])
-        self.assertEqual(getattr(self.c, "spawns", []), [])
-        self.assertIsNone(wc._codex_shell_writable_root(Path("/var/tmp/x")))
-        # Each root on its own: /tmp whatever the temp dir is, and the temp dir wherever it is.
-        elsewhere = Path(tempfile.mkdtemp(dir="/var/tmp")).resolve()
-        self.addCleanup(shutil.rmtree, elsewhere, True)
-        with mock.patch.object(wc.tempfile, "gettempdir", lambda: str(elsewhere)):
-            self.assertEqual(wc._codex_shell_writable_root(Path("/tmp/a/b")), Path("/tmp"))
-            self.assertEqual(wc._codex_shell_writable_root(elsewhere / "h"), elsewhere)
-            self.assertIsNone(wc._codex_shell_writable_root(Path("/var/tmp/x")))
-
     def test_an_absent_capture_fails_closed(self) -> None:
         self.c.leaf_actions = [_reads(commands=None, then=_writes(self.OUTPUT, self.passing()))]
         outcome = self.run_substep()
@@ -1421,7 +1399,7 @@ class LaunchShapeTests(unittest.TestCase):
                 self.assertNotIn("mcp_servers", joined)
                 self.assertIn('approval_policy="never"', argv)
                 self.assertIn("features.apps=false", argv)
-                self.assertIn("workspace-write", joined)
+                self.assertIn('sandbox_mode="danger-full-access"', argv)
 
     def test_the_codex_reading_overrides_name_no_wrapper(self) -> None:
         self.assertEqual(leaf_contract.codex_workshop_overrides(None, reading=True),

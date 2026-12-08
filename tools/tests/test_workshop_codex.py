@@ -357,24 +357,24 @@ class CodexLeafCommandTests(unittest.TestCase):
     def test_the_cold_and_warm_argv(self) -> None:
         overrides = ["--config", 'approval_policy="never"', "--config", "features.apps=false",
                      "--config", 'web_search="disabled"',
-                     "--config", 'mcp_servers.wrapper.url="http://127.0.0.1:4242/mcp"',
-                     "--config", 'mcp_servers.wrapper.default_tools_approval_mode="approve"']
+                     "--config", 'mcp_servers.wrapper.url="http://127.0.0.1:4242/mcp"']
         self.assertEqual(
             wc.Conductor.leaf_command(self.c, self.entry, session_id="s", mcp_config_json=_MCP),
             ["codex", "exec", "--model", "gpt-x", "--config", 'model_reasoning_effort="medium"',
-             "--ignore-rules", "--sandbox", "workspace-write", "--skip-git-repo-check",
+             "--ignore-rules", "--config", 'sandbox_mode="danger-full-access"',
+             "--skip-git-repo-check",
              *overrides, "--json", "-"])
         self.assertEqual(
             wc.Conductor.leaf_command(self.c, self.entry, session_id="s",
                                       resume_session_id="thread-1", mcp_config_json=_MCP),
             ["codex", "exec", "resume", "--model", "gpt-x", "thread-1",
              "--config", 'model_reasoning_effort="medium"', "--ignore-rules",
-             "--config", 'sandbox_mode="workspace-write"', "--skip-git-repo-check",
+             "--config", 'sandbox_mode="danger-full-access"', "--skip-git-repo-check",
              *overrides, "--json", "-"])
 
     def test_the_reading_cold_and_warm_argv(self) -> None:
         """A judging substep's READING lineage (step 3 PR-J2): the producing argv without the
-        wrapper's two `mcp_servers.wrapper.*` overrides, cold and on resume."""
+        wrapper's `mcp_servers.wrapper.url` override, cold and on resume."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name) / "llm_codex_reading.yaml"
@@ -391,14 +391,15 @@ class CodexLeafCommandTests(unittest.TestCase):
         self.assertEqual(
             wc.Conductor.leaf_command(c, entry, session_id="s", reading=True),
             ["codex", "exec", "--model", "gpt-x", "--config", 'model_reasoning_effort="medium"',
-             "--ignore-rules", "--sandbox", "workspace-write", "--skip-git-repo-check",
+             "--ignore-rules", "--config", 'sandbox_mode="danger-full-access"',
+             "--skip-git-repo-check",
              *overrides, "--json", "-"])
         self.assertEqual(
             wc.Conductor.leaf_command(c, entry, session_id="s", resume_session_id="thread-1",
                                       reading=True),
             ["codex", "exec", "resume", "--model", "gpt-x", "thread-1",
              "--config", 'model_reasoning_effort="medium"', "--ignore-rules",
-             "--config", 'sandbox_mode="workspace-write"', "--skip-git-repo-check",
+             "--config", 'sandbox_mode="danger-full-access"', "--skip-git-repo-check",
              *overrides, "--json", "-"])
 
     def test_the_entry_and_the_endpoint_must_agree(self) -> None:

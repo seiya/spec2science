@@ -753,13 +753,12 @@ def codex_workshop_overrides(mcp_config_json: str | None, *,
     - `mcp_servers.wrapper.url="<url>"`: the wrapper's streamable-HTTP endpoint for this launch,
       the per-launch twin of claude's `--mcp-config` (`initialize`, `tools/list` and
       `tools/call` reach `tools/workshop_mcp.py`; no `features.*` flag is needed for it).
-    - `mcp_servers.wrapper.default_tools_approval_mode="approve"`: an MCP tool call needs
-      approval under every policy, and under `approval_policy="never"` nobody can give it, so
-      without this every wrapper call fails with "MCP tool call requires approval, but approval
-      policy is never" (measured; `"auto"` fails the same way). It is the twin of claude's
-      `--allowedTools mcp__wrapper`.
     - `approval_policy="never"`: no command or patch waits for an approver (`codex exec`'s own
-      default, pinned rather than inherited).
+      default, pinned rather than inherited), and a command that asks to escalate is refused
+      (MX3). Under `sandbox_mode="danger-full-access"` (issue #795) a wrapper call needs no
+      per-server approval override: it reaches the wrapper without one (measured on
+      codex-cli 0.174.0, MX2 and MX5). Were a later CLI to ask for approval again, every
+      wrapper call would fail, which MX2 shows red.
     - `features.apps=false`: the CLI otherwise starts its own `codex_apps` MCP client, which
       connects to the vendor's connector service with the operator's credential at every
       launch (measured: an `initialize` refused with HTTP 451 from outside the loopback) — an
@@ -798,8 +797,7 @@ def codex_workshop_overrides(mcp_config_json: str | None, *,
     return ["--config", 'approval_policy="never"',
             "--config", "features.apps=false",
             "--config", 'web_search="disabled"',
-            "--config", f"{server}.url={json.dumps(url)}",
-            "--config", f'{server}.default_tools_approval_mode="approve"']
+            "--config", f"{server}.url={json.dumps(url)}"]
 
 
 # --------------------------------------------------------------------------------------

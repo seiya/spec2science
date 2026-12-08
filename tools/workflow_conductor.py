@@ -2473,20 +2473,6 @@ def _parse_codex_line(line: str) -> dict[str, Any] | None:
     return event if isinstance(event, dict) else None
 
 
-def _codex_shell_writable_root(path: Path) -> Path | None:
-    """The root a codex leaf's own `workspace-write` sandbox keeps writable that `path` lies
-    under, or None. Codex keeps `/tmp` (and the process's temporary directory) writable to the
-    shell, so a lineage home there is writable to the leaf (measured, `docs/ORCHESTRATION.md`
-    §workshop leaf "On `codex_cli`"), its rollout included — which a codex reading lineage's
-    cut-read check reads as the record of what the model received (issue #547)."""
-    target = Path(os.path.realpath(path))
-    for root in (Path("/tmp"), Path(tempfile.gettempdir())):
-        resolved = Path(os.path.realpath(root))
-        if target == resolved or resolved in target.parents:
-            return resolved
-    return None
-
-
 def _codex_command_output(line: str, event: dict[str, Any] | None,
                           commands: list[tuple[str, int]]) -> None:
     """Append what one codex JSONL line says a command printed: `(command, bytes)` for an
@@ -4229,15 +4215,16 @@ class Conductor:
         # flag; the reasoning level is a config override on both subcommands.
         effort_flags = (["--config", f'model_reasoning_effort="{entry.effort}"']
                         if entry.effort else [])
-        # codex's `workspace-write` sandbox: its shell and patch tool write inside the
-        # working directory, which the lineage profile makes the tree (issue #534 step 2
-        # PR-2), and the wrapper's endpoint on a producing launch
-        # (`leaf_contract.codex_workshop_overrides`). No `--output-schema` (issue #230: codex-cli
-        # sends it with `strict: true` hardcoded). `--skip-git-repo-check`: the tree is not
-        # a git checkout, and codex refuses an untrusted non-git cwd before any API call
-        # without it (measured on codex-cli 0.154.0, rc 1). `codex exec resume` has no
-        # `--sandbox`, so resume re-pins the policy through the `sandbox_mode` override both
-        # subcommands share; passing `--sandbox` there aborts the turn at argv parsing.
+        # codex's own sandbox is off (`danger-full-access`): on Linux it is a second bwrap,
+        # which needs a user namespace nested in the lineage's, and an AppArmor-restricted
+        # host or a container refuses that, so every shell command failed (issue #795). The
+        # lineage profile (`codex_workshop_profile_kwargs`) is the one layer: the shell writes
+        # the tree, the lineage's `config/` and its TMPDIR, and nothing under the checkout.
+        # One spelling on both subcommands, the `sandbox_mode` override: `codex exec resume`
+        # has no `--sandbox`. No `--output-schema` (issue #230: codex-cli sends it with
+        # `strict: true` hardcoded). `--skip-git-repo-check`: the tree is not a git checkout,
+        # and codex refuses an untrusted non-git cwd before any API call without it (measured
+        # on codex-cli 0.154.0, rc 1).
         # `-` is the documented stdin sentinel for the positional prompt on BOTH
         # subcommands; an omitted positional on `resume` would be read as the session id.
         from tools.leaf_contract import codex_workshop_overrides
@@ -4245,10 +4232,10 @@ class Conductor:
         if resume_session_id:
             return [*base, "exec", "resume", "--model", model, resume_session_id,
                     *effort_flags, "--ignore-rules",
-                    "--config", 'sandbox_mode="workspace-write"',
+                    "--config", 'sandbox_mode="danger-full-access"',
                     "--skip-git-repo-check", *overrides, "--json", "-"]
         return [*base, "exec", "--model", model, *effort_flags,
-                "--ignore-rules", "--sandbox", "workspace-write",
+                "--ignore-rules", "--config", 'sandbox_mode="danger-full-access"',
                 "--skip-git-repo-check", *overrides, "--json", "-"]
 
     @staticmethod
@@ -8314,23 +8301,11 @@ class Conductor:
                       child_arid: str) -> None:
             """Start the cold launch's lineage, seeded from the current seeds and, for a cold
             REUSE, the `prior` lineage's snapshot. Raises on a host precondition; the loop
-            routes it fail_closed. A codex READING lineage whose home a codex shell can write
-            is such a precondition (`_codex_shell_writable_root`): the host decides from its
-            rollout, which the leaf must not be able to edit."""
+            routes it fail_closed."""
             seeds = self.conductor._workshop_seeds(self.refs, pure_context, request, self.spec)
             self.lineage = self.conductor._open_workshop_lineage(
                 self.refs, self.entry, child_arid, seeds, self.prior, self.spec)
             self.prior = None
-            if self.reading and self.lineage.paths.backend == "codex":
-                writable = _codex_shell_writable_root(Path(self.lineage.paths.home))
-                if writable is not None:
-                    from tools.workshop_tree import end_lineage
-                    end_lineage(self.lineage.paths, "superseded")
-                    raise RuntimeError(
-                        f"the lineage home {self.lineage.paths.home} is under {writable}, which "
-                        "a codex leaf's shell can write: a codex reading lineage's rollout would "
-                        "not be a record the leaf cannot edit (issue #547). Point "
-                        "SPEC2SCIENCE_WORKFLOW_HOMES_ROOT outside it, or unset it")
 
         def home_gone(self) -> None:
             """The lineage's home is gone: nothing to resume and no snapshot to seed from. Its
@@ -9206,8 +9181,8 @@ class Conductor:
     def _codex_cut_reads(self, turn: Conductor._WorkshopTurn, child_arid: str, entry: Any,
                          paths: Any) -> tuple[list[str], str | None]:
         """What one codex reading launch read past its budget (issue #547), as finding lines,
-        and why its rollout could not be read (None when it could). Two records the leaf's own
-        script cannot edit: the host's capture of each command's whole output
+        and why its rollout could not be read (None when it could). Two records: the host's
+        capture, which the leaf's own script cannot edit, of each command's whole output
         (`_WorkshopTurn.command_outputs`), where a command over `CODEX_EXEC_OUTPUT_BUDGET_BYTES`
         could not have reached the model whole at the default budget; and the rollout of the
         launch's thread (`codex_rollout.scan_launch`), where a text the model received holds
@@ -9224,8 +9199,9 @@ class Conductor:
                  for command, size in (outputs or ()) if size > CODEX_EXEC_OUTPUT_BUDGET_BYTES]
         if outputs is None:
             return lines, "no per-command capture of the launch"
-        # The rollout lives under the lineage home, which `open_cold` refused before the launch
-        # if a codex shell could write it.
+        # The rollout lives in the lineage's `config/`, writable to the leaf's shell: a leaf
+        # that strips the cut marks from it passes this check (an accepted residual,
+        # issue #795, `docs/ORCHESTRATION.md` §workshop leaf).
         scan = scan_launch(Path(paths.config), self._session_id_for_child(child_arid, entry))
         if scan.reason is not None:
             return lines, scan.reason
@@ -15733,8 +15709,8 @@ class Conductor:
         except (SandboxEnforcementError, OSError, RuntimeError, ValueError) as exc:
             # The host could not set up, record or launch the sandboxed diagnostician — an
             # unbuildable profile (SandboxEnforcementError), a missing binary (OSError), a
-            # record-launch that refused or a lineage precondition (RuntimeError: a codex
-            # reading home a codex shell can write, `WorkshopSetupFailed`), a lineage the host
+            # record-launch that refused or a lineage precondition (RuntimeError,
+            # `WorkshopSetupFailed`), a lineage the host
             # cannot lay out or read (ValueError: `_workshop_backend`, `LineagePaths`,
             # `read_lineage_record`, `end_lineage` — the reviewer loop folds the same setup
             # with `except Exception`). The diagnostician is a best-effort recovery leaf, so an

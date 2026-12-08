@@ -57,7 +57,7 @@
 #
 # Every LLM leaf is a WORKSHOP leaf (issue #534) and works in a host-seeded tree. The two
 # producing substeps, `compile.generate` and `generate.generate`, edit that tree with codex's own
-# shell and patch tools, inside its `workspace-write` sandbox, and ask the host for the
+# shell and patch tools, inside the lineage's sandbox, and ask the host for the
 # operations of their substep (`generate.generate`: derive, compile, syntax-check, run;
 # `compile.generate`: check the WHOLE IR the way `Compile.static` will). Their entries state both
 # bounds, `max_wrapper_calls` (wrapper calls per lineage: its cold launch and resumes) and

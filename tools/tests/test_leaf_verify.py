@@ -680,9 +680,7 @@ class PureVerifySubstepTests(unittest.TestCase):
                 refs = _verify_node(repo)
                 c = _reviewer_conductor(repo, [], llm_config=_cfg(
                     "codex", agent_model="gpt-6.1-sol"))
-                # The homes OUTSIDE /tmp, as production's are: a codex reading lineage whose
-                # home a codex shell can write is refused (`_codex_shell_writable_root`).
-                homes = tempfile.TemporaryDirectory(dir="/var/tmp")
+                homes = tempfile.TemporaryDirectory()
                 self.addCleanup(homes.cleanup)
                 c.homes = Path(homes.name).resolve() / "homes"
                 # The thread the launch emitted (what the fake recorded), as the session index

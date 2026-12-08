@@ -7658,8 +7658,8 @@ REQUIRED_LAUNCH_CHECKS_BY_BACKEND: dict[str, frozenset[str]] = {
 # Every option `Conductor.leaf_command` puts on a codex warm-resume argv (a workshop lineage's
 # resume, the one codex resume since issue #534 PR-J4-b), checked against
 # `codex exec resume --help` by the `codex_exec_resume` probe. The `exec` and `exec resume`
-# subcommands do NOT take the same options — notably `resume` has no `--sandbox`, so the
-# `workspace-write` policy is re-pinned there via `--config sandbox_mode=...` instead. Probing
+# subcommands do NOT take the same options — notably `resume` has no `--sandbox`, so both
+# subcommands set the sandbox policy through `--config sandbox_mode=...` (issue #795). Probing
 # the `exec` help alone would pass on a CLI where the resume argv aborts at parsing, before any
 # `thread.started`, turning every repair turn into a transport death. Keep this in sync with
 # the resume branch of `leaf_command` (a suite row asserts the emitted option set equals this
@@ -11873,10 +11873,9 @@ def probe_execution_platform(
     can_launch_agents = _all_strict_boolean_probe_checks_pass(checks)
     if backend_token == "codex":
         # The codex hooks FEATURE check, and the committed-hook-file check beside it, went
-        # with the leaf's hook layer in Z4 (issue #171). A pure codex leaf is confined by the
-        # read-only bwrap profile plus `--sandbox read-only` / `sandbox_mode="read-only"`;
-        # it carries no hooks, so a CLI with the feature off changes
-        # nothing about it. The home-writable probe stays — the private CODEX_HOME still holds
+        # with the leaf's hook layer in Z4 (issue #171). A codex leaf is confined by the
+        # lineage's bwrap profile alone, its own sandbox off (issue #795); it carries no
+        # hooks, so a CLI with the feature off changes nothing about it. The home-writable probe stays — the private CODEX_HOME still holds
         # the untrusted marker and the bound credential.
         codex_home_check = _probe_codex_home_writable()
         checks.append(codex_home_check)
