@@ -19651,6 +19651,33 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             meta.write_text(json.dumps(doc), encoding="utf-8")
             self.assertIsNone(self._remeasure_candidate(repo_root),
                               "a surface that moved is regenerated, not re-measured")
+        with tempfile.TemporaryDirectory() as tmp:
+            # An output stamped before PR-3 — closure entries without `source`, a generate
+            # transformation without the self-test member — is regenerated, not re-measured
+            # (`docs/RUNBOOK.md`'s one-time cost): only the transformation tells the old stamp
+            # from one this rule wrote, since its inputs equal the stripped current inputs.
+            from tools import derivation as d
+            repo_root = Path(tmp)
+            self._seed(repo_root)
+            self._recertify_dep(repo_root, model_text=new_model)
+            meta = next((repo_root / "workspace" / "pipelines").glob(
+                "component__dep_b__0.1.0/*/*/source/*/source_meta.json"))
+            doc = json.loads(meta.read_text(encoding="utf-8"))
+            for entry in doc["derivation_inputs"]["closure"]:
+                entry.pop("source")
+            current = d.transformation_tuple
+            with mock.patch.object(d, "transformation_tuple",
+                                   lambda step, node_key=None: current(step, node_key)[:-1]):
+                doc["derivation_key"] = ort._derivation_key(
+                    "generate", doc["derivation_inputs"], node_key=self.DEP_B)
+            meta.write_text(json.dumps(doc), encoding="utf-8")
+            self.assertIsNone(self._remeasure_candidate(repo_root),
+                              "a pre-PR-3 output is regenerated, not re-measured")
+            doc["derivation_key"] = ort._derivation_key(
+                "generate", doc["derivation_inputs"], node_key=self.DEP_B)
+            meta.write_text(json.dumps(doc), encoding="utf-8")
+            self.assertIsNotNone(self._remeasure_candidate(repo_root),
+                                 "control: the same stamp under the current transformation")
 
     def test_an_identical_source_under_a_new_certification_moves_nothing(self) -> None:
         """The other direction: a re-certification of `dep_a` that reproduces its source byte

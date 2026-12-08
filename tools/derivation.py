@@ -62,11 +62,12 @@ from typing import Any, NamedTuple
 #: v3 (issue #574): the compile key lost `closure[]`; the generate `closure[]` carries each member's
 #: published surface and no output hash; `dependency_surface` is the canonical §5.1 form; the
 #: tuples carry per-phase reader contracts and no `"pure"` token.
-#: v4 (issue #788 §1 PR-3): every generate `closure[]` entry carries the member's certified
-#: generate output hash (`source`) beside its surface — Generate builds and self-tests against
-#: the dependencies' implementations, so its result depends on them (reversing #574's
-#: surface-only choice for this key).
-DERIVATION_KEY_VERSION = 4
+#: Not bumped by issue #788 §1 PR-3, which gave every generate `closure[]` entry the member's
+#: certified generate output hash (`source`) beside its surface: the version is a member of
+#: EVERY step's key, so a bump would re-derive each Compile too (a producer leaf per node), and
+#: the generate keys move without it — the closure entries changed shape and the generate
+#: transformation gained the self-test contract.
+DERIVATION_KEY_VERSION = 3
 
 #: The version of the eligible-output selection policy (`select_eligible`). v1 = the latest
 #: attempt among the eligible outputs of one key. A performance-aware policy is the `Tune`
