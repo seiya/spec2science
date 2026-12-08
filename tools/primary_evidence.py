@@ -172,16 +172,16 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import contextvars
 import copy
-import itertools
 import json
 import math
 import os
 import re
 import sys
 import tempfile
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -296,6 +296,15 @@ class UndefinedValueError(PrimaryEvidenceError):
 #: mismatch, a non-finite literal) still refuses the entry.
 _UNDEFINED_AS_ONE: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "_UNDEFINED_AS_ONE", default=False)
+
+#: The shapes `take` (grammar 8) made, in the evaluation under way, of an array a reduction
+#: admits (a captured shape, or one recorded here): a one-cell state taken at an index reduces
+#: (issue #803). Recorded per evaluation rather than derived from the captured shapes, because
+#: deleting an axis of one capture can give the shape of a field the host left unexpanded beside
+#: another capture of the case (`[4, 3, 1]` from `[4, 3, 5, 1]` beside `[4, 3, 5]`). One
+#: predicate's binds and `expr` share it (`_taken_scope`); None outside one.
+_TAKEN_SHAPES: contextvars.ContextVar[set[tuple[int, ...]] | None] = contextvars.ContextVar(
+    "_TAKEN_SHAPES", default=None)
 
 
 # --------------------------------------------------------------------------------- grammar
@@ -988,9 +997,8 @@ class CaseEnv(NamedTuple):
     can answer them; ``state_rank`` is the highest rank among the snapshot variables (a
     coordinate's rank unless its entry names another), None when not known, and lets a
     reduction tell a sampled field's leading axis from a state axis;
-    ``captured_shapes`` are the shapes of the case's captured arrays and every shape `take`
-    makes of one (`_captured_subshapes`), and let a reduction tell a state with an axis of
-    extent 1 from a field the coordinates did not expand."""
+    ``captured_shapes`` are the shapes of the case's captured arrays, and let a reduction tell a
+    state with an axis of extent 1 from a field the coordinates did not expand."""
     case_id: str
     initial: dict[str, Any] | None   # variable -> float | ndarray (the time variable included)
     final: dict[str, Any]
@@ -1514,16 +1522,7 @@ def load_case_env(run_dir: Path, case: dict[str, Any], schema: dict[str, Any],
                        lambda: _load_restart_points(captures, case_id, variables, tv, final,
                                                     zero)),
                    derived=_state_shaped_derived(derived, shape_of, ranks), state_rank=rank,
-                   captured_shapes=_captured_subshapes(np.shape(v) for v in final.values()))
-
-
-def _captured_subshapes(shapes: Iterable[tuple[int, ...]]) -> frozenset[tuple[int, ...]]:
-    """Each shape with every shape left by deleting some of its axes: what a chain of `take`s
-    (grammar 8) makes of a captured array, so a one-cell state taken at an index still reduces
-    (issue #803). Deleting an axis makes no extent 1 that the capture did not have."""
-    return frozenset(tuple(shape[i] for i in kept) for shape in shapes
-                     for k in range(len(shape) + 1)
-                     for kept in itertools.combinations(range(len(shape)), k))
+                   captured_shapes=frozenset(np.shape(v) for v in final.values()))
 
 
 # ------------------------------------------------------------------------------ evaluation
@@ -1561,8 +1560,8 @@ def _reducible(name: str, value: Any, srank: int | None = None,
     """A reduction over an array with an extent-1 axis (a coordinate the host could not
     expand to the state's shape) would count one cell where the state has a whole row; it is
     refused rather than valued, unless those are the extents of an array the case captured
-    (``captured_shapes``: a case at the smallest valid grid, issue #589 PR-3), or of one a
-    `take` made of such an array (issue #803). The leading axis of a field one rank
+    (``captured_shapes``: a case at the smallest valid grid, issue #589 PR-3), or of an array
+    a `take` made of such an array in this evaluation (`_TAKEN_SHAPES`, issue #803). The leading axis of a field one rank
     above the state (``srank``: a `history.*` field's samples) is not a state axis and may have
     extent 1. A
     reduction over an EMPTY array — an empty history or series — is refused too: `sum` would
@@ -1573,7 +1572,8 @@ def _reducible(name: str, value: Any, srank: int | None = None,
             f"{name}(): reduction over an empty array of shape {list(shape)} (an empty "
             "history or series: no sample was written, or no step was committed)")
     state_axes = shape[1:] if srank and len(shape) == srank + 1 else shape
-    if len(shape) >= 2 and 1 in state_axes and tuple(state_axes) not in captured_shapes:
+    if (len(shape) >= 2 and 1 in state_axes and tuple(state_axes) not in captured_shapes
+            and tuple(state_axes) not in (_TAKEN_SHAPES.get() or ())):
         raise PrimaryEvidenceError(
             f"{name}(): reduction over a field of shape {list(shape)} with an extent-1 axis "
             "(a coordinate the host could not expand to the state's shape, or an array of "
@@ -1727,7 +1727,14 @@ def _call(name: str, args: list[Any], srank: int | None = None,
                     raise PrimaryEvidenceError(f"roll(): shift {fs!r} is not an integer")
                 ints.append(int(fs))
             return np.roll(arr, tuple(ints), axis=tuple(range(arr.ndim)))
-        if name in ("transpose", "flip", "coarsen", "take"):
+        if name == "take":
+            out = _array_first(name, args)
+            taken = _TAKEN_SHAPES.get()
+            if taken is not None and (np.shape(args[0]) in captured_shapes
+                                      or np.shape(args[0]) in taken):
+                taken.add(np.shape(out))
+            return out
+        if name in ("transpose", "flip", "coarsen"):
             return _array_first(name, args)
     raise PrimaryEvidenceError(f"function {name!r} is not admitted")  # unreachable past parse
 
@@ -1895,7 +1902,8 @@ def evaluate(tree: ast.Expression, env: CaseEnv, *, at_envs: dict[str, CaseEnv] 
     ``comparand_env`` (the same case in the comparand run), and raises when none is given.
     Returns a float or a float64 array. Raises only `PrimaryEvidenceError`."""
     try:
-        return _eval_node(tree.body, env, at_envs or {}, binds or {}, comparand_env)
+        with _taken_scope():
+            return _eval_node(tree.body, env, at_envs or {}, binds or {}, comparand_env)
     except PrimaryEvidenceError:
         raise   # already named by this module (and a ValueError subclass: keep it verbatim)
     except ZeroDivisionError as exc:
@@ -1904,6 +1912,20 @@ def evaluate(tree: ast.Expression, env: CaseEnv, *, at_envs: dict[str, CaseEnv] 
     except _ARITHMETIC_ERRORS as exc:
         raise PrimaryEvidenceError(
             f"evaluation failed: {type(exc).__name__}: {str(exc)[:200]}") from None
+
+
+@contextlib.contextmanager
+def _taken_scope() -> Iterator[None]:
+    """Open a `_TAKEN_SHAPES` record unless one is open: one predicate's binds and `expr` share
+    one (a bind's `take` reduces in `expr`); an `evaluate` outside one gets its own."""
+    if _TAKEN_SHAPES.get() is not None:
+        yield
+        return
+    token = _TAKEN_SHAPES.set(set())
+    try:
+        yield
+    finally:
+        _TAKEN_SHAPES.reset(token)
 
 
 def evaluate_binds(bind: Any, env: CaseEnv, at_envs: dict[str, CaseEnv],
@@ -2170,9 +2192,10 @@ def evaluate_primary_predicates(ir: dict[str, Any], run_dir: Path, *,
                         if record["kind"] != "structural":
                             record["kind"] = "physics"
                         break
-                    binds = evaluate_binds(pred.get("bind"), env, at_envs, cenv, reached)
-                    value = _scalar(evaluate(tree, env, at_envs=at_envs, binds=binds,
-                                             comparand_env=cenv), f"{loc}.expr")
+                    with _taken_scope():
+                        binds = evaluate_binds(pred.get("bind"), env, at_envs, cenv, reached)
+                        value = _scalar(evaluate(tree, env, at_envs=at_envs, binds=binds,
+                                                 comparand_env=cenv), f"{loc}.expr")
                     _, rhs = _resolve_value(pred.get("value"), cid)
                     ok = _apply_op(value, op, rhs)
                     record["evaluated"].append({**tag, "case": cid, "value": value, "rhs": rhs,
