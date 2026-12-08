@@ -139,8 +139,8 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # `generate-verify-harness-20` (issue #799): an input-side finding that says `spec.ir.yaml` lacks
 # a value or a requirement quotes, in its `summary`, the IR block where that entry would sit, and
 # is made only when the quoted block lacks it; an empty list or mapping is a declared value. A
-# reviewer on codex gpt-6.2-sol had read `rc_empty: []` and `rc_empty2: [[], []]` in the case's
-# `inputs` and graded their absence `major`, which ended a `dev` run. Not measured before it
+# reviewer on codex gpt-6.2-sol had read `rc_empty: []` and `rc_empty2:` with two `- []` items
+# (block style) in the case's `inputs` and graded their absence `major`, which ended a `dev` run. Not measured before it
 # shipped: one observation, and the cause (length or the empty-list reading) is not told apart.
 GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-20"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
