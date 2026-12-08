@@ -220,10 +220,12 @@ to this document wherever this document is seeded whole.
   - `__read_case(case_id, ok)` reads the file of `case_id` from `case_inputs/` in the directory of
     the kept path (no directory part: the current directory), the whole file whatever its length.
     `ok = true` replaces the loaded case. `ok = false` loads none, so no value of an earlier case
-    remains readable. It is `false` only when the file is absent, when no `__parse_cases` has
+    remains readable. It is `false` exactly when the file is absent, when no `__parse_cases` has
     succeeded, or when the file is not one JSON object or holds a nested object, a string value,
     `true` / `false` / `null`, a non-finite token, a ragged array, an array deeper than 4, a `\`
-    in a key, or a number that does not convert to a finite binary64 value. It never stops the program.
+    in a key, or a number that does not convert to a finite binary64 value. Of a key's bytes only
+    `\` is refused: any other, one RFC 8259 does not admit in a string included, is read as it is.
+    It never stops the program.
   - `__get_real(name)` reads any number token; `__get_int(name)` an integer token (no fraction, no
     exponent) that fits the default integer; `__get_bool(name)` exactly the token `1` (true) or `0` (false);
     `__get_array_r1..r4(name, a)` allocates `a` to the array's extents, the leading array index the

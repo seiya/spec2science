@@ -18404,7 +18404,12 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # named `Validate.judge` (deleted in PR-2); the note is otherwise shorter. Measured
         # 17507. Not trimmed elsewhere: the document is a seed of both `harness`-shape trees, so
         # a trim to fit would be a second leaf-read edit made only for this ceiling.
-        "docs/workflow/RUNNER_OUTPUT_CONTRACT.md": 17600,
+        # Raised 17600->17750 (issue #799 follow-up): §6 states `__read_case`'s refusals as a
+        # closed list, and says a key's bytes other than `\` are read as they are, which
+        # "not one JSON object" would otherwise refuse (two round-1 reviewers found the
+        # harness reviewer could then fault a correct reader either way). Measured 17728;
+        # §6's other sentences were already trimmed to fit 17600 before that.
+        "docs/workflow/RUNNER_OUTPUT_CONTRACT.md": 17750,
         # New (issue #589 PR-1b): the gate guards moved here with the checks ABI bindings' deletion.
         # Measured 39235 and 30421 at this commit.
         # Raised 40000->40100 (issue #724 PR-3): the dependency-dataflow bullet says what the
