@@ -297,6 +297,35 @@ _UNDEFINED_AS_ONE: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "_UNDEFINED_AS_ONE", default=False)
 
 
+class _Taken(np.ndarray):
+    """A value `_reducible` admits whatever its extents: what `take` (grammar 8) made of an
+    admitted array, and what is computed from such values alone (`_carry_mark` decides every
+    result's mark, not numpy's subclass rule). A one-cell state taken at an index reduces
+    (issue #803). The mark travels with the value because the result's shape cannot tell it:
+    deleting an axis of one capture can give the shape of a field the host left unexpanded
+    beside another capture of the case (`[4, 3, 1]` from `[4, 3, 5, 1]` beside `[4, 3, 5]`),
+    and that field stays refused. An unmarked operand is admitted by its shape being a captured
+    one, as `_reducible` admits it alone (issue #589 PR-3)."""
+
+
+def _carry_mark(out: Any, operands: Sequence[Any],
+                captured_shapes: frozenset[tuple[int, ...]]) -> Any:
+    """The mark of an operator's or function's result: `_Taken` when an operand is and every
+    array operand is marked or of a captured shape. An unexpanded field paired with a take
+    (review round 3), or taken at an index a take computed (round 4), is still unexpanded, so
+    its result is unmarked; an unmarked operand with no extent-1 axis puts no 1 in the result,
+    whose shape then admits it unmarked."""
+    if not isinstance(out, np.ndarray) or not (
+            isinstance(out, _Taken) or any(isinstance(a, _Taken) for a in operands)):
+        return out
+    plain = out.view(np.ndarray)
+    for a in operands:
+        if (isinstance(a, np.ndarray) and not isinstance(a, _Taken)
+                and a.shape not in captured_shapes):
+            return plain
+    return plain.view(_Taken)
+
+
 # --------------------------------------------------------------------------------- grammar
 
 class NameRef(NamedTuple):
@@ -1550,7 +1579,8 @@ def _reducible(name: str, value: Any, srank: int | None = None,
     """A reduction over an array with an extent-1 axis (a coordinate the host could not
     expand to the state's shape) would count one cell where the state has a whole row; it is
     refused rather than valued, unless those are the extents of an array the case captured
-    (``captured_shapes``: a case at the smallest valid grid, issue #589 PR-3). The leading axis of a field one rank
+    (``captured_shapes``: a case at the smallest valid grid, issue #589 PR-3), or the value is
+    a `take` of such an array or computed from one (`_Taken`, issue #803). The leading axis of a field one rank
     above the state (``srank``: a `history.*` field's samples) is not a state axis and may have
     extent 1. A
     reduction over an EMPTY array — an empty history or series — is refused too: `sum` would
@@ -1561,7 +1591,8 @@ def _reducible(name: str, value: Any, srank: int | None = None,
             f"{name}(): reduction over an empty array of shape {list(shape)} (an empty "
             "history or series: no sample was written, or no step was committed)")
     state_axes = shape[1:] if srank and len(shape) == srank + 1 else shape
-    if len(shape) >= 2 and 1 in state_axes and tuple(state_axes) not in captured_shapes:
+    if (len(shape) >= 2 and 1 in state_axes and tuple(state_axes) not in captured_shapes
+            and not isinstance(value, _Taken)):
         raise PrimaryEvidenceError(
             f"{name}(): reduction over a field of shape {list(shape)} with an extent-1 axis "
             "(a coordinate the host could not expand to the state's shape, or an array of "
@@ -1715,7 +1746,10 @@ def _call(name: str, args: list[Any], srank: int | None = None,
                     raise PrimaryEvidenceError(f"roll(): shift {fs!r} is not an integer")
                 ints.append(int(fs))
             return np.roll(arr, tuple(ints), axis=tuple(range(arr.ndim)))
-        if name in ("transpose", "flip", "coarsen", "take"):
+        if name == "take":
+            # marked here; `_carry_mark` unmarks it unless the operand is admitted
+            return np.asarray(_array_first(name, args)).view(_Taken)
+        if name in ("transpose", "flip", "coarsen"):
             return _array_first(name, args)
     raise PrimaryEvidenceError(f"function {name!r} is not admitted")  # unreachable past parse
 
@@ -1747,6 +1781,7 @@ def _eval_node(node: ast.AST, env: CaseEnv, at_envs: dict[str, CaseEnv],
                 if not _UNDEFINED_AS_ONE.get():
                     raise
                 out = 1.0
+        out = _carry_mark(out, (left, right), env.captured_shapes)
         return _finite(out, f"operator {sym}", UndefinedValueError)
     if isinstance(node, ast.UnaryOp):
         return -_eval_node(node.operand, env, at_envs, binds, cenv)
@@ -1793,6 +1828,7 @@ def _eval_node(node: ast.AST, env: CaseEnv, at_envs: dict[str, CaseEnv],
             if not _UNDEFINED_AS_ONE.get():
                 raise
             out = 1.0
+        out = _carry_mark(out, args, env.captured_shapes)
         return _finite(out, f"{node.func.id}()", UndefinedValueError)
     raise PrimaryEvidenceError(f"{type(node).__name__} is not admitted")  # unreachable past parse
 

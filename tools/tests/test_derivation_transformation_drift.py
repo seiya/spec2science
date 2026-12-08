@@ -2703,7 +2703,16 @@ PINNED_EXECUTE: dict[str, str] = {
     # capture is not something the tuple's members show; the cost is one `Validate` re-run per
     # certified row, which launches no leaf while the row passes. (`execute_tuple()` against
     # the previous pin: the `tools/case_execution.py` row and no other.)
-    "execute-27": "ba74e0976fcfce1723eb6015af9bc28724e83d9b9223051c6e2a49df8bf49089",
+    # execute-27 re-pinned in place by issue #803: `tools/primary_evidence.py` admits to a
+    # reduction the value a `take` made of an array it admits, and what is computed from it
+    # with no other unadmitted array (`_Taken`, `_carry_mark`), so a reduction over a `take` of a
+    # one-cell state is valued where it was refused. The case-file writer evaluates with no
+    # captured shape, so no `take` there is marked, and no case file and no run moves.
+    # (`execute_tuple()` against main 3887a795's: the `tools/primary_evidence.py` row and no
+    # other.) The digest
+    # `execute-27` shipped with at 3887a795:
+    "execute-27@3887a795": "ba74e0976fcfce1723eb6015af9bc28724e83d9b9223051c6e2a49df8bf49089",
+    "execute-27": "f4d6b8456d14d0fb8e22c4e05d7a9855b4475d8dc51fa9987ce06227ca8bf006",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3034,7 +3043,18 @@ PINNED_VERDICT: dict[str, str] = {
     # `tools/primary_evidence.py` row and no other.) The digest `verdict-24` shipped with at
     # 5ea8e52a:
     "verdict-24@5ea8e52a": "4ea355849a62f92d9c03c3dcd29aa6247ae5acbf6cd298a658accec7a37243b3",
-    "verdict-24": "cbb69c55c7998570dcc1f4f6e8764a008776d8e49c0bb9d4c1da3bea1ae71331",
+    # verdict-24 re-pinned in place by issue #803, for the `tools/primary_evidence.py` change
+    # its execute-27 entry above describes: it only values what was refused, so a record that
+    # evaluated keeps its value.
+    # Measured over every run with a verdict of both Projects (every `runs/*/*/verdict.json`
+    # under a `workspace/pipelines/*/*/*/lineage.json`; sample 764 runs and 18,564 records,
+    # SCALE Project 437 runs and 43,219 records), each against the IR its lineage's `ir_ref`
+    # names in its target's output format, main 3887a795's evaluator against this one: no
+    # record differs (2 sample runs raise the same message at both). (`verdict_tuple()` against
+    # main 3887a795's: the `tools/primary_evidence.py` row and no other.) The digest
+    # `verdict-24` shipped with at 3887a795:
+    "verdict-24@3887a795": "cbb69c55c7998570dcc1f4f6e8764a008776d8e49c0bb9d4c1da3bea1ae71331",
+    "verdict-24": "f559d27e709d5149311143958127bb74bb079d82afb42f380cab5a96f7a48b31",
 }
 
 
