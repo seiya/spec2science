@@ -7624,9 +7624,10 @@ class Conductor:
         # `run_substep` resolves `generate.gate`): the producer's own `entry` may name an HTTP
         # provider, which `record-launch` admits only for a workshop leaf, and no leaf runs
         # here. `entry` bounds the wrapper context, as a leaf's launch would.
-        self.record_launch(child_arid, request, record_entry)
         from tools.workshop_tree import read_lineage_record
+        # Read before the launch is recorded, as a leaf's turn reads it.
         calls_before = int(read_lineage_record(paths).get("wrapper_calls_used") or 0)
+        self.record_launch(child_arid, request, record_entry)
         started = time.monotonic()
         # Through the wrapper's own entry point, as a leaf's call is: it holds the lineage's
         # lock, writes the same record row and returns a failure as a result ("never raises").

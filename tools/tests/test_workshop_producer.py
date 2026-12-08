@@ -1248,6 +1248,33 @@ class RemeasureTests(_SelfTestBase):
         self.assertNotEqual(outcome.leaf_returncode, 0)
         self.assertEqual(getattr(self.c, "spawns", []), [])
 
+    def test_a_host_fault_fails_the_generate_phase_closed(self) -> None:
+        """Through `run_phase` (round 4 of PR-3's review): the host fault's outcome is read as
+        the substep's own failure — the phase decision is `fail_closed`, not a producer
+        restart, and no step result is written."""
+        def broken(ctx, row, on_spawn):
+            raise OSError("seed write failed")
+
+        c = self.c
+        c.leaf_actions = [_writes_bundle]
+        derivation = {"derivation_key": "k", "derivation_inputs": {}, "transformation": ["t"]}
+        with mock.patch("tools.workshop_wrapper._self_test", broken), \
+                mock.patch.object(c, "check_phase_certified", return_value={}), \
+                mock.patch.object(c, "workflow_launch_check", return_value=None), \
+                mock.patch.object(c, "_ensure_fresh_producer_id", return_value=None), \
+                mock.patch.object(c, "_write_lineage", return_value=[]), \
+                mock.patch.object(c, "_write_runner", return_value=None), \
+                mock.patch.object(c, "_phase_derivation", return_value=derivation), \
+                mock.patch.object(c, "_write_dependency_headers", return_value=None):
+            oc = c.run_phase(self.refs, "generate")
+        self.assertEqual(oc.status, "fail", oc)
+        self.assertEqual(oc.decision.action, "fail_closed", oc.decision)
+        self.assertIn("workshop_lineage_setup_failed", oc.decision.reason)
+        self.assertEqual(getattr(c, "spawns", []), [])
+        (request,) = self.requests()
+        self.assertIs(request.get("deterministic"), True)
+        self.assertNotIn("write-step-result", [sub for sub, _ in c.calls])
+
     def test_no_candidate_launches_the_producer(self) -> None:
         self.asked.return_value = None
 
