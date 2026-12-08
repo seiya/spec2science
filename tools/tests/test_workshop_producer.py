@@ -1243,6 +1243,9 @@ class RemeasureTests(_SelfTestBase):
         self.assertEqual(outcome.status, "fail", outcome)
         self.assertEqual(outcome.infra_error[0], "workshop_lineage_setup_failed", outcome)
         self.assertIn("seed write failed", outcome.infra_error[1])
+        # Non-zero: `run_phase` fails the phase closed on it, where a `0` would route the
+        # phase to a producer restart (round 3 of PR-3's review).
+        self.assertNotEqual(outcome.leaf_returncode, 0)
         self.assertEqual(getattr(self.c, "spawns", []), [])
 
     def test_no_candidate_launches_the_producer(self) -> None:

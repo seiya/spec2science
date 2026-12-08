@@ -7625,6 +7625,8 @@ class Conductor:
         # provider, which `record-launch` admits only for a workshop leaf, and no leaf runs
         # here. `entry` bounds the wrapper context, as a leaf's launch would.
         self.record_launch(child_arid, request, record_entry)
+        from tools.workshop_tree import read_lineage_record
+        calls_before = int(read_lineage_record(paths).get("wrapper_calls_used") or 0)
         started = time.monotonic()
         # Through the wrapper's own entry point, as a leaf's call is: it holds the lineage's
         # lock, writes the same record row and returns a failure as a result ("never raises").
@@ -7637,9 +7639,10 @@ class Conductor:
         return self._WorkshopTurn(
             proc, None, None, None,
             _leaf_usage_row(proc, record_entry, deterministic=True),
-            # One wrapper call: the `self_test` above, counted against the lineage like a
-            # leaf's.
-            started, None, False, 1, None,
+            # The wrapper calls the lineage record counted for it, as for a leaf's turn.
+            started, None, False,
+            int(read_lineage_record(paths).get("wrapper_calls_used") or 0) - calls_before,
+            None,
             leaf_wall_s=round(time.monotonic() - started, 3), wrapper_context=ctx), outcome
 
     @staticmethod
@@ -8691,15 +8694,16 @@ class Conductor:
                 # leaf ran, but its lineage holds the bundle the findings are about.
                 located = self._locate_workshop_lineage(
                     entry, str(record.get("remeasure_lineage_id")))
-                if located is not None and isinstance(record.get("remeasured_from"), str):
-                    reopened_from = record["remeasured_from"]
             if located is not None and located[1].get("node_key") != refs.node_key:
-                reopened_from = None
                 # A lineage is one node's: a record naming another node is not continued, and
                 # its snapshot does not seed this one (PR-2 left this to the loop).
                 located = None
             if located is not None:
                 paths, lineage_record = located
+                if (record is not None and not is_workshop_request(record)
+                        and isinstance(record.get("remeasured_from"), str)):
+                    # The host measurement's lineage, located: this turn continues its tree.
+                    reopened_from = record["remeasured_from"]
                 # The session a warm launch resumes: the target's own id on claude, the thread
                 # its launch emitted on codex (`_session_id_for_child`).
                 target_session = self._session_id_for_child(target_arid, entry)
@@ -8744,8 +8748,6 @@ class Conductor:
         remeasure: Conductor._RemeasurePrior | None = None
         self._remeasured_from.pop(refs.node_key, None)
         if reopened_from is not None:
-            # Set only when that lineage was located: the turn continues its tree, warm or
-            # as a cold reuse.
             self._remeasured_from[refs.node_key] = reopened_from
         if lineage is None and prior is None:
             remeasure = self._generate_remeasure_prior(refs, phase, substep, repair, spec)
@@ -9045,7 +9047,11 @@ class Conductor:
                         child_arid, "fail", [], 1,
                         (spec.host_write_failed_reason, f"{type(exc).__name__}: {exc}"),
                         len(per_attempt))
-                return SubstepOutcome(child_arid, "fail", [], proc.returncode,
+                # A host fault fails closed: `run_phase` reads a non-zero return code as the
+                # substep's own failure, as the sibling setup-failure returns pass `1`; the
+                # measurement's own `0` would route the phase to a producer restart.
+                return SubstepOutcome(child_arid, "fail", [],
+                                      1 if host_fault else proc.returncode,
                                       infra_error, len(per_attempt))
             # The repair turn: warm over this lineage while it is open, else (checked at the
             # top of the loop) a cold reuse from its snapshot. After the host's re-measurement
