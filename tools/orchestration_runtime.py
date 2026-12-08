@@ -3183,19 +3183,23 @@ def generate_remeasure_candidate(
             continue
         stored = doc.get("derivation_inputs")
         key = doc.get("derivation_key")
-        if (not isinstance(stored, dict) or key == derivation["derivation_key"]
-                or _without_closure_sources(stored) != wanted):
+        if not isinstance(stored, dict) or _without_closure_sources(stored) != wanted:
+            continue
+        ok, detail = _stage_meta_certification(repo_root, meta_path)
+        if not ok:
+            # Counted whatever its key, the current one included: an output revoked under
+            # the current key shadows the older one a re-measurement would reproduce.
+            if detail.get("revoked"):
+                revoked.append(order)
+            continue
+        if key == derivation["derivation_key"]:
             continue
         try:
             if key != _derivation_key("generate", stored, node_key=node_key):
                 continue
         except (TypeError, ValueError):
             continue
-        ok, detail = _stage_meta_certification(repo_root, meta_path)
-        if ok:
-            eligible.append((order, meta_path))
-        elif detail.get("revoked"):
-            revoked.append(order)
+        eligible.append((order, meta_path))
     if revoked:
         eligible = [(order, path) for order, path in eligible if order > max(revoked)]
     if not eligible:

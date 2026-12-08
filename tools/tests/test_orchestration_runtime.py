@@ -19626,7 +19626,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             self._recertify_dep(repo_root, model_text=new_model)
             self.assertIsNotNone(self._remeasure_candidate(repo_root))
             # Every Generate key moves under a bump, so the closure's first member (the
-            # harness, whose own closure is itself) is the node to ask.
+            # harness, whose closure is empty) is the node to ask.
             from tools import self_test
             harness = ort.harness_node_key_for(repo_root, self.DEP_B, _TP)
             with mock.patch.object(self_test, "SELF_TEST_VERSION",
@@ -19678,6 +19678,39 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             meta.write_text(json.dumps(doc), encoding="utf-8")
             self.assertIsNotNone(self._remeasure_candidate(repo_root),
                                  "control: the same stamp under the current transformation")
+
+    def test_an_output_revoked_under_the_current_key_shadows_the_older_candidate(
+            self) -> None:
+        """A revocation is a decision to derive again: an output certified under the current
+        key and then revoked leaves no candidate, though an older output whose key moved by
+        the sources alone is still certified (round 1 of PR-3's review). And of two
+        candidates, the latest is the one re-measured."""
+        from tools.tests.orchestration_fixtures import certify_node
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed(repo_root)
+            self._recertify_dep(repo_root, model_text="module dep_a_model\n! v2\nend module\n")
+            older = self._remeasure_candidate(repo_root)
+            self.assertIsNotNone(older)
+            refs = certify_node(repo_root, "orch_dep_b2", self.DEP_B,
+                                ir_id="dep-b_20260101_001", pipeline_id="dep-b_20260101_001",
+                                source_id="src_20260101_002", binary_id="bin_20260101_002",
+                                run_id="run_20260101_002")
+            self.assertTrue(self._certified(repo_root, self.DEP_B, "generate")[0])
+            meta = repo_root / refs["source_meta"]
+            doc = json.loads(meta.read_text(encoding="utf-8"))
+            doc["verification_status"] = "revoked"
+            meta.write_text(json.dumps(doc), encoding="utf-8")
+            self.assertIsNone(self._remeasure_candidate(repo_root))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed(repo_root)
+            refs = certify_node(repo_root, "orch_dep_b2", self.DEP_B,
+                                ir_id="dep-b_20260101_001", pipeline_id="dep-b_20260101_001",
+                                source_id="src_20260101_002", binary_id="bin_20260101_002",
+                                run_id="run_20260101_002")
+            self._recertify_dep(repo_root, model_text="module dep_a_model\n! v2\nend module\n")
+            self.assertEqual(self._remeasure_candidate(repo_root), refs["source_meta"])
 
     def test_an_identical_source_under_a_new_certification_moves_nothing(self) -> None:
         """The other direction: a re-certification of `dep_a` that reproduces its source byte
