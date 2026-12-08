@@ -541,6 +541,46 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(rec["kind"], "pass", rec)
         self.assertEqual(rec["evaluated"][0]["value"], 9.0)
 
+    def test_a_take_of_a_one_cell_state_reduces(self) -> None:
+        """Issue #803: `take` (grammar 8) of a one-cell stacked state `[3, 1, 1]` is `[1, 1]`, a
+        shape no capture has; it is the state's own cell, so it reduces. The predicate is the
+        one the coriolis IR judged `l0_energy_neutral_pass` with."""
+        run = _RunDir()
+        self.addCleanup(run.cleanup)
+        u = np.array([1.0, 2.0, -3.0]).reshape(3, 1, 1)
+        s = np.array([0.0, 6.0, 4.0]).reshape(3, 1, 1)
+        run.write("c", initial={"U": u.tolist(), "S": s.tolist(), "t": 0.0},
+                  final={"U": u.tolist(), "S": s.tolist(), "t": 0.1})
+        variables = [{"name": n, "shape_expr": "[ncomp, nx, ny]"} for n in ("U", "S")]
+        case = _case("c")
+        case["inputs"]["ncomp"] = 3
+        ir = _ir([{"test_id": "t", "quantity": "q", "target_cases": ["c"], "per_case": True,
+                   "expr": "maxabs(take(initial.U, 0, 1) * take(final.S, 0, 1)"
+                           " + take(initial.U, 0, 2) * take(final.S, 0, 2))",
+                   "op": "le", "value": 1e-12}], cases=[case], variables=variables)
+        [rec] = pe.evaluate_primary_predicates(ir, run.root, output_format="json")
+        self.assertEqual(rec["kind"], "pass", rec)
+        self.assertEqual(rec["evaluated"][0]["value"], 0.0)
+
+    def test_two_takes_of_a_one_cell_state_reduce(self) -> None:
+        """Issue #803: a chain of `take`s deletes one axis each; `[2, 3, 1, 1]` taken twice is
+        `[1, 1]`, still the captured cell."""
+        q = np.arange(6.0).reshape(2, 3, 1, 1)
+        env = pe.CaseEnv(case_id="c", initial=None, final={"q": q}, inputs={}, coordinates={},
+                         state_rank=4, captured_shapes=pe._captured_subshapes([q.shape]))
+        self.assertEqual(
+            pe.evaluate(pe.parse_expr("sum(take(take(final.q, 0, 1), 0, 2))"), env), 5.0)
+        self.assertEqual(
+            pe.evaluate(pe.parse_expr("sum(take(take(final.q, 1, 2), 0, 1))"), env), 5.0)
+
+    def test_a_take_makes_no_extent_1_the_capture_lacks(self) -> None:
+        """Issue #803, the refusal side: deleting axes of a captured `[4, 3, 5]` gives no `[4, 1]`,
+        so a coordinate left unexpanded beside it is still refused."""
+        subshapes = pe._captured_subshapes([(4, 3, 5)])
+        self.assertEqual(subshapes, {(4, 3, 5), (4, 3), (4, 5), (3, 5), (4,), (3,), (5,), ()})
+        with self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
+            pe._reducible("sum", np.ones((4, 1)), None, subshapes)
+
     def test_an_extent_1_field_that_is_not_the_state_s_shape_is_still_refused(self) -> None:
         """The other side of the one-cell admission: `final.s` of shape [NX, ...] against a field
         of extent 1 on another axis."""

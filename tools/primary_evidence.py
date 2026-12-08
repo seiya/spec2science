@@ -174,13 +174,14 @@ import argparse
 import ast
 import contextvars
 import copy
+import itertools
 import json
 import math
 import os
 import re
 import sys
 import tempfile
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -987,8 +988,9 @@ class CaseEnv(NamedTuple):
     can answer them; ``state_rank`` is the highest rank among the snapshot variables (a
     coordinate's rank unless its entry names another), None when not known, and lets a
     reduction tell a sampled field's leading axis from a state axis;
-    ``captured_shapes`` are the shapes of the case's captured arrays, and let a reduction tell a
-    state with an axis of extent 1 from a field the coordinates did not expand."""
+    ``captured_shapes`` are the shapes of the case's captured arrays and every shape `take`
+    makes of one (`_captured_subshapes`), and let a reduction tell a state with an axis of
+    extent 1 from a field the coordinates did not expand."""
     case_id: str
     initial: dict[str, Any] | None   # variable -> float | ndarray (the time variable included)
     final: dict[str, Any]
@@ -1512,7 +1514,16 @@ def load_case_env(run_dir: Path, case: dict[str, Any], schema: dict[str, Any],
                        lambda: _load_restart_points(captures, case_id, variables, tv, final,
                                                     zero)),
                    derived=_state_shaped_derived(derived, shape_of, ranks), state_rank=rank,
-                   captured_shapes=frozenset(np.shape(v) for v in final.values()))
+                   captured_shapes=_captured_subshapes(np.shape(v) for v in final.values()))
+
+
+def _captured_subshapes(shapes: Iterable[tuple[int, ...]]) -> frozenset[tuple[int, ...]]:
+    """Each shape with every shape left by deleting some of its axes: what a chain of `take`s
+    (grammar 8) makes of a captured array, so a one-cell state taken at an index still reduces
+    (issue #803). Deleting an axis makes no extent 1 that the capture did not have."""
+    return frozenset(tuple(shape[i] for i in kept) for shape in shapes
+                     for k in range(len(shape) + 1)
+                     for kept in itertools.combinations(range(len(shape)), k))
 
 
 # ------------------------------------------------------------------------------ evaluation
@@ -1550,7 +1561,8 @@ def _reducible(name: str, value: Any, srank: int | None = None,
     """A reduction over an array with an extent-1 axis (a coordinate the host could not
     expand to the state's shape) would count one cell where the state has a whole row; it is
     refused rather than valued, unless those are the extents of an array the case captured
-    (``captured_shapes``: a case at the smallest valid grid, issue #589 PR-3). The leading axis of a field one rank
+    (``captured_shapes``: a case at the smallest valid grid, issue #589 PR-3), or of one a
+    `take` made of such an array (issue #803). The leading axis of a field one rank
     above the state (``srank``: a `history.*` field's samples) is not a state axis and may have
     extent 1. A
     reduction over an EMPTY array — an empty history or series — is refused too: `sum` would
