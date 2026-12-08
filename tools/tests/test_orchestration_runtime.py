@@ -18409,7 +18409,8 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # "not one JSON object" would otherwise refuse (two round-1 reviewers found the
         # harness reviewer could then fault a correct reader either way), and names a
         # mixed-depth array beside a ragged one. Measured 17772;
-        # §6's other sentences were already trimmed to fit 17600 before that.
+        # Before that raise, §6's host-form sentence was trimmed to fit 17600: it no longer says
+        # the host writes the line "of any length, with sorted keys" (the reader depends on neither).
         "docs/workflow/RUNNER_OUTPUT_CONTRACT.md": 17800,
         # New (issue #589 PR-1b): the gate guards moved here with the checks ABI bindings' deletion.
         # Measured 39235 and 30421 at this commit.
