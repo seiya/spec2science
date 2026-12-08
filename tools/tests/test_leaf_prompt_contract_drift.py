@@ -1278,6 +1278,10 @@ PINNED: dict[str, str] = {
     # leaf-120 (issue #799): the harness reviewer quotes the IR block a claimed IR omission
     # would sit in, and is told an empty list or mapping is a declared value.
     "leaf-120": "0762aa0d87eafb29163f932e19554bcdf874d394b8d136df2e27535ff47c578c",
+    # leaf-121 (issue #799 follow-up): §6 of the runner-output contract separates the host's form of
+    # a case file from what `__read_case` refuses (a closed list); the harness reviewer's
+    # stated-refusal clause excludes an overflow of an array's extent or element count.
+    "leaf-121": "a15358e6732c73202474eaea28a025e5a2fc54dd2141f8664943e23cd0b92b8f",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1427,6 +1431,11 @@ PINNED_READER: dict[str, str] = {
     # generate-verify-harness-20 (issue #799): an input-side finding that the IR lacks an entry
     # quotes the IR block it would sit in; an empty list or mapping is a declared value.
     "harness:generate-verify-harness-20": "f6931b2c9e35a5a4f40539a6c3cc5efdb15ec9518ee3a51ce83365a793087cbe",
+    # generate-verify-harness-21 (issue #799 follow-up): §6's case-file grammar admits JSON
+    # whitespace wherever JSON does, in any key order, refuses no byte of a key
+    # but `\`, and says exactly when `__read_case` refuses; an overflow of an array's extent or
+    # element count is no stated-refusal finding.
+    "harness:generate-verify-harness-21": "8caed7104022cdd9e0a2273cdcfdf0abc573ccc61570f8f12347afe6b6208763",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

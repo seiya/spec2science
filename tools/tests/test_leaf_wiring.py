@@ -3204,7 +3204,9 @@ class PureRenderTests(unittest.TestCase):
                 # a stated refusal stays a finding (the guard-bypass class, issue #757 OQ-6)
                 ("A refusal the documents state stays a finding wherever the sources do not "
                  "make it, at the ends of an argument's range included, and also where the "
-                 "expression that decides it overflows there.")):
+                 "expression that decides it overflows there, unless what overflows is an "
+                 "array's extent or a count of its elements (a count the documents put no "
+                 "bound on, above).")):
             self.assertIn(held, reviewer)
         producer = ort.prepare_launch_request_payload(
             _workshop_request("generate", pure_shape="harness"))["launch_prompt_full"]
