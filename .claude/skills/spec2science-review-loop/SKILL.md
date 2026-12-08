@@ -616,6 +616,16 @@ when a rule does not obviously apply:
    skipped row is code the branch was never run against (issue #424 PR-2: `16 skipped` hid a red
    CUDA build-through row for four commits, until round 2). `-rs` names them; put the tools on PATH or
    say in the record which rows did not run (`verification.md` §The suite).
+   **A test command whose output is piped (`pytest … | tail -1`) returns the exit status of the
+   LAST command in the pipe, and that is `tail`'s 0, so `pytest … | tail -1 && git commit` commits
+   whatever pytest said.** The round-0 rule above about `mutation_check.py` and `tail` is the
+   same trap, and it does not come to mind for a one-line pytest run. Issue #799's follow-up
+   (PR #801) did it in round 2: a re-pin edit pushed `RUNNER_OUTPUT_CONTRACT.md` past its size
+   ceiling, the summary line read `1 failed`, and the `&&` committed anyway. The commit was
+   amended before the push. **Rule: redirect the output to a file, read `$?` (or chain on it),
+   then read the file** — `pytest … > out.txt 2>&1; echo rc=$?; tail -1 out.txt`. Do not gate a
+   commit on a pipeline. zsh's `setopt pipefail` would also do it, but it is a shell setting and
+   not visible in the command.
 
 4. **Leave the list of surfaces you touched** in the commit message or the pull request. That is where
    reviewers attack from.
