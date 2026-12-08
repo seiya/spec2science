@@ -383,7 +383,10 @@ class WorkshopRecordLaunchTests(_Env):
             agent_model="opus", workflow_mode="dev", host_measure=True)
         req.update(ir_ref=_IR_REF, pipeline_ref=_PIPE_REF, dependency_ref=_DEP_REF)
         self.assertIs(req["deterministic"], True)
-        self.assertEqual(req["allowed_output_paths"], [])
+        src = refs.source_dir()
+        self.assertEqual(req["allowed_output_paths"],
+                         [f"{src}/codegen_bundle.json", f"{src}/bundle_meta.json"])
+        req["remeasure_lineage_id"] = "ar_measure"
         self._launch("ar_measure", req)
         response = json.loads(
             (self._base() / "launches/ar_measure.response.json").read_text())
@@ -393,6 +396,21 @@ class WorkshopRecordLaunchTests(_Env):
         self.assertFalse((self._base() / "sandbox_profiles/ar_measure.json").exists())
         prompt = (self._base() / "launches/ar_measure.prompt.txt").read_text()
         self.assertTrue(prompt.startswith(ort.DETERMINISTIC_PROMPT_SENTINEL), prompt[:80])
+        # A measurement that is accepted finalizes as a deterministic pass row, publishing
+        # the bundle it produces: the terminal-run validator refuses an empty pass row that
+        # is not host-rendered, and this one is not.
+        row = {
+            "agent_run_id": "ar_measure", "agent_role": "substep", "agent_backend": "claude",
+            "agent_model": "opus", "parent_agent_run_id": "orch_run_001", "status": "pass",
+            "started_at": "2026-10-27T00:00:00Z", "finished_at": "2026-10-27T00:01:00Z",
+            "agent_session_id": "ar_measure", "context_id": "ar_measure",
+            "context_isolated": True, "node_key": _NODE, "step": "generate",
+            "substep": "generate", "result_summary": "workshop_generate_pass"}
+        with self.assertRaisesRegex(ValueError, "requires non-empty output_refs"):
+            ort._validate_terminal_run_payload(
+                self.repo, _ORCH, dict(row, output_refs=[]))
+        ort._validate_terminal_run_payload(
+            self.repo, _ORCH, dict(row, output_refs=list(req["allowed_output_paths"])))
 
     def test_a_warm_launch_resumes_the_lineage_home_it_names(self) -> None:
         self._launch("ar_ws_cold", _workshop_request("ar_ws_cold"))

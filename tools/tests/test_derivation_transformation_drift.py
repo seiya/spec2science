@@ -615,7 +615,7 @@ def self_test_tuple() -> dict[str, str]:
     return {
         "tools/self_test.py": _file_digest("tools/self_test.py"),
         **{f"workshop_wrapper.{name}": _source_digest(getattr(ww, name))
-           for name in ("_op_self_test", "run_self_test", "_self_test", "_self_test_build",
+           for name in ("_op_self_test", "_self_test", "_self_test_build",
                         "_self_test_run", "_self_test_pass")},
         **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
            for name in ("_self_test_facts", "_self_test_submission")},
@@ -626,7 +626,7 @@ def self_test_tuple() -> dict[str, str]:
 PINNED_SELF_TEST: dict[str, str] = {
     # self-test-1 (issue #788 §1 PR-3): the contract PR-2 introduced, pinned when PR-3 made it a
     # member of the generate transformation.
-    "self-test-1": "7186672ec17889d799c241e1a1a6f155cab9a0ac2a71d3e5ea8cf949f5fa75a8",
+    "self-test-1": "cde6015e6981e5cafa3dbfa89cbda4974b3bc4b6a9c7ecf1e0008beb42954982",
 }
 
 PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
