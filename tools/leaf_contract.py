@@ -758,7 +758,9 @@ def codex_workshop_overrides(mcp_config_json: str | None, *,
       (MX3). Under `sandbox_mode="danger-full-access"` (issue #795) a wrapper call needs no
       per-server approval override: it reaches the wrapper without one (measured on
       codex-cli 0.174.0, MX2 and MX5). Were a later CLI to ask for approval again, every
-      wrapper call would fail, which MX2 shows red.
+      wrapper call would fail ("MCP tool call requires approval, but approval policy is
+      never", as under `workspace-write`), which MX2 shows red; the override that answered it
+      then was `mcp_servers.wrapper.default_tools_approval_mode="approve"`.
     - `features.apps=false`: the CLI otherwise starts its own `codex_apps` MCP client, which
       connects to the vendor's connector service with the operator's credential at every
       launch (measured: an `initialize` refused with HTTP 451 from outside the loopback) — an

@@ -15621,7 +15621,8 @@ class Conductor:
         if finished and lineage.paths.backend == "codex":
             # A codex launch that exited cleanly may still have reasoned over a read that
             # reached it cut, or one delegated to a sub-agent (issue #547): the judges' check,
-            # on the two records the leaf cannot edit. A diagnosis is never run again, so a
+            # on the same two records (both within the leaf's reach since issue #795, an
+            # accepted residual). A diagnosis is never run again, so a
             # cut read — or a rollout the host cannot read — discards it.
             lines, unreadable = self._codex_cut_reads(wturn, child_arid, entry, lineage.paths)
             finished = not lines and unreadable is None

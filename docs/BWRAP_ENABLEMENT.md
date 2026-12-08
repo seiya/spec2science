@@ -129,8 +129,10 @@ itself bwrap, which would need a user namespace nested inside the lineage's, and
 restricts unprivileged user namespaces (Ubuntu's AppArmor `bwrap-userns-restrict`) or a
 container refuses that, so every shell command of the leaf failed. With one layer a codex leaf
 needs of its host what every other leaf needs: one bwrap. Codex has no inner restriction that
-works without a user namespace (its legacy Landlock mode refuses to start without bwrap,
-measured on codex-cli 0.174.0).
+works without a user namespace: inside one bwrap level, measured on codex-cli 0.174.0,
+`codex sandbox -c features.use_legacy_landlock=true -c sandbox_mode='"workspace-write"' -- <cmd>`
+panics with "filesystem-restricted execution requires bubblewrap to isolate app-server
+sockets", and the default mode fails with "No permissions to create a new namespace".
 
 `codex exec` and `codex exec resume` do **not** accept the same options: `resume` has no
 `--sandbox`. Both subcommands therefore set the policy with the same

@@ -2758,8 +2758,8 @@ class _CodexLeafCliCase(unittest.TestCase):
         self.repo.mkdir()
         self.origin = seed_codex_auth(base / "operator-codex")
         # The homes root OUTSIDE /tmp, as production's `~/.spec2science/homes` is: codex's
-        # own `workspace-write` sandbox keeps /tmp writable, so with homes under /tmp a CLI
-        # that turned that sandbox back on (on a host that allows the nested namespace) would
+        # own sandbox, were it on (`workspace-write`), keeps /tmp writable, so with homes under
+        # /tmp a CLI that turned it back on (on a host that allows the nested namespace) would
         # still let MX3's `config/` write land, and MX3 would not notice the second layer.
         homes = tempfile.TemporaryDirectory(dir="/var/tmp")
         self.addCleanup(homes.cleanup)
