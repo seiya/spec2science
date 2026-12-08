@@ -6402,7 +6402,9 @@ class DependencyClosureTests(unittest.TestCase):
             self.assertFalse(b["skipped"], runs)
             self.assertEqual(b["rerun_reason"]["failed_stage"], "pipeline_ref")
             self.assertEqual(b["rerun_reason"]["detail"],
-                             "component/b@0.1.0 build: derivation_key_mismatch:closure[0].source")
+                             # Generate binds the source since issue #788 §1 PR-3; Build
+                             # inherits its refusal (the harness is closure[0]).
+                             "component/b@0.1.0 build: derivation_key_mismatch:closure[1].source")
 
     def test_the_driver_stops_named_when_a_member_disagrees_across_targets(self) -> None:
         """Issue #383, through the REAL readiness wire: a certified member whose variant

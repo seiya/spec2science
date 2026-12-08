@@ -2109,13 +2109,19 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               (`harness_capability_manifest_document_for` over the set the target
 #               implies, `target_profile.harness_capabilities`);
 #             closure[] — every PIPELINE closure node (`pipeline_closure_nodes`: the sidecar's
-#               closure plus the target's harness) in pipeline order, each `{node_key, surface}`
-#               (`_published_surface`). The members and their order are what the control file
+#               closure plus the target's harness) in pipeline order, each `{node_key, surface,
+#               source}`: its published surface (`_published_surface`) and its certified
+#               generate output hash. The members and their order are what the control file
 #               lists; a language declaring `interface_header` seeds each member's surface as a
-#               header; and `assert_harness_pin` runs only inside a Generate, so a harness whose
-#               surface moved must re-run it. A member's IR or source output hash is not a
-#               member: no generate leaf reads an IR or source body, and Build binds the sources.
-#               A member with no certified compile or generate output is still unresolvable.
+#               header; `assert_harness_pin` runs only inside a Generate, so a harness whose
+#               surface moved must re-run it; and the self-test builds and runs the candidate
+#               against the staged members (issue #788 §1), so a member's implementation is an
+#               input too. A key that moved by `closure[].source` alone is re-measured on the
+#               earlier output rather than regenerated (`generate_remeasure_candidate`). A
+#               member's IR is not a member: no generate leaf reads one. A member with no
+#               certified compile or generate output is unresolvable. The toolchain the
+#               self-test builds with is not a member: Build's key carries it, and the
+#               Validate that certifies runs the binary that Build made.
 #             NOT hashed, because they are functions of the members above and of the
 #             transformation version: the host-rendered runner and control file
 #             (`RENDER_VERSION`), and the bundle shape (the node kind and the target's
@@ -2669,12 +2675,15 @@ def _published_surface(
 def _generate_closure_entry(
     repo_root: Path, member: str, resolver: DerivationResolver,
 ) -> dict[str, Any]:
-    """One `closure[]` entry of a generate key. The member's certified generate output is what
-    the attempt staged and its Build will link, so a member without one is unresolvable; its
-    hash is Build's input, not this key's."""
+    """One `closure[]` entry of a generate key: the member's published surface and its
+    certified generate output hash (`source`). Generate builds the candidate against the staged
+    member and self-tests it (issue #788 §1), so the output depends on the member's
+    implementation, not only on its surface; a member without a certified output is
+    unresolvable. A key that moved by `source` alone is the case `generate_remeasure_candidate`
+    answers: the earlier output is re-measured, not regenerated."""
     surface = _published_surface(repo_root, member, resolver)
-    _dependency_output_hash(resolver, member, "generate")
-    return {"node_key": member, "surface": surface}
+    return {"node_key": member, "surface": surface,
+            "source": _dependency_output_hash(resolver, member, "generate")}
 
 
 def _pipeline_closure_for_key(
@@ -3136,6 +3145,67 @@ def phase_derivation(repo_root: Path, *, node_key: str, step: str, **refs: str |
         "derivation_inputs": inputs,
         "transformation": list(transformation_tuple(step_token, node_key)),
     }
+
+
+def _without_closure_sources(inputs: Mapping[str, Any]) -> dict[str, Any]:
+    """A generate key's inputs with every `closure[].source` taken out: what two derivations
+    must share for one's output to be re-measured under the other (`generate_remeasure_candidate`)."""
+    out = dict(inputs)
+    out["closure"] = [{k: v for k, v in entry.items() if k != "source"}
+                      for entry in (inputs.get("closure") or []) if isinstance(entry, Mapping)]
+    return out
+
+
+def generate_remeasure_candidate(
+    repo_root: Path, *, node_key: str, target_id: str, derivation: Mapping[str, Any],
+) -> str | None:
+    """The certifying meta (`source_meta.json`, as a repo-relative ref) of the latest certified
+    Generate output of `(node_key, target_id)` whose derivation differs from `derivation` — the
+    phase-start record of the attempt about to run — in `closure[].source` alone, or None
+    (issue #788 §1 PR-3).
+
+    Such an output was produced from the same IR, spec, target, harness and dependency
+    surfaces under the current transformation, against dependency implementations that have
+    since been re-derived; the conductor re-measures it (`self_test` on the new closure) rather
+    than launching the producer, and repairs it from there when the measurement fails. A meta
+    qualifies when it is certified (`_stage_meta_certification`), its stamped key is the key of
+    its stamped inputs under the CURRENT rule and transformation (so an output of an older key
+    version or self-test contract is no candidate), and those inputs without their sources equal
+    `derivation`'s. A revoked one shadows every older one, as in `DerivationResolver.select`:
+    a revocation is a decision that the output must be derived again."""
+    inputs = derivation["derivation_inputs"]
+    wanted = _without_closure_sources(inputs)
+    eligible: list[tuple[tuple[Any, ...], Path]] = []
+    revoked: list[tuple[Any, ...]] = []
+    for order, meta_path in _stage_meta_candidates(repo_root, node_key, "generate", target_id):
+        doc = _read_json_or_none(meta_path)
+        if not isinstance(doc, dict):
+            continue
+        stored = doc.get("derivation_inputs")
+        key = doc.get("derivation_key")
+        if not isinstance(stored, dict) or _without_closure_sources(stored) != wanted:
+            continue
+        ok, detail = _stage_meta_certification(repo_root, meta_path)
+        if not ok:
+            # Counted whatever its key, the current one included: an output revoked under
+            # the current key shadows the older one a re-measurement would reproduce.
+            if detail.get("revoked"):
+                revoked.append(order)
+            continue
+        if key == derivation["derivation_key"]:
+            continue
+        try:
+            if key != _derivation_key("generate", stored, node_key=node_key):
+                continue
+        except (TypeError, ValueError):
+            continue
+        eligible.append((order, meta_path))
+    if revoked:
+        eligible = [(order, path) for order, path in eligible if order > max(revoked)]
+    if not eligible:
+        return None
+    chosen = max(eligible, key=lambda item: item[0])[1]
+    return _normalize_rel_posix(str(chosen.relative_to(repo_root)))
 
 
 def _revocable_stage_meta_path(

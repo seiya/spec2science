@@ -21,6 +21,7 @@ from tools.leaf_contract import (
     GENERATE_VERIFY_CONTRACT_VERSION,
     GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
 )
+from tools.self_test import SELF_TEST_VERSION
 
 #: One node key per kind; `infrastructure` is the harness reviewer's shape (issue #750 O20).
 _NODE_KEYS = {"component": "component/a@0.1.0", "problem": "problem/p@0.2.0",
@@ -106,7 +107,9 @@ class DerivationKeyTests(unittest.TestCase):
                 self.assertEqual({s: d.transformation_tuple(s, nk) for s in d.DERIVATION_STEPS}, {
                     "compile": (COMPILE_VERIFY_CONTRACT_VERSION,
                                 d.COMPILE_INLINED_DOCUMENTS_VERSION),
-                    "generate": (reader, d.RENDER_VERSION),
+                    # Issue #788 §1 PR-3: the self-test contract the output was accepted under.
+                    "generate": (reader, d.RENDER_VERSION,
+                                 f"self-test-{SELF_TEST_VERSION}"),
                     "build": (d.BUILD_VERSION,),
                     # Issue #724 PR-2 (decision O10): the judge's contract version and its
                     # raw-excerpt policy left the tuple with `validate.judge`.

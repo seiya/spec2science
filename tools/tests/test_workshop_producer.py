@@ -11,6 +11,7 @@ workshop request by `test_workshop_launch.py`, and the real templates by the row
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -102,9 +103,21 @@ class _WorkshopFakeConductor(_PureFakeConductor):
         self.__dict__.setdefault("frozen", []).append(dict(kw, agent_run_id=agent_run_id))
         # Not self-tested unless a row says so (issue #788 §1): the rows of this file are about
         # the loop, and `SelfTestSubmissionTests` holds the submission check.
+        unavailable = getattr(self, "self_test_unavailable", "a fixture target")
+        if getattr(self, "real_wrapper_context", False):
+            # A context the wrapper's own entry point accepts (`run_wrapper_op`): the host's
+            # re-measurement calls it as a leaf's call would (issue #788 §1 PR-3).
+            from tools.workshop_wrapper import WrapperContext
+            return WrapperContext(
+                paths=paths, repo_root=self.repo_root,
+                orchestration_id=self.orchestration_id, agent_run_id=agent_run_id,
+                reserved_names=frozenset(kw["reserved_names"]),
+                seed_names=tuple(kw["seed_names"]),
+                max_wrapper_calls=int(kw["max_wrapper_calls"]),
+                lineage_deadline=float(kw["lineage_deadline"]),
+                self_test_unavailable=unavailable, **getattr(self, "frozen_extra", {}))
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id,
-                               self_test_unavailable=getattr(
-                                   self, "self_test_unavailable", "a fixture target"),
+                               self_test_unavailable=unavailable,
                                **getattr(self, "frozen_extra", {}))
 
     def _start_wrapper_endpoint(self, ctx, on_end):  # type: ignore[override]
@@ -806,11 +819,9 @@ _WORKSHOP_CONTRACT_DIGESTS = {
 }
 
 
-class SelfTestSubmissionTests(_Base):
-    """Issue #788 §1: a `generate` submission is accepted only when the lineage's last
-    `self_test` row succeeded over the inputs the submitted snapshot gives. The rows are written
-    here as `_op_self_test` writes them (its runs are `test_workshop_tree.WrapperSelfTestTests`'),
-    from the inputs function the check itself calls."""
+class _SelfTestBase(_Base):
+    """A self-tested target, and the rows `_op_self_test` writes, from the inputs function the
+    submission check itself calls."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -849,6 +860,12 @@ class SelfTestSubmissionTests(_Base):
         self.rows = []
         self.c.leaf_actions = list(actions)
         return self.run_substep()
+
+
+class SelfTestSubmissionTests(_SelfTestBase):
+    """Issue #788 §1: a `generate` submission is accepted only when the lineage's last
+    `self_test` row succeeded over the inputs the submitted snapshot gives. The rows are written
+    here as `_op_self_test` writes them (its runs are `test_workshop_tree.WrapperSelfTestTests`')."""
 
     def test_a_tree_tested_as_it_is_submitted_is_accepted_and_recorded(self) -> None:
         def tests(c, tree, kwargs):
@@ -983,6 +1000,292 @@ class SelfTestSubmissionTests(_Base):
     def test_the_category_routes_to_a_generate_reuse(self) -> None:
         self.assertEqual(wc.GENERATE_BUNDLE_FAILURE_ROUTING["self_test_unmet"],
                          ("generate", "reuse"))
+
+
+class RemeasureTests(_SelfTestBase):
+    """Issue #788 §1 PR-3: a fresh `generate.generate` attempt whose key moved by the
+    dependencies' implementations alone starts from the earlier output. Its first attempt is
+    the host's `self_test` of it (no leaf); an ok measurement is accepted as a submission is,
+    and a failed one is repaired by the producer from that tree. The candidate's selection is
+    `generate_remeasure_candidate`'s (`test_orchestration_runtime`), stubbed here; the
+    measurement runs through the wrapper's real entry point and record row
+    (`run_wrapper_op` -> `_op_self_test`), with only its build-and-run body
+    (`workshop_wrapper._self_test`, `test_workshop_tree`) stubbed."""
+
+    DEV = "cases: []\n"
+
+    def setUp(self) -> None:
+        super().setUp()
+        stage = (self.repo / self.refs.pipeline_ref / "source" / "src_20260101_001")
+        stage.mkdir(parents=True)
+        (stage / "codegen_bundle.json").write_text(json.dumps(_valid_bundle()),
+                                                   encoding="utf-8")
+        (stage / "dev_cases.yaml").write_text(self.DEV, encoding="utf-8")
+        self.meta_ref = f"{self.refs.pipeline_ref}/source/src_20260101_001/source_meta.json"
+        self.c._phase_derivations[(self.refs.node_key, "generate")] = {
+            "derivation_key": "k", "derivation_inputs": {}}
+        self.asked = mock.MagicMock(return_value=self.meta_ref)
+        patcher = mock.patch.object(ort, "generate_remeasure_candidate", self.asked)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.measured: list[Path] = []
+        self.measure_ok = True
+        self.c.real_wrapper_context = True
+
+        def measure(ctx, row, on_spawn):
+            from tools import self_test
+            tree = ctx.paths.tree
+            self.measured.append(tree)
+            doc = workshop_tree.assemble_bundle_document(tree, ())
+            row["inputs"] = self_test.self_test_inputs(
+                document=doc, control_text="all:\n",
+                seed_texts=self.c.frozen_extra["seed_texts"],
+                dev_text=self_test.read_dev_text(tree)[0],
+                closure=self_test.closure_digest(tree.parent / "staged" / "closure", ()),
+                environment=self.c.frozen_extra["self_test_environment"])
+            return ({"ok": True, "tests": []} if self.measure_ok else
+                    {"ok": False, "category": "self_test_failed", "stage": "tests",
+                     "findings": "tests not at their expected outcome: ['t_dep']"})
+
+        patcher = mock.patch("tools.workshop_wrapper._self_test", measure)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_an_output_that_measures_ok_is_accepted_without_a_launch(self) -> None:
+        outcome = self.run_with(_writes_bundle)
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(getattr(self.c, "spawns", []), [])
+        self.assertEqual(len(self.measured), 1)
+        # The measured tree held the earlier bundle and its development cases.
+        tree = self.measured[0]
+        self.assertTrue((tree / workshop_tree.BUNDLE_MANIFEST_NAME).is_file())
+        self.assertEqual((tree / "dev_cases.yaml").read_text(), self.DEV)
+        (request,) = self.requests()
+        self.assertIs(request.get("deterministic"), True)
+        self.assertEqual(request["substep"], "generate")
+        source_dir = self.refs.source_dir()
+        self.assertEqual(request["allowed_output_paths"],
+                         [f"{source_dir}/codegen_bundle.json", f"{source_dir}/bundle_meta.json"])
+        self.assertNotIn("workshop_lineage_id", request)
+        meta = self.bundle_meta()
+        self.assertEqual(meta["remeasured_from"], self.meta_ref)
+        self.assertEqual(meta["per_attempt"][0]["remeasured_from"], self.meta_ref)
+        self.assertEqual(meta["per_attempt"][0]["usage"]["status"], "not_measured")
+        self.assertEqual(meta["per_attempt"][0]["wrapper_calls"], 1)
+        self.assertEqual(meta["self_test"]["applied"], True)
+        # Kept beside the new bundle for the next re-measurement, outside the meta.
+        source = self.repo / self.refs.source_dir()
+        self.assertEqual((source / "dev_cases.yaml").read_text(), self.DEV)
+        self.assertNotIn("dev_cases_text", meta["self_test"])
+        written = json.loads((source / "codegen_bundle.json").read_text())
+        self.assertEqual([f["content"] for f in written["files"]],
+                         [f["content"] for f in _valid_bundle()["files"]])
+
+    def test_an_output_that_fails_its_measurement_is_repaired_from_it(self) -> None:
+        self.measure_ok = False
+        held: list[bool] = []
+
+        def repairs(c, tree, kwargs):
+            held.append((tree / workshop_tree.BUNDLE_MANIFEST_NAME).is_file()
+                        and (tree / "dev_cases.yaml").read_text() == self.DEV)
+            self.record(tree)
+
+        outcome = self.run_with(repairs)
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(held, [True])
+        first, second = self.requests()
+        self.assertIs(first.get("deterministic"), True)
+        self.assertNotIn("deterministic", second)
+        self.assertEqual(second["repair_strategy"], "reuse")
+        self.assertEqual(second["repair_target_agent_run_id"], first["agent_run_id"])
+        self.assertIn(self.meta_ref, second["repair_findings"])
+        self.assertIn("t_dep", second["repair_findings"])
+        meta = self.bundle_meta()
+        self.assertEqual([a.get("failure_category") for a in meta["per_attempt"]],
+                         ["self_test_unmet", None])
+        self.assertEqual(meta["remeasured_from"], self.meta_ref)
+        # The repair is the producer's first turn: the measurement spent none of its turns.
+        self.assertEqual(meta["attempts"], 2)
+
+    def test_the_measurement_spends_no_repair_turn(self) -> None:
+        self.measure_ok = False
+        self.c.leaf_actions = [_writes_nothing] * (leaf_contract.MAX_BUNDLE_REPAIR_TURNS + 1)
+        self.rows = []
+        outcome = self.run_substep()
+        self.assertEqual(outcome.status, "fail")
+        self.assertEqual(len(self.c.spawns), leaf_contract.MAX_BUNDLE_REPAIR_TURNS + 1)
+        # A bundle that was not accepted started from nothing the meta could name.
+        self.assertNotIn("remeasured_from", self.bundle_meta())
+
+    def test_a_repair_or_a_forced_rederive_re_measures_nothing(self) -> None:
+        def tests(c, tree, kwargs):
+            _write_bundle(tree)
+            self.record(tree)
+
+        self.c.leaf_actions = [tests]
+        self.fresh_source()
+        self.run_substep(repair={"repair_strategy": "restart",
+                                 "repair_target_agent_run_id": "child-1",
+                                 "issue_severity": "major", "repair_reason": "verify"})
+        self.c.rederive = frozenset({"generate"})
+        self.fresh_source_again()
+        self.run_substep()
+        self.asked.assert_not_called()
+        self.assertEqual(self.measured, [])
+        self.assertTrue(all("deterministic" not in r for r in self.requests()))
+
+    def fresh_source_again(self) -> None:
+        runner = self.c._runner_basename(self.refs)
+        text = (self.repo / self.refs.source_dir() / "src" / runner).read_text()
+        self.refs = wc.NodeRefs(target_id=self.refs.target_id, node_key=self.refs.node_key,
+                                spec_path=self.refs.spec_path, ir_id=self.refs.ir_id,
+                                pipeline_id=self.refs.pipeline_id,
+                                source_id="src_20260715_003")
+        src = self.repo / self.refs.source_dir() / "src"
+        src.mkdir(parents=True)
+        (src / runner).write_text(text, encoding="utf-8")
+
+    def test_a_target_not_self_tested_takes_the_earlier_bundle_on_the_other_checks(
+            self) -> None:
+        self.c.self_test_unavailable = "its binaries are not run here"
+        outcome = self.run_with(_writes_bundle)
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(getattr(self.c, "spawns", []), [])
+        meta = self.bundle_meta()
+        self.assertEqual(meta["self_test"],
+                         {"applied": False, "reason": "its binaries are not run here"})
+        self.assertEqual(meta["remeasured_from"], self.meta_ref)
+
+    def test_the_measurement_is_recorded_as_a_deterministic_pass_row(self) -> None:
+        """The records a real runtime validates (round 1 of PR-3's review): the accepted
+        measurement finalizes `pass` publishing the bundle it produced (a deterministic row
+        with no output is refused), and it is recorded under `defaults`, as `generate.gate`
+        is, not under the producer's entry — which may name an HTTP provider, and
+        `record-launch` admits one only for a workshop leaf."""
+        orig = self.c.entry_for
+        producer = dataclasses.replace(orig("generate", "generate"), provider="anthropic_api")
+        self.assertNotEqual(producer.backend_token, orig(None, None).backend_token)
+        with mock.patch.object(self.c, "entry_for",
+                               lambda p, s: producer if (p, s) == ("generate", "generate")
+                               else orig(p, s)):
+            outcome = self.run_with(_writes_bundle)
+        self.assertEqual(outcome.status, "pass", outcome)
+        (request,) = self.requests()
+        (final,) = [c[1]["--agent-run-json"] for c in self.c.calls
+                    if c[0] == "finalize-child"]
+        self.assertEqual(final["status"], "pass")
+        self.assertEqual(final["output_refs"], request["allowed_output_paths"])
+        self.assertEqual(final["agent_backend"], orig(None, None).backend_token)
+        self.assertEqual(request["remeasure_lineage_id"], request["agent_run_id"])
+
+    def test_a_reopen_naming_the_measurement_continues_from_its_tree(self) -> None:
+        """A gate or verify failure after an accepted measurement names the measurement as
+        its repair target: the producer it launches holds the measured bundle, not an empty
+        tree (round 1 of PR-3's review)."""
+        self.assertEqual(self.run_with(_writes_bundle).status, "pass")
+        (measure,) = self.requests()
+        held: list[bool] = []
+
+        def repairs(c, tree, kwargs):
+            held.append((tree / workshop_tree.BUNDLE_MANIFEST_NAME).is_file()
+                        and (tree / "dev_cases.yaml").read_text() == self.DEV)
+            _write_bundle(tree)
+            self.record(tree)
+
+        self.fresh_source_again()
+        self.c.leaf_actions = [repairs]
+        self.rows = []
+        evidence = self.c.__dict__.setdefault("evidence", {})
+
+        def read(repo_root, oid, *, agent_run_id):
+            return evidence.get(f"{agent_run_id}.request.input.json")
+
+        with mock.patch.object(ort, "_read_launch_request_payload", read):
+            self.run_substep(repair={"repair_strategy": "reuse",
+                                     "repair_target_agent_run_id": measure["agent_run_id"],
+                                     "repair_findings": "gate: the bundle does not compile",
+                                     "issue_severity": "major", "repair_reason": "gate"})
+        self.assertEqual(held, [True])
+        # The accepted bundle started from the measured output, and says so (Codex, round 2).
+        self.assertEqual(self.bundle_meta()["remeasured_from"], self.meta_ref)
+
+    def test_an_attempt_that_never_reached_its_meta_leaves_no_remeasured_from(self) -> None:
+        """A re-measuring attempt that ends before it writes its meta (the wrapper context
+        cannot be frozen) leaves nothing the node's next attempt would record as its start."""
+        real = self.c._freeze_wrapper_context
+
+        def refuse(*a, **kw):
+            raise OSError("no context")
+
+        with mock.patch.object(self.c, "_freeze_wrapper_context", refuse):
+            outcome = self.run_with(_writes_bundle)
+        self.assertEqual(outcome.infra_error[0], "workshop_lineage_setup_failed", outcome)
+        self.asked.return_value = None
+        self.c._freeze_wrapper_context = real
+        self.fresh_source_again()
+
+        def produces(c, tree, kwargs):
+            _write_bundle(tree)
+            self.record(tree)
+
+        self.assertEqual(self.run_with(produces).status, "pass")
+        self.assertNotIn("remeasured_from", self.bundle_meta())
+
+    def test_a_measurement_the_host_could_not_run_is_not_sent_to_a_repair(self) -> None:
+        """The wrapper's own error during the measurement (Codex, round 2 of PR-3's review) is
+        a host fault no repair turn can fix: the substep fails closed, naming it, and no
+        producer is launched."""
+        def broken(ctx, row, on_spawn):
+            raise OSError("seed write failed")
+
+        with mock.patch("tools.workshop_wrapper._self_test", broken):
+            outcome = self.run_with(_writes_bundle)
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.infra_error[0], "workshop_lineage_setup_failed", outcome)
+        self.assertIn("seed write failed", outcome.infra_error[1])
+        # Non-zero: `run_phase` fails the phase closed on it, where a `0` would route the
+        # phase to a producer restart (round 3 of PR-3's review).
+        self.assertNotEqual(outcome.leaf_returncode, 0)
+        self.assertEqual(getattr(self.c, "spawns", []), [])
+
+    def test_a_host_fault_fails_the_generate_phase_closed(self) -> None:
+        """Through `run_phase` (round 4 of PR-3's review): the host fault's outcome is read as
+        the substep's own failure — the phase decision is `fail_closed`, not a producer
+        restart, and no step result is written."""
+        def broken(ctx, row, on_spawn):
+            raise OSError("seed write failed")
+
+        c = self.c
+        c.leaf_actions = [_writes_bundle]
+        derivation = {"derivation_key": "k", "derivation_inputs": {}, "transformation": ["t"]}
+        with mock.patch("tools.workshop_wrapper._self_test", broken), \
+                mock.patch.object(c, "check_phase_certified", return_value={}), \
+                mock.patch.object(c, "workflow_launch_check", return_value=None), \
+                mock.patch.object(c, "_ensure_fresh_producer_id", return_value=None), \
+                mock.patch.object(c, "_write_lineage", return_value=[]), \
+                mock.patch.object(c, "_write_runner", return_value=None), \
+                mock.patch.object(c, "_phase_derivation", return_value=derivation), \
+                mock.patch.object(c, "_write_dependency_headers", return_value=None):
+            oc = c.run_phase(self.refs, "generate")
+        self.assertEqual(oc.status, "fail", oc)
+        self.assertEqual(oc.decision.action, "fail_closed", oc.decision)
+        self.assertIn("workshop_lineage_setup_failed", oc.decision.reason)
+        self.assertEqual(getattr(c, "spawns", []), [])
+        (request,) = self.requests()
+        self.assertIs(request.get("deterministic"), True)
+        self.assertNotIn("write-step-result", [sub for sub, _ in c.calls])
+
+    def test_no_candidate_launches_the_producer(self) -> None:
+        self.asked.return_value = None
+
+        def tests(c, tree, kwargs):
+            self.assertFalse((tree / workshop_tree.BUNDLE_MANIFEST_NAME).exists())
+            _write_bundle(tree)
+            self.record(tree)
+
+        self.assertEqual(self.run_with(tests).status, "pass")
+        self.assertEqual(self.measured, [])
+        self.assertNotIn("remeasured_from", self.bundle_meta())
 
 
 class TemplateTests(unittest.TestCase):

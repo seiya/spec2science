@@ -22,6 +22,9 @@ This module pins the REST:
   most branches) and of whole FILES (for the dedicated modules, which change rarely). A digest
   moves on a comment edit too; that is accepted — the alternative, pinning behaviour, is what the
   stages' own tests do, and this pin is only the prompt to ask "did the transformation change".
+* `SELF_TEST_VERSION` (`tools/self_test.py`, issue #788 §1 PR-3) — the self-test a Generate
+  output is accepted under, the generate tuple's last member: pinned the same way, and bumped
+  in `tools/self_test.py` rather than in `tools/derivation.py`.
 
 Each pin here is resolved the same way as the prompt-contract one: on failure, EITHER re-pin
 the digest (behaviour-preserving edit) OR bump the constant in `tools/derivation.py` AND add
@@ -48,6 +51,7 @@ import tools.orchestration_runtime as ort
 import tools.target_profile as tp
 import tools.workflow_conductor as wc
 from tools import leaf_contract
+from tools.self_test import SELF_TEST_VERSION
 
 _REPO = Path(wc.__file__).resolve().parents[1]
 
@@ -599,7 +603,32 @@ def verdict_tuple() -> dict[str, str]:
     }
 
 
+def self_test_tuple() -> dict[str, str]:
+    """The self-test a Generate output is accepted under (issue #788 §1; a member of the
+    generate transformation since PR-3, as `self-test-<SELF_TEST_VERSION>`): what it reads,
+    builds, runs and evaluates, the development cases' rules, the record and the submission
+    check (`tools/self_test.py`), the wrapper operation that runs it, and the conductor's facts
+    it is frozen with and its check of a submission. The case execution it shares with
+    `Validate.execute` (`tools/case_execution.py`) and the verdict it evaluates with are
+    `EXECUTE_VERSION`'s and `VERDICT_VERSION`'s."""
+    import tools.workshop_wrapper as ww
+    return {
+        "tools/self_test.py": _file_digest("tools/self_test.py"),
+        **{f"workshop_wrapper.{name}": _source_digest(getattr(ww, name))
+           for name in ("_op_self_test", "_self_test", "_self_test_build",
+                        "_self_test_run", "_self_test_pass")},
+        **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
+           for name in ("_self_test_facts", "_self_test_submission")},
+    }
+
+
 # version -> digest, per transformation. KEEP historical entries; ADD the new one on a bump.
+PINNED_SELF_TEST: dict[str, str] = {
+    # self-test-1 (issue #788 §1 PR-3): the contract PR-2 introduced, pinned when PR-3 made it a
+    # member of the generate transformation.
+    "self-test-1": "cde6015e6981e5cafa3dbfa89cbda4974b3bc4b6a9c7ecf1e0008beb42954982",
+}
+
 PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     "compile-docs-1": "5f2a2b23cefa67a97a5c3ca493df8fcb37f870de3c2c65076897fd8b544648e1",
     # Z6 PR-1 (issue #255): `phase_01_compile.md` now states what a snapshot variable IS (primary
@@ -3024,6 +3053,8 @@ def _cases() -> list[_DriftCase]:
         _DriftCase("BUILD_VERSION", d.BUILD_VERSION, build_tuple, PINNED_BUILD),
         _DriftCase("EXECUTE_VERSION", d.EXECUTE_VERSION, execute_tuple, PINNED_EXECUTE),
         _DriftCase("VERDICT_VERSION", d.VERDICT_VERSION, verdict_tuple, PINNED_VERDICT),
+        _DriftCase("SELF_TEST_VERSION", f"self-test-{SELF_TEST_VERSION}", self_test_tuple,
+                   PINNED_SELF_TEST),
     ]
 
 

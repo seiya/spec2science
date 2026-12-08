@@ -43,7 +43,7 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from collections.abc import Callable, Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, ClassVar, NamedTuple
@@ -1545,6 +1545,7 @@ def build_launch_request(
     pure_parallel: str = "",
     workshop_lineage_id: str | None = None,
     workshop_provider: str | None = None,
+    host_measure: bool = False,
 ) -> dict[str, Any]:
     """Construct the record-launch --request-json payload for one substep.
 
@@ -1569,6 +1570,9 @@ def build_launch_request(
     oracle_check says the node declares an oracle for the target's language (validate.execute
     only, issue #680), so execute delivers `oracle_check.json`. A record, like
     `quality_check.json`: `phase_required_outputs` does not list it.
+    host_measure says the `generate.generate` attempt is the host's re-measurement of an
+    earlier output (issue #788 §1 PR-3, `Conductor._host_remeasure_turn`): it runs in-process
+    with no leaf, so it is recorded as a deterministic launch that writes nothing.
     """
     spec = refs.spec_path
     role = child_agent_role(step)
@@ -1591,7 +1595,8 @@ def build_launch_request(
     # while its diagnostician is not. (A request that is both is refused by the pure
     # validator, which is where the omission showed up.)
     deterministic = not diagnose and (
-        step == "build"
+        (host_measure and step == "generate" and substep == "generate")
+        or step == "build"
         or (step == "validate" and substep in ("execute", "post_judge"))
         or (step == "generate" and substep == "gate")
         or (step == "compile" and substep == "static"))
@@ -1659,6 +1664,14 @@ def build_launch_request(
             req["allowed_output_paths"] = [
                 f"{src}/gate_meta.json",
                 f"{src}/src/command_log.jsonl",
+            ]
+        elif deterministic:
+            # The host's re-measurement (`host_measure`): a deterministic row publishes what
+            # it produces (`_validate_terminal_run_payload` refuses an empty pass row that is
+            # not host-rendered), and what an accepted re-measurement produces is the bundle.
+            req["allowed_output_paths"] = [
+                f"{src}/codegen_bundle.json",
+                f"{src}/bundle_meta.json",
             ]
     elif step == "build":
         req["source_id"] = refs.source_id
@@ -3992,6 +4005,9 @@ class Conductor:
     #: submission check to the `bundle_meta.json` it writes (issue #788 §1).
     _self_test_accepted: dict[str, dict[str, Any]] = field(
         default_factory=dict, init=False, repr=False)
+    #: The earlier output a `generate` attempt started from by re-measuring it, by node, for
+    #: the `bundle_meta.json` it writes (issue #788 §1 PR-3).
+    _remeasured_from: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._resolve_claude_model_aliases()
@@ -5458,14 +5474,16 @@ class Conductor:
         lineages and wrapper-call counts from `bundle_meta.json`, not this field).
         """
         entry = entry if entry is not None else self.entry_for(None, None)
-        if self._is_deterministic_substep(str(request.get("step", "")),
-                                          request.get("substep") or None):
+        if request.get("deterministic") is True or self._is_deterministic_substep(
+                str(request.get("step", "")), request.get("substep") or None):
             # A deterministic substep is recorded through `record_launch` like any other, but
             # it runs IN-PROCESS (`_run_deterministic_substep`) and spawns no CLI at all.
             # Describing it with the argv a leaf WOULD have had is the very thing this field
             # exists to prevent — a record of a launch that did not happen. Checked FIRST:
             # its entry is `defaults`, a workshop entry since issue #534 PR-J4-a, so on an
             # HTTP `defaults` the branch below would record a tool surface it was never given.
+            # The request's own stamp too: the host's re-measurement of a Generate output is a
+            # `generate.generate` attempt with no leaf (`host_measure`, issue #788 §1 PR-3).
             return {}
         if entry.is_http:
             # There is no CLI leaf and no argv (`spawn_leaf` refuses an HTTP entry). An HTTP
@@ -6645,10 +6663,23 @@ class Conductor:
         # The self-test the accepted bundle was checked against (issue #788 §1), or why the
         # target is not self-tested; a failed substep records none.
         accepted = self._self_test_accepted.pop(refs.node_key, None)
-        if result == "pass" and accepted is not None:
-            meta["self_test"] = accepted
+        remeasured = self._remeasured_from.pop(refs.node_key, None)
         path = self.repo_root / refs.source_dir() / "bundle_meta.json"
         path.parent.mkdir(parents=True, exist_ok=True)
+        if result == "pass" and accepted is not None:
+            accepted = dict(accepted)
+            dev_text = accepted.pop("dev_cases_text", None)
+            meta["self_test"] = accepted
+            if dev_text is not None:
+                # Beside the bundle, not of it: no deliverable, so not in the output hash. A
+                # later re-measurement of this output runs these cases again
+                # (`_generate_remeasure_prior`).
+                from tools.self_test import DEV_CASES_NAME
+                (path.parent / DEV_CASES_NAME).write_text(dev_text, encoding="utf-8")
+        if result == "pass" and remeasured is not None:
+            # The earlier output this one re-measured and accepted without a producer launch,
+            # or repaired from (issue #788 §1 PR-3).
+            meta["remeasured_from"] = remeasured
         path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     # --- Z1 pure-function IR producer / reviewer (issue #168) -----------------
@@ -7497,8 +7528,133 @@ class Conductor:
         row = self_test.last_row(paths.record_dir) or {}
         self._self_test_accepted[refs.node_key] = {
             "applied": True, "self_test_id": row.get("self_test_id"),
-            "lineage_id": paths.lineage_id, "inputs": inputs}
+            "lineage_id": paths.lineage_id, "inputs": inputs,
+            # Not a member of the meta: `_write_bundle_meta` writes it beside the bundle, where
+            # a later re-measurement (`_generate_remeasure_prior`) reads it back.
+            "dev_cases_text": dev_text}
         return None
+
+    #: Where `_generate_remeasure_prior` expands an earlier output for the lineage that
+    #: re-measures it: `<orchestration>/remeasure/<node safe>/<source_id>/snapshot`.
+    _REMEASURE_DIR = "remeasure"
+
+    class _RemeasurePrior(NamedTuple):
+        """An earlier Generate output, expanded as a lineage snapshot (`snapshot`: the manifest,
+        the bundle files and its `dev_cases.yaml`), and the certifying meta it came from: what
+        `_open_workshop_lineage` seeds the re-measuring lineage with, as it seeds a cold reuse
+        from an ended lineage's snapshot."""
+
+        snapshot: Path
+        meta_ref: str
+
+    def _generate_remeasure_prior(self, refs: NodeRefs, phase: str, substep: str | None,
+                                  repair: dict[str, str] | None,
+                                  spec: "Conductor._LeafProducerSpec"
+                                  ) -> "Conductor._RemeasurePrior | None":
+        """The earlier output a fresh `generate.generate` attempt re-measures instead of
+        launching the producer (issue #788 §1 PR-3), or None.
+
+        Only a fresh attempt asks — no repair carried (a repair is about the output this run
+        produced), the phase not forced by `--rederive`, a self-tested spec — and the answer is
+        `generate_remeasure_candidate`'s: a certified output whose derivation differs from this
+        attempt's (`_phase_derivations`, computed at phase start) in the dependencies'
+        implementations alone. Its `codegen_bundle.json` is expanded back into the producer's
+        tree form (`workshop_tree.expand_bundle_document`) beside the `dev_cases.yaml` its
+        acceptance kept. A bundle that does not expand is no candidate: the attempt launches the
+        producer as it would have."""
+        from tools.orchestration_runtime import generate_remeasure_candidate
+        from tools.self_test import DEV_CASES_NAME
+        from tools.workshop_tree import expand_bundle_document, read_regular_file_under
+        if (phase != "generate" or substep != "generate" or repair
+                or phase in self.rederive or spec.submission_gate is None):
+            return None
+        derivation = self._phase_derivations.get((refs.node_key, phase))
+        if derivation is None:
+            return None
+        meta_ref = generate_remeasure_candidate(
+            self.repo_root, node_key=refs.node_key, target_id=self.target.target_id,
+            derivation=derivation)
+        if meta_ref is None:
+            return None
+        stage = (self.repo_root / meta_ref).parent
+        try:
+            files = expand_bundle_document(json.loads(
+                (stage / "codegen_bundle.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError) as exc:
+            self.emit("generate_remeasure_unavailable", node_key=refs.node_key,
+                      source=meta_ref, detail=str(exc)[:200])
+            return None
+        raw, _why = read_regular_file_under(stage, PurePosixPath(DEV_CASES_NAME))
+        if raw is not None:
+            files[DEV_CASES_NAME] = raw.decode("utf-8", errors="replace")
+        snapshot = (self.repo_root / "workspace" / "orchestrations" / self.orchestration_id
+                    / self._REMEASURE_DIR / refs.safe / str(refs.source_id) / "snapshot")
+        if snapshot.exists():
+            shutil.rmtree(snapshot)
+        for name, text in files.items():
+            (snapshot / name).parent.mkdir(parents=True, exist_ok=True)
+            (snapshot / name).write_text(text, encoding="utf-8")
+        return self._RemeasurePrior(snapshot=snapshot, meta_ref=meta_ref)
+
+    def _host_remeasure_turn(self, refs: NodeRefs, request: dict[str, Any], entry: Any,
+                             lineage: "Conductor._WorkshopLineage", *, child_arid: str,
+                             spec: "Conductor._LeafProducerSpec", record_entry: Any,
+                             ) -> tuple["Conductor._WorkshopTurn", dict[str, Any]]:
+        """The host's re-measurement of an earlier output (issue #788 §1 PR-3): one attempt of
+        the producer loop with no leaf. The lineage's tree holds the current seeds and the
+        earlier bundle (`_generate_remeasure_prior`); the host freezes the wrapper context a
+        leaf's launch would, records the attempt as a deterministic launch (`host_measure`),
+        runs `self_test` on the tree in this process (`workshop_wrapper.run_wrapper_op`: the
+        record row the submission check reads is written as a leaf's call writes it), and
+        snapshots the tree. Returns the turn, read by the loop like a leaf's, and the
+        operation's result. Raises `WorkshopSetupFailed` when the context cannot be frozen."""
+        from tools import workshop_wrapper
+        from tools.workshop_tree import snapshot_tree
+        assert spec.workshop_freeze_context is not None
+        paths = lineage.paths
+        try:
+            ctx = spec.workshop_freeze_context(
+                refs, paths, agent_run_id=child_arid, seed_names=lineage.seed_names,
+                reserved_names=lineage.reserved, closure_file_names=lineage.closure_file_names,
+                max_wrapper_calls=int(entry.max_wrapper_calls),
+                lineage_deadline=lineage.deadline, seed_texts=lineage.seeds)
+        except Exception as exc:  # noqa: BLE001 — a host precondition, before any launch
+            raise WorkshopSetupFailed(f"{type(exc).__name__}: {exc}") from exc
+        # Recorded under `record_entry`, the entry a deterministic substep is (`defaults`, as
+        # `run_substep` resolves `generate.gate`): the producer's own `entry` may name an HTTP
+        # provider, which `record-launch` admits only for a workshop leaf, and no leaf runs
+        # here. `entry` bounds the wrapper context, as a leaf's launch would.
+        from tools.workshop_tree import read_lineage_record
+        # Read before the launch is recorded, as a leaf's turn reads it.
+        calls_before = int(read_lineage_record(paths).get("wrapper_calls_used") or 0)
+        self.record_launch(child_arid, request, record_entry)
+        started = time.monotonic()
+        # Through the wrapper's own entry point, as a leaf's call is: it holds the lineage's
+        # lock, writes the same record row and returns a failure as a result ("never raises").
+        outcome = workshop_wrapper.run_wrapper_op(ctx, "self_test")
+        snapshot_tree(paths, lineage.host_placed)
+        proc = ProcResult(0, json.dumps(outcome, ensure_ascii=False), "")
+        self._persist_leaf_output(child_arid, proc, prefix="deterministic")
+        self.emit("generate_remeasured", node_key=refs.node_key, agent_run_id=child_arid,
+                  lineage_id=paths.lineage_id, ok=bool(outcome.get("ok")))
+        return self._WorkshopTurn(
+            proc, None, None, None,
+            _leaf_usage_row(proc, record_entry, deterministic=True),
+            # The wrapper calls the lineage record counted for it, as for a leaf's turn.
+            started, None, False,
+            int(read_lineage_record(paths).get("wrapper_calls_used") or 0) - calls_before,
+            None,
+            leaf_wall_s=round(time.monotonic() - started, 3), wrapper_context=ctx), outcome
+
+    @staticmethod
+    def _remeasure_findings(meta_ref: str, outcome: Mapping[str, Any]) -> str:
+        """The repair findings of a re-measurement that failed: what the tree holds, why it was
+        measured again, and the operation's result as the leaf's own call would return it."""
+        return (f"Your tree holds the bundle certified earlier at {meta_ref}. The dependencies "
+                "it builds against have been re-derived since, and the host's self_test of the "
+                "bundle against them did not return ok. Repair the bundle so that self_test "
+                "returns ok on the tree you submit. The self_test result:\n"
+                + json.dumps(dict(outcome), ensure_ascii=False, indent=1))
 
     def _write_leaf_bundle_artifacts_from_doc(self, refs: NodeRefs, doc: dict[str, Any], *,
                                               attempts: int) -> None:
@@ -8352,6 +8508,15 @@ class Conductor:
             end_lineage(self.lineage.paths, "superseded")
             self.prior, self.lineage, self.resume_session_id = None, None, None
 
+        def after_host_measure(self) -> None:
+            """The host's re-measurement failed (`Conductor._host_remeasure_turn`): the producer
+            repairs the measured tree in a NEW lineage seeded from its snapshot, a cold reuse —
+            no session holds the measured lineage's tree to continue warm."""
+            assert self.lineage is not None
+            from tools.workshop_tree import end_lineage
+            end_lineage(self.lineage.paths, "superseded")
+            self.prior, self.lineage, self.resume_session_id = self.lineage.paths, None, None
+
         def after_repair(self, turn: "Conductor._WorkshopTurn", child_arid: str) -> None:
             """A repair turn follows: warm over this lineage while it is open, else (checked by
             `next_launch`) a cold reuse from its snapshot — the document under repair."""
@@ -8505,6 +8670,9 @@ class Conductor:
         prior: Any | None = None
         repair_target: str | None = None
         last_excerpt: str | None = None
+        #: The earlier output a reopened host measurement started from: a repair that
+        #: continues its tree started from that output too.
+        reopened_from: str | None = None
         if repair and str(repair.get("repair_strategy", "")).strip() == "reuse":
             seed = str(repair.get("repair_findings", "")).strip() or None
             target_arid = str(repair.get("repair_target_agent_run_id") or "").strip()
@@ -8521,12 +8689,22 @@ class Conductor:
             if record is not None and is_workshop_request(record):
                 located = self._locate_workshop_lineage(
                     entry, str(record.get("workshop_lineage_id")))
+            elif (record is not None and record.get("deterministic") is True
+                  and record.get("remeasure_lineage_id")):
+                # The host's re-measurement of an earlier output (issue #788 §1 PR-3): no
+                # leaf ran, but its lineage holds the bundle the findings are about.
+                located = self._locate_workshop_lineage(
+                    entry, str(record.get("remeasure_lineage_id")))
             if located is not None and located[1].get("node_key") != refs.node_key:
                 # A lineage is one node's: a record naming another node is not continued, and
                 # its snapshot does not seed this one (PR-2 left this to the loop).
                 located = None
             if located is not None:
                 paths, lineage_record = located
+                if (record is not None and not is_workshop_request(record)
+                        and isinstance(record.get("remeasured_from"), str)):
+                    # The host measurement's lineage, located: this turn continues its tree.
+                    reopened_from = record["remeasured_from"]
                 # The session a warm launch resumes: the target's own id on claude, the thread
                 # its launch emitted on codex (`_session_id_for_child`).
                 target_session = self._session_id_for_child(target_arid, entry)
@@ -8564,6 +8742,19 @@ class Conductor:
                       # loop's `pure_reopen_cold` row pinned this until issue #534 PR-J4-b).
                       findings_carried=(last_excerpt is not None
                                         and repair_target is not None))
+        # A fresh attempt whose key moved by the dependencies' implementations alone starts from
+        # the earlier output rather than from an empty tree (issue #788 §1 PR-3): its first
+        # attempt is the host's re-measurement of it (`_host_remeasure_turn`), and a failing
+        # measurement is repaired by the producer from that tree, as a cold reuse.
+        remeasure: Conductor._RemeasurePrior | None = None
+        self._remeasured_from.pop(refs.node_key, None)
+        if reopened_from is not None:
+            self._remeasured_from[refs.node_key] = reopened_from
+        if lineage is None and prior is None:
+            remeasure = self._generate_remeasure_prior(refs, phase, substep, repair, spec)
+            if remeasure is not None:
+                prior = remeasure
+                self._remeasured_from[refs.node_key] = remeasure.meta_ref
         # The lineage state from here on is the machine's, started from the reopen's answer.
         machine = self._WorkshopLineageMachine(
             self, refs, entry, spec, lineage=lineage, prior=prior,
@@ -8623,11 +8814,36 @@ class Conductor:
                         max(1, len(per_attempt)))
             lineage = machine.lineage
             assert lineage is not None
+            measured: dict[str, Any] | None = None
+            #: The entry this attempt is recorded and finalized under: a host measurement is
+            #: a deterministic launch, recorded as `run_substep` records `generate.gate`.
+            record_entry = entry
+            host_request: dict[str, Any] | None = None
+            if remeasure is not None:
+                record_entry = self.entry_for(None, None)
+                host_request = build_launch_request(
+                    refs, step=phase, substep=substep,
+                    orchestration_id=self.orchestration_id,
+                    orchestration_agent_run_id=self.orchestration_agent_run_id,
+                    child_agent_run_id=child_arid, agent_model=record_entry.model,
+                    workflow_mode=self.workflow_mode,
+                    runner_host_authored=runner_host_authored, host_measure=True)
+                # The lineage the measurement ran in, so a later reopen that names this launch
+                # as its repair target continues from that tree (see the reopen above).
+                host_request["remeasure_lineage_id"] = lineage.paths.lineage_id
+                host_request["remeasured_from"] = remeasure.meta_ref
             try:
-                turn = self._spawn_workshop_turn(
-                    refs, request, entry, lineage, child_arid=child_arid, phase=phase,
-                    substep=substep, resume_session_id=machine.resume_session_id, warm=warm,
-                    spec=spec)
+                if remeasure is not None:
+                    # The first attempt only; nothing after it re-measures.
+                    assert host_request is not None
+                    turn, measured = self._host_remeasure_turn(
+                        refs, host_request, entry, lineage, child_arid=child_arid, spec=spec,
+                        record_entry=record_entry)
+                else:
+                    turn = self._spawn_workshop_turn(
+                        refs, request, entry, lineage, child_arid=child_arid, phase=phase,
+                        substep=substep, resume_session_id=machine.resume_session_id,
+                        warm=warm, spec=spec)
             except WorkshopSetupFailed as exc:
                 # Nothing was launched or recorded: a host precondition (a warm lineage's
                 # preparation refused, the wrapper's context could not be frozen, or the launch's
@@ -8660,9 +8876,36 @@ class Conductor:
                 exemplar_ref=(exemplar.get("source_ref")
                               if (self._WORKSHOP_EXEMPLAR_SEED in lineage.seeds
                                   and isinstance(exemplar, dict)) else None))
+            if remeasure is not None:
+                attempt_record["remeasured_from"] = remeasure.meta_ref
             per_attempt.append(attempt_record)
             accepted_doc: dict[str, Any] | None = None
             category, findings, assembled, infra_error = machine.assemble(turn)
+            host_fault = False
+            if measured is not None:
+                from tools.workshop_wrapper import CATEGORY_WRAPPER_ERROR
+                host_fault = measured.get("category") == CATEGORY_WRAPPER_ERROR
+            if host_fault:
+                # The measurement itself failed on the host (the wrapper's own error, not the
+                # bundle's result): nothing a repair turn can fix, so it is not sent to the
+                # producer. The substep fails closed like an unfreezable context.
+                assert measured is not None
+                category = "workshop_lineage_setup_failed"
+                findings = str(measured.get("findings") or "")
+                assembled = None
+                infra_error = (category, findings[:200])
+            elif (measured is not None and assembled is not None and not measured.get("ok")
+                    and measured.get("applied") is not False):
+                # The earlier output does not stand on the new dependencies: the producer
+                # repairs it, with the measurement as its findings. A target that is not
+                # self-tested (`applied: false`) re-measures nothing: its earlier bundle goes
+                # through the checks a submission does, and `Generate.gate` compiles it
+                # against the new dependencies.
+                from tools.self_test import SELF_TEST_UNMET
+                assert remeasure is not None
+                category, findings, assembled = (
+                    SELF_TEST_UNMET, self._remeasure_findings(remeasure.meta_ref, measured),
+                    None)
             if assembled is not None:
                 result = spec.violations(refs, assembled)
                 if result is None and spec.submission_gate is not None:
@@ -8708,10 +8951,15 @@ class Conductor:
             else:
                 result_summary = (f"{summary}_pass: {spec.accept_noun} accepted "
                                   f"(attempts={len(per_attempt)})")
+            # A host measurement is a deterministic row: on a pass it publishes what it
+            # produces (the bundle the host writes below), as `generate.gate` does.
             self.finalize_child(
                 child_arid, reply,
                 self._agent_run_json(refs, phase, substep, child_arid, status,
-                                     [], result_summary, entry=entry,
+                                     (list(host_request["allowed_output_paths"])
+                                      if (host_request is not None and status == "pass")
+                                      else []),
+                                     result_summary, entry=record_entry,
                                      agent_model_override=turn.model,
                                      usage=turn.usage, resume_mode=proc.resume_mode))
             if declared_fail is not None:
@@ -8788,7 +9036,7 @@ class Conductor:
                     machine.after_transport()
                     continue
             can_repair = (category is not None and category != "pure_transport"
-                          and attempt < MAX_BUNDLE_REPAIR_TURNS)
+                          and not host_fault and attempt < MAX_BUNDLE_REPAIR_TURNS)
             if not can_repair:
                 try:
                     spec.write_meta(
@@ -8800,11 +9048,21 @@ class Conductor:
                         child_arid, "fail", [], 1,
                         (spec.host_write_failed_reason, f"{type(exc).__name__}: {exc}"),
                         len(per_attempt))
-                return SubstepOutcome(child_arid, "fail", [], proc.returncode,
+                # A host fault fails closed: `run_phase` reads a non-zero return code as the
+                # substep's own failure, as the sibling setup-failure returns pass `1`; the
+                # measurement's own `0` would route the phase to a producer restart.
+                return SubstepOutcome(child_arid, "fail", [],
+                                      1 if host_fault else proc.returncode,
                                       infra_error, len(per_attempt))
             # The repair turn: warm over this lineage while it is open, else (checked at the
-            # top of the loop) a cold reuse from its snapshot.
+            # top of the loop) a cold reuse from its snapshot. After the host's re-measurement
+            # always the cold reuse (no session holds the tree), and the repair turn it starts
+            # is the producer's first: the measurement spends none of its turns.
             repair_target = child_arid
+            if remeasure is not None:
+                machine.after_host_measure()
+                remeasure = None
+                continue
             machine.after_repair(turn, child_arid)
             attempt += 1
 
@@ -14414,9 +14672,9 @@ class Conductor:
         """The staging binding of every member of `closure` (the `closure[]` entries of a
         `generate` / `build` derivation), resolved through `resolver` — the memo that computed
         the key, when called from `_phase_derivation`. Each binding is
-        `_resolve_certified_closure_binding`'s record. A `build` entry names the `source` its key
-        bound, and a binding with another `output_hash` is refused; a `generate` key binds no
-        source, so there the binding is the selection itself (issue #574).
+        `_resolve_certified_closure_binding`'s record. Each entry names the `source` its key
+        bound — a `build` entry always, a `generate` entry since issue #788 §1 PR-3 (from issue
+        #574 until then it bound none) — and a binding with another `output_hash` is refused.
         Raises `DerivationInputsUnresolvable`, phrased as the build precondition it is."""
         from tools.orchestration_runtime import _resolve_certified_closure_binding
         resolver = resolver or self._resolver()
