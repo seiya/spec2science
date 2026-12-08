@@ -1432,8 +1432,9 @@ PINNED_READER: dict[str, str] = {
     # quotes the IR block it would sit in; an empty list or mapping is a declared value.
     "harness:generate-verify-harness-20": "f6931b2c9e35a5a4f40539a6c3cc5efdb15ec9518ee3a51ce83365a793087cbe",
     # generate-verify-harness-21 (issue #799 follow-up): §6's case-file grammar admits JSON
-    # whitespace anywhere, reads no key order, checks a key only for `\`, and closes its refusal
-    # list; an overflow of an array's extent or element count is no stated-refusal finding.
+    # whitespace wherever JSON does, in any key order, reads a key's bytes other than `\` as they
+    # are, and says exactly when `__read_case` refuses; an overflow of an array's extent or
+    # element count is no stated-refusal finding.
     "harness:generate-verify-harness-21": "a347fe5d3e62e9d22385acc3c3c9ea21288f2263bbe3675f8dd7979ab1ad8273",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.

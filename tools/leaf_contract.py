@@ -147,13 +147,15 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # (block style) in the case's `inputs` and graded their absence `major`, which ended a `dev` run. Not measured before it
 # shipped: one observation, and the cause (length or the empty-list reading) is not told apart.
 # `generate-verify-harness-21` (issue #799 follow-up): §6 of the runner-output contract, which this
-# reviewer reads, admits JSON whitespace (a line feed and a carriage return included) before,
-# between and after tokens, does not read key order, checks a key only for `\`, and lists what
-# `__read_case` refuses as a closed list; and a refusal the documents state stays a finding where
-# the expression that decides it overflows, unless what overflows is an array's extent or a count
-# of its elements. The audit of five `minor` harness failures behind it (11 findings: 3 false on
-# key content, 2 unclear on a line feed, 3 overflows at about 2^31 argv tokens, which no launch
-# delivers) is on #799. Not measured before it shipped.
+# reviewer reads, admits JSON whitespace (a line feed and a carriage return included) wherever
+# JSON does, in any key order; reads a key's bytes other than `\` as they are; and says exactly
+# when `__read_case` refuses. A refusal the documents state stays a finding where the expression
+# that decides it overflows, unless what overflows is an array's extent or a count of its
+# elements. The audit behind it (#799 issuecomment-7508351436) read five `minor` harness failures
+# holding 11 findings: 4 real (3 overflows at about 2^31 argv tokens, which no launch delivers,
+# and a CR rejection the producer introduced), 3 false (a raw 0xFF in a key twice, a key with a
+# trailing blank) and 4 unclear (a line feed inside the object twice, a linear column search
+# against the Cost bullet twice). Not measured before it shipped.
 GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-21"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
