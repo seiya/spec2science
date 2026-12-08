@@ -172,7 +172,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import contextlib
 import contextvars
 import copy
 import json
@@ -181,7 +180,7 @@ import os
 import re
 import sys
 import tempfile
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -297,14 +296,16 @@ class UndefinedValueError(PrimaryEvidenceError):
 _UNDEFINED_AS_ONE: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "_UNDEFINED_AS_ONE", default=False)
 
-#: The shapes `take` (grammar 8) made, in the evaluation under way, of an array a reduction
-#: admits (a captured shape, or one recorded here): a one-cell state taken at an index reduces
-#: (issue #803). Recorded per evaluation rather than derived from the captured shapes, because
-#: deleting an axis of one capture can give the shape of a field the host left unexpanded beside
-#: another capture of the case (`[4, 3, 1]` from `[4, 3, 5, 1]` beside `[4, 3, 5]`). One
-#: predicate's binds and `expr` share it (`_taken_scope`); None outside one.
-_TAKEN_SHAPES: contextvars.ContextVar[set[tuple[int, ...]] | None] = contextvars.ContextVar(
-    "_TAKEN_SHAPES", default=None)
+
+class _Taken(np.ndarray):
+    """What `take` (grammar 8) made of an array a reduction admits — one of the case's captured
+    shapes, or itself a `_Taken`: a one-cell state taken at an index reduces (issue #803). The
+    mark is on the value, not its shape, because deleting an axis of one capture can give the
+    shape of a field the host left unexpanded beside another capture of the case (`[4, 3, 1]`
+    from `[4, 3, 5, 1]` beside `[4, 3, 5]`), and that field alone stays refused. numpy keeps the
+    mark through arithmetic, and `transpose` / `flip` / `coarsen` of a marked array keep it; an
+    operation that drops it (`where`) gives an array the extent-1 rule judges by its shape
+    again."""
 
 
 # --------------------------------------------------------------------------------- grammar
@@ -1560,8 +1561,8 @@ def _reducible(name: str, value: Any, srank: int | None = None,
     """A reduction over an array with an extent-1 axis (a coordinate the host could not
     expand to the state's shape) would count one cell where the state has a whole row; it is
     refused rather than valued, unless those are the extents of an array the case captured
-    (``captured_shapes``: a case at the smallest valid grid, issue #589 PR-3), or of an array
-    a `take` made of such an array in this evaluation (`_TAKEN_SHAPES`, issue #803). The leading axis of a field one rank
+    (``captured_shapes``: a case at the smallest valid grid, issue #589 PR-3), or the value is
+    a `take` of such an array or computed from one (`_Taken`, issue #803). The leading axis of a field one rank
     above the state (``srank``: a `history.*` field's samples) is not a state axis and may have
     extent 1. A
     reduction over an EMPTY array — an empty history or series — is refused too: `sum` would
@@ -1573,7 +1574,7 @@ def _reducible(name: str, value: Any, srank: int | None = None,
             "history or series: no sample was written, or no step was committed)")
     state_axes = shape[1:] if srank and len(shape) == srank + 1 else shape
     if (len(shape) >= 2 and 1 in state_axes and tuple(state_axes) not in captured_shapes
-            and tuple(state_axes) not in (_TAKEN_SHAPES.get() or ())):
+            and not isinstance(value, _Taken)):
         raise PrimaryEvidenceError(
             f"{name}(): reduction over a field of shape {list(shape)} with an extent-1 axis "
             "(a coordinate the host could not expand to the state's shape, or an array of "
@@ -1729,13 +1730,12 @@ def _call(name: str, args: list[Any], srank: int | None = None,
             return np.roll(arr, tuple(ints), axis=tuple(range(arr.ndim)))
         if name == "take":
             out = _array_first(name, args)
-            taken = _TAKEN_SHAPES.get()
-            if taken is not None and (np.shape(args[0]) in captured_shapes
-                                      or np.shape(args[0]) in taken):
-                taken.add(np.shape(out))
+            if isinstance(args[0], _Taken) or np.shape(args[0]) in captured_shapes:
+                return np.asarray(out).view(_Taken)
             return out
         if name in ("transpose", "flip", "coarsen"):
-            return _array_first(name, args)
+            out = _array_first(name, args)
+            return np.asarray(out).view(_Taken) if isinstance(args[0], _Taken) else out
     raise PrimaryEvidenceError(f"function {name!r} is not admitted")  # unreachable past parse
 
 
@@ -1902,8 +1902,7 @@ def evaluate(tree: ast.Expression, env: CaseEnv, *, at_envs: dict[str, CaseEnv] 
     ``comparand_env`` (the same case in the comparand run), and raises when none is given.
     Returns a float or a float64 array. Raises only `PrimaryEvidenceError`."""
     try:
-        with _taken_scope():
-            return _eval_node(tree.body, env, at_envs or {}, binds or {}, comparand_env)
+        return _eval_node(tree.body, env, at_envs or {}, binds or {}, comparand_env)
     except PrimaryEvidenceError:
         raise   # already named by this module (and a ValueError subclass: keep it verbatim)
     except ZeroDivisionError as exc:
@@ -1912,20 +1911,6 @@ def evaluate(tree: ast.Expression, env: CaseEnv, *, at_envs: dict[str, CaseEnv] 
     except _ARITHMETIC_ERRORS as exc:
         raise PrimaryEvidenceError(
             f"evaluation failed: {type(exc).__name__}: {str(exc)[:200]}") from None
-
-
-@contextlib.contextmanager
-def _taken_scope() -> Iterator[None]:
-    """Open a `_TAKEN_SHAPES` record unless one is open: one predicate's binds and `expr` share
-    one (a bind's `take` reduces in `expr`); an `evaluate` outside one gets its own."""
-    if _TAKEN_SHAPES.get() is not None:
-        yield
-        return
-    token = _TAKEN_SHAPES.set(set())
-    try:
-        yield
-    finally:
-        _TAKEN_SHAPES.reset(token)
 
 
 def evaluate_binds(bind: Any, env: CaseEnv, at_envs: dict[str, CaseEnv],
@@ -2192,10 +2177,9 @@ def evaluate_primary_predicates(ir: dict[str, Any], run_dir: Path, *,
                         if record["kind"] != "structural":
                             record["kind"] = "physics"
                         break
-                    with _taken_scope():
-                        binds = evaluate_binds(pred.get("bind"), env, at_envs, cenv, reached)
-                        value = _scalar(evaluate(tree, env, at_envs=at_envs, binds=binds,
-                                                 comparand_env=cenv), f"{loc}.expr")
+                    binds = evaluate_binds(pred.get("bind"), env, at_envs, cenv, reached)
+                    value = _scalar(evaluate(tree, env, at_envs=at_envs, binds=binds,
+                                             comparand_env=cenv), f"{loc}.expr")
                     _, rhs = _resolve_value(pred.get("value"), cid)
                     ok = _apply_op(value, op, rhs)
                     record["evaluated"].append({**tag, "case": cid, "value": value, "rhs": rhs,

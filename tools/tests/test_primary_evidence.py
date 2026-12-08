@@ -574,20 +574,28 @@ class EvaluationTest(unittest.TestCase):
             pe.evaluate(pe.parse_expr("sum(take(take(final.q, 0, 1), 0, 2))"), env), 5.0)
         self.assertEqual(
             pe.evaluate(pe.parse_expr("sum(take(take(final.q, 1, 2), 0, 1))"), env), 5.0)
+        # `flip` / `transpose` of a take keep it admitted (the heve and smagorinsky IRs use
+        # both on takes); of a plain `[1, 1]` they do not admit it
+        for expr in ("sum(flip(take(take(final.q, 0, 1), 0, 2), 0))",
+                     "sum(transpose(take(take(final.q, 0, 1), 0, 2)))"):
+            with self.subTest(expr=expr):
+                self.assertEqual(pe.evaluate(pe.parse_expr(expr), env), 5.0)
 
     def test_only_a_take_of_an_admitted_array_is_admitted(self) -> None:
-        """Issue #803, the refusal side. A `take` admits its own result, not its shape: beside
-        captures `[4, 3, 5]` and `[4, 3, 5, 1]` a `derived` field the host left `[4, 3, 1]` is
-        still refused, though `take(final.w, 2, 0)` makes that shape in another predicate; a
-        `take` of the unexpanded field itself is refused; and nothing carries between two
-        evaluations."""
+        """Issue #803, the refusal side. The admission is the `take`'s own value, not its shape:
+        beside captures `[4, 3, 5]` and `[4, 3, 5, 1]` a `derived` field the host left
+        `[4, 3, 1]` is refused alone, through `take`, and beside a `take` of the same shape in
+        the same expression, in either order (review round 2: the shape-keyed record admitted
+        the second)."""
         s = np.ones((4, 3, 5))
         w = np.ones((4, 3, 5, 1))
         env = pe.CaseEnv(case_id="c", initial=None, final={"s": s, "w": w}, inputs={},
                          coordinates={}, derived={"vw": np.ones((4, 3, 1))}, state_rank=4,
                          captured_shapes=frozenset({s.shape, w.shape}))
         self.assertEqual(pe.evaluate(pe.parse_expr("sum(take(final.w, 2, 0))"), env), 12.0)
-        for expr in ("sum(derived.vw)", "sum(take(derived.vw, 0, 0))"):
+        for expr in ("sum(derived.vw)", "sum(take(derived.vw, 0, 0))",
+                     "sum(take(final.w, 2, 0)) - sum(derived.vw)",
+                     "sum(derived.vw) - sum(take(final.w, 2, 0))"):
             with self.subTest(expr=expr), \
                     self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
                 pe.evaluate(pe.parse_expr(expr), env)
