@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `dynamics_shallow_water_flux_2d_rusanov_p0`
-- `spec_version`: `0.2.1`
+- `spec_version`: `0.2.2`
 - `status`: `controlled_draft`
 - `spec_kind`: `component`
 - `domain`: `dynamics`
@@ -32,13 +32,21 @@ $$
 $$
 G^{*}(U_B,U_T)=\frac{1}{2}\left(G(U_B)+G(U_T)\right)-\frac{1}{2}a_y\left(U_T-U_B\right)
 $$
+where the physical fluxes of the state $U=[h,\ hu,\ hv]^T$ are
+$$
+F(U)=\begin{bmatrix}hu\\ \dfrac{(hu)^2}{h}+\dfrac{g h^2}{2}\\ \dfrac{(hu)(hv)}{h}\end{bmatrix},\qquad
+G(U)=\begin{bmatrix}hv\\ \dfrac{(hu)(hv)}{h}\\ \dfrac{(hv)^2}{h}+\dfrac{g h^2}{2}\end{bmatrix}
+$$
 and the wave speed is
 $$
-a_x=\max(|u_L|+c_L,|u_R|+c_R),\quad a_y=\max(|v_B|+c_B,|v_T|+c_T),\quad c=\sqrt{gh}
+a_x=\max(|u_L|+c_L,|u_R|+c_R),\quad a_y=\max(|v_B|+c_B,|v_T|+c_T),\quad u=\frac{hu}{h},\ v=\frac{hv}{h},\ c=\sqrt{gh}
 $$
+each velocity and wave speed being evaluated from the state on its own side.
 
 ## 4. Failure conditions and constraints
 Treat `h<=0` as invalid input and an error.
+
+The order in which the operations of §3 (products, quotients and sums) are evaluated is not specified. For an input whose every supplied `h` is positive (the guard above passes), and at which an intermediate result of that evaluation whose exact value is nonzero rounds to zero or to a subnormal, or overflows, the outputs `F_star`, `G_star`, `a_x` and `a_y` are not constrained by this spec; `guard_ok` is. An output that differs from the exact formula there, a zero $gh^2/2$ term for example, is not a defect.
 
 ## 5. Public API and compatibility
 The only published `operation_id` is `dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux`.
