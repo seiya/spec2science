@@ -18404,14 +18404,13 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # named `Validate.judge` (deleted in PR-2); the note is otherwise shorter. Measured
         # 17507. Not trimmed elsewhere: the document is a seed of both `harness`-shape trees, so
         # a trim to fit would be a second leaf-read edit made only for this ceiling.
-        # Raised 17600->17800 (issue #799 follow-up): §6 states `__read_case`'s refusals as a
-        # closed list, and says no byte of a key but `\` is refused, which
-        # "not one JSON object" would otherwise refuse (two round-1 reviewers found the
-        # harness reviewer could then fault a correct reader either way), and names a
-        # mixed-depth array beside a ragged one. Measured 17772;
-        # Before that raise, §6's host-form sentence was trimmed to fit 17600: it no longer says
-        # the host writes the line "of any length, with sorted keys" (the reader depends on neither).
-        "docs/workflow/RUNNER_OUTPUT_CONTRACT.md": 17800,
+        # Raised 17600->17850 (issue #799 follow-up): §6 states `__read_case`'s refusals as an
+        # exact list, sets a key's bytes aside from "not one JSON object" (a byte RFC 8259 does
+        # not admit would otherwise make it refused, and the harness reviewer could fault a
+        # correct reader either way), says what a getter answers for such a key is not stated,
+        # and names a mixed-depth array beside a ragged one. Measured 17808. §6's host-form
+        # sentence no longer says "of any length" (the reader reads the whole file).
+        "docs/workflow/RUNNER_OUTPUT_CONTRACT.md": 17850,
         # New (issue #589 PR-1b): the gate guards moved here with the checks ABI bindings' deletion.
         # Measured 39235 and 30421 at this commit.
         # Raised 40000->40100 (issue #724 PR-3): the dependency-dataflow bullet says what the

@@ -1281,7 +1281,7 @@ PINNED: dict[str, str] = {
     # leaf-121 (issue #799 follow-up): §6 of the runner-output contract separates the host's form of
     # a case file from what `__read_case` refuses (a closed list); the harness reviewer's
     # stated-refusal clause excludes an overflow of an array's extent or element count.
-    "leaf-121": "2b3e3acf7d57dbc02ee8f064237813669783109d50639d608bbdbbec7d53fe21",
+    "leaf-121": "a15358e6732c73202474eaea28a025e5a2fc54dd2141f8664943e23cd0b92b8f",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1435,7 +1435,7 @@ PINNED_READER: dict[str, str] = {
     # whitespace wherever JSON does, in any key order, refuses no byte of a key
     # but `\`, and says exactly when `__read_case` refuses; an overflow of an array's extent or
     # element count is no stated-refusal finding.
-    "harness:generate-verify-harness-21": "c71aeba37a5def40991ae13af2029fd08cd7258564b668d7c8ce403efe0bab3e",
+    "harness:generate-verify-harness-21": "8caed7104022cdd9e0a2273cdcfdf0abc573ccc61570f8f12347afe6b6208763",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

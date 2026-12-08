@@ -203,7 +203,7 @@ to this document wherever this document is seeded whole.
   `run` operation beside the IR the host seeded in its tree (a continuation's: `phase_04_validate.md` §4-1). The `runner` opens this file through the certified harness's `__read_case`
   and reads each value through the typed getters; it parses neither the file nor
   `spec.ir.yaml` itself.
-- The file is one flat JSON object, which the host writes on one line. A reader admits JSON
+- The file is one flat JSON object, which the host writes on one line with sorted keys. A reader admits JSON
   whitespace (LF, CR included) wherever JSON does, in any key order. A key is
   a name: `inputs.<path>` for an input, `derived.<name>` for a host-evaluated derived value,
   a state variable's name for its initial content, and on a `loop` node `restart.step`, with a continuation's `restart.<v>` (§3). On an
@@ -221,10 +221,10 @@ to this document wherever this document is seeded whole.
     the kept path (no directory part: the current directory), the whole file whatever its length.
     `ok = true` replaces the loaded case. `ok = false` loads none, so no value of an earlier case
     remains readable. It is `false` exactly when the file is absent, when no `__parse_cases` has
-    succeeded, or when the file is not one JSON object or holds a nested object, a string value,
+    succeeded, or when the file, its keys' bytes aside, is not one JSON object or holds a nested object, a string value,
     `true` / `false` / `null`, a non-finite token, an array that is not rectangular (ragged or of mixed depth), an array deeper than 4, a `\`
-    in a key, or a number that does not convert to a finite binary64 value. Of a key's bytes only
-    `\` is refused: no other, one RFC 8259 does not admit in a string included, makes it `false`.
+    in a key, or a number that does not convert to a finite binary64 value. What a getter answers
+    for a key holding a blank, or a byte RFC 8259 does not admit in a string, is not stated.
     It never stops the program.
   - `__get_real(name)` reads any number token; `__get_int(name)` an integer token (no fraction, no
     exponent) that fits the default integer; `__get_bool(name)` exactly the token `1` (true) or `0` (false);
