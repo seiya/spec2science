@@ -67,7 +67,9 @@ from typing import Any, NamedTuple
 # `leaf-119` (issue #788 §1): the bundle producers are served a fifth operation, `self_test`,
 # finish only when the last one returned ok on the tree as they leave it, and may declare
 # development cases in `dev_cases.yaml`; their bundle repair turn says the same.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-119"
+# `leaf-120` (issue #799): the harness reviewer quotes the IR block a claimed IR omission would
+# sit in, and is told an empty list or mapping is a declared value.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-120"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -134,7 +136,13 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # answers a name the case does not hold. The case-file findings stay findings by the operator's
 # decision recorded in that pull request, though the host never writes such a file; the plan's
 # V-2 criterion counted them as an excluded class, so the final text does not meet it.
-GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-19"
+# `generate-verify-harness-20` (issue #799): an input-side finding that says `spec.ir.yaml` lacks
+# a value or a requirement quotes, in its `summary`, the IR block where that entry would sit, and
+# is made only when the quoted block lacks it; an empty list or mapping is a declared value. A
+# reviewer on codex gpt-6.2-sol had read `rc_empty: []` and `rc_empty2:` with two `- []` items
+# (block style) in the case's `inputs` and graded their absence `major`, which ended a `dev` run. Not measured before it
+# shipped: one observation, and the cause (length or the empty-list reading) is not told apart.
+GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-20"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).

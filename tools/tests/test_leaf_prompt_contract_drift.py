@@ -1275,6 +1275,9 @@ PINNED: dict[str, str] = {
     # finish only when the last one returned ok on the tree as they leave it, and may declare
     # development cases in `dev_cases.yaml`; their bundle repair turn says the same.
     "leaf-119": "e861f53111929eef2a1208144b9182d686d325b654d15f707e5aeebd50bc9497",
+    # leaf-120 (issue #799): the harness reviewer quotes the IR block a claimed IR omission
+    # would sit in, and is told an empty list or mapping is a declared value.
+    "leaf-120": "0762aa0d87eafb29163f932e19554bcdf874d394b8d136df2e27535ff47c578c",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1421,6 +1424,9 @@ PINNED_READER: dict[str, str] = {
     # 13af67c8:
     "harness:generate-verify-harness-19@13af67c8": "e32da5bbd296dc34b363f5a8405867a0942142ff0532dc2a42a937f9498ff091",
     "harness:generate-verify-harness-19": "16d3464eb863eb6331a41b62aa570a0ca5490342c3584a12b9f0cb19d8f0c61c",
+    # generate-verify-harness-20 (issue #799): an input-side finding that the IR lacks an entry
+    # quotes the IR block it would sit in; an empty list or mapping is a declared value.
+    "harness:generate-verify-harness-20": "f6931b2c9e35a5a4f40539a6c3cc5efdb15ec9518ee3a51ce83365a793087cbe",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",
