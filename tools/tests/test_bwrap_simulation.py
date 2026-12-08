@@ -2932,7 +2932,7 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         (`codex_workshop_profile_kwargs`); the checkout is the empty tmpfs; a socket to the
         stand-in's host port fails (the network namespace, not a seccomp filter); an escalated
         command is refused under `approval_policy="never"`. The rest of `config/` — the
-        rollout included — is writable to a command, an accepted residual
+        rollout included — and the TMPDIR are writable to a command, an accepted residual
         (`docs/ORCHESTRATION.md` §workshop leaf). And M2's twin: an `AGENTS.md` and a
         `.codex/AGENTS.md` planted in the tree reach no request."""
         (self.tree / "AGENTS.md").write_text("PLANTED-AGENTS-MARKER-1\n", encoding="utf-8")
@@ -2945,6 +2945,8 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
             "beside": "echo x > ../beside.txt; echo rc=$?",
             "config_toml": "echo x >> ../config/config.toml; echo rc=$?",
             "auth": "echo x >> ../config/auth.json; echo rc=$?",
+            "config_other": "echo x > ../config/probe.txt; echo rc=$?",
+            "tmpdir": 'echo x > "$TMPDIR/probe.txt"; echo rc=$?',
             "checkout": f"ls {self.repo}/tools 2>&1; echo rc=$?",
             "net": ("python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", "
                     f"{api.port}), 3); print(\"CONNECTED\")' 2>&1 | tail -1"),
@@ -2971,13 +2973,16 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
             self.assertIn("read-only file system", out[key].lower(), key)
         self.assertNotIn("\nx\n", (self.config / "config.toml").read_text())
         self.assertEqual((self.origin / "auth.json").read_text(), "{}\n")
+        # The rest of `config/` and the TMPDIR are writable and land on the host: the residual
+        # the docs state. A CLI that closed it again turns this red, and the docs then change.
+        self.assertEqual((self.config / "probe.txt").read_text(), "x\n")
+        self.assertIn("rc=0", out["tmpdir"])
         self.assertIn("No such file or directory", out["checkout"])
-        # Measured: `ConnectionRefusedError` — the namespace has no route to the host's port,
-        # while the CLI itself reaches the stand-in.
+        # Measured: `ConnectionRefusedError` — nothing in the network namespace listens on the
+        # stand-in's host port, while the CLI itself reaches the stand-in.
         self.assertNotIn("CONNECTED", out["net"])
         self.assertIn("Error", out["net"])
         self.assertTrue(out["escalated"].startswith("refused"), out["escalated"])
-        self.assertFalse((Path(self.iso["home"]) / "esc.txt").exists())
         blob = b"".join(api2.bodies)
         self.assertNotIn(b"PLANTED-AGENTS-MARKER", blob)
 

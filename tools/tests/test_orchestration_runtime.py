@@ -586,8 +586,8 @@ class _FakeCompletedProcess:
 # The SUBSET of the real `codex exec --help` / `codex exec resume --help` option sets
 # that the probes substring-match (codex-cli 0.145.0 lists 23 and 18 options; these are
 # not the full lists). They deliberately differ: `resume` really has no `--sandbox`,
-# which is why the pure resume argv pins the read-only policy through `--config`
-# instead. A fixture that handed the resume probe the `exec` option set would certify a
+# which is why the resume argv sets the sandbox policy through `--config` (the `exec`
+# argv uses the same spelling since issue #795). A fixture that handed the resume probe the `exec` option set would certify a
 # command the CLI actually rejects. `--dangerously-bypass-approvals-and-sandbox` is
 # carried in both because the real helps carry it: it is the one live string that most
 # nearly collides with a `--sandbox` substring match, so the fixtures must exercise it.

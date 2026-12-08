@@ -9181,8 +9181,10 @@ class Conductor:
     def _codex_cut_reads(self, turn: Conductor._WorkshopTurn, child_arid: str, entry: Any,
                          paths: Any) -> tuple[list[str], str | None]:
         """What one codex reading launch read past its budget (issue #547), as finding lines,
-        and why its rollout could not be read (None when it could). Two records: the host's
-        capture, which the leaf's own script cannot edit, of each command's whole output
+        and why its rollout could not be read (None when it could). Two records, both within
+        reach of the leaf's own script since codex's sandbox is off (an accepted residual, issue
+        #795, `docs/ORCHESTRATION.md` §workshop leaf): the host's capture of each command's
+        whole output
         (`_WorkshopTurn.command_outputs`), where a command over `CODEX_EXEC_OUTPUT_BUDGET_BYTES`
         could not have reached the model whole at the default budget; and the rollout of the
         launch's thread (`codex_rollout.scan_launch`), where a text the model received holds

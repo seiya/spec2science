@@ -117,8 +117,8 @@ place; it is not a Claude-style fork.
 A Codex leaf is a `workshop leaf` on every node (issue #534; the pure leaf's
 `codex exec --json --sandbox read-only` launch under a read-only bwrap profile went in PR-J4-b):
 `codex exec --json --config sandbox_mode="danger-full-access"` under the lineage's bwrap
-profile, whose only rw binds are the lineage's own `config/` (its `CODEX_HOME`) and `tree/` (its
-working directory), both outside the checkout. The host validates and writes the document it
+profile, whose rw binds are the lineage's own `config/` (its `CODEX_HOME`) and `tree/` (its
+working directory), both outside the checkout, and the launch's `TMPDIR`. The host validates and writes the document it
 reads back from the tree, so the leaf has no repository write authority
 (`docs/ORCHESTRATION.md` §workshop leaf).
 
