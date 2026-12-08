@@ -412,6 +412,62 @@ class WorkshopRecordLaunchTests(_Env):
         ort._validate_terminal_run_payload(
             self.repo, _ORCH, dict(row, output_refs=list(req["allowed_output_paths"])))
 
+    def test_an_accepted_remeasurement_certifies_through_the_real_records(self) -> None:
+        """Issue #788 §1 PR-3, end to end on the runtime's own records (round 2 of PR-3's
+        review): a Generate whose `generate.generate` row is the host's accepted measurement,
+        then `generate.gate` and a workshop `generate.verify`, finalizes each row, passes the
+        step-result validator, and leaves the orchestration hierarchy audit clean."""
+        import tools.validate_pipeline_semantics as vps
+
+        def det_request(arid: str, substep: str, **kw: object) -> dict:
+            refs = wc.NodeRefs(target_id="fortran_cpu", node_key=_NODE, spec_path="spec/x",
+                               ir_id=_IR_REF.rsplit("/", 1)[-1], pipeline_id="p",
+                               source_id="src_20260415_001")
+            req = wc.build_launch_request(
+                refs, step="generate", substep=substep, orchestration_id=_ORCH,
+                orchestration_agent_run_id="orch_run_001", child_agent_run_id=arid,
+                agent_model="opus", workflow_mode="dev", **kw)
+            req.update(ir_ref=_IR_REF, pipeline_ref=_PIPE_REF, dependency_ref=_DEP_REF)
+            return req
+
+        def finalize(arid: str, substep: str, output_refs: list[str]) -> None:
+            row = {"agent_run_id": arid, "agent_role": "substep", "agent_backend": "claude",
+                   "status": "pass", "started_at": "2026-10-27T00:00:00Z",
+                   "finished_at": "2026-10-27T00:01:00Z", "agent_session_id": arid,
+                   "context_id": arid, "context_isolated": True, "node_key": _NODE,
+                   "step": "generate", "substep": substep, "output_refs": output_refs,
+                   "result_summary": f"workshop_generate_pass: {substep}"}
+            ort.finalize_child(self.repo, _ORCH, agent_run_id=arid,
+                               reply_text="status: pass", agent_run_payload=row)
+
+        measure = det_request("ar_measure", "generate", host_measure=True)
+        measure["remeasure_lineage_id"] = "ar_measure"
+        self._launch("ar_measure", measure)
+        finalize("ar_measure", "generate", list(measure["allowed_output_paths"]))
+        gate = det_request("ar_gate", "gate")
+        _clear_active_child(self.repo)
+        self._launch("ar_gate", gate)
+        finalize("ar_gate", "gate", list(gate["allowed_output_paths"]))
+        _clear_active_child(self.repo)
+        from tools.tests.test_leaf_wiring import _workshop_request as wiring_request
+        self._launch("ar_verify", wiring_request("verify", agent_run_id="ar_verify"))
+        finalize("ar_verify", "verify", [])
+        meta_ref = f"{_PIPE_REF}/source/src_20260415_001/source_meta.json"
+        (self.repo / meta_ref).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / meta_ref).write_text(json.dumps({
+            "attempt_count": 1, "verification_status": "pass", "last_fail_reason": None,
+            "debug_mode": False, "context_isolated": True}))
+        ort._validate_step_result_payload(
+            self.repo, _ORCH, node_key=_NODE, step="generate", agent_run_id="orch_run_001",
+            payload={"status": "pass", "required_outputs": [meta_ref],
+                     "executor_agent_run_id": "orch_run_001",
+                     "substep_agent_run_ids": ["ar_measure", "ar_gate", "ar_verify"],
+                     "failed_substeps": [], "retry_decisions": None,
+                     "validation_stage": "post_generate"})
+        violations: list[str] = []
+        vps._validate_orchestration_hierarchy(self.repo / "workspace", violations, _ORCH)
+        self.assertEqual(violations, [])
+
     def test_a_warm_launch_resumes_the_lineage_home_it_names(self) -> None:
         self._launch("ar_ws_cold", _workshop_request("ar_ws_cold"))
         _clear_active_child(self.repo)

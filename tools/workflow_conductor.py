@@ -7637,7 +7637,9 @@ class Conductor:
         return self._WorkshopTurn(
             proc, None, None, None,
             _leaf_usage_row(proc, record_entry, deterministic=True),
-            started, None, False, 0, None,
+            # One wrapper call: the `self_test` above, counted against the lineage like a
+            # leaf's.
+            started, None, False, 1, None,
             leaf_wall_s=round(time.monotonic() - started, 3), wrapper_context=ctx), outcome
 
     @staticmethod

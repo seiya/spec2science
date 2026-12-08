@@ -1071,6 +1071,7 @@ class RemeasureTests(_SelfTestBase):
         self.assertEqual(meta["remeasured_from"], self.meta_ref)
         self.assertEqual(meta["per_attempt"][0]["remeasured_from"], self.meta_ref)
         self.assertEqual(meta["per_attempt"][0]["usage"]["status"], "not_measured")
+        self.assertEqual(meta["per_attempt"][0]["wrapper_calls"], 1)
         self.assertEqual(meta["self_test"]["applied"], True)
         # Kept beside the new bundle for the next re-measurement, outside the meta.
         source = self.repo / self.refs.source_dir()
@@ -1113,6 +1114,8 @@ class RemeasureTests(_SelfTestBase):
         outcome = self.run_substep()
         self.assertEqual(outcome.status, "fail")
         self.assertEqual(len(self.c.spawns), leaf_contract.MAX_BUNDLE_REPAIR_TURNS + 1)
+        # A bundle that was not accepted started from nothing the meta could name.
+        self.assertNotIn("remeasured_from", self.bundle_meta())
 
     def test_a_repair_or_a_forced_rederive_re_measures_nothing(self) -> None:
         def tests(c, tree, kwargs):
@@ -1203,6 +1206,28 @@ class RemeasureTests(_SelfTestBase):
                                      "repair_findings": "gate: the bundle does not compile",
                                      "issue_severity": "major", "repair_reason": "gate"})
         self.assertEqual(held, [True])
+
+    def test_an_attempt_that_never_reached_its_meta_leaves_no_remeasured_from(self) -> None:
+        """A re-measuring attempt that ends before it writes its meta (the wrapper context
+        cannot be frozen) leaves nothing the node's next attempt would record as its start."""
+        real = self.c._freeze_wrapper_context
+
+        def refuse(*a, **kw):
+            raise OSError("no context")
+
+        with mock.patch.object(self.c, "_freeze_wrapper_context", refuse):
+            outcome = self.run_with(_writes_bundle)
+        self.assertEqual(outcome.infra_error[0], "workshop_lineage_setup_failed", outcome)
+        self.asked.return_value = None
+        self.c._freeze_wrapper_context = real
+        self.fresh_source_again()
+
+        def produces(c, tree, kwargs):
+            _write_bundle(tree)
+            self.record(tree)
+
+        self.assertEqual(self.run_with(produces).status, "pass")
+        self.assertNotIn("remeasured_from", self.bundle_meta())
 
     def test_no_candidate_launches_the_producer(self) -> None:
         self.asked.return_value = None
