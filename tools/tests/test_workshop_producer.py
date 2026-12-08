@@ -1206,6 +1206,8 @@ class RemeasureTests(_SelfTestBase):
                                      "repair_findings": "gate: the bundle does not compile",
                                      "issue_severity": "major", "repair_reason": "gate"})
         self.assertEqual(held, [True])
+        # The accepted bundle started from the measured output, and says so (Codex, round 2).
+        self.assertEqual(self.bundle_meta()["remeasured_from"], self.meta_ref)
 
     def test_an_attempt_that_never_reached_its_meta_leaves_no_remeasured_from(self) -> None:
         """A re-measuring attempt that ends before it writes its meta (the wrapper context
@@ -1228,6 +1230,20 @@ class RemeasureTests(_SelfTestBase):
 
         self.assertEqual(self.run_with(produces).status, "pass")
         self.assertNotIn("remeasured_from", self.bundle_meta())
+
+    def test_a_measurement_the_host_could_not_run_is_not_sent_to_a_repair(self) -> None:
+        """The wrapper's own error during the measurement (Codex, round 2 of PR-3's review) is
+        a host fault no repair turn can fix: the substep fails closed, naming it, and no
+        producer is launched."""
+        def broken(ctx, row, on_spawn):
+            raise OSError("seed write failed")
+
+        with mock.patch("tools.workshop_wrapper._self_test", broken):
+            outcome = self.run_with(_writes_bundle)
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.infra_error[0], "workshop_lineage_setup_failed", outcome)
+        self.assertIn("seed write failed", outcome.infra_error[1])
+        self.assertEqual(getattr(self.c, "spawns", []), [])
 
     def test_no_candidate_launches_the_producer(self) -> None:
         self.asked.return_value = None

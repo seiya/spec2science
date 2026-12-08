@@ -8666,6 +8666,9 @@ class Conductor:
         prior: Any | None = None
         repair_target: str | None = None
         last_excerpt: str | None = None
+        #: The earlier output a reopened host measurement started from: a repair that
+        #: continues its tree started from that output too.
+        reopened_from: str | None = None
         if repair and str(repair.get("repair_strategy", "")).strip() == "reuse":
             seed = str(repair.get("repair_findings", "")).strip() or None
             target_arid = str(repair.get("repair_target_agent_run_id") or "").strip()
@@ -8688,7 +8691,10 @@ class Conductor:
                 # leaf ran, but its lineage holds the bundle the findings are about.
                 located = self._locate_workshop_lineage(
                     entry, str(record.get("remeasure_lineage_id")))
+                if located is not None and isinstance(record.get("remeasured_from"), str):
+                    reopened_from = record["remeasured_from"]
             if located is not None and located[1].get("node_key") != refs.node_key:
+                reopened_from = None
                 # A lineage is one node's: a record naming another node is not continued, and
                 # its snapshot does not seed this one (PR-2 left this to the loop).
                 located = None
@@ -8737,6 +8743,10 @@ class Conductor:
         # measurement is repaired by the producer from that tree, as a cold reuse.
         remeasure: Conductor._RemeasurePrior | None = None
         self._remeasured_from.pop(refs.node_key, None)
+        if reopened_from is not None:
+            # Set only when that lineage was located: the turn continues its tree, warm or
+            # as a cold reuse.
+            self._remeasured_from[refs.node_key] = reopened_from
         if lineage is None and prior is None:
             remeasure = self._generate_remeasure_prior(refs, phase, substep, repair, spec)
             if remeasure is not None:
@@ -8818,6 +8828,7 @@ class Conductor:
                 # The lineage the measurement ran in, so a later reopen that names this launch
                 # as its repair target continues from that tree (see the reopen above).
                 host_request["remeasure_lineage_id"] = lineage.paths.lineage_id
+                host_request["remeasured_from"] = remeasure.meta_ref
             try:
                 if remeasure is not None:
                     # The first attempt only; nothing after it re-measures.
@@ -8867,7 +8878,20 @@ class Conductor:
             per_attempt.append(attempt_record)
             accepted_doc: dict[str, Any] | None = None
             category, findings, assembled, infra_error = machine.assemble(turn)
-            if (measured is not None and assembled is not None and not measured.get("ok")
+            host_fault = False
+            if measured is not None:
+                from tools.workshop_wrapper import CATEGORY_WRAPPER_ERROR
+                host_fault = measured.get("category") == CATEGORY_WRAPPER_ERROR
+            if host_fault:
+                # The measurement itself failed on the host (the wrapper's own error, not the
+                # bundle's result): nothing a repair turn can fix, so it is not sent to the
+                # producer. The substep fails closed like an unfreezable context.
+                assert measured is not None
+                category = "workshop_lineage_setup_failed"
+                findings = str(measured.get("findings") or "")
+                assembled = None
+                infra_error = (category, findings[:200])
+            elif (measured is not None and assembled is not None and not measured.get("ok")
                     and measured.get("applied") is not False):
                 # The earlier output does not stand on the new dependencies: the producer
                 # repairs it, with the measurement as its findings. A target that is not
@@ -9009,7 +9033,7 @@ class Conductor:
                     machine.after_transport()
                     continue
             can_repair = (category is not None and category != "pure_transport"
-                          and attempt < MAX_BUNDLE_REPAIR_TURNS)
+                          and not host_fault and attempt < MAX_BUNDLE_REPAIR_TURNS)
             if not can_repair:
                 try:
                     spec.write_meta(
