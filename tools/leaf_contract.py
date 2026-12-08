@@ -69,7 +69,11 @@ from typing import Any, NamedTuple
 # development cases in `dev_cases.yaml`; their bundle repair turn says the same.
 # `leaf-120` (issue #799): the harness reviewer quotes the IR block a claimed IR omission would
 # sit in, and is told an empty list or mapping is a declared value.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-120"
+# `leaf-121` (issue #799 follow-up): the runner-output contract's §6 separates the form the host
+# writes a case file in from what `__read_case` refuses, which becomes a closed list; the harness
+# reviewer's stated-refusal clause no longer asks for an overflow of an array's extent or element
+# count.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-121"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -142,7 +146,15 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # reviewer on codex gpt-6.2-sol had read `rc_empty: []` and `rc_empty2:` with two `- []` items
 # (block style) in the case's `inputs` and graded their absence `major`, which ended a `dev` run. Not measured before it
 # shipped: one observation, and the cause (length or the empty-list reading) is not told apart.
-GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-20"
+# `generate-verify-harness-21` (issue #799 follow-up): §6 of the runner-output contract, which this
+# reviewer reads, admits JSON whitespace (a line feed and a carriage return included) before,
+# between and after tokens, does not read key order, checks a key only for `\`, and lists what
+# `__read_case` refuses as a closed list; and a refusal the documents state stays a finding where
+# the expression that decides it overflows, unless what overflows is an array's extent or a count
+# of its elements. The audit of five `minor` harness failures behind it (11 findings: 3 false on
+# key content, 2 unclear on a line feed, 3 overflows at about 2^31 argv tokens, which no launch
+# delivers) is on #799. Not measured before it shipped.
+GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-21"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).
