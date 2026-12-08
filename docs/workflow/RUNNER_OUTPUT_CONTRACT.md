@@ -222,7 +222,7 @@ to this document wherever this document is seeded whole.
     `ok = true` replaces the loaded case. `ok = false` loads none, so no value of an earlier case
     remains readable. It is `false` exactly when the file is absent, when no `__parse_cases` has
     succeeded, or when the file is not one JSON object or holds a nested object, a string value,
-    `true` / `false` / `null`, a non-finite token, a ragged array, an array deeper than 4, a `\`
+    `true` / `false` / `null`, a non-finite token, an array that is not rectangular (ragged or of mixed depth), an array deeper than 4, a `\`
     in a key, or a number that does not convert to a finite binary64 value. Of a key's bytes only
     `\` is refused: no other, one RFC 8259 does not admit in a string included, makes it `false`.
     It never stops the program.
