@@ -27,8 +27,10 @@ from unittest import mock
 
 import yaml
 
+import tools.derivation as d
 import tools.workflow_conductor as wc
 from tools import private_suite as ps
+from tools import self_test
 from tools.tests.target_fixtures import FORTRAN_CPU, SAMPLE_ROOT
 from tools.tests.test_execute_at_site import _LOOP_RUNNER
 from tools.tests.test_workshop_tree import _dev_cases, _self_test_ir
@@ -91,10 +93,24 @@ class _Node(unittest.TestCase):
         self.builds: list[dict[str, Any]] = []
         self.runs: list[dict[str, Any]] = []
         self.host_runs: list[dict[str, Any]] = []
-        for name, value in (("_closure_libraries", lambda refs: []),
+        self.staged: list[tuple[Path, str]] = []
+        self.roots_asked: list[tuple[Any, Any]] = []
+        #: The closure's libraries as `_closure_libraries` answers; the build arguments and
+        #: the loader overlay they map to are replaced below.
+        self.libraries: list[Any] = []
+
+        def roots(tc, libraries, launch=None):
+            self.roots_asked.append((libraries, launch))
+            return ()
+
+        for name, value in (("_closure_libraries", lambda refs: self.libraries),
                             ("_stage_dependency_sources",
-                             lambda refs, obj_dir, *, phase: []),
-                            ("_host_run_roots", lambda tc, libraries, launch=None: ())):
+                             lambda refs, obj_dir, *, phase: self.staged.append(
+                                 (obj_dir, phase)) or []),
+                            ("_library_build_args",
+                             lambda libraries, execute: [f"LIBS={len(libraries)}"]
+                             if libraries else []),
+                            ("_host_run_roots", roots)):
             patcher = mock.patch.object(self.conductor, name, side_effect=value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -110,6 +126,12 @@ class _Node(unittest.TestCase):
         for name, value in (("tool_compile_project", self.compile_project),
                             ("tool_run_program", self.run_program)):
             patcher = mock.patch(f"tools.build_runtime.{name}", value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name, value in (("library_dirs", lambda libraries: [f"/lib{len(libraries)}"]),
+                            ("loader_env", lambda target, dirs, env: {"LOADER": ":".join(dirs)}
+                             if self.libraries else {})):
+            patcher = mock.patch(f"tools.external_library.{name}", value)
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -130,7 +152,9 @@ class _Node(unittest.TestCase):
                 "command_id": f"build-{len(self.builds)}"}
 
     def run_program(self, args: dict[str, Any]) -> dict[str, Any]:
-        self.runs.append(dict(args))
+        # What the run directory holds when the binary starts.
+        self.runs.append({**args, "tree": sorted(
+            str(p.relative_to(args["project_dir"])) for p in Path(args["project_dir"]).rglob("*"))})
         proc = subprocess.run([sys.executable, *args["command"]], cwd=args["project_dir"],
                               capture_output=True, text=True, env=dict(os.environ), check=False)
         return {"ok": proc.returncode == 0, "return_code": proc.returncode,
@@ -157,8 +181,9 @@ class ScoreTests(_Node):
     """`_private_suite_score` on a source tree laid out by hand (the model file alone)."""
 
     def score(self, model: str = _LOOP_RUNNER, *, cap: float = SECRET,
-              judging_ir: dict[str, Any] | None = None) -> dict[str, Any]:
-        self.write_suite(_suite_doc(cap=cap))
+              judging_ir: dict[str, Any] | None = None,
+              doc: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.write_suite(doc or _suite_doc(cap=cap))
         _suite, private = self.private()
         run_ir = ps.private_run_ir(self.ir, private)
         work = self.repo / "work"
@@ -204,8 +229,38 @@ class ScoreTests(_Node):
                          ([work / "build", work / "bin"], [work / "src"], False))
         self.assertEqual((run["rw"], run["ro"]), ([work / "run"], [work / "bin", work / "ir"]))
         self.assertTrue(run.get("confined", True))
+        # The run directory the evaluation reads is scanned as a judged run's is.
+        self.assertTrue(run.get("judged", True))
         for call in (*self.builds, *self.runs):
             self.assertIn("sandbox_argv_prefix", call)
+        # The closure is staged into the build's object directory under the suite's own
+        # bindings, and the run's roots are the launch's as well as the toolchain's.
+        self.assertEqual(self.staged, [(work / "build", wc.Conductor.PRIVATE_SUITE_PHASE)])
+        self.assertEqual([launch is not None for _l, launch in self.roots_asked],
+                         [False, True])
+        # The capture store's directories exist before the binary starts.
+        self.assertTrue(self.conductor._run_raw_dirs(self.refs))
+        for parts in self.conductor._run_raw_dirs(self.refs):
+            self.assertIn(str(Path(*parts)), self.runs[0]["tree"])
+
+    def test_the_closure_s_libraries_reach_the_build_and_the_run(self) -> None:
+        self.libraries = [object(), object()]
+        self.score()
+        self.assertIn("LIBS=2", self.builds[0]["extra_args"])
+        self.assertEqual(self.runs[0]["env"].get("LOADER"), "/lib2")
+        self.assertEqual([libraries for libraries, _l in self.roots_asked],
+                         [self.libraries, self.libraries])
+
+    def test_a_private_xfail_test_is_met_at_its_expected_outcome(self) -> None:
+        doc = _suite_doc()
+        # The step-count predicate is not kernel state, which an xfail test may not read.
+        doc["tests"][0].update(expected_outcome="xfail", quantities=["u_bound"])
+        doc["predicates"] = doc["predicates"][:1]
+        outcome = self.score(doc=doc)
+        self.assertEqual((outcome["stage"], outcome["ok"], outcome["unmet"]),
+                         ("tests", True, []), outcome)
+        self.assertEqual([(r["expected"], r["status"]) for r in outcome["tests"]],
+                         [("xfail", "xfail")])
 
     def test_a_failed_build_or_run_stops_at_its_stage(self) -> None:
         outcome = self.score("BROKEN")
@@ -276,9 +331,14 @@ class CalibrateTests(_Node):
             for entry in doc["files"]:
                 (src / entry["logical_path"]).write_text(entry["content"])
 
+        self.bound: list[tuple[str, Any]] = []
+
+        def bind(refs, phase, closure, resolver=None):
+            self.bound.append((phase, closure))
+            return [{"node_key": "component/h@1"}]
+
         for name, value in (("_private_suite_calibration_inputs", inputs),
-                            ("_bind_closure_sources",
-                             lambda refs, phase, closure, resolver=None: []),
+                            ("_bind_closure_sources", bind),
                             ("_leaf_bundle_violation_inputs", lambda refs: {}),
                             ("_leaf_bundle_graph_inputs", lambda refs: {}),
                             ("_private_suite_tree", tree)):
@@ -306,6 +366,11 @@ class CalibrateTests(_Node):
         self.assertEqual(json.loads(kept.read_text()), record)
         self.assertEqual(record["calibration_key"],
                          ps.calibration_key(record["calibration_inputs"]))
+        # The closure the key names is bound under the suite's own phase, where the tree's
+        # layout and the build's staging read it.
+        self.assertEqual(self.bound, [(wc.Conductor.PRIVATE_SUITE_PHASE, [])])
+        self.assertEqual(self.conductor._phase_closure_bindings[
+            (NODE, wc.Conductor.PRIVATE_SUITE_PHASE)], [{"node_key": "component/h@1"}])
         # Each control was built from its own bundle: the manifest's file, at its basename.
         self.assertEqual([Path(b["project_dir"]).parent.name for b in self.builds],
                          ["correct", "short"])
@@ -397,6 +462,12 @@ class CalibrationInputsTests(unittest.TestCase):
     def inputs(self, **over: Any) -> dict[str, Any]:
         values = {"digest": "d1", "ir": "h1", "source": "s1", "toolchain": {"v": 1},
                   "libraries": None, **over}
+        probed: list[Any] = []
+
+        def toolchain(target, *, probe=False):
+            probed.append(probe)
+            return values["toolchain"]
+
         conductor = wc.Conductor(repo_root=Path("/nonexistent"), orchestration_id="o",
                                  orchestration_agent_run_id="o", env={},
                                  target_profile=FORTRAN_CPU)
@@ -408,19 +479,24 @@ class CalibrationInputsTests(unittest.TestCase):
                 mock.patch(f"{rt}._generate_closure_entry",
                            side_effect=lambda root, nk, resolver: {
                                "node_key": nk, "surface": "f", "source": values["source"]}), \
-                mock.patch(f"{rt}._target_toolchain_identity",
-                           return_value=values["toolchain"]), \
+                mock.patch(f"{rt}._target_toolchain_identity", side_effect=toolchain), \
                 mock.patch(f"{rt}._closure_libraries_member",
                            return_value=values["libraries"]):
-            return conductor._private_suite_calibration_inputs(
+            inputs = conductor._private_suite_calibration_inputs(
                 refs, mock.Mock(digest=values["digest"]))
+        # The toolchain as this host probes it: a compiler upgrade moves the key.
+        self.assertEqual(probed, [True])
+        return inputs
 
     def test_the_members(self) -> None:
         self.assertEqual(self.inputs(), {
             "suite": "d1", "ir": "h1",
             "target": {"target_id": FORTRAN_CPU.target_id, "profile": FORTRAN_CPU.sha256},
             "closure": [{"node_key": "component/h@1", "surface": "f", "source": "s1"}],
-            "toolchain": {"v": 1}, "calibration_version": ps.CALIBRATION_VERSION})
+            "toolchain": {"v": 1},
+            "transformation": [d.RENDER_VERSION, d.BUILD_VERSION, d.EXECUTE_VERSION,
+                               d.VERDICT_VERSION, f"self-test-{self_test.SELF_TEST_VERSION}"],
+            "calibration_version": ps.CALIBRATION_VERSION})
         self.assertEqual(self.inputs(libraries=[{"id": "l"}])["libraries"], [{"id": "l"}])
 
     def test_each_member_moves_the_key(self) -> None:
@@ -429,6 +505,13 @@ class CalibrationInputsTests(unittest.TestCase):
                      {"toolchain": {"v": 2}}, {"libraries": [{"id": "l"}]}):
             with self.subTest(over=over):
                 self.assertNotEqual(ps.calibration_key(self.inputs(**over)), base)
+        # So does each transformation a scoring runs, and the calibration's own version.
+        for module, name in ((d, "RENDER_VERSION"), (d, "BUILD_VERSION"),
+                             (d, "EXECUTE_VERSION"), (d, "VERDICT_VERSION"),
+                             (self_test, "SELF_TEST_VERSION"), (ps, "CALIBRATION_VERSION")):
+            with self.subTest(constant=name), \
+                    mock.patch.object(module, name, f"{getattr(module, name)}-moved"):
+                self.assertNotEqual(ps.calibration_key(self.inputs()), base)
 
 
 class CalibrateSuiteCliTests(unittest.TestCase):

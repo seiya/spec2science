@@ -25,6 +25,11 @@ This module pins the REST:
 * `SELF_TEST_VERSION` (`tools/self_test.py`, issue #788 §1 PR-3) — the self-test a Generate
   output is accepted under, the generate tuple's last member: pinned the same way, and bumped
   in `tools/self_test.py` rather than in `tools/derivation.py`.
+* `CALIBRATION_VERSION` (`tools/private_suite.py`, issue #788 §2 PR-2) — what a calibration of
+  a private suite lays out, scores and requires of its controls: a member of the calibration
+  key (`Conductor._private_suite_calibration_inputs`), not of a derivation key, pinned the
+  same way and bumped in `tools/private_suite.py`. The transformations a scoring runs are
+  members of that key by their own versions, so they are not pinned here again.
 
 Each pin here is resolved the same way as the prompt-contract one: on failure, EITHER re-pin
 the digest (behaviour-preserving edit) OR bump the constant in `tools/derivation.py` AND add
@@ -51,6 +56,7 @@ import tools.orchestration_runtime as ort
 import tools.target_profile as tp
 import tools.workflow_conductor as wc
 from tools import leaf_contract
+from tools.private_suite import CALIBRATION_VERSION
 from tools.self_test import SELF_TEST_VERSION
 
 _REPO = Path(wc.__file__).resolve().parents[1]
@@ -623,6 +629,27 @@ def self_test_tuple() -> dict[str, str]:
         **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
            for name in ("_self_test_facts", "_self_test_submission")},
     }
+
+
+def calibration_tuple() -> dict[str, str]:
+    """A private suite's calibration (issue #788 §2 PR-2): the suite's declaration, its two
+    IRs, the control's tree and the verdict over the controls (`tools/private_suite.py`), and
+    the conductor's layout, scoring and calibration. The render, the build, the run and the
+    evaluation it calls are their own versions' (`RENDER_VERSION`, `BUILD_VERSION`,
+    `EXECUTE_VERSION`, `VERDICT_VERSION`, `SELF_TEST_VERSION`), members of the calibration key
+    beside this one."""
+    return {
+        "tools/private_suite.py": _file_digest("tools/private_suite.py"),
+        **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
+           for name in ("_private_suite_calibration_inputs", "_private_suite_tree",
+                        "_private_suite_score", "calibrate_private_suite")},
+    }
+
+
+PINNED_CALIBRATION: dict[str, str] = {
+    # calibration-1 (issue #788 §2 PR-2): the contract this PR introduces.
+    "calibration-1": "f0e7e2baf631406d2316be503e7a2f951a7f4d407c9b049cd657493ab6d9d965",
+}
 
 
 # version -> digest, per transformation. KEEP historical entries; ADD the new one on a bump.
@@ -3126,6 +3153,8 @@ def _cases() -> list[_DriftCase]:
         _DriftCase("VERDICT_VERSION", d.VERDICT_VERSION, verdict_tuple, PINNED_VERDICT),
         _DriftCase("SELF_TEST_VERSION", f"self-test-{SELF_TEST_VERSION}", self_test_tuple,
                    PINNED_SELF_TEST),
+        _DriftCase("CALIBRATION_VERSION", f"calibration-{CALIBRATION_VERSION}",
+                   calibration_tuple, PINNED_CALIBRATION),
     ]
 
 

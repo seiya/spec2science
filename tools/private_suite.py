@@ -28,10 +28,11 @@ one. Otherwise a suite broken on purpose would let a candidate skip the private 
   the run is judged with (`private_judging_ir`). A candidate that could read them would pass
   by printing them; a name equal to one of the case's own inputs is refused, so the two IRs
   agree on every input the candidate is handed;
-- `controls`: `{language: [{id, sources, fails}]}`, the sources each control replaces the
-  model source with when the suite is calibrated (§2 PR-2), and the private tests it must
-  fail: of the controls of the language a target builds, exactly one fails none (the correct
-  one). Another language's controls are not read.
+- `controls`: `{language: [{id, sources, fails}]}`: each control's sources are a whole
+  bundle as a leaf would author it — its `bundle.yaml` and the files that manifest names,
+  placed at their basenames when the suite is calibrated (§2 PR-2, `place_control`) — and
+  `fails` the private tests it must fail: of the controls of the language a target builds,
+  exactly one fails none (the correct one). Another language's controls are not read.
 
 What the candidate may see is decided by the #788 decision comment (Q5 a), which replaces
 `plans/issue-788.md` §2.3's one-case-per-process rule: the private cases' inputs, tests and
@@ -345,7 +346,10 @@ def private_judging_ir(run_ir: Mapping[str, Any], private: PrivateCases) -> dict
 # --- scoring and calibration (§2 PR-2) ----------------------------------------------------
 
 #: The version of the calibration contract: what a calibration builds, runs and requires of its
-#: controls. A member of every calibration key.
+#: controls. A member of every calibration key, pinned to this module and the conductor's
+#: calibration methods (`test_derivation_transformation_drift`, `calibration_tuple`); the
+#: render, build, execute, verdict and self-test transformations it runs are members of the
+#: key by their own versions.
 CALIBRATION_VERSION = 1
 
 #: Where calibrations are kept, under the Project root:
@@ -367,9 +371,9 @@ def place_control(suite: Suite, control: Control, tree: str | Path) -> str | Non
     whole bundle a leaf would author, its `bundle.yaml` included (#788 decision 2026-12-09, one
     rule for a node whose runner the host renders and for one whose leaf writes it). The host
     assembles and checks the tree as it does a leaf's (`workshop_tree.assemble_bundle_document`,
-    then the bundle contract), so a missing manifest or a file the manifest does not name is
-    reported there. Returns why the tree cannot be laid out — two sources of one basename —
-    or None."""
+    then the bundle contract), so a missing manifest is reported there; a source the manifest
+    does not name is laid out and not built, as a file a leaf leaves beside its bundle is.
+    Returns why the tree cannot be laid out — two sources of one basename — or None."""
     names = [PurePosixPath(s).name for s in control.sources]
     clash = sorted({n for n in names if names.count(n) > 1})
     if clash:

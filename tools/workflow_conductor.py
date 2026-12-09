@@ -11790,10 +11790,13 @@ class Conductor:
         with, the target (its profile), the dependency closure the controls are built against
         (each member's published surface and certified source, `_generate_closure_entry` — the
         harness the runner is rendered against among them), the toolchain and the closure's
-        external libraries as this host probes them, and `CALIBRATION_VERSION`. The node's spec
+        external libraries as this host probes them, the versions of the transformations a
+        scoring runs — the render of the runner and control file, the build, the run, the
+        verdict and the self-test's evaluation — and `CALIBRATION_VERSION`. The node's spec
         files are not a member: a calibration reads none of them (#788 Q7 a). Raises
         `DerivationInputsUnresolvable` as a derivation does."""
-        from tools import private_suite
+        from tools import private_suite, self_test
+        from tools.derivation import RENDER_VERSION, transformation_tuple
         from tools.orchestration_runtime import (
             _certified_output_hash,
             _closure_libraries_member,
@@ -11813,6 +11816,9 @@ class Conductor:
             "target": {"target_id": self.target.target_id, "profile": self.target.sha256},
             "closure": [_generate_closure_entry(self.repo_root, nk, resolver) for nk in nodes],
             "toolchain": _target_toolchain_identity(self.target, probe=True),
+            "transformation": [RENDER_VERSION, *transformation_tuple("build"),
+                               *transformation_tuple("validate"),
+                               f"self-test-{self_test.SELF_TEST_VERSION}"],
             "calibration_version": private_suite.CALIBRATION_VERSION,
         }
         libraries = _closure_libraries_member(self.repo_root, refs.node_key, nodes, resolver,
@@ -12042,10 +12048,9 @@ class Conductor:
             "agent_run_id": child_arid,
             "calibrated_at_utc": _iso_now(),
         }
-        tmp = path.with_name(f".{path.name}.{child_arid}.tmp")
-        tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
-                       encoding="utf-8")
-        os.replace(tmp, path)
+        # Written in place: a torn record does not parse, and is calibrated afresh.
+        path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+                        encoding="utf-8")
         return record
 
     def _gate_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
