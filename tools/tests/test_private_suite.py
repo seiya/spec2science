@@ -189,6 +189,12 @@ class LoadTests(_SuiteDir):
                 lambda d: d["reference"]["p_face"].update({"not-a-name": 1.0}),
             "drivers must be a mapping of language -> a path":
                 lambda d: d.update(drivers=["c.txt"]),
+            # A path that is not a string (or is empty) is the same finding, not a TypeError
+            # escaping `load` to the operator as a traceback (round 1).
+            "drivers must be a mapping of language ":
+                lambda d: d.update(drivers={LANG: 3}),
+            "drivers must be a mapping of language":
+                lambda d: d.update(drivers={LANG: ""}),
             "drivers.lang_a: 'missing.txt' is not a file in the suite directory":
                 lambda d: d.update(drivers={LANG: "missing.txt"}),
             "drivers.lang_a: '../x' must be a path relative":

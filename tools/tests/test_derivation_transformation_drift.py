@@ -2821,7 +2821,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # suite check is handed whether the leaf writes the runner. A node without a suite, or
     # with one that declares no driver, is scored as before; no node declared a suite at main
     # 115bd93f, so no record it certified is computed differently.
-    "execute-28": "dfc1f999a8c2baa09721794dda7b89573c298157d1e86fe6a8f689a5cd7475b8",
+    "execute-28": "169aaf41a5592400fe91cb2cb5704ff9d7d303f997eb814c36d07a4a3380501a",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
