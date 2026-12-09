@@ -171,6 +171,12 @@ class LoadTests(_SuiteDir):
             "which are no test of the suite": lambda d: control(d, fails=["l0_invalid_ng_xfail"]),
             "sources must be a list of non-empty strings with at least one entry":
                 lambda d: control(d, sources=[]),
+            "strings with at least one entry, got [1]":
+                lambda d: control(d, sources=[1]),
+            "reference must be a mapping of case_id -> a mapping":
+                lambda d: d["reference"].update(p_face=[1.0]),
+            "(declared: ['7', 'lang_b'])":
+                lambda d: d.update(controls={"lang_b": [], 7: []}),
             "'src/missing.txt' is not a file in the suite directory": lambda d: control(
                 d, sources=["src/missing.txt"]),
             "'../verification/src/correct.txt' must be a path relative to the suite directory, "
@@ -191,17 +197,32 @@ class LoadTests(_SuiteDir):
                 self.assertTrue(any(needle in f for f in cm.exception.findings),
                                 cm.exception.findings)
 
-    def test_a_source_through_a_directory_link_loads_and_is_in_the_digest(self) -> None:
-        """A control source read through a linked directory is a source, and the digest
-        follows the link: an edit of it moves the digest, so no calibration outlives it."""
+    def test_a_source_under_a_directory_link_is_refused_and_a_file_link_is_hashed(self) -> None:
+        """The digest walks no directory link (a loop would never end), so a source under
+        one is refused: an edit of it would not move the digest. A file link is hashed by
+        what it reads."""
         doc = _flux_suite()
         self.write(doc)
         elsewhere = self.root / "elsewhere"
         (self.dir / "src").rename(elsewhere)
         (self.dir / "src").symlink_to(elsewhere, target_is_directory=True)
+        with self.assertRaises(ps.PrivateSuiteError) as cm:
+            self.load()
+        self.assertIn("'src/correct.txt' lies under a directory link", str(cm.exception))
+        (self.dir / "src").unlink()
+        (self.dir / "src").mkdir()
+        (self.dir / "src" / "correct.txt").write_text("c\n")
+        (self.dir / "src" / "no_guard.txt").symlink_to(elsewhere / "no_guard.txt")
         suite = self.load()
         (elsewhere / "no_guard.txt").write_text("edited\n")
         self.assertNotEqual(ps.suite_digest(self.dir), suite.digest)
+
+    def test_a_directory_link_loop_does_not_hang_the_digest(self) -> None:
+        self.write(_flux_suite())
+        (self.dir / "loop_a").symlink_to(self.dir, target_is_directory=True)
+        (self.dir / "loop_b").symlink_to(self.dir, target_is_directory=True)
+        self.assertEqual(len(ps.suite_digest(self.dir)), 64)
+        self.assertEqual(self.load().controls[0].control_id, "correct")
 
     def test_an_empty_reference_of_a_case_loads(self) -> None:
         """Nothing downstream needs a case's reference mapping to hold a name."""
@@ -265,7 +286,7 @@ class CheckTests(_SuiteDir):
                 lambda d: d["reference"]["p_face"]["ref"].update(flux_adv=["a"]),
             "inputs.ref.note is str": lambda d: d["reference"]["p_face"]["ref"].update(note="x"),
             "duplicate case_id": clash_case,
-            "are public tests'": clash_test,
+            "are public tests'; a private test needs an id of its own": clash_test,
             "unknown case_id ('l0_face_formula')":
                 lambda d: d["tests"][0].update(target_cases=["l0_face_formula"]),
             "inputs.nope": lambda d: d["predicates"][1].update(
@@ -292,8 +313,17 @@ class CheckTests(_SuiteDir):
         doc["cases"][0]["inputs"]["bad"] = float("inf")
         with self.assertRaises(ps.PrivateSuiteError) as cm:
             self.check(doc, _ir([]), kind="infrastructure")
-        self.assertTrue(any("the case inputs do not evaluate" in f and "inputs.bad" in f
+        self.assertTrue(any(f.startswith("verification/suite.yaml: the case inputs do not "
+                                         "evaluate") and "inputs.bad" in f
                             for f in cm.exception.findings), cm.exception.findings)
+
+    def test_a_predicate_reads_an_input_of_the_case_beside_its_reference(self) -> None:
+        """The reference is merged into the case's inputs for the predicate check, not put in
+        their place."""
+        doc = _flux_suite()
+        doc["predicates"][1]["expr"] = (
+            "maxabs(final.flux_adv - inputs.ref.flux_adv) / inputs.dx")
+        self.assertEqual(self.check(doc).cases.case_ids, ["p_face", "p_no_ghost", "p_zero_dt"])
 
     def test_a_predicate_reads_a_reference_value_only_through_the_judging_inputs(self) -> None:
         """The same suite without the reference in the predicates' view of the cases is

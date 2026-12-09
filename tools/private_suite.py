@@ -30,8 +30,9 @@ one. Otherwise a suite broken on purpose would let a candidate skip the private 
   fail: of the controls of the language a target builds, exactly one fails none (the correct
   one). Another language's controls are not read.
 
-What the candidate may see is decided in `plans/issue-788.md` §2 and the #788 decision
-comment (Q5 a): the private cases' inputs, tests and predicates are in the run IR, because
+What the candidate may see is decided by the #788 decision comment (Q5 a), which replaces
+`plans/issue-788.md` §2.3's one-case-per-process rule: the private cases' inputs, tests and
+predicates are in the run IR, because
 the host's input evaluation reads the tests (a refusal case is one only `xfail` tests target)
 and seeing a test does not give its answer. The reference values are not.
 
@@ -120,13 +121,14 @@ def declared(spec_path: str | Path) -> bool:
 
 def suite_digest(directory: str | Path) -> str:
     """Every file under `directory`, by relative path and content: what a calibration and a
-    certification are keyed on. A link is followed, a directory link included, so a file read
-    through one is hashed by what it reads."""
+    certification are keyed on. A file link is hashed by what it reads; a directory link is
+    not walked (a loop would never end), which is why no control source may lie under one
+    (`_source_finding`)."""
     root = Path(directory)
     entries = sorted(
         ((Path(base) / name).relative_to(root).as_posix(),
          hashlib.sha256((Path(base) / name).read_bytes()).hexdigest())
-        for base, _dirs, names in os.walk(root, followlinks=True) for name in names
+        for base, _dirs, names in os.walk(root) for name in names
         if (Path(base) / name).is_file())
     return hashlib.sha256(json.dumps(entries, separators=(",", ":")).encode("utf-8")).hexdigest()
 
@@ -141,11 +143,15 @@ def _strings(value: Any, what: str, findings: list[str], *, nonempty: bool) -> t
 
 
 def _source_finding(directory: Path, source: str) -> str | None:
-    """Why `source` is not a control source: a path outside the suite directory is outside
-    its digest, so a calibration would outlive an edit of it; a missing file cannot be built."""
+    """Why `source` is not a control source: a path outside the suite directory, or under a
+    directory link in it, is outside its digest (`suite_digest`), so a calibration would
+    outlive an edit of it; a missing file cannot be built."""
     rel = PurePosixPath(source)
     if rel.is_absolute() or ".." in rel.parts:
         return "must be a path relative to the suite directory, with no '..'"
+    if any((directory / PurePosixPath(*rel.parts[:i])).is_symlink()
+           for i in range(1, len(rel.parts))):
+        return "lies under a directory link, which the suite's digest does not walk"
     if not (directory / source).is_file():
         return "is not a file in the suite directory"
     return None
@@ -160,7 +166,7 @@ def _controls(raw: Any, language: str, directory: Path, test_ids: set[str],
     entries = raw.get(language)
     if not isinstance(entries, list) or not entries:
         findings.append(f"{where} declares no control for language {language!r} "
-                        f"(declared: {sorted(raw)})")
+                        f"(declared: {sorted(map(str, raw))})")
         return ()
     out: list[Control] = []
     for index, entry in enumerate(entries):
