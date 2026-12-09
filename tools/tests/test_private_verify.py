@@ -242,6 +242,21 @@ class PrivateVerifyRecordTests(pss._Calibrating):
         # The record names no reference value.
         self.assertNotIn(str(SECRET), json.dumps(record))
 
+    def test_a_kept_calibration_read_back_still_binds_the_closure(self) -> None:
+        """On a second run or a `--resume`, `calibrate_private_suite` reads the kept record back
+        and binds nothing; the scoring's tree and build read the closure under the suite's
+        phase, so `private_verify` binds the closure the calibration named itself."""
+        self.write_suite()
+        suite, private = self.private()
+        self.assertTrue(self.conductor.calibrate_private_suite(
+            self.refs, "c1", suite, private)["ok"])
+        self.bound.clear()
+        self.conductor._phase_closure_bindings.clear()
+        self.assertEqual(self.record()["status"], "pass")
+        self.assertEqual(self.bound, [(wc.Conductor.PRIVATE_SUITE_PHASE, [])])
+        self.assertEqual(self.conductor._phase_closure_bindings[
+            (NODE, wc.Conductor.PRIVATE_SUITE_PHASE)], [{"node_key": "component/h@1"}])
+
     def test_a_candidate_that_misses_a_private_test_fails(self) -> None:
         self.write_suite()
         record = self.record(_SHORT)
