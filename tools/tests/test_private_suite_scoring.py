@@ -464,6 +464,16 @@ class CalibrateTests(_Calibrating):
         self.assertIn("non-finite", short["tests"][0]["evaluated"][0]["error"])
         self.assertEqual((record["ok"], record["findings"]), (True, []), record)
 
+    def test_a_calibration_that_raises_still_removes_its_scratch(self) -> None:
+        """A host precondition raising mid-control (the runner's render, the closure's staging)
+        is reported by the caller, and the controls' scratch is removed all the same."""
+        self.write_suite()
+        with mock.patch.object(self.conductor, "_private_suite_score",
+                               side_effect=RuntimeError("staging")), \
+                self.assertRaises(RuntimeError):
+            self.calibrate()
+        self.assertFalse((self.repo / "workspace" / "tmp" / "a1").exists())
+
     def test_a_control_that_writes_only_its_initial_records_is_no_catch(self) -> None:
         """The record that counts is the final one: an initial record (the host-rendered
         runner writes it before the model runs) is not the control's output."""
