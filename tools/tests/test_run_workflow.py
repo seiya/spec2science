@@ -5815,7 +5815,7 @@ class DependencyClosureTests(unittest.TestCase):
             self.assertTrue(all(c[1] == "Validate" for c in calls))
 
     def _drive_closure_raw(self, repo_root, *, resume, prior_orch_by_spec,
-                           llm_config=None):
+                           llm_config=None, sites_config=None):
         """Run the closure driver over the seeded diamond with _run_node captured.
         Nodes become ready once run. Returns (rc, captured kwargs list, stdout text)."""
         from tools.orchestration_runtime import _load_spec_catalog
@@ -5859,6 +5859,7 @@ class DependencyClosureTests(unittest.TestCase):
                     resume=resume,
                     prior_orch_by_spec=prior_orch_by_spec,
                     raw_argv=["spec/problem/a", "validate", "--with-deps"],
+                    sites_config=sites_config,
                 )
         finally:
             run_workflow._run_node = orig  # type: ignore[assignment]
@@ -5914,7 +5915,14 @@ class DependencyClosureTests(unittest.TestCase):
         billed; one that does not load refuses the whole run (exit 2), naming its spec."""
         asked: list = []
 
+        from tools.execution_sites import LOCAL_SITE, Site, SitesConfig
+
+        sites = SitesConfig(sites={LOCAL_SITE: Site(LOCAL_SITE, ("cpu",))})
+
         def verdict(repo_root, spec_ref, target_profile, until_phase, sites_config):
+            # The driver's loaded `sites.yaml` reaches every check, the members' included: the
+            # check asks confinement at the target's site (issue #813).
+            self.assertIs(sites_config, sites)
             asked.append((spec_ref, until_phase))
             return ({"status": "fail", "reason": "private_suite_invalid", "detail": "d",
                      "spec_ref": spec_ref} if spec_ref == "spec/component/c" else None)
@@ -5924,7 +5932,7 @@ class DependencyClosureTests(unittest.TestCase):
             self._seed_diamond(repo_root)
             with mock.patch.object(run_workflow, "_private_suite_verdict", verdict):
                 rc, captured, stdout = self._drive_closure_raw(
-                    repo_root, resume=False, prior_orch_by_spec=None)
+                    repo_root, resume=False, prior_orch_by_spec=None, sites_config=sites)
         self.assertEqual((rc, captured), (2, []))
         final = json.loads(stdout.strip().splitlines()[-1])
         self.assertEqual((final["reason"], final["spec_ref"], final["target_spec_ref"]),
