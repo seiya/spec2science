@@ -5368,6 +5368,14 @@ class DriveViolationsTest(unittest.TestCase):
         payload = pe.evaluate_case_inputs(ir)[cid]
         zero = pe.evaluate_case_inputs(self._xfail_only(self._zero_nx()))[cid]
         self.assertEqual(payload, {**zero, "inputs.grid.nx": -2})
+        # a dummy with no `dims` takes its extent from the `shape_expr` (`_dummy_extents`'
+        # `shape_expr` path, as on the sample `periodic_copy` and `advdiff_flux` components)
+        for d in (no_dims := self._xfail_only(self._zero_nx(-2)))["public_api"]["signatures"]:
+            for arg in d["signature"]["args"]:
+                if arg["name"] == "h":
+                    del arg["dims"]
+        self.assertEqual([v for v in self._v(no_dims) if "extent" in v or "count" in v], [])
+        self.assertEqual(pe.evaluate_case_inputs(no_dims)[cid], payload)
         # on a pass case the coordinate count derived from `nx` is refused first, as on main
         self.assertTrue(any("case 'b'" in v for v in self._v(self._zero_nx(-2))))
 
