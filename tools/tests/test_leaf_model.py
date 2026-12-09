@@ -1381,6 +1381,7 @@ class InprocBodiesCallTheServerWithoutATokenTests(unittest.TestCase):
         "_gate_syntax_check",       # run_syntax_check    (generate.gate, compile.static)
         "_sub_check",               # run_syntax_check    (attribution re-runs, model-alone probe)
         "_execute_inproc",          # run_program + run_quality_checks
+        "_private_suite_score",     # compile_project + run_program (issue #788 §2)
     })
 
     @staticmethod

@@ -1,0 +1,853 @@
+"""Scoring and calibration of a private suite (issue #788 §2 PR-2): `Conductor.
+_private_suite_score` (what it builds and runs, confined, and how it judges with the reference
+values the run never sees), `Conductor.calibrate_private_suite` (each control's bundle assembled
+as a leaf's tree is, held to its declaration, and the record kept under its key), the key's
+members, and `tools/calibrate_suite.py`'s refusals.
+
+The build-runtime library's two entry points are replaced as in
+`test_workshop_tree.WrapperSelfTestTests`: a "compile" that copies the source tree's model file
+— a Python loop driver (`test_execute_at_site._LOOP_RUNNER`) — to the binary, and a "run" that
+runs the composed command with that interpreter. `_host_run` itself runs, so the confinement
+head is rendered and the run directory is scanned; the real sandbox is `test_bwrap_simulation`'s.
+The flux and harness calibrations against real compilers are the PR's real-machine record.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import yaml
+
+import tools.derivation as d
+import tools.workflow_conductor as wc
+from tools import private_suite as ps
+from tools import self_test
+from tools.tests.target_fixtures import FORTRAN_CPU, SAMPLE_ROOT
+from tools.tests.test_execute_at_site import _LOOP_RUNNER
+from tools.tests.test_workshop_tree import _dev_cases, _self_test_ir
+
+MODEL = "x_model.f90"
+LANG = str(FORTRAN_CPU.toolchain["language"])
+NODE = "problem/x@0.1.0"
+SPEC = "spec/problem/x"
+#: A bound no fixture input holds: finding it in what the run is handed is a leak.
+SECRET = 97.123
+
+
+def _suite_doc(*, cap: float = SECRET) -> dict[str, Any]:
+    """One private case `d0` (driven as `m0`) whose `u` is judged against the reference bound
+    `u_cap`, beside the loop's step-count predicate, and two controls: the correct driver, and
+    one that runs a step short and must fail the test."""
+    dev = yaml.safe_load(_dev_cases())
+    return {
+        "cases": dev["cases"],
+        "tests": [{"test_id": "p_u", "expected_outcome": "pass", "target_cases": ["d0"],
+                   "quantities": ["u_bound", "run.n_step"]}],
+        "predicates": [
+            {"test_id": "p_u", "quantity": "u_bound", "target_cases": ["d0"],
+             "expr": "max(final.u) - inputs.u_cap", "op": "le", "value": 0, "per_case": True},
+            {"test_id": "p_u", "quantity": "run.n_step", "target_cases": ["d0"],
+             "expr": "final.step - inputs.n_step", "op": "eq", "value": 0, "per_case": True}],
+        "reference": {"d0": {"u_cap": cap}},
+        "controls": {LANG: [
+            {"id": "correct", "sources": ["correct/bundle.yaml", f"correct/{MODEL}"]},
+            {"id": "short", "sources": ["short/bundle.yaml", f"short/{MODEL}"],
+             "fails": ["p_u"]}]},
+    }
+
+
+#: A driver that stops one step short of `inputs.n_step`.
+_SHORT = _LOOP_RUNNER.replace('n, dt, t0, every = d["inputs.n_step"]',
+                              'n, dt, t0, every = d["inputs.n_step"] - 1')
+#: A driver whose state is not finite: it writes its records, and they hold NaN.
+_NAN = _LOOP_RUNNER.replace("u = [x + dt * scale for x in u]", 'u = [float("nan") for x in u]')
+#: A driver that writes each case's initial record and exits 0 before its first step.
+_INITIAL_ONLY = _LOOP_RUNNER.replace("    for k in range(k0 + 1, n + 1):\n",
+                                     "    sys.exit(0)\n    for k in range(k0 + 1, n + 1):\n", 1)
+#: A driver that runs its first case alone and exits 0.
+_FIRST_CASE_ONLY = _LOOP_RUNNER.replace("for c in cases:\n", "for c in cases[:1]:\n", 1)
+#: A driver that exits non-zero.
+_CRASH = _LOOP_RUNNER.replace("for c in cases:\n", "sys.exit(3)\nfor c in cases:\n", 1)
+_MANIFEST = yaml.safe_dump({"files": [{"logical_path": MODEL}]})
+
+
+class _Node(unittest.TestCase):
+    """A scratch Project holding the node's IR (`_self_test_ir`) and its suite, a Conductor for
+    FORTRAN_CPU at the local site, and the library's entry points replaced."""
+
+    def setUp(self) -> None:
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.repo = Path(td.name)
+        self.conductor = wc.Conductor(repo_root=self.repo, orchestration_id="o",
+                                      orchestration_agent_run_id="o", env={},
+                                      target_profile=FORTRAN_CPU)
+        self.refs = wc.NodeRefs(node_key=NODE, spec_path=SPEC, ir_id="i1", pipeline_id="p1",
+                                target_id=FORTRAN_CPU.target_id)
+        self.ir = _self_test_ir()
+        ir_dir = self.repo / self.refs.ir_ref
+        ir_dir.mkdir(parents=True)
+        (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(self.ir, sort_keys=False))
+        self.builds: list[dict[str, Any]] = []
+        self.runs: list[dict[str, Any]] = []
+        self.host_runs: list[dict[str, Any]] = []
+        self.staged: list[tuple[Path, str]] = []
+        self.roots_asked: list[tuple[Any, Any]] = []
+        #: The closure's libraries as `_closure_libraries` answers; the build arguments and
+        #: the loader overlay they map to are replaced below.
+        self.libraries: list[Any] = []
+
+        def roots(tc, libraries, launch=None):
+            self.roots_asked.append((libraries, launch))
+            return ()
+
+        for name, value in (("_closure_libraries", lambda refs: self.libraries),
+                            ("_stage_dependency_sources",
+                             lambda refs, obj_dir, *, phase: self.staged.append(
+                                 (obj_dir, phase)) or []),
+                            ("_library_build_args",
+                             lambda libraries, execute: [f"LIBS={len(libraries)}"]
+                             if libraries else []),
+                            ("_host_run_roots", roots)):
+            patcher = mock.patch.object(self.conductor, name, side_effect=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        real_host_run = self.conductor._host_run
+
+        def host_run(tool, payload, **kw):
+            self.host_runs.append({"payload": payload, **kw})
+            return real_host_run(tool, payload, **kw)
+
+        patcher = mock.patch.object(self.conductor, "_host_run", side_effect=host_run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name, value in (("tool_compile_project", self.compile_project),
+                            ("tool_run_program", self.run_program)):
+            patcher = mock.patch(f"tools.build_runtime.{name}", value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name, value in (("library_dirs", lambda libraries: [f"/lib{len(libraries)}"]),
+                            ("loader_env", lambda target, dirs, env: {"LOADER": ":".join(dirs)}
+                             if self.libraries else {})):
+            patcher = mock.patch(f"tools.external_library.{name}", value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def compile_project(self, args: dict[str, Any]) -> dict[str, Any]:
+        self.builds.append(dict(args))
+        src = Path(args["project_dir"])
+        if "BROKEN" in (src / MODEL).read_text():
+            return {"ok": False, "return_code": 2, "stdout": "", "stderr": "x_model: error",
+                    "command_id": f"build-{len(self.builds)}"}
+        bin_dir = next(Path(a.split("=", 1)[1]) for a in args["extra_args"]
+                       if a.startswith("BINDIR="))
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        if "NOEXE" in (src / MODEL).read_text():
+            return {"ok": True, "return_code": 0, "stdout": "", "stderr": "",
+                    "command_id": f"build-{len(self.builds)}"}
+        (bin_dir / f"{self.refs.spec_id}_runner").write_text((src / MODEL).read_text())
+        return {"ok": True, "return_code": 0, "stdout": "", "stderr": "",
+                "command_id": f"build-{len(self.builds)}"}
+
+    def run_program(self, args: dict[str, Any]) -> dict[str, Any]:
+        # What the run directory holds when the binary starts.
+        self.runs.append({**args, "tree": sorted(
+            str(p.relative_to(args["project_dir"])) for p in Path(args["project_dir"]).rglob("*"))})
+        proc = subprocess.run([sys.executable, *args["command"]], cwd=args["project_dir"],
+                              capture_output=True, text=True, env=dict(os.environ), check=False)
+        return {"ok": proc.returncode == 0, "return_code": proc.returncode,
+                "stdout": proc.stdout, "stderr": proc.stderr,
+                "command_id": f"run-{len(self.runs)}"}
+
+    def write_suite(self, doc: dict[str, Any] | None = None,
+                    controls: dict[str, str] | None = None) -> Path:
+        directory = self.repo / SPEC / ps.SUITE_DIR
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / ps.SUITE_FILE).write_text(yaml.safe_dump(doc or _suite_doc()))
+        for cid, model in (controls or {"correct": _LOOP_RUNNER, "short": _SHORT}).items():
+            (directory / cid).mkdir(exist_ok=True)
+            (directory / cid / "bundle.yaml").write_text(_MANIFEST)
+            (directory / cid / MODEL).write_text(model)
+        return directory
+
+    def private(self) -> tuple[ps.Suite, ps.PrivateCases]:
+        suite = ps.load(self.repo, SPEC, LANG)
+        return suite, ps.check(suite, self.ir, spec_kind="problem")
+
+
+class ScoreTests(_Node):
+    """`_private_suite_score` on a source tree laid out by hand (the model file alone)."""
+
+    def score(self, model: str = _LOOP_RUNNER, *, cap: float = SECRET,
+              judging_ir: dict[str, Any] | None = None,
+              doc: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.write_suite(doc or _suite_doc(cap=cap))
+        _suite, private = self.private()
+        run_ir = ps.private_run_ir(self.ir, private)
+        work = self.repo / "work"
+        if work.exists():
+            shutil.rmtree(work)
+        src = work / "src"
+        src.mkdir(parents=True)
+        (src / MODEL).write_text(model)
+        return self.conductor._private_suite_score(
+            self.refs, "a1", src=src, work=work, run_ir=run_ir,
+            judging_ir=judging_ir or ps.private_judging_ir(run_ir, private), case_ids=["d0"],
+            command_log=work / "command_log.jsonl")
+
+    def test_a_correct_model_passes_with_the_reference_it_was_never_handed(self) -> None:
+        outcome = self.score()
+        self.assertEqual((outcome["stage"], outcome["ok"], outcome["unmet"]),
+                         ("tests", True, []), outcome)
+        self.assertEqual([(r["test_id"], r["origin"], r["status"]) for r in outcome["tests"]],
+                         [("p_u", ps.ORIGIN, "pass")])
+        self.assertEqual([c["tool_name"] for c in outcome["commands"]], ["compile", "run"])
+        # The run was handed the suite's case alone, from an IR directory of its own, and
+        # nothing it could read there names the reference.
+        argv = self.runs[0]["command"]
+        self.assertEqual(argv[argv.index("--cases") + 2:], ["d0"])
+        ir_dir = Path(argv[argv.index("--cases") + 1]).parent
+        for path in ir_dir.rglob("*"):
+            if path.is_file():
+                self.assertNotIn("u_cap", path.read_text().replace("inputs.u_cap", ""), path)
+                self.assertNotIn(str(SECRET), path.read_text(), path)
+        case_file = json.loads((ir_dir / "case_inputs" / "d0.json").read_text())
+        self.assertNotIn("inputs.u_cap", case_file)
+
+    def test_the_reference_decides_the_verdict(self) -> None:
+        outcome = self.score(cap=-SECRET)
+        self.assertEqual((outcome["stage"], outcome["ok"], outcome["unmet"]),
+                         ("tests", False, ["p_u"]), outcome)
+
+    def test_build_and_run_are_confined_to_their_own_directories(self) -> None:
+        self.score()
+        build, run = self.host_runs
+        work = self.repo / "work"
+        self.assertEqual((build["rw"], build["ro"], build["judged"]),
+                         ([work / "build", work / "bin"], [work / "src"], False))
+        self.assertEqual((run["rw"], run["ro"]), ([work / "run"], [work / "bin", work / "ir"]))
+        self.assertTrue(run.get("confined", True))
+        # The run directory the evaluation reads is scanned as a judged run's is.
+        self.assertTrue(run.get("judged", True))
+        for call in (*self.builds, *self.runs):
+            self.assertIn("sandbox_argv_prefix", call)
+        # The closure is staged into the build's object directory under the suite's own
+        # bindings, and the run's roots are the launch's as well as the toolchain's.
+        self.assertEqual(self.staged, [(work / "build", wc.Conductor.PRIVATE_SUITE_PHASE)])
+        self.assertEqual([launch is not None for _l, launch in self.roots_asked],
+                         [False, True])
+        # The capture store's directories exist before the binary starts.
+        self.assertTrue(self.conductor._run_raw_dirs(self.refs))
+        for parts in self.conductor._run_raw_dirs(self.refs):
+            self.assertIn(str(Path(*parts)), self.runs[0]["tree"])
+
+    def test_the_closure_s_libraries_reach_the_build_and_the_run(self) -> None:
+        self.libraries = [object(), object()]
+        self.score()
+        self.assertIn("LIBS=2", self.builds[0]["extra_args"])
+        self.assertEqual(self.runs[0]["env"].get("LOADER"), "/lib2")
+        self.assertEqual([libraries for libraries, _l in self.roots_asked],
+                         [self.libraries, self.libraries])
+
+    def test_a_private_xfail_test_is_met_at_its_expected_outcome(self) -> None:
+        doc = _suite_doc()
+        # The step-count predicate is not kernel state, which an xfail test may not read.
+        doc["tests"][0].update(expected_outcome="xfail", quantities=["u_bound"])
+        doc["predicates"] = doc["predicates"][:1]
+        outcome = self.score(doc=doc)
+        self.assertEqual((outcome["stage"], outcome["ok"], outcome["unmet"]),
+                         ("tests", True, []), outcome)
+        self.assertEqual([(r["expected"], r["status"]) for r in outcome["tests"]],
+                         [("xfail", "xfail")])
+
+    def test_a_failed_build_or_run_stops_at_its_stage(self) -> None:
+        outcome = self.score("BROKEN")
+        self.assertEqual((outcome["stage"], outcome["ok"]), ("build", False))
+        self.assertIn("x_model: error", outcome["findings"])
+        self.assertEqual(self.runs, [])
+        outcome = self.score(_CRASH)
+        self.assertEqual((outcome["stage"], outcome["ok"]), ("run", False))
+        self.assertIn("exit 3", outcome["findings"])
+
+    def test_a_build_that_leaves_no_binary_stops_at_the_build(self) -> None:
+        outcome = self.score("NOEXE")
+        self.assertEqual((outcome["stage"], outcome["ok"]), ("build", False), outcome)
+        self.assertIn("left no", outcome["findings"])
+        self.assertEqual(self.runs, [])
+
+    def test_captures_that_cannot_be_evaluated_stop_at_the_evaluation(self) -> None:
+        judging = copy.deepcopy(self.ir)
+        judging["io_contract"]["tests"] = []
+        outcome = self.score(judging_ir=judging)
+        self.assertEqual((outcome["stage"], outcome["ok"]), ("evaluate", False), outcome)
+        self.assertIn("no test to evaluate", outcome["findings"])
+        self.assertNotIn("unmet", outcome)
+
+    def test_an_unconfined_run_is_refused_before_anything_is_built(self) -> None:
+        with mock.patch.object(self.conductor, "_private_suite_unconfined",
+                               return_value="the class's runs are not confined"), \
+                self.assertRaises(ps.PrivateSuiteUnconfined):
+            self.score()
+        self.assertEqual((self.builds, self.runs), ([], []))
+
+
+class UnconfinedTests(unittest.TestCase):
+    """`_private_suite_unconfined` asks `_execute_inproc`'s predicate."""
+
+    def conductor(self, **over: Any) -> wc.Conductor:
+        return wc.Conductor(repo_root=Path("/nonexistent"), orchestration_id="o",
+                            orchestration_agent_run_id="o", env={},
+                            target_profile=FORTRAN_CPU, **over)
+
+    def test_a_local_cpu_run_is_confined(self) -> None:
+        self.assertIsNone(self.conductor()._private_suite_unconfined())
+
+    def test_a_remote_site_or_a_device_class_is_not(self) -> None:
+        from tools.host_execution import LaunchShape
+
+        remote = mock.Mock(is_local=False, site_id="far")
+        self.assertIn("site far", self.conductor(site=remote)._private_suite_unconfined())
+        probing = mock.Mock(spec=LaunchShape, platform_probe=object())
+        with mock.patch("tools.host_execution.launch_shape", return_value=probing):
+            self.assertIn("not confined", self.conductor()._private_suite_unconfined())
+
+
+class CalibrateTests(_Node):
+    """`calibrate_private_suite` with its key's members, the closure's binding, the bundle
+    contract and the source-tree layout replaced: the layout writes the bundle's files alone."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.inputs: dict[str, Any] = {"ir": "h1", "closure": []}
+        self.violation: tuple[str, str] | None = None
+
+        def inputs(refs, suite):
+            return {**self.inputs, "suite": suite.digest}
+
+        def tree(refs, doc, run_ir, src):
+            src.mkdir(parents=True, exist_ok=True)
+            for entry in doc["files"]:
+                (src / entry["logical_path"]).write_text(entry["content"])
+
+        self.bound: list[tuple[str, Any]] = []
+
+        def bind(refs, phase, closure, resolver=None):
+            self.bound.append((phase, closure))
+            return [{"node_key": "component/h@1"}]
+
+        for name, value in (("_private_suite_calibration_inputs", inputs),
+                            ("_bind_closure_sources", bind),
+                            ("_leaf_bundle_violation_inputs", lambda refs: {}),
+                            ("_leaf_bundle_graph_inputs", lambda refs: {}),
+                            ("_private_suite_tree", tree)):
+            patcher = mock.patch.object(self.conductor, name, side_effect=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch("tools.codegen_bundle.pure_bundle_contract_violation",
+                             side_effect=lambda doc, **kw: self.violation)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def calibrate(self, *, force: bool = False) -> dict[str, Any]:
+        suite, private = self.private()
+        return self.conductor.calibrate_private_suite(self.refs, "a1", suite, private,
+                                                      force=force)
+
+    def test_a_suite_whose_defective_control_fails_its_tests_is_calibrated(self) -> None:
+        self.write_suite()
+        record = self.calibrate()
+        self.assertEqual((record["ok"], record["findings"]), (True, []), record)
+        self.assertEqual([(c["id"], c["stage"], c["unmet"]) for c in record["controls"]],
+                         [("correct", "tests", []), ("short", "tests", ["p_u"])])
+        kept = ps.calibration_path(self.repo, self.refs.safe, FORTRAN_CPU.target_id,
+                                   record["calibration_key"])
+        self.assertEqual(json.loads(kept.read_text()), record)
+        self.assertEqual(record["calibration_key"],
+                         ps.calibration_key(record["calibration_inputs"]))
+        # The closure the key names is bound under the suite's own phase, where the tree's
+        # layout and the build's staging read it.
+        self.assertEqual(self.bound, [(wc.Conductor.PRIVATE_SUITE_PHASE, [])])
+        self.assertEqual(self.conductor._phase_closure_bindings[
+            (NODE, wc.Conductor.PRIVATE_SUITE_PHASE)], [{"node_key": "component/h@1"}])
+        # Each control was built from its own bundle: the manifest's file, at its basename.
+        self.assertEqual([Path(b["project_dir"]).parent.name for b in self.builds],
+                         ["correct", "short"])
+        # What each control's run was handed names no reference value.
+        for run in self.runs:
+            argv = run["command"]
+            ir_dir = Path(argv[argv.index("--cases") + 1]).parent
+            files = [p for p in ir_dir.rglob("*") if p.is_file()]
+            self.assertTrue(files)
+            for path in files:
+                self.assertNotIn(str(SECRET), path.read_text(), path)
+
+    def test_a_defective_control_the_suite_passes_is_not_calibrated(self) -> None:
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _LOOP_RUNNER})
+        record = self.calibrate()
+        self.assertFalse(record["ok"])
+        self.assertEqual(record["findings"], [
+            "control 'short' passes the private tests ['p_u'], which it must fail"])
+
+    def test_a_correct_control_that_fails_is_not_calibrated(self) -> None:
+        self.write_suite(controls={"correct": _SHORT, "short": _SHORT})
+        record = self.calibrate()
+        self.assertEqual(record["findings"], [
+            "the correct control 'correct' fails the private tests ['p_u']"])
+
+    def test_a_control_that_does_not_reach_its_tests_calibrates_nothing(self) -> None:
+        """Not even the control meant to fail: one whose build fails, or whose tree does not
+        assemble or keep the bundle contract."""
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": "BROKEN"})
+        record = self.calibrate()
+        self.assertEqual(record["controls"][1]["stage"], "build")
+        self.assertIn("control 'short' did not reach its tests (stage build)",
+                      record["findings"][0])
+        doc = _suite_doc()
+        doc["controls"][LANG][1]["sources"] = [f"short/{MODEL}"]
+        self.write_suite(doc, controls={"correct": _LOOP_RUNNER, "short": _SHORT})
+        record = self.calibrate()
+        self.assertEqual(record["controls"][1]["stage"], "assemble")
+        self.assertIn("bundle.yaml", record["controls"][1]["findings"])
+        self.assertFalse(record["ok"])
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _SHORT})
+        self.violation = ("bundle_schema_violation", "a finding")
+        record = self.calibrate()
+        self.assertEqual([c["stage"] for c in record["controls"]], ["contract", "contract"])
+        self.assertFalse(record["ok"])
+
+    def test_a_control_that_writes_no_capture_is_no_catch(self) -> None:
+        """It exits 0 and leaves the captures its test reads absent: the test is off its
+        expected outcome, and no value was judged."""
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": "pass\n"})
+        record = self.calibrate()
+        self.assertEqual(record["controls"][1]["stage"], "tests", record)
+        self.assertEqual(record["controls"][1]["unmet"], ["p_u"])
+        self.assertFalse(record["ok"])
+        self.assertEqual(record["findings"], [_UNOBSERVED])
+
+    def test_a_control_whose_records_hold_no_finite_value_is_caught(self) -> None:
+        """Its records are written and refused when read (`holds a non-finite value`): no
+        value was compared, and the suite still refused what the control produced."""
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _NAN})
+        record = self.calibrate()
+        short = record["controls"][1]
+        self.assertEqual((short["stage"], short["unmet"], short["captured"]),
+                         ("tests", ["p_u"], ["d0"]), short)
+        self.assertEqual({e.get("reason") for e in short["tests"][0]["evaluated"]},
+                         {"evaluation_error"})
+        self.assertIn("non-finite", short["tests"][0]["evaluated"][0]["error"])
+        self.assertEqual((record["ok"], record["findings"]), (True, []), record)
+
+    def test_a_control_that_writes_only_its_initial_records_is_no_catch(self) -> None:
+        """The record that counts is the final one: an initial record (the host-rendered
+        runner writes it before the model runs) is not the control's output."""
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _INITIAL_ONLY})
+        record = self.calibrate()
+        short = record["controls"][1]
+        self.assertEqual((short["stage"], short["unmet"], short["captured"]),
+                         ("tests", ["p_u"], []), short)
+        self.assertTrue(any(p.parts[-2:] == ("initial", "d0.json")
+                            for p in (self.repo / "workspace" / "tmp" / "a1" / "private_suite"
+                                      / "short" / "run").rglob("*.json")))
+        self.assertEqual(record["findings"], [_UNOBSERVED])
+
+    def test_a_control_that_stops_before_a_target_case_is_no_catch(self) -> None:
+        """A test over two cases, of which the control's run writes the first alone: the
+        absent record is reported against the written case, and is still no catch."""
+        doc = _suite_doc()
+        second = copy.deepcopy(doc["cases"][0])
+        second["case_id"] = "d1"
+        doc["cases"].append(second)
+        doc["reference"]["d1"] = {"u_cap": SECRET}
+        for entry in (*doc["tests"], *doc["predicates"]):
+            entry["target_cases"] = ["d0", "d1"]
+        self.write_suite(doc, controls={"correct": _LOOP_RUNNER, "short": _FIRST_CASE_ONLY})
+        record = self.calibrate()
+        correct, short = record["controls"]
+        self.assertEqual((correct["unmet"], correct["captured"]), ([], ["d0", "d1"]), correct)
+        self.assertEqual((short["stage"], short["unmet"], short["captured"]),
+                         ("tests", ["p_u"], ["d0"]), short)
+        self.assertEqual({e.get("case") for e in short["tests"][0]["evaluated"]}, {"d0"})
+        self.assertEqual(record["findings"], [_UNOBSERVED])
+
+    def test_two_sources_of_one_basename_do_not_lay_out(self) -> None:
+        doc = _suite_doc()
+        doc["controls"][LANG][1]["sources"] = ["short/bundle.yaml", f"short/{MODEL}",
+                                               f"correct/{MODEL}"]
+        self.write_suite(doc)
+        record = self.calibrate()
+        self.assertEqual(record["controls"][1]["stage"], "assemble")
+        self.assertIn("share a basename", record["controls"][1]["findings"])
+
+    def test_a_kept_calibration_is_read_back_until_an_input_moves(self) -> None:
+        directory = self.write_suite()
+        first = self.calibrate()
+        self.assertEqual(len(self.builds), 2)
+        self.assertEqual(self.calibrate(), first)
+        self.assertEqual(len(self.builds), 2)
+        self.calibrate(force=True)
+        self.assertEqual(len(self.builds), 4)
+        # Another member's value — the IR here — is another key, calibrated afresh.
+        self.inputs["ir"] = "h2"
+        second = self.calibrate()
+        self.assertNotEqual(second["calibration_key"], first["calibration_key"])
+        self.assertEqual(len(self.builds), 6)
+        # So is an edit of the suite, a tolerance alone: the digest is a member.
+        doc = _suite_doc()
+        doc["predicates"][0]["value"] = 0.5
+        (directory / ps.SUITE_FILE).write_text(yaml.safe_dump(doc))
+        self.assertNotEqual(self.calibrate()["calibration_key"], second["calibration_key"])
+        self.assertEqual(len(self.builds), 8)
+
+    def test_a_kept_record_survives_a_calibration_that_dies_before_its_record_is_whole(
+            self) -> None:
+        self.write_suite()
+        first = self.calibrate()
+        kept = ps.calibration_path(self.repo, self.refs.safe, FORTRAN_CPU.target_id,
+                                   first["calibration_key"])
+        before = kept.read_bytes()
+        # A later record differs from the kept one (its time), so a write that reached the
+        # kept file would show.
+        real_replace = os.replace
+        died: list[Path] = []
+
+        def replace(src, dst):
+            if Path(dst) == kept:  # the record's own move alone
+                died.append(Path(src))
+                raise OSError("no space")
+            return real_replace(src, dst)
+
+        with mock.patch.object(wc, "_iso_now", return_value="2999-01-01T00:00:00Z"), \
+                mock.patch.object(os, "replace", side_effect=replace), \
+                self.assertRaises(OSError):
+            self.calibrate(force=True)
+        self.assertEqual(len(died), 1)
+        self.assertEqual(kept.read_bytes(), before)
+        self.assertEqual(json.loads(before), first)
+
+    def test_an_unconfined_target_is_refused_and_nothing_is_kept(self) -> None:
+        self.write_suite()
+        with mock.patch.object(self.conductor, "_private_suite_unconfined",
+                               return_value="not confined"), \
+                self.assertRaises(ps.PrivateSuiteUnconfined):
+            self.calibrate()
+        self.assertEqual(self.builds, [])
+        self.assertFalse((self.repo / ps.CALIBRATIONS_DIR).exists())
+
+
+class CalibrationInputsTests(unittest.TestCase):
+    """The key's members (`_private_suite_calibration_inputs`): each moves the key."""
+
+    def inputs(self, **over: Any) -> dict[str, Any]:
+        values = {"digest": "d1", "ir": "h1", "source": "s1", "toolchain": {"v": 1},
+                  "libraries": None, **over}
+        probed: list[Any] = []
+
+        def toolchain(target, *, probe=False):
+            probed.append(("toolchain", probe))
+            return values["toolchain"]
+
+        def libraries(root, node_key, nodes, resolver, *, probe=False):
+            probed.append(("libraries", probe))
+            return values["libraries"]
+
+        conductor = wc.Conductor(repo_root=Path("/nonexistent"), orchestration_id="o",
+                                 orchestration_agent_run_id="o", env={},
+                                 target_profile=FORTRAN_CPU)
+        refs = wc.NodeRefs(node_key=NODE, spec_path=SPEC, ir_id="i1", pipeline_id="p1",
+                           target_id=FORTRAN_CPU.target_id)
+        rt = "tools.orchestration_runtime"
+        with mock.patch(f"{rt}._pipeline_closure_for_key", return_value=["component/h@1"]), \
+                mock.patch(f"{rt}._certified_output_hash", return_value=values["ir"]), \
+                mock.patch(f"{rt}._generate_closure_entry",
+                           side_effect=lambda root, nk, resolver: {
+                               "node_key": nk, "surface": "f", "source": values["source"]}), \
+                mock.patch(f"{rt}._target_toolchain_identity", side_effect=toolchain), \
+                mock.patch(f"{rt}._closure_libraries_member", side_effect=libraries):
+            inputs = conductor._private_suite_calibration_inputs(
+                refs, mock.Mock(digest=values["digest"]))
+        # The toolchain and the libraries as this host probes them: a compiler or a library
+        # upgrade moves the key.
+        self.assertEqual(probed, [("toolchain", True), ("libraries", True)])
+        return inputs
+
+    def test_the_members(self) -> None:
+        self.assertEqual(self.inputs(), {
+            "suite": "d1", "ir": "h1",
+            "target": {"target_id": FORTRAN_CPU.target_id, "profile": FORTRAN_CPU.sha256},
+            "closure": [{"node_key": "component/h@1", "surface": "f", "source": "s1"}],
+            "toolchain": {"v": 1},
+            "transformation": [d.RENDER_VERSION, d.BUILD_VERSION, d.EXECUTE_VERSION,
+                               d.VERDICT_VERSION, f"self-test-{self_test.SELF_TEST_VERSION}"],
+            "calibration_version": ps.CALIBRATION_VERSION})
+        self.assertEqual(self.inputs(libraries=[{"id": "l"}])["libraries"], [{"id": "l"}])
+
+    def test_each_member_moves_the_key(self) -> None:
+        base = ps.calibration_key(self.inputs())
+        for over in ({"digest": "d2"}, {"ir": "h2"}, {"source": "s2"},
+                     {"toolchain": {"v": 2}}, {"libraries": [{"id": "l"}]}):
+            with self.subTest(over=over):
+                self.assertNotEqual(ps.calibration_key(self.inputs(**over)), base)
+        # So does each transformation a scoring runs, and the calibration's own version.
+        for module, name in ((d, "RENDER_VERSION"), (d, "BUILD_VERSION"),
+                             (d, "EXECUTE_VERSION"), (d, "VERDICT_VERSION"),
+                             (self_test, "SELF_TEST_VERSION"), (ps, "CALIBRATION_VERSION")):
+            with self.subTest(constant=name), \
+                    mock.patch.object(module, name, f"{getattr(module, name)}-moved"):
+                self.assertNotEqual(ps.calibration_key(self.inputs()), base)
+
+
+class CalibrateSuiteCliTests(unittest.TestCase):
+    """`tools/calibrate_suite.py`'s refusals, in the order it asks them."""
+
+    #: A sample node no suite is planned for (#788 §2 PR-4 adds them to flux and the harness).
+    NODE = "spec/component/numerics/linear_algebra/dense_solve_lu"
+
+    def test_a_node_without_a_suite_is_refused(self) -> None:
+        from tools import calibrate_suite
+        with self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+        self.assertEqual(caught.exception.reason, "private_suite_not_declared")
+
+    def test_an_unconfined_target_is_refused_before_its_suite_is_read(self) -> None:
+        from tools import calibrate_suite
+        with mock.patch.object(ps, "declared", return_value=True), \
+                mock.patch("tools.orchestration_runtime._certified_ir_candidate",
+                           return_value="i1"), \
+                mock.patch.object(wc.Conductor, "_private_suite_unconfined",
+                                  return_value="not confined"), \
+                mock.patch.object(ps, "load", side_effect=AssertionError("read")), \
+                self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+        self.assertEqual((caught.exception.reason, caught.exception.detail),
+                         ("private_suite_unconfined", "not confined"))
+
+    def test_a_node_without_a_certified_ir_is_refused(self) -> None:
+        from tools import calibrate_suite
+        with mock.patch.object(ps, "declared", return_value=True), \
+                mock.patch("tools.orchestration_runtime._certified_ir_candidate",
+                           return_value=None), \
+                mock.patch.object(wc.Conductor, "_private_suite_unconfined",
+                                  side_effect=AssertionError("asked")), \
+                self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+        self.assertEqual(caught.exception.reason, "certified_ir_missing")
+
+    def test_a_suite_that_does_not_load_is_refused(self) -> None:
+        from tools import calibrate_suite
+        with mock.patch.object(ps, "declared", return_value=True), \
+                mock.patch("tools.orchestration_runtime._certified_ir_candidate",
+                           return_value="i1"), \
+                mock.patch.object(wc.Conductor, "_private_suite_unconfined",
+                                  return_value=None), \
+                mock.patch.object(ps, "load",
+                                  side_effect=ps.PrivateSuiteError(["a", "b"])), \
+                self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+        self.assertEqual((caught.exception.reason, caught.exception.detail),
+                         ("private_suite_invalid", "a; b"))
+
+    def calibrate_with(self, calibrate_private_suite) -> dict[str, Any]:
+        """`calibrate` up to the conductor's calibration, which `calibrate_private_suite`
+        replaces (handed the call's agent-run id)."""
+        from tools import calibrate_suite
+        suite = mock.Mock()
+        with mock.patch.object(ps, "declared", return_value=True), \
+                mock.patch("tools.orchestration_runtime._certified_ir_candidate",
+                           return_value="i1"), \
+                mock.patch.object(wc.Conductor, "_private_suite_unconfined",
+                                  return_value=None), \
+                mock.patch.object(ps, "load", return_value=suite), \
+                mock.patch.object(ps, "check", return_value=mock.Mock()), \
+                mock.patch.object(wc.Conductor, "calibrate_private_suite",
+                                  side_effect=lambda refs, arid, *a, **k:
+                                  calibrate_private_suite(arid)):
+            return calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+
+    def test_a_record_read_back_is_marked_kept(self) -> None:
+        self.assertFalse(self.calibrate_with(lambda arid: {"agent_run_id": arid})["kept"])
+        self.assertTrue(self.calibrate_with(
+            lambda arid: {"agent_run_id": "calibrate_earlier"})["kept"])
+
+    def test_a_host_failure_to_keep_the_record_is_a_refusal(self) -> None:
+        from tools import calibrate_suite
+
+        def fail(arid):
+            raise OSError("no space left on device")
+
+        with self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            self.calibrate_with(fail)
+        self.assertEqual(caught.exception.reason, "private_suite_error")
+
+    def test_the_exit_status_and_the_printed_status(self) -> None:
+        import contextlib
+        import io
+
+        from tools import calibrate_suite
+
+        def record(ok: bool) -> dict[str, Any]:
+            return {"ok": ok, "kept": not ok, "node_key": NODE, "target_id": "fortran_cpu",
+                    "calibration_key": "k", "findings": [] if ok else ["f"],
+                    "controls": [{"id": "correct", "stage": "tests", "unmet": []}]}
+
+        for ok, rc, status in ((True, 0, "calibrated"), (False, 1, "not_calibrated")):
+            with self.subTest(ok=ok):
+                out = io.StringIO()
+                with mock.patch.object(calibrate_suite, "calibrate",
+                                       return_value=record(ok)), \
+                        contextlib.redirect_stdout(out):
+                    self.assertEqual(calibrate_suite.main([self.NODE, "--repo-root",
+                                                           str(SAMPLE_ROOT)]), rc)
+                printed = json.loads(out.getvalue())
+                self.assertEqual((printed["status"], printed["kept"]), (status, not ok))
+        out = io.StringIO()
+        with mock.patch.object(calibrate_suite, "calibrate", side_effect=(
+                calibrate_suite.CalibrationRefused("r", "d"))), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(calibrate_suite.main([self.NODE]), 2)
+        self.assertEqual(json.loads(out.getvalue())["status"], "refused")
+
+
+#: The finding of a defective control whose `p_u` failed with no value judged.
+_UNOBSERVED = ("control 'short' fails the private tests ['p_u'] with no value judged, on a "
+               "target case its run wrote no record for")
+#: A defective control's scoring whose `p_u` failed by value.
+_CAUGHT = {"stage": "tests", "unmet": ["p_u"], "tests": [
+    {"test_id": "p_u", "expected": "pass", "status": "fail",
+     "evaluated": [{"case": "d0", "value": 1.0, "rhs": 0, "satisfied": False}]}]}
+
+
+class CalibrationFindingsTests(unittest.TestCase):
+    """`private_suite.calibration_findings` over outcomes built by hand."""
+
+    def suite(self, *, fails: tuple[str, ...] = ("p_u",),
+              targets: tuple[str, ...] = ("d0",)) -> ps.Suite:
+        return mock.Mock(controls=[mock.Mock(control_id="correct", fails=()),
+                                   mock.Mock(control_id="short", fails=fails)],
+                         tests=[{"test_id": "p_u", "target_cases": list(targets)}])
+
+    def test_a_control_caught_by_a_value_calibrates(self) -> None:
+        self.assertEqual(ps.calibration_findings(self.suite(), {
+            "correct": {"stage": "tests", "unmet": []}, "short": _CAUGHT}), [])
+
+    def test_a_control_with_no_outcome_is_a_finding(self) -> None:
+        findings = ps.calibration_findings(self.suite(), {"short": _CAUGHT})
+        self.assertEqual(findings, ["control 'correct' was not scored"])
+
+    def test_a_test_failed_only_on_cases_the_run_wrote_no_record_for_is_no_catch(
+            self) -> None:
+        """A predicate that could not be evaluated (`primary_evidence`: `reason:
+        evaluation_error`) is a catch on a case the run wrote a final record for — the record
+        is the control's output and the suite refused it — and none on any other."""
+        unobserved = copy.deepcopy(_CAUGHT)
+        unobserved["tests"][0]["evaluated"] = [
+            {"case": "d0", "satisfied": False, "reason": "evaluation_error", "error": "x"}]
+        correct = {"stage": "tests", "unmet": []}
+        findings = ps.calibration_findings(self.suite(), {"correct": correct,
+                                                          "short": unobserved})
+        self.assertEqual(findings, [_UNOBSERVED])
+        unobserved["captured"] = ["d1"]
+        self.assertEqual(ps.calibration_findings(self.suite(), {
+            "correct": correct, "short": unobserved}), [_UNOBSERVED])
+        # A record the run wrote for the case, whatever it held, is a catch.
+        unobserved["captured"] = ["d0"]
+        self.assertEqual(ps.calibration_findings(self.suite(), {
+            "correct": correct, "short": unobserved}), [])
+        # Not when the test targets a case the run wrote nothing for, though the error is
+        # reported against the one it did (the evaluation loads every target's record).
+        self.assertEqual(ps.calibration_findings(self.suite(targets=("d0", "d1")), {
+            "correct": correct, "short": unobserved}), [_UNOBSERVED])
+        unobserved["captured"] = ["d0", "d1"]
+        self.assertEqual(ps.calibration_findings(self.suite(targets=("d0", "d1")), {
+            "correct": correct, "short": unobserved}), [])
+        unobserved["captured"] = ["d0"]
+        # So is one value that did not hold beside an unwritten case.
+        unobserved["captured"] = []
+        unobserved["tests"][0]["evaluated"].append(_CAUGHT["tests"][0]["evaluated"][0])
+        self.assertEqual(ps.calibration_findings(self.suite(), {
+            "correct": correct, "short": unobserved}), [])
+
+    def test_a_suite_with_no_control_meant_to_fail_is_a_finding(self) -> None:
+        findings = ps.calibration_findings(self.suite(fails=()), {
+            "correct": {"stage": "tests", "unmet": []},
+            "short": {"stage": "tests", "unmet": []}})
+        self.assertEqual(findings, [(
+            "no control is declared to fail a private test: the suite is shown to detect "
+            "nothing")])
+
+    def test_a_correct_control_stopped_before_its_tests_is_a_finding(self) -> None:
+        for stage in ("assemble", "contract", "build", "run", "evaluate"):
+            with self.subTest(stage=stage):
+                findings = ps.calibration_findings(self.suite(), {
+                    "correct": {"stage": stage, "ok": False, "findings": "x"},
+                    "short": _CAUGHT})
+                self.assertEqual(len(findings), 1, findings)
+                self.assertIn(f"'correct' did not reach its tests (stage {stage})",
+                              findings[0])
+
+
+class PrivateSuiteTreeTests(unittest.TestCase):
+    """`_private_suite_tree` lays out the bundle's files and what the host renders beside them,
+    the runner from the run IR it is handed."""
+
+    def tree(self, *, authors_runner: bool) -> tuple[Path, list[Any]]:
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        conductor = wc.Conductor(repo_root=Path(td.name), orchestration_id="o",
+                                 orchestration_agent_run_id="o", env={},
+                                 target_profile=FORTRAN_CPU)
+        refs = wc.NodeRefs(node_key=NODE, spec_path=SPEC, ir_id="i1", pipeline_id="p1",
+                           target_id=FORTRAN_CPU.target_id)
+        conductor._phase_closure_bindings[(NODE, conductor.PRIVATE_SUITE_PHASE)] = [
+            {"node_key": "component/h@1", "interface_header_ref": "x/h_api.h",
+             "interface_header_sha256": "s"}, {"node_key": "component/g@1"}]
+        copied: list[Any] = []
+        run_ir = {"marker": "run-ir"}
+
+        def copy_bound(refs_, phase, nk, ref, sha, dest):
+            copied.append((phase, nk, ref, dest.name))
+            dest.write_text("dep")
+
+        with mock.patch.object(conductor, "_conductor_authors_runner",
+                               return_value=authors_runner), \
+                mock.patch.object(conductor, "_runner_basename", return_value="x_runner.f90"), \
+                mock.patch.object(conductor, "_runner_text",
+                                  side_effect=lambda r, ir: f"RUNNER {ir['marker']}"), \
+                mock.patch.object(conductor, "_interface_header_text",
+                                  return_value=("x_api.h", "HEADER")), \
+                mock.patch.object(conductor, "_copy_bound_file", side_effect=copy_bound), \
+                mock.patch.object(conductor, "_build_leaf_bundle_graph",
+                                  return_value="graph"), \
+                mock.patch.object(conductor, "_render_leaf_makefile_from_graph",
+                                  side_effect=lambda r, g: f"CONTROL {g}"), \
+                mock.patch.object(conductor, "_control_file_basename",
+                                  return_value="Makefile"):
+            src = Path(td.name) / "src"
+            conductor._private_suite_tree(refs, {"files": [
+                {"logical_path": MODEL, "content": "MODEL"}]}, run_ir, src)
+        return src, copied
+
+    def test_the_host_rendered_files_sit_beside_the_bundle(self) -> None:
+        src, copied = self.tree(authors_runner=True)
+        self.assertEqual({p.name: p.read_text() for p in src.iterdir()}, {
+            MODEL: "MODEL", "x_runner.f90": "RUNNER run-ir", "x_api.h": "HEADER",
+            "h_api.h": "dep", "Makefile": "CONTROL graph"})
+        self.assertEqual(copied, [(wc.Conductor.PRIVATE_SUITE_PHASE, "component/h@1",
+                                   "x/h_api.h", "h_api.h")])
+
+    def test_a_leaf_authored_runner_is_not_rendered(self) -> None:
+        src, _ = self.tree(authors_runner=False)
+        self.assertNotIn("x_runner.f90", {p.name for p in src.iterdir()})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15999,7 +15999,8 @@ class WriteRunnerTest(unittest.TestCase):
             self.assertFalse(self._conductor(repo)._conductor_authors_runner(refs))
 
     def test_write_runner_renders_through_the_NODE_S_language_backend(self) -> None:
-        """`_write_runner` hands the seam the language it read, and does not assume one.
+        """`_write_runner`'s render (`_runner_text`) hands the seam the language it read, and
+        does not assume one.
 
         Measured before this existed: replacing `language = _ir_language(ir)` with a fixed value
         left the suite green in any spelling the sampled token ratchet cannot see — and the
@@ -16055,9 +16056,10 @@ class WriteRunnerTest(unittest.TestCase):
                 asked: list[object] = []
 
                 def derived(profile):
-                    # The sentinel for `_write_runner`'s own read alone: the resolver that
-                    # selects the certified harness hashes the real set into its key.
-                    if _sys._getframe(1).f_code.co_name != "_write_runner":
+                    # The sentinel for the render's own read alone (`_runner_text`, which
+                    # `_write_runner` calls): the resolver that selects the certified harness
+                    # hashes the real set into its key.
+                    if _sys._getframe(1).f_code.co_name != "_runner_text":
                         return real(profile)
                     asked.append(profile)
                     return sentinel

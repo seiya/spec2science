@@ -4010,6 +4010,10 @@ class Conductor:
     _remeasured_from: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
+        if self.llm_config is None:
+            # A conductor that launches no leaf: the private-suite calibration's
+            # (`tools/calibrate_suite.py`, issue #788 §2). Every launch path asserts a config.
+            return
         self._resolve_claude_model_aliases()
         # Codex writes its bookkeeping through the JSON-transaction helper, so a crashed prior
         # run may leave a half-applied transaction to roll forward. Keyed on "does ANY entry
@@ -5953,11 +5957,19 @@ class Conductor:
         render-error matrix). run_phase routes the raise to transport fail_closed (operator
         `--resume`), NOT a Generate content retry. Mirrors `_write_makefile` (host-authored,
         runtime-owned, before the substeps run so the write is outside the FS-diff window)."""
+        ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
+        path = self.repo_root / refs.source_dir() / "src" / self._runner_basename(refs)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self._runner_text(refs, ir), encoding="utf-8")
+
+    def _runner_text(self, refs: NodeRefs, ir: Any) -> str:
+        """The runner `_write_runner` writes, rendered from `ir` — the node's IR, or the IR a
+        private-suite scoring runs with (issue #788 §2: its cases added) — against the target's
+        certified harness, after the signature pin. Raises as `_write_runner` documents."""
         from tools.host_render import (
             render_runner, assert_harness_pin, RunnerRenderUnavailable)
         from tools.target_profile import harness_capabilities
         from tools.orchestration_runtime import _certified_ir_dir, _certified_model_source
-        ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
         # The target's language decides WHICH backend renders the glue. Read through the SAME
         # helper `_conductor_authors_runner` uses, so the predicate that decided to author and
         # the seam that authors cannot disagree about the value — a mismatch would fail-close a
@@ -6042,11 +6054,8 @@ class Conductor:
         # dispatched to has already raised. A second clause was written here and measured
         # unreachable — deleting it left the suite green — and an unreachable duplicate of an
         # error path is worse than none: it reads as a second live guard.
-        runner_text = render_runner(language, ir, refs.spec_id, harness_sid,
-                                    target=self.target.doc, harness_provides=harness_provides)
-        path = self.repo_root / refs.source_dir() / "src" / self._runner_basename(refs)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(runner_text, encoding="utf-8")
+        return render_runner(language, ir, refs.spec_id, harness_sid,
+                             target=self.target.doc, harness_provides=harness_provides)
 
     def _dependency_closure_nodes(self, refs: NodeRefs) -> list[str]:
         """Dependency node_keys in compile order (deepest first): the PIPELINE closure of this
@@ -11748,6 +11757,310 @@ class Conductor:
         return {"declaration_sha256": oracle.declaration_sha256,
                 "source_sha256": oracle.source_sha256, "origin": oracle.origin,
                 "builds": builds}
+
+    # --- the private verification suite (issue #788 §2) -----------------------------------
+
+    #: The phase label a private-suite scoring binds and stages its dependency closure under
+    #: (`_phase_closure_bindings`, `_stage_dependency_sources`): no phase attempt's.
+    PRIVATE_SUITE_PHASE: ClassVar[str] = "private_suite"
+
+    def _private_suite_unconfined(self) -> str | None:
+        """Why a private-suite scoring cannot run confined here, or None: the predicate
+        `_execute_inproc` decides confinement by — a run at the local site of a class whose
+        launch probes no device (`_host_run`). Unconfined, the binary can read the Project root,
+        where the suite's reference values are (#788 Q6 a)."""
+        from tools.host_execution import LaunchUnavailable, launch_shape
+
+        site = self.site
+        if site is not None and not site.is_local:
+            return (f"target {self.target.target_id} runs at site {site.site_id}, where no "
+                    f"run is confined")
+        try:
+            launch = launch_shape(self.target, site)
+        except LaunchUnavailable as exc:
+            return f"this host cannot run target {self.target.target_id}'s binaries: {exc}"
+        if launch.platform_probe is not None:
+            return (f"the {self.target.hardware_class} class's runs are not confined: no head "
+                    f"binds a device node")
+        return None
+
+    def _private_suite_calibration_inputs(self, refs: NodeRefs, suite: Any) -> dict[str, Any]:
+        """What a calibration of `suite` for this node and target depends on, the members its
+        key hashes: the suite (its digest), the certified IR it is checked against and runs
+        with, the target (its profile), the dependency closure the controls are built against
+        (each member's published surface and certified source, `_generate_closure_entry` — the
+        harness the runner is rendered against among them), the toolchain and the closure's
+        external libraries as this host probes them, the versions of the transformations a
+        scoring runs — the render of the runner and control file, the build, the run, the
+        verdict and the self-test's evaluation — and `CALIBRATION_VERSION`. The node's spec
+        files are not a member: a calibration reads none of them (#788 Q7 a). Raises
+        `DerivationInputsUnresolvable` as a derivation does."""
+        from tools import private_suite, self_test
+        from tools.derivation import RENDER_VERSION, transformation_tuple
+        from tools.orchestration_runtime import (
+            _certified_output_hash,
+            _closure_libraries_member,
+            _generate_closure_entry,
+            _pipeline_closure_for_key,
+            _target_toolchain_identity,
+        )
+
+        resolver = self._resolver()
+        nodes = _pipeline_closure_for_key(self.repo_root, refs.ir_ref, refs.node_key,
+                                          self.target)
+        inputs: dict[str, Any] = {
+            "suite": suite.digest,
+            "ir": _certified_output_hash(self.repo_root,
+                                         self.repo_root / refs.ir_ref / "ir_meta.json",
+                                         what=f"{refs.node_key} compile"),
+            "target": {"target_id": self.target.target_id, "profile": self.target.sha256},
+            "closure": [_generate_closure_entry(self.repo_root, nk, resolver) for nk in nodes],
+            "toolchain": _target_toolchain_identity(self.target, probe=True),
+            "transformation": [RENDER_VERSION, *transformation_tuple("build"),
+                               *transformation_tuple("validate"),
+                               f"self-test-{self_test.SELF_TEST_VERSION}"],
+            "calibration_version": private_suite.CALIBRATION_VERSION,
+        }
+        libraries = _closure_libraries_member(self.repo_root, refs.node_key, nodes, resolver,
+                                              probe=True)
+        if libraries is not None:
+            inputs["libraries"] = libraries
+        return inputs
+
+    def _private_suite_tree(self, refs: NodeRefs, doc: Mapping[str, Any], run_ir: Any,
+                            src: Path) -> None:
+        """Lay out in `src` what a Build of bundle `doc` reads: the bundle's files, the files
+        the host renders beside them — the runner, rendered from `run_ir` (the IR the scoring
+        runs, its cases among them) on a node whose runner the host renders; the node's
+        interface header; each closure member's, from the bindings staged under
+        `PRIVATE_SUITE_PHASE` — and the control file derived from the bundle's build graph,
+        as `_write_leaf_bundle_artifacts` writes it. Raises as those writers do (a host
+        precondition)."""
+        src.mkdir(parents=True, exist_ok=True)
+        for entry in doc["files"]:
+            path = src / entry["logical_path"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(entry["content"], encoding="utf-8")
+        if self._conductor_authors_runner(refs):
+            (src / self._runner_basename(refs)).write_text(
+                self._runner_text(refs, run_ir), encoding="utf-8")
+        header = self._interface_header_text(refs)
+        if header is not None:
+            (src / header[0]).write_text(header[1], encoding="utf-8")
+            for binding in self._phase_closure_bindings.get(
+                    (refs.node_key, self.PRIVATE_SUITE_PHASE)) or []:
+                if "interface_header_ref" in binding:
+                    self._copy_bound_file(
+                        refs, self.PRIVATE_SUITE_PHASE, str(binding["node_key"]),
+                        binding["interface_header_ref"], binding["interface_header_sha256"],
+                        src / Path(binding["interface_header_ref"]).name)
+        (src / self._control_file_basename(refs)).write_text(
+            self._render_leaf_makefile_from_graph(refs, self._build_leaf_bundle_graph(refs, doc)),
+            encoding="utf-8")
+
+    def _private_suite_score(self, refs: NodeRefs, child_arid: str, *, src: Path, work: Path,
+                             run_ir: Mapping[str, Any], judging_ir: Mapping[str, Any],
+                             case_ids: Sequence[str], command_log: Path) -> dict[str, Any]:
+        """Build `src` (`_private_suite_tree`) against the closure staged under
+        `PRIVATE_SUITE_PHASE`, run the suite's cases `case_ids` of `run_ir` in one process, and
+        judge the captures with `judging_ir` (`private_suite.private_judging_ir`: the suite's
+        tests and predicates, the reference values back in the cases' inputs) — the scoring
+        the calibration runs on each control, and that `Validate` will run on the candidate
+        (§2 PR-3).
+
+        Build and run are `_host_run`'s, confined: the build sees `src/` read-only and writes
+        its own object and binary directories; the run writes its run directory and reads only
+        the binary's directory and the IR directory under `work`, whose IR and case files
+        carry no reference value. A run that cannot be confined is refused before anything
+        is staged (`PrivateSuiteUnconfined`). The suite's cases are no continuation
+        (`self_test.check_case_subset`), so there is no second pass.
+
+        Returns `{stage, ok, commands, tests?, unmet?, captured?, findings?}`: `stage` is the
+        last stage reached (`build`, `run`, `evaluate`, or `tests` when the tests were
+        evaluated); `ok` when every private test is at its expected outcome; `captured` the
+        cases the run wrote a final record for."""
+        from tools import external_library as xl
+        from tools import private_suite, self_test
+        from tools.build_runtime import tool_compile_project, tool_run_program
+        from tools.host_execution import launch_shape
+        from tools.primary_evidence import write_case_inputs
+        from tools.workshop_wrapper import wrapper_base_env
+
+        why = self._private_suite_unconfined()
+        if why is not None:
+            raise private_suite.PrivateSuiteUnconfined(why)
+        tc = self._read_toolchain(refs)
+        execute = self._require_build_execute(tc["build_system"], "private suite")
+        exe = self._resolve_exe_name(refs)
+        libraries = self._closure_libraries(refs)
+        launch = launch_shape(self.target, self.site)
+        obj_dir, bin_dir = work / "build", work / "bin"
+        self._stage_dependency_sources(refs, obj_dir, phase=self.PRIVATE_SUITE_PHASE)
+        attribution = {"orchestration_id": self.orchestration_id, "agent_run_id": child_arid}
+        commands: list[dict[str, Any]] = []
+
+        def failed(stage: str, result: Mapping[str, Any], what: str) -> dict[str, Any]:
+            tail = "\n".join(str(result.get("stderr") or "").splitlines()[-40:])
+            return {"stage": stage, "ok": False, "commands": commands,
+                    "findings": f"{what} (exit {result.get('return_code')}"
+                                f"{', ' + str(result['error']) if result.get('error') else ''})"
+                                f"{':' + chr(10) + tail if tail else ''}"}
+
+        built = self._host_run(tool_compile_project, {
+            "project_dir": str(src),
+            "language": tc["language"],
+            "build_system": tc["build_system"],
+            "extra_args": [*self._library_build_args(libraries, execute),
+                           *execute.build_overrides(str(obj_dir), str(bin_dir), exe)],
+            "command_log_path": str(command_log),
+            "capture_limit": _FULL_CAPTURE_LIMIT,
+            **attribution,
+        }, rw=[obj_dir, bin_dir], ro=[src], roots=self._host_run_roots(tc, libraries),
+            judged=False)
+        commands.append({"tool_name": "compile", "command_id": built.get("command_id"),
+                         "ok": bool(built.get("ok"))})
+        if not built.get("ok") or not (bin_dir / exe).is_file():
+            return failed("build", built, "the build failed" if not built.get("ok")
+                          else f"the build left no {exe}")
+        ir_dir = work / "ir"
+        ir_dir.mkdir(parents=True, exist_ok=True)
+        spec = ir_dir / "spec.ir.yaml"
+        spec.write_text(yaml.safe_dump(dict(run_ir), sort_keys=False, allow_unicode=True),
+                        encoding="utf-8")
+        write_case_inputs(dict(run_ir), ir_dir)
+        run_dir = work / "run"
+        for raw_dir in self._run_raw_dirs(refs):
+            run_dir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
+        lib_env = xl.loader_env(self.target, xl.library_dirs(libraries),
+                                wrapper_base_env(self.env))
+        ran = self._host_run(tool_run_program, {
+            "project_dir": str(run_dir),
+            "command": launch.command([str(bin_dir / exe), "--cases", str(spec),
+                                       *case_ids]),
+            "env": {**launch.env, **lib_env},
+            "command_log_path": str(command_log),
+            "capture_limit": _FULL_CAPTURE_LIMIT,
+            **attribution,
+        }, rw=[run_dir], ro=[bin_dir, ir_dir], roots=self._host_run_roots(tc, libraries, launch))
+        commands.append({"tool_name": "run", "command_id": ran.get("command_id"),
+                         "case_ids": list(case_ids), "ok": bool(ran.get("ok"))})
+        if not ran.get("ok"):
+            return failed("run", ran, "the run failed")
+        rows, why = self_test.evaluate(judging_ir, run_dir, self.target.output_format,
+                                       private_suite.ORIGIN)
+        if why is not None:
+            return {"stage": "evaluate", "ok": False, "commands": commands,
+                    "findings": f"the private tests cannot be evaluated over the captures: "
+                                f"{why}"}
+        unmet = [r["test_id"] for r in rows if r["status"] != r["expected"]]
+        # The cases the run wrote a final record for: a predicate that could not be evaluated
+        # on one of them was handed a written capture, on any other case none.
+        captured = capture_store.store(self.target.output_format).case_ids(
+            capture_store.snapshot_dir(run_dir), capture_store.FINAL)
+        return {"stage": "tests", "ok": not unmet, "commands": commands, "tests": rows,
+                "unmet": unmet, "captured": sorted(captured)}
+
+    def calibrate_private_suite(self, refs: NodeRefs, child_arid: str, suite: Any,
+                                private: Any, *, force: bool = False) -> dict[str, Any]:
+        """The calibration of `suite` (`private_suite.load`, checked against this node's IR as
+        `private`) for this node and target: each control's bundle scored
+        (`_private_suite_score`) and the outcomes held to the controls' declarations
+        (`private_suite.calibration_findings`). Deterministic and independent of any candidate
+        — the controls are built against the closure a Generate of this node binds now — so it
+        is kept under its key (`_private_suite_calibration_inputs`) and a later call with the
+        same key reads the record back unless `force`. A failed calibration is kept as a
+        passing one is: it fails the same way until one of its inputs moves.
+
+        A control is laid out at its basenames (`private_suite.place_control`), assembled and
+        held to the bundle contract as a leaf's tree is (`assemble_bundle_document`,
+        `pure_bundle_contract_violation`); a control that does not is reported at that stage
+        and calibrates nothing. Raises `PrivateSuiteUnconfined` before anything is built, and
+        `DerivationInputsUnresolvable` or a staging `RuntimeError` as a Build does: none of
+        those is kept."""
+        from functools import partial
+
+        from tools import private_suite
+        from tools.codegen_bundle import (
+            derive_build_graph,
+            pure_bundle_contract_violation,
+        )
+        from tools.workshop_tree import (
+            BUNDLE_MANIFEST_NAME,
+            AssemblyFailure,
+            assemble_bundle_document,
+        )
+
+        why = self._private_suite_unconfined()
+        if why is not None:
+            raise private_suite.PrivateSuiteUnconfined(why)
+        inputs = self._private_suite_calibration_inputs(refs, suite)
+        key = private_suite.calibration_key(inputs)
+        path = private_suite.calibration_path(self.repo_root, refs.safe,
+                                              self.target.target_id, key)
+        if not force:
+            kept = _read_json(path)
+            if isinstance(kept, dict):
+                return kept
+        self._phase_closure_bindings[(refs.node_key, self.PRIVATE_SUITE_PHASE)] = (
+            self._bind_closure_sources(refs, self.PRIVATE_SUITE_PHASE, inputs["closure"]))
+        public_ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
+        run_ir = private_suite.private_run_ir(public_ir, private)
+        judging_ir = private_suite.private_judging_ir(run_ir, private)
+        case_ids = sorted(private.cases.case_ids)
+        violation_inputs = self._leaf_bundle_violation_inputs(refs)
+        build_graph = partial(derive_build_graph, **self._leaf_bundle_graph_inputs(refs))
+        root = self.repo_root / "workspace" / "tmp" / child_arid / "private_suite"
+        if root.exists():
+            shutil.rmtree(root)
+        command_log = path.parent / "command_log.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        outcomes: dict[str, dict[str, Any]] = {}
+        for control in suite.controls:
+            work = root / control.control_id
+            tree = work / "tree"
+            unplaced = private_suite.place_control(suite, control, tree)
+            if unplaced is not None:
+                outcomes[control.control_id] = {"stage": "assemble", "ok": False,
+                                                "findings": unplaced}
+                continue
+            doc = assemble_bundle_document(tree, frozenset({BUNDLE_MANIFEST_NAME}))
+            if isinstance(doc, AssemblyFailure):
+                outcomes[control.control_id] = {"stage": "assemble", "ok": False,
+                                                "findings": f"{doc.category}: {doc.findings}"}
+                continue
+            violation = pure_bundle_contract_violation(doc, **violation_inputs,
+                                                       build_graph=build_graph)
+            if violation is not None:
+                outcomes[control.control_id] = {"stage": "contract", "ok": False,
+                                                "findings": f"{violation[0]}: {violation[1]}"}
+                continue
+            src = work / "src"
+            self._private_suite_tree(refs, doc, run_ir, src)
+            outcomes[control.control_id] = self._private_suite_score(
+                refs, child_arid, src=src, work=work, run_ir=run_ir, judging_ir=judging_ir,
+                case_ids=case_ids, command_log=command_log)
+        findings = private_suite.calibration_findings(suite, outcomes)
+        record = {
+            "version": 1,
+            "node_key": refs.node_key,
+            "target_id": self.target.target_id,
+            "calibration_key": key,
+            "calibration_inputs": inputs,
+            "ok": not findings,
+            "findings": findings,
+            "controls": [{"id": c.control_id, "fails": list(c.fails),
+                          **outcomes[c.control_id]} for c in suite.controls],
+            "orchestration_id": self.orchestration_id,
+            "agent_run_id": child_arid,
+            "calibrated_at_utc": _iso_now(),
+        }
+        # Through a temporary name: a record torn inside a multi-byte character would not
+        # decode, and the read back (`_read_json`) catches a parse error, not a decode error.
+        tmp = path.with_name(f".{path.name}.{child_arid}.tmp")
+        tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+                       encoding="utf-8")
+        os.replace(tmp, path)
+        return record
 
     def _gate_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
         """Deterministic Generate.gate: run the two source checkers (syntax, static) as

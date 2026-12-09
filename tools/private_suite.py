@@ -1,8 +1,11 @@
 """The private verification suite of a node (issue #788 §2): cases, tests and predicates a
 person writes apart from the node's public IR, with reference values the candidate never
 sees, and the control sources the suite is calibrated with. `Validate` scores the certified
-candidate on it (§2 PR-3); this module holds the declaration, its checks and the two IRs a
-scoring derives from it.
+candidate on it (§2 PR-3); this module holds the declaration, its checks, the two IRs a
+scoring derives from it, and the pure half of a calibration (§2 PR-2: a control's tree, the
+key, the verdict over the controls' scorings). The scoring itself — build, confined run,
+judgment — is the conductor's (`Conductor._private_suite_score`, `calibrate_private_suite`),
+and `tools/calibrate_suite.py` runs a calibration on its own.
 
 The declaration is Project data, beside the node's three files:
 
@@ -25,10 +28,11 @@ one. Otherwise a suite broken on purpose would let a candidate skip the private 
   the run is judged with (`private_judging_ir`). A candidate that could read them would pass
   by printing them; a name equal to one of the case's own inputs is refused, so the two IRs
   agree on every input the candidate is handed;
-- `controls`: `{language: [{id, sources, fails}]}`, the sources each control replaces the
-  model source with when the suite is calibrated (§2 PR-2), and the private tests it must
-  fail: of the controls of the language a target builds, exactly one fails none (the correct
-  one). Another language's controls are not read.
+- `controls`: `{language: [{id, sources, fails}]}`: each control's sources are a whole
+  bundle as a leaf would author it — its `bundle.yaml` and the files that manifest names,
+  placed at their basenames when the suite is calibrated (§2 PR-2, `place_control`) — and
+  `fails` the private tests it must fail: of the controls of the language a target builds,
+  exactly one fails none (the correct one). Another language's controls are not read.
 
 What the candidate may see is decided by the #788 decision comment (Q5 a), which replaces
 `plans/issue-788.md` §2.3's one-case-per-process rule: the private cases' inputs, tests and
@@ -337,3 +341,114 @@ def private_judging_ir(run_ir: Mapping[str, Any], private: PrivateCases) -> dict
             case["inputs"] = {**(inputs if isinstance(inputs, dict) else {}),
                               **copy.deepcopy(values)}
     return ir
+
+
+# --- scoring and calibration (§2 PR-2) ----------------------------------------------------
+
+#: The version of the calibration contract: what a calibration builds, runs and requires of its
+#: controls. A member of every calibration key, pinned to this module and the conductor's
+#: calibration methods (`test_derivation_transformation_drift`, `calibration_tuple`); the
+#: render, build, execute, verdict and self-test transformations it runs are members of the
+#: key by their own versions.
+CALIBRATION_VERSION = 1
+
+#: Where calibrations are kept, under the Project root:
+#: `<CALIBRATIONS_DIR>/<node_key_safe>/<target_id>/<calibration_key>/calibration.json`.
+CALIBRATIONS_DIR = "workspace/private_suites"
+CALIBRATION_FILE = "calibration.json"
+
+#: The origin a scored row carries (`self_test.evaluate`).
+ORIGIN = "private"
+
+
+class PrivateSuiteUnconfined(RuntimeError):
+    """A scoring asked of a run that is not confined: a binary that can read the Project root
+    reads the reference values under `verification/` and passes by printing them (#788 Q6 a)."""
+
+
+def place_control(suite: Suite, control: Control, tree: str | Path) -> str | None:
+    """Copy `control`'s sources into the empty directory `tree`, each at its basename: the
+    whole bundle a leaf would author, its `bundle.yaml` included (#788 decision 2026-12-09, one
+    rule for a node whose runner the host renders and for one whose leaf writes it). The host
+    assembles and checks the tree as it does a leaf's (`workshop_tree.assemble_bundle_document`,
+    then the bundle contract), so a missing manifest is reported there; a source the manifest
+    does not name is laid out and not built, as a file a leaf leaves beside its bundle is.
+    Returns why the tree cannot be laid out — two sources of one basename — or None."""
+    names = [PurePosixPath(s).name for s in control.sources]
+    clash = sorted({n for n in names if names.count(n) > 1})
+    if clash:
+        return (f"control {control.control_id!r}: the sources {clash} share a basename, and "
+                f"a control's sources are placed at their basenames")
+    root = Path(tree)
+    root.mkdir(parents=True, exist_ok=True)
+    for source, name in zip(control.sources, names):
+        (root / name).write_bytes((suite.directory / source).read_bytes())
+    return None
+
+
+def calibration_key(inputs: Mapping[str, Any]) -> str:
+    """The key of a calibration over `inputs` (`Conductor._private_suite_calibration_inputs`)."""
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def calibration_path(repo_root: str | Path, node_key_safe: str, target_id: str,
+                     key: str) -> Path:
+    return Path(repo_root) / CALIBRATIONS_DIR / node_key_safe / target_id / key / CALIBRATION_FILE
+
+
+def scored(outcome: Mapping[str, Any]) -> bool:
+    """Whether a scoring reached its tests: built, ran and evaluated."""
+    return outcome.get("stage") == "tests"
+
+
+def calibration_findings(suite: Suite, outcomes: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """What keeps `outcomes` (control_id -> its scoring, `Conductor._private_suite_score`) from
+    calibrating `suite`: the correct control must be scored with every private test at its
+    expected outcome, and each other control must be scored with every test its `fails` names
+    off its expected outcome ON WHAT THE CONTROL WROTE: at least one of the test's failing
+    predicates evaluated and did not hold, or the predicates could not be evaluated while the
+    run wrote a final record for every case the test targets (`captured`: a non-finite value,
+    an extent off its declaration — output the control produced and the suite refused). Every
+    target case's record is required because the evaluation loads all of them for each case
+    it evaluates (`primary_evidence`: a record absent for one is reported against another).
+    A control that does not reach its tests — it does not assemble, build, run or evaluate —
+    calibrates nothing, whatever it is meant to fail, and neither does a test that fails with
+    no value judged and a target case the run wrote no record for: a suite that fails a
+    candidate by finding nothing to read has not been shown to detect anything. So is a suite
+    with no control meant to fail. Empty when the suite is calibrated."""
+    findings: list[str] = []
+    targets = {str(t.get("test_id")): set(t.get("target_cases") or ())
+               for t in suite.tests if isinstance(t, Mapping)}
+    if not any(control.fails for control in suite.controls):
+        findings.append("no control is declared to fail a private test: the suite is shown "
+                        "to detect nothing")
+    for control in suite.controls:
+        outcome = outcomes.get(control.control_id)
+        if outcome is None:
+            findings.append(f"control {control.control_id!r} was not scored")
+            continue
+        if not scored(outcome):
+            findings.append(f"control {control.control_id!r} did not reach its tests "
+                            f"(stage {outcome.get('stage')}): {outcome.get('findings')}")
+            continue
+        unmet = set(outcome.get("unmet") or ())
+        if not control.fails and unmet:
+            findings.append(f"the correct control {control.control_id!r} fails the private "
+                            f"tests {sorted(unmet)}")
+        missed = sorted(set(control.fails) - unmet)
+        if missed:
+            findings.append(f"control {control.control_id!r} passes the private tests "
+                            f"{missed}, which it must fail")
+        rows = {r.get("test_id"): r for r in outcome.get("tests") or ()}
+        captured = set(outcome.get("captured") or ())
+        unobserved = sorted(
+            t for t in set(control.fails) & unmet
+            if not any(e.get("reason") != "evaluation_error"
+                       for e in rows.get(t, {}).get("evaluated") or ())
+            and not (targets.get(t) and targets[t] <= captured))
+        if unobserved:
+            findings.append(f"control {control.control_id!r} fails the private tests "
+                            f"{unobserved} with no value judged, on a target case its run "
+                            f"wrote no record for")
+    return findings

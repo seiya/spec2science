@@ -25,6 +25,16 @@ This module pins the REST:
 * `SELF_TEST_VERSION` (`tools/self_test.py`, issue #788 §1 PR-3) — the self-test a Generate
   output is accepted under, the generate tuple's last member: pinned the same way, and bumped
   in `tools/self_test.py` rather than in `tools/derivation.py`.
+* `CALIBRATION_VERSION` (`tools/private_suite.py`, issue #788 §2 PR-2) — what a calibration of
+  a private suite lays out, scores and requires of its controls: a member of the calibration
+  key (`Conductor._private_suite_calibration_inputs`), not of a derivation key, pinned the
+  same way and bumped in `tools/private_suite.py`. The render, build, run, verdict and
+  self-test transformations a scoring runs are members of that key by their own versions, so
+  they are not pinned here again. The assembly and the bundle contract a control is held to
+  (`workshop_tree.assemble_bundle_document`, `codegen_bundle.pure_bundle_contract_violation`
+  and the conductor's inputs to them) are in neither: they are the Generate leaf's contract,
+  which no derivation key versions either, and a kept calibration outlives a change to them
+  until `--force`.
 
 Each pin here is resolved the same way as the prompt-contract one: on failure, EITHER re-pin
 the digest (behaviour-preserving edit) OR bump the constant in `tools/derivation.py` AND add
@@ -51,6 +61,7 @@ import tools.orchestration_runtime as ort
 import tools.target_profile as tp
 import tools.workflow_conductor as wc
 from tools import leaf_contract
+from tools.private_suite import CALIBRATION_VERSION
 from tools.self_test import SELF_TEST_VERSION
 
 _REPO = Path(wc.__file__).resolve().parents[1]
@@ -122,6 +133,9 @@ def render_tuple() -> dict[str, str]:
         # digested here as well, so the row names what it pins.
         "fortran runner column limit": _value_digest_of_column_limit(),
         "Conductor._write_runner": _source_digest(wc.Conductor._write_runner),
+        # The render `_write_runner` writes since issue #788 §2 PR-2, split off it so a private
+        # suite's scoring renders the runner from the IR its cases are added to.
+        "Conductor._runner_text": _source_digest(wc.Conductor._runner_text),
         # The control file's text is the build system's renderer composing the language's
         # rules since issue #289 (R4-b PR-3); the two conductor writers below only call them.
         "tools/backends/build_system/make/control_file.py":
@@ -620,6 +634,29 @@ def self_test_tuple() -> dict[str, str]:
         **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
            for name in ("_self_test_facts", "_self_test_submission")},
     }
+
+
+def calibration_tuple() -> dict[str, str]:
+    """A private suite's calibration (issue #788 §2 PR-2): the suite's declaration, its two
+    IRs, the control's tree and the verdict over the controls (`tools/private_suite.py`), and
+    the conductor's layout, scoring and calibration. The render, the build, the run and the
+    evaluation it calls are their own versions' (`RENDER_VERSION`, `BUILD_VERSION`,
+    `EXECUTE_VERSION`, `VERDICT_VERSION`, `SELF_TEST_VERSION`), members of the calibration key
+    beside this one; the assembly and the bundle contract it calls are in neither (module
+    docstring)."""
+    return {
+        "tools/private_suite.py": _file_digest("tools/private_suite.py"),
+        **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
+           for name in ("_private_suite_calibration_inputs", "_private_suite_tree",
+                        "_private_suite_score", "calibrate_private_suite")},
+    }
+
+
+PINNED_CALIBRATION: dict[str, str] = {
+    # calibration-1 (issue #788 §2 PR-2): the contract this PR introduces (new on the
+    # branch, so re-pinned in place by its review rounds).
+    "calibration-1": "9fe10e46c00fe32268ef1b05f6630a451a3b0a32e8dcc188dea95010cae1e00f",
+}
 
 
 # version -> digest, per transformation. KEEP historical entries; ADD the new one on a bump.
@@ -1764,7 +1801,15 @@ PINNED_RENDER: dict[str, str] = {
     # of the 217 `cpp_gpu` runners under the two Projects' `workspace/pipelines/`, the only ones
     # that allocate one (`.assign(`) are the harness runners the leaf writes, which the host
     # does not render, so no certified rendered runner moves and no key names two of them.
-    "render-23": "62f9600e4e68fdb23c887fa3415c950608c201fbaaa5bf8aa950dc6ca6cae0de",
+    # The digest `render-23` shipped with at 5afbb6c5:
+    "render-23@5afbb6c5": "62f9600e4e68fdb23c887fa3415c950608c201fbaaa5bf8aa950dc6ca6cae0de",
+    # render-23 re-pinned in place by issue #788 §2 PR-2: `Conductor._write_runner` is split
+    # into the render (`_runner_text(refs, ir)`, a new row) and the write, so a private suite's
+    # scoring renders the runner from the IR its cases are added to. The render's statements
+    # are unchanged and `_write_runner` hands it the IR it read before, so no rendered byte
+    # moves (`render_tuple()` against main 5afbb6c5's: the `_write_runner` row and the new
+    # `_runner_text` row and no other).
+    "render-23": "e0fd6577c0030c46899a7c5b1406993b8becf8d9a39142ae416a31e4a6d54e2d",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -3115,6 +3160,8 @@ def _cases() -> list[_DriftCase]:
         _DriftCase("VERDICT_VERSION", d.VERDICT_VERSION, verdict_tuple, PINNED_VERDICT),
         _DriftCase("SELF_TEST_VERSION", f"self-test-{SELF_TEST_VERSION}", self_test_tuple,
                    PINNED_SELF_TEST),
+        _DriftCase("CALIBRATION_VERSION", f"calibration-{CALIBRATION_VERSION}",
+                   calibration_tuple, PINNED_CALIBRATION),
     ]
 
 
