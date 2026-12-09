@@ -110,8 +110,10 @@ COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
 # defining math of an operation the source must compute, which the rubric grades `major`, and
 # the harness reviewer's H2 files a runtime input the spec and tests give no role under it.
 # `generate-verify-18` re-pinned in place by issue #805 (D2, c-7569168512): the model reviewer's
-# range exemption covers the integer range of a stated expression, a refusal condition included
-# (the harness reviewer keeps such a refusal a finding, #757). It only removes findings, so every
+# range exemption covers the integer range of a stated expression, a refusal condition included,
+# where the source computes it as the spec writes it and the spec says nothing of how its overflow
+# is handled (the harness reviewer keeps such a refusal a finding unless what overflows is an
+# array's extent or a count of its elements, #757). It only removes findings, so every
 # source that passed under the earlier text passes under this one and no key moves. Not measured
 # before it shipped.
 GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"

@@ -1284,7 +1284,7 @@ PINNED: dict[str, str] = {
     "leaf-121": "a15358e6732c73202474eaea28a025e5a2fc54dd2141f8664943e23cd0b92b8f",
     # leaf-122 (issue #805): the model reviewer's range exemption covers the integer range of a
     # stated expression, a refusal condition included.
-    "leaf-122": "e9fff18cffbb3fb8483946793621d78d5e5bcc97c704cc3bccf16ded1d575ba2",
+    "leaf-122": "a4dcaada365748c7ba88f891f9a9e83f6ff2e34bce2c2d8eef246913d6a3e57a",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1422,7 +1422,7 @@ PINNED_READER: dict[str, str] = {
     # expression, a refusal condition included. It only removes findings, so no key moves. The
     # digest it shipped with, last live at 1eb9a1c3:
     "generate-verify-18@1eb9a1c3": "e7e33401d5102ee1235a24014cd785bfb19a130aec1d4f69c4bbc1baf687a665",
-    "generate-verify-18": "1926bd0cea2f5ef5c28e817b862f05b11dda2e0cb9741d327cd03423449e4db4",
+    "generate-verify-18": "26b4541323db0801b4f1a864538ddb702ac63056fc2306feb90823da0573923a",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
