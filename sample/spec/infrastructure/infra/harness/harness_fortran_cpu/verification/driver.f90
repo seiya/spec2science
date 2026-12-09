@@ -7,7 +7,8 @@
 ! (`read_refused = 1`) and the case's values are written as zeros, so the case is judged
 ! rather than stopping the run.
 program harness_fortran_cpu_private_driver
-  use harness_fortran_cpu_model, only: dp, case_id_len, harness_fortran_cpu__h_var, &
+  use, intrinsic :: iso_fortran_env, only: real64
+  use harness_fortran_cpu_model, only: harness_fortran_cpu__h_var, &
     harness_fortran_cpu__parse_cases, harness_fortran_cpu__capture_open, &
     harness_fortran_cpu__capture_commit, harness_fortran_cpu__capture_close, &
     harness_fortran_cpu__capture_real, harness_fortran_cpu__capture_array_r1, &
@@ -18,6 +19,11 @@ program harness_fortran_cpu_private_driver
     harness_fortran_cpu__get_array_r2, harness_fortran_cpu__get_array_r3, &
     harness_fortran_cpu__get_array_r4
   implicit none
+
+  ! The model may keep `dp` and `case_id_len` private (controlled_spec.md §3: their values are
+  ! the contract, not their accessibility), so the driver declares its own matching values.
+  integer, parameter :: dp = real64
+  integer, parameter :: case_id_len = 64
 
   character(len=*), parameter :: input = 'inputs.initial.'
   character(len=1), parameter :: no_series(0) = [character(len=1) ::]
