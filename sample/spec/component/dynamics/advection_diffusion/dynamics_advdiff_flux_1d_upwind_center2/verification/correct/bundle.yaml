@@ -1,0 +1,28 @@
+bundle_schema_version: 2.0.0
+optimization_unit:
+  members:
+  - component/dynamics_advdiff_flux_1d_upwind_center2@0.5.0
+files:
+- logical_path: dynamics_advdiff_flux_1d_upwind_center2_model.f90
+  role: model
+  language: fortran
+  member_node_key: component/dynamics_advdiff_flux_1d_upwind_center2@0.5.0
+  modules:
+  - dynamics_advdiff_flux_1d_upwind_center2_model
+entrypoints:
+- symbol: dynamics_advdiff_flux_1d_upwind_center2__compute_flux
+  kind: operation
+  node_key: component/dynamics_advdiff_flux_1d_upwind_center2@0.5.0
+  defined_in: dynamics_advdiff_flux_1d_upwind_center2_model.f90
+  module: dynamics_advdiff_flux_1d_upwind_center2_model
+target_lowering_plan:
+  precision:
+    real: float64
+  state_residency: host
+  parallelization:
+    model: openmp
+    loops:
+    - face loop computing both fluxes over all nx + 1 faces
+    schedule: static
+capability_requirements:
+- sync_single_case@1

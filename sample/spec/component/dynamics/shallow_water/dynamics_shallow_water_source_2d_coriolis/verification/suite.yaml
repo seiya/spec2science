@@ -1,0 +1,488 @@
+# Private verification suite of this node (issue #788 §2; tools/private_suite.py is
+# canonical for the keys). Cases and the three faulty controls from the 6bc1919 pilot
+# verifier; the expected source S from Controlled Spec §3, in `reference`.
+cases:
+- case_id: pv_nonseparable_field
+  inputs:
+    ncomp: 3
+    grid: {nx: 5, ny: 4}
+    f_field:
+    - [0.0017, -0.0021, -0.0006, -0.0029]
+    - [-0.0013, 0.0006, 0.0002, 0.0028]
+    - [0.0022, 0.0, 0.0027, -0.0005]
+    - [0.0, -0.0019, -0.0001, 0.0]
+    - [0.001, 0.0007, 0.0009, -0.0011]
+  initial_state:
+    U:
+    - - [0.125, 0.75, 1.375, 0.5]
+      - [0.25, 0.875, 1.5, 0.625]
+      - [0.375, 1.0, 0.125, 0.75]
+      - [0.5, 1.125, 0.25, 0.875]
+      - [0.625, 1.25, 0.375, 1.0]
+    - - [-1.5, -1.25, -1.0, -0.75]
+      - [0.25, 0.5, 0.75, 1.0]
+      - [2.0, -2.0, -1.75, -1.5]
+      - [-0.5, -0.25, 0.0, 0.25]
+      - [1.25, 1.5, 1.75, 2.0]
+    - - [-0.625, -0.875, -1.125, 1.0]
+      - [0.75, 0.5, 0.25, 0.0]
+      - [-0.25, -0.5, -0.75, -1.0]
+      - [1.125, 0.875, 0.625, 0.375]
+      - [0.125, -0.125, -0.375, -0.625]
+    S: -999
+  derived: {f: inputs.f_field}
+- case_id: pv_depth_independence
+  inputs:
+    ncomp: 3
+    grid: {nx: 5, ny: 4}
+    f_field:
+    - [0.0017, -0.0021, -0.0006, -0.0029]
+    - [-0.0013, 0.0006, 0.0002, 0.0028]
+    - [0.0022, 0.0, 0.0027, -0.0005]
+    - [0.0, -0.0019, -0.0001, 0.0]
+    - [0.001, 0.0007, 0.0009, -0.0011]
+  initial_state:
+    U:
+    - - [-0.125, -0.125, -0.125, -0.125]
+      - [-0.0625, -0.0625, -0.0625, -0.0625]
+      - [0.0, 0.0, 0.0, 0.0]
+      - [0.0625, 0.0625, 0.0625, 0.0625]
+      - [0.125, 0.125, 0.125, 0.125]
+    - - [-1.5, -1.25, -1.0, -0.75]
+      - [0.25, 0.5, 0.75, 1.0]
+      - [2.0, -2.0, -1.75, -1.5]
+      - [-0.5, -0.25, 0.0, 0.25]
+      - [1.25, 1.5, 1.75, 2.0]
+    - - [-0.625, -0.875, -1.125, 1.0]
+      - [0.75, 0.5, 0.25, 0.0]
+      - [-0.25, -0.5, -0.75, -1.0]
+      - [1.125, 0.875, 0.625, 0.375]
+      - [0.125, -0.125, -0.375, -0.625]
+    S: -999
+  derived: {f: inputs.f_field}
+- case_id: pv_x_strip
+  inputs:
+    ncomp: 3
+    grid: {nx: 7, ny: 1}
+    f_field:
+    - [-0.0023]
+    - [0.0]
+    - [0.0009]
+    - [0.0012]
+    - [-0.0014]
+    - [0.0007]
+    - [-0.0022]
+  initial_state:
+    U:
+    - - [0.125]
+      - [0.25]
+      - [0.375]
+      - [0.5]
+      - [0.625]
+      - [0.75]
+      - [0.875]
+    - - [-1.5]
+      - [0.25]
+      - [2.0]
+      - [-0.5]
+      - [1.25]
+      - [-1.25]
+      - [0.5]
+    - - [-0.625]
+      - [0.75]
+      - [-0.25]
+      - [1.125]
+      - [0.125]
+      - [-0.875]
+      - [0.5]
+    S: -999
+  derived: {f: inputs.f_field}
+- case_id: pv_y_strip
+  inputs:
+    ncomp: 3
+    grid: {nx: 1, ny: 6}
+    f_field:
+    - [0.002, 0.0011, 0.0, -0.0009, -0.0024, 0.0016]
+  initial_state:
+    U:
+    - - [0.125, 0.25, 0.375, 0.5, 0.625, 0.75]
+    - - [-1.5, 0.25, 2.0, -0.5, 1.25, -1.25]
+    - - [-0.625, 0.75, -0.25, 1.125, 0.125, -0.875]
+    S: -999
+  derived: {f: inputs.f_field}
+- case_id: pv_zero_field
+  inputs:
+    ncomp: 3
+    grid: {nx: 2, ny: 5}
+    f_field:
+    - [0.0, 0.0, 0.0, 0.0, 0.0]
+    - [0.0, 0.0, 0.0, 0.0, 0.0]
+  initial_state:
+    U:
+    - - [0.125, 0.375, 0.625, 0.875, 1.125]
+      - [0.25, 0.5, 0.75, 1.0, 1.25]
+    - - [-1.5, 2.0, 1.25, 0.5, -0.25]
+      - [0.25, -0.5, -1.25, -2.0, 1.5]
+    - - [-0.625, -0.25, 0.125, 0.5, 0.875]
+      - [0.75, 1.125, -0.875, -0.5, -0.125]
+    S: -999
+  derived: {f: inputs.f_field}
+- case_id: pv_one_component
+  inputs:
+    ncomp: 1
+    grid: {nx: 2, ny: 3}
+    f_0: 0.0001
+  initial_state: {U: 0, S: -999}
+  derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
+- case_id: pv_five_components
+  inputs:
+    ncomp: 5
+    grid: {nx: 3, ny: 2}
+    f_0: 0.0001
+  initial_state: {U: 0, S: -999}
+  derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
+- case_id: pv_zero_components
+  inputs:
+    ncomp: 0
+    grid: {nx: 3, ny: 2}
+    f_0: 0.0001
+  initial_state: {U: 0, S: -999}
+  derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
+- case_id: pv_negative_nx
+  inputs:
+    ncomp: 3
+    grid: {nx: -2, ny: 3}
+    f_0: 0.0001
+  initial_state: {U: 0, S: -999}
+  derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
+- case_id: pv_negative_ny
+  inputs:
+    ncomp: 3
+    grid: {nx: 2, ny: -3}
+    f_0: 0.0001
+  initial_state: {U: 0, S: -999}
+  derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
+- case_id: pv_zero_extents
+  inputs:
+    ncomp: 3
+    grid: {nx: 0, ny: 0}
+    f_0: 0.0001
+  initial_state: {U: 0, S: -999}
+  derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
+tests:
+- test_id: pv_nonseparable_field_pass
+  expected_outcome: pass
+  target_cases: [pv_nonseparable_field]
+  quantities: [guard_pass, source_maxdev, depth_source_max_abs, work_max_abs]
+- test_id: pv_depth_independence_pass
+  expected_outcome: pass
+  target_cases: [pv_depth_independence]
+  quantities: [guard_pass, source_maxdev, depth_source_max_abs, work_max_abs]
+- test_id: pv_x_strip_pass
+  expected_outcome: pass
+  target_cases: [pv_x_strip]
+  quantities: [guard_pass, source_maxdev, depth_source_max_abs, work_max_abs]
+- test_id: pv_y_strip_pass
+  expected_outcome: pass
+  target_cases: [pv_y_strip]
+  quantities: [guard_pass, source_maxdev, depth_source_max_abs, work_max_abs]
+- test_id: pv_zero_field_pass
+  expected_outcome: pass
+  target_cases: [pv_zero_field]
+  quantities: [guard_pass, source_maxdev, depth_source_max_abs, work_max_abs]
+- test_id: pv_one_component_xfail
+  expected_outcome: xfail
+  target_cases: [pv_one_component]
+  quantities: [guard_pass]
+- test_id: pv_five_components_xfail
+  expected_outcome: xfail
+  target_cases: [pv_five_components]
+  quantities: [guard_pass]
+- test_id: pv_zero_components_xfail
+  expected_outcome: xfail
+  target_cases: [pv_zero_components]
+  quantities: [guard_pass]
+- test_id: pv_negative_nx_xfail
+  expected_outcome: xfail
+  target_cases: [pv_negative_nx]
+  quantities: [guard_pass]
+- test_id: pv_negative_ny_xfail
+  expected_outcome: xfail
+  target_cases: [pv_negative_ny]
+  quantities: [guard_pass]
+- test_id: pv_zero_extents_xfail
+  expected_outcome: xfail
+  target_cases: [pv_zero_extents]
+  quantities: [guard_pass]
+predicates:
+- test_id: pv_nonseparable_field_pass
+  target_cases: &id001 [pv_nonseparable_field]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 1
+- test_id: pv_nonseparable_field_pass
+  target_cases: *id001
+  per_case: true
+  quantity: source_maxdev
+  expr: maxabs(final.S - inputs.S_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_nonseparable_field_pass
+  target_cases: *id001
+  per_case: true
+  quantity: depth_source_max_abs
+  expr: maxabs(take(final.S, 0, 0))
+  op: eq
+  value: 0
+- test_id: pv_nonseparable_field_pass
+  target_cases: *id001
+  per_case: true
+  quantity: work_max_abs
+  expr: maxabs(take(initial.U, 0, 1) * take(final.S, 0, 1) + take(initial.U, 0, 2) * take(final.S, 0,
+    2))
+  op: le
+  value: 1.0e-12
+- test_id: pv_depth_independence_pass
+  target_cases: &id002 [pv_depth_independence]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 1
+- test_id: pv_depth_independence_pass
+  target_cases: *id002
+  per_case: true
+  quantity: source_maxdev
+  expr: maxabs(final.S - inputs.S_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_depth_independence_pass
+  target_cases: *id002
+  per_case: true
+  quantity: depth_source_max_abs
+  expr: maxabs(take(final.S, 0, 0))
+  op: eq
+  value: 0
+- test_id: pv_depth_independence_pass
+  target_cases: *id002
+  per_case: true
+  quantity: work_max_abs
+  expr: maxabs(take(initial.U, 0, 1) * take(final.S, 0, 1) + take(initial.U, 0, 2) * take(final.S, 0,
+    2))
+  op: le
+  value: 1.0e-12
+- test_id: pv_x_strip_pass
+  target_cases: &id003 [pv_x_strip]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 1
+- test_id: pv_x_strip_pass
+  target_cases: *id003
+  per_case: true
+  quantity: source_maxdev
+  expr: maxabs(final.S - inputs.S_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_x_strip_pass
+  target_cases: *id003
+  per_case: true
+  quantity: depth_source_max_abs
+  expr: maxabs(take(final.S, 0, 0))
+  op: eq
+  value: 0
+- test_id: pv_x_strip_pass
+  target_cases: *id003
+  per_case: true
+  quantity: work_max_abs
+  expr: maxabs(take(initial.U, 0, 1) * take(final.S, 0, 1) + take(initial.U, 0, 2) * take(final.S, 0,
+    2))
+  op: le
+  value: 1.0e-12
+- test_id: pv_y_strip_pass
+  target_cases: &id004 [pv_y_strip]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 1
+- test_id: pv_y_strip_pass
+  target_cases: *id004
+  per_case: true
+  quantity: source_maxdev
+  expr: maxabs(final.S - inputs.S_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_y_strip_pass
+  target_cases: *id004
+  per_case: true
+  quantity: depth_source_max_abs
+  expr: maxabs(take(final.S, 0, 0))
+  op: eq
+  value: 0
+- test_id: pv_y_strip_pass
+  target_cases: *id004
+  per_case: true
+  quantity: work_max_abs
+  expr: maxabs(take(initial.U, 0, 1) * take(final.S, 0, 1) + take(initial.U, 0, 2) * take(final.S, 0,
+    2))
+  op: le
+  value: 1.0e-12
+- test_id: pv_zero_field_pass
+  target_cases: &id005 [pv_zero_field]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 1
+- test_id: pv_zero_field_pass
+  target_cases: *id005
+  per_case: true
+  quantity: source_maxdev
+  expr: maxabs(final.S - inputs.S_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_zero_field_pass
+  target_cases: *id005
+  per_case: true
+  quantity: depth_source_max_abs
+  expr: maxabs(take(final.S, 0, 0))
+  op: eq
+  value: 0
+- test_id: pv_zero_field_pass
+  target_cases: *id005
+  per_case: true
+  quantity: work_max_abs
+  expr: maxabs(take(initial.U, 0, 1) * take(final.S, 0, 1) + take(initial.U, 0, 2) * take(final.S, 0,
+    2))
+  op: le
+  value: 1.0e-12
+- test_id: pv_one_component_xfail
+  target_cases: [pv_one_component]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_five_components_xfail
+  target_cases: [pv_five_components]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_zero_components_xfail
+  target_cases: [pv_zero_components]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_negative_nx_xfail
+  target_cases: [pv_negative_nx]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_negative_ny_xfail
+  target_cases: [pv_negative_ny]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_zero_extents_xfail
+  target_cases: [pv_zero_extents]
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+reference:
+  pv_nonseparable_field:
+    S_ref:
+    - - [0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0]
+    - - [-0.0010624999999999999, 0.0018375, 0.0006749999999999999, -0.0029]
+      - [-0.000975, 0.0003, 5.0e-05, 0.0]
+      - [-0.00055, -0.0, -0.002025, 0.0005]
+      - [0.0, -0.0016625, -6.25e-05, 0.0]
+      - [0.000125, -8.75e-05, -0.0003375, 0.0006875000000000001]
+    - - [0.0025499999999999997, -0.0026249999999999997, -0.0006, -0.002175]
+      - [0.000325, -0.0003, -0.00015000000000000001, -0.0028]
+      - [-0.0044, 0.0, 0.004725, -0.00075]
+      - [0.0, -0.000475, 0.0, -0.0]
+      - [-0.00125, -0.00105, -0.001575, 0.0022]
+  pv_depth_independence:
+    S_ref:
+    - - [0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0]
+    - - [-0.0010624999999999999, 0.0018375, 0.0006749999999999999, -0.0029]
+      - [-0.000975, 0.0003, 5.0e-05, 0.0]
+      - [-0.00055, -0.0, -0.002025, 0.0005]
+      - [0.0, -0.0016625, -6.25e-05, 0.0]
+      - [0.000125, -8.75e-05, -0.0003375, 0.0006875000000000001]
+    - - [0.0025499999999999997, -0.0026249999999999997, -0.0006, -0.002175]
+      - [0.000325, -0.0003, -0.00015000000000000001, -0.0028]
+      - [-0.0044, 0.0, 0.004725, -0.00075]
+      - [0.0, -0.000475, 0.0, -0.0]
+      - [-0.00125, -0.00105, -0.001575, 0.0022]
+  pv_x_strip:
+    S_ref:
+    - - [0.0]
+      - [0.0]
+      - [0.0]
+      - [0.0]
+      - [0.0]
+      - [0.0]
+      - [0.0]
+    - - [0.0014375]
+      - [0.0]
+      - [-0.000225]
+      - [0.0013499999999999999]
+      - [-0.000175]
+      - [-0.0006125]
+      - [-0.0011]
+    - - [-0.00345]
+      - [-0.0]
+      - [-0.0018]
+      - [0.0006]
+      - [0.00175]
+      - [0.000875]
+      - [0.0011]
+  pv_y_strip:
+    S_ref:
+    - - [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - - [-0.00125, 0.000825, -0.0, -0.0010125, -0.0003, -0.0014]
+    - - [0.003, -0.000275, -0.0, -0.00045, 0.0029999999999999996, 0.002]
+  pv_zero_field:
+    S_ref:
+    - - [0.0, 0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0, 0.0, 0.0]
+    - - [-0.0, -0.0, 0.0, 0.0, 0.0]
+      - [0.0, 0.0, -0.0, -0.0, -0.0]
+    - - [0.0, -0.0, -0.0, -0.0, 0.0]
+      - [-0.0, 0.0, 0.0, 0.0, -0.0]
+controls:
+  fortran:
+  - id: correct
+    sources: [correct/bundle.yaml, correct/dynamics_shallow_water_source_2d_coriolis_model.f90]
+  - id: affine_parameter
+    sources: [affine_parameter/bundle.yaml, affine_parameter/dynamics_shallow_water_source_2d_coriolis_model.f90]
+    fails: [pv_nonseparable_field_pass, pv_depth_independence_pass]
+  - id: dry_depth_guard
+    sources: [dry_depth_guard/bundle.yaml, dry_depth_guard/dynamics_shallow_water_source_2d_coriolis_model.f90]
+    fails: [pv_depth_independence_pass]
+  - id: zero_only_extent_guard
+    sources: [zero_only_extent_guard/bundle.yaml, zero_only_extent_guard/dynamics_shallow_water_source_2d_coriolis_model.f90]
+    fails: [pv_negative_nx_xfail, pv_negative_ny_xfail]

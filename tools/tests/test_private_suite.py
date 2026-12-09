@@ -497,6 +497,28 @@ class DriverTests(_SuiteDir):
         self.assertIn("the driver 'c.txt' does not read (UnicodeDecodeError", why)
 
 
+class SampleSuitesTests(unittest.TestCase):
+    """The suites the sample Project declares (#788 §2 PR-4) load for every language their
+    controls name. Checking them needs the certified IR, which is the operator's workspace;
+    their calibration on the real toolchain is the PR's record."""
+
+    def test_each_sample_suite_loads(self) -> None:
+        from tools.tests.target_fixtures import SAMPLE_ROOT
+        found = sorted(p.parent.relative_to(SAMPLE_ROOT).as_posix()
+                       for p in (SAMPLE_ROOT / "spec").rglob(ps.SUITE_DIR) if p.is_dir())
+        self.assertEqual([f.rsplit("/", 1)[1] for f in found], [
+            "dynamics_advdiff_flux_1d_upwind_center2",
+            "dynamics_shallow_water_source_2d_coriolis", "harness_fortran_cpu"])
+        for spec_ref in found:
+            languages = yaml.safe_load(
+                (SAMPLE_ROOT / spec_ref / ps.SUITE_DIR / ps.SUITE_FILE).read_text())["controls"]
+            for language in languages:
+                with self.subTest(spec_ref=spec_ref, language=language):
+                    suite = ps.load(SAMPLE_ROOT, spec_ref, language)
+                    self.assertEqual(suite.driver is not None,
+                                     spec_ref.startswith("spec/infrastructure/"))
+
+
 class JudgingPublicRefusalTests(unittest.TestCase):
     """The judging IR drops the public cases with the public tests: kept, a public
     negative-`dt` case of shallow_water2d_rotating would lose the xfail tests that spare it,

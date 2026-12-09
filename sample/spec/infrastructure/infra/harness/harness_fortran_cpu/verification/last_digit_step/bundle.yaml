@@ -1,0 +1,121 @@
+bundle_schema_version: 2.0.0
+optimization_unit:
+  members:
+  - infrastructure/harness_fortran_cpu@0.11.0
+files:
+- logical_path: harness_fortran_cpu_model.f90
+  role: model
+  language: fortran
+  member_node_key: infrastructure/harness_fortran_cpu@0.11.0
+  modules:
+  - harness_fortran_cpu_model
+- logical_path: harness_fortran_cpu_runner.f90
+  role: runner
+  language: fortran
+  member_node_key: infrastructure/harness_fortran_cpu@0.11.0
+  modules: []
+entrypoints:
+- symbol: harness_fortran_cpu__parse_cases
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__real_token
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__capture_open
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__capture_real
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__capture_array_r1
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__capture_array_r2
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__capture_array_r3
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__capture_array_r4
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__capture_commit
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__capture_close
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__write_perf
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__read_case
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__get_real
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__get_int
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__get_bool
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__get_array_r1
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__get_array_r2
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__get_array_r3
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+- symbol: harness_fortran_cpu__get_array_r4
+  kind: operation
+  node_key: infrastructure/harness_fortran_cpu@0.11.0
+  defined_in: harness_fortran_cpu_model.f90
+  module: harness_fortran_cpu_model
+target_lowering_plan:
+  precision:
+    real: float64
+  state_residency: host
+  parallelization:
+    model: none
+    reason: Case dispatch and evidence output run serially.
+capability_requirements:
+- sync_single_case@1
