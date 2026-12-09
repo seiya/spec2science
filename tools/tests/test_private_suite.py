@@ -203,6 +203,13 @@ class LoadTests(_SuiteDir):
         (elsewhere / "no_guard.txt").write_text("edited\n")
         self.assertNotEqual(ps.suite_digest(self.dir), suite.digest)
 
+    def test_an_empty_reference_of_a_case_loads(self) -> None:
+        """Nothing downstream needs a case's reference mapping to hold a name."""
+        doc = _flux_suite()
+        doc["reference"]["p_no_ghost"] = {}
+        self.write(doc)
+        self.assertEqual(self.load().reference["p_no_ghost"], {})
+
     def test_unparsable_yaml_is_refused(self) -> None:
         self.write("cases: [\n")
         with self.assertRaises(ps.PrivateSuiteError) as cm:
