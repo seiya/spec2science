@@ -182,12 +182,14 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
 
 def check_case_subset(raw_cases: Any, tests: Any, predicates: Any,
                       public_ir: Mapping[str, Any], *, spec_kind: str | None, name: str,
+                      noun: str = "development",
                       judging_inputs: Mapping[str, Mapping[str, Any]] | None = None,
                       ) -> DevCases | list[str]:
     """Cases, tests and predicates added to `public_ir` (the development cases, and the
     private suite's, `tools/private_suite.py`), checked by the checkers `Compile.static` runs
     on a case, a test and a predicate (`validate_pipeline_semantics._validate_tests_and_predicates`)
-    over the run IR (`run_ir`) — or the findings, each prefixed with `name`. The checkers are
+    over the run IR (`run_ir`) — or the findings, each prefixed with `name` (and calling the
+    added cases and tests `noun` ones where a finding names them). The checkers are
     handed the added cases as the cases an added test may target, so a test of a public case
     is refused, and the run IR's duplicate-id check refuses a case id a public case holds. An
     added test's id is new, so a row names one test, and an added case is no continuation.
@@ -236,8 +238,8 @@ def check_case_subset(raw_cases: Any, tests: Any, predicates: Any,
         if is_continuation(raw):
             # The development cases run in one first pass, which writes no case file for a
             # continuation: the leaf's binary would fail on a case it was never handed.
-            findings.append(f"{where} ({cid}): a development case is no continuation case "
-                            f"(the development cases run in the first pass only)")
+            findings.append(f"{where} ({cid}): a {noun} case is no continuation case "
+                            f"(the {noun} cases run in the first pass only)")
             continue
         case = {k: copy.deepcopy(v) for k, v in raw.items() if k != DRIVE_AS_KEY}
         cases.append(case)
@@ -261,7 +263,7 @@ def check_case_subset(raw_cases: Any, tests: Any, predicates: Any,
     clash = sorted(set(test_ids) & public_test_ids)
     if clash:
         findings.append(f"{name}: test_id(s) {clash} are public tests'; a "
-                        f"development test needs an id of its own")
+                        f"{noun} test needs an id of its own")
     for msg in validate_tests_schema(tests, case_ids=dev_ids, test_ids=test_ids):
         findings.append(f"{name}: {msg}")
     if spec_kind and _has_drive(ir):

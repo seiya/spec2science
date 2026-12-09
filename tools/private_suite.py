@@ -27,7 +27,8 @@ one. Otherwise a suite broken on purpose would let a candidate skip the private 
   agree on every input the candidate is handed;
 - `controls`: `{language: [{id, sources, fails}]}`, the sources each control replaces the
   model source with when the suite is calibrated (§2 PR-2), and the private tests it must
-  fail: exactly one control per language fails none (the correct one).
+  fail: of the controls of the language a target builds, exactly one fails none (the correct
+  one). Another language's controls are not read.
 
 What the candidate may see is decided in `plans/issue-788.md` §2 and the #788 decision
 comment (Q5 a): the private cases' inputs, tests and predicates are in the run IR, because
@@ -74,7 +75,7 @@ class PrivateSuiteError(ValueError):
 @dataclass(frozen=True)
 class Control:
     control_id: str
-    #: Paths relative to the suite directory, each a regular file in it.
+    #: Paths relative to the suite directory, each a file in it.
     sources: tuple[str, ...]
     #: The private tests the control must fail; empty for the correct control.
     fails: tuple[str, ...]
@@ -119,39 +120,41 @@ def declared(spec_path: str | Path) -> bool:
 
 def suite_digest(directory: str | Path) -> str:
     """Every file under `directory`, by relative path and content: what a calibration and a
-    certification are keyed on. A file read through a link is hashed by what it reads."""
+    certification are keyed on. A link is followed, a directory link included, so a file read
+    through one is hashed by what it reads."""
     root = Path(directory)
-    entries = sorted((p.relative_to(root).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
-                     for p in root.rglob("*") if p.is_file())
+    entries = sorted(
+        ((Path(base) / name).relative_to(root).as_posix(),
+         hashlib.sha256((Path(base) / name).read_bytes()).hexdigest())
+        for base, _dirs, names in os.walk(root, followlinks=True) for name in names
+        if (Path(base) / name).is_file())
     return hashlib.sha256(json.dumps(entries, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def _strings(value: Any, what: str, findings: list[str], *, nonempty: bool) -> tuple[str, ...]:
     if (not isinstance(value, list) or (nonempty and not value)
-            or not all(isinstance(v, str) and v for v in value)
-            or len(set(value)) != len(value)):
-        findings.append(f"{what} must be a list of distinct non-empty strings"
+            or not all(isinstance(v, str) and v for v in value)):
+        findings.append(f"{what} must be a list of non-empty strings"
                         + (" with at least one entry" if nonempty else "") + f", got {value!r}")
         return ()
     return tuple(value)
 
 
 def _source_finding(directory: Path, source: str) -> str | None:
+    """Why `source` is not a control source: a path outside the suite directory is outside
+    its digest, so a calibration would outlive an edit of it; a missing file cannot be built."""
     rel = PurePosixPath(source)
-    if rel.is_absolute() or ".." in rel.parts or rel.as_posix() != source:
-        return "must be a normalized path relative to the suite directory"
-    if source == SUITE_FILE:
-        return f"must not be {SUITE_FILE}"
-    path = directory / source
-    if path.is_symlink() or not path.is_file():
-        return "is not a regular file in the suite directory"
+    if rel.is_absolute() or ".." in rel.parts:
+        return "must be a path relative to the suite directory, with no '..'"
+    if not (directory / source).is_file():
+        return "is not a file in the suite directory"
     return None
 
 
 def _controls(raw: Any, language: str, directory: Path, test_ids: set[str],
               findings: list[str]) -> tuple[Control, ...]:
     where = f"{SUITE_FILE}: controls"
-    if not isinstance(raw, dict) or not all(isinstance(k, str) and k for k in raw):
+    if not isinstance(raw, dict):
         findings.append(f"{where} must be a mapping of language -> a list of controls")
         return ()
     entries = raw.get(language)
@@ -194,9 +197,8 @@ def _reference(raw: Any, findings: list[str]) -> dict[str, dict[str, Any]]:
     if raw is None:
         return {}
     if not isinstance(raw, dict) or not all(
-            isinstance(k, str) and isinstance(v, dict) and v for k, v in raw.items()):
-        findings.append(f"{where} must be a mapping of case_id -> a non-empty mapping of "
-                        f"name -> value")
+            isinstance(k, str) and isinstance(v, dict) for k, v in raw.items()):
+        findings.append(f"{where} must be a mapping of case_id -> a mapping of name -> value")
         return {}
     for cid, values in raw.items():
         bad = sorted(str(n) for n in values if not (isinstance(n, str) and n.isidentifier()))
@@ -211,8 +213,8 @@ def load(repo_root: str | Path, spec_ref: str, language: str) -> Suite:
     declaration does not have the closed shape: a `suite.yaml` mapping of `cases`, `tests`,
     `predicates` (lists), `reference` (case_id -> {identifier: value}) and `controls`
     (language -> a non-empty list of `{id, sources, fails?}`: distinct `[a-z0-9_]+` ids,
-    sources that are regular files in the suite directory, `fails` naming tests of the suite,
-    exactly one control failing none). What the IR decides — the ids, the cases' inputs, the
+    sources that are files in the suite directory, `fails` naming tests of the suite,
+    exactly one control failing none; only `language`'s list is read). What the IR decides — the ids, the cases' inputs, the
     tests and predicates themselves, the reference values — is `check`'s."""
     directory = suite_dir(repo_root, spec_ref)
     path = directory / SUITE_FILE
@@ -270,7 +272,7 @@ def check(suite: Suite, public_ir: Mapping[str, Any], *,
         raise PrivateSuiteError(findings)
     parsed = self_test.check_case_subset(
         suite.cases, suite.tests, suite.predicates, public_ir, spec_kind=spec_kind,
-        name=f"{SUITE_DIR}/{SUITE_FILE}", judging_inputs=suite.reference)
+        name=f"{SUITE_DIR}/{SUITE_FILE}", noun="private", judging_inputs=suite.reference)
     if isinstance(parsed, list):
         raise PrivateSuiteError(parsed)
     return PrivateCases(parsed, copy.deepcopy(suite.reference))
@@ -291,9 +293,20 @@ def private_run_ir(public_ir: Mapping[str, Any], private: PrivateCases) -> dict[
 
 
 def private_judging_ir(run_ir: Mapping[str, Any], private: PrivateCases) -> dict[str, Any]:
-    """The IR a scored run is judged with: `run_ir` with the suite's tests and predicates
-    alone (`self_test.dev_judging_ir`) and each case's reference values in its `inputs`."""
-    ir = self_test.dev_judging_ir(run_ir, private.cases)
+    """The IR a scored run is judged with: `run_ir` with the suite's cases, tests and
+    predicates alone, and each case's reference values in its `inputs`.
+
+    The public cases go with the public tests. Kept without the tests that make a public
+    refusal case one only `xfail` tests target, such a case (a negative `dt`, a zero extent)
+    would be evaluated as an ordinary one when a predicate reads `derived.*`, which the host
+    evaluates for every case of the IR at once, and the predicate would be structural. A suite
+    case's own refusal status is the run IR's: only the suite's tests target it."""
+    ir = copy.deepcopy(dict(run_ir))
+    ids = set(private.cases.case_ids)
+    ir["case"]["test_case_set"] = [
+        c for c in ir["case"]["test_case_set"] if str(c.get("case_id") or "").strip() in ids]
+    ir["io_contract"]["tests"] = copy.deepcopy(private.cases.tests)
+    ir["io_contract"]["predicates"] = copy.deepcopy(private.cases.predicates)
     for case in ir["case"]["test_case_set"]:
         values = private.reference.get(str(case.get("case_id") or "").strip())
         if values:

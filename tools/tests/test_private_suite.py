@@ -32,6 +32,23 @@ def _pred(test: str, quantity: str, case: str, expr: str, op: str, value: float)
             "expr": expr, "op": op, "value": value}
 
 
+def _rk4_ir() -> dict:
+    return load_yaml_fixture(_BENCH_DIR / "dynamics_shallow_water_time_update_2d_rk4.yaml")
+
+
+def _rk4_suite() -> dict:
+    """A negative-`dt` refusal case of rk4, judged by an xfail guard test."""
+    by_id = {c["case_id"]: c for c in _rk4_ir()["case"]["test_case_set"]}
+    return {
+        "cases": [{**copy.deepcopy(by_id["l0_invalid_dt_negative"]), "case_id": "p_neg"}],
+        "tests": [{"test_id": "p_neg_xfail", "expected_outcome": "xfail",
+                   "target_cases": ["p_neg"], "quantities": ["guard_pass"]}],
+        "predicates": [_pred("p_neg_xfail", "guard_pass", "p_neg", "final.guard_pass",
+                             "eq", 0)],
+        "controls": {LANG: [{"id": "correct", "sources": ["c.txt"]}]},
+    }
+
+
 def _flux_suite() -> dict:
     """The prior trial's flux suite in miniature: the face-formula case judged against
     reference arrays, and two refusal cases (no ghost cell, a zero `dt`) only xfail tests
@@ -145,15 +162,21 @@ class LoadTests(_SuiteDir):
                 lambda d: control(d, source=["x"]),
             "id must match": lambda d: control(d, id="No-Guard"),
             "are not distinct": lambda d: control(d, id="correct"),
-            "exactly one control must fail no test": lambda d: control(d, fails=[]),
+            "(the correct one), got ['correct', 'no_guard']":
+                lambda d: control(d, fails=[]),
+            "(the correct one), got []":
+                lambda d: d["controls"][LANG][0].update(fails=["p_face_pass"]),
+            "declares no control for language 'lang_a' (declared: ['lang_a'])":
+                lambda d: d["controls"].update({LANG: []}),
             "which are no test of the suite": lambda d: control(d, fails=["l0_invalid_ng_xfail"]),
-            "sources must be a list of distinct non-empty strings with at least one entry":
+            "sources must be a list of non-empty strings with at least one entry":
                 lambda d: control(d, sources=[]),
-            "'src/missing.txt' is not a regular file": lambda d: control(
+            "'src/missing.txt' is not a file in the suite directory": lambda d: control(
                 d, sources=["src/missing.txt"]),
-            "'../suite.yaml' must be a normalized path": lambda d: control(
-                d, sources=["../suite.yaml"]),
-            "'suite.yaml' must not be suite.yaml": lambda d: control(d, sources=["suite.yaml"]),
+            "'../verification/src/correct.txt' must be a path relative to the suite directory, "
+            "with no '..'": lambda d: control(d, sources=["../verification/src/correct.txt"]),
+            "'/etc/hostname' must be a path relative": lambda d: control(
+                d, sources=["/etc/hostname"]),
             "reference must be a mapping of case_id": lambda d: d.update(reference=[1]),
             "the names ['not-a-name'] are not identifiers":
                 lambda d: d["reference"]["p_face"].update({"not-a-name": 1.0}),
@@ -168,15 +191,17 @@ class LoadTests(_SuiteDir):
                 self.assertTrue(any(needle in f for f in cm.exception.findings),
                                 cm.exception.findings)
 
-    def test_a_linked_source_is_refused(self) -> None:
+    def test_a_source_through_a_directory_link_loads_and_is_in_the_digest(self) -> None:
+        """A control source read through a linked directory is a source, and the digest
+        follows the link: an edit of it moves the digest, so no calibration outlives it."""
         doc = _flux_suite()
         self.write(doc)
-        target = self.dir / "src" / "no_guard.txt"
-        target.unlink()
-        target.symlink_to(self.dir / "src" / "correct.txt")
-        with self.assertRaises(ps.PrivateSuiteError) as cm:
-            self.load()
-        self.assertIn("'src/no_guard.txt' is not a regular file", str(cm.exception))
+        elsewhere = self.root / "elsewhere"
+        (self.dir / "src").rename(elsewhere)
+        (self.dir / "src").symlink_to(elsewhere, target_is_directory=True)
+        suite = self.load()
+        (elsewhere / "no_guard.txt").write_text("edited\n")
+        self.assertNotEqual(ps.suite_digest(self.dir), suite.digest)
 
     def test_unparsable_yaml_is_refused(self) -> None:
         self.write("cases: [\n")
@@ -192,20 +217,24 @@ class CheckTests(_SuiteDir):
         return ps.check(self.load(), _flux_ir() if ir is None else ir, spec_kind=kind)
 
     def test_the_flux_suite_checks_and_its_refusal_cases_evaluate(self) -> None:
-        """The two refusal cases pass the host's input evaluation on the run IR, which is
-        what lets a private suite judge a guard (no ghost cell, a zero `dt`)."""
+        """The prior trial's two refusal cases (no ghost cell, a zero `dt`) pass the host's
+        input evaluation on the run IR, so the suite can judge the guard on them."""
         private = self.check(_flux_suite())
         run = ps.private_run_ir(_flux_ir(), private)
         payloads = pe.evaluate_case_inputs(run)
         self.assertEqual(payloads["p_no_ghost"]["inputs.ng"], 0)
         self.assertEqual(payloads["p_zero_dt"]["inputs.time.dt"], 0.0)
 
-    def test_a_refusal_case_is_refused_when_a_pass_test_targets_it(self) -> None:
-        doc = _flux_suite()
-        doc["tests"][1]["expected_outcome"] = "pass"
+    def test_a_negative_dt_is_spared_only_on_a_case_only_xfail_tests_target(self) -> None:
+        """On rk4 the host refuses a negative `dt` unless only `xfail` tests target the case
+        (`_xfail_only_cases`): the suite's own tests decide that for a suite case."""
+        doc = _rk4_suite()
+        private = self.check(doc, _rk4_ir())
+        self.assertEqual(private.cases.case_ids, ["p_neg"])
+        doc["tests"][0]["expected_outcome"] = "pass"
         with self.assertRaises(ps.PrivateSuiteError) as cm:
-            self.check(doc)
-        self.assertTrue(any("p_no_ghost" in f for f in cm.exception.findings),
+            self.check(doc, _rk4_ir())
+        self.assertTrue(any("p_neg" in f and "dt" in f for f in cm.exception.findings),
                         cm.exception.findings)
 
     def test_each_refusal_names_what_it_refuses(self) -> None:
@@ -234,7 +263,7 @@ class CheckTests(_SuiteDir):
                 lambda d: d["tests"][0].update(target_cases=["l0_face_formula"]),
             "inputs.nope": lambda d: d["predicates"][1].update(
                 expr="maxabs(final.flux_adv - inputs.nope)"),
-            "cases[0] (p_face): a development case is no continuation case":
+            "cases[0] (p_face): a private case is no continuation case (the private cases":
                 lambda d: d["cases"][0].update(restart={"from": "l0_face_formula", "step": 1}),
         }
         for needle, change in probes.items():
@@ -250,6 +279,14 @@ class CheckTests(_SuiteDir):
                 self.assertTrue(found[0].startswith(("verification/suite.yaml: ",
                                                      "suite.yaml: ")), found)
                 self.assertNotIn("dev_cases.yaml", " ".join(cm.exception.findings))
+
+    def test_an_undriven_case_input_that_does_not_evaluate_is_refused(self) -> None:
+        doc = _plain_suite()
+        doc["cases"][0]["inputs"]["bad"] = float("inf")
+        with self.assertRaises(ps.PrivateSuiteError) as cm:
+            self.check(doc, _ir([]), kind="infrastructure")
+        self.assertTrue(any("the case inputs do not evaluate" in f and "inputs.bad" in f
+                            for f in cm.exception.findings), cm.exception.findings)
 
     def test_a_predicate_reads_a_reference_value_only_through_the_judging_inputs(self) -> None:
         """The same suite without the reference in the predicates' view of the cases is
@@ -319,6 +356,43 @@ class CheckTests(_SuiteDir):
         rows, why = self_test.evaluate(self_test.dev_judging_ir(run, private.cases), rd.root,
                                        "json", "private")
         self.assertTrue(why is not None or rows[0]["status"] != "pass", (rows, why))
+
+
+class JudgingPublicRefusalTests(unittest.TestCase):
+    """The judging IR drops the public cases with the public tests: kept, a public
+    negative-`dt` case of shallow_water2d_rotating would lose the xfail tests that spare it,
+    and a suite predicate reading `derived.*` (evaluated for every case of the IR at once)
+    would be structural on a correct run."""
+
+    def test_a_derived_read_is_judged_on_an_ir_with_a_public_refusal_case(self) -> None:
+        ir = load_yaml_fixture(_BENCH_DIR / "shallow_water2d_rotating.yaml")
+        base = next(c for c in ir["case"]["test_case_set"]
+                    if not pe.is_continuation(c) and "dtneg" not in c["case_id"])
+        self.assertTrue(any("dtneg" in c["case_id"] for c in ir["case"]["test_case_set"]))
+        dev = self_test.DevCases(
+            [{**copy.deepcopy(base), "case_id": "pv0"}], {},
+            [{"test_id": "pv_t", "expected_outcome": "pass", "target_cases": ["pv0"],
+              "quantities": ["dtq", "hq"]}],
+            [_pred("pv_t", "dtq", "pv0", "derived.dt", "gt", 0),
+             _pred("pv_t", "hq", "pv0", "maxabs(final.h - initial.h)", "le", 0)])
+        private = ps.PrivateCases(dev, {})
+        run = ps.private_run_ir(ir, private)
+        judging = ps.private_judging_ir(run, private)
+        self.assertEqual([c["case_id"] for c in judging["case"]["test_case_set"]], ["pv0"])
+        payload = pe.evaluate_case_inputs(run)["pv0"]
+        state = {v: payload.get(v, 0.0) for v in pe.schema_variables(pe.snapshot_schema(run))}
+        with tempfile.TemporaryDirectory() as td:
+            snaps = Path(td) / "raw" / "state_snapshots"
+            (snaps / "initial").mkdir(parents=True)
+            (snaps / "initial" / "pv0.json").write_text(json.dumps({**state, "t": 0.0, "step": 0}))
+            (snaps / "pv0.json").write_text(json.dumps({**state, "t": 0.1, "step": 1}))
+            rows, why = self_test.evaluate(judging, Path(td), "json", "private")
+            self.assertIsNone(why)
+            self.assertEqual([(r["test_id"], r["status"]) for r in rows], [("pv_t", "pass")])
+            # The control: the public cases kept beside the suite's tests alone.
+            kept = self_test.dev_judging_ir(run, dev)
+            rows, why = self_test.evaluate(kept, Path(td), "json", "private")
+            self.assertNotEqual([(r["test_id"], r["status"]) for r in rows], [("pv_t", "pass")])
 
 
 class DigestTests(_SuiteDir):

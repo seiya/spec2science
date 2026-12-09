@@ -626,7 +626,16 @@ def self_test_tuple() -> dict[str, str]:
 PINNED_SELF_TEST: dict[str, str] = {
     # self-test-1 (issue #788 §1 PR-3): the contract PR-2 introduced, pinned when PR-3 made it a
     # member of the generate transformation.
-    "self-test-1": "cde6015e6981e5cafa3dbfa89cbda4974b3bc4b6a9c7ecf1e0008beb42954982",
+    # The digest `self-test-1` shipped with at f50c88cd:
+    "self-test-1@f50c88cd": "cde6015e6981e5cafa3dbfa89cbda4974b3bc4b6a9c7ecf1e0008beb42954982",
+    # self-test-1 re-pinned in place by issue #788 §2 PR-1 (not bumped): the checks of
+    # `parse_dev_cases` move to `check_case_subset`, which the private suite shares; the
+    # development cases reach it with `name` = dev_cases.yaml, `noun` = development and no
+    # judging inputs, so every finding and every accepted document is unchanged (round 1
+    # compared origin/main's and the branch's `parse_dev_cases` at 049e2718 over 21 IRs x 11
+    # documents x 4 spec kinds: 924 results, 0 differences; `noun`, added after, defaults to
+    # the wording those findings carry).
+    "self-test-1": "d535a55228c6a768fea583d384a17a027105ecb1c510dffbb3b36aee668f73b3",
 }
 
 PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
