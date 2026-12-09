@@ -98,7 +98,7 @@ contains
     real(dp), allocatable :: r1(:), x(:)
     logical :: accepted
 
-    call harness_fortran_cpu__read_case(case_id, accepted)
+    call harness_fortran_cpu__read_case(trim(case_id), accepted)
     if (accepted) then
       call harness_fortran_cpu__get_array_r1(input // 'rc_r1', r1)
       call harness_fortran_cpu__get_array_r1(input // 'x_out', x)
@@ -124,7 +124,7 @@ contains
     real(dp) :: x, k, b
     logical :: accepted
 
-    call harness_fortran_cpu__read_case(case_id, accepted)
+    call harness_fortran_cpu__read_case(trim(case_id), accepted)
     if (accepted) then
       call harness_fortran_cpu__get_array_r2(input // 'rc_r2', r2)
       call harness_fortran_cpu__get_array_r3(input // 'rc_r3', r3)
@@ -171,7 +171,7 @@ contains
     integer :: n, every, step
     logical :: accepted
 
-    call harness_fortran_cpu__read_case(case_id, accepted)
+    call harness_fortran_cpu__read_case(trim(case_id), accepted)
     if (accepted) then
       n = harness_fortran_cpu__get_int(input // 'g_n')
       every = harness_fortran_cpu__get_int(input // 'g_every_a')
