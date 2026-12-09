@@ -74,7 +74,8 @@ from typing import Any, NamedTuple
 # reviewer's stated-refusal clause no longer asks for an overflow of an array's extent or element
 # count.
 # `leaf-122` (issue #805): the model reviewer's range exemption covers the integer range of a
-# stated expression, a refusal condition included.
+# stated expression, a refusal condition included, where the source computes it as the spec writes
+# it and the spec says nothing of how its overflow is handled.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-122"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
