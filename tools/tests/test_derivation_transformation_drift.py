@@ -28,8 +28,13 @@ This module pins the REST:
 * `CALIBRATION_VERSION` (`tools/private_suite.py`, issue #788 §2 PR-2) — what a calibration of
   a private suite lays out, scores and requires of its controls: a member of the calibration
   key (`Conductor._private_suite_calibration_inputs`), not of a derivation key, pinned the
-  same way and bumped in `tools/private_suite.py`. The transformations a scoring runs are
-  members of that key by their own versions, so they are not pinned here again.
+  same way and bumped in `tools/private_suite.py`. The render, build, run, verdict and
+  self-test transformations a scoring runs are members of that key by their own versions, so
+  they are not pinned here again. The assembly and the bundle contract a control is held to
+  (`workshop_tree.assemble_bundle_document`, `codegen_bundle.pure_bundle_contract_violation`
+  and the conductor's inputs to them) are in neither: they are the Generate leaf's contract,
+  which no derivation key versions either, and a kept calibration outlives a change to them
+  until `--force`.
 
 Each pin here is resolved the same way as the prompt-contract one: on failure, EITHER re-pin
 the digest (behaviour-preserving edit) OR bump the constant in `tools/derivation.py` AND add
@@ -637,7 +642,8 @@ def calibration_tuple() -> dict[str, str]:
     the conductor's layout, scoring and calibration. The render, the build, the run and the
     evaluation it calls are their own versions' (`RENDER_VERSION`, `BUILD_VERSION`,
     `EXECUTE_VERSION`, `VERDICT_VERSION`, `SELF_TEST_VERSION`), members of the calibration key
-    beside this one."""
+    beside this one; the assembly and the bundle contract it calls are in neither (module
+    docstring)."""
     return {
         "tools/private_suite.py": _file_digest("tools/private_suite.py"),
         **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
@@ -647,8 +653,9 @@ def calibration_tuple() -> dict[str, str]:
 
 
 PINNED_CALIBRATION: dict[str, str] = {
-    # calibration-1 (issue #788 §2 PR-2): the contract this PR introduces.
-    "calibration-1": "f0e7e2baf631406d2316be503e7a2f951a7f4d407c9b049cd657493ab6d9d965",
+    # calibration-1 (issue #788 §2 PR-2): the contract this PR introduces (new on the
+    # branch, so re-pinned in place by its review rounds).
+    "calibration-1": "067ffaad69667a09146b904027005bba3a2a15d689d12c66271b8113d7e9c69e",
 }
 
 

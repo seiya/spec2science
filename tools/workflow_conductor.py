@@ -12048,9 +12048,12 @@ class Conductor:
             "agent_run_id": child_arid,
             "calibrated_at_utc": _iso_now(),
         }
-        # Written in place: a torn record does not parse, and is calibrated afresh.
-        path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
-                        encoding="utf-8")
+        # Through a temporary name: a record torn inside a multi-byte character would not
+        # decode, and the read back (`_read_json`) catches a parse error, not a decode error.
+        tmp = path.with_name(f".{path.name}.{child_arid}.tmp")
+        tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+                       encoding="utf-8")
+        os.replace(tmp, path)
         return record
 
     def _gate_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:

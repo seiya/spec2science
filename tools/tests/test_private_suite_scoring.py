@@ -417,6 +417,16 @@ class CalibrateTests(_Node):
         self.assertEqual([c["stage"] for c in record["controls"]], ["contract", "contract"])
         self.assertFalse(record["ok"])
 
+    def test_a_control_that_writes_no_capture_is_no_catch(self) -> None:
+        """It exits 0 and leaves the captures its test reads absent: the test is off its
+        expected outcome, and no value was judged."""
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": "pass\n"})
+        record = self.calibrate()
+        self.assertEqual(record["controls"][1]["stage"], "tests", record)
+        self.assertEqual(record["controls"][1]["unmet"], ["p_u"])
+        self.assertFalse(record["ok"])
+        self.assertEqual(record["findings"], [_UNOBSERVED])
+
     def test_two_sources_of_one_basename_do_not_lay_out(self) -> None:
         doc = _suite_doc()
         doc["controls"][LANG][1]["sources"] = ["short/bundle.yaml", f"short/{MODEL}",
@@ -446,6 +456,32 @@ class CalibrateTests(_Node):
         self.assertNotEqual(self.calibrate()["calibration_key"], second["calibration_key"])
         self.assertEqual(len(self.builds), 8)
 
+    def test_a_kept_record_survives_a_calibration_that_dies_before_its_record_is_whole(
+            self) -> None:
+        self.write_suite()
+        first = self.calibrate()
+        kept = ps.calibration_path(self.repo, self.refs.safe, FORTRAN_CPU.target_id,
+                                   first["calibration_key"])
+        before = kept.read_bytes()
+        # A later record differs from the kept one (its time), so a write that reached the
+        # kept file would show.
+        real_replace = os.replace
+        died: list[Path] = []
+
+        def replace(src, dst):
+            if Path(dst) == kept:  # the record's own move alone
+                died.append(Path(src))
+                raise OSError("no space")
+            return real_replace(src, dst)
+
+        with mock.patch.object(wc, "_iso_now", return_value="2999-01-01T00:00:00Z"), \
+                mock.patch.object(os, "replace", side_effect=replace), \
+                self.assertRaises(OSError):
+            self.calibrate(force=True)
+        self.assertEqual(len(died), 1)
+        self.assertEqual(kept.read_bytes(), before)
+        self.assertEqual(json.loads(before), first)
+
     def test_an_unconfined_target_is_refused_and_nothing_is_kept(self) -> None:
         self.write_suite()
         with mock.patch.object(self.conductor, "_private_suite_unconfined",
@@ -465,8 +501,12 @@ class CalibrationInputsTests(unittest.TestCase):
         probed: list[Any] = []
 
         def toolchain(target, *, probe=False):
-            probed.append(probe)
+            probed.append(("toolchain", probe))
             return values["toolchain"]
+
+        def libraries(root, node_key, nodes, resolver, *, probe=False):
+            probed.append(("libraries", probe))
+            return values["libraries"]
 
         conductor = wc.Conductor(repo_root=Path("/nonexistent"), orchestration_id="o",
                                  orchestration_agent_run_id="o", env={},
@@ -480,12 +520,12 @@ class CalibrationInputsTests(unittest.TestCase):
                            side_effect=lambda root, nk, resolver: {
                                "node_key": nk, "surface": "f", "source": values["source"]}), \
                 mock.patch(f"{rt}._target_toolchain_identity", side_effect=toolchain), \
-                mock.patch(f"{rt}._closure_libraries_member",
-                           return_value=values["libraries"]):
+                mock.patch(f"{rt}._closure_libraries_member", side_effect=libraries):
             inputs = conductor._private_suite_calibration_inputs(
                 refs, mock.Mock(digest=values["digest"]))
-        # The toolchain as this host probes it: a compiler upgrade moves the key.
-        self.assertEqual(probed, [True])
+        # The toolchain and the libraries as this host probes them: a compiler or a library
+        # upgrade moves the key.
+        self.assertEqual(probed, [("toolchain", True), ("libraries", True)])
         return inputs
 
     def test_the_members(self) -> None:
@@ -592,24 +632,58 @@ class CalibrateSuiteCliTests(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["status"], "refused")
 
 
+#: The finding of a defective control whose `p_u` failed with no value judged.
+_UNOBSERVED = ("control 'short' fails the private tests ['p_u'] only where a predicate could "
+               "not be evaluated, not by a value")
+#: A defective control's scoring whose `p_u` failed by value.
+_CAUGHT = {"stage": "tests", "unmet": ["p_u"], "tests": [
+    {"test_id": "p_u", "expected": "pass", "status": "fail",
+     "evaluated": [{"case": "d0", "value": 1.0, "rhs": 0, "satisfied": False}]}]}
+
+
 class CalibrationFindingsTests(unittest.TestCase):
     """`private_suite.calibration_findings` over outcomes built by hand."""
 
-    def suite(self) -> ps.Suite:
+    def suite(self, *, fails: tuple[str, ...] = ("p_u",)) -> ps.Suite:
         return mock.Mock(controls=[mock.Mock(control_id="correct", fails=()),
-                                   mock.Mock(control_id="short", fails=("p_u",))])
+                                   mock.Mock(control_id="short", fails=fails)])
+
+    def test_a_control_caught_by_a_value_calibrates(self) -> None:
+        self.assertEqual(ps.calibration_findings(self.suite(), {
+            "correct": {"stage": "tests", "unmet": []}, "short": _CAUGHT}), [])
 
     def test_a_control_with_no_outcome_is_a_finding(self) -> None:
-        findings = ps.calibration_findings(self.suite(), {
-            "short": {"stage": "tests", "unmet": ["p_u"]}})
+        findings = ps.calibration_findings(self.suite(), {"short": _CAUGHT})
         self.assertEqual(findings, ["control 'correct' was not scored"])
+
+    def test_a_test_failed_only_where_a_predicate_was_not_evaluated_is_no_catch(self) -> None:
+        """A capture the defective control did not write fails the test with no value judged
+        (`primary_evidence`: `reason: evaluation_error`); a catch is a value that did not hold."""
+        unobserved = copy.deepcopy(_CAUGHT)
+        unobserved["tests"][0]["evaluated"] = [
+            {"case": "d0", "satisfied": False, "reason": "evaluation_error", "error": "x"}]
+        findings = ps.calibration_findings(self.suite(), {
+            "correct": {"stage": "tests", "unmet": []}, "short": unobserved})
+        self.assertEqual(findings, [_UNOBSERVED])
+        # One value that did not hold beside it is a catch.
+        unobserved["tests"][0]["evaluated"].append(_CAUGHT["tests"][0]["evaluated"][0])
+        self.assertEqual(ps.calibration_findings(self.suite(), {
+            "correct": {"stage": "tests", "unmet": []}, "short": unobserved}), [])
+
+    def test_a_suite_with_no_control_meant_to_fail_is_a_finding(self) -> None:
+        findings = ps.calibration_findings(self.suite(fails=()), {
+            "correct": {"stage": "tests", "unmet": []},
+            "short": {"stage": "tests", "unmet": []}})
+        self.assertEqual(findings, [(
+            "no control is declared to fail a private test: the suite is shown to detect "
+            "nothing")])
 
     def test_a_correct_control_stopped_before_its_tests_is_a_finding(self) -> None:
         for stage in ("assemble", "contract", "build", "run", "evaluate"):
             with self.subTest(stage=stage):
                 findings = ps.calibration_findings(self.suite(), {
                     "correct": {"stage": stage, "ok": False, "findings": "x"},
-                    "short": {"stage": "tests", "unmet": ["p_u"]}})
+                    "short": _CAUGHT})
                 self.assertEqual(len(findings), 1, findings)
                 self.assertIn(f"'correct' did not reach its tests (stage {stage})",
                               findings[0])
