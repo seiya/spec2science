@@ -6287,6 +6287,16 @@ class ListFormCasesTest(unittest.TestCase):
                                              kind="component"),
                          [("(c) case 'adj_a': state.vterm_r: dims token 'nz' evaluates to -6, "
                            "not an extent >= 0")])
+        # ... and on a case only an `xfail` test targets it is an axis of no element, the array
+        # no entry running the case binds included (issue #788 §2)
+        ir = kessler_nz({"adj_a": -6, "adj_b": 5, "tv_a": 3})
+        for test in ir["io_contract"]["tests"]:
+            test["target_cases"] = [c for c in test["target_cases"] if c != "adj_a"]
+        ir["io_contract"]["tests"].append({"test_id": "t_neg_xfail", "expected_outcome": "xfail",
+                                           "target_cases": ["adj_a"], "quantities": ["guard_pass"]})
+        payload = pe.evaluate_case_inputs(ir)
+        self.assertEqual(payload["adj_a"]["vterm_r"], [])            # no entry of adj_a binds
+        self.assertEqual(payload["adj_b"]["vterm_r"], [-1.0] * 5)
 
     def test_d7_counts_a_scalar_only_where_its_entry_runs(self) -> None:
         """`record_scalar_pairing` with `one_call_by_case`: a one-call scalar is a kernel
