@@ -1040,8 +1040,11 @@ class RunWorkflowTests(unittest.TestCase):
         is not reached. What the check decides is `test_private_verify.StartupCheckTests`'."""
         asked: list = []
 
-        def verdict(repo_root, spec_ref, target_profile, until_phase):
-            asked.append((spec_ref, target_profile is not None, until_phase))
+        def verdict(repo_root, spec_ref, target_profile, until_phase, sites_config):
+            # The loaded `sites.yaml` reaches the check, which asks confinement at its site
+            # (issue #813).
+            asked.append((spec_ref, target_profile is not None, until_phase,
+                          sites_config is not None))
             return {"status": "fail", "reason": "private_suite_invalid", "detail": "d",
                     "spec_ref": spec_ref}
 
@@ -1053,7 +1056,7 @@ class RunWorkflowTests(unittest.TestCase):
                     "spec/problem/test.md", "validate", "--orchestration-id", "orch_ps",
                     "--mode", "dev"])
             self.assertEqual((code, kw), (2, {}))
-            self.assertEqual(asked, [("spec/problem/test.md", True, "Validate")])
+            self.assertEqual(asked, [("spec/problem/test.md", True, "Validate", True)])
             self.assertFalse((repo_root / "workspace/orchestrations/orch_ps").exists())
 
     def test_rederive_threads_into_run_conductor_on_a_cold_run_and_on_a_resume(self) -> None:
@@ -5911,7 +5914,7 @@ class DependencyClosureTests(unittest.TestCase):
         billed; one that does not load refuses the whole run (exit 2), naming its spec."""
         asked: list = []
 
-        def verdict(repo_root, spec_ref, target_profile, until_phase):
+        def verdict(repo_root, spec_ref, target_profile, until_phase, sites_config):
             asked.append((spec_ref, until_phase))
             return ({"status": "fail", "reason": "private_suite_invalid", "detail": "d",
                      "spec_ref": spec_ref} if spec_ref == "spec/component/c" else None)

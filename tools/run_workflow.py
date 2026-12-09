@@ -3199,10 +3199,11 @@ def _run_main(
         )
 
     # The node's private suite (issue #788 §2) and the closure's external libraries (issue
-    # #644), decided before anything of the run is written: a suite that does not load refuses
-    # the run, and a node that cannot use a library here ends `library_unavailable`, with no
+    # #644), decided before anything of the run is written: a suite that cannot be scored on
+    # this target (its runs are not confined here) or does not load refuses the run, and a node that cannot use a library here ends `library_unavailable`, with no
     # pipeline.
-    suite_verdict = _private_suite_verdict(repo_root, spec_ref, target_profile, until_phase)
+    suite_verdict = _private_suite_verdict(repo_root, spec_ref, target_profile, until_phase,
+                                          sites_config)
     if suite_verdict is not None:
         _emit_unlogged_event(suite_verdict, args.stdout_format)
         return 2
@@ -4815,18 +4816,31 @@ LIBRARY_UNAVAILABLE_EXIT = 5
 
 def _private_suite_verdict(repo_root: Path, spec_ref: str,
                            target_profile: TargetProfile | None,
-                           until_phase: str) -> dict[str, Any] | None:
+                           until_phase: str,
+                           sites_config: SitesConfig | None = None) -> dict[str, Any] | None:
     """Whether `spec_ref`'s private verification suite (issue #788 §2,
-    `tools/private_suite.py`) loads for the run's target, asked before any phase of a run
-    that reaches Validate: `{"status": "fail", "reason": "private_suite_invalid", ...}` for a
-    node that declares a suite (`private_suite.declared`) whose declaration does not load,
-    else None. What needs the IR — the suite's check against it and its calibration — is
-    asked right after Compile (`Conductor._private_suite_calibration_stop`). Breakage without
-    it: a declaration that cannot load would be reported only after Compile is billed."""
+    `tools/private_suite.py`) can be scored for the run's target, asked before any phase of a
+    run that reaches Validate, for a node that declares a suite (`private_suite.declared`):
+    `{"status": "fail", "reason": "private_suite_unconfined", ...}` when the target's runs at
+    its site (`sites_config`; None is the default local site) are not confined
+    (`workflow_conductor.private_suite_unconfined`), else `private_suite_invalid` when the
+    declaration does not load, else None. Confinement is asked first (issue #813): on an
+    unconfined target no declaration can be scored, so a load finding would point the
+    operator at a fix that only leads to `private_suite_unconfined` after Compile is billed.
+    What needs the IR — the suite's check against it and its calibration — is asked right
+    after Compile (`Conductor._private_suite_calibration_stop`). Breakage without it: either
+    refusal would be reported only after Compile is billed."""
     from tools import private_suite
+    from tools.workflow_conductor import private_suite_unconfined
     if (target_profile is None or _normalize_phase(until_phase).lower() != "validate"
             or not private_suite.declared(repo_root / spec_ref)):
         return None
+    site = (sites_config.site_for(target_profile.target_id)
+            if sites_config is not None else None)
+    unconfined = private_suite_unconfined(target_profile, site)
+    if unconfined is not None:
+        return {"status": "fail", "reason": "private_suite_unconfined", "detail": unconfined,
+                "spec_ref": spec_ref}
     try:
         private_suite.load(repo_root, spec_ref, str(target_profile.toolchain["language"]))
     except private_suite.PrivateSuiteError as exc:
@@ -5734,11 +5748,13 @@ def _run_with_dependency_closure(
     # that can run has. A configuration defect refuses the whole run.
     # The target first: a configuration refusal of its own must stop the run before any
     # member is billed. Its `library_unavailable` is reported after the members that can run.
-    # A private suite that does not load (issue #788 §2), the target's and each member's —
-    # every member is driven to Validate — refuses the run before any member is billed.
+    # A private suite that cannot be scored on this target or does not load (issue #788 §2,
+    # issue #813), the target's and each member's — every member is driven to Validate —
+    # refuses the run before any member is billed.
     for ref, phase_until in ((target_spec_ref, until_phase),
                              *((n["spec_ref"], dep_until_phase) for n in ordered)):
-        suite_verdict = _private_suite_verdict(repo_root, ref, target_profile, phase_until)
+        suite_verdict = _private_suite_verdict(repo_root, ref, target_profile, phase_until,
+                                              sites_config)
         if suite_verdict is not None:
             _emit_unlogged_event({**suite_verdict, "dependency_runs": dependency_runs,
                                   "target_spec_ref": target_spec_ref}, stdout_format)

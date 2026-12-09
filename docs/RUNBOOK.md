@@ -233,17 +233,23 @@ submits, polls and collects it ([docs/backends/scheduler/slurm/JOB_SUBMIT.md](ba
 - **No `%` in the site's `workdir`**: `sbatch` expands `%` in the job's output file names, which
   are under it.
 
-### Refused at startup — `private_suite_invalid`
+### Refused at startup — `private_suite_unconfined`, `private_suite_invalid`
 
-A run that reaches `Validate` loads the private verification suite (`docs/SPEC.md` requirement 18) of
+A run that reaches `Validate` asks about the private verification suite (`docs/SPEC.md` requirement 18) of
 the node it names — and, under `--with-deps`, of every closure member, each driven to `Validate` —
-for the target's language, before any `phase` runs and before the library verdict below. A node
-that declares a suite (its `verification/` entry exists) whose declaration does not load refuses
-the run with exit code 2 and an event of `reason: private_suite_invalid`, whose `detail` lists the
-defects and `spec_ref` names the node; nothing of the run is written. Repair
-`<spec_ref>/verification/suite.yaml` (or remove the directory, which declares no suite), then start
-the run again. What needs the certified IR — the suite's check against it, and its calibration — is
-asked after `Compile` (§3-1, `private_suite_stop`). A run that stops before `Validate` is not asked.
+before any `phase` runs and before the library verdict below. For a node that declares a suite (its
+`verification/` entry exists), it asks first whether the target's runs are confined at its site
+(the same predicate `private_suite_unconfined` in §3-1 names): on a remote site, a hardware class
+that names a device, or a host that cannot run the target's binaries, the run is refused with exit
+code 2 and an event of `reason: private_suite_unconfined`; no suite is loaded, since none can be
+scored there. Otherwise it loads the suite for the target's language, and a declaration that does
+not load refuses the run with exit code 2 and `reason: private_suite_invalid`. The event's `detail`
+gives the cause and `spec_ref` names the node; nothing of the run is written. For the first, run the
+node on a target whose runs are local and confined, or remove `<spec_ref>/verification/`; for the
+second, repair `<spec_ref>/verification/suite.yaml` (or remove the directory, which declares no
+suite). Then start the run again. What needs the certified IR — the suite's check against it, and
+its calibration — is asked after `Compile` (§3-1, `private_suite_stop`). A run that stops before
+`Validate` is not asked.
 
 ### Refused at startup — external libraries
 

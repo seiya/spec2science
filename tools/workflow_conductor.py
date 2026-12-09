@@ -3956,6 +3956,28 @@ def _runner_host_authored_m3c(refs: NodeRefs) -> bool:
     return True
 
 
+def private_suite_unconfined(target: Any, site: Any) -> str | None:
+    """Why a private-suite scoring of `target` at `site` (an `execution_sites.Site`; None is the
+    default local site) cannot run confined here, or None: the predicate `_execute_inproc`
+    decides confinement by — a run at the local site of a class whose launch probes no device
+    (`_host_run`). Unconfined, the binary can read the Project root, where the suite's reference
+    values are (#788 Q6 a). It reads the target profile and the site alone, so the pre-run
+    check (`run_workflow._private_suite_verdict`, issue #813) asks it before any phase."""
+    from tools.host_execution import LaunchUnavailable, launch_shape
+
+    if site is not None and not site.is_local:
+        return (f"target {target.target_id} runs at site {site.site_id}, where no "
+                f"run is confined")
+    try:
+        launch = launch_shape(target, site)
+    except LaunchUnavailable as exc:
+        return f"this host cannot run target {target.target_id}'s binaries: {exc}"
+    if launch.platform_probe is not None:
+        return (f"the {target.hardware_class} class's runs are not confined: no head "
+                f"binds a device node")
+    return None
+
+
 @dataclass
 class Conductor:
     """Holds invariant context and the primitive operations of the loop."""
@@ -11796,24 +11818,8 @@ class Conductor:
     PRIVATE_SUITE_PHASE: ClassVar[str] = "private_suite"
 
     def _private_suite_unconfined(self) -> str | None:
-        """Why a private-suite scoring cannot run confined here, or None: the predicate
-        `_execute_inproc` decides confinement by — a run at the local site of a class whose
-        launch probes no device (`_host_run`). Unconfined, the binary can read the Project root,
-        where the suite's reference values are (#788 Q6 a)."""
-        from tools.host_execution import LaunchUnavailable, launch_shape
-
-        site = self.site
-        if site is not None and not site.is_local:
-            return (f"target {self.target.target_id} runs at site {site.site_id}, where no "
-                    f"run is confined")
-        try:
-            launch = launch_shape(self.target, site)
-        except LaunchUnavailable as exc:
-            return f"this host cannot run target {self.target.target_id}'s binaries: {exc}"
-        if launch.platform_probe is not None:
-            return (f"the {self.target.hardware_class} class's runs are not confined: no head "
-                    f"binds a device node")
-        return None
+        """`private_suite_unconfined` for this run's target and site."""
+        return private_suite_unconfined(self.target, self.site)
 
     def _private_suite_calibration_inputs(self, refs: NodeRefs, suite: Any) -> dict[str, Any]:
         """What a calibration of `suite` for this node and target depends on, the members its
