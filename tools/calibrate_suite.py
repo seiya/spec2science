@@ -10,10 +10,20 @@ Generate of the node binds now and scored on the suite's cases
 (`Conductor.calibrate_private_suite`). No candidate, no Build and no LLM are involved.
 
 The calibration is kept under its key in `workspace/private_suites/`; a second call with the
-same inputs prints the kept record unless `--force`. One JSON line is printed: the record's
-summary, or the refusal. Exit 0 when the suite is calibrated, 1 when it is not, 2 when the
-calibration could not be run (no suite, no certified IR, a suite that does not load or check,
-a run that cannot be confined here, an input that does not resolve).
+same inputs prints the kept record unless `--force`. The key holds what the outcome is
+computed from, not the host's state: a calibration that failed for a cause outside it (a
+broken compiler install, a sandbox that would not start) is read back as well until `--force`.
+
+One JSON line is printed: the record's summary — `status` `calibrated` or `not_calibrated`,
+`kept` (true when the record was read back rather than computed by this call) and
+`calibrated_at_utc` among it — or the refusal, `{"status": "refused", "reason", "detail"}`.
+The reasons: `spec_ref_unresolved`; `private_suite_not_declared` (no `verification/`
+directory); a target or site reason (`target_required` and the other reasons of
+`tools/target_profile.py`, `sites_config_invalid`); `certified_ir_missing`;
+`private_suite_unconfined` (a remote site, a device class); `private_suite_invalid` (the
+suite does not load or check, its findings in `detail`); `derivation_inputs_unresolvable`;
+`private_suite_error` (a host precondition of the build, or the host failing to keep the
+record). Exit 0 when the suite is calibrated, 1 when it is not, 2 when refused.
 """
 
 from __future__ import annotations
@@ -44,7 +54,8 @@ class CalibrationRefused(Exception):
 
 def calibrate(repo_root: Path, spec_ref: str, target_id: str | None, *,
               force: bool = False) -> dict[str, Any]:
-    """The calibration record of `spec_ref`'s suite for the target, or `CalibrationRefused`."""
+    """The calibration record of `spec_ref`'s suite for the target, with `kept` (read back
+    rather than computed by this call), or `CalibrationRefused`."""
     from tools.execution_sites import SitesConfigError, load_sites
     from tools.host_execution import LOCAL_SITE
     from tools.orchestration_runtime import (
@@ -98,19 +109,24 @@ def calibrate(repo_root: Path, spec_ref: str, target_id: str | None, *,
     except private_suite.PrivateSuiteError as exc:
         raise CalibrationRefused("private_suite_invalid", "; ".join(exc.findings)) from exc
     try:
-        return conductor.calibrate_private_suite(refs, run_id, suite, private, force=force)
+        record = conductor.calibrate_private_suite(refs, run_id, suite, private, force=force)
     except private_suite.PrivateSuiteUnconfined as exc:
         raise CalibrationRefused("private_suite_unconfined", str(exc)) from exc
     except DerivationInputsUnresolvable as exc:
         raise CalibrationRefused("derivation_inputs_unresolvable", str(exc)) from exc
-    except RuntimeError as exc:
-        # A host precondition of the build (the closure's staging, the runner's render).
+    except (RuntimeError, OSError) as exc:
+        # A host precondition of the build (the closure's staging, the runner's render), or
+        # the host failing to write the record: refused, so exit 1 stays "not calibrated".
         raise CalibrationRefused("private_suite_error", str(exc)) from exc
+    # Read back when the record is another call's: each call has its own agent-run id.
+    return {**record, "kept": record.get("agent_run_id") != run_id}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Calibrate a node's private verification suite for one target.")
+        description="Calibrate a node's private verification suite for one target.",
+        epilog="The printed record, the refusal reasons and the exit status are stated in "
+               "the module docstring of tools/calibrate_suite.py.")
     parser.add_argument("spec_ref")
     parser.add_argument("--target", default=None,
                         help="the target id (required while more than one is declared)")
@@ -128,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print(json.dumps({
         "status": "calibrated" if record["ok"] else "not_calibrated",
+        "kept": bool(record.get("kept")),
+        "calibrated_at_utc": record.get("calibrated_at_utc"),
         "node_key": record["node_key"], "target_id": record["target_id"],
         "calibration_key": record["calibration_key"],
         "record": str(private_suite.calibration_path(

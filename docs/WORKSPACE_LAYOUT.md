@@ -114,7 +114,7 @@ workspace/
 │       └── <target_id>/
 │           └── <calibration_key>/
 │               ├── calibration.json           (the calibration record, kept under its key)
-│               └── command_log.jsonl          (the build-runtime audit of its builds and runs)
+│               └── command_log.jsonl          (the build-runtime audit of the builds and runs of every calibration of this key, `--force` included, appended)
 │
 └── pipelines/
     └── <node_key_safe>/

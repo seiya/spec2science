@@ -406,13 +406,15 @@ def calibration_findings(suite: Suite, outcomes: Mapping[str, Mapping[str, Any]]
     """What keeps `outcomes` (control_id -> its scoring, `Conductor._private_suite_score`) from
     calibrating `suite`: the correct control must be scored with every private test at its
     expected outcome, and each other control must be scored with every test its `fails` names
-    off its expected outcome BY VALUE — at least one of the test's predicates evaluated and
-    did not hold. A control that does not reach its tests — it does not assemble, build, run
-    or evaluate — calibrates nothing, whatever it is meant to fail, and neither does a test
-    that fails only where a predicate could not be evaluated (`evaluation_error`: a capture
-    the run did not write): a suite that fails a candidate only by not observing it has not
-    been shown to detect anything. So is a suite with no control meant to fail. Empty when
-    the suite is calibrated."""
+    off its expected outcome ON WHAT THE CONTROL WROTE: at least one of the test's failing
+    predicates evaluated and did not hold, or could not be evaluated on a case the run wrote a
+    final record for (`captured`: a non-finite value, an extent off its declaration — output
+    the control produced and the suite refused). A control that does not reach its tests — it
+    does not assemble, build, run or evaluate — calibrates nothing, whatever it is meant to
+    fail, and neither does a test that fails only on cases the run wrote no record for: a
+    suite that fails a candidate only by finding nothing to read has not been shown to detect
+    anything. So is a suite with no control meant to fail. Empty when the suite is
+    calibrated."""
     findings: list[str] = []
     if not any(control.fails for control in suite.controls):
         findings.append("no control is declared to fail a private test: the suite is shown "
@@ -435,12 +437,12 @@ def calibration_findings(suite: Suite, outcomes: Mapping[str, Mapping[str, Any]]
             findings.append(f"control {control.control_id!r} passes the private tests "
                             f"{missed}, which it must fail")
         rows = {r.get("test_id"): r for r in outcome.get("tests") or ()}
+        captured = set(outcome.get("captured") or ())
         unobserved = sorted(
             t for t in set(control.fails) & unmet
-            if not any(e.get("reason") != "evaluation_error"
+            if not any(e.get("reason") != "evaluation_error" or e.get("case") in captured
                        for e in rows.get(t, {}).get("evaluated") or ()))
         if unobserved:
             findings.append(f"control {control.control_id!r} fails the private tests "
-                            f"{unobserved} only where a predicate could not be evaluated, "
-                            f"not by a value")
+                            f"{unobserved} only on cases its run wrote no record for")
     return findings

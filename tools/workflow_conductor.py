@@ -11865,7 +11865,8 @@ class Conductor:
         `PRIVATE_SUITE_PHASE`, run the suite's cases `case_ids` of `run_ir` in one process, and
         judge the captures with `judging_ir` (`private_suite.private_judging_ir`: the suite's
         tests and predicates, the reference values back in the cases' inputs) — the scoring
-        the calibration runs on each control and `Validate` on the candidate.
+        the calibration runs on each control, and that `Validate` will run on the candidate
+        (§2 PR-3).
 
         Build and run are `_host_run`'s, confined: the build sees `src/` read-only and writes
         its own object and binary directories; the run writes its run directory and reads only
@@ -11874,9 +11875,10 @@ class Conductor:
         is staged (`PrivateSuiteUnconfined`). The suite's cases are no continuation
         (`self_test.check_case_subset`), so there is no second pass.
 
-        Returns `{stage, ok, commands, tests?, unmet?, findings?}`: `stage` is the last stage
-        reached (`build`, `run`, `evaluate`, or `tests` when the tests were evaluated); `ok`
-        when every private test is at its expected outcome."""
+        Returns `{stage, ok, commands, tests?, unmet?, captured?, findings?}`: `stage` is the
+        last stage reached (`build`, `run`, `evaluate`, or `tests` when the tests were
+        evaluated); `ok` when every private test is at its expected outcome; `captured` the
+        cases the run wrote a final record for."""
         from tools import external_library as xl
         from tools import private_suite, self_test
         from tools.build_runtime import tool_compile_project, tool_run_program
@@ -11951,8 +11953,12 @@ class Conductor:
                     "findings": f"the private tests cannot be evaluated over the captures: "
                                 f"{why}"}
         unmet = [r["test_id"] for r in rows if r["status"] != r["expected"]]
+        # The cases the run wrote a final record for: a predicate that could not be evaluated
+        # on one of them was handed a written capture, on any other case none.
+        captured = capture_store.store(self.target.output_format).case_ids(
+            capture_store.snapshot_dir(run_dir), capture_store.FINAL)
         return {"stage": "tests", "ok": not unmet, "commands": commands, "tests": rows,
-                "unmet": unmet}
+                "unmet": unmet, "captured": sorted(captured)}
 
     def calibrate_private_suite(self, refs: NodeRefs, child_arid: str, suite: Any,
                                 private: Any, *, force: bool = False) -> dict[str, Any]:

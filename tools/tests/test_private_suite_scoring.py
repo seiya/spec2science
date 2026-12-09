@@ -68,6 +68,8 @@ def _suite_doc(*, cap: float = SECRET) -> dict[str, Any]:
 #: A driver that stops one step short of `inputs.n_step`.
 _SHORT = _LOOP_RUNNER.replace('n, dt, t0, every = d["inputs.n_step"]',
                               'n, dt, t0, every = d["inputs.n_step"] - 1')
+#: A driver whose state is not finite: it writes its records, and they hold NaN.
+_NAN = _LOOP_RUNNER.replace("u = [x + dt * scale for x in u]", 'u = [float("nan") for x in u]')
 #: A driver that exits non-zero.
 _CRASH = _LOOP_RUNNER.replace("for c in cases:\n", "sys.exit(3)\nfor c in cases:\n", 1)
 _MANIFEST = yaml.safe_dump({"files": [{"logical_path": MODEL}]})
@@ -427,6 +429,19 @@ class CalibrateTests(_Node):
         self.assertFalse(record["ok"])
         self.assertEqual(record["findings"], [_UNOBSERVED])
 
+    def test_a_control_whose_records_hold_no_finite_value_is_caught(self) -> None:
+        """Its records are written and refused when read (`holds a non-finite value`): no
+        value was compared, and the suite still refused what the control produced."""
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _NAN})
+        record = self.calibrate()
+        short = record["controls"][1]
+        self.assertEqual((short["stage"], short["unmet"], short["captured"]),
+                         ("tests", ["p_u"], ["d0"]), short)
+        self.assertEqual({e.get("reason") for e in short["tests"][0]["evaluated"]},
+                         {"evaluation_error"})
+        self.assertIn("non-finite", short["tests"][0]["evaluated"][0]["error"])
+        self.assertEqual((record["ok"], record["findings"]), (True, []), record)
+
     def test_two_sources_of_one_basename_do_not_lay_out(self) -> None:
         doc = _suite_doc()
         doc["controls"][LANG][1]["sources"] = ["short/bundle.yaml", f"short/{MODEL}",
@@ -604,6 +619,38 @@ class CalibrateSuiteCliTests(unittest.TestCase):
         self.assertEqual((caught.exception.reason, caught.exception.detail),
                          ("private_suite_invalid", "a; b"))
 
+    def calibrate_with(self, calibrate_private_suite) -> dict[str, Any]:
+        """`calibrate` up to the conductor's calibration, which `calibrate_private_suite`
+        replaces (handed the call's agent-run id)."""
+        from tools import calibrate_suite
+        suite = mock.Mock()
+        with mock.patch.object(ps, "declared", return_value=True), \
+                mock.patch("tools.orchestration_runtime._certified_ir_candidate",
+                           return_value="i1"), \
+                mock.patch.object(wc.Conductor, "_private_suite_unconfined",
+                                  return_value=None), \
+                mock.patch.object(ps, "load", return_value=suite), \
+                mock.patch.object(ps, "check", return_value=mock.Mock()), \
+                mock.patch.object(wc.Conductor, "calibrate_private_suite",
+                                  side_effect=lambda refs, arid, *a, **k:
+                                  calibrate_private_suite(arid)):
+            return calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+
+    def test_a_record_read_back_is_marked_kept(self) -> None:
+        self.assertFalse(self.calibrate_with(lambda arid: {"agent_run_id": arid})["kept"])
+        self.assertTrue(self.calibrate_with(
+            lambda arid: {"agent_run_id": "calibrate_earlier"})["kept"])
+
+    def test_a_host_failure_to_keep_the_record_is_a_refusal(self) -> None:
+        from tools import calibrate_suite
+
+        def fail(arid):
+            raise OSError("no space left on device")
+
+        with self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            self.calibrate_with(fail)
+        self.assertEqual(caught.exception.reason, "private_suite_error")
+
     def test_the_exit_status_and_the_printed_status(self) -> None:
         import contextlib
         import io
@@ -611,7 +658,7 @@ class CalibrateSuiteCliTests(unittest.TestCase):
         from tools import calibrate_suite
 
         def record(ok: bool) -> dict[str, Any]:
-            return {"ok": ok, "node_key": NODE, "target_id": "fortran_cpu",
+            return {"ok": ok, "kept": not ok, "node_key": NODE, "target_id": "fortran_cpu",
                     "calibration_key": "k", "findings": [] if ok else ["f"],
                     "controls": [{"id": "correct", "stage": "tests", "unmet": []}]}
 
@@ -623,7 +670,8 @@ class CalibrateSuiteCliTests(unittest.TestCase):
                         contextlib.redirect_stdout(out):
                     self.assertEqual(calibrate_suite.main([self.NODE, "--repo-root",
                                                            str(SAMPLE_ROOT)]), rc)
-                self.assertEqual(json.loads(out.getvalue())["status"], status)
+                printed = json.loads(out.getvalue())
+                self.assertEqual((printed["status"], printed["kept"]), (status, not ok))
         out = io.StringIO()
         with mock.patch.object(calibrate_suite, "calibrate", side_effect=(
                 calibrate_suite.CalibrationRefused("r", "d"))), \
@@ -633,8 +681,7 @@ class CalibrateSuiteCliTests(unittest.TestCase):
 
 
 #: The finding of a defective control whose `p_u` failed with no value judged.
-_UNOBSERVED = ("control 'short' fails the private tests ['p_u'] only where a predicate could "
-               "not be evaluated, not by a value")
+_UNOBSERVED = "control 'short' fails the private tests ['p_u'] only on cases its run wrote no record for"
 #: A defective control's scoring whose `p_u` failed by value.
 _CAUGHT = {"stage": "tests", "unmet": ["p_u"], "tests": [
     {"test_id": "p_u", "expected": "pass", "status": "fail",
@@ -656,19 +703,30 @@ class CalibrationFindingsTests(unittest.TestCase):
         findings = ps.calibration_findings(self.suite(), {"short": _CAUGHT})
         self.assertEqual(findings, ["control 'correct' was not scored"])
 
-    def test_a_test_failed_only_where_a_predicate_was_not_evaluated_is_no_catch(self) -> None:
-        """A capture the defective control did not write fails the test with no value judged
-        (`primary_evidence`: `reason: evaluation_error`); a catch is a value that did not hold."""
+    def test_a_test_failed_only_on_cases_the_run_wrote_no_record_for_is_no_catch(
+            self) -> None:
+        """A predicate that could not be evaluated (`primary_evidence`: `reason:
+        evaluation_error`) is a catch on a case the run wrote a final record for — the record
+        is the control's output and the suite refused it — and none on any other."""
         unobserved = copy.deepcopy(_CAUGHT)
         unobserved["tests"][0]["evaluated"] = [
             {"case": "d0", "satisfied": False, "reason": "evaluation_error", "error": "x"}]
-        findings = ps.calibration_findings(self.suite(), {
-            "correct": {"stage": "tests", "unmet": []}, "short": unobserved})
+        correct = {"stage": "tests", "unmet": []}
+        findings = ps.calibration_findings(self.suite(), {"correct": correct,
+                                                          "short": unobserved})
         self.assertEqual(findings, [_UNOBSERVED])
-        # One value that did not hold beside it is a catch.
+        unobserved["captured"] = ["d1"]
+        self.assertEqual(ps.calibration_findings(self.suite(), {
+            "correct": correct, "short": unobserved}), [_UNOBSERVED])
+        # A record the run wrote for the case, whatever it held, is a catch.
+        unobserved["captured"] = ["d0"]
+        self.assertEqual(ps.calibration_findings(self.suite(), {
+            "correct": correct, "short": unobserved}), [])
+        # So is one value that did not hold beside an unwritten case.
+        unobserved["captured"] = []
         unobserved["tests"][0]["evaluated"].append(_CAUGHT["tests"][0]["evaluated"][0])
         self.assertEqual(ps.calibration_findings(self.suite(), {
-            "correct": {"stage": "tests", "unmet": []}, "short": unobserved}), [])
+            "correct": correct, "short": unobserved}), [])
 
     def test_a_suite_with_no_control_meant_to_fail_is_a_finding(self) -> None:
         findings = ps.calibration_findings(self.suite(fails=()), {
