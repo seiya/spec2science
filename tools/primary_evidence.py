@@ -1188,12 +1188,14 @@ def _coordinate_param(spec: dict[str, Any], key: str, inputs: Any) -> float:
 
 def coordinate_arrays(schema: dict[str, Any], inputs: Any,
                       shape_of: Callable[[int], tuple[int, ...] | None] | None = None,
-                      ) -> dict[str, np.ndarray]:
+                      *, refusal_subject: bool = False) -> dict[str, np.ndarray]:
     """The coordinate arrays of one case, each of its own rank (`coordinate_ranks`): the
     axis's `count` positions along `axis`, expanded to ``shape_of(rank)`` when that is a shape
     (the shape shared by every captured array of the coordinate's rank, so a field built from
     the coordinate reduces over those arrays' cells), else with extent 1 on the other axes.
-    ``shape_of`` None: extent 1 on the other axes for every coordinate."""
+    ``shape_of`` None: extent 1 on the other axes for every coordinate. ``refusal_subject``:
+    the case is one only `xfail` tests target (`_xfail_only_cases`), whose negative count is an
+    axis of no cell; on any other case a negative count is refused."""
     ranks = coordinate_ranks(schema)
     out: dict[str, np.ndarray] = {}
     specs = schema.get("coordinates")
@@ -1220,11 +1222,11 @@ def coordinate_arrays(schema: dict[str, Any], inputs: Any,
         # A count of 0 is a zero-extent guard case's (issue #589 PR-3): `_evaluate_case` admits
         # the zero extent only on a case only `xfail` tests target, and a coordinate of 0 cells
         # beside a state with cells fails the shape comparison below. A negative count is an
-        # axis of no cell, as a negative extent is on such a case (`_extent_by`, issue #788 §2):
-        # on any other case the state's own extent refuses it, or the comparison does.
-        if not count.is_integer():
+        # axis of no cell on such a case, as a negative extent is (`_extent_by`, issue #788 §2),
+        # and refused on any other.
+        if not count.is_integer() or (count < 0 and not refusal_subject):
             raise PrimaryEvidenceError(f"coordinates[{name!r}].count resolved to {count!r}, "
-                                       "not an integer")
+                                       "not a non-negative integer")
         if count > 0 and not (math.isfinite(length) and length > 0):
             raise PrimaryEvidenceError(f"coordinates[{name!r}].length resolved to {length!r}, "
                                        "not a positive number")
@@ -1498,13 +1500,14 @@ def _load_series(captures: _Captures, case_id: str) -> dict[str, np.ndarray]:
 
 def load_case_env(run_dir: Path, case: dict[str, Any], schema: dict[str, Any],
                   derived: Any = None, *, empty_state: bool = False,
-                  output_format: str) -> CaseEnv:
+                  output_format: str, refusal_subject: bool = False) -> CaseEnv:
     """The environment of one case: both captures of ``run_dir``'s capture directory, read
     through the store of ``output_format`` (the format of the target that wrote the run), the
     case's inputs and its coordinate arrays; the samples and the series as `Lazy` loaders,
     read only when a predicate names them; ``derived`` (a mapping or a `Lazy` of one) through
     `_state_shaped_derived`. ``empty_state``: the host-rendered driver wrote the captures, so a state with no
-    elements is a zero-extent case's; a harness self-test's own runner has no such case."""
+    elements is a zero-extent case's; a harness self-test's own runner has no such case.
+    ``refusal_subject``: the case is one only `xfail` tests target (`coordinate_arrays`)."""
     case_id = str(case.get("case_id") or "").strip()
     if not case_id:
         raise PrimaryEvidenceError("case has no case_id")
@@ -1535,7 +1538,8 @@ def load_case_env(run_dir: Path, case: dict[str, Any], schema: dict[str, Any],
 
     ranks = frozenset({rank, *coordinate_ranks(schema).values()})
     return CaseEnv(case_id=case_id, initial=initial, final=final, inputs=inputs,
-                   coordinates=coordinate_arrays(schema, inputs, shape_of),
+                   coordinates=coordinate_arrays(schema, inputs, shape_of,
+                                                 refusal_subject=refusal_subject),
                    history=Lazy(
                        lambda: _load_history(captures, case_id, variables, tv, final, zero)),
                    series=Lazy(lambda: _load_series(captures, case_id)),
@@ -2123,6 +2127,7 @@ def evaluate_primary_predicates(ir: dict[str, Any], run_dir: Path, *,
     one_call_cases = one_call_by_case(ir, model_) if model_ is not None else None
     cases = _cases_by_id(ir)
     env_cache: dict[tuple[str, str], CaseEnv] = {}
+    refusal_cases = _xfail_only_cases(ir)
     comparand_list = list(comparands)
     # The case's `derived` values, evaluated once for the IR on first use: a predicate that
     # names none never pays for it, and a failure is a structural record of the predicates
@@ -2136,7 +2141,8 @@ def evaluate_primary_predicates(ir: dict[str, Any], run_dir: Path, *,
             derived = Lazy(lambda: all_derived.get().get(cid, {}))
             env_cache[(key, cid)] = load_case_env(where, cases[cid], schema, derived,
                                                    empty_state=_has_drive(ir),
-                                                   output_format=written_as)
+                                                   output_format=written_as,
+                                                   refusal_subject=cid in refusal_cases)
         return env_cache[(key, cid)]
 
     out: list[dict[str, Any]] = []
@@ -2447,6 +2453,7 @@ def validate_primary_predicate_schema(
     history_strides: dict[str, str] | None = None,
     restart_point_names: frozenset[str] | set[str] | None = None,
     driven: bool = False,
+    refusal_cases: frozenset[str] = frozenset(),
 ) -> list[str]:
     """The Compile-stage gate over `io_contract.predicates` (present-or-absent; the per-test
     rules over quantities and the one-call scalar pairing are `quantity_violations` and
@@ -2470,7 +2477,9 @@ def validate_primary_predicate_schema(
     driver commits both from one state, so `history.<v> - restart_point.<v>` is zero there
     whatever the kernel computed (review round 1 passed it through the reads-state rule on
     cases of four real suites whose two strides are equal; a restart point at another step
-    has no such twin, and the refusal covers every one alike). A schema
+    has no such twin, and the refusal covers every one alike); ``refusal_cases`` — the cases only
+    `xfail` tests target (`_xfail_only_cases`), whose negative coordinate count is an axis of
+    no cell (`coordinate_arrays`). A schema
     variable with a reserved name (`reserved_name_reason`) is refused.
 
     Checks each entry's shape (`test_id` ∈ tests.md, `quantity`, `op`, a non-null `value` of
@@ -2526,7 +2535,8 @@ def validate_primary_predicate_schema(
     for cid, case in sorted(cases.items()):
         inputs = case.get("inputs") if isinstance(case.get("inputs"), dict) else {}
         try:
-            coord_names |= set(coordinate_arrays(schema, inputs))
+            coord_names |= set(coordinate_arrays(schema, inputs,
+                                                 refusal_subject=cid in refusal_cases))
         except PrimaryEvidenceError as exc:
             v.append(f"state_snapshots.schema.coordinates does not resolve in case {cid!r}: {exc}")
     md_set = set(test_ids)
@@ -3838,7 +3848,7 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
         raise PrimaryEvidenceError("derived must be a mapping of name -> number | expression")
     if not isinstance(initial_raw, dict):
         raise PrimaryEvidenceError("initial_state must be a mapping of variable -> value")
-    coords = coordinate_arrays(schema, inputs, None)
+    coords = coordinate_arrays(schema, inputs, None, refusal_subject=refusal_subject)
     entries = block.entries_for(cid)
 
     # The derived values a dims token may need: every entry that reads no `initial.*`,
@@ -4459,8 +4469,8 @@ def predicate_schema_context(ir: dict[str, Any]) -> dict[str, Any]:
     `series_names`, `history_declared`, `history_strides` (`drive.history`; None with no
     `drive` or a malformed one), `restart_point_names` (when a `restart_points` entry is
     declared: the restart variables, or every schema variable on an IR with no `drive`, whose
-    own runner decides what a restart point holds; else None) and `driven` (the IR carries
-    `drive`)."""
+    own runner decides what a restart point holds; else None), `driven` (the IR carries
+    `drive`) and `refusal_cases` (`_xfail_only_cases`)."""
     try:
         reads: StateReads | None = state_reads(ir)
     except PrimaryEvidenceError:
@@ -4482,7 +4492,7 @@ def predicate_schema_context(ir: dict[str, Any]) -> dict[str, Any]:
             "history_declared": "state_history" in entries,
             "history_strides": block.history if block is not None else None,
             "restart_point_names": points if "restart_points" in entries else None,
-            "driven": _has_drive(ir)}
+            "driven": _has_drive(ir), "refusal_cases": _xfail_only_cases(ir)}
 
 
 def _test_entries(ir: dict[str, Any]) -> list[dict[str, Any]]:
@@ -5251,10 +5261,12 @@ def _drive_kind_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
             v.append(f"(f') drive.step[].cases leaves {absent} to no entry")
 
     # (g) what a host-evaluated expression may name, statically, in every case
+    refusal_subjects = _xfail_only_cases(ir)
     for cid, case in sorted(cases.items()):
         inputs = case.get("inputs") if isinstance(case.get("inputs"), dict) else {}
         try:
-            coords = set(coordinate_arrays(schema, inputs, None))
+            coords = set(coordinate_arrays(schema, inputs, None,
+                                           refusal_subject=cid in refusal_subjects))
         except PrimaryEvidenceError:
             coords = set()
         initial = case.get("initial_state") if isinstance(case.get("initial_state"), dict) else {}

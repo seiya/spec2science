@@ -1146,9 +1146,8 @@ class EvaluationTest(unittest.TestCase):
             ([{**base, "axis": 2}], "axis must be an integer in [0, 2)"),
             ([{**base, "axis": True}], "axis must be an integer"),
             ([{**base, "axis": 0, "placement": "node"}], "placement must be one of"),
-            ([{**base, "axis": 0, "count": 2.5}], "not an integer"),
-            # a negative count is an axis of no cell (issue #788 §2), beside a state with cells
-            ([{**base, "axis": 0, "count": -1}], "does not match the captured state shape"),
+            ([{**base, "axis": 0, "count": 2.5}], "not a non-negative integer"),
+            ([{**base, "axis": 0, "count": -1}], "not a non-negative integer"),
             ([{**base, "axis": 0, "length": 0}], "not a positive number"),
             ([{**base, "axis": 0, "count": "inputs.grid.arrangement"}], "not a number"),
             ([{**base, "axis": 0, "count": "nx"}], "must be a number or inputs.<path>"),
@@ -1621,6 +1620,33 @@ class SchemaGateTest(unittest.TestCase):
         self.assertEqual(len(out), 1, out)
         self.assertIn("does not resolve in case 'b'", out[0])
         self.assertIn("inputs.grid.L_x", out[0])
+
+    def test_a_negative_count_is_refused_but_on_a_case_only_xfail_tests_target(self) -> None:
+        """Issue #788 §2 (Q3 a-i): a negative coordinate count is an axis of no cell on a case
+        only `xfail` tests target (`predicate_schema_context`'s ``refusal_cases``), and refused
+        at Compile on any other (an IR with no `drive` has no gate (c) to refuse it there)."""
+        coords = [{"name": "x", "axis": 0, "count": "inputs.grid.nx", "length": "inputs.grid.L_x",
+                   "placement": "cell_center"}]
+        ir = _ir([HMIN], coordinates=coords)
+        ir["case"]["test_case_set"][1]["inputs"]["grid"]["nx"] = -1
+
+        def v() -> list[str]:
+            cases = {c["case_id"]: c for c in ir["case"]["test_case_set"]}
+            return pe.validate_primary_predicate_schema(
+                [HMIN], case_ids=set(cases), test_ids=["t_mass", "t_sym"],
+                schema=pe.snapshot_schema(ir), cases=cases,
+                **{k: w for k, w in pe.predicate_schema_context(ir).items()
+                   if k == "refusal_cases"})
+        out = v()
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("does not resolve in case 'b'", out[0])
+        self.assertIn("not a non-negative integer", out[0])
+        for test in ir["io_contract"]["tests"]:
+            test["target_cases"] = [c for c in test["target_cases"] if c != "b"]
+        ir["io_contract"]["tests"].append(
+            {"test_id": "t_b", "expected_outcome": "xfail", "target_cases": ["b"]})
+        self.assertEqual(pe.predicate_schema_context(ir)["refusal_cases"], frozenset({"b"}))
+        self.assertEqual(v(), [])
 
     def test_time_variable_is_a_capture_name(self) -> None:
         self.assertEqual(self._v([{**HMIN, "expr": "final.t - initial.t + final.s"}]), [])
@@ -5342,7 +5368,8 @@ class DriveViolationsTest(unittest.TestCase):
         payload = pe.evaluate_case_inputs(ir)[cid]
         zero = pe.evaluate_case_inputs(self._xfail_only(self._zero_nx()))[cid]
         self.assertEqual(payload, {**zero, "inputs.grid.nx": -2})
-        self.assertIn("not an extent >= 0", "\n".join(self._v(self._zero_nx(-2))))
+        # on a pass case the coordinate count derived from `nx` is refused first, as on main
+        self.assertTrue(any("case 'b'" in v for v in self._v(self._zero_nx(-2))))
 
     def test_a_zero_extent_on_any_axis_of_a_pass_case_is_refused(self) -> None:   # (c)
         import yaml

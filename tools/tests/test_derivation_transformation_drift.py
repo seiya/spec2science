@@ -2725,12 +2725,14 @@ PINNED_EXECUTE: dict[str, str] = {
     "execute-27@f67159de": "f4d6b8456d14d0fb8e22c4e05d7a9855b4475d8dc51fa9987ce06227ca8bf006",
     # execute-27 re-pinned in place by issue #788 §2 PR-0: `tools/primary_evidence.py` takes a
     # dimension that evaluates below 0 as an axis of no element on a case only `xfail` tests
-    # target (`_extent_by`), and a coordinate count below 0 the same way. It only admits what
+    # target (`_extent_by`), and a coordinate count below 0 the same way (`coordinate_arrays`,
+    # which refuses one on any other case, as before). It only admits what
     # was refused, so every case file of an IR it admitted is the same.
-    # Measured: over the 280 `drive` IRs of `sample/workspace/ir/`, the SCALE Project's
-    # `workspace/ir/` and `tools/tests/data/drive_ir/`, `drive_violations` and
-    # `evaluate_case_inputs` are equal at main f67159de and at this change (34 refused alike).
-    "execute-27": "8f270846a6f8e95e13f2cd8f6e6d31f3c08095a9e7fd2be46d58f60039ccc343",
+    # Measured: over the 1011 IRs of `sample/workspace/ir/`, the SCALE Project's
+    # `workspace/ir/` and `tools/tests/data/drive_ir/`, `validate_primary_predicate_schema`
+    # (13 refused alike) and, on the 280 with `drive`, `drive_violations` and
+    # `evaluate_case_inputs` (34 refused alike) are equal at main f67159de and at this change.
+    "execute-27": "240eac511adb76890c25c4e2987698fbef2b36f87ad7797b3bf8f920708c4dbf",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3076,12 +3078,14 @@ PINNED_VERDICT: dict[str, str] = {
     "verdict-24@f67159de": "f559d27e709d5149311143958127bb74bb079d82afb42f380cab5a96f7a48b31",
     # verdict-24 re-pinned in place by issue #788 §2 PR-0, for the change its execute-27 entry
     # describes. The evaluator's only new reading is `coordinate_arrays` taking a count below 0
-    # as 0 cells, where it refused; the Compile gate refused such a count on every IR before
-    # this change (the same measurement), so no certified IR's record moves.
-    # Measured: over the 280 `drive` IRs of `sample/workspace/ir/`, the SCALE Project's
-    # `workspace/ir/` and `tools/tests/data/drive_ir/`, `drive_violations` and
-    # `evaluate_case_inputs` are equal at main f67159de and at this change (34 refused alike).
-    "verdict-24": "59743f586fcf13305e95cda8b227f8524b57d00f9a7a1dc5fc4e0417bceb6ae5",
+    # as 0 cells on a case only `xfail` tests target, where it refused; the Compile gate
+    # refused such a count on every IR before this change (the same measurement), so no
+    # certified IR's record moves.
+    # Measured: over the 1011 IRs of `sample/workspace/ir/`, the SCALE Project's
+    # `workspace/ir/` and `tools/tests/data/drive_ir/`, `validate_primary_predicate_schema`
+    # (13 refused alike) and, on the 280 with `drive`, `drive_violations` and
+    # `evaluate_case_inputs` (34 refused alike) are equal at main f67159de and at this change.
+    "verdict-24": "3c81379159b6606bac22cea10c6167f5ff128aaaf71128844f51afc554bcc2f3",
 }
 
 
