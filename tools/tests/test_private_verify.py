@@ -718,12 +718,13 @@ class StartupCheckTests(unittest.TestCase):
         from tools.tests.target_fixtures import SAMPLE_ROOT
 
         gpu = load_target_profile(SAMPLE_ROOT, "cpp_gpu")
-        # The re-validate's case (#788 c-7558268200): a local site that executes the device
-        # class, whose launch probes the device.
+        # A local site that executes the device class, whose launch probes the device.
         local_gpu = SitesConfig(sites={LOCAL_SITE: Site(LOCAL_SITE, ("cpu", "gpu"))})
+        # Both targets at a remote site. `cpp_gpu` there is the re-validate's case (#788
+        # c-7558268200): `sample/sites.yaml` maps it to a remote site.
         far = SitesConfig(sites={LOCAL_SITE: Site(LOCAL_SITE, ("cpu",)),
-                                 "far": Site("far", ("cpu",), host="h", workdir="/w")},
-                          targets={FORTRAN_CPU.target_id: "far"})
+                                 "far": Site("far", ("cpu", "gpu"), host="h", workdir="/w")},
+                          targets={FORTRAN_CPU.target_id: "far", gpu.target_id: "far"})
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             (repo / SPEC).mkdir(parents=True)
@@ -743,6 +744,7 @@ class StartupCheckTests(unittest.TestCase):
             self.assertIsNone(verdict(FORTRAN_CPU, local_gpu))
             for target, sites, said in ((gpu, local_gpu, "not confined"),
                                         (gpu, None, "cannot run"),
+                                        (gpu, far, "site far"),
                                         (FORTRAN_CPU, far, "site far")):
                 with self.subTest(target=target.target_id, said=said):
                     refused = verdict(target, sites)
