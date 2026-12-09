@@ -305,6 +305,10 @@ class CheckTests(_SuiteDir):
             "predicates[1] reads comparand.*": lambda d: d["predicates"].insert(1, _pred(
                 "p_face_pass", "cross_target_state_agreement", "p_face",
                 "maxabs(final.flux_adv - comparand.final.flux_adv)", "le", 1e-12)),
+            "predicates[2] reads comparand.*": lambda d: d["predicates"].insert(2, {
+                **_pred("p_face_pass", "cross_target_state_agreement", "p_face",
+                        "maxabs(final.flux_adv - c)", "le", 1e-12),
+                "bind": {"c": "comparand.final.flux_adv"}}),
             "inputs.nope": lambda d: d["predicates"][1].update(
                 expr="maxabs(final.flux_adv - inputs.nope)"),
             "cases[0] (p_face): a private case is no continuation case (the private cases":
@@ -372,6 +376,11 @@ class CheckTests(_SuiteDir):
         judging = ps.private_judging_ir(ps.private_run_ir(_flux_ir(), private), private)
         face = next(c for c in judging["case"]["test_case_set"] if c["case_id"] == "p_face")
         self.assertEqual(face["inputs"]["ref"]["flux_adv"], SECRET)
+        # Merged beside the case's own inputs, not in their place.
+        run_face = next(c for c in ps.private_run_ir(_flux_ir(), private)["case"]["test_case_set"]
+                        if c["case_id"] == "p_face")
+        self.assertEqual({k: v for k, v in face["inputs"].items() if k != "ref"},
+                         run_face["inputs"])
 
     def test_no_reference_value_reaches_the_run_ir_or_a_case_file_on_an_undriven_ir(self) -> None:
         public = _ir([])
@@ -469,6 +478,18 @@ class DigestTests(_SuiteDir):
         with self.assertRaises(ps.PrivateSuiteError) as cm:
             self.load()
         self.assertIn("cannot be read", str(cm.exception))
+
+    def test_swapping_two_files_of_one_name_in_two_directories_moves_the_digest(self) -> None:
+        """Controls in directories of their own hold sources of one name: a digest by file
+        name would not see the correct and a wrong control swap their contents."""
+        self.write(_flux_suite())
+        for sub, text in (("a", "correct\n"), ("b", "wrong\n")):
+            (self.dir / sub).mkdir()
+            (self.dir / sub / "model.src").write_text(text)
+        before = ps.suite_digest(self.dir)
+        (self.dir / "a" / "model.src").write_text("wrong\n")
+        (self.dir / "b" / "model.src").write_text("correct\n")
+        self.assertNotEqual(ps.suite_digest(self.dir), before)
 
     def test_a_control_source_and_a_file_s_path_are_members(self) -> None:
         self.write(_flux_suite())
