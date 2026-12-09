@@ -187,6 +187,18 @@ class LoadTests(_SuiteDir):
             "reference must be a mapping of case_id": lambda d: d.update(reference=[1]),
             "the names ['not-a-name'] are not identifiers":
                 lambda d: d["reference"]["p_face"].update({"not-a-name": 1.0}),
+            "drivers must be a mapping of language -> a path":
+                lambda d: d.update(drivers=["c.txt"]),
+            # A path that is not a string (or is empty) is the same finding, not a TypeError
+            # escaping `load` to the operator as a traceback (round 1).
+            "drivers must be a mapping of language ":
+                lambda d: d.update(drivers={LANG: 3}),
+            "drivers must be a mapping of language":
+                lambda d: d.update(drivers={LANG: ""}),
+            "drivers.lang_a: 'missing.txt' is not a file in the suite directory":
+                lambda d: d.update(drivers={LANG: "missing.txt"}),
+            "drivers.lang_a: '../x' must be a path relative":
+                lambda d: d.update(drivers={LANG: "../x"}),
         }
         for needle, change in probes.items():
             with self.subTest(needle=needle):
@@ -237,6 +249,18 @@ class LoadTests(_SuiteDir):
         self.assertEqual(len(ps.suite_digest(self.dir)), 64)
         self.assertEqual(self.load().controls[0].control_id, "correct")
 
+    def test_the_driver_of_the_target_s_language_is_read_and_another_s_is_not(self) -> None:
+        doc = _flux_suite()
+        doc["drivers"] = {LANG: "c.txt", "lang_b": "missing.txt"}
+        self.write(doc)
+        self.assertEqual(self.load().driver, "c.txt")
+        doc["drivers"] = {"lang_b": "c.txt"}
+        self.write(doc)
+        self.assertIsNone(self.load().driver)
+        del doc["drivers"]
+        self.write(doc)
+        self.assertIsNone(self.load().driver)
+
     def test_an_empty_reference_of_a_case_loads(self) -> None:
         """Nothing downstream needs a case's reference mapping to hold a name."""
         doc = _flux_suite()
@@ -255,7 +279,8 @@ class CheckTests(_SuiteDir):
     def check(self, doc: dict, ir: dict | None = None,
               kind: str = "component") -> ps.PrivateCases:
         self.write(doc)
-        return ps.check(self.load(), _flux_ir() if ir is None else ir, spec_kind=kind)
+        return ps.check(self.load(), _flux_ir() if ir is None else ir, spec_kind=kind,
+                        leaf_runner=False)
 
     def test_the_flux_suite_checks_and_its_refusal_cases_evaluate(self) -> None:
         """The prior trial's two refusal cases (no ghost cell, a zero `dt`) pass the host's
@@ -418,6 +443,91 @@ class CheckTests(_SuiteDir):
         rows, why = self_test.evaluate(self_test.dev_judging_ir(run, private.cases), rd.root,
                                        "json", "private")
         self.assertTrue(why is not None or rows[0]["status"] != "pass", (rows, why))
+
+
+class DriverTests(_SuiteDir):
+    """A suite declares a driver exactly on a node whose runner the leaf writes (`check`), and
+    the driver replaces the text of the bundle's runner (`driven`)."""
+
+    def suite(self, *, driver: bool) -> ps.Suite:
+        doc = _flux_suite()
+        if driver:
+            doc["drivers"] = {LANG: "c.txt"}
+        self.write(doc)
+        return self.load()
+
+    def test_a_driver_is_declared_exactly_where_the_leaf_writes_the_runner(self) -> None:
+        for leaf_runner, driver, needle in (
+                (True, False, "drivers.lang_a is not declared, and this node's runner is the "
+                              "leaf's"),
+                (False, True, "drivers.lang_a is declared, and this node's runner is rendered "
+                              "by the host")):
+            with self.subTest(leaf_runner=leaf_runner):
+                with self.assertRaises(ps.PrivateSuiteError) as cm:
+                    ps.check(self.suite(driver=driver), _flux_ir(), spec_kind="component",
+                             leaf_runner=leaf_runner)
+                self.assertTrue(any(needle in f for f in cm.exception.findings),
+                                cm.exception.findings)
+        for leaf_runner in (True, False):
+            with self.subTest(leaf_runner=leaf_runner, matched=True):
+                ps.check(self.suite(driver=leaf_runner), _flux_ir(), spec_kind="component",
+                         leaf_runner=leaf_runner)
+
+    def test_the_driver_replaces_the_runner_s_text_and_nothing_else(self) -> None:
+        doc = {"bundle_schema_version": "2.0.0", "files": [
+            {"logical_path": "m.f", "role": "model", "content": "model"},
+            {"logical_path": "r.f", "role": "runner", "content": "the leaf's runner"}]}
+        driven = ps.driven(self.suite(driver=True), doc)
+        self.assertEqual([(f["logical_path"], f["role"], f["content"]) for f in driven["files"]],
+                         [("m.f", "model", "model"), ("r.f", "runner", "c.txt\n")])
+        self.assertEqual(doc["files"][1]["content"], "the leaf's runner")
+        self.assertEqual(driven["bundle_schema_version"], "2.0.0")
+        self.assertEqual(ps.driven(self.suite(driver=False), doc), doc)
+
+    def test_a_bundle_without_one_runner_is_not_driven(self) -> None:
+        suite = self.suite(driver=True)
+        model = {"logical_path": "m.f", "role": "model", "content": "model"}
+        runner = {"logical_path": "r.f", "role": "runner", "content": "r"}
+        for files, count in (([model], 0), ([model, runner, {**runner, "logical_path": "s.f"}],
+                                            2)):
+            with self.subTest(count=count):
+                self.assertEqual(ps.driven(suite, {"files": files}),
+                                 f"the bundle holds {count} files of role 'runner'; the "
+                                 f"suite's driver replaces exactly one")
+
+    def test_a_driver_that_does_not_decode_is_not_driven(self) -> None:
+        suite = self.suite(driver=True)
+        (self.dir / "c.txt").write_bytes(b"\xff\xfe")
+        why = ps.driven(suite, {"files": [{"logical_path": "r.f", "role": "runner",
+                                           "content": "r"}]})
+        self.assertIn("the driver 'c.txt' does not read (UnicodeDecodeError", why)
+
+
+class SampleSuitesTests(unittest.TestCase):
+    """The suites the sample Project declares (#788 §2 PR-4) load for every language their
+    controls name. Checking them needs the certified IR, which is the operator's workspace;
+    their calibration on the real toolchain is the PR's record."""
+
+    def test_each_sample_suite_loads(self) -> None:
+        from tools.tests.target_fixtures import SAMPLE_ROOT
+        found = sorted(p.parent.relative_to(SAMPLE_ROOT).as_posix()
+                       for p in (SAMPLE_ROOT / "spec").rglob(ps.SUITE_DIR) if p.is_dir())
+        self.assertEqual([f.rsplit("/", 1)[1] for f in found], [
+            "dynamics_advdiff_flux_1d_upwind_center2",
+            "dynamics_shallow_water_source_2d_coriolis", "harness_fortran_cpu"])
+        for spec_ref in found:
+            languages = yaml.safe_load(
+                (SAMPLE_ROOT / spec_ref / ps.SUITE_DIR / ps.SUITE_FILE).read_text())["controls"]
+            for language in languages:
+                with self.subTest(spec_ref=spec_ref, language=language):
+                    suite = ps.load(SAMPLE_ROOT, spec_ref, language)
+                    self.assertEqual(suite.driver is not None,
+                                     spec_ref.startswith("spec/infrastructure/"))
+                    if suite.driver is None:
+                        # A Compile may write a drive-bearing node's `drive.step` as a list,
+                        # and `check_case_subset` then refuses a case with no `drive_as`.
+                        self.assertTrue(all(c.get("drive_as") for c in suite.cases),
+                                        spec_ref)
 
 
 class JudgingPublicRefusalTests(unittest.TestCase):

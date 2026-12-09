@@ -1,0 +1,30 @@
+bundle_schema_version: 2.0.0
+optimization_unit:
+  members:
+  - component/dynamics_shallow_water_source_2d_coriolis@0.2.0
+files:
+- logical_path: dynamics_shallow_water_source_2d_coriolis_model.f90
+  role: model
+  language: fortran
+  member_node_key: component/dynamics_shallow_water_source_2d_coriolis@0.2.0
+  modules:
+  - dynamics_shallow_water_source_2d_coriolis_model
+entrypoints:
+- symbol: dynamics_shallow_water_source_2d_coriolis__apply
+  kind: operation
+  node_key: component/dynamics_shallow_water_source_2d_coriolis@0.2.0
+  defined_in: dynamics_shallow_water_source_2d_coriolis_model.f90
+  module: dynamics_shallow_water_source_2d_coriolis_model
+target_lowering_plan:
+  precision:
+    storage: float64
+    compute: float64
+  state_residency: host
+  parallelization:
+    model: openmp
+    loops:
+    - Interior cell loops j = 1..ny and i = 1..nx in apply
+    collapse: 2
+    schedule: static
+capability_requirements:
+- sync_single_case@1

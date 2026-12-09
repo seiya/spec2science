@@ -12066,6 +12066,11 @@ class Conductor:
                     outcomes[control.control_id] = {"stage": "contract", "ok": False,
                                                     "findings": f"{violation[0]}: {violation[1]}"}
                     continue
+                doc = private_suite.driven(suite, doc)
+                if isinstance(doc, str):
+                    outcomes[control.control_id] = {"stage": "assemble", "ok": False,
+                                                    "findings": doc}
+                    continue
                 src = work / "src"
                 self._private_suite_tree(refs, doc, run_ir, src)
                 outcomes[control.control_id] = self._private_suite_score(
@@ -12114,7 +12119,8 @@ class Conductor:
         suite = private_suite.load(self.repo_root, refs.spec_path,
                                    str(self.target.toolchain["language"]))
         private = private_suite.check(
-            suite, public_ir, spec_kind=_ir_catalog_spec_kind(self.repo_root, public_ir))
+            suite, public_ir, spec_kind=_ir_catalog_spec_kind(self.repo_root, public_ir),
+            leaf_runner=not self._conductor_authors_runner(refs))
         return suite, private
 
     def _private_suite_calibration_stop(self, refs: NodeRefs,
@@ -12164,8 +12170,9 @@ class Conductor:
         `private_suite_unconfined` (the target's runs are not confined here, #788 Q6 a),
         `private_suite_invalid` (the suite does not load or check against the certified IR),
         `private_suite_error` (a host precondition of the calibration or the scoring: the
-        closure's staging, the runner's render, the certified source not building in the
-        scoring tree), `private_suite_calibration_failed` (the kept or computed calibration
+        closure's staging, the runner's render — or, on a node whose runner the leaf writes,
+        the suite's driver in its place (`private_suite.driven`) — the certified source not
+        building in the scoring tree), `private_suite_calibration_failed` (the kept or computed calibration
         does not calibrate the suite), and `private_suite_fail` (the candidate — the certified
         source, rebuilt with the suite's cases and run confined, `_private_suite_score` — does
         not run, cannot be evaluated, or misses a private test). Every one is held for the
@@ -12228,6 +12235,9 @@ class Conductor:
             return failed("private_suite_error", f"scoring: the certified source under "
                                                  f"{refs.source_dir()}/src does not read "
                                                  f"({type(exc).__name__}: {exc})")
+        doc = private_suite.driven(suite, doc)
+        if isinstance(doc, str):
+            return failed("private_suite_error", f"scoring: {doc}")
         try:
             # The closure the calibration was computed against: its key holds each member's
             # certified source, so a kept record names the closure current now.
@@ -12247,7 +12257,9 @@ class Conductor:
         record["unmet"] = list(outcome.get("unmet") or ())
         if outcome.get("stage") == "build":
             # The source Build certified does not build in the scoring tree: the host's tree,
-            # not the candidate, is what differs.
+            # not the candidate, is what differs — the rendered runner, or on a driven node the
+            # suite's driver, which the operator owns (a driver that needs more of the model
+            # than its published interface is the suite's to repair).
             return failed("private_suite_error", f"scoring: {outcome.get('findings')}")
         if not private_suite.scored(outcome):
             return failed("private_suite_fail", str(outcome.get("findings")))

@@ -191,7 +191,7 @@ class _Node(unittest.TestCase):
 
     def private(self) -> tuple[ps.Suite, ps.PrivateCases]:
         suite = ps.load(self.repo, SPEC, LANG)
-        return suite, ps.check(suite, self.ir, spec_kind="problem")
+        return suite, ps.check(suite, self.ir, spec_kind="problem", leaf_runner=False)
 
 
 class ScoreTests(_Node):
@@ -635,7 +635,8 @@ class CalibrationInputsTests(unittest.TestCase):
 class CalibrateSuiteCliTests(unittest.TestCase):
     """`tools/calibrate_suite.py`'s refusals, in the order it asks them."""
 
-    #: A sample node no suite is planned for (#788 §2 PR-4 adds them to flux and the harness).
+    #: A sample node that declares no suite (#788 §2 PR-4 gave one to flux, coriolis and the
+    #: CPU harness).
     NODE = "spec/component/numerics/linear_algebra/dense_solve_lu"
 
     def test_a_node_without_a_suite_is_refused(self) -> None:
@@ -682,22 +683,35 @@ class CalibrateSuiteCliTests(unittest.TestCase):
         self.assertEqual((caught.exception.reason, caught.exception.detail),
                          ("private_suite_invalid", "a; b"))
 
-    def calibrate_with(self, calibrate_private_suite) -> dict[str, Any]:
+    def calibrate_with(self, calibrate_private_suite, *, check=None) -> dict[str, Any]:
         """`calibrate` up to the conductor's calibration, which `calibrate_private_suite`
-        replaces (handed the call's agent-run id)."""
+        replaces (handed the call's agent-run id); `check` is the `private_suite.check` the
+        call reaches."""
         from tools import calibrate_suite
         suite = mock.Mock()
+        check = check or mock.Mock()
         with mock.patch.object(ps, "declared", return_value=True), \
                 mock.patch("tools.orchestration_runtime._certified_ir_candidate",
                            return_value="i1"), \
                 mock.patch.object(wc.Conductor, "_private_suite_unconfined",
                                   return_value=None), \
                 mock.patch.object(ps, "load", return_value=suite), \
-                mock.patch.object(ps, "check", return_value=mock.Mock()), \
+                mock.patch.object(ps, "check", check), \
                 mock.patch.object(wc.Conductor, "calibrate_private_suite",
                                   side_effect=lambda refs, arid, *a, **k:
                                   calibrate_private_suite(arid)):
             return calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+
+    def test_the_suite_is_checked_with_whether_the_leaf_writes_the_runner(self) -> None:
+        """The CLI asks the conductor's question (`_conductor_authors_runner`), so a harness
+        suite with a driver is not refused here while the workflow accepts it (round 2)."""
+        for authors, leaf_runner in ((True, False), (False, True)):
+            with self.subTest(authors=authors):
+                check = mock.Mock()
+                with mock.patch.object(wc.Conductor, "_conductor_authors_runner",
+                                       return_value=authors):
+                    self.calibrate_with(lambda arid: {"agent_run_id": arid}, check=check)
+                self.assertEqual(check.call_args.kwargs["leaf_runner"], leaf_runner)
 
     def test_a_record_read_back_is_marked_kept(self) -> None:
         self.assertFalse(self.calibrate_with(lambda arid: {"agent_run_id": arid})["kept"])
@@ -819,6 +833,98 @@ class CalibrationFindingsTests(unittest.TestCase):
                 self.assertEqual(len(findings), 1, findings)
                 self.assertIn(f"'correct' did not reach its tests (stage {stage})",
                               findings[0])
+
+
+RUNNER = "x_runner.f90"
+
+
+class _LeafRunner(_Calibrating):
+    """A node whose runner the leaf writes, as a harness's is: each bundle holds a model and a
+    runner, and the suite declares the driver the scoring builds in place of the runner. The
+    replaced build makes the binary from the tree's runner, one step short when the model
+    says SHORT; each bundle's own runner exits 3 (`_CRASH`), so a scoring that built it would
+    not reach its tests."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        patcher = mock.patch.object(self.conductor, "_conductor_authors_runner",
+                                    return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def compile_project(self, args: dict[str, Any]) -> dict[str, Any]:
+        self.builds.append(dict(args))
+        src = Path(args["project_dir"])
+        runner = (src / RUNNER).read_text()
+        if "SHORT" in (src / MODEL).read_text():
+            runner = runner.replace('n, dt, t0, every = d["inputs.n_step"]',
+                                    'n, dt, t0, every = d["inputs.n_step"] - 1')
+        bin_dir = next(Path(a.split("=", 1)[1]) for a in args["extra_args"]
+                       if a.startswith("BINDIR="))
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        (bin_dir / f"{self.refs.spec_id}_runner").write_text(runner)
+        return {"ok": True, "return_code": 0, "stdout": "", "stderr": "",
+                "command_id": f"build-{len(self.builds)}"}
+
+    def write_suite(self, doc: dict[str, Any] | None = None,
+                    controls: dict[str, str] | None = None, *,
+                    roles: tuple[str, ...] = ("model", "runner")) -> Path:
+        doc = doc or _suite_doc()
+        doc.setdefault("drivers", {LANG: "driver.py"})
+        doc["controls"] = {LANG: [
+            {"id": "correct", "sources": [f"correct/{n}" for n in ("bundle.yaml", MODEL, RUNNER)]},
+            {"id": "short", "sources": [f"short/{n}" for n in ("bundle.yaml", MODEL, RUNNER)],
+             "fails": ["p_u"]}]}
+        directory = self.repo / SPEC / ps.SUITE_DIR
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / ps.SUITE_FILE).write_text(yaml.safe_dump(doc))
+        (directory / "driver.py").write_text(_LOOP_RUNNER)
+        manifest = yaml.safe_dump({"files": [{"logical_path": name, "role": role} for name, role
+                                             in zip((MODEL, RUNNER), roles)]})
+        for cid, model in (controls or {"correct": "model", "short": "SHORT"}).items():
+            (directory / cid).mkdir(exist_ok=True)
+            (directory / cid / "bundle.yaml").write_text(manifest)
+            (directory / cid / MODEL).write_text(model)
+            (directory / cid / RUNNER).write_text(_CRASH)
+        return directory
+
+    def private(self) -> tuple[ps.Suite, ps.PrivateCases]:
+        suite = ps.load(self.repo, SPEC, LANG)
+        return suite, ps.check(suite, self.ir, spec_kind="problem", leaf_runner=True)
+
+
+class LeafRunnerCalibrateTests(_LeafRunner):
+    """`calibrate_private_suite` on a node whose runner the leaf writes (#788 decision
+    2026-12-09, PR-4): each control's model is built with the suite's driver."""
+
+    def test_each_control_is_built_with_the_driver_in_place_of_its_runner(self) -> None:
+        self.write_suite()
+        record = self.calibrate()
+        self.assertEqual((record["ok"], record["findings"]), (True, []), record)
+        self.assertEqual([(c["id"], c["stage"], c["unmet"]) for c in record["controls"]],
+                         [("correct", "tests", []), ("short", "tests", ["p_u"])])
+
+    def test_a_control_with_no_runner_to_replace_does_not_lay_out(self) -> None:
+        self.write_suite(roles=("model", "helper"))
+        record = self.calibrate()
+        self.assertEqual([c["stage"] for c in record["controls"]], ["assemble", "assemble"])
+        self.assertIn("the bundle holds 0 files of role 'runner'",
+                      record["controls"][0]["findings"])
+        self.assertEqual(self.builds, [])
+
+    def test_the_conductor_asks_whether_the_leaf_writes_the_runner(self) -> None:
+        """`_private_suite_checked` hands `check` the conductor's own answer."""
+        self.write_suite()
+        ir_dir = self.repo / self.refs.ir_ref
+        with mock.patch.object(ps, "check", return_value="checked") as check:
+            self.conductor._private_suite_checked(self.refs)
+        self.assertIs(check.call_args.kwargs["leaf_runner"], True)
+        self.assertTrue((ir_dir / "spec.ir.yaml").is_file())
+        with mock.patch.object(self.conductor, "_conductor_authors_runner",
+                               return_value=True), \
+                mock.patch.object(ps, "check", return_value="checked") as check:
+            self.conductor._private_suite_checked(self.refs)
+        self.assertIs(check.call_args.kwargs["leaf_runner"], False)
 
 
 class PrivateSuiteTreeTests(unittest.TestCase):

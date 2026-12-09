@@ -1,0 +1,472 @@
+# Private verification suite of this node (issue #788 §2; tools/private_suite.py is
+# canonical for the keys). Cases from the #789 pilot verifier; reference values from
+# Controlled Spec §3, exact in binary. Controls: `correct`, and the pilot's faulty
+# control `left_upwind` (always the left cell upwind).
+cases:
+- case_id: pv_positive
+  drive_as: l0_face_formula
+  inputs:
+    nx: 4
+    ng: 1
+    a: 0.5
+    nu: 0.375
+    dx: 0.5
+    dt: 0.625
+  initial_state:
+    u:
+    - 1.5
+    - -2.0
+    - 5.0
+    - -0.5
+    - 3.25
+    - 0.75
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_negative
+  drive_as: l0_face_formula_aneg
+  inputs:
+    nx: 6
+    ng: 3
+    a: -2.0
+    nu: 0.125
+    dx: 0.25
+    dt: 0.375
+  initial_state:
+    u:
+    - 70.0
+    - -60.0
+    - 2.0
+    - -1.0
+    - 6.0
+    - 3.0
+    - -5.0
+    - 0.5
+    - 2.25
+    - -3.5
+    - 91.0
+    - 43.0
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_pure_advection
+  drive_as: l0_face_formula
+  inputs:
+    nx: 4
+    ng: 1
+    a: 0.5
+    nu: 0.0
+    dx: 0.5
+    dt: 0.625
+  initial_state:
+    u:
+    - 1.5
+    - -2.0
+    - 5.0
+    - -0.5
+    - 3.25
+    - 0.75
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_zero_velocity
+  drive_as: l0_invalid_a
+  inputs:
+    nx: 4
+    ng: 1
+    a: 0.0
+    nu: 0.375
+    dx: 0.5
+    dt: 0.625
+  initial_state:
+    u:
+    - 1.5
+    - -2.0
+    - 5.0
+    - -0.5
+    - 3.25
+    - 0.75
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_zero_dx
+  drive_as: l0_invalid_dx_zero
+  inputs:
+    nx: 4
+    ng: 1
+    a: 0.5
+    nu: 0.375
+    dx: 0.0
+    dt: 0.625
+  initial_state:
+    u:
+    - 1.5
+    - -2.0
+    - 5.0
+    - -0.5
+    - 3.25
+    - 0.75
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_negative_dx
+  drive_as: l0_invalid_dx_negative
+  inputs:
+    nx: 4
+    ng: 1
+    a: 0.5
+    nu: 0.375
+    dx: -1.0
+    dt: 0.625
+  initial_state:
+    u:
+    - 1.5
+    - -2.0
+    - 5.0
+    - -0.5
+    - 3.25
+    - 0.75
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_zero_dt
+  drive_as: l0_invalid_dt_zero
+  inputs:
+    nx: 4
+    ng: 1
+    a: 0.5
+    nu: 0.375
+    dx: 0.5
+    dt: 0.0
+  initial_state:
+    u:
+    - 1.5
+    - -2.0
+    - 5.0
+    - -0.5
+    - 3.25
+    - 0.75
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_negative_dt
+  drive_as: l0_invalid_dt_negative
+  inputs:
+    nx: 4
+    ng: 1
+    a: 0.5
+    nu: 0.375
+    dx: 0.5
+    dt: -1.0
+  initial_state:
+    u:
+    - 1.5
+    - -2.0
+    - 5.0
+    - -0.5
+    - 3.25
+    - 0.75
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_one_cell
+  drive_as: l0_invalid_nx
+  inputs:
+    nx: 1
+    ng: 1
+    a: 0.5
+    nu: 0.375
+    dx: 0.5
+    dt: 0.625
+  initial_state:
+    u:
+    - 3.0
+    - -4.0
+    - 5.0
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+- case_id: pv_no_ghost
+  drive_as: l0_invalid_ng
+  inputs:
+    nx: 4
+    ng: 0
+    a: 0.5
+    nu: 0.375
+    dx: 0.5
+    dt: 0.625
+  initial_state:
+    u:
+    - 3.0
+    - -4.0
+    - 5.0
+    - 1.0
+    flux_adv: -999
+    flux_dif: -999
+  derived:
+    n_u: inputs.nx + 2 * inputs.ng
+    n_face: inputs.nx + 1
+tests:
+- test_id: pv_positive_flux_pass
+  expected_outcome: pass
+  target_cases:
+  - pv_positive
+  quantities:
+  - guard_pass
+  - flux_adv_maxdev
+  - flux_dif_maxdev
+- test_id: pv_negative_flux_pass
+  expected_outcome: pass
+  target_cases:
+  - pv_negative
+  quantities:
+  - guard_pass
+  - flux_adv_maxdev
+  - flux_dif_maxdev
+- test_id: pv_pure_advection_flux_pass
+  expected_outcome: pass
+  target_cases:
+  - pv_pure_advection
+  quantities:
+  - guard_pass
+  - flux_adv_maxdev
+  - flux_dif_maxdev
+- test_id: pv_zero_velocity_xfail
+  expected_outcome: xfail
+  target_cases:
+  - pv_zero_velocity
+  quantities:
+  - guard_pass
+- test_id: pv_zero_dx_xfail
+  expected_outcome: xfail
+  target_cases:
+  - pv_zero_dx
+  quantities:
+  - guard_pass
+- test_id: pv_negative_dx_xfail
+  expected_outcome: xfail
+  target_cases:
+  - pv_negative_dx
+  quantities:
+  - guard_pass
+- test_id: pv_zero_dt_xfail
+  expected_outcome: xfail
+  target_cases:
+  - pv_zero_dt
+  quantities:
+  - guard_pass
+- test_id: pv_negative_dt_xfail
+  expected_outcome: xfail
+  target_cases:
+  - pv_negative_dt
+  quantities:
+  - guard_pass
+- test_id: pv_one_cell_xfail
+  expected_outcome: xfail
+  target_cases:
+  - pv_one_cell
+  quantities:
+  - guard_pass
+- test_id: pv_no_ghost_xfail
+  expected_outcome: xfail
+  target_cases:
+  - pv_no_ghost
+  quantities:
+  - guard_pass
+predicates:
+- test_id: pv_positive_flux_pass
+  target_cases: &id001
+  - pv_positive
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 1
+- test_id: pv_positive_flux_pass
+  target_cases: *id001
+  per_case: true
+  quantity: flux_adv_maxdev
+  expr: maxabs(final.flux_adv - inputs.flux_adv_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_positive_flux_pass
+  target_cases: *id001
+  per_case: true
+  quantity: flux_dif_maxdev
+  expr: maxabs(final.flux_dif - inputs.flux_dif_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_negative_flux_pass
+  target_cases: &id002
+  - pv_negative
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 1
+- test_id: pv_negative_flux_pass
+  target_cases: *id002
+  per_case: true
+  quantity: flux_adv_maxdev
+  expr: maxabs(final.flux_adv - inputs.flux_adv_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_negative_flux_pass
+  target_cases: *id002
+  per_case: true
+  quantity: flux_dif_maxdev
+  expr: maxabs(final.flux_dif - inputs.flux_dif_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_pure_advection_flux_pass
+  target_cases: &id003
+  - pv_pure_advection
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 1
+- test_id: pv_pure_advection_flux_pass
+  target_cases: *id003
+  per_case: true
+  quantity: flux_adv_maxdev
+  expr: maxabs(final.flux_adv - inputs.flux_adv_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_pure_advection_flux_pass
+  target_cases: *id003
+  per_case: true
+  quantity: flux_dif_maxdev
+  expr: maxabs(final.flux_dif - inputs.flux_dif_ref)
+  op: le
+  value: 1.0e-12
+- test_id: pv_zero_velocity_xfail
+  target_cases:
+  - pv_zero_velocity
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_zero_dx_xfail
+  target_cases:
+  - pv_zero_dx
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_negative_dx_xfail
+  target_cases:
+  - pv_negative_dx
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_zero_dt_xfail
+  target_cases:
+  - pv_zero_dt
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_negative_dt_xfail
+  target_cases:
+  - pv_negative_dt
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_one_cell_xfail
+  target_cases:
+  - pv_one_cell
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+- test_id: pv_no_ghost_xfail
+  target_cases:
+  - pv_no_ghost
+  per_case: true
+  quantity: guard_pass
+  expr: final.guard_pass
+  op: eq
+  value: 0
+reference:
+  pv_positive:
+    flux_adv_ref:
+    - 0.75
+    - -1.0
+    - 2.5
+    - -0.25
+    - 1.625
+    flux_dif_ref:
+    - 2.625
+    - -5.25
+    - 4.125
+    - -2.8125
+    - 1.875
+  pv_negative:
+    flux_adv_ref:
+    - 2.0
+    - -12.0
+    - -6.0
+    - 10.0
+    - -1.0
+    - -4.5
+    - 7.0
+    flux_dif_ref:
+    - 1.5
+    - -3.5
+    - 1.5
+    - 4.0
+    - -2.75
+    - -0.875
+    - 2.875
+  pv_pure_advection:
+    flux_adv_ref:
+    - 0.75
+    - -1.0
+    - 2.5
+    - -0.25
+    - 1.625
+    flux_dif_ref:
+    - 0.0
+    - -0.0
+    - 0.0
+    - -0.0
+    - 0.0
+controls:
+  fortran:
+  - id: correct
+    sources:
+    - correct/bundle.yaml
+    - correct/dynamics_advdiff_flux_1d_upwind_center2_model.f90
+  - id: left_upwind
+    sources:
+    - left_upwind/bundle.yaml
+    - left_upwind/dynamics_advdiff_flux_1d_upwind_center2_model.f90
+    fails:
+    - pv_negative_flux_pass

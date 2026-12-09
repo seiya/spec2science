@@ -671,7 +671,13 @@ PINNED_CALIBRATION: dict[str, str] = {
     "calibration-1@8f86af00": "9fe10e46c00fe32268ef1b05f6630a451a3b0a32e8dcc188dea95010cae1e00f",
     # Re-pinned in place by #788 §2 PR-3: `calibrate_private_suite` removes the controls'
     # scratch when it ends, which changes nothing a calibration records.
-    "calibration-1": "eca9b58b3a8d2aaf42fa7ddc6f399b2231abcbc867113c06d87642852a682c75",
+    "calibration-1@115bd93f": "eca9b58b3a8d2aaf42fa7ddc6f399b2231abcbc867113c06d87642852a682c75",
+    # Re-pinned in place by #788 §2 PR-4: a suite may declare `drivers`, the runner a scoring
+    # builds in place of the bundle's on a node whose runner the leaf writes (`driven`), and
+    # `check` requires one there and refuses one elsewhere. A suite that declares none is
+    # calibrated as before, and no suite on main 115bd93f declares one: no node declared a
+    # suite there, so no calibration it kept is computed differently.
+    "calibration-1": "21275f6a808cdf9b1a869aa2d071d06d493627042bcdc43fc327114e36f8e341",
 }
 
 
@@ -2809,7 +2815,13 @@ PINNED_EXECUTE: dict[str, str] = {
     # `source`, `private_suite`, `private_scoring` and `dependencies`. New rows: the substep's
     # body (it lays out the certified `src/` byte for byte), record and suite check. (New on
     # this branch, so re-pinned in place by its review rounds.)
-    "execute-28": "f5222ed586c9c38330c0f129650681622f7ce20923613f645da5c73b2abaec3e",
+    "execute-28@115bd93f": "f5222ed586c9c38330c0f129650681622f7ce20923613f645da5c73b2abaec3e",
+    # execute-28 re-pinned in place by issue #788 §2 PR-4: `private_verify` scores the certified
+    # bundle with the suite's driver in place of its runner (`private_suite.driven`), and the
+    # suite check is handed whether the leaf writes the runner. A node without a suite, or
+    # with one that declares no driver, is scored as before; no node declared a suite at main
+    # 115bd93f, so no record it certified is computed differently.
+    "execute-28": "169aaf41a5592400fe91cb2cb5704ff9d7d303f997eb814c36d07a4a3380501a",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
