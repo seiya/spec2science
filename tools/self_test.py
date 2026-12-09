@@ -164,16 +164,40 @@ def dev_judging_ir(run: Mapping[str, Any], dev: DevCases) -> dict[str, Any]:
 
 def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
                     spec_kind: str | None) -> DevCases | list[str]:
-    """The development cases `text` declares, checked by the checkers `Compile.static` runs on
-    a case, a test and a predicate (`validate_pipeline_semantics._validate_tests_and_predicates`)
-    over the run IR (`run_ir`) — or the findings. The format is a subset of the IR:
-    `cases` (`case.test_case_set` entries; on an IR whose `drive.step` is a list, each with
-    `drive_as: <public base case_id>`, naming the entry that runs it),
-    `tests` (`io_contract.tests` entries) and `predicates` (`io_contract.predicates` entries).
-    The checkers are handed the development cases as the cases a development test may target,
-    so a test of a public case is refused, and the run IR's duplicate-id check refuses a
-    case id a public case holds. A development test's id is new, so a row names one test, and
-    a development case is no continuation."""
+    """The development cases `text` declares, checked by `check_case_subset` — or the
+    findings. The format is a subset of the IR: `cases` (`case.test_case_set` entries; on an
+    IR whose `drive.step` is a list, each with `drive_as: <public base case_id>`, naming the
+    entry that runs it), `tests` (`io_contract.tests` entries) and `predicates`
+    (`io_contract.predicates` entries)."""
+    try:
+        loaded = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        return [f"{DEV_CASES_NAME} is not valid YAML: {exc}"]
+    if not isinstance(loaded, dict) or not set(loaded) <= _DEV_KEYS:
+        return [f"{DEV_CASES_NAME} must be a mapping of {sorted(_DEV_KEYS)}"]
+    return check_case_subset(loaded.get("cases") or [], loaded.get("tests") or [],
+                             loaded.get("predicates") or [], public_ir,
+                             spec_kind=spec_kind, name=DEV_CASES_NAME)
+
+
+def check_case_subset(raw_cases: Any, tests: Any, predicates: Any,
+                      public_ir: Mapping[str, Any], *, spec_kind: str | None, name: str,
+                      noun: str = "development",
+                      judging_inputs: Mapping[str, Mapping[str, Any]] | None = None,
+                      ) -> DevCases | list[str]:
+    """Cases, tests and predicates added to `public_ir` (the development cases, and the
+    private suite's, `tools/private_suite.py`), checked by the checkers `Compile.static` runs
+    on a case, a test and a predicate (`validate_pipeline_semantics._validate_tests_and_predicates`)
+    over the run IR (`run_ir`) — or the findings, each prefixed with `name` (and calling the
+    added cases and tests `noun` ones where a finding names them). The checkers are
+    handed the added cases as the cases an added test may target, so a test of a public case
+    is refused, and the run IR's duplicate-id check refuses a case id a public case holds. An
+    added test's id is new, so a row names one test, and an added case is no continuation.
+
+    `judging_inputs` (case_id -> a mapping of input names) is added to those cases' `inputs`
+    for the predicate check alone: values the judging IR carries and the run IR does not (the
+    private suite's `reference`), so a predicate may read them and the case inputs the
+    candidate is handed are evaluated without them."""
     from tools.primary_evidence import (
         PrimaryEvidenceError,
         _has_drive,
@@ -189,18 +213,9 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
     from tools.runner_ir import RenderError, case_ids
     from tools.verdict_evaluator import validate_tests_schema
 
-    try:
-        loaded = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        return [f"{DEV_CASES_NAME} is not valid YAML: {exc}"]
-    if not isinstance(loaded, dict) or not set(loaded) <= _DEV_KEYS:
-        return [f"{DEV_CASES_NAME} must be a mapping of {sorted(_DEV_KEYS)}"]
-    raw_cases = loaded.get("cases") or []
-    tests = loaded.get("tests") or []
-    predicates = loaded.get("predicates") or []
     if not (isinstance(raw_cases, list) and isinstance(tests, list)
             and isinstance(predicates, list)):
-        return [f"{DEV_CASES_NAME}: cases, tests and predicates must each be a list"]
+        return [f"{name}: cases, tests and predicates must each be a list"]
     findings: list[str] = []
     public_ids = set(base_case_ids(dict(public_ir)))
     drive = public_ir.get("drive")
@@ -208,7 +223,7 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
     cases: list[dict[str, Any]] = []
     drive_as: dict[str, str] = {}
     for index, raw in enumerate(raw_cases):
-        where = f"{DEV_CASES_NAME}: cases[{index}]"
+        where = f"{name}: cases[{index}]"
         if not isinstance(raw, dict) or not isinstance(raw.get("case_id"), str):
             findings.append(f"{where} must be a mapping with a case_id")
             continue
@@ -223,8 +238,8 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
         if is_continuation(raw):
             # The development cases run in one first pass, which writes no case file for a
             # continuation: the leaf's binary would fail on a case it was never handed.
-            findings.append(f"{where} ({cid}): a development case is no continuation case "
-                            f"(the development cases run in the first pass only)")
+            findings.append(f"{where} ({cid}): a {noun} case is no continuation case "
+                            f"(the {noun} cases run in the first pass only)")
             continue
         case = {k: copy.deepcopy(v) for k, v in raw.items() if k != DRIVE_AS_KEY}
         cases.append(case)
@@ -237,7 +252,7 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
     try:
         case_ids(ir)
     except RenderError as exc:
-        findings.append(f"{DEV_CASES_NAME}: {exc}")
+        findings.append(f"{name}: {exc}")
     dev_ids = set(dev.case_ids)
     public_test_ids = {str(t.get("test_id")).strip()
                        for t in ((public_ir.get("io_contract") or {}).get("tests") or [])
@@ -247,19 +262,26 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
                 and t["test_id"].strip()]
     clash = sorted(set(test_ids) & public_test_ids)
     if clash:
-        findings.append(f"{DEV_CASES_NAME}: test_id(s) {clash} are public tests'; a "
-                        f"development test needs an id of its own")
+        findings.append(f"{name}: test_id(s) {clash} are public tests'; a "
+                        f"{noun} test needs an id of its own")
     for msg in validate_tests_schema(tests, case_ids=dev_ids, test_ids=test_ids):
-        findings.append(f"{DEV_CASES_NAME}: {msg}")
+        findings.append(f"{name}: {msg}")
     if spec_kind and _has_drive(ir):
         for msg in drive_violations(ir, kind=spec_kind):
-            findings.append(f"{DEV_CASES_NAME}: {msg}")
+            findings.append(f"{name}: {msg}")
     else:
         try:
             evaluate_case_inputs(ir)
         except PrimaryEvidenceError as exc:
-            findings.append(f"{DEV_CASES_NAME}: the case inputs do not evaluate ({exc})")
+            findings.append(f"{name}: the case inputs do not evaluate ({exc})")
     dev_by_id = {str(c["case_id"]).strip(): c for c in cases}
+    for cid, extra in (judging_inputs or {}).items():
+        if cid in dev_by_id:
+            case = copy.deepcopy(dev_by_id[cid])
+            inputs = case.get("inputs")
+            case["inputs"] = {**(inputs if isinstance(inputs, dict) else {}),
+                              **copy.deepcopy(dict(extra))}
+            dev_by_id[cid] = case
     context = predicate_schema_context(ir)
     for msg in validate_primary_predicate_schema(
             predicates, case_ids=dev_ids, test_ids=test_ids, schema=snapshot_schema(ir),
@@ -269,12 +291,12 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
                                and isinstance(t.get("test_id"), str)
                                and isinstance(t.get("target_cases"), list)},
             **context):
-        findings.append(f"{DEV_CASES_NAME}: {msg}")
+        findings.append(f"{name}: {msg}")
     reads = context["reads"]
     if reads is None and not _has_drive(ir):
         reads = set()
     for msg in quantity_violations(tests, predicates, reads):
-        findings.append(f"{DEV_CASES_NAME}: {msg}")
+        findings.append(f"{name}: {msg}")
     return findings or dev
 
 
