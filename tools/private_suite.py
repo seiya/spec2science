@@ -128,9 +128,15 @@ def suite_digest(directory: str | Path) -> str:
     entries = sorted(
         ((Path(base) / name).relative_to(root).as_posix(),
          hashlib.sha256((Path(base) / name).read_bytes()).hexdigest())
-        for base, _dirs, names in os.walk(root) for name in names
+        for base, _dirs, names in os.walk(root, onerror=_raise) for name in names
         if (Path(base) / name).is_file())
     return hashlib.sha256(json.dumps(entries, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _raise(exc: OSError) -> None:
+    """`os.walk`'s `onerror`: a directory it cannot list fails the digest rather than
+    leaving its files out of it."""
+    raise exc
 
 
 def _strings(value: Any, what: str, findings: list[str], *, nonempty: bool) -> tuple[str, ...]:
@@ -252,8 +258,13 @@ def check(suite: Suite, public_ir: Mapping[str, Any], *,
     """`suite` checked against `public_ir` (`self_test.check_case_subset`, with the reference
     values in the predicates' view of the cases alone), or `PrivateSuiteError`: besides that
     check's findings, a reference of a case the suite does not declare, a reference name equal
-    to one of the case's inputs, and a reference value that is no numeric case input."""
-    from tools.primary_evidence import PrimaryEvidenceError, resolve_input_value
+    to one of the case's inputs, a reference value that is no numeric case input, and a
+    cross-target predicate (a scoring compares with no other target)."""
+    from tools.primary_evidence import (
+        PrimaryEvidenceError,
+        is_cross_target_predicate,
+        resolve_input_value,
+    )
 
     findings: list[str] = []
     case_inputs = {str(c["case_id"]).strip(): c.get("inputs")
@@ -274,6 +285,12 @@ def check(suite: Suite, public_ir: Mapping[str, Any], *,
                 resolve_input_value(values, leaf)
             except PrimaryEvidenceError as exc:
                 findings.append(f"{where}: {exc}")
+    for index, pred in enumerate(suite.predicates):
+        # A scoring has no other target's run to compare with: the predicate would be left
+        # out of the verdict, and its test pass on the others alone.
+        if is_cross_target_predicate(pred):
+            findings.append(f"{SUITE_FILE}: predicates[{index}] reads comparand.*; a private "
+                            f"suite is scored on one run, with no other target to compare")
     if findings:
         raise PrivateSuiteError(findings)
     parsed = self_test.check_case_subset(

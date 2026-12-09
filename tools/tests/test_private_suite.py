@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -301,6 +302,9 @@ class CheckTests(_SuiteDir):
             "are public tests'; a private test needs an id of its own": clash_test,
             "unknown case_id ('l0_face_formula')":
                 lambda d: d["tests"][0].update(target_cases=["l0_face_formula"]),
+            "predicates[1] reads comparand.*": lambda d: d["predicates"].insert(1, _pred(
+                "p_face_pass", "cross_target_state_agreement", "p_face",
+                "maxabs(final.flux_adv - comparand.final.flux_adv)", "le", 1e-12)),
             "inputs.nope": lambda d: d["predicates"][1].update(
                 expr="maxabs(final.flux_adv - inputs.nope)"),
             "cases[0] (p_face): a private case is no continuation case (the private cases":
@@ -452,6 +456,19 @@ class DigestTests(_SuiteDir):
         doc["predicates"][1]["value"] = 1e-11
         self.write(doc)
         self.assertNotEqual(ps.suite_digest(self.dir), before)
+
+    @unittest.skipIf(os.geteuid() == 0, "root lists a directory whatever its mode")
+    def test_a_directory_it_cannot_list_fails_the_digest_and_the_load(self) -> None:
+        self.write(_flux_suite())
+        src = self.dir / "src"
+        src.chmod(0o311)   # searchable, so a named source is still a file; not listable
+        self.addCleanup(src.chmod, 0o755)
+        self.assertTrue((src / "correct.txt").is_file())
+        with self.assertRaises(PermissionError):
+            ps.suite_digest(self.dir)
+        with self.assertRaises(ps.PrivateSuiteError) as cm:
+            self.load()
+        self.assertIn("cannot be read", str(cm.exception))
 
     def test_a_control_source_and_a_file_s_path_are_members(self) -> None:
         self.write(_flux_suite())
