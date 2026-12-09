@@ -206,11 +206,15 @@ class PrivateVerifyRecordTests(pss._Calibrating):
                                 target_id=FORTRAN_CPU.target_id, source_id="s1",
                                 binary_id="b1", run_id="r1")
 
-    def candidate(self, model: str) -> None:
+    def candidate(self, model: str, *, bundled: str | None = None) -> None:
+        """The certified source: `model` at `src/<MODEL>`, and the bundle document naming it,
+        whose stored content is `bundled` (default: the same text)."""
         directory = self.repo / self.refs.source_dir()
-        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "src").mkdir(parents=True, exist_ok=True)
+        (directory / "src" / MODEL).write_text(model)
         (directory / "codegen_bundle.json").write_text(json.dumps(
-            {"files": [{"logical_path": MODEL, "content": model}]}))
+            {"files": [{"logical_path": MODEL,
+                        "content": model if bundled is None else bundled}]}))
 
     def record(self, model: str = _LOOP_RUNNER) -> dict[str, Any]:
         self.candidate(model)
@@ -262,6 +266,23 @@ class PrivateVerifyRecordTests(pss._Calibrating):
         record = self.record(_SHORT)
         self.assert_failed(record, "private_suite_fail")
         self.assertEqual(record["unmet"], ["p_u"])
+
+    def test_the_scored_content_is_the_certified_file_not_the_bundle_document(self) -> None:
+        """Generate hashes `src/` and not `codegen_bundle.json`: a bundle document whose stored
+        content passes while the certified file misses a private test is scored on the file."""
+        self.write_suite()
+        self.candidate(_SHORT, bundled=_LOOP_RUNNER)
+        record = self.conductor._private_verify_record(self.refs, "a2")
+        self.assert_failed(record, "private_suite_fail")
+        self.assertEqual(record["unmet"], ["p_u"])
+
+    def test_a_certified_file_the_bundle_names_and_src_lacks_is_the_host_s(self) -> None:
+        self.write_suite()
+        self.candidate(_LOOP_RUNNER)
+        (self.repo / self.refs.source_dir() / "src" / MODEL).unlink()
+        record = self.conductor._private_verify_record(self.refs, "a2")
+        self.assert_failed(record, "private_suite_error")
+        self.assertIn("certified source", record["failure_excerpt"])
 
     def test_a_candidate_that_does_not_run_fails(self) -> None:
         self.write_suite()

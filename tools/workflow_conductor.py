@@ -12213,6 +12213,19 @@ class Conductor:
         if not isinstance(doc, dict) or not isinstance(doc.get("files"), list):
             return failed("private_suite_error", f"scoring: {refs.source_dir()}/"
                                                  f"codegen_bundle.json does not read as a bundle")
+        # The bundle names the files; their content is read from `src/`, which Generate
+        # certified and Build compiled (`phase_required_outputs`) — the bundle document itself
+        # is not among Generate's hashed outputs, so a copy of it that differs is not what the
+        # public tests ran (Codex, #788 §2 PR-3 round 2).
+        certified = self.repo_root / refs.source_dir() / "src"
+        try:
+            doc = {**doc, "files": [
+                {**entry, "content": (certified / entry["logical_path"]).read_text(
+                    encoding="utf-8")} for entry in doc["files"]]}
+        except (OSError, UnicodeError, KeyError, TypeError) as exc:
+            return failed("private_suite_error", f"scoring: the certified source under "
+                                                 f"{refs.source_dir()}/src does not read "
+                                                 f"({type(exc).__name__}: {exc})")
         try:
             # The closure the calibration was computed against: its key holds each member's
             # certified source, so a kept record names the closure current now.
