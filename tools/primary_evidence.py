@@ -1219,14 +1219,16 @@ def coordinate_arrays(schema: dict[str, Any], inputs: Any,
         length = _coordinate_param(spec, "length", inputs)
         # A count of 0 is a zero-extent guard case's (issue #589 PR-3): `_evaluate_case` admits
         # the zero extent only on a case only `xfail` tests target, and a coordinate of 0 cells
-        # beside a state with cells fails the shape comparison below.
-        if not (count.is_integer() and count >= 0):
+        # beside a state with cells fails the shape comparison below. A negative count is an
+        # axis of no cell, as a negative extent is on such a case (`_extent_by`, issue #788 §2):
+        # on any other case the state's own extent refuses it, or the comparison does.
+        if not count.is_integer():
             raise PrimaryEvidenceError(f"coordinates[{name!r}].count resolved to {count!r}, "
-                                       "not a non-negative integer")
+                                       "not an integer")
         if count > 0 and not (math.isfinite(length) and length > 0):
             raise PrimaryEvidenceError(f"coordinates[{name!r}].length resolved to {length!r}, "
                                        "not a positive number")
-        n = int(count)
+        n = max(0, int(count))
         positions = (np.arange(n, dtype=np.float64) + 0.5) * (length / max(n, 1))
         shape = [1] * rank
         shape[axis] = n
@@ -3611,13 +3613,13 @@ def _rank0_extent(entry: DriveEntry, name: str, token: str, inputs: Any,
 
 
 def _extent(token: str, entry: DriveEntry, inputs: Any, derived: dict[str, Any],
-            what: str, *, shape_expr: bool = False) -> int:
+            what: str, *, shape_expr: bool = False, refusal_subject: bool = False) -> int:
     """One dimension token evaluated under ``entry``'s bindings (gate (c)): an integer
     literal, a rank-0 dummy of the operation bound to `inputs.*`, `derived.*` or a number, and
     `+ - *` / unary minus between them; in a ``shape_expr`` token also a scalar `derived.<name>`
     (the extent of a dims-less dummy with a ghost width, which a `shape_expr` cannot spell as
     `nx + 2*ng`: `spec/schema/ir/shape_expr.schema.json`). §5.1's `dims` name dummies alone. The
-    extent is an integer >= 0."""
+    extent is an integer >= 0 (``refusal_subject``: `_extent_by`)."""
     def name_value(name: str) -> int:
         dummy = entry.dummy(name)
         if shape_expr and dummy is None and name in derived and np.ndim(derived[name]) == 0:
@@ -3629,11 +3631,12 @@ def _extent(token: str, entry: DriveEntry, inputs: Any, derived: dict[str, Any],
                 f"dummy of {entry.operation}{also}")
         return _rank0_extent(entry, name, token, inputs, derived, what)
 
-    return _extent_by(token, name_value, what)
+    return _extent_by(token, name_value, what, refusal_subject=refusal_subject)
 
 
 def _unbound_extent(token: str, entries: list[DriveEntry], inputs: Any,
-                    derived: dict[str, Any], what: str) -> int:
+                    derived: dict[str, Any], what: str, *,
+                    refusal_subject: bool = False) -> int:
     """One `shape_expr` token of a state array no entry running this case binds (review round
     2, R2-2 / R2-3), each name resolved under ANY entry's binding of a rank-0 dummy of that name
     (``entries``: every entry of the node), evaluated against this case's inputs; a name no entry
@@ -3661,12 +3664,17 @@ def _unbound_extent(token: str, entries: list[DriveEntry], inputs: Any,
                 f"bind to different values in this case ({values})")
         return next(iter(values.values()))
 
-    return _extent_by(token, name_value, what)
+    return _extent_by(token, name_value, what, refusal_subject=refusal_subject)
 
 
-def _extent_by(token: str, name_value: Callable[[str], int], what: str) -> int:
+def _extent_by(token: str, name_value: Callable[[str], int], what: str, *,
+               refusal_subject: bool = False) -> int:
     """A dims / `shape_expr` token: an integer literal, a name ``name_value`` resolves, and
-    `+ - *` / unary minus between them; an integer >= 0 (`_evaluate_case` admits a 0 only on a case only `xfail` tests target)."""
+    `+ - *` / unary minus between them; an integer >= 0 (`_evaluate_case` admits a 0 only on a
+    case only `xfail` tests target). On such a case (``refusal_subject``) a token that evaluates
+    below 0 is an axis of no element, extent 0, as an explicit-shape array of negative extent
+    is: the kernel's guard against the negative input is the subject (issue #788 §2, Q3 a-i).
+    The case file carries the input as authored, so the kernel reads the negative value."""
     try:
         tree = ast.parse(token.strip(), mode="eval")
     except SyntaxError:
@@ -3688,6 +3696,8 @@ def _extent_by(token: str, name_value: Callable[[str], int], what: str) -> int:
             f"{what}: dims token {token!r} is not an integer, a dummy name, or + - * of them")
 
     extent = ev(tree.body)
+    if extent < 0 and refusal_subject:
+        return 0
     if extent < 0:
         raise PrimaryEvidenceError(f"{what}: dims token {token!r} evaluates to {extent}, "
                                    "not an extent >= 0")
@@ -3695,7 +3705,8 @@ def _extent_by(token: str, name_value: Callable[[str], int], what: str) -> int:
 
 
 def _dummy_extents(entry: DriveEntry, dummy: dict[str, Any], tokens: list[str] | None,
-                   inputs: Any, derived: dict[str, Any], what: str) -> tuple[int, ...]:
+                   inputs: Any, derived: dict[str, Any], what: str, *,
+                   refusal_subject: bool = False) -> tuple[int, ...]:
     """The extents of an array dummy: its `dims` (a `:` token reads none), else ``tokens``
     (the state variable's `shape_expr`), each evaluated under the entry's bindings."""
     dims = dummy.get("dims")
@@ -3705,9 +3716,10 @@ def _dummy_extents(entry: DriveEntry, dummy: dict[str, Any], tokens: list[str] |
             raise PrimaryEvidenceError(
                 f"{what}: the array dummy has no dims, and what it is bound to has no "
                 "shape_expr to evaluate instead")
-        return tuple(_extent(str(t), entry, inputs, derived, what, shape_expr=True)
-                     for t in tokens)
-    return tuple(_extent(str(t), entry, inputs, derived, what) for t in dims)
+        return tuple(_extent(str(t), entry, inputs, derived, what, shape_expr=True,
+                             refusal_subject=refusal_subject) for t in tokens)
+    return tuple(_extent(str(t), entry, inputs, derived, what, refusal_subject=refusal_subject)
+                 for t in dims)
 
 
 def _fit(value: Any, shape: tuple[int, ...], what: str) -> Any:
@@ -3809,7 +3821,8 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
     carry the invalid `dt` the kernel's refusal is the subject of (review round 6, R6-2): `dt > 0`
     asks only of the other cases, and the `t_end` check of every case whose `dt` is valid (review
     round 7: a valid `dt` on an xfail-only case gives no reason to change the run's length);
-    `n_step` of every case. The same case may hold a state extent of 0, and a `derived` entry
+    `n_step` of every case. The same case may hold a state extent of 0 (a dims token below 0
+    evaluates to one there, `_extent_by`), and a `derived` entry
     whose expression has no finite value at its inputs takes `REFUSAL_STAND_IN` (issue #726);
     every later check reads that value as it reads any other."""
     block = model.block
@@ -3852,7 +3865,8 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
                 continue
             var = binding.ref
             what = f"{entry.loc}.arguments.{dummy['name']} (state.{var})"
-            ext = _dummy_extents(entry, dummy, model.variables.get(var), inputs, pre, what)
+            ext = _dummy_extents(entry, dummy, model.variables.get(var), inputs, pre, what,
+                                 refusal_subject=refusal_subject)
             if var in shapes and shapes[var] != ext:
                 raise PrimaryEvidenceError(
                     f"{what}: extents {list(ext)}, while another dummy bound to state.{var} "
@@ -3863,7 +3877,8 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
             # an array no entry running this case binds (a list-form node): host data here,
             # its extents from its shape_expr under the other entries' bindings (R2-2 / R2-3)
             shapes[var] = tuple(_unbound_extent(str(t), block.entries(), inputs, pre,
-                                                f"state.{var}") for t in dims)
+                                                f"state.{var}", refusal_subject=refusal_subject)
+                                for t in dims)
             continue
         for axis, token in enumerate(dims):
             if token.isdigit() and int(token) != shapes[var][axis]:
@@ -3882,7 +3897,7 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
             continue
         rank = ranks[spec["name"].strip()]
         largest = {shapes[v] for v, d in model.variables.items() if len(d) == rank and rank > 0}
-        n = int(_coordinate_param(spec, "count", inputs))
+        n = max(0, int(_coordinate_param(spec, "count", inputs)))   # `coordinate_arrays`
         if largest and all(shape[spec["axis"]] != n for shape in largest):
             raise PrimaryEvidenceError(
                 f"coordinates[{spec.get('name')!r}].count {n} is not the extent of axis "
@@ -4003,7 +4018,8 @@ def _evaluate_case(model: DriveModel, schema: dict[str, Any],
                 if np.ndim(value) != 0:
                     raise PrimaryEvidenceError(f"{what}: an array bound to a rank-0 dummy")
             else:
-                dims = _dummy_extents(entry, dummy, None, inputs, pre, what)
+                dims = _dummy_extents(entry, dummy, None, inputs, pre, what,
+                                      refusal_subject=refusal_subject)
                 if binding.kind == "inputs":
                     if tuple(np.shape(value)) != dims:
                         raise PrimaryEvidenceError(
@@ -4485,8 +4501,9 @@ def _xfail_only_cases(ir: dict[str, Any]) -> frozenset[str]:
     """The cases some test targets and every test targeting them is `xfail` (review round 6,
     R6-2; the label is pinned to `tests.md`): the kernel's refusal of their inputs is the subject.
     A case no test targets is not one, nor is one a malformed outcome targets. Such a case is
-    spared three things: a state extent of 0, an invalid `dt` with its `t_end` check, and an
-    undefined `derived` value (`REFUSAL_STAND_IN`, issue #726)."""
+    spared three things: a state extent of 0 (a dims token below 0 included, `_extent_by`), an
+    invalid `dt` with its `t_end` check, and an undefined `derived` value (`REFUSAL_STAND_IN`,
+    issue #726)."""
     xfail: set[str] = set()
     other: set[str] = set()
     for test in _test_entries(ir):
@@ -5047,6 +5064,9 @@ def _distribute_violations(ir: dict[str, Any], model: DriveModel,
                     if axis.ghost is None:
                         continue
                     want = cells + 2 * values[axis.ghost]
+                # an extent below 0 is an axis of no element (`_extent_by`): gate (c) admits it
+                # on a case only `xfail` tests target, and evaluated it to 0 there
+                want = max(0, want)
                 if shape[i] != want:
                     v.append(f"(n) case {cid!r}: {key} dimension {i + 1} derives the {d[1]} "
                              f"layout of axis {axis.name!r}, extent {want}, and evaluates to "

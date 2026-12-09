@@ -650,14 +650,17 @@ def _render_entry(a: Any, plan: runner_ir.DriverPlan, entry: runner_ir.EntryPlan
             a(f'{ind}st_{var} = {H("get_real")}("{_clit(var)}");')
     for var in entry.zero_scalars:
         a(f"{ind}st_{var} = 0.0;")
+    # An extent below 0 is an axis of no element (a refusal case's input, issue #788 §2): the
+    # kernel reads the negative value and the array holds nothing, as `allocate` makes it.
     for var, extents in entry.zero_arrays.items():
+        clamped = [f"std::max(0L, static_cast<long>({e}))" for e in extents]
         if plan.variables[var] == 1:
-            a(f"{ind}st_{var}.assign(static_cast<std::size_t>({extents[0]}), 0.0);")
+            a(f"{ind}st_{var}.assign(static_cast<std::size_t>({clamped[0]}), 0.0);")
             continue
         a(f"{ind}{{")
-        size = " * ".join(f"static_cast<std::size_t>({e})" for e in extents)
+        size = " * ".join(f"static_cast<std::size_t>({e})" for e in clamped)
         a(f"{ind}  st_{var}.data.assign({size}, 0.0);")
-        for k, e in enumerate(extents):
+        for k, e in enumerate(clamped):
             a(f"{ind}  st_{var}.extent[{k}] = {e};")
         a(f"{ind}}}")
     for var in plan.work_vars:

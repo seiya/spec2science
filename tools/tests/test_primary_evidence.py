@@ -1146,8 +1146,9 @@ class EvaluationTest(unittest.TestCase):
             ([{**base, "axis": 2}], "axis must be an integer in [0, 2)"),
             ([{**base, "axis": True}], "axis must be an integer"),
             ([{**base, "axis": 0, "placement": "node"}], "placement must be one of"),
-            ([{**base, "axis": 0, "count": 2.5}], "not a non-negative integer"),
-            ([{**base, "axis": 0, "count": -1}], "not a non-negative integer"),
+            ([{**base, "axis": 0, "count": 2.5}], "not an integer"),
+            # a negative count is an axis of no cell (issue #788 §2), beside a state with cells
+            ([{**base, "axis": 0, "count": -1}], "does not match the captured state shape"),
             ([{**base, "axis": 0, "length": 0}], "not a positive number"),
             ([{**base, "axis": 0, "count": "inputs.grid.arrangement"}], "not a number"),
             ([{**base, "axis": 0, "count": "nx"}], "must be a number or inputs.<path>"),
@@ -5301,19 +5302,13 @@ class DriveViolationsTest(unittest.TestCase):
             case["derived"]["n_typo"] = "inputs.grid.nx"
         self.assertTrue(any("which is not a rank-0 dummy" in v for v in self._v(ir)), self._v(ir))
 
-    def _zero_nx(self) -> dict:
+    def _zero_nx(self, nx: int = 0) -> dict:
         ir = _toy()
-        ir["case"]["test_case_set"][1]["inputs"]["grid"]["nx"] = 0
+        ir["case"]["test_case_set"][1]["inputs"]["grid"]["nx"] = nx
         return ir
 
-    def test_a_zero_extent_on_a_case_a_pass_test_targets_is_refused(self) -> None:   # (c)
-        """Issue #589 PR-3: every reduction over the state would read nothing."""
-        self.assertIn("an extent of 0 on a case a test other than an `xfail` one targets",
-                      "\n".join(self._v(self._zero_nx())))
-
-    def test_a_zero_extent_is_admitted_on_a_case_only_xfail_tests_target(self) -> None:   # (c)
-        ir = self._zero_nx()
-        cases = {c["case_id"]: c for c in ir["case"]["test_case_set"]}
+    def _xfail_only(self, ir: dict) -> dict:
+        """``ir`` with its second case targeted by one `xfail` test alone."""
         zero = ir["case"]["test_case_set"][1]["case_id"]
         for test in ir["io_contract"]["tests"]:
             test["target_cases"] = [c for c in test["target_cases"] if c != zero]
@@ -5325,8 +5320,29 @@ class DriveViolationsTest(unittest.TestCase):
             for p in ir["io_contract"]["predicates"]] + [
             {"test_id": "t_zero_xfail", "quantity": "ok", "target_cases": [zero],
              "per_case": True, "expr": "final.ok", "op": "eq", "value": 0}]
-        self.assertTrue(cases)
+        return ir
+
+    def test_a_zero_extent_on_a_case_a_pass_test_targets_is_refused(self) -> None:   # (c)
+        """Issue #589 PR-3: every reduction over the state would read nothing."""
+        self.assertIn("an extent of 0 on a case a test other than an `xfail` one targets",
+                      "\n".join(self._v(self._zero_nx())))
+
+    def test_a_zero_extent_is_admitted_on_a_case_only_xfail_tests_target(self) -> None:   # (c)
+        ir = self._xfail_only(self._zero_nx())
         self.assertEqual([v for v in self._v(ir) if "extent" in v or "count" in v], [])
+
+    def test_a_negative_extent_is_an_empty_axis_on_a_case_only_xfail_tests_target(
+            self) -> None:   # (c)
+        """Issue #788 §2 (Q3 a-i): the case the kernel's guard against a negative extent is
+        judged on. Its state is the zero-extent case's, and the case file carries the input as
+        authored; on a case a `pass` test targets the negative extent stays refused."""
+        ir = self._xfail_only(self._zero_nx(-2))
+        self.assertEqual([v for v in self._v(ir) if "extent" in v or "count" in v], [])
+        cid = ir["case"]["test_case_set"][1]["case_id"]
+        payload = pe.evaluate_case_inputs(ir)[cid]
+        zero = pe.evaluate_case_inputs(self._xfail_only(self._zero_nx()))[cid]
+        self.assertEqual(payload, {**zero, "inputs.grid.nx": -2})
+        self.assertIn("not an extent >= 0", "\n".join(self._v(self._zero_nx(-2))))
 
     def test_a_zero_extent_on_any_axis_of_a_pass_case_is_refused(self) -> None:   # (c)
         import yaml
@@ -5345,6 +5361,9 @@ class DriveViolationsTest(unittest.TestCase):
         with self.assertRaisesRegex(pe.PrimaryEvidenceError, "not an extent >= 0"):
             pe._extent_by("nx", lambda _name: -1, "w")
         self.assertEqual(pe._extent_by("nx", lambda _name: 0, "w"), 0)
+        # on a case only `xfail` tests target, an axis of no element (issue #788 §2)
+        self.assertEqual(pe._extent_by("nx + 1", lambda _name: -3, "w", refusal_subject=True), 0)
+        self.assertEqual(pe._extent_by("nx", lambda _name: 2, "w", refusal_subject=True), 2)
 
     def test_a_dims_token_refuses_a_derived_array(self) -> None:   # (c)
         ir = _toy()

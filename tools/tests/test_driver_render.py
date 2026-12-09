@@ -310,10 +310,11 @@ FORTRAN_HARNESS = {"json": "harness_fortran_cpu", "netcdf": netcdf_harness.HARNE
 def run_fortran(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
                 deps: tuple[str, ...] = (), case_ids: list[str] | None = None,
                 model: str | None = None, harness: str | None = None,
-                output_format: str = "json", rename: str | None = None) -> Run:
+                output_format: str = "json", rename: str | None = None,
+                model_source: str | None = None) -> Run:
     """Build and run ``ir``'s Fortran driver against the harness of ``output_format``
     (`FORTRAN_HARNESS`); ``harness`` is the harness model's source in place of the fixture's
-    (`counting_harness`). The `netcdf` harness takes its library's compile and link words and
+    (`counting_harness`), and ``model_source`` the node model's. The `netcdf` harness takes its library's compile and link words and
     the loader overlay (`netcdf_harness`). ``rename``: the same harness model under another id,
     by text substitution, with the driver rendered for that id and the capability set of the
     sample harness's target (issue #690)."""
@@ -328,6 +329,8 @@ def run_fortran(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
         if stem == harness_id and (harness is not None or rename):
             text = harness if harness is not None else (DATA / f"{sample_id}_model.f90").read_text()
             (tmp / f"{stem}_model.f90").write_text(text.replace(sample_id, harness_id))
+        elif stem == (model or sid) and model_source is not None:
+            (tmp / f"{stem}_model.f90").write_text(model_source)
         else:
             shutil.copy(DATA / f"{stem}_model.f90", tmp)
         extra = netcdf_harness.compile_flags() if netcdf and stem == harness_id else []
@@ -848,6 +851,20 @@ class _DriverBehaviour:
         run = self._run(ir)
         self.assertEqual(len(run.snapshot("m0")["u"]), 3)
         self.assertEqual(len(run.snapshot("m5")["u"]), 5)
+
+    def test_an_init_written_array_of_a_negative_extent_holds_nothing(self) -> None:
+        """Issue #788 §2 (Q3 a-i): on a case only `xfail` tests target, an extent below 0 is an
+        axis of no element. The driver allocates what `init` writes from the extent itself, so
+        it must hold nothing there, where a cast of the negative extent would stop the run."""
+        ir = init_ir(0, 5)
+        ir["case"]["test_case_set"][1]["inputs"]["grid"]["nx"] = -2
+        ir["io_contract"]["tests"] = [
+            {"test_id": "t_pass", "expected_outcome": "pass", "target_cases": ["m0"]},
+            {"test_id": "t_neg_xfail", "expected_outcome": "xfail", "target_cases": ["m5"]}]
+        run = self._run(ir)
+        self.assertEqual(run.snapshot("m5")["u"], [])
+        self.assertEqual(run.snapshot("m5")["w"], [])
+        self.assertEqual(len(run.snapshot("m0")["u"]), 3)
 
     def test_an_integer_input_authored_as_a_whole_float_runs(self) -> None:
         ir = call_ir(0)
@@ -1647,8 +1664,19 @@ class CertifiedModelEndToEndTest(unittest.TestCase):
     def _verdict(self, ir_path: Path, sid: str, deps: tuple[str, ...],
                  output_format: str = "json") -> dict[str, Any]:
         ir = load_yaml_fixture(ir_path)
+        perf, statuses = self._statuses(ir, sid, deps, output_format)
+        expected = {t["test_id"]: t["expected_outcome"] for t in ir["io_contract"]["tests"]}
+        self.assertEqual(statuses, expected)
+        return perf
+
+    def _statuses(self, ir: dict[str, Any], sid: str, deps: tuple[str, ...],
+                  output_format: str = "json", model_source: str | None = None
+                  ) -> tuple[dict[str, Any], dict[str, str]]:
+        """The perf record and each test's status of ``ir``'s run over the node's model (or
+        ``model_source``)."""
         with tempfile.TemporaryDirectory() as tmp:
-            run = run_fortran(Path(tmp), ir, sid=sid, deps=deps, output_format=output_format)
+            run = run_fortran(Path(tmp), ir, sid=sid, deps=deps, output_format=output_format,
+                              model_source=model_source)
             self.assertEqual(run.proc.returncode, 0, run.proc.stderr[-2000:])
             self.assertEqual(sorted(run_second_pass(run, ir)),
                              sorted(c["case_id"] for c in ir["case"]["test_case_set"]
@@ -1656,16 +1684,51 @@ class CertifiedModelEndToEndTest(unittest.TestCase):
             records = pe.evaluate_primary_predicates(ir, Path(tmp) / "run",
                                                      output_format=output_format)
             verdict = verdict_evaluator.evaluate_verdict(ir["io_contract"]["tests"], records)
-            expected = {t["test_id"]: t["expected_outcome"] for t in ir["io_contract"]["tests"]}
-            self.assertEqual({t["test_id"]: t["status"] for t in verdict["per_test"]}, expected)
-            self.assertEqual(verdict["self_verdict"], "pass")
-            perf = run.perf()
-        return perf
+            return run.perf(), {t["test_id"]: t["status"] for t in verdict["per_test"]}
 
     def test_coriolis_one_call(self) -> None:
         perf = self._verdict(DRIVE_IR / "coriolis_0.2.0.spec.ir.yaml",
                              "dynamics_shallow_water_source_2d_coriolis", ())
         self.assertEqual(perf["steps"], 7)
+
+    def test_coriolis_negative_extent_guard_cases(self) -> None:
+        """Issue #788 §2 (Q3 a-i): a negative `nx` / `ny` on a case only an `xfail` test targets
+        reaches the kernel, whose guard is what the test judges. The certified kernel refuses
+        it; a kernel that guards only the zero extent (the prior trial's `zero_only_extent_guard`
+        control) accepts it and fails the test, while every zero-extent test still holds."""
+        ir = load_yaml_fixture(DRIVE_IR / "coriolis_0.2.0.spec.ir.yaml")
+        cases = {c["case_id"]: c for c in ir["case"]["test_case_set"]}
+        added = []
+        for axis, base in (("nx", "l0_nx0"), ("ny", "l0_ny0")):
+            case = copy.deepcopy(cases[base])
+            case["case_id"] = f"l0_{axis}_negative"
+            case["inputs"]["grid"][axis] = -1
+            ir["case"]["test_case_set"].append(case)
+            test_id = f"l0_negative_{axis}_xfail"
+            added.append(test_id)
+            ir["io_contract"]["tests"].append(
+                {"test_id": test_id, "expected_outcome": "xfail",
+                 "target_cases": [case["case_id"]], "quantities": ["guard_pass"]})
+            ir["io_contract"]["predicates"].append(
+                {"test_id": test_id, "quantity": "guard_pass", "target_cases": [case["case_id"]],
+                 "per_case": True, "expr": "final.guard_pass", "op": "eq", "value": 0.0})
+        self.assertEqual(pe.drive_violations(ir, kind="component"), [])
+        # the case file is the zero-extent case's but for the input the kernel reads
+        payloads = pe.evaluate_case_inputs(ir)
+        for axis, base in (("nx", "l0_nx0"), ("ny", "l0_ny0")):
+            self.assertEqual(payloads[f"l0_{axis}_negative"],
+                             {**payloads[base], f"inputs.grid.{axis}": -1})
+        sid = "dynamics_shallow_water_source_2d_coriolis"
+        expected = {t["test_id"]: t["expected_outcome"] for t in ir["io_contract"]["tests"]}
+        _perf, statuses = self._statuses(ir, sid, ())
+        self.assertEqual(statuses, expected)
+        guard = "\n    guard_pass = (ncomp == 3) .and. (nx >= 1) .and. (ny >= 1)\n"
+        source = (DATA / f"{sid}_model.f90").read_text()
+        self.assertEqual(source.count(guard), 1)
+        _perf, statuses = self._statuses(
+            ir, sid, (), model_source=source.replace(
+                guard, "\n    guard_pass = (ncomp == 3) .and. (nx /= 0) .and. (ny /= 0)\n"))
+        self.assertEqual(statuses, {**expected, **{t: "fail" for t in added}})
 
     def test_shallow_water2d_loop(self) -> None:
         perf = self._verdict(DRIVE_IR / "shallow_water2d_0.4.7" / "spec.ir.yaml",
