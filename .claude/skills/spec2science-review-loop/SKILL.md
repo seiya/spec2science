@@ -1713,8 +1713,17 @@ that tells you how it closed.
   caught (the baseline, a control, a declared-unobservable row) by ANY movement — an absent
   capture, a non-zero exit, a build error.** The two polarities are one rule: the fix that made
   credit value-only also made the baseline value-only, so a baseline that stopped cleanly read
-  "caught by nothing" until Codex found it the next round. Episode:
-  `references/signs-episodes.md` §"A catch that never evaluated" (issue #632 P4)
+  "caught by nothing" until Codex found it the next round. **"By value" is the wrong line
+  when written output can fail without a value**: a capture that holds NaN, or an extent off
+  its declaration, is refused at load with the same `evaluation_error` an absent capture gets,
+  and it IS the defect's output. The line is "the run wrote the record", and the unit it is
+  drawn on is what the evaluator LOADS, not the case an error is reported under:
+  `evaluate_primary_predicates` loads every target case for each case it evaluates, so a record
+  absent for case B is reported against case A. **Before keying a credit rule on a field of an
+  evaluator's output (`reason`, `case`), read where the evaluator writes it** — issue #788 §2
+  PR-2 (PR #809) keyed on `reason` (over-refused NaN) and then on `case` (credited a control
+  that stopped after its first case), two rounds lost to one unread producer. Episode:
+  `references/signs-episodes.md` §"A catch that never evaluated" (issue #632 P4, issue #788)
 - **A test compares two runs of the kernel with each other** (a sub-cycling pair, a symmetry
   pair, a restart, a repeat) → it cannot see a defect that is the same function of what the two
   runs share. Issue #632 P4's pairs compared `substeps=m` with `substeps=1` at `dt/m`, both runs
