@@ -1401,6 +1401,37 @@ class CppDriverTest(_DriverBehaviour, unittest.TestCase):
     build_and_run = staticmethod(run_cpp)
 
 
+class CppDriverAllocatedExtentTest(unittest.TestCase):
+    """Issue #788 §2 (Q3 a-i): the C++ driver floors at 0 every extent of an array it allocates
+    itself, in its size and in each stored extent, so a refusal case's negative extent is an
+    axis of no element. The rank-1 row runs (`test_an_init_written_array_of_a_negative_extent_
+    holds_nothing`); no fixture model has a rank >= 2 array `init` writes, so its spelling is
+    read here, on a render of `init_ir` with `u` made rank 2."""
+
+    def test_a_rank_2_allocated_array_floors_its_size_and_each_extent(self) -> None:
+        ir = copy.deepcopy(init_ir(0))
+        ir["io_contract"]["raw_requirements"]["required_evidence"][0]["schema"]["variables"] = [
+            {**v, "shape_expr": "[nx, nx]"} if v["name"] in ("u", "w") else v
+            for v in ir["io_contract"]["raw_requirements"]["required_evidence"][0]["schema"]
+            ["variables"]]
+        for sig in ir["public_api"]["signatures"]:
+            for arg in sig["signature"]["args"]:
+                if arg["name"] in ("u", "w"):
+                    arg.update({"rank": 2, "dims": ["nx", "nx"]})
+        text = cpp_runner.render_runner(ir, "drv_toy", "harness_cpp_gpu", target=GPU,
+                                        harness_provides=provides_for("harness_cpp_gpu"))
+        plan = runner_ir.driver_plan(ir, {"u": "[nx, nx]", "w": "[nx, nx]", "n_plan": "scalar",
+                                          "dt_plan": "scalar", "init_ok": "scalar",
+                                          "ok": "scalar"})
+        [(var, extents)] = plan.entries[0].zero_arrays.items()
+        self.assertEqual((var, len(extents)), ("u", 2))
+        floor = [f"std::max(0L, static_cast<long>({e}))" for e in extents]
+        size = " * ".join(f"static_cast<std::size_t>({e})" for e in floor)
+        self.assertIn(f"st_u.data.assign({size}, 0.0);", text)
+        for k, e in enumerate(floor):
+            self.assertIn(f"st_u.extent[{k}] = {e};", text)
+
+
 class RestartRenderTest(unittest.TestCase):
     """Issue #632: only a loop node's driver reads `restart.step`; a one-call node's renders
     with no word of it, in both languages — on the Fortran driver but for each state's capture
