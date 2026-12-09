@@ -2806,8 +2806,9 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-28 (issue #788 §2 PR-3): Validate gains `private_verify` — the certified source
     # rebuilt with the node's private suite's cases, run confined and judged against reference
     # values the candidate never sees, after the suite's calibration — and its key gains
-    # `source`, `private_suite` and `dependencies`. New rows: the substep's body, record and
-    # suite check. (New on this branch, so re-pinned in place by its review rounds.)
+    # `source`, `private_suite`, `private_scoring` and `dependencies`. New rows: the substep's
+    # body (it lays out the certified `src/` byte for byte), record and suite check. (New on
+    # this branch, so re-pinned in place by its review rounds.)
     "execute-28": "f5222ed586c9c38330c0f129650681622f7ce20923613f645da5c73b2abaec3e",
 }
 PINNED_VERDICT: dict[str, str] = {

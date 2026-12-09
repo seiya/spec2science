@@ -1,7 +1,8 @@
 """`Validate.private_verify` and what binds a certification to the private suite and to the
 dependencies' current Validate (issue #788 §2 PR-3).
 
-- `KeyMemberTests`: the Validate key's `source`, `private_suite` and `dependencies` members over
+- `KeyMemberTests`: the Validate key's `source`, `private_suite`, `private_scoring` and
+  `dependencies` members over
   a certified fixture chain (`certify_node`), and what each does to an earlier certification:
   normal adoption and `--resume` ask the same predicate (`_phase_certified`), readiness
   (`_verify_dep_stage_detail`) and the comparand clause another target asks are pinned beside
