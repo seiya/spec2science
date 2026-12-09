@@ -655,7 +655,7 @@ def calibration_tuple() -> dict[str, str]:
 PINNED_CALIBRATION: dict[str, str] = {
     # calibration-1 (issue #788 §2 PR-2): the contract this PR introduces (new on the
     # branch, so re-pinned in place by its review rounds).
-    "calibration-1": "3e5f0260fd494b94fd6121be015992ff8f9648d8ed90138cd85b541bc6c3dda7",
+    "calibration-1": "9fe10e46c00fe32268ef1b05f6630a451a3b0a32e8dcc188dea95010cae1e00f",
 }
 
 

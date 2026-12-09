@@ -70,6 +70,11 @@ _SHORT = _LOOP_RUNNER.replace('n, dt, t0, every = d["inputs.n_step"]',
                               'n, dt, t0, every = d["inputs.n_step"] - 1')
 #: A driver whose state is not finite: it writes its records, and they hold NaN.
 _NAN = _LOOP_RUNNER.replace("u = [x + dt * scale for x in u]", 'u = [float("nan") for x in u]')
+#: A driver that writes each case's initial record and exits 0 before its first step.
+_INITIAL_ONLY = _LOOP_RUNNER.replace("    for k in range(k0 + 1, n + 1):\n",
+                                     "    sys.exit(0)\n    for k in range(k0 + 1, n + 1):\n", 1)
+#: A driver that runs its first case alone and exits 0.
+_FIRST_CASE_ONLY = _LOOP_RUNNER.replace("for c in cases:\n", "for c in cases[:1]:\n", 1)
 #: A driver that exits non-zero.
 _CRASH = _LOOP_RUNNER.replace("for c in cases:\n", "sys.exit(3)\nfor c in cases:\n", 1)
 _MANIFEST = yaml.safe_dump({"files": [{"logical_path": MODEL}]})
@@ -442,6 +447,38 @@ class CalibrateTests(_Node):
         self.assertIn("non-finite", short["tests"][0]["evaluated"][0]["error"])
         self.assertEqual((record["ok"], record["findings"]), (True, []), record)
 
+    def test_a_control_that_writes_only_its_initial_records_is_no_catch(self) -> None:
+        """The record that counts is the final one: an initial record (the host-rendered
+        runner writes it before the model runs) is not the control's output."""
+        self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _INITIAL_ONLY})
+        record = self.calibrate()
+        short = record["controls"][1]
+        self.assertEqual((short["stage"], short["unmet"], short["captured"]),
+                         ("tests", ["p_u"], []), short)
+        self.assertTrue(any(p.parts[-2:] == ("initial", "d0.json")
+                            for p in (self.repo / "workspace" / "tmp" / "a1" / "private_suite"
+                                      / "short" / "run").rglob("*.json")))
+        self.assertEqual(record["findings"], [_UNOBSERVED])
+
+    def test_a_control_that_stops_before_a_target_case_is_no_catch(self) -> None:
+        """A test over two cases, of which the control's run writes the first alone: the
+        absent record is reported against the written case, and is still no catch."""
+        doc = _suite_doc()
+        second = copy.deepcopy(doc["cases"][0])
+        second["case_id"] = "d1"
+        doc["cases"].append(second)
+        doc["reference"]["d1"] = {"u_cap": SECRET}
+        for entry in (*doc["tests"], *doc["predicates"]):
+            entry["target_cases"] = ["d0", "d1"]
+        self.write_suite(doc, controls={"correct": _LOOP_RUNNER, "short": _FIRST_CASE_ONLY})
+        record = self.calibrate()
+        correct, short = record["controls"]
+        self.assertEqual((correct["unmet"], correct["captured"]), ([], ["d0", "d1"]), correct)
+        self.assertEqual((short["stage"], short["unmet"], short["captured"]),
+                         ("tests", ["p_u"], ["d0"]), short)
+        self.assertEqual({e.get("case") for e in short["tests"][0]["evaluated"]}, {"d0"})
+        self.assertEqual(record["findings"], [_UNOBSERVED])
+
     def test_two_sources_of_one_basename_do_not_lay_out(self) -> None:
         doc = _suite_doc()
         doc["controls"][LANG][1]["sources"] = ["short/bundle.yaml", f"short/{MODEL}",
@@ -681,7 +718,8 @@ class CalibrateSuiteCliTests(unittest.TestCase):
 
 
 #: The finding of a defective control whose `p_u` failed with no value judged.
-_UNOBSERVED = "control 'short' fails the private tests ['p_u'] only on cases its run wrote no record for"
+_UNOBSERVED = ("control 'short' fails the private tests ['p_u'] with no value judged, on a "
+               "target case its run wrote no record for")
 #: A defective control's scoring whose `p_u` failed by value.
 _CAUGHT = {"stage": "tests", "unmet": ["p_u"], "tests": [
     {"test_id": "p_u", "expected": "pass", "status": "fail",
@@ -691,9 +729,11 @@ _CAUGHT = {"stage": "tests", "unmet": ["p_u"], "tests": [
 class CalibrationFindingsTests(unittest.TestCase):
     """`private_suite.calibration_findings` over outcomes built by hand."""
 
-    def suite(self, *, fails: tuple[str, ...] = ("p_u",)) -> ps.Suite:
+    def suite(self, *, fails: tuple[str, ...] = ("p_u",),
+              targets: tuple[str, ...] = ("d0",)) -> ps.Suite:
         return mock.Mock(controls=[mock.Mock(control_id="correct", fails=()),
-                                   mock.Mock(control_id="short", fails=fails)])
+                                   mock.Mock(control_id="short", fails=fails)],
+                         tests=[{"test_id": "p_u", "target_cases": list(targets)}])
 
     def test_a_control_caught_by_a_value_calibrates(self) -> None:
         self.assertEqual(ps.calibration_findings(self.suite(), {
@@ -722,6 +762,14 @@ class CalibrationFindingsTests(unittest.TestCase):
         unobserved["captured"] = ["d0"]
         self.assertEqual(ps.calibration_findings(self.suite(), {
             "correct": correct, "short": unobserved}), [])
+        # Not when the test targets a case the run wrote nothing for, though the error is
+        # reported against the one it did (the evaluation loads every target's record).
+        self.assertEqual(ps.calibration_findings(self.suite(targets=("d0", "d1")), {
+            "correct": correct, "short": unobserved}), [_UNOBSERVED])
+        unobserved["captured"] = ["d0", "d1"]
+        self.assertEqual(ps.calibration_findings(self.suite(targets=("d0", "d1")), {
+            "correct": correct, "short": unobserved}), [])
+        unobserved["captured"] = ["d0"]
         # So is one value that did not hold beside an unwritten case.
         unobserved["captured"] = []
         unobserved["tests"][0]["evaluated"].append(_CAUGHT["tests"][0]["evaluated"][0])

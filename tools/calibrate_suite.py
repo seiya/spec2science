@@ -110,8 +110,6 @@ def calibrate(repo_root: Path, spec_ref: str, target_id: str | None, *,
         raise CalibrationRefused("private_suite_invalid", "; ".join(exc.findings)) from exc
     try:
         record = conductor.calibrate_private_suite(refs, run_id, suite, private, force=force)
-    except private_suite.PrivateSuiteUnconfined as exc:
-        raise CalibrationRefused("private_suite_unconfined", str(exc)) from exc
     except DerivationInputsUnresolvable as exc:
         raise CalibrationRefused("derivation_inputs_unresolvable", str(exc)) from exc
     except (RuntimeError, OSError) as exc:
