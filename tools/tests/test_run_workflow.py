@@ -8881,8 +8881,9 @@ class StartupEnvelopeStdoutFormatTests(unittest.TestCase):
         # configuration refusals, one site, the event built by `_library_verdict`.
         # 20 -> 19: issue #769 deleted the host tool VERSION half with the static lint, its
         # only version-gated capability (`unsupported_required_host_tool_versions`).
-        # 19 -> 20: issue #788 §2's private-suite refusal (`private_suite_invalid`), one site,
-        # the event built by `_private_suite_verdict`.
+        # 19 -> 20: issue #788 §2's private-suite refusals (`private_suite_unconfined` since
+        # issue #813, `private_suite_invalid`), one site, the event built by
+        # `_private_suite_verdict`.
         self.assertEqual(len(helper_calls), 20)
         # Every one of them is handed the parsed flag — a hardcoded "jsonl"/"human" at any
         # site would silently pin that site to one format.
