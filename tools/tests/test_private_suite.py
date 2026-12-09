@@ -523,6 +523,11 @@ class SampleSuitesTests(unittest.TestCase):
                     suite = ps.load(SAMPLE_ROOT, spec_ref, language)
                     self.assertEqual(suite.driver is not None,
                                      spec_ref.startswith("spec/infrastructure/"))
+                    if suite.driver is None:
+                        # A Compile may write a drive-bearing node's `drive.step` as a list,
+                        # and `check_case_subset` then refuses a case with no `drive_as`.
+                        self.assertTrue(all(c.get("drive_as") for c in suite.cases),
+                                        spec_ref)
 
 
 class JudgingPublicRefusalTests(unittest.TestCase):

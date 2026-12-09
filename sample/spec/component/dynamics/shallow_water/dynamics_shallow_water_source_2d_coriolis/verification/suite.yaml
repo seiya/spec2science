@@ -3,6 +3,7 @@
 # verifier; the expected source S from Controlled Spec §3, in `reference`.
 cases:
 - case_id: pv_nonseparable_field
+  drive_as: l0_general_f
   inputs:
     ncomp: 3
     grid: {nx: 5, ny: 4}
@@ -32,6 +33,7 @@ cases:
     S: -999
   derived: {f: inputs.f_field}
 - case_id: pv_depth_independence
+  drive_as: l0_general_f
   inputs:
     ncomp: 3
     grid: {nx: 5, ny: 4}
@@ -61,6 +63,7 @@ cases:
     S: -999
   derived: {f: inputs.f_field}
 - case_id: pv_x_strip
+  drive_as: l0_general_f
   inputs:
     ncomp: 3
     grid: {nx: 7, ny: 1}
@@ -98,6 +101,7 @@ cases:
     S: -999
   derived: {f: inputs.f_field}
 - case_id: pv_y_strip
+  drive_as: l0_general_f
   inputs:
     ncomp: 3
     grid: {nx: 1, ny: 6}
@@ -111,6 +115,7 @@ cases:
     S: -999
   derived: {f: inputs.f_field}
 - case_id: pv_zero_field
+  drive_as: l0_zero_f
   inputs:
     ncomp: 3
     grid: {nx: 2, ny: 5}
@@ -128,6 +133,7 @@ cases:
     S: -999
   derived: {f: inputs.f_field}
 - case_id: pv_one_component
+  drive_as: l0_ncomp2
   inputs:
     ncomp: 1
     grid: {nx: 2, ny: 3}
@@ -135,6 +141,7 @@ cases:
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_five_components
+  drive_as: l0_ncomp4
   inputs:
     ncomp: 5
     grid: {nx: 3, ny: 2}
@@ -142,6 +149,7 @@ cases:
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_zero_components
+  drive_as: l0_ncomp2
   inputs:
     ncomp: 0
     grid: {nx: 3, ny: 2}
@@ -149,6 +157,7 @@ cases:
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_negative_nx
+  drive_as: l0_nx0
   inputs:
     ncomp: 3
     grid: {nx: -2, ny: 3}
@@ -156,6 +165,7 @@ cases:
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_negative_ny
+  drive_as: l0_ny0
   inputs:
     ncomp: 3
     grid: {nx: 2, ny: -3}
@@ -163,6 +173,7 @@ cases:
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_zero_extents
+  drive_as: l0_nx0
   inputs:
     ncomp: 3
     grid: {nx: 0, ny: 0}

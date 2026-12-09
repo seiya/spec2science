@@ -4,6 +4,7 @@
 # control `left_upwind` (always the left cell upwind).
 cases:
 - case_id: pv_positive
+  drive_as: l0_face_formula
   inputs:
     nx: 4
     ng: 1
@@ -25,6 +26,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_negative
+  drive_as: l0_face_formula_aneg
   inputs:
     nx: 6
     ng: 3
@@ -52,6 +54,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_pure_advection
+  drive_as: l0_face_formula
   inputs:
     nx: 4
     ng: 1
@@ -73,6 +76,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_zero_velocity
+  drive_as: l0_invalid_a
   inputs:
     nx: 4
     ng: 1
@@ -94,6 +98,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_zero_dx
+  drive_as: l0_invalid_dx_zero
   inputs:
     nx: 4
     ng: 1
@@ -115,6 +120,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_negative_dx
+  drive_as: l0_invalid_dx_negative
   inputs:
     nx: 4
     ng: 1
@@ -136,6 +142,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_zero_dt
+  drive_as: l0_invalid_dt_zero
   inputs:
     nx: 4
     ng: 1
@@ -157,6 +164,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_negative_dt
+  drive_as: l0_invalid_dt_negative
   inputs:
     nx: 4
     ng: 1
@@ -178,6 +186,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_one_cell
+  drive_as: l0_invalid_nx
   inputs:
     nx: 1
     ng: 1
@@ -196,6 +205,7 @@ cases:
     n_u: inputs.nx + 2 * inputs.ng
     n_face: inputs.nx + 1
 - case_id: pv_no_ghost
+  drive_as: l0_invalid_ng
   inputs:
     nx: 4
     ng: 0
