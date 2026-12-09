@@ -12209,8 +12209,6 @@ class Conductor:
             self._phase_closure_bindings[(refs.node_key, self.PRIVATE_SUITE_PHASE)] = (
                 self._bind_closure_sources(refs, self.PRIVATE_SUITE_PHASE,
                                            calibration["calibration_inputs"]["closure"]))
-            if work.exists():
-                shutil.rmtree(work)
             self._private_suite_tree(refs, doc, run_ir, work / "src")
             outcome = self._private_suite_score(
                 refs, child_arid, src=work / "src", work=work, run_ir=run_ir,

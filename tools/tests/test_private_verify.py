@@ -309,6 +309,14 @@ class PrivateVerifyRecordTests(pss._Calibrating):
         checked.assert_not_called()
         self.assertEqual(self.builds, [])
 
+    def test_the_excerpt_keeps_the_tail_of_a_long_finding(self) -> None:
+        self.write_suite()
+        detail = "HEAD" + "x" * (2 * wc._PRIVATE_VERIFY_EXCERPT_MAX_CHARS) + "TAIL"
+        with mock.patch.object(self.conductor, "_private_suite_unconfined", return_value=detail):
+            excerpt = self.record()["failure_excerpt"]
+        self.assertGreater(len(detail), wc._PRIVATE_VERIFY_EXCERPT_MAX_CHARS)
+        self.assertEqual(excerpt, detail[-wc._PRIVATE_VERIFY_EXCERPT_MAX_CHARS:])
+
     def test_the_substep_writes_the_record_and_names_the_category(self) -> None:
         self.write_suite()
         self.candidate(_SHORT)
