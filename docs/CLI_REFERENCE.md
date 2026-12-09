@@ -102,7 +102,7 @@ Call it **before launching the leaf**: it runs the live preflight and builds the
 | `agent_role` | yes | `step` or `substep`: the one the `step` demands — `build` => `step`, every other core phase => `substep`. The conductor writes it from the runtime's table (`workflow_conductor.child_agent_role`); record-launch does not re-check it ([issue #643](https://github.com/seiya/spec2science/issues/643)) |
 | `node_key` | yes | `<spec_kind>/<spec_id>@<spec_version>` |
 | `step` | yes | `compile` / `generate` / `build` / `validate` (core 5-phase). Tune / Promote are optional flows with a separate entrypoint |
-| `substep` | yes for a substep agent | Compile: `generate` / `static` / `verify` (`static` is conductor-run deterministic). Generate: `generate` / `gate` / `verify` (`gate` is conductor-run deterministic — it unions the syntax / static checks). Validate: `execute` / `post_judge` (both conductor-run deterministic). |
+| `substep` | yes for a substep agent | Compile: `generate` / `static` / `verify` (`static` is conductor-run deterministic). Generate: `generate` / `gate` / `verify` (`gate` is conductor-run deterministic — it unions the syntax / static checks). Validate: `execute` / `private_verify` / `post_judge` (all three conductor-run deterministic). |
 | `orchestration_id` | yes | |
 | `agent_run_id` | yes | matches child_agent_run_id |
 | `parent_agent_run_id` | yes | |

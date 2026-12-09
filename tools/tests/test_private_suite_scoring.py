@@ -321,9 +321,10 @@ class UnconfinedTests(unittest.TestCase):
             self.assertIn("not confined", self.conductor()._private_suite_unconfined())
 
 
-class CalibrateTests(_Node):
+class _Calibrating(_Node):
     """`calibrate_private_suite` with its key's members, the closure's binding, the bundle
-    contract and the source-tree layout replaced: the layout writes the bundle's files alone."""
+    contract and the source-tree layout replaced: the layout writes the bundle's files alone.
+    Shared with `test_private_verify`, which scores a candidate on the same calibration."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -361,6 +362,10 @@ class CalibrateTests(_Node):
         suite, private = self.private()
         return self.conductor.calibrate_private_suite(self.refs, "a1", suite, private,
                                                       force=force)
+
+
+class CalibrateTests(_Calibrating):
+    """`calibrate_private_suite` over `_Calibrating`'s replacements."""
 
     def test_a_suite_whose_defective_control_fails_its_tests_is_calibrated(self) -> None:
         self.write_suite()

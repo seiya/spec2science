@@ -3198,8 +3198,14 @@ def _run_main(
             sites_config=sites_config,
         )
 
-    # The closure's external libraries (issue #644), decided before anything of the run is
-    # written: a node that cannot use one here ends `library_unavailable`, with no pipeline.
+    # The node's private suite (issue #788 §2) and the closure's external libraries (issue
+    # #644), decided before anything of the run is written: a suite that does not load refuses
+    # the run, and a node that cannot use a library here ends `library_unavailable`, with no
+    # pipeline.
+    suite_verdict = _private_suite_verdict(repo_root, spec_ref, target_profile, until_phase)
+    if suite_verdict is not None:
+        _emit_unlogged_event(suite_verdict, args.stdout_format)
+        return 2
     library_verdict = _library_verdict(repo_root, spec_ref, target_profile, until_phase)
     if library_verdict is not None:
         _emit_unlogged_event(library_verdict, args.stdout_format)
@@ -4807,6 +4813,28 @@ def _resolve_dependency_closure(
 LIBRARY_UNAVAILABLE_EXIT = 5
 
 
+def _private_suite_verdict(repo_root: Path, spec_ref: str,
+                           target_profile: TargetProfile | None,
+                           until_phase: str) -> dict[str, Any] | None:
+    """Whether `spec_ref`'s private verification suite (issue #788 §2,
+    `tools/private_suite.py`) loads for the run's target, asked before any phase of a run
+    that reaches Validate: `{"status": "fail", "reason": "private_suite_invalid", ...}` for a
+    node that declares a suite (`private_suite.declared`) whose declaration does not load,
+    else None. What needs the IR — the suite's check against it and its calibration — is
+    asked right after Compile (`Conductor._private_suite_calibration_stop`). Breakage without
+    it: a declaration that cannot load would be reported only after Compile is billed."""
+    from tools import private_suite
+    if (target_profile is None or _normalize_phase(until_phase).lower() != "validate"
+            or not private_suite.declared(repo_root / spec_ref)):
+        return None
+    try:
+        private_suite.load(repo_root, spec_ref, str(target_profile.toolchain["language"]))
+    except private_suite.PrivateSuiteError as exc:
+        return {"status": "fail", "reason": "private_suite_invalid",
+                "detail": "; ".join(exc.findings), "spec_ref": spec_ref}
+    return None
+
+
 def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfile | None,
                      until_phase: str) -> dict[str, Any] | None:
     """Whether the external libraries `spec_ref`'s closure declares can be used by a run for
@@ -5706,6 +5734,15 @@ def _run_with_dependency_closure(
     # that can run has. A configuration defect refuses the whole run.
     # The target first: a configuration refusal of its own must stop the run before any
     # member is billed. Its `library_unavailable` is reported after the members that can run.
+    # A private suite that does not load (issue #788 §2), the target's and each member's —
+    # every member is driven to Validate — refuses the run before any member is billed.
+    for ref, phase_until in ((target_spec_ref, until_phase),
+                             *((n["spec_ref"], dep_until_phase) for n in ordered)):
+        suite_verdict = _private_suite_verdict(repo_root, ref, target_profile, phase_until)
+        if suite_verdict is not None:
+            _emit_unlogged_event({**suite_verdict, "dependency_runs": dependency_runs,
+                                  "target_spec_ref": target_spec_ref}, stdout_format)
+            return 2
     target_verdict = _library_verdict(repo_root, target_spec_ref, target_profile, until_phase)
     if target_verdict is not None and target_verdict["status"] != "library_unavailable":
         _emit_unlogged_event({**target_verdict, "dependency_runs": dependency_runs,

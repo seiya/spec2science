@@ -21764,7 +21764,7 @@ class DerivationInputsTests(unittest.TestCase):
                 "compile": {"spec", "profiles", "dependency_graph", "dependency_surface"},
                 "generate": {"ir", "spec", "target", "harness", "closure"},
                 "build": {"source", "closure", "toolchain"},
-                "validate": {"binary", "ir", "spec", "run_policy"},
+                "validate": {"binary", "ir", "spec", "run_policy", "source", "dependencies"},
             }
             self.assertEqual(set(expected), set(ort.DERIVATION_STEPS))
             for step, keys in expected.items():
@@ -21974,7 +21974,11 @@ class DerivationInputsTests(unittest.TestCase):
             # The preset is READ off the build system's package, not spelled: moving the
             # package's value moves the policy.
             execute = backend_registry.capability_module("build_system", "make", "build_execute")
-            with mock.patch.object(execute, "QUALITY_CHECK_PRESET", "make_check"):
+            # The harness's certified Validate was stamped under the other preset, so its key
+            # moves too and the node's `dependencies` member would not resolve: that member is
+            # held at the one value here, the policy alone is asked.
+            with mock.patch.object(execute, "QUALITY_CHECK_PRESET", "make_check"), \
+                    mock.patch.object(ort, "_dependency_validate_key", return_value="k"):
                 self.assertEqual(
                     self._inputs(repo, refs, "validate", target=other)["run_policy"]["preset"],
                     "make_check")
@@ -25678,6 +25682,13 @@ class ResolveComparandsTests(unittest.TestCase):
         patcher = accept_any_certified_ir()
         patcher.start()
         self.addCleanup(patcher.stop)
+        # The clauses pinned here are each a property of a RUN, and the fixture rewrites B's
+        # certified run (`_stamp_fixture_verdict`) to give it an `ir_hash`, which leaves B's
+        # Validate not current. Whether B's Validate is current (#788 Q8 a) is the one clause
+        # stubbed; `StaleComparandTests` pins it on a B whose certified run is untouched.
+        stale = mock.patch.object(ort, "_comparand_validate_stale", return_value=None)
+        stale.start()
+        self.addCleanup(stale.stop)
 
     def _certify(self, target: Any, *, ir_text: str | None = None, through: str = "validate",
                  orch: str = "orch_a") -> dict[str, str]:
@@ -26142,7 +26153,8 @@ class ResolveComparandsTests(unittest.TestCase):
                 target=_TP)
 
         before = inputs()
-        self.assertEqual(set(before), {"binary", "ir", "spec", "run_policy"})
+        self.assertEqual(set(before), {"binary", "ir", "spec", "run_policy", "source",
+                                       "dependencies"})
         b = self._certify(self.b, orch="orch_b")
         node = self._run(b, "run_20260102_002", verdict={"self_verdict": "pass"})
         self.assertEqual(len(self._resolve()), 1)
@@ -26175,7 +26187,8 @@ class ResolveComparandsTests(unittest.TestCase):
             self.repo, node_key=self.NODE, step="validate", spec_ref=spec_ref_of(self.NODE),
             ir_ref=a["ir_ref"], binary_ref=f"{a['pipeline_ref']}/binary/{a['binary_id']}",
             target=_TP)
-        self.assertEqual(set(inputs), {"binary", "ir", "spec", "run_policy"})
+        self.assertEqual(set(inputs), {"binary", "ir", "spec", "run_policy", "source",
+                                       "dependencies"})
 
 
 class CrossTargetAgreementTests(unittest.TestCase):
@@ -26258,6 +26271,28 @@ class CrossTargetAgreementTests(unittest.TestCase):
                                           target=target)
         self.assertTrue(ok, detail)
         return detail["derivation_key"]
+
+    def test_a_comparand_whose_validate_is_no_longer_current_is_unevaluable(self) -> None:
+        """Issue #788 §2 Q8 a: B's eligible run is a comparand only while B's Validate of the
+        node is current. B's key moved (its stamped key is not the one recomputed now, as after
+        a dependency re-validated or a suite edit) while the run itself is untouched: the
+        agreement is `unevaluable` naming B, where it was `no_comparand` before — which is
+        ready, so the comparison would have stopped silently."""
+        self._certify(_TP, [1.0, 2.0], orch="orch_a")
+        b = self._certify(self.b, [1.0, 2.0], orch="orch_b")
+        self.assertEqual(self._agreement(_TP).status, "agree")
+        meta_path = (self.repo / b["pipeline_ref"] / "runs" / self.RUN / b["safe"]
+                     / "validate_meta.json")
+        meta = json.loads(meta_path.read_text())
+        meta["derivation_key"] = "0" * 64
+        meta_path.write_text(json.dumps(meta))
+        agreement = self._agreement(_TP)
+        self.assertEqual(agreement.status, "unevaluable", agreement)
+        self.assertIn(f"target {self.b.target_id} has an eligible run and no current Validate",
+                      agreement.error)
+        self.assertIn("derivation_key_mismatch", agreement.error)
+        self.assertEqual(ort.cross_target_not_ready_reason(agreement).split(":")[0],
+                         "cross_target_unevaluable")
 
     def test_another_targets_certification_does_not_move_the_validate_key(self) -> None:
         """The #383 reproduction: A validated first, then B certifies. A's Validate key does

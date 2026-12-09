@@ -578,6 +578,15 @@ def execute_tuple() -> dict[str, str]:
         "tools/oracle.py": _file_digest("tools/oracle.py"),
         "Conductor._oracle": _source_digest(wc.Conductor._oracle),
         "Conductor._compare_with_oracle": _source_digest(wc.Conductor._compare_with_oracle),
+        # The private suite's scoring of the candidate (issue #788 §2): the substep body, its
+        # record, and the suite's check against the IR. The calibration it reads back, and the
+        # layout and scoring it shares with it, are `CALIBRATION_VERSION`'s
+        # (`calibration_tuple`), a member of the calibration key.
+        **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
+           for name in ("_private_verify_inproc", "_private_verify_record",
+                        "_private_suite_checked")},
+        "workflow_conductor.PRIVATE_VERIFY_RECORD / _PRIVATE_VERIFY_EXCERPT_MAX_CHARS":
+            json.dumps([wc.PRIVATE_VERIFY_RECORD, wc._PRIVATE_VERIFY_EXCERPT_MAX_CHARS]),
         # The confinement every local run is under (issue #764), and the rule on what a run
         # directory may hold after the run.
         **{f"host run: {k}": v for k, v in host_run_members().items()},
@@ -606,6 +615,10 @@ def verdict_tuple() -> dict[str, str]:
             _source_digest(wc.Conductor._evaluate_execute_verdict),
         "Conductor._author_derived_validate_artifacts":
             _source_digest(wc.Conductor._author_derived_validate_artifacts),
+        # The aggregate's private-suite blocker (issue #788 §2): the record held to the
+        # suite the key bound.
+        "Conductor._private_verify_blocker":
+            _source_digest(wc.Conductor._private_verify_blocker),
         # The store the predicates' captures are found and decoded through (issue #644, Part 3
         # P3): the file layout and the decoding left `primary_evidence.py` for it.
         **{f"capture store: {k}": v for k, v in capture_store_members().items()},
@@ -2787,6 +2800,12 @@ PINNED_EXECUTE: dict[str, str] = {
     # (13 refused alike) and, on the 280 with `drive`, `drive_violations` and
     # `evaluate_case_inputs` (34 refused alike) are equal at main f67159de and at this change.
     "execute-27": "240eac511adb76890c25c4e2987698fbef2b36f87ad7797b3bf8f920708c4dbf",
+    # execute-28 (issue #788 §2 PR-3): Validate gains `private_verify` — the certified source
+    # rebuilt with the node's private suite's cases, run confined and judged against reference
+    # values the candidate never sees, after the suite's calibration — and its key gains
+    # `source`, `private_suite` and `dependencies`. New rows: the substep's body, record and
+    # suite check. (New on this branch, so re-pinned in place by its review rounds.)
+    "execute-28": "b4a2df4989fb5a1b44881196a7fe4acdac55a16b5a3d1204326e30ff620b9499",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3140,6 +3159,11 @@ PINNED_VERDICT: dict[str, str] = {
     # (13 refused alike) and, on the 280 with `drive`, `drive_violations` and
     # `evaluate_case_inputs` (34 refused alike) are equal at main f67159de and at this change.
     "verdict-24": "3c81379159b6606bac22cea10c6167f5ff128aaaf71128844f51afc554bcc2f3",
+    # verdict-25 (issue #788 §2 PR-3): the aggregate is `blocked` when the run's
+    # `private_verify.json` is absent while the key binds a suite, is not a pass, or names a
+    # suite other than the key's (`_private_verify_blocker`, a new row). (New on this branch,
+    # so re-pinned in place by its review rounds.)
+    "verdict-25": "53b710fb45ab260b02625a88d854dc1edb07963c66a60e5f34f4d8b4f7e45da4",
 }
 
 

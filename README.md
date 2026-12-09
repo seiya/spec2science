@@ -34,9 +34,9 @@ Each phase runs an ordered substep sequence, and there are three launch shapes. 
 | Compile | `generate` → `static` → `verify` | `generate`, `verify` |
 | Generate | `generate` → `gate` → `verify` | `generate`, `verify` |
 | Build | none (a single step) | none |
-| Validate | `execute` → `post_judge` | none |
+| Validate | `execute` → `private_verify` → `post_judge` | none |
 
-The deterministic `Compile.static` and `Generate.gate` substeps route a violation back to the phase's `generate` substep, so the `verify` leaf is reached only on a deterministically-clean artifact. The conductor blocks `Validate` before `execute` when the dependency DAG is not ready, and `Validate.post_judge` runs the `--stage pre_judge` gate over a run whose own tests passed and classifies the severity of a violation it finds.
+The deterministic `Compile.static` and `Generate.gate` substeps route a violation back to the phase's `generate` substep, so the `verify` leaf is reached only on a deterministically-clean artifact. The conductor blocks `Validate` before `execute` when the dependency DAG is not ready, `Validate.private_verify` scores the certified source on the node's private verification suite when the node declares one (`<spec_ref>/verification/`, issue #788 §2), and `Validate.post_judge` runs the `--stage pre_judge` gate over a run whose own tests passed and classifies the severity of a violation it finds.
 
 ## Running a workflow
 

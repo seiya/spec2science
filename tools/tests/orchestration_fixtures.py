@@ -488,6 +488,12 @@ def certify_node(
     _write_json(run_node / "summary.json", {
         "node_key": node_key, "run_id": run_id, "total": 0, "pass": 0, "fail": 0,
     })
+    # `Validate.private_verify`'s record (issue #788 §2), on a node that declares no suite.
+    _write_json(run_node / "private_verify.json", {
+        "run_id": run_id, "node_key": node_key, "pipeline_id": pipeline_id,
+        "declared": False, "status": "pass", "suite_digest": None,
+        "failure_category": None, "failure_excerpt": None,
+    })
     run_ref = f"{pipe_ref}/runs/{run_id}/{safe}"
     _write_json(run_node / "validate_meta.json", {
         "run_id": run_id, "node_key": node_key, "pipeline_id": pipeline_id,
@@ -497,7 +503,8 @@ def certify_node(
         # `post_judge_meta.json` are host records outside the declared set.
         "artifact_hashes": {
             f"{run_ref}/{name}": _sha256(run_node / name)
-            for name in ("aggregate_verdict.json", "verdict.json", "summary.json")},
+            for name in ("aggregate_verdict.json", "verdict.json", "private_verify.json",
+                         "summary.json")},
     })
     refs |= {"run_id": run_id,
              "aggregate_verdict": f"{run_ref}/aggregate_verdict.json",
