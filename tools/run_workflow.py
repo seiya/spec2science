@@ -4817,12 +4817,13 @@ LIBRARY_UNAVAILABLE_EXIT = 5
 def _private_suite_verdict(repo_root: Path, spec_ref: str,
                            target_profile: TargetProfile | None,
                            until_phase: str,
-                           sites_config: SitesConfig | None = None) -> dict[str, Any] | None:
+                           sites_config: SitesConfig | None) -> dict[str, Any] | None:
     """Whether `spec_ref`'s private verification suite (issue #788 §2,
     `tools/private_suite.py`) can be scored for the run's target, asked before any phase of a
     run that reaches Validate, for a node that declares a suite (`private_suite.declared`):
     `{"status": "fail", "reason": "private_suite_unconfined", ...}` when the target's runs at
-    its site (`sites_config`; None is the default local site) are not confined
+    its site (`sites_config`, the run's loaded `sites.yaml`, required so that no caller asks
+    at the default local site by omission; None is that default) are not confined
     (`workflow_conductor.private_suite_unconfined`), else `private_suite_invalid` when the
     declaration does not load, else None. Confinement is asked first (issue #813): on an
     unconfined target no declaration can be scored, so a load finding would point the

@@ -688,7 +688,7 @@ class StartupCheckTests(unittest.TestCase):
             (repo / SPEC).mkdir(parents=True)
 
             def verdict(until: str = "validate", target: Any = FORTRAN_CPU) -> Any:
-                return run_workflow._private_suite_verdict(repo, SPEC, target, until)
+                return run_workflow._private_suite_verdict(repo, SPEC, target, until, None)
 
             self.assertIsNone(verdict())  # no suite declared
             directory = _write_suite(repo, SPEC, yaml.safe_dump(_suite_doc()))
