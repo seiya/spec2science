@@ -688,7 +688,7 @@ class StartupCheckTests(unittest.TestCase):
             (repo / SPEC).mkdir(parents=True)
 
             def verdict(until: str = "validate", target: Any = FORTRAN_CPU) -> Any:
-                return run_workflow._private_suite_verdict(repo, SPEC, target, until)
+                return run_workflow._private_suite_verdict(repo, SPEC, target, until, None)
 
             self.assertIsNone(verdict())  # no suite declared
             directory = _write_suite(repo, SPEC, yaml.safe_dump(_suite_doc()))
@@ -707,6 +707,58 @@ class StartupCheckTests(unittest.TestCase):
                     self.assertIsNone(verdict(until))
             self.assertIsNotNone(verdict("Validate"))
             self.assertIsNone(verdict(target=None))
+
+    def test_an_unconfined_target_is_refused_before_the_suite_loads(self) -> None:
+        """Issue #813: a target whose runs are not confined is refused as
+        `private_suite_unconfined` whether or not the suite loads for its language, so the
+        reason never sends the operator to write controls that cannot be scored there."""
+        from tools import run_workflow
+        from tools.execution_sites import LOCAL_SITE, Site, SitesConfig
+        from tools.target_profile import load_target_profile
+        from tools.tests.target_fixtures import SAMPLE_ROOT
+
+        gpu = load_target_profile(SAMPLE_ROOT, "cpp_gpu")
+        # A local site that executes the device class, whose launch probes the device.
+        local_gpu = SitesConfig(sites={LOCAL_SITE: Site(LOCAL_SITE, ("cpu", "gpu"))})
+        # Both targets at a remote site. `cpp_gpu` there is the re-validate's case (#788
+        # c-7558268200): `sample/sites.yaml` maps it to a remote site.
+        far = SitesConfig(sites={LOCAL_SITE: Site(LOCAL_SITE, ("cpu",)),
+                                 "far": Site("far", ("cpu", "gpu"), host="h", workdir="/w")},
+                          targets={FORTRAN_CPU.target_id: "far", gpu.target_id: "far"})
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / SPEC).mkdir(parents=True)
+
+            def verdict(target: Any, sites: Any = None) -> Any:
+                return run_workflow._private_suite_verdict(repo, SPEC, target, "validate",
+                                                           sites)
+
+            self.assertIsNone(verdict(gpu))  # no suite declared: nothing is asked
+            # Controls for `fortran` alone: the suite does not load for `cuda_cpp`.
+            directory = _write_suite(repo, SPEC, yaml.safe_dump(_suite_doc()))
+            for cid in ("correct", "short"):
+                (directory / cid).mkdir()
+                for name in ("bundle.yaml", MODEL):
+                    (directory / cid / name).write_text("x\n")
+            self.assertIsNone(verdict(FORTRAN_CPU))
+            self.assertIsNone(verdict(FORTRAN_CPU, local_gpu))
+            unconfined = ((gpu, local_gpu, "not confined"),
+                          (gpu, None, "cannot run"),
+                          (gpu, far, "site far"),
+                          (FORTRAN_CPU, far, "site far"))
+            # Each unconfined case with the fortran-only suite, then with one that does not
+            # parse at all: still `private_suite_unconfined`, never `private_suite_invalid`.
+            for suite in ("fortran-only", "unparsable"):
+                if suite == "unparsable":
+                    _write_suite(repo, SPEC, "{not: [yaml")
+                for target, sites, said in unconfined:
+                    with self.subTest(suite=suite, target=target.target_id, said=said):
+                        refused = verdict(target, sites)
+                        self.assertEqual(
+                            (refused["status"], refused["reason"], refused["spec_ref"]),
+                            ("fail", "private_suite_unconfined", SPEC))
+                        self.assertIn(said, refused["detail"])
+            self.assertEqual(verdict(FORTRAN_CPU)["reason"], "private_suite_invalid")
 
 
 if __name__ == "__main__":
