@@ -683,22 +683,35 @@ class CalibrateSuiteCliTests(unittest.TestCase):
         self.assertEqual((caught.exception.reason, caught.exception.detail),
                          ("private_suite_invalid", "a; b"))
 
-    def calibrate_with(self, calibrate_private_suite) -> dict[str, Any]:
+    def calibrate_with(self, calibrate_private_suite, *, check=None) -> dict[str, Any]:
         """`calibrate` up to the conductor's calibration, which `calibrate_private_suite`
-        replaces (handed the call's agent-run id)."""
+        replaces (handed the call's agent-run id); `check` is the `private_suite.check` the
+        call reaches."""
         from tools import calibrate_suite
         suite = mock.Mock()
+        check = check or mock.Mock()
         with mock.patch.object(ps, "declared", return_value=True), \
                 mock.patch("tools.orchestration_runtime._certified_ir_candidate",
                            return_value="i1"), \
                 mock.patch.object(wc.Conductor, "_private_suite_unconfined",
                                   return_value=None), \
                 mock.patch.object(ps, "load", return_value=suite), \
-                mock.patch.object(ps, "check", return_value=mock.Mock()), \
+                mock.patch.object(ps, "check", check), \
                 mock.patch.object(wc.Conductor, "calibrate_private_suite",
                                   side_effect=lambda refs, arid, *a, **k:
                                   calibrate_private_suite(arid)):
             return calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+
+    def test_the_suite_is_checked_with_whether_the_leaf_writes_the_runner(self) -> None:
+        """The CLI asks the conductor's question (`_conductor_authors_runner`), so a harness
+        suite with a driver is not refused here while the workflow accepts it (round 2)."""
+        for authors, leaf_runner in ((True, False), (False, True)):
+            with self.subTest(authors=authors):
+                check = mock.Mock()
+                with mock.patch.object(wc.Conductor, "_conductor_authors_runner",
+                                       return_value=authors):
+                    self.calibrate_with(lambda arid: {"agent_run_id": arid}, check=check)
+                self.assertEqual(check.call_args.kwargs["leaf_runner"], leaf_runner)
 
     def test_a_record_read_back_is_marked_kept(self) -> None:
         self.assertFalse(self.calibrate_with(lambda arid: {"agent_run_id": arid})["kept"])
