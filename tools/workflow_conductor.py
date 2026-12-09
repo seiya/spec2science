@@ -973,10 +973,12 @@ VALIDATE_GATE_STALE_DELIVERABLE_SUFFIX = "_deliverable_not_freshly_written"
 
 def classify_validate_gate_failure(substep: str, meta: dict[str, Any] | None) -> str:
     """Terminal fail_closed reason for a failed deterministic Validate gate substep
-    (`post_judge`; the `pre_judge` substep went in issue #724 PR-2), derived from that
-    substep's OWN meta rather than from its index in `SUBSTEPS["validate"]` (issue #114).
+    (`post_judge`, and `private_verify` since issue #788 §2; the `pre_judge` substep went in
+    issue #724 PR-2), derived from that substep's OWN meta rather than from its index in
+    `SUBSTEPS["validate"]` (issue #114).
 
-    `meta` is what `_read_gate_meta` returned for `post_judge_meta.json` — a dict, or None for
+    `meta` is what `_read_gate_meta` returned for the substep's meta (`post_judge_meta.json`,
+    or `private_verify.json`) — a dict, or None for
     absent / undecodable / non-object. That one reader is what makes the non-dict case safe
     everywhere; the `isinstance` below is this function's own precondition, since it is a pure
     function callers may reach with anything. Four outcomes:

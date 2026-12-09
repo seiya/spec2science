@@ -10,7 +10,7 @@ mechanisms §Open risks names are deleted — the build-runtime MCP layer by
 ([issue #171](https://github.com/seiya/spec2science/issues/171)). The per-arid bwrap profile
 with `write_roots` that §Leaf session handling describes was replaced by the `workshop leaf`
 of [issue #534](https://github.com/seiya/spec2science/issues/534); `docs/ORCHESTRATION.md`
-§workshop leaf is canonical for the leaf's confinement. The `Validate.judge` LLM substep this document describes was deleted, with the `pre_judge` substep, by [issue #724](https://github.com/seiya/spec2science/issues/724); `Validate` is the two deterministic substeps `execute` and `post_judge` (`docs/workflow/phases/phase_04_validate.md`).
+§workshop leaf is canonical for the leaf's confinement. The `Validate.judge` LLM substep this document describes was deleted, with the `pre_judge` substep, by [issue #724](https://github.com/seiya/spec2science/issues/724); `Validate` is the three deterministic substeps `execute`, `private_verify` ([issue #788](https://github.com/seiya/spec2science/issues/788) §2) and `post_judge` (`docs/workflow/phases/phase_04_validate.md`).
 
 ## Why
 

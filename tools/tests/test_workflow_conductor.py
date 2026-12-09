@@ -1299,7 +1299,7 @@ class _FakeConductor(wc.Conductor):
     post_judge_meta_fn = None  # (n) -> dict
 
     def _run_deterministic_substep(self, refs, phase, substep, child_arid, request):  # type: ignore[override]
-        # Build / Validate.{execute,post_judge} run in-process; the fake body is a clean
+        # Build / Validate.{execute,private_verify,post_judge} run in-process; the fake body is a clean
         # success. When post_judge_meta_fn is configured, author the gate meta so run_phase's
         # gate-fail branch sees it.
         self._detn = getattr(self, "_detn", 0) + 1
@@ -21696,8 +21696,9 @@ class PostJudgeClassifierTest(unittest.TestCase):
             self.assertEqual(wc.classify_post_judge_violations(batch), "unrecoverable", batch)
 
 
-class ValidateRunsTwoSubstepsTest(unittest.TestCase):
-    """Issue #724 PR-2: Validate is `execute` then `post_judge`, and nothing it runs writes the
+class ValidateRunsNoDeletedSubstepTest(unittest.TestCase):
+    """Issue #724 PR-2: Validate is `execute`, `private_verify` (issue #788 §2) then
+    `post_judge`, and nothing it runs writes the
     two artifacts of the deleted substeps — `pre_judge_meta.json` (the `pre_judge` gate
     substep's) and `semantic_review.json` (the `validate.judge` leaf's). This is the leftover-file
     half of the old V-d check: the deletion is pinned on a real Validate pass, not on a grep."""
