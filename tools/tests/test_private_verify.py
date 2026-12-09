@@ -2,11 +2,11 @@
 dependencies' current Validate (issue #788 §2 PR-3).
 
 - `KeyMemberTests`: the Validate key's `source`, `private_suite`, `private_scoring` and
-  `dependencies` members over
-  a certified fixture chain (`certify_node`), and what each does to an earlier certification:
-  normal adoption and `--resume` ask the same predicate (`_phase_certified`), readiness
-  (`_verify_dep_stage_detail`) and the comparand clause another target asks are pinned beside
-  it (`test_orchestration_runtime.CrossTargetAgreementTests` holds the comparand row).
+  `dependencies` members over a certified fixture chain (`certify_node`), and what each does to
+  an earlier certification: normal adoption and `--resume` ask the same predicate
+  (`_phase_certified`), and readiness (`_verify_dep_stage_detail`) is pinned beside it. That a
+  moved Validate key of another target does not hold a cross-target comparison (Q8 b) is
+  `test_orchestration_runtime.CrossTargetAgreementTests`' row.
 - `PrivateVerifyRecordTests`: the substep's record over the scoring fixture of
   `test_private_suite_scoring` (a Python loop driver standing for the binary), each category.
 - `BlockerTests`: `post_judge`'s three conditions (`_private_verify_blocker`).
@@ -602,7 +602,16 @@ class ConductStopTests(unittest.TestCase):
                            pipeline_id="x_20260101_001", source_id="src_20260101_001",
                            binary_id="bin_20260101_001", run_id="run_20260101_001",
                            source_binary_id="bin_20260101_001")
-        with mock.patch.object(c, "_private_suite_calibration_stop", side_effect=answer):
+        c.stop_events = []  # type: ignore[attr-defined]
+        emit = c.emit
+
+        def recording(event: str, **fields: Any) -> Any:
+            if event == "private_suite_stop":
+                c.stop_events.append(fields)  # type: ignore[attr-defined]
+            return emit(event, **fields)
+
+        with mock.patch.object(c, "_private_suite_calibration_stop", side_effect=answer), \
+                mock.patch.object(c, "emit", side_effect=recording):
             status = c.conduct(refs, until)
         return status, c, asked
 
@@ -616,10 +625,15 @@ class ConductStopTests(unittest.TestCase):
         terminal = [cap for sub, cap in c.calls if sub == "set-status"][-1]
         self.assertEqual(terminal["--reason-code"], "conductor_phase_fail_closed")
         self.assertEqual(terminal["--reason-detail"], "validate_private_suite_invalid: bad case")
+        # The event RUNBOOK §3-1 and phase_04 §4-3 send the operator to.
+        self.assertEqual(c.stop_events, [{"node_key": "component/spec_x@0.1.0",
+                                          "category": "private_suite_invalid",
+                                          "detail": "bad case"}])
 
     def test_no_stop_runs_on(self) -> None:
-        status, _c, asked = self.conduct("validate", None)
+        status, c, asked = self.conduct("validate", None)
         self.assertEqual((status, len(asked)), ("pass", 1))
+        self.assertEqual(c.stop_events, [])
 
     def test_a_run_short_of_validate_does_not_ask(self) -> None:
         status, _c, asked = self.conduct("build", ("private_suite_invalid", "x"))
