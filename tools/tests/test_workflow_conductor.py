@@ -18478,7 +18478,10 @@ class DeterministicBuildTest(unittest.TestCase):
                          wc.SubstepOutcome("po", "fail", [], 0)]         # index 2 -> post_judge
             for outcomes, substep in ((private_fail, "private_verify"),
                                       (post_fail, "post_judge")):
-                with self.assertRaisesRegex(RuntimeError, f"failed validate {substep}"):
+                # The branch's own message: the fall-through raise further down ("no route for
+                # a failed validate <substep>") would match a bare "failed validate <substep>".
+                with self.assertRaisesRegex(
+                        RuntimeError, f"a failed validate {substep} is classified by run_phase"):
                     c.classify_failure(refs, "validate", outcomes)
 
     def _predicate_ir(self, n: int = 4) -> dict:
