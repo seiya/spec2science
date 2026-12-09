@@ -742,18 +742,22 @@ class StartupCheckTests(unittest.TestCase):
                     (directory / cid / name).write_text("x\n")
             self.assertIsNone(verdict(FORTRAN_CPU))
             self.assertIsNone(verdict(FORTRAN_CPU, local_gpu))
-            for target, sites, said in ((gpu, local_gpu, "not confined"),
-                                        (gpu, None, "cannot run"),
-                                        (gpu, far, "site far"),
-                                        (FORTRAN_CPU, far, "site far")):
-                with self.subTest(target=target.target_id, said=said):
-                    refused = verdict(target, sites)
-                    self.assertEqual((refused["status"], refused["reason"], refused["spec_ref"]),
-                                     ("fail", "private_suite_unconfined", SPEC))
-                    self.assertIn(said, refused["detail"])
-            # A declaration that does not load at all is still refused as unconfined there.
-            _write_suite(repo, SPEC, "{not: [yaml")
-            self.assertEqual(verdict(gpu, local_gpu)["reason"], "private_suite_unconfined")
+            unconfined = ((gpu, local_gpu, "not confined"),
+                          (gpu, None, "cannot run"),
+                          (gpu, far, "site far"),
+                          (FORTRAN_CPU, far, "site far"))
+            # Each unconfined case with the fortran-only suite, then with one that does not
+            # parse at all: still `private_suite_unconfined`, never `private_suite_invalid`.
+            for suite in ("fortran-only", "unparsable"):
+                if suite == "unparsable":
+                    _write_suite(repo, SPEC, "{not: [yaml")
+                for target, sites, said in unconfined:
+                    with self.subTest(suite=suite, target=target.target_id, said=said):
+                        refused = verdict(target, sites)
+                        self.assertEqual(
+                            (refused["status"], refused["reason"], refused["spec_ref"]),
+                            ("fail", "private_suite_unconfined", SPEC))
+                        self.assertIn(said, refused["detail"])
             self.assertEqual(verdict(FORTRAN_CPU)["reason"], "private_suite_invalid")
 
 
