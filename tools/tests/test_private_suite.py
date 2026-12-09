@@ -221,6 +221,18 @@ class LoadTests(_SuiteDir):
         self.write(_flux_suite())
         (self.dir / "loop_a").symlink_to(self.dir, target_is_directory=True)
         (self.dir / "loop_b").symlink_to(self.dir, target_is_directory=True)
+        # In a child process, so a walk that follows the links is a red row, not a hang.
+        import multiprocessing
+        child = multiprocessing.get_context("fork").Process(
+            target=ps.suite_digest, args=(self.dir,))
+        child.start()
+        child.join(20)
+        ended = not child.is_alive()
+        if not ended:
+            child.kill()
+            child.join()
+        self.assertTrue(ended, "suite_digest did not end within 20 s on a link loop")
+        self.assertEqual(child.exitcode, 0)
         self.assertEqual(len(ps.suite_digest(self.dir)), 64)
         self.assertEqual(self.load().controls[0].control_id, "correct")
 
