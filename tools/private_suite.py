@@ -1,8 +1,11 @@
 """The private verification suite of a node (issue #788 §2): cases, tests and predicates a
 person writes apart from the node's public IR, with reference values the candidate never
 sees, and the control sources the suite is calibrated with. `Validate` scores the certified
-candidate on it (§2 PR-3); this module holds the declaration, its checks and the two IRs a
-scoring derives from it.
+candidate on it (§2 PR-3); this module holds the declaration, its checks, the two IRs a
+scoring derives from it, and the pure half of a calibration (§2 PR-2: a control's tree, the
+key, the verdict over the controls' scorings). The scoring itself — build, confined run,
+judgment — is the conductor's (`Conductor._private_suite_score`, `calibrate_private_suite`),
+and `tools/calibrate_suite.py` runs a calibration on its own.
 
 The declaration is Project data, beside the node's three files:
 
@@ -337,3 +340,88 @@ def private_judging_ir(run_ir: Mapping[str, Any], private: PrivateCases) -> dict
             case["inputs"] = {**(inputs if isinstance(inputs, dict) else {}),
                               **copy.deepcopy(values)}
     return ir
+
+
+# --- scoring and calibration (§2 PR-2) ----------------------------------------------------
+
+#: The version of the calibration contract: what a calibration builds, runs and requires of its
+#: controls. A member of every calibration key.
+CALIBRATION_VERSION = 1
+
+#: Where calibrations are kept, under the Project root:
+#: `<CALIBRATIONS_DIR>/<node_key_safe>/<target_id>/<calibration_key>/calibration.json`.
+CALIBRATIONS_DIR = "workspace/private_suites"
+CALIBRATION_FILE = "calibration.json"
+
+#: The origin a scored row carries (`self_test.evaluate`).
+ORIGIN = "private"
+
+
+class PrivateSuiteUnconfined(RuntimeError):
+    """A scoring asked of a run that is not confined: a binary that can read the Project root
+    reads the reference values under `verification/` and passes by printing them (#788 Q6 a)."""
+
+
+def place_control(suite: Suite, control: Control, tree: str | Path) -> str | None:
+    """Copy `control`'s sources into the empty directory `tree`, each at its basename: the
+    whole bundle a leaf would author, its `bundle.yaml` included (#788 decision 2026-12-09, one
+    rule for a node whose runner the host renders and for one whose leaf writes it). The host
+    assembles and checks the tree as it does a leaf's (`workshop_tree.assemble_bundle_document`,
+    then the bundle contract), so a missing manifest or a file the manifest does not name is
+    reported there. Returns why the tree cannot be laid out — two sources of one basename —
+    or None."""
+    names = [PurePosixPath(s).name for s in control.sources]
+    clash = sorted({n for n in names if names.count(n) > 1})
+    if clash:
+        return (f"control {control.control_id!r}: the sources {clash} share a basename, and "
+                f"a control's sources are placed at their basenames")
+    root = Path(tree)
+    root.mkdir(parents=True, exist_ok=True)
+    for source, name in zip(control.sources, names):
+        (root / name).write_bytes((suite.directory / source).read_bytes())
+    return None
+
+
+def calibration_key(inputs: Mapping[str, Any]) -> str:
+    """The key of a calibration over `inputs` (`Conductor._private_suite_calibration_inputs`)."""
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def calibration_path(repo_root: str | Path, node_key_safe: str, target_id: str,
+                     key: str) -> Path:
+    return Path(repo_root) / CALIBRATIONS_DIR / node_key_safe / target_id / key / CALIBRATION_FILE
+
+
+def scored(outcome: Mapping[str, Any]) -> bool:
+    """Whether a scoring reached its tests: built, ran and evaluated."""
+    return outcome.get("stage") == "tests"
+
+
+def calibration_findings(suite: Suite, outcomes: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """What keeps `outcomes` (control_id -> its scoring, `Conductor._private_suite_score`) from
+    calibrating `suite`: the correct control must be scored with every private test at its
+    expected outcome, and each other control must be scored with every test its `fails` names
+    off its expected outcome. A control that does not reach its tests — it does not assemble,
+    build, run or evaluate — calibrates nothing, whatever it is meant to fail: a suite that
+    fails a candidate only by not running it has not been shown to detect anything. Empty
+    when the suite is calibrated."""
+    findings: list[str] = []
+    for control in suite.controls:
+        outcome = outcomes.get(control.control_id)
+        if outcome is None:
+            findings.append(f"control {control.control_id!r} was not scored")
+            continue
+        if not scored(outcome):
+            findings.append(f"control {control.control_id!r} did not reach its tests "
+                            f"(stage {outcome.get('stage')}): {outcome.get('findings')}")
+            continue
+        unmet = set(outcome.get("unmet") or ())
+        if not control.fails and unmet:
+            findings.append(f"the correct control {control.control_id!r} fails the private "
+                            f"tests {sorted(unmet)}")
+        missed = sorted(set(control.fails) - unmet)
+        if missed:
+            findings.append(f"control {control.control_id!r} passes the private tests "
+                            f"{missed}, which it must fail")
+    return findings

@@ -122,6 +122,9 @@ def render_tuple() -> dict[str, str]:
         # digested here as well, so the row names what it pins.
         "fortran runner column limit": _value_digest_of_column_limit(),
         "Conductor._write_runner": _source_digest(wc.Conductor._write_runner),
+        # The render `_write_runner` writes since issue #788 §2 PR-2, split off it so a private
+        # suite's scoring renders the runner from the IR its cases are added to.
+        "Conductor._runner_text": _source_digest(wc.Conductor._runner_text),
         # The control file's text is the build system's renderer composing the language's
         # rules since issue #289 (R4-b PR-3); the two conductor writers below only call them.
         "tools/backends/build_system/make/control_file.py":
@@ -1764,7 +1767,15 @@ PINNED_RENDER: dict[str, str] = {
     # of the 217 `cpp_gpu` runners under the two Projects' `workspace/pipelines/`, the only ones
     # that allocate one (`.assign(`) are the harness runners the leaf writes, which the host
     # does not render, so no certified rendered runner moves and no key names two of them.
-    "render-23": "62f9600e4e68fdb23c887fa3415c950608c201fbaaa5bf8aa950dc6ca6cae0de",
+    # The digest `render-23` shipped with at 5afbb6c5:
+    "render-23@5afbb6c5": "62f9600e4e68fdb23c887fa3415c950608c201fbaaa5bf8aa950dc6ca6cae0de",
+    # render-23 re-pinned in place by issue #788 §2 PR-2: `Conductor._write_runner` is split
+    # into the render (`_runner_text(refs, ir)`, a new row) and the write, so a private suite's
+    # scoring renders the runner from the IR its cases are added to. The render's statements
+    # are unchanged and `_write_runner` hands it the IR it read before, so no rendered byte
+    # moves (`render_tuple()` against main 5afbb6c5's: the `_write_runner` row and the new
+    # `_runner_text` row and no other).
+    "render-23": "e0fd6577c0030c46899a7c5b1406993b8becf8d9a39142ae416a31e4a6d54e2d",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:

@@ -109,6 +109,13 @@ workspace/
 │           ├── compile_generate_meta.json          (the Compile.generate producer's per-attempt record)
 │           └── compile_verify_meta.json            (the Compile.verify reviewer's per-attempt record)
 │
+├── private_suites/                             (issue #788 §2: the calibrations of the nodes' private verification suites)
+│   └── <node_key_safe>/
+│       └── <target_id>/
+│           └── <calibration_key>/
+│               ├── calibration.json           (the calibration record, kept under its key)
+│               └── command_log.jsonl          (the build-runtime audit of its builds and runs)
+│
 └── pipelines/
     └── <node_key_safe>/
         └── <target_id>/                       (the target the pipeline is built for: spec/targets/<target_id>.yaml)
@@ -220,6 +227,10 @@ The conductor writes this from the leaf's own output (`workflow_conductor._leaf_
 > **How an artifact directory's id is settled** ([issue #250](https://github.com/seiya/spec2science/issues/250) Z5 PR-3): the grammar `<slug>_<YYYYMMDD>_<seq3>` / `<prefix>_<date>_<seq3>` is unchanged, and the number is taken by CREATING the directory with an exclusive `mkdir` (`workflow_conductor._mint_seq_dir`; `prepare_node` for the IR and pipeline ids, `_ensure_fresh_producer_id` at every phase entry for the stage ids), not by reading the listing — two drivers that read the same listing pick the same name, and only one `mkdir` of it succeeds; the other takes the next number. A conductor writes only under a directory it created itself (`_claim_artifact_dir`); one it finds already there, empty or not, belongs to a prior attempt or to another driver and is rotated past. Consequently an artifact directory may exist EMPTY for a moment (minted, not yet written) or stay empty (minted at `prepare_node` for a phase that was then skipped or never reached); the selection lists such a directory like any other (`_stage_meta_candidates` orders every canonical id) and then reads no certifying meta from it, so it is passed over — an empty directory is never selected, adopted through `lineage.json` (it has none) or reported by the validator.
 
 > `lint_meta.json` / `syntax_meta.json` / `static_meta.json` were retired on 2026-07-23 (`59a89fd`) in favour of the single `gate_meta.json`; no code writes or reads them, and nothing but two test comments recording this retirement name them. A workspace snapshot from before that date may still contain them as **inert** history.
+
+### Private-suite calibrations
+
+`workspace/private_suites/<node_key_safe>/<target_id>/<calibration_key>/calibration.json` is written by `Conductor.calibrate_private_suite` ([issue #788](https://github.com/seiya/spec2science/issues/788) §2; `tools/calibrate_suite.py` runs one on its own, `docs/CLI_REFERENCE.md`), through a temporary name beside it. It holds the calibration's inputs and key (`calibration_inputs`, `calibration_key`: the suite's digest, the certified IR's output hash, the target profile, each closure member's published surface and certified source, the toolchain and the closure's libraries as probed, `CALIBRATION_VERSION`), `ok` with its `findings`, and one row per control (`id`, `fails`, the stage its scoring reached, its commands, and the private tests' rows). A later calibration with the same key reads the record back; a failed calibration is kept as a passing one is. The scorings' scratch trees (each control's bundle tree, its source tree, objects, binary, the run IR with its case files, the run directory) are under `workspace/tmp/<agent_run_id>/private_suite/<control_id>/`; `tools/calibrate_suite.py`'s agent-run id is `calibrate_<ts>_<hex>`, which no launch record names. A scored run is bound only its own run directory, its binary's directory and its run IR's directory, which holds no reference value.
 
 ## Generation rule of node_key_safe
 
