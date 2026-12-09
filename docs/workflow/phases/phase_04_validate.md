@@ -101,7 +101,7 @@ A node may declare a private verification suite: cases, tests and predicates a p
 - **Failure categories**, decided in this order:
   - `private_suite_unconfined`: the target's runs are not confined here (a remote `execution site`, a hardware class that names a device, a host that cannot run the target's binaries), so a scored run could read the reference values.
   - `private_suite_invalid`: the suite does not load, or does not check against the certified IR.
-  - `private_suite_error`: a host precondition of the calibration or the scoring — the calibration raising, the source's `codegen_bundle.json` absent or not a bundle, a file it names absent from the certified `src/`, the closure's staging, the certified source not building in the scoring tree.
+  - `private_suite_error`: a host precondition of the calibration or the scoring — the calibration raising, the source's `codegen_bundle.json` absent or not a bundle, a file it names absent from the certified `src/`, the closure's staging, the certified source not building in the scoring tree (on a node whose runner the leaf writes, with the suite's driver: a driver that does not build against a spec-legal model is the suite's to repair).
   - `private_suite_calibration_failed`: the kept or computed calibration does not calibrate the suite (its `findings`).
   - `private_suite_fail`: the candidate does not run, cannot be evaluated, or misses a private test.
 
