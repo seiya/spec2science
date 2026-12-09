@@ -21764,7 +21764,7 @@ class DerivationInputsTests(unittest.TestCase):
                 "compile": {"spec", "profiles", "dependency_graph", "dependency_surface"},
                 "generate": {"ir", "spec", "target", "harness", "closure"},
                 "build": {"source", "closure", "toolchain"},
-                "validate": {"binary", "ir", "spec", "run_policy"},
+                "validate": {"binary", "ir", "spec", "run_policy", "source", "dependencies"},
             }
             self.assertEqual(set(expected), set(ort.DERIVATION_STEPS))
             for step, keys in expected.items():
@@ -21974,7 +21974,11 @@ class DerivationInputsTests(unittest.TestCase):
             # The preset is READ off the build system's package, not spelled: moving the
             # package's value moves the policy.
             execute = backend_registry.capability_module("build_system", "make", "build_execute")
-            with mock.patch.object(execute, "QUALITY_CHECK_PRESET", "make_check"):
+            # The harness's certified Validate was stamped under the other preset, so its key
+            # moves too and the node's `dependencies` member would not resolve: that member is
+            # held at the one value here, the policy alone is asked.
+            with mock.patch.object(execute, "QUALITY_CHECK_PRESET", "make_check"), \
+                    mock.patch.object(ort, "_dependency_validate_key", return_value="k"):
                 self.assertEqual(
                     self._inputs(repo, refs, "validate", target=other)["run_policy"]["preset"],
                     "make_check")
@@ -26142,7 +26146,8 @@ class ResolveComparandsTests(unittest.TestCase):
                 target=_TP)
 
         before = inputs()
-        self.assertEqual(set(before), {"binary", "ir", "spec", "run_policy"})
+        self.assertEqual(set(before), {"binary", "ir", "spec", "run_policy", "source",
+                                       "dependencies"})
         b = self._certify(self.b, orch="orch_b")
         node = self._run(b, "run_20260102_002", verdict={"self_verdict": "pass"})
         self.assertEqual(len(self._resolve()), 1)
@@ -26175,7 +26180,8 @@ class ResolveComparandsTests(unittest.TestCase):
             self.repo, node_key=self.NODE, step="validate", spec_ref=spec_ref_of(self.NODE),
             ir_ref=a["ir_ref"], binary_ref=f"{a['pipeline_ref']}/binary/{a['binary_id']}",
             target=_TP)
-        self.assertEqual(set(inputs), {"binary", "ir", "spec", "run_policy"})
+        self.assertEqual(set(inputs), {"binary", "ir", "spec", "run_policy", "source",
+                                       "dependencies"})
 
 
 class CrossTargetAgreementTests(unittest.TestCase):
@@ -26258,6 +26264,26 @@ class CrossTargetAgreementTests(unittest.TestCase):
                                           target=target)
         self.assertTrue(ok, detail)
         return detail["derivation_key"]
+
+    def test_a_comparand_whose_validate_is_no_longer_current_still_compares(self) -> None:
+        """Issue #788 §2 Q8 b: B is resolved up to its certified Build and eligible run, and
+        whether B's Validate is current is not asked. B's key moved (its stamped key is not the
+        one recomputed now, as after a transformation bump, a dependency re-validated, or a
+        private suite declared on a target that cannot score it) while the run is untouched:
+        A still agrees with B's run, rather than being held until B re-validates."""
+        self._certify(_TP, [1.0, 2.0], orch="orch_a")
+        b = self._certify(self.b, [1.0, 2.0], orch="orch_b")
+        self.assertEqual(self._agreement(_TP).status, "agree")
+        meta_path = (self.repo / b["pipeline_ref"] / "runs" / self.RUN / b["safe"]
+                     / "validate_meta.json")
+        meta = json.loads(meta_path.read_text())
+        meta["derivation_key"] = "0" * 64
+        meta_path.write_text(json.dumps(meta))
+        self.assertFalse(ort.DerivationResolver(self.repo, target=self.b).select(
+            self.NODE, "validate").ok)
+        agreement = self._agreement(_TP)
+        self.assertEqual((agreement.status, [c["target_id"] for c in agreement.comparands]),
+                         ("agree", [self.b.target_id]), agreement)
 
     def test_another_targets_certification_does_not_move_the_validate_key(self) -> None:
         """The #383 reproduction: A validated first, then B certifies. A's Validate key does

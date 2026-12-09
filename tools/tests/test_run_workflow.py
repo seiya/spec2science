@@ -1034,6 +1034,28 @@ class RunWorkflowTests(unittest.TestCase):
                 self.assertEqual((code, kw), (want, {}))
                 self.assertFalse((repo_root / "workspace/orchestrations/orch_lu").exists())
 
+    def test_a_single_node_run_whose_private_suite_does_not_load_runs_nothing(self) -> None:
+        """Issue #788 §2: the startup check is asked before anything of the run is written,
+        with the run's resolved target and its end phase; a refusal exits 2 and the conductor
+        is not reached. What the check decides is `test_private_verify.StartupCheckTests`'."""
+        asked: list = []
+
+        def verdict(repo_root, spec_ref, target_profile, until_phase):
+            asked.append((spec_ref, target_profile is not None, until_phase))
+            return {"status": "fail", "reason": "private_suite_invalid", "detail": "d",
+                    "spec_ref": spec_ref}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed_spec_tree(repo_root)
+            with mock.patch.object(run_workflow, "_private_suite_verdict", verdict):
+                code, kw = self._main_with_conductor_spy(repo_root, [
+                    "spec/problem/test.md", "validate", "--orchestration-id", "orch_ps",
+                    "--mode", "dev"])
+            self.assertEqual((code, kw), (2, {}))
+            self.assertEqual(asked, [("spec/problem/test.md", True, "Validate")])
+            self.assertFalse((repo_root / "workspace/orchestrations/orch_ps").exists())
+
     def test_rederive_threads_into_run_conductor_on_a_cold_run_and_on_a_resume(self) -> None:
         """`--rederive` reaches the conductor on BOTH driver paths (cold single node, resume),
         parsed to the phase set; omitted, the conductor gets the empty set. The closure path
@@ -5884,6 +5906,29 @@ class DependencyClosureTests(unittest.TestCase):
                 return self._drive_closure_raw(repo_root, resume=False,
                                                prior_orch_by_spec=None)
 
+    def test_a_member_whose_private_suite_does_not_load_refuses_the_run(self) -> None:
+        """Issue #788 §2: the target's suite and each member's are read before any member is
+        billed; one that does not load refuses the whole run (exit 2), naming its spec."""
+        asked: list = []
+
+        def verdict(repo_root, spec_ref, target_profile, until_phase):
+            asked.append((spec_ref, until_phase))
+            return ({"status": "fail", "reason": "private_suite_invalid", "detail": "d",
+                     "spec_ref": spec_ref} if spec_ref == "spec/component/c" else None)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed_diamond(repo_root)
+            with mock.patch.object(run_workflow, "_private_suite_verdict", verdict):
+                rc, captured, stdout = self._drive_closure_raw(
+                    repo_root, resume=False, prior_orch_by_spec=None)
+        self.assertEqual((rc, captured), (2, []))
+        final = json.loads(stdout.strip().splitlines()[-1])
+        self.assertEqual((final["reason"], final["spec_ref"], final["target_spec_ref"]),
+                         ("private_suite_invalid", "spec/component/c", "spec/problem/a"))
+        self.assertEqual(asked[0][0], "spec/problem/a")
+        self.assertIn("spec/component/c", [ref for ref, _ in asked])
+
     def test_an_unavailable_member_is_recorded_never_run_and_the_target_ends_unavailable(
             self) -> None:
         """Issue #644: a member whose library cannot be used here is recorded
@@ -8825,7 +8870,9 @@ class StartupEnvelopeStdoutFormatTests(unittest.TestCase):
         # configuration refusals, one site, the event built by `_library_verdict`.
         # 20 -> 19: issue #769 deleted the host tool VERSION half with the static lint, its
         # only version-gated capability (`unsupported_required_host_tool_versions`).
-        self.assertEqual(len(helper_calls), 19)
+        # 19 -> 20: issue #788 §2's private-suite refusal (`private_suite_invalid`), one site,
+        # the event built by `_private_suite_verdict`.
+        self.assertEqual(len(helper_calls), 20)
         # Every one of them is handed the parsed flag — a hardcoded "jsonl"/"human" at any
         # site would silently pin that site to one format.
         for call in helper_calls:
@@ -8978,9 +9025,9 @@ class SubstepEventTests(unittest.TestCase):
                 return None
 
         stub = _Stub()
-        # Validate uses two substeps (execute, post_judge) since issue #724 PR-2 deleted
-        # `pre_judge` and `judge`.
-        self.assertEqual(wc.SUBSTEPS["validate"], ("execute", "post_judge"))
+        # Validate uses three substeps (execute, private_verify, post_judge): issue #724 PR-2
+        # deleted `pre_judge` and `judge`, issue #788 §2 added `private_verify`.
+        self.assertEqual(wc.SUBSTEPS["validate"], ("execute", "private_verify", "post_judge"))
         refs = wc.NodeRefs(target_id=_TARGET_ID,
             node_key="component/x@0.1.0", spec_path="spec/x",
             ir_id="ir1", pipeline_id="pl1",
@@ -8991,12 +9038,14 @@ class SubstepEventTests(unittest.TestCase):
         starts = [e for e in captured if e["event"] == "substep_start"]
         completes = [e for e in captured if e["event"] == "substep_complete"]
         self.assertEqual([(e["phase"], e["substep"]) for e in starts],
-                         [("validate", "execute"), ("validate", "post_judge")])
+                         [("validate", "execute"), ("validate", "private_verify"),
+                          ("validate", "post_judge")])
         # `attempt` belongs to `phase_start` alone: a substep_start that carried its
         # index under that key read as a retry count on the jsonl stream (issue #262).
         self.assertFalse(any("attempt" in e for e in starts))
         self.assertEqual([(e["phase"], e["substep"], e["result"]) for e in completes],
                          [("validate", "execute", "pass"),
+                          ("validate", "private_verify", "pass"),
                           ("validate", "post_judge", "pass")])
         # Every complete carries a numeric elapsed_seconds and the substep's arid.
         for e in completes:

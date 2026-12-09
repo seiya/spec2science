@@ -41,6 +41,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -120,12 +121,12 @@ LAUNCH_INSTANT_PROBE_BASENAME = "launch_instant.probe.json"
 # filesystem), and the wait costs ONE OF THEM per launch: median 3.999-4.000 ms over 300 calls,
 # re-measured by three readers. The MAX is not one tick — a call that loses the CPU spans two,
 # and 8.0 ms was observed — so read the cost as "a tick, occasionally two", not as a ceiling.
-# `SUBSTEPS` totals 9 per node (compile 3 / generate 3 / build 1 / validate 2) and only a
-# substep launch reaches this, so a node pass pays ~36 ms, against leaves that run for minutes.
+# `SUBSTEPS` totals 10 per node (compile 3 / generate 3 / build 1 / validate 3) and only a
+# substep launch reaches this, so a node pass pays ~40 ms, against leaves that run for minutes.
 # The bound is here only so a filesystem whose stamps advance MORE SLOWLY THAN IT degrades
 # LOUDLY (`launch_instant_tick_wait_timeout`) instead of blocking a run. Between one tick and
 # the bound there is no loudness to have: the wait simply succeeds, having spun without sleeping
-# for up to that long per launch (a 1-second-granularity mount would spend ~9 CPU-seconds per
+# for up to that long per launch (a 1-second-granularity mount would spend ~10 CPU-seconds per
 # node pass and emit nothing). No such mount exists in any recorded run — every one is the 4 ms
 # xfs above — which is why this is stated rather than handled.
 LAUNCH_INSTANT_TICK_WAIT_SECONDS = 2.0
@@ -203,13 +204,19 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     #     (GATE_FAILURE_ROUTING).
     "generate": ("generate", "gate", "verify"),
     "build": (None,),
-    # validate is two deterministic conductor-in-process substeps (issue #724 PR-2 deleted the
-    # LLM `judge` between them and the `pre_judge` substep before them, which checked nothing).
+    # validate is three deterministic conductor-in-process substeps (issue #724 PR-2 deleted
+    # the LLM `judge` and the `pre_judge` substep, which checked nothing; issue #788 §2 added
+    # `private_verify`).
     # The dependency-DAG readiness check (a --with-deps closure not built+validated in its own
     # pipeline) is `run_phase`'s, before any substep (`_judge_pre_spawn_dag_block`), and fails
     # the phase closed.
     #   - execute    (Conductor._execute_inproc):    the binary run + evidence capture + the
     #     host verdict.
+    #   - private_verify (Conductor._private_verify_inproc): on a node that declares a private
+    #     suite (`private_suite.declared`), the suite's calibration (kept under its key) and the
+    #     certified source rebuilt and scored on the suite's cases (`private_verify.json`); on
+    #     any other node a record saying none is declared. Every failure fail-closes to the
+    #     operator under a `private_suite_*` category (`_private_verify_record`).
     #   - post_judge (Conductor._post_judge_inproc):  runs `validate_pipeline_semantics
     #     --stage pre_judge` and CLASSIFIES the violation severity. Both graded classes —
     #     host-authored-artifact conformance and orchestration-record/DAG integrity — are
@@ -217,8 +224,14 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     #     it (issue #724 O8): the substep is `post_judge` (it ran AFTER the judge) and the
     #     validator STAGE it invokes is literally named `pre_judge` ("before
     #     pass-certification") — do not confuse the two.
-    "validate": ("execute", "post_judge"),
+    "validate": ("execute", "private_verify", "post_judge"),
 }
+
+#: The record `Validate.private_verify` writes in the run node directory (issue #788 §2), a
+#: certified deliverable of the phase.
+PRIVATE_VERIFY_RECORD = "private_verify.json"
+#: The longest `failure_excerpt` a `private_verify.json` keeps (its tail).
+_PRIVATE_VERIFY_EXCERPT_MAX_CHARS = 2000
 
 # Build is the only phase whose step_result executor is the (child) step agent;
 # the substep-aware phases record the orchestration agent as executor.
@@ -960,10 +973,12 @@ VALIDATE_GATE_STALE_DELIVERABLE_SUFFIX = "_deliverable_not_freshly_written"
 
 def classify_validate_gate_failure(substep: str, meta: dict[str, Any] | None) -> str:
     """Terminal fail_closed reason for a failed deterministic Validate gate substep
-    (`post_judge`; the `pre_judge` substep went in issue #724 PR-2), derived from that
-    substep's OWN meta rather than from its index in `SUBSTEPS["validate"]` (issue #114).
+    (`post_judge`, and `private_verify` since issue #788 §2; the `pre_judge` substep went in
+    issue #724 PR-2), derived from that substep's OWN meta rather than from its index in
+    `SUBSTEPS["validate"]` (issue #114).
 
-    `meta` is what `_read_gate_meta` returned for `post_judge_meta.json` — a dict, or None for
+    `meta` is what `_read_gate_meta` returned for the substep's meta (`post_judge_meta.json`,
+    or `private_verify.json`) — a dict, or None for
     absent / undecodable / non-object. That one reader is what makes the non-dict case safe
     everywhere; the `isinstance` below is this function's own precondition, since it is a pure
     function callers may reach with anything. Four outcomes:
@@ -1597,7 +1612,7 @@ def build_launch_request(
     deterministic = not diagnose and (
         (host_measure and step == "generate" and substep == "generate")
         or step == "build"
-        or (step == "validate" and substep in ("execute", "post_judge"))
+        or (step == "validate" and substep in SUBSTEPS["validate"])
         or (step == "generate" and substep == "gate")
         or (step == "compile" and substep == "static"))
     rep = {
@@ -1697,7 +1712,14 @@ def build_launch_request(
         req["run_id"] = refs.run_id
         req["dependency_ref"] = refs.pipeline_ref
         rundir = refs.run_node_dir()
-        if substep == "post_judge":
+        if substep == "private_verify":
+            # The private suite's scoring (issue #788 §2): the record, and the scoring's
+            # build and run commands appended to the run's command log.
+            req["allowed_output_paths"] = [
+                f"{rundir}/{PRIVATE_VERIFY_RECORD}",
+                f"{rundir}/command_log.jsonl",
+            ]
+        elif substep == "post_judge":
             # Deterministic `--stage pre_judge` gate + severity classifier. The conductor
             # authors post_judge_meta.json (status + violations + disposition) AND, G6, the
             # deterministically-derivable aggregate_verdict / summary / validate_meta (all
@@ -10456,6 +10478,13 @@ class Conductor:
             meta = _read_json(self.repo_root / refs.ir_ref / "compile_static_meta.json") or {}
             status = "pass" if (meta.get("status") == "pass"
                                 and _fresh_deliverables_written(allowed_output_paths)) else "fail"
+        elif phase == "validate" and substep == "private_verify":
+            # The conductor-authored record of the private suite's scoring (issue #788 §2): a
+            # failure is status=fail with rc 0, which `run_phase` terminalizes from the
+            # record's own `failure_category`.
+            meta = _read_gate_meta(self.repo_root / refs.run_node_dir() / PRIVATE_VERIFY_RECORD) or {}
+            status = "pass" if (meta.get("status") == "pass"
+                                and _fresh_deliverables_written(allowed_output_paths)) else "fail"
         elif phase == "validate" and substep == "post_judge":
             # Deterministic gate: the conductor-authored post_judge_meta records the
             # `--stage pre_judge` verdict (orchestration-record + cross-pipeline DAG
@@ -10612,7 +10641,7 @@ class Conductor:
         if substep == DIAGNOSE_SUBSTEP:
             return False
         return (phase == "build"
-                or (phase == "validate" and substep in ("execute", "post_judge"))
+                or (phase == "validate" and substep in SUBSTEPS["validate"])
                 or (phase == "generate" and substep == "gate")
                 or (phase == "compile" and substep == "static"))
 
@@ -10667,6 +10696,8 @@ class Conductor:
                 out = self._post_judge_inproc(refs, child_arid)
             elif phase == "validate" and substep == "execute":
                 out = self._execute_inproc(refs, child_arid)
+            elif phase == "validate" and substep == "private_verify":
+                out = self._private_verify_inproc(refs, child_arid)
             elif phase == "generate" and substep == "gate":
                 out = self._gate_inproc(refs, child_arid)
             elif phase == "compile" and substep == "static":
@@ -12015,30 +12046,40 @@ class Conductor:
         command_log = path.parent / "command_log.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         outcomes: dict[str, dict[str, Any]] = {}
-        for control in suite.controls:
-            work = root / control.control_id
-            tree = work / "tree"
-            unplaced = private_suite.place_control(suite, control, tree)
-            if unplaced is not None:
-                outcomes[control.control_id] = {"stage": "assemble", "ok": False,
-                                                "findings": unplaced}
-                continue
-            doc = assemble_bundle_document(tree, frozenset({BUNDLE_MANIFEST_NAME}))
-            if isinstance(doc, AssemblyFailure):
-                outcomes[control.control_id] = {"stage": "assemble", "ok": False,
-                                                "findings": f"{doc.category}: {doc.findings}"}
-                continue
-            violation = pure_bundle_contract_violation(doc, **violation_inputs,
-                                                       build_graph=build_graph)
-            if violation is not None:
-                outcomes[control.control_id] = {"stage": "contract", "ok": False,
-                                                "findings": f"{violation[0]}: {violation[1]}"}
-                continue
-            src = work / "src"
-            self._private_suite_tree(refs, doc, run_ir, src)
-            outcomes[control.control_id] = self._private_suite_score(
-                refs, child_arid, src=src, work=work, run_ir=run_ir, judging_ir=judging_ir,
-                case_ids=case_ids, command_log=command_log)
+        try:
+            for control in suite.controls:
+                work = root / control.control_id
+                tree = work / "tree"
+                unplaced = private_suite.place_control(suite, control, tree)
+                if unplaced is not None:
+                    outcomes[control.control_id] = {"stage": "assemble", "ok": False,
+                                                    "findings": unplaced}
+                    continue
+                doc = assemble_bundle_document(tree, frozenset({BUNDLE_MANIFEST_NAME}))
+                if isinstance(doc, AssemblyFailure):
+                    outcomes[control.control_id] = {"stage": "assemble", "ok": False,
+                                                    "findings": f"{doc.category}: {doc.findings}"}
+                    continue
+                violation = pure_bundle_contract_violation(doc, **violation_inputs,
+                                                           build_graph=build_graph)
+                if violation is not None:
+                    outcomes[control.control_id] = {"stage": "contract", "ok": False,
+                                                    "findings": f"{violation[0]}: {violation[1]}"}
+                    continue
+                src = work / "src"
+                self._private_suite_tree(refs, doc, run_ir, src)
+                outcomes[control.control_id] = self._private_suite_score(
+                    refs, child_arid, src=src, work=work, run_ir=run_ir, judging_ir=judging_ir,
+                    case_ids=case_ids, command_log=command_log)
+        finally:
+            # The controls' trees, builds and runs are scratch: the record keeps each one's
+            # outcome and the command log its commands. Removed here because a calibration
+            # asked after Compile, or by `tools/calibrate_suite.py`, runs under an id no
+            # agent run records, so the terminal cleanup of `workspace/tmp/<arid>` never
+            # reaches it (Codex, #788 §2 PR-3 round 2).
+            shutil.rmtree(root, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                root.parent.rmdir()
         findings = private_suite.calibration_findings(suite, outcomes)
         record = {
             "version": 1,
@@ -12060,6 +12101,159 @@ class Conductor:
         tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
                        encoding="utf-8")
         os.replace(tmp, path)
+        return record
+
+    def _private_suite_checked(self, refs: NodeRefs) -> tuple[Any, Any]:
+        """This node's suite for the target's language, checked against its certified IR
+        (`private_suite.load`, `private_suite.check`): `(suite, private)`, or
+        `PrivateSuiteError`."""
+        from tools import private_suite
+        from tools.validate_pipeline_semantics import _ir_catalog_spec_kind
+
+        public_ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
+        suite = private_suite.load(self.repo_root, refs.spec_path,
+                                   str(self.target.toolchain["language"]))
+        private = private_suite.check(
+            suite, public_ir, spec_kind=_ir_catalog_spec_kind(self.repo_root, public_ir))
+        return suite, private
+
+    def _private_suite_calibration_stop(self, refs: NodeRefs,
+                                        child_arid: str) -> tuple[str, str] | None:
+        """`(failure_category, detail)` when this node's private suite cannot be scored here —
+        it runs unconfined, does not load or check, or does not calibrate — else None (a node
+        that declares none included). Asked right after Compile on a run that reaches Validate,
+        so a broken suite stops the run before Generate is billed (#788 §2); the calibration is
+        kept, and `private_verify` reads it back."""
+        from tools import private_suite
+
+        if not private_suite.declared(self.repo_root / refs.spec_path):
+            return None
+        why = self._private_suite_unconfined()
+        if why is not None:
+            return "private_suite_unconfined", why
+        try:
+            suite, private = self._private_suite_checked(refs)
+        except private_suite.PrivateSuiteError as exc:
+            return "private_suite_invalid", "; ".join(exc.findings)
+        try:
+            record = self.calibrate_private_suite(refs, child_arid, suite, private)
+        except (DerivationInputsUnresolvable, RuntimeError, OSError) as exc:
+            return "private_suite_error", f"{type(exc).__name__}: {exc}"
+        if not record.get("ok"):
+            return "private_suite_calibration_failed", "; ".join(
+                str(f) for f in record.get("findings") or ())
+        return None
+
+    def _private_verify_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, Any]:
+        """Deterministic Validate.private_verify (issue #788 §2): writes `private_verify.json`
+        in the run node directory (`_private_verify_record`) and returns a clean run; a failure
+        is the record's `status: fail`, which `run_phase` terminalizes from its category."""
+        record = self._private_verify_record(refs, child_arid)
+        self._write_run_node_meta(refs, PRIVATE_VERIFY_RECORD, record)
+        if record["status"] == "pass":
+            return {"returncode": 0, "stdout": "", "stderr": ""}
+        return {"returncode": 0, "stdout": "",
+                "stderr": f"[private_verify {record['failure_category']}] "
+                          f"{record['failure_excerpt']}"}
+
+    def _private_verify_record(self, refs: NodeRefs, child_arid: str) -> dict[str, Any]:
+        """The private suite's verdict on this run's candidate.
+
+        A node that declares no suite (`private_suite.declared`) passes with `declared: false`
+        and no digest. Otherwise, in order, each a `fail` under its category:
+        `private_suite_unconfined` (the target's runs are not confined here, #788 Q6 a),
+        `private_suite_invalid` (the suite does not load or check against the certified IR),
+        `private_suite_error` (a host precondition of the calibration or the scoring: the
+        closure's staging, the runner's render, the certified source not building in the
+        scoring tree), `private_suite_calibration_failed` (the kept or computed calibration
+        does not calibrate the suite), and `private_suite_fail` (the candidate — the certified
+        source, rebuilt with the suite's cases and run confined, `_private_suite_score` — does
+        not run, cannot be evaluated, or misses a private test). Every one is held for the
+        operator; the first four say nothing about the candidate.
+
+        `suite_digest` is the digest of the suite as this substep read it; `post_judge` holds
+        it to the key's `private_suite` member, the one place an edit of the suite during the
+        attempt shows (`_author_derived_validate_artifacts`). The record names each private
+        test's outcome and nothing of what was evaluated: the evaluation reads the reference
+        values."""
+        from tools import private_suite
+
+        record: dict[str, Any] = {
+            "run_id": refs.run_id, "node_key": refs.node_key, "pipeline_id": refs.pipeline_id,
+            "declared": private_suite.declared(self.repo_root / refs.spec_path),
+            "status": "pass", "suite_digest": None,
+            "failure_category": None, "failure_excerpt": None,
+        }
+        if not record["declared"]:
+            return record
+
+        def failed(category: str, detail: str) -> dict[str, Any]:
+            return {**record, "status": "fail", "failure_category": category,
+                    "failure_excerpt": str(detail)[-_PRIVATE_VERIFY_EXCERPT_MAX_CHARS:]}
+
+        why = self._private_suite_unconfined()
+        if why is not None:
+            return failed("private_suite_unconfined", why)
+        try:
+            suite, private = self._private_suite_checked(refs)
+        except private_suite.PrivateSuiteError as exc:
+            return failed("private_suite_invalid", "; ".join(exc.findings))
+        record["suite_digest"] = suite.digest
+        try:
+            calibration = self.calibrate_private_suite(refs, child_arid, suite, private)
+        except (DerivationInputsUnresolvable, RuntimeError, OSError) as exc:
+            return failed("private_suite_error", f"calibration: {type(exc).__name__}: {exc}")
+        record["calibration_key"] = calibration.get("calibration_key")
+        if not calibration.get("ok"):
+            return failed("private_suite_calibration_failed", "; ".join(
+                str(f) for f in calibration.get("findings") or ()))
+        public_ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
+        run_ir = private_suite.private_run_ir(public_ir, private)
+        judging_ir = private_suite.private_judging_ir(run_ir, private)
+        work = self.repo_root / "workspace" / "tmp" / child_arid / "private_verify"
+        doc = _read_json(self.repo_root / refs.source_dir() / "codegen_bundle.json")
+        if not isinstance(doc, dict) or not isinstance(doc.get("files"), list):
+            return failed("private_suite_error", f"scoring: {refs.source_dir()}/"
+                                                 f"codegen_bundle.json does not read as a bundle")
+        # The bundle names the files; their content is read from `src/`, which Generate
+        # certified and Build compiled (`phase_required_outputs`) — the bundle document itself
+        # is not among Generate's hashed outputs, so a copy of it that differs is not what the
+        # public tests ran (Codex, #788 §2 PR-3 round 2).
+        certified = self.repo_root / refs.source_dir() / "src"
+        try:
+            doc = {**doc, "files": [
+                {**entry, "content": (certified / entry["logical_path"]).read_bytes().decode(
+                    "utf-8")} for entry in doc["files"]]}
+        except (OSError, UnicodeError, KeyError, TypeError) as exc:
+            return failed("private_suite_error", f"scoring: the certified source under "
+                                                 f"{refs.source_dir()}/src does not read "
+                                                 f"({type(exc).__name__}: {exc})")
+        try:
+            # The closure the calibration was computed against: its key holds each member's
+            # certified source, so a kept record names the closure current now.
+            self._phase_closure_bindings[(refs.node_key, self.PRIVATE_SUITE_PHASE)] = (
+                self._bind_closure_sources(refs, self.PRIVATE_SUITE_PHASE,
+                                           calibration["calibration_inputs"]["closure"]))
+            self._private_suite_tree(refs, doc, run_ir, work / "src")
+            outcome = self._private_suite_score(
+                refs, child_arid, src=work / "src", work=work, run_ir=run_ir,
+                judging_ir=judging_ir, case_ids=sorted(private.cases.case_ids),
+                command_log=self.repo_root / refs.run_node_dir() / "command_log.jsonl")
+        except (DerivationInputsUnresolvable, RuntimeError, OSError, KeyError) as exc:
+            return failed("private_suite_error", f"scoring: {type(exc).__name__}: {exc}")
+        record["stage"] = outcome.get("stage")
+        record["tests"] = [{"test_id": r.get("test_id"), "status": r.get("status"),
+                            "expected": r.get("expected")} for r in outcome.get("tests") or ()]
+        record["unmet"] = list(outcome.get("unmet") or ())
+        if outcome.get("stage") == "build":
+            # The source Build certified does not build in the scoring tree: the host's tree,
+            # not the candidate, is what differs.
+            return failed("private_suite_error", f"scoring: {outcome.get('findings')}")
+        if not private_suite.scored(outcome):
+            return failed("private_suite_fail", str(outcome.get("findings")))
+        if record["unmet"]:
+            return failed("private_suite_fail",
+                          f"the candidate misses the private tests {record['unmet']}")
         return record
 
     def _gate_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
@@ -15285,7 +15479,7 @@ class Conductor:
     # mirroring the G1/G2 deterministic-gate hoists one and two phases up. Since issue #724
     # PR-2 deleted the judge and the `pre_judge` substep (which recorded `pass` and checked
     # nothing), it is the one gate substep:
-    #   - post_judge (`_post_judge_inproc`, index 1): after execute, run `--stage pre_judge`
+    #   - post_judge (`_post_judge_inproc`, index 2): after execute, run `--stage pre_judge`
     #     and record `post_judge_meta.json` with a severity `disposition`; the graded class
     #     (integrity or a host-authored artifact) is fail_closed; an unknown one escalates.
     # The dependency-DAG readiness check (`_judge_pre_spawn_dag_block`) is `run_phase`'s,
@@ -15473,11 +15667,14 @@ class Conductor:
         # contributions. On the post_judge path execute passed (self_verdict ∈ {pass,xfail})
         # and the pre-launch DAG guard found every dep ready, so this is ∈ {pass,xfail} unless a
         # dep's certified verdict no longer resolves through `select`.
-        blocked = bool(blocking_direct_deps)
+        private_blocker = self._private_verify_blocker(refs)
+        blocked = bool(blocking_direct_deps) or private_blocker is not None
         blocked_reason: str | None = None
         if blocked:
             aggregate_verdict = "blocked"
             reasons: list[str] = []
+            if private_blocker is not None:
+                reasons.append(private_blocker)
             if not_validated:
                 reasons.append("immediate dependency not built+validated in its own pipeline: "
                                + ", ".join(not_validated))
@@ -15559,6 +15756,40 @@ class Conductor:
             "context_isolated": True,
         })
 
+    def _private_verify_blocker(self, refs: NodeRefs) -> str | None:
+        """Why this run's private-suite record does not stand for the suite its key bound
+        (issue #788 §2), or None: the record is absent while the key binds a suite, is not a
+        `pass`, or names a suite digest other than the key's `private_suite` member (absent
+        when the node declared none). The key is computed at phase start, before
+        `private_verify` reads the suite, so this comparison is the one place an edit of the
+        suite during the attempt shows. The member is the attempt's recorded derivation's; a
+        caller outside `run_phase`, which records none, is held to the suite as it is now."""
+        from tools import private_suite
+
+        derivation = self._phase_derivations.get((refs.node_key, "validate"))
+        if isinstance(derivation, dict):
+            expected = (derivation.get("derivation_inputs") or {}).get("private_suite")
+        elif private_suite.declared(self.repo_root / refs.spec_path):
+            try:
+                expected = private_suite.suite_digest(
+                    private_suite.suite_dir(self.repo_root, refs.spec_path))
+            except OSError as exc:
+                return f"the private suite cannot be read ({exc})"
+        else:
+            expected = None
+        record = _read_gate_meta(self.repo_root / refs.run_node_dir() / PRIVATE_VERIFY_RECORD)
+        if record is None:
+            return (None if expected is None else
+                    f"the node declares a private suite and the run holds no "
+                    f"{PRIVATE_VERIFY_RECORD}")
+        if record.get("status") != "pass":
+            return f"{PRIVATE_VERIFY_RECORD} records {record.get('status')!r}, not a pass"
+        if record.get("suite_digest") != expected:
+            return (f"{PRIVATE_VERIFY_RECORD} scored the private suite "
+                    f"{record.get('suite_digest')!r}, and this attempt's key binds {expected!r}: "
+                    f"the suite changed during the run")
+        return None
+
     def _post_judge_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
         """Deterministic Validate.post_judge: FIRST author the derived artifacts
         (`_author_derived_validate_artifacts` — G6: aggregate_verdict/summary/validate_meta),
@@ -15592,7 +15823,9 @@ class Conductor:
         # A `blocked` aggregate is an integrity blocker (`phase_04_validate.md`): the node is not
         # certifiable in this run. On this path the pre-launch DAG guard (`run_phase`) has already
         # required every immediate dependency ready, so the fold blocks only when a dependency it admitted no
-        # longer resolves through `DerivationResolver.select` (revoked or re-keyed since). Without
+        # longer resolves through `DerivationResolver.select` (revoked or re-keyed since), or when
+        # the private-suite record does not stand for the suite the key bound
+        # (`_private_verify_blocker`, issue #788 §2). Without
         # this the run would certify the node with that aggregate, and later runs would adopt it.
         agg = _read_json(self.repo_root / refs.run_node_dir() / "aggregate_verdict.json") or {}
         if agg.get("aggregate_verdict") == "blocked":
@@ -15971,7 +16204,7 @@ class Conductor:
         # warm-resumed judge that then physics-failed left a superseded attempt's
         # post_judge_meta behind), so the shape is no longer reachable; the gate still keys on
         # the index, which is the reading that does not depend on that. The case:
-        #   - post_judge (index 1): the `--stage pre_judge` gate failed with a `fail_closed`
+        #   - post_judge (index 2): the `--stage pre_judge` gate failed with a `fail_closed`
         #     disposition (the graded class: integrity or a host-authored artifact), or its
         #     meta is not a fresh `pass`. (An `escalate` disposition does NOT reach the
         #     fail_closed return; the `is_escalate` branch below returns first in prod.)
@@ -15982,6 +16215,17 @@ class Conductor:
         # falls through to write_step_result + classify_failure.
         if phase == "validate" and status != "pass" and outcomes:
             failed_sub = SUBSTEPS["validate"][len(outcomes) - 1]
+            if failed_sub == "private_verify":
+                # Issue #788 §2: every private-suite failure is held for the operator, from the
+                # record's own category (`validate_private_suite_<...>`): a candidate the
+                # suite fails (`private_suite_fail`, repaired by nothing yet), and a suite that
+                # does not load, calibrate or run confined here. No routeable step_result, as
+                # for post_judge; the execute-failure counter (C2) is not touched.
+                record = _read_gate_meta(
+                    self.repo_root / refs.run_node_dir() / PRIVATE_VERIFY_RECORD)
+                decision = RouteDecision(
+                    "fail_closed", reason=classify_validate_gate_failure(failed_sub, record))
+                return PhaseOutcome(phase, status, substep_arids, failed, decision)
             if failed_sub == "post_judge":
                 # Issue #114: derive the terminal reason from the substep's OWN meta, never
                 # from its index. `_read_gate_meta` returns None for an absent / undecodable /
@@ -16438,10 +16682,10 @@ class Conductor:
                 meta = _read_json(self.repo_root / refs.ir_ref / "compile_static_meta.json") or {}
                 return classify_compile_static_failure(meta.get("failure_category"))
         if phase == "validate" and outcomes:
-            # SUBSTEPS["validate"] == ("execute", "post_judge") and run_phase breaks on first
-            # failure, so the failed substep is index len-1.
+            # SUBSTEPS["validate"] == ("execute", "private_verify", "post_judge") and run_phase
+            # breaks on first failure, so the failed substep is index len-1.
             failed_substep = SUBSTEPS["validate"][len(outcomes) - 1]
-            if failed_substep == "post_judge":
+            if failed_substep in ("private_verify", "post_judge"):
                 # run_phase's skip-write branch classifies a failed gate substep from its own
                 # meta and returns before calling this (issue #643 PR-5 removed the copy here).
                 # Raised rather than fallen through: the branch below would route it as an
@@ -16876,6 +17120,21 @@ class Conductor:
                 if phase == "compile":
                     # The IR this chain stands on is certified: the other targets may adopt it.
                     self._release_compile_claim()
+                    # The node's private suite, checked and calibrated against that IR now,
+                    # before Generate is billed (issue #788 §2): `private_verify` would hold
+                    # the run on the same stop after Build. Kept under its key, so
+                    # `private_verify` reads the calibration back.
+                    stop = (self._private_suite_calibration_stop(
+                                refs, f"calibrate_{uuid.uuid4().hex[:12]}")
+                            if "validate" in phases else None)
+                    if stop is not None:
+                        self.emit("private_suite_stop", node_key=refs.node_key,
+                                  category=stop[0], detail=stop[1][:400])
+                        self.set_status(
+                            "fail_closed", reason_code="conductor_phase_fail_closed",
+                            reason_detail=f"validate_{stop[0]}: {stop[1]}"[
+                                :_PHASE_REASON_DETAIL_MAX_CHARS])
+                        return "fail_closed"
                 # validate advanced: a later, unrelated execute failure should start its
                 # escalation count fresh (C2 backstop counter).
                 if phase == "validate" and hasattr(self, "_validate_execute_fail_count"):
@@ -17167,6 +17426,7 @@ def phase_required_outputs(refs: NodeRefs, phase: str, exe_name: str | None = No
         return [
             f"{rundir}/aggregate_verdict.json",
             f"{rundir}/verdict.json",
+            f"{rundir}/{PRIVATE_VERIFY_RECORD}",
             f"{rundir}/summary.json",
             f"{rundir}/validate_meta.json",
         ]

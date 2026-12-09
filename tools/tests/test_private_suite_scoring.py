@@ -162,8 +162,18 @@ class _Node(unittest.TestCase):
         # What the run directory holds when the binary starts.
         self.runs.append({**args, "tree": sorted(
             str(p.relative_to(args["project_dir"])) for p in Path(args["project_dir"]).rglob("*"))})
+        argv = args["command"]
+        if "--cases" in argv:
+            # What the run was handed beside its cases, read now: a calibration removes its
+            # scratch when it ends.
+            ir_dir = Path(argv[argv.index("--cases") + 1]).parent
+            self.runs[-1]["ir_files"] = {str(f): f.read_text() for f in ir_dir.rglob("*")
+                                         if f.is_file()}
         proc = subprocess.run([sys.executable, *args["command"]], cwd=args["project_dir"],
                               capture_output=True, text=True, env=dict(os.environ), check=False)
+        self.runs[-1]["after"] = sorted(
+            p.relative_to(args["project_dir"]).parts for p in Path(args["project_dir"]).rglob("*")
+            if p.is_file())
         return {"ok": proc.returncode == 0, "return_code": proc.returncode,
                 "stdout": proc.stdout, "stderr": proc.stderr,
                 "command_id": f"run-{len(self.runs)}"}
@@ -321,9 +331,10 @@ class UnconfinedTests(unittest.TestCase):
             self.assertIn("not confined", self.conductor()._private_suite_unconfined())
 
 
-class CalibrateTests(_Node):
+class _Calibrating(_Node):
     """`calibrate_private_suite` with its key's members, the closure's binding, the bundle
-    contract and the source-tree layout replaced: the layout writes the bundle's files alone."""
+    contract and the source-tree layout replaced: the layout writes the bundle's files alone.
+    Shared with `test_private_verify`, which scores a candidate on the same calibration."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -362,6 +373,10 @@ class CalibrateTests(_Node):
         return self.conductor.calibrate_private_suite(self.refs, "a1", suite, private,
                                                       force=force)
 
+
+class CalibrateTests(_Calibrating):
+    """`calibrate_private_suite` over `_Calibrating`'s replacements."""
+
     def test_a_suite_whose_defective_control_fails_its_tests_is_calibrated(self) -> None:
         self.write_suite()
         record = self.calibrate()
@@ -383,12 +398,14 @@ class CalibrateTests(_Node):
                          ["correct", "short"])
         # What each control's run was handed names no reference value.
         for run in self.runs:
-            argv = run["command"]
-            ir_dir = Path(argv[argv.index("--cases") + 1]).parent
-            files = [p for p in ir_dir.rglob("*") if p.is_file()]
-            self.assertTrue(files)
-            for path in files:
-                self.assertNotIn(str(SECRET), path.read_text(), path)
+            self.assertTrue(run["ir_files"])
+            for path, text in run["ir_files"].items():
+                self.assertNotIn(str(SECRET), text, path)
+        # The controls' scratch is gone: no agent run records the id a calibration runs under
+        # when it is asked after Compile or by `tools/calibrate_suite.py`, so nothing else
+        # removes it. The record stays.
+        self.assertFalse((self.repo / "workspace" / "tmp" / "a1").exists())
+        self.assertTrue(kept.is_file())
 
     def test_a_defective_control_the_suite_passes_is_not_calibrated(self) -> None:
         self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _LOOP_RUNNER})
@@ -447,6 +464,16 @@ class CalibrateTests(_Node):
         self.assertIn("non-finite", short["tests"][0]["evaluated"][0]["error"])
         self.assertEqual((record["ok"], record["findings"]), (True, []), record)
 
+    def test_a_calibration_that_raises_still_removes_its_scratch(self) -> None:
+        """A host precondition raising mid-control (the runner's render, the closure's staging)
+        is reported by the caller, and the controls' scratch is removed all the same."""
+        self.write_suite()
+        with mock.patch.object(self.conductor, "_private_suite_score",
+                               side_effect=RuntimeError("staging")), \
+                self.assertRaises(RuntimeError):
+            self.calibrate()
+        self.assertFalse((self.repo / "workspace" / "tmp" / "a1").exists())
+
     def test_a_control_that_writes_only_its_initial_records_is_no_catch(self) -> None:
         """The record that counts is the final one: an initial record (the host-rendered
         runner writes it before the model runs) is not the control's output."""
@@ -455,9 +482,8 @@ class CalibrateTests(_Node):
         short = record["controls"][1]
         self.assertEqual((short["stage"], short["unmet"], short["captured"]),
                          ("tests", ["p_u"], []), short)
-        self.assertTrue(any(p.parts[-2:] == ("initial", "d0.json")
-                            for p in (self.repo / "workspace" / "tmp" / "a1" / "private_suite"
-                                      / "short" / "run").rglob("*.json")))
+        self.assertTrue(any(parts[-2:] == ("initial", "d0.json")
+                            for parts in self.runs[1]["after"]), self.runs[1]["after"])
         self.assertEqual(record["findings"], [_UNOBSERVED])
 
     def test_a_control_that_stops_before_a_target_case_is_no_catch(self) -> None:

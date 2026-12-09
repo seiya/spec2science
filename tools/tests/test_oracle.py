@@ -237,6 +237,7 @@ class OracleKeyTest(_OracleFixture):
                 mock.patch.object(ort, "_certified_output_hash", return_value="h"), \
                 mock.patch.object(ort, "_pipeline_closure_for_key", return_value=[]), \
                 mock.patch.object(ort, "_harness_for_key", return_value="h@1"), \
+                mock.patch.object(ort, "_validate_direct_deps", return_value=[]), \
                 mock.patch.object(ort, "_target_toolchain_identity", return_value={}), \
                 mock.patch("tools.codegen_bundle.harness_capability_manifest_document_for",
                            autospec=True, return_value={}):
@@ -299,7 +300,8 @@ class OracleKeyTest(_OracleFixture):
 
         def inputs(stamped: Any) -> dict[str, Any]:
             (binary / "binary_meta.json").write_text(json.dumps(
-                {"derivation_inputs": {} if stamped is None else {"oracle": stamped}}))
+                {"derivation_inputs": {"source": "sha256:s"} if stamped is None
+                 else {"source": "sha256:s", "oracle": stamped}}))
             return self.inputs("validate")
 
         self.assertEqual(inputs(probed)["oracle"], probed)

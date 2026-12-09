@@ -2144,7 +2144,18 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             spec.tests — the `--stage pre_judge` gate `post_judge` runs reads `tests.md`
 #               (`_validate_tests_verdict_summary_consistency`);
 #             run_policy — the execution policy `_execute_inproc` imposes: `{target_id,
-#               profile, threads_per_rank, preset}`.
+#               profile, threads_per_rank, preset}`;
+#             source — the certified generate output hash the Build stamp bound:
+#               `private_verify` rebuilds that source with the private suite's cases (issue
+#               #788 §2);
+#             private_suite — present when the node declares a suite (its `verification/`
+#               entry exists, `private_suite.declared`): the suite's digest, whether or not
+#               the suite loads, so a declaration broken on purpose still moves the key;
+#             dependencies[] — each direct dependency (the certified IR's `direct_deps` and
+#               the target's harness), `{node_key, validate}`: the derivation key of its
+#               SELECTED certified Validate. A dependency with none is unresolvable, so a
+#               consumer is not certified past a dependency's stale or failing Validate. The
+#               key, not the output hash: a re-run of the same key moves nothing.
 #             Nothing of another target is an input (issue #383, reversing #324's
 #             `comparand[]` member): the cross-target comparison is `cross_target_agreement`,
 #             evaluated on demand beside this key, never stored in it.
@@ -2759,8 +2770,11 @@ def resolve_comparands(
     `no_eligible_run`.
 
     Cycle-free by construction: B is selected up to BUILD, and whether B's own Validate is
-    certified is never asked. This is the one place a resolver for a target other than the
-    run's is built, and it never leaves this function.
+    certified is never asked (issue #788 §2 Q8 b: a Validate of B that is stale — a
+    transformation bumped, a dependency re-validated, a private suite declared on a target that
+    cannot score it — does not hold the comparison; a wrong reference run is found as a
+    disagreement). This is the one place a resolver for a target other than the run's is built,
+    and it never leaves this function.
 
     Raises `CrossTargetUnevaluable` when the declared targets cannot be listed or one of them
     does not load (a broken profile must not quietly drop a reference). An eligible run holding
@@ -2860,7 +2874,8 @@ def cross_target_agreement(
     that is not certified is `unevaluable` too; the callers ask only after it is.
 
     Recursion-free: `resolve_comparands` selects other targets up to Build only, and no key
-    reads a dependency's Validate."""
+    evaluates an agreement (a Validate key reads its dependencies' Validate KEYS, issue #788
+    §2)."""
     from tools.primary_evidence import (
         CrossTargetAgreement,
         cross_target_predicates,
@@ -3130,7 +3145,95 @@ def phase_derivation_inputs(
                 f"node declares an oracle and the Build stamp at {binary} records none that "
                 f"matches")
         inputs["oracle"] = oracle_recorded
+    # The source the private suite scores (issue #788 §2): `private_verify` rebuilds the
+    # certified source with the suite's cases, so the source is an input whatever the binary's
+    # bytes say. Copied off the Build stamp, which bound it.
+    build_meta = _read_json_or_none(repo_root / binary / "binary_meta.json")
+    build_stamped = (build_meta or {}).get("derivation_inputs") if isinstance(
+        build_meta, dict) else None
+    source_hash = build_stamped.get("source") if isinstance(build_stamped, dict) else None
+    if not isinstance(source_hash, str) or not source_hash:
+        raise DerivationInputsUnresolvable(
+            f"derivation_inputs_unresolvable: validate derivation of {node_key}: the Build "
+            f"stamp at {binary} records no source")
+    inputs["source"] = source_hash
+    # The private suite (issue #788 §2): present when the node declares one — its
+    # `verification/` entry exists (`private_suite.declared`), whatever it holds — and then the
+    # digest of the directory, read or not. A declaration broken on purpose therefore still
+    # moves the key, so no older certification is adopted past it.
+    from tools import private_suite
+    if private_suite.declared(repo_root / spec):
+        try:
+            inputs["private_suite"] = private_suite.suite_digest(
+                private_suite.suite_dir(repo_root, spec))
+        except OSError as exc:
+            raise DerivationInputsUnresolvable(
+                f"derivation_inputs_unresolvable: validate derivation of {node_key}: the "
+                f"private suite of {spec} cannot be read ({exc})") from exc
+        # The versions of what `private_verify` runs besides this phase's own transformation:
+        # it re-renders the runner with the private cases and rebuilds, so a change to the
+        # render, the build or the calibration contract that leaves the public binary's bytes
+        # as they were still re-scores (Codex, #788 §2 PR-3 round 2). The calibration key holds
+        # the same versions (`Conductor._private_suite_calibration_inputs`).
+        from tools import self_test
+        from tools.derivation import RENDER_VERSION, transformation_tuple
+        inputs["private_scoring"] = [
+            RENDER_VERSION, *transformation_tuple("build"),
+            f"self-test-{self_test.SELF_TEST_VERSION}",
+            f"calibration-{private_suite.CALIBRATION_VERSION}"]
+    # Each direct dependency's CURRENT Validate, the target's harness among them (issue #788
+    # §2): a dependency re-validated under another key re-validates its consumers. Its key,
+    # not its output hash: the same key re-run with other bytes moves nothing here.
+    inputs["dependencies"] = [
+        {"node_key": dep, "validate": _dependency_validate_key(resolver, dep)}
+        for dep in _validate_direct_deps(repo_root, ir, node_key, target)]
     return inputs
+
+
+def _validate_direct_deps(repo_root: Path, ir_ref: str, node_key: str,
+                          target: TargetProfile) -> list[str]:
+    """The direct dependencies a Validate key binds (issue #788 §2), sorted: the certified IR's
+    `dependency.direct_deps` and the target's harness (`with_target_harness`, issue #284). An IR
+    with no `dependency` block lists none, as `_resolve_dependency_facts` reads it: Compile.static
+    pins the block to the host-derived graph (`_validate_compile_dependency_consistency`), so a
+    certified IR's block is the graph's. An IR that does not read is unresolvable."""
+    try:
+        ir_doc = yaml.safe_load((repo_root / ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
+        raise DerivationInputsUnresolvable(
+            f"derivation_inputs_unresolvable: validate derivation of {node_key}: {ir_ref} "
+            f"does not read ({exc})") from exc
+    block = ir_doc.get("dependency") if isinstance(ir_doc, dict) else None
+    listed = block.get("direct_deps") if isinstance(block, dict) else None
+    try:
+        block = with_target_harness({"direct_deps": list(listed if isinstance(listed, list)
+                                                         else [])},
+                                    repo_root, node_key, target)
+    except TargetProfileError as exc:
+        raise DerivationInputsUnresolvable(
+            f"derivation_inputs_unresolvable: the harness of target {target.target_id} does "
+            f"not resolve ({exc.detail})") from exc
+    deps: set[str] = set()
+    for entry in block["direct_deps"]:
+        dep = entry.get("node_key") if isinstance(entry, dict) else entry
+        if isinstance(dep, str) and dep.strip() and dep.strip() != node_key:
+            deps.add(dep.strip())
+    return sorted(deps)
+
+
+def _dependency_validate_key(resolver: DerivationResolver, dep_node_key: str) -> str:
+    """The derivation key of a dependency's SELECTED certified Validate (issue #788 §2), or a
+    `DerivationInputsUnresolvable` as `_dependency_output_hash` raises one."""
+    sel = resolver.select(dep_node_key, "validate")
+    if sel.ok and sel.derivation_key:
+        return sel.derivation_key
+    reason = str(sel.reason or "")
+    if reason.startswith("derivation_inputs_unresolvable:"):
+        raise DerivationInputsUnresolvable(reason)
+    raise DerivationInputsUnresolvable(
+        f"derivation_inputs_unresolvable: dependency {dep_node_key} has no current certified "
+        f"validate output ({reason}); validate the dependency closure first, e.g. "
+        f"run_workflow.py --with-deps")
 
 
 def phase_derivation(repo_root: Path, *, node_key: str, step: str, **refs: str | None) -> dict[str, Any]:

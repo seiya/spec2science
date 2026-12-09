@@ -63,6 +63,7 @@ names a `SKILL`.
 - `Generate verify`: a reading `workshop leaf` rendered from `tools/prompt_templates/workshop_generate_verify.txt` / `workshop_generate_verify_harness.txt`, per bundle shape
 - `Build`: conductor in-process (see `docs/workflow/phases/phase_03_build.md`)
 - `Validate execute`: conductor in-process (see `docs/workflow/phases/phase_04_validate.md`)
+- `Validate private_verify`: conductor in-process (see `docs/workflow/phases/phase_04_validate.md`)
 - `Validate post_judge`: conductor in-process (see `docs/workflow/phases/phase_04_validate.md`)
 - `Escalate diagnose`: a reading `workshop leaf` rendered from `tools/prompt_templates/workshop_escalate_diagnose.txt` (since issue #534 PR-J4-a)
 - Repair turns: `tools/prompt_templates/workshop_ir_repair.txt` on `Compile.generate`, `workshop_bundle_repair.txt` on `Generate.generate`, and `workshop_verdict_repair.txt` on the two judging substeps (`pure_bundle_repair.txt` was the pure leaf's, deleted in PR-J4-b)

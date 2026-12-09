@@ -1174,10 +1174,12 @@ class KeyMemberTests(_Fixture):
 
         def inputs(stamped: Any) -> dict:
             (binary / "binary_meta.json").write_text(json.dumps(
-                {"derivation_inputs": {} if stamped is None else {"libraries": stamped}}))
+                {"derivation_inputs": {"source": "sha256:s"} if stamped is None
+                 else {"source": "sha256:s", "libraries": stamped}}))
             with mock.patch.object(ort, "_certified_output_hash", return_value="h"), \
                     mock.patch.object(ort, "_spec_file_hash", return_value="t"), \
-                    mock.patch.object(ort, "_pipeline_closure_for_key", return_value=[]):
+                    mock.patch.object(ort, "_pipeline_closure_for_key", return_value=[]), \
+                    mock.patch.object(ort, "_validate_direct_deps", return_value=[]):
                 return ort.phase_derivation_inputs(
                     self.repo, node_key="component/n@0.1.0", step="validate",
                     spec_ref="spec/component/n", ir_ref="workspace/i",

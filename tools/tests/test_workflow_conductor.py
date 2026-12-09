@@ -618,7 +618,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
                            spec_path="spec/component/x", ir_id="x_20260101_001",
                            pipeline_id="x_20260101_001", source_id="src_20260101_002",
                            binary_id="bin_20260101_003", run_id="run_20260101_004")
-        self.assertEqual(wc.SUBSTEPS["validate"], ("execute", "post_judge"))
+        self.assertEqual(wc.SUBSTEPS["validate"], ("execute", "private_verify", "post_judge"))
         declared: set[str] = set()
         for substep in wc.SUBSTEPS["validate"]:
             req = wc.build_launch_request(
@@ -627,7 +627,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
                 agent_model="m", workflow_mode="dev", case_ids=("c1",), output_format="json")
             declared |= set(req["allowed_output_paths"])
         required = wc.phase_required_outputs(refs, "validate")
-        self.assertEqual(len(required), 4)
+        self.assertEqual(len(required), 5)
         self.assertEqual(set(required) - declared, set())
 
     def test_a_validate_pass_goes_through_the_real_launch_and_step_result_validators(self) -> None:
@@ -892,8 +892,9 @@ class PhaseStructureTest(unittest.TestCase):
         self.assertEqual(wc.SUBSTEPS["generate"],
                          ("generate", "gate", "verify"))
         self.assertEqual(wc.SUBSTEPS["build"], (None,))
-        # Issue #724 PR-2 deleted the `judge` LLM substep and the `pre_judge` gate substep.
-        self.assertEqual(wc.SUBSTEPS["validate"], ("execute", "post_judge"))
+        # Issue #724 PR-2 deleted the `judge` LLM substep and the `pre_judge` gate substep;
+        # issue #788 §2 added `private_verify`.
+        self.assertEqual(wc.SUBSTEPS["validate"], ("execute", "private_verify", "post_judge"))
         self.assertEqual(wc.child_agent_role("build"), "step")
         self.assertEqual(wc.child_agent_role("compile"), "substep")
 
@@ -1298,7 +1299,7 @@ class _FakeConductor(wc.Conductor):
     post_judge_meta_fn = None  # (n) -> dict
 
     def _run_deterministic_substep(self, refs, phase, substep, child_arid, request):  # type: ignore[override]
-        # Build / Validate.{execute,post_judge} run in-process; the fake body is a clean
+        # Build / Validate.{execute,private_verify,post_judge} run in-process; the fake body is a clean
         # success. When post_judge_meta_fn is configured, author the gate meta so run_phase's
         # gate-fail branch sees it.
         self._detn = getattr(self, "_detn", 0) + 1
@@ -2647,7 +2648,8 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         self.assertEqual(seen, [("component/spec_x@0.1.0", p)
                                 for p in ("compile", "generate", "build", "validate")])
         launches = [cap["--request-json"] for s, cap in c.calls if s == "record-launch"]
-        self.assertEqual(len(launches), 3 + 3 + 1 + 2)  # validate: execute, post_judge
+        # validate: execute, private_verify, post_judge
+        self.assertEqual(len(launches), 3 + 3 + 1 + 3)
         for req in launches:
             with self.subTest(step=req["step"], substep=req.get("substep")):
                 self.assertEqual(req["derivation_key"], "sha256:" + req["step"].ljust(64, "0"))
@@ -2841,8 +2843,9 @@ class ConductHappyPathTest(unittest.TestCase):
                "write-step-result"]  # build (1 deterministic step)
             + ["check-phase-certified", "workflow-launch-check",
                "record-launch", "finalize-child",  # execute (deterministic)
+               "record-launch", "finalize-child",  # private_verify (deterministic)
                "record-launch", "finalize-child",  # post_judge (deterministic)
-               "write-step-result"]  # validate (2 deterministic substeps, issue #724 PR-2)
+               "write-step-result"]  # validate (3 deterministic substeps, issue #788 §2)
             # Compile and Generate are asked once more, unrecorded, before `set-status pass`:
             # is the IR this chain stands on still the standing one (issue #374,
             # `ir_superseded`)? Then Validate, for its cross-target agreement (issue #383).
@@ -2857,8 +2860,8 @@ class ConductHappyPathTest(unittest.TestCase):
         for substep_aware in ("compile", "generate", "validate"):
             self.assertEqual(by_step[substep_aware]["--agent-run-id"], "ORCH")
             # generate has 3 substeps (generate, gate, verify); compile has 3
-            # (generate, static, verify); validate has 2 (execute, post_judge).
-            expected_substeps = {"generate": 3, "compile": 3, "validate": 2}[substep_aware]
+            # (generate, static, verify); validate has 3 (execute, private_verify, post_judge).
+            expected_substeps = {"generate": 3, "compile": 3, "validate": 3}[substep_aware]
             self.assertEqual(
                 len(by_step[substep_aware]["--result-json"]["substep_agent_run_ids"]),
                 expected_substeps)
@@ -18459,18 +18462,26 @@ class DeterministicBuildTest(unittest.TestCase):
         # its own meta and returns before classify_failure (driven in
         # ValidateGateReasonFromMetaTest), so the copy here went. A failed gate substep that
         # reaches classify_failure raises rather than falling through to the execute route.
-        # (Issue #724 PR-2: `pre_judge` and `judge` are deleted, so `post_judge` is the one gate
-        # substep and sits at index 1.)
+        # (Issue #724 PR-2: `pre_judge` and `judge` are deleted; issue #788 §2 adds
+        # `private_verify` at index 1, so `post_judge` sits at index 2. Both are classified by
+        # run_phase.)
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             c = _TargetedConductor(repo_root=repo, orchestration_id="o",
                              orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
             refs = self._refs()
+            private_fail = [wc.SubstepOutcome("ex", "pass", [], 0),
+                            wc.SubstepOutcome("pv", "fail", [], 0)]  # index 1 -> private_verify
             post_fail = [wc.SubstepOutcome("ex", "pass", [], 0),
-                         wc.SubstepOutcome("po", "fail", [], 0)]         # index 1 -> post_judge
-            for outcomes, substep in ((post_fail, "post_judge"),):
-                with self.assertRaisesRegex(RuntimeError, f"failed validate {substep}"):
+                         wc.SubstepOutcome("pv", "pass", [], 0),
+                         wc.SubstepOutcome("po", "fail", [], 0)]         # index 2 -> post_judge
+            for outcomes, substep in ((private_fail, "private_verify"),
+                                      (post_fail, "post_judge")):
+                # The branch's own message: the fall-through raise further down ("no route for
+                # a failed validate <substep>") would match a bare "failed validate <substep>".
+                with self.assertRaisesRegex(
+                        RuntimeError, f"a failed validate {substep} is classified by run_phase"):
                     c.classify_failure(refs, "validate", outcomes)
 
     def _predicate_ir(self, n: int = 4) -> dict:
@@ -21685,8 +21696,9 @@ class PostJudgeClassifierTest(unittest.TestCase):
             self.assertEqual(wc.classify_post_judge_violations(batch), "unrecoverable", batch)
 
 
-class ValidateRunsTwoSubstepsTest(unittest.TestCase):
-    """Issue #724 PR-2: Validate is `execute` then `post_judge`, and nothing it runs writes the
+class ValidateRunsNoDeletedSubstepTest(unittest.TestCase):
+    """Issue #724 PR-2: Validate is `execute`, `private_verify` (issue #788 §2) then
+    `post_judge`, and nothing it runs writes the
     two artifacts of the deleted substeps — `pre_judge_meta.json` (the `pre_judge` gate
     substep's) and `semantic_review.json` (the `validate.judge` leaf's). This is the leftover-file
     half of the old V-d check: the deletion is pinned on a real Validate pass, not on a grep."""
@@ -21751,8 +21763,12 @@ class ValidateRunsTwoSubstepsTest(unittest.TestCase):
             self.assertEqual((oc.status, oc.decision.action), ("pass", "advance"))
             launched = [cap["--request-json"].get("substep") for sub, cap in c.calls
                         if sub == "record-launch"]
-            self.assertEqual(launched, ["execute", "post_judge"])
-            self.assertEqual(len(oc.substep_arids), 2)
+            self.assertEqual(launched, ["execute", "private_verify", "post_judge"])
+            self.assertEqual(len(oc.substep_arids), 3)
+            # A node that declares no private suite: the record says so, and passes.
+            pv = json.loads((rn / "private_verify.json").read_text())
+            self.assertEqual((pv["declared"], pv["status"], pv["suite_digest"]),
+                             (False, "pass", None))
             # The real gate ran (so the absence below is over a run that wrote its artifacts).
             self.assertEqual(len(gate_cmds), 1)
             self.assertEqual(gate_cmds[0][gate_cmds[0].index("--stage") + 1], "pre_judge")
@@ -21774,8 +21790,8 @@ class ValidateRunsTwoSubstepsTest(unittest.TestCase):
         self.assertNotIn("semantic_review.json", {Path(p).name for p in declared})
         self.assertNotIn("pre_judge_meta.json", {Path(p).name for p in declared})
         self.assertEqual({Path(p).name for p in declared},
-                         {"aggregate_verdict.json", "verdict.json", "summary.json",
-                          "validate_meta.json"})
+                         {"aggregate_verdict.json", "verdict.json", "private_verify.json",
+                          "summary.json", "validate_meta.json"})
         self.assertTrue(all(p.startswith(refs.run_node_dir() + "/") for p in declared))
 
 
@@ -23811,7 +23827,8 @@ class LeafEntryThreadingTests(unittest.TestCase):
         self.assertEqual(
             cases,
             [("build", None), ("compile", "static"), ("generate", "gate"),
-             ("validate", "execute"), ("validate", "post_judge")],
+             ("validate", "execute"), ("validate", "private_verify"),
+             ("validate", "post_judge")],
             "the deterministic set changed; this test now covers a different set")
         for phase, substep in cases:
             response = self._record_launch_response(
