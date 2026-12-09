@@ -1,0 +1,339 @@
+"""`tools/private_suite.py` (issue #788 §2 PR-1): what `load` and `check` refuse, the run IR
+a candidate is scored with (no reference value reaches it, nor any case input file derived
+from it), the judging IR (a predicate reads a reference value there), and `suite_digest`."""
+from __future__ import annotations
+
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from tools import primary_evidence as pe
+from tools import private_suite as ps
+from tools import self_test
+from tools.tests.test_primary_evidence import _BENCH_DIR, _RunDir, _case, _field, _ir
+from tools.tests.yaml_fixtures import load_yaml_fixture
+
+LANG = "lang_a"
+#: Values no fixture input holds, so finding one in a serialized IR or a case file is a leak.
+SECRET = [7.0001234567, -3.0007654321, 11.000246813, 0.0009753197, 5.0003141593]
+
+
+def _flux_ir() -> dict:
+    return load_yaml_fixture(_BENCH_DIR / "dynamics_advdiff_flux_1d_upwind_center2.yaml")
+
+
+def _pred(test: str, quantity: str, case: str, expr: str, op: str, value: float) -> dict:
+    return {"test_id": test, "quantity": quantity, "target_cases": [case], "per_case": True,
+            "expr": expr, "op": op, "value": value}
+
+
+def _flux_suite() -> dict:
+    """The prior trial's flux suite in miniature: the face-formula case judged against
+    reference arrays, and two refusal cases (no ghost cell, a zero `dt`) only xfail tests
+    target."""
+    by_id = {c["case_id"]: c for c in _flux_ir()["case"]["test_case_set"]}
+    face = copy.deepcopy(by_id["l0_face_formula"])
+    expected = face["inputs"].pop("expected")
+    face["case_id"] = "p_face"
+    no_ghost = {**copy.deepcopy(by_id["l0_invalid_ng"]), "case_id": "p_no_ghost"}
+    zero_dt = {**copy.deepcopy(by_id["l0_invalid_dt_zero"]), "case_id": "p_zero_dt"}
+    return {
+        "cases": [face, no_ghost, zero_dt],
+        "tests": [
+            {"test_id": "p_face_pass", "expected_outcome": "pass", "target_cases": ["p_face"],
+             "quantities": ["guard_pass", "adv", "dif"]},
+            {"test_id": "p_no_ghost_xfail", "expected_outcome": "xfail",
+             "target_cases": ["p_no_ghost"], "quantities": ["guard_pass"]},
+            {"test_id": "p_zero_dt_xfail", "expected_outcome": "xfail",
+             "target_cases": ["p_zero_dt"], "quantities": ["guard_pass"]}],
+        "predicates": [
+            _pred("p_face_pass", "guard_pass", "p_face", "final.guard_pass", "eq", 1),
+            _pred("p_face_pass", "adv", "p_face",
+                  "maxabs(final.flux_adv - inputs.ref.flux_adv)", "le", 1e-12),
+            _pred("p_face_pass", "dif", "p_face",
+                  "maxabs(final.flux_dif - inputs.ref.flux_dif)", "le", 1e-12),
+            _pred("p_no_ghost_xfail", "guard_pass", "p_no_ghost", "final.guard_pass", "eq", 0),
+            _pred("p_zero_dt_xfail", "guard_pass", "p_zero_dt", "final.guard_pass", "eq", 0)],
+        "reference": {"p_face": {"ref": expected}},
+        "controls": {LANG: [{"id": "correct", "sources": ["src/correct.txt"]},
+                            {"id": "no_guard", "sources": ["src/no_guard.txt"],
+                             "fails": ["p_no_ghost_xfail"]}]},
+    }
+
+
+#: The no-drive fixture's (`test_primary_evidence._ir`) private case: every numeric input of
+#: such an IR is written to the case file (`_infrastructure_payload`), so a reference value
+#: there would reach the candidate.
+_HMAX = _pred("p_h", "h_err", "p0", "maxabs(final.h - inputs.h_ref)", "le", 1e-12)
+
+
+def _plain_suite() -> dict:
+    return {"cases": [_case("p0")],
+            "tests": [{"test_id": "p_h", "expected_outcome": "pass", "target_cases": ["p0"],
+                       "quantities": ["h_err"]}],
+            "predicates": [_HMAX],
+            "reference": {"p0": {"h_ref": _field(3).tolist()}},
+            "controls": {LANG: [{"id": "correct", "sources": ["c.txt"]}]}}
+
+
+class _SuiteDir(unittest.TestCase):
+    def setUp(self) -> None:
+        self._td = tempfile.TemporaryDirectory()
+        self.addCleanup(self._td.cleanup)
+        self.root = Path(self._td.name)
+        self.spec_ref = "spec/component/x"
+        self.dir = self.root / self.spec_ref / ps.SUITE_DIR
+
+    def write(self, doc: dict | str, sources: tuple[str, ...] = (
+            "src/correct.txt", "src/no_guard.txt", "c.txt")) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        for source in sources:
+            (self.dir / source).parent.mkdir(parents=True, exist_ok=True)
+            (self.dir / source).write_text(f"{source}\n")
+        text = doc if isinstance(doc, str) else yaml.safe_dump(doc, sort_keys=False)
+        (self.dir / ps.SUITE_FILE).write_text(text)
+
+    def load(self) -> ps.Suite:
+        return ps.load(self.root, self.spec_ref, LANG)
+
+
+class DeclaredTests(_SuiteDir):
+    def test_the_directory_s_existence_alone_declares_a_suite(self) -> None:
+        spec = self.root / self.spec_ref
+        spec.mkdir(parents=True)
+        self.assertFalse(ps.declared(spec))
+        (spec / ps.SUITE_DIR).symlink_to(self.root / "missing")   # dangling
+        self.assertTrue(ps.declared(spec))
+        with self.assertRaises(ps.PrivateSuiteError):
+            self.load()
+        (spec / ps.SUITE_DIR).unlink()
+        (spec / ps.SUITE_DIR).mkdir()                              # empty
+        self.assertTrue(ps.declared(spec))
+        with self.assertRaises(ps.PrivateSuiteError) as cm:
+            self.load()
+        self.assertIn("cannot be read", str(cm.exception))
+
+
+class LoadTests(_SuiteDir):
+    def test_the_flux_suite_loads_with_the_correct_control_first(self) -> None:
+        doc = _flux_suite()
+        doc["controls"][LANG].reverse()
+        self.write(doc)
+        suite = self.load()
+        self.assertEqual([c.control_id for c in suite.controls], ["correct", "no_guard"])
+        self.assertEqual(suite.controls[1].fails, ("p_no_ghost_xfail",))
+        self.assertEqual(suite.digest, ps.suite_digest(self.dir))
+        self.assertEqual(set(suite.reference), {"p_face"})
+
+    def test_each_refusal_names_what_it_refuses(self) -> None:
+        def control(d, **over):
+            d["controls"][LANG][1].update(over)
+
+        probes = {
+            "must be a mapping of": lambda d: d.update(extra=1),
+            "cases, tests and predicates must each be a list":
+                lambda d: d.update(tests={"a": 1}),
+            "declares no control for language 'lang_a'":
+                lambda d: d.update(controls={"lang_b": d["controls"][LANG]}),
+            "must be a mapping of language": lambda d: d.update(controls=[1]),
+            "must be a mapping with id, sources":
+                lambda d: control(d, source=["x"]),
+            "id must match": lambda d: control(d, id="No-Guard"),
+            "are not distinct": lambda d: control(d, id="correct"),
+            "exactly one control must fail no test": lambda d: control(d, fails=[]),
+            "which are no test of the suite": lambda d: control(d, fails=["l0_invalid_ng_xfail"]),
+            "sources must be a list of distinct non-empty strings with at least one entry":
+                lambda d: control(d, sources=[]),
+            "'src/missing.txt' is not a regular file": lambda d: control(
+                d, sources=["src/missing.txt"]),
+            "'../suite.yaml' must be a normalized path": lambda d: control(
+                d, sources=["../suite.yaml"]),
+            "'suite.yaml' must not be suite.yaml": lambda d: control(d, sources=["suite.yaml"]),
+            "reference must be a mapping of case_id": lambda d: d.update(reference=[1]),
+            "the names ['not-a-name'] are not identifiers":
+                lambda d: d["reference"]["p_face"].update({"not-a-name": 1.0}),
+        }
+        for needle, change in probes.items():
+            with self.subTest(needle=needle):
+                doc = _flux_suite()
+                change(doc)
+                self.write(doc)
+                with self.assertRaises(ps.PrivateSuiteError) as cm:
+                    self.load()
+                self.assertTrue(any(needle in f for f in cm.exception.findings),
+                                cm.exception.findings)
+
+    def test_a_linked_source_is_refused(self) -> None:
+        doc = _flux_suite()
+        self.write(doc)
+        target = self.dir / "src" / "no_guard.txt"
+        target.unlink()
+        target.symlink_to(self.dir / "src" / "correct.txt")
+        with self.assertRaises(ps.PrivateSuiteError) as cm:
+            self.load()
+        self.assertIn("'src/no_guard.txt' is not a regular file", str(cm.exception))
+
+    def test_unparsable_yaml_is_refused(self) -> None:
+        self.write("cases: [\n")
+        with self.assertRaises(ps.PrivateSuiteError) as cm:
+            self.load()
+        self.assertIn("cannot be read", str(cm.exception))
+
+
+class CheckTests(_SuiteDir):
+    def check(self, doc: dict, ir: dict | None = None,
+              kind: str = "component") -> ps.PrivateCases:
+        self.write(doc)
+        return ps.check(self.load(), _flux_ir() if ir is None else ir, spec_kind=kind)
+
+    def test_the_flux_suite_checks_and_its_refusal_cases_evaluate(self) -> None:
+        """The two refusal cases pass the host's input evaluation on the run IR, which is
+        what lets a private suite judge a guard (no ghost cell, a zero `dt`)."""
+        private = self.check(_flux_suite())
+        run = ps.private_run_ir(_flux_ir(), private)
+        payloads = pe.evaluate_case_inputs(run)
+        self.assertEqual(payloads["p_no_ghost"]["inputs.ng"], 0)
+        self.assertEqual(payloads["p_zero_dt"]["inputs.time.dt"], 0.0)
+
+    def test_a_refusal_case_is_refused_when_a_pass_test_targets_it(self) -> None:
+        doc = _flux_suite()
+        doc["tests"][1]["expected_outcome"] = "pass"
+        with self.assertRaises(ps.PrivateSuiteError) as cm:
+            self.check(doc)
+        self.assertTrue(any("p_no_ghost" in f for f in cm.exception.findings),
+                        cm.exception.findings)
+
+    def test_each_refusal_names_what_it_refuses(self) -> None:
+        def clash_case(d):
+            d["cases"][0]["case_id"] = "l0_face_formula"
+            d["reference"] = {"l0_face_formula": d["reference"]["p_face"]}
+            for entry in (*d["tests"][:1], *d["predicates"][:3]):
+                entry["target_cases"] = ["l0_face_formula"]
+
+        def clash_test(d):
+            for entry in (*d["tests"][:1], *d["predicates"][:3]):
+                entry["test_id"] = "l0_face_formula_flux_pass"
+            d["controls"][LANG][1]["fails"] = ["l0_face_formula_flux_pass"]
+
+        probes = {
+            "'p_missing' is no case of the suite":
+                lambda d: d["reference"].update(p_missing={"r": 1.0}),
+            "the names ['dx'] are inputs of the case":
+                lambda d: d["reference"]["p_face"].update(dx=1.0),
+            "inputs.ref.flux_adv is a list holding something other than numbers":
+                lambda d: d["reference"]["p_face"]["ref"].update(flux_adv=["a"]),
+            "inputs.ref.note is str": lambda d: d["reference"]["p_face"]["ref"].update(note="x"),
+            "duplicate case_id": clash_case,
+            "are public tests'": clash_test,
+            "unknown case_id ('l0_face_formula')":
+                lambda d: d["tests"][0].update(target_cases=["l0_face_formula"]),
+            "inputs.nope": lambda d: d["predicates"][1].update(
+                expr="maxabs(final.flux_adv - inputs.nope)"),
+        }
+        for needle, change in probes.items():
+            with self.subTest(needle=needle):
+                doc = _flux_suite()
+                change(doc)
+                with self.assertRaises(ps.PrivateSuiteError) as cm:
+                    self.check(doc)
+                self.assertTrue(any(needle in f for f in cm.exception.findings),
+                                cm.exception.findings)
+
+    def test_a_predicate_reads_a_reference_value_only_through_the_judging_inputs(self) -> None:
+        """The same suite without the reference in the predicates' view of the cases is
+        refused: the run IR's cases do not hold it, and it is the judging inputs that do."""
+        suite = _flux_suite()
+        findings = self_test.check_case_subset(
+            suite["cases"], suite["tests"], suite["predicates"], _flux_ir(),
+            spec_kind="component", name="x")
+        self.assertIsInstance(findings, list)
+        self.assertTrue(any("inputs.ref.flux_adv" in f for f in findings), findings)
+
+    def assert_no_leak(self, ir: dict, private: ps.PrivateCases, secret: list[float]) -> None:
+        run = ps.private_run_ir(ir, private)
+        texts = [yaml.safe_dump(run), json.dumps(run)]
+        with tempfile.TemporaryDirectory() as td:
+            for path in pe.write_case_inputs(run, Path(td)):
+                texts.append(path.read_text())
+        for value in secret:
+            for text in texts:
+                self.assertNotIn(repr(value)[:10], text)
+        for case in run["case"]["test_case_set"]:
+            names = set((case.get("inputs") or {}))
+            self.assertFalse(names & set(private.reference.get(case["case_id"], {})), case)
+
+    def test_no_reference_value_reaches_the_run_ir_or_a_case_file_on_a_driven_ir(self) -> None:
+        doc = _flux_suite()
+        doc["reference"]["p_face"]["ref"] = {"flux_adv": SECRET, "flux_dif": SECRET[::-1]}
+        private = self.check(doc)
+        self.assert_no_leak(_flux_ir(), private, SECRET)
+        judging = ps.private_judging_ir(ps.private_run_ir(_flux_ir(), private), private)
+        face = next(c for c in judging["case"]["test_case_set"] if c["case_id"] == "p_face")
+        self.assertEqual(face["inputs"]["ref"]["flux_adv"], SECRET)
+
+    def test_no_reference_value_reaches_the_run_ir_or_a_case_file_on_an_undriven_ir(self) -> None:
+        public = _ir([])
+        doc = _plain_suite()
+        doc["reference"]["p0"]["h_ref"] = [SECRET[:4]] * 8
+        doc["reference"]["p0"]["h_scale"] = SECRET[4]
+        private = self.check(doc, public, kind="infrastructure")
+        self.assert_no_leak(public, private, SECRET)
+        # The control: the value placed in the case's inputs does reach the case file.
+        exposed = copy.deepcopy(ps.private_run_ir(public, private))
+        exposed["case"]["test_case_set"][-1]["inputs"]["h_scale"] = SECRET[4]
+        with tempfile.TemporaryDirectory() as td:
+            text = (pe.write_case_inputs(exposed, Path(td))[-1]).read_text()
+        self.assertIn(repr(SECRET[4])[:10], text)
+
+    def test_the_judging_ir_judges_the_suite_s_tests_with_the_reference(self) -> None:
+        public = _ir([])
+        private = self.check(_plain_suite(), public, kind="infrastructure")
+        run = ps.private_run_ir(public, private)
+        judging = ps.private_judging_ir(run, private)
+        self.assertEqual([t["test_id"] for t in judging["io_contract"]["tests"]], ["p_h"])
+        expected = np.asarray(_plain_suite()["reference"]["p0"]["h_ref"])
+        for final, status in ((expected, "pass"), (expected + 1e-6, "fail")):
+            with self.subTest(status=status):
+                rd = _RunDir()
+                self.addCleanup(rd.cleanup)
+                rd.write_state("p0", expected, final)
+                rows, why = self_test.evaluate(judging, rd.root, "json", "private")
+                self.assertIsNone(why)
+                self.assertEqual([(r["test_id"], r["status"]) for r in rows], [("p_h", status)])
+        # The run IR's own view of the case has no reference: the predicate cannot evaluate.
+        rd = _RunDir()
+        self.addCleanup(rd.cleanup)
+        rd.write_state("p0", expected, expected)
+        rows, why = self_test.evaluate(self_test.dev_judging_ir(run, private.cases), rd.root,
+                                       "json", "private")
+        self.assertTrue(why is not None or rows[0]["status"] != "pass", (rows, why))
+
+
+class DigestTests(_SuiteDir):
+    def test_a_tolerance_change_alone_moves_the_digest(self) -> None:
+        doc = _flux_suite()
+        self.write(doc)
+        before = ps.suite_digest(self.dir)
+        doc["predicates"][1]["value"] = 1e-11
+        self.write(doc)
+        self.assertNotEqual(ps.suite_digest(self.dir), before)
+
+    def test_a_control_source_and_a_file_s_path_are_members(self) -> None:
+        self.write(_flux_suite())
+        before = ps.suite_digest(self.dir)
+        source = self.dir / "src" / "no_guard.txt"
+        source.write_text("changed\n")
+        changed = ps.suite_digest(self.dir)
+        self.assertNotEqual(changed, before)
+        source.rename(self.dir / "src" / "no_guard2.txt")
+        self.assertNotEqual(ps.suite_digest(self.dir), changed)
+        self.assertEqual(ps.suite_digest(self.dir), ps.suite_digest(self.dir))
+
+
+if __name__ == "__main__":
+    unittest.main()
