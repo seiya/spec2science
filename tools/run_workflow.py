@@ -3200,8 +3200,8 @@ def _run_main(
 
     # The node's private suite (issue #788 §2) and the closure's external libraries (issue
     # #644), decided before anything of the run is written: a suite that cannot be scored on
-    # this target (its runs are not confined here) or does not load refuses the run, and a node that cannot use a library here ends `library_unavailable`, with no
-    # pipeline.
+    # this target (its runs are not confined here) or does not load refuses the run, and a
+    # node that cannot use a library here ends `library_unavailable`, with no pipeline.
     suite_verdict = _private_suite_verdict(repo_root, spec_ref, target_profile, until_phase,
                                           sites_config)
     if suite_verdict is not None:
