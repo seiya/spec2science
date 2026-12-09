@@ -162,8 +162,18 @@ class _Node(unittest.TestCase):
         # What the run directory holds when the binary starts.
         self.runs.append({**args, "tree": sorted(
             str(p.relative_to(args["project_dir"])) for p in Path(args["project_dir"]).rglob("*"))})
+        argv = args["command"]
+        if "--cases" in argv:
+            # What the run was handed beside its cases, read now: a calibration removes its
+            # scratch when it ends.
+            ir_dir = Path(argv[argv.index("--cases") + 1]).parent
+            self.runs[-1]["ir_files"] = {str(f): f.read_text() for f in ir_dir.rglob("*")
+                                         if f.is_file()}
         proc = subprocess.run([sys.executable, *args["command"]], cwd=args["project_dir"],
                               capture_output=True, text=True, env=dict(os.environ), check=False)
+        self.runs[-1]["after"] = sorted(
+            p.relative_to(args["project_dir"]).parts for p in Path(args["project_dir"]).rglob("*")
+            if p.is_file())
         return {"ok": proc.returncode == 0, "return_code": proc.returncode,
                 "stdout": proc.stdout, "stderr": proc.stderr,
                 "command_id": f"run-{len(self.runs)}"}
@@ -388,12 +398,14 @@ class CalibrateTests(_Calibrating):
                          ["correct", "short"])
         # What each control's run was handed names no reference value.
         for run in self.runs:
-            argv = run["command"]
-            ir_dir = Path(argv[argv.index("--cases") + 1]).parent
-            files = [p for p in ir_dir.rglob("*") if p.is_file()]
-            self.assertTrue(files)
-            for path in files:
-                self.assertNotIn(str(SECRET), path.read_text(), path)
+            self.assertTrue(run["ir_files"])
+            for path, text in run["ir_files"].items():
+                self.assertNotIn(str(SECRET), text, path)
+        # The controls' scratch is gone: no agent run records the id a calibration runs under
+        # when it is asked after Compile or by `tools/calibrate_suite.py`, so nothing else
+        # removes it. The record stays.
+        self.assertFalse((self.repo / "workspace" / "tmp" / "a1").exists())
+        self.assertTrue(kept.is_file())
 
     def test_a_defective_control_the_suite_passes_is_not_calibrated(self) -> None:
         self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _LOOP_RUNNER})
@@ -460,9 +472,8 @@ class CalibrateTests(_Calibrating):
         short = record["controls"][1]
         self.assertEqual((short["stage"], short["unmet"], short["captured"]),
                          ("tests", ["p_u"], []), short)
-        self.assertTrue(any(p.parts[-2:] == ("initial", "d0.json")
-                            for p in (self.repo / "workspace" / "tmp" / "a1" / "private_suite"
-                                      / "short" / "run").rglob("*.json")))
+        self.assertTrue(any(parts[-2:] == ("initial", "d0.json")
+                            for parts in self.runs[1]["after"]), self.runs[1]["after"])
         self.assertEqual(record["findings"], [_UNOBSERVED])
 
     def test_a_control_that_stops_before_a_target_case_is_no_catch(self) -> None:

@@ -666,9 +666,12 @@ def calibration_tuple() -> dict[str, str]:
 
 
 PINNED_CALIBRATION: dict[str, str] = {
-    # calibration-1 (issue #788 §2 PR-2): the contract this PR introduces (new on the
-    # branch, so re-pinned in place by its review rounds).
-    "calibration-1": "9fe10e46c00fe32268ef1b05f6630a451a3b0a32e8dcc188dea95010cae1e00f",
+    # calibration-1 (issue #788 §2 PR-2): the contract PR-2 introduced.
+    # The digest `calibration-1` shipped with at 8f86af00:
+    "calibration-1@8f86af00": "9fe10e46c00fe32268ef1b05f6630a451a3b0a32e8dcc188dea95010cae1e00f",
+    # Re-pinned in place by #788 §2 PR-3: `calibrate_private_suite` removes the controls'
+    # scratch when it ends, which changes nothing a calibration records.
+    "calibration-1": "eca9b58b3a8d2aaf42fa7ddc6f399b2231abcbc867113c06d87642852a682c75",
 }
 
 

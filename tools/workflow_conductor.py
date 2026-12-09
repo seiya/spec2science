@@ -12044,30 +12044,40 @@ class Conductor:
         command_log = path.parent / "command_log.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         outcomes: dict[str, dict[str, Any]] = {}
-        for control in suite.controls:
-            work = root / control.control_id
-            tree = work / "tree"
-            unplaced = private_suite.place_control(suite, control, tree)
-            if unplaced is not None:
-                outcomes[control.control_id] = {"stage": "assemble", "ok": False,
-                                                "findings": unplaced}
-                continue
-            doc = assemble_bundle_document(tree, frozenset({BUNDLE_MANIFEST_NAME}))
-            if isinstance(doc, AssemblyFailure):
-                outcomes[control.control_id] = {"stage": "assemble", "ok": False,
-                                                "findings": f"{doc.category}: {doc.findings}"}
-                continue
-            violation = pure_bundle_contract_violation(doc, **violation_inputs,
-                                                       build_graph=build_graph)
-            if violation is not None:
-                outcomes[control.control_id] = {"stage": "contract", "ok": False,
-                                                "findings": f"{violation[0]}: {violation[1]}"}
-                continue
-            src = work / "src"
-            self._private_suite_tree(refs, doc, run_ir, src)
-            outcomes[control.control_id] = self._private_suite_score(
-                refs, child_arid, src=src, work=work, run_ir=run_ir, judging_ir=judging_ir,
-                case_ids=case_ids, command_log=command_log)
+        try:
+            for control in suite.controls:
+                work = root / control.control_id
+                tree = work / "tree"
+                unplaced = private_suite.place_control(suite, control, tree)
+                if unplaced is not None:
+                    outcomes[control.control_id] = {"stage": "assemble", "ok": False,
+                                                    "findings": unplaced}
+                    continue
+                doc = assemble_bundle_document(tree, frozenset({BUNDLE_MANIFEST_NAME}))
+                if isinstance(doc, AssemblyFailure):
+                    outcomes[control.control_id] = {"stage": "assemble", "ok": False,
+                                                    "findings": f"{doc.category}: {doc.findings}"}
+                    continue
+                violation = pure_bundle_contract_violation(doc, **violation_inputs,
+                                                           build_graph=build_graph)
+                if violation is not None:
+                    outcomes[control.control_id] = {"stage": "contract", "ok": False,
+                                                    "findings": f"{violation[0]}: {violation[1]}"}
+                    continue
+                src = work / "src"
+                self._private_suite_tree(refs, doc, run_ir, src)
+                outcomes[control.control_id] = self._private_suite_score(
+                    refs, child_arid, src=src, work=work, run_ir=run_ir, judging_ir=judging_ir,
+                    case_ids=case_ids, command_log=command_log)
+        finally:
+            # The controls' trees, builds and runs are scratch: the record keeps each one's
+            # outcome and the command log its commands. Removed here because a calibration
+            # asked after Compile, or by `tools/calibrate_suite.py`, runs under an id no
+            # agent run records, so the terminal cleanup of `workspace/tmp/<arid>` never
+            # reaches it (Codex, #788 §2 PR-3 round 2).
+            shutil.rmtree(root, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                root.parent.rmdir()
         findings = private_suite.calibration_findings(suite, outcomes)
         record = {
             "version": 1,
