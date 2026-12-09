@@ -234,6 +234,8 @@ class CheckTests(_SuiteDir):
                 lambda d: d["tests"][0].update(target_cases=["l0_face_formula"]),
             "inputs.nope": lambda d: d["predicates"][1].update(
                 expr="maxabs(final.flux_adv - inputs.nope)"),
+            "cases[0] (p_face): a development case is no continuation case":
+                lambda d: d["cases"][0].update(restart={"from": "l0_face_formula", "step": 1}),
         }
         for needle, change in probes.items():
             with self.subTest(needle=needle):
@@ -243,6 +245,11 @@ class CheckTests(_SuiteDir):
                     self.check(doc)
                 self.assertTrue(any(needle in f for f in cm.exception.findings),
                                 cm.exception.findings)
+                # A finding of the shared check names the suite's file, not dev_cases.yaml.
+                found = [f for f in cm.exception.findings if needle in f]
+                self.assertTrue(found[0].startswith(("verification/suite.yaml: ",
+                                                     "suite.yaml: ")), found)
+                self.assertNotIn("dev_cases.yaml", " ".join(cm.exception.findings))
 
     def test_a_predicate_reads_a_reference_value_only_through_the_judging_inputs(self) -> None:
         """The same suite without the reference in the predicates' view of the cases is
