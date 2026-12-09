@@ -2769,21 +2769,16 @@ def resolve_comparands(
     refused: the comparand resolver's Build `reason`, `compile_ir_mismatch`, or
     `no_eligible_run`.
 
-    A B that HAS an eligible run is a comparand only while its Validate of the node is current
-    (`select(node_key, "validate")` certified under the key recomputed now, issue #788 §2 Q8 a):
-    one whose key moved — a dependency re-validated, its private suite edited, a transformation
-    bumped — raises `CrossTargetUnevaluable` rather than contributing nothing, so the
-    comparison is held until B is re-validated instead of quietly dropping B.
-
-    Cycle-free by construction: B's Validate key reads B's dependencies' Validate keys and
-    never a cross-target agreement, so no agreement is evaluated inside this function. This is
-    the one place a resolver for a target other than the run's is built, and it never leaves
-    this function.
+    Cycle-free by construction: B is selected up to BUILD, and whether B's own Validate is
+    certified is never asked (issue #788 §2 Q8 b: a Validate of B that is stale — a
+    transformation bumped, a dependency re-validated, a private suite declared on a target that
+    cannot score it — does not hold the comparison; a wrong reference run is found as a
+    disagreement). This is the one place a resolver for a target other than the run's is built,
+    and it never leaves this function.
 
     Raises `CrossTargetUnevaluable` when the declared targets cannot be listed or one of them
-    does not load (a broken profile must not quietly drop a reference), or when an eligible
-    run's Validate is not current. An eligible run holding no capture is the evaluation's to
-    find (a `structural` record, `unevaluable`)."""
+    does not load (a broken profile must not quietly drop a reference). An eligible run holding
+    no capture is the evaluation's to find (a `structural` record, `unevaluable`)."""
     from tools.primary_evidence import ComparandEvidence, ComparandResolution
     from tools.target_profile import list_target_ids
     node_key = node_key.strip()
@@ -2841,14 +2836,6 @@ def resolve_comparands(
         if best is None:
             absent.append({"target_id": tid, "reason": "no_eligible_run"})
             continue
-        # A reference whose Validate is no longer current (its key moved: a dependency
-        # re-validated, the suite edited, a transformation bumped) is stale, not absent: left
-        # out, the comparison would quietly stop until B is re-validated (#788 Q8 a).
-        stale = _comparand_validate_stale(resolver, node_key)
-        if stale is not None:
-            raise CrossTargetUnevaluable(
-                f"comparand: target {tid} has an eligible run and no current Validate "
-                f"({stale}); re-validate {node_key} on {tid}")
         _rkey, run_id, node_dir = best
         # The comparand's run is read through the store of ITS target's output format
         # (issue #644), whatever format the asking target writes.
@@ -2856,13 +2843,6 @@ def resolve_comparands(
             target_id=tid, pipeline_ref=str(build.pipeline_ref), run_id=run_id,
             run_dir=node_dir, output_format=other.output_format))
     return ComparandResolution(comparands=out, absent=absent)
-
-
-def _comparand_validate_stale(resolver: DerivationResolver, node_key: str) -> str | None:
-    """Why `resolver.target`'s Validate of `node_key` is not current (the selection's reason),
-    or None when it is: the clause `resolve_comparands` holds an eligible run to (#788 Q8 a)."""
-    current = resolver.select(node_key, "validate")
-    return None if current.ok else str(current.reason)
 
 
 #: The longest cause an `unevaluable` agreement carries into a readiness reason.
@@ -2893,9 +2873,9 @@ def cross_target_agreement(
     load, an IR that does not read), is `unevaluable` — not ready, with the cause. A Validate
     that is not certified is `unevaluable` too; the callers ask only after it is.
 
-    Recursion-free: no derivation key evaluates an agreement — a Validate key reads its
-    dependencies' Validate KEYS (issue #788 §2), and `resolve_comparands` selects another
-    target's Validate the same way — so this function is never re-entered."""
+    Recursion-free: `resolve_comparands` selects other targets up to Build only, and no key
+    evaluates an agreement (a Validate key reads its dependencies' Validate KEYS, issue #788
+    §2)."""
     from tools.primary_evidence import (
         CrossTargetAgreement,
         cross_target_predicates,

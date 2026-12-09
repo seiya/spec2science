@@ -25682,13 +25682,6 @@ class ResolveComparandsTests(unittest.TestCase):
         patcher = accept_any_certified_ir()
         patcher.start()
         self.addCleanup(patcher.stop)
-        # The clauses pinned here are each a property of a RUN, and the fixture rewrites B's
-        # certified run (`_stamp_fixture_verdict`) to give it an `ir_hash`, which leaves B's
-        # Validate not current. Whether B's Validate is current (#788 Q8 a) is the one clause
-        # stubbed; `StaleComparandTests` pins it on a B whose certified run is untouched.
-        stale = mock.patch.object(ort, "_comparand_validate_stale", return_value=None)
-        stale.start()
-        self.addCleanup(stale.stop)
 
     def _certify(self, target: Any, *, ir_text: str | None = None, through: str = "validate",
                  orch: str = "orch_a") -> dict[str, str]:
@@ -26272,12 +26265,12 @@ class CrossTargetAgreementTests(unittest.TestCase):
         self.assertTrue(ok, detail)
         return detail["derivation_key"]
 
-    def test_a_comparand_whose_validate_is_no_longer_current_is_unevaluable(self) -> None:
-        """Issue #788 §2 Q8 a: B's eligible run is a comparand only while B's Validate of the
-        node is current. B's key moved (its stamped key is not the one recomputed now, as after
-        a dependency re-validated or a suite edit) while the run itself is untouched: the
-        agreement is `unevaluable` naming B, where it was `no_comparand` before — which is
-        ready, so the comparison would have stopped silently."""
+    def test_a_comparand_whose_validate_is_no_longer_current_still_compares(self) -> None:
+        """Issue #788 §2 Q8 b: B is resolved up to its certified Build and eligible run, and
+        whether B's Validate is current is not asked. B's key moved (its stamped key is not the
+        one recomputed now, as after a transformation bump, a dependency re-validated, or a
+        private suite declared on a target that cannot score it) while the run is untouched:
+        A still agrees with B's run, rather than being held until B re-validates."""
         self._certify(_TP, [1.0, 2.0], orch="orch_a")
         b = self._certify(self.b, [1.0, 2.0], orch="orch_b")
         self.assertEqual(self._agreement(_TP).status, "agree")
@@ -26286,13 +26279,11 @@ class CrossTargetAgreementTests(unittest.TestCase):
         meta = json.loads(meta_path.read_text())
         meta["derivation_key"] = "0" * 64
         meta_path.write_text(json.dumps(meta))
+        self.assertFalse(ort.DerivationResolver(self.repo, target=self.b).select(
+            self.NODE, "validate").ok)
         agreement = self._agreement(_TP)
-        self.assertEqual(agreement.status, "unevaluable", agreement)
-        self.assertIn(f"target {self.b.target_id} has an eligible run and no current Validate",
-                      agreement.error)
-        self.assertIn("derivation_key_mismatch", agreement.error)
-        self.assertEqual(ort.cross_target_not_ready_reason(agreement).split(":")[0],
-                         "cross_target_unevaluable")
+        self.assertEqual((agreement.status, [c["target_id"] for c in agreement.comparands]),
+                         ("agree", [self.b.target_id]), agreement)
 
     def test_another_targets_certification_does_not_move_the_validate_key(self) -> None:
         """The #383 reproduction: A validated first, then B certifies. A's Validate key does
