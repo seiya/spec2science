@@ -63,8 +63,7 @@ def calibrate(repo_root: Path, spec_ref: str, target_id: str | None, *,
         _certified_ir_candidate,
     )
     from tools.target_profile import TargetProfileError, resolve_run_target
-    from tools.validate_pipeline_semantics import _ir_catalog_spec_kind
-    from tools.workflow_conductor import Conductor, NodeRefs, _read_yaml, resolve_node
+    from tools.workflow_conductor import Conductor, NodeRefs, resolve_node
 
     try:
         node_key, spec_path = resolve_node(repo_root, spec_ref)
@@ -100,12 +99,8 @@ def calibrate(repo_root: Path, spec_ref: str, target_id: str | None, *,
     if unconfined is not None:
         # Asked first: such a target is not scored at all (#788 Q6 a), whatever its suite says.
         raise CalibrationRefused("private_suite_unconfined", unconfined)
-    public_ir = _read_yaml(repo_root / refs.ir_ref / "spec.ir.yaml") or {}
     try:
-        suite = private_suite.load(repo_root, spec_path,
-                                   str(target.toolchain["language"]))
-        private = private_suite.check(
-            suite, public_ir, spec_kind=_ir_catalog_spec_kind(repo_root, public_ir))
+        suite, private = conductor._private_suite_checked(refs)
     except private_suite.PrivateSuiteError as exc:
         raise CalibrationRefused("private_suite_invalid", "; ".join(exc.findings)) from exc
     try:

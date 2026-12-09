@@ -12066,6 +12066,11 @@ class Conductor:
                     outcomes[control.control_id] = {"stage": "contract", "ok": False,
                                                     "findings": f"{violation[0]}: {violation[1]}"}
                     continue
+                doc = private_suite.driven(suite, doc)
+                if isinstance(doc, str):
+                    outcomes[control.control_id] = {"stage": "assemble", "ok": False,
+                                                    "findings": doc}
+                    continue
                 src = work / "src"
                 self._private_suite_tree(refs, doc, run_ir, src)
                 outcomes[control.control_id] = self._private_suite_score(
@@ -12114,7 +12119,8 @@ class Conductor:
         suite = private_suite.load(self.repo_root, refs.spec_path,
                                    str(self.target.toolchain["language"]))
         private = private_suite.check(
-            suite, public_ir, spec_kind=_ir_catalog_spec_kind(self.repo_root, public_ir))
+            suite, public_ir, spec_kind=_ir_catalog_spec_kind(self.repo_root, public_ir),
+            leaf_runner=not self._conductor_authors_runner(refs))
         return suite, private
 
     def _private_suite_calibration_stop(self, refs: NodeRefs,
@@ -12228,6 +12234,9 @@ class Conductor:
             return failed("private_suite_error", f"scoring: the certified source under "
                                                  f"{refs.source_dir()}/src does not read "
                                                  f"({type(exc).__name__}: {exc})")
+        doc = private_suite.driven(suite, doc)
+        if isinstance(doc, str):
+            return failed("private_suite_error", f"scoring: {doc}")
         try:
             # The closure the calibration was computed against: its key holds each member's
             # certified source, so a kept record names the closure current now.

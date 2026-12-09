@@ -32,7 +32,14 @@ one. Otherwise a suite broken on purpose would let a candidate skip the private 
   bundle as a leaf would author it — its `bundle.yaml` and the files that manifest names,
   placed at their basenames when the suite is calibrated (§2 PR-2, `place_control`) — and
   `fails` the private tests it must fail: of the controls of the language a target builds,
-  exactly one fails none (the correct one). Another language's controls are not read.
+  exactly one fails none (the correct one). Another language's controls are not read;
+- `drivers`: `{language: path}`, on a node whose runner the leaf writes (an `infrastructure`
+  node, the harness) and on no other: the runner every scoring of the node builds in place of
+  the bundle's own (`driven`). Such a runner dispatches on the public case ids it was written
+  for and knows none of the suite's, so the suite brings the runner that reads its cases
+  through the node's published interface and writes what its predicates judge (#788 decision
+  2026-12-09, PR-4). On a node whose runner the host renders from the run IR, that runner
+  already drives the suite's cases.
 
 What the candidate may see is decided by the #788 decision comment (Q5 a), which replaces
 `plans/issue-788.md` §2.3's one-case-per-process rule: the private cases' inputs, tests and
@@ -63,7 +70,7 @@ from tools import self_test
 #: The directory under a node's spec directory that holds the suite.
 SUITE_DIR = "verification"
 SUITE_FILE = "suite.yaml"
-_KEYS = frozenset({"cases", "tests", "predicates", "reference", "controls"})
+_KEYS = frozenset({"cases", "tests", "predicates", "reference", "controls", "drivers"})
 _CONTROL_KEYS = frozenset({"id", "sources", "fails"})
 _CONTROL_ID = re.compile(r"[a-z0-9_]+")
 
@@ -100,6 +107,9 @@ class Suite:
     reference: dict[str, dict[str, Any]]
     #: The controls of `language`, the correct one first.
     controls: tuple[Control, ...]
+    #: The runner of `language` a scoring builds in place of the bundle's (`driven`), a path
+    #: relative to the suite directory; None when the suite declares none for `language`.
+    driver: str | None
     #: `suite_digest` of the directory, computed when it was read.
     digest: str
 
@@ -208,6 +218,23 @@ def _controls(raw: Any, language: str, directory: Path, test_ids: set[str],
     return tuple(sorted(out, key=lambda c: bool(c.fails)))
 
 
+def _driver(raw: Any, language: str, directory: Path, findings: list[str]) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) and v for k, v in raw.items()):
+        findings.append(f"{SUITE_FILE}: drivers must be a mapping of language -> a path")
+        return None
+    source = raw.get(language)
+    if source is None:
+        return None
+    why = _source_finding(directory, source)
+    if why:
+        findings.append(f"{SUITE_FILE}: drivers.{language}: {source!r} {why}")
+        return None
+    return source
+
+
 def _reference(raw: Any, findings: list[str]) -> dict[str, dict[str, Any]]:
     where = f"{SUITE_FILE}: reference"
     if raw is None:
@@ -250,20 +277,24 @@ def load(repo_root: str | Path, spec_ref: str, language: str) -> Suite:
                 if isinstance(t, dict) and isinstance(t.get("test_id"), str)}
     reference = _reference(doc.get("reference"), findings)
     controls = _controls(doc.get("controls"), language, directory, test_ids, findings)
+    driver = _driver(doc.get("drivers"), language, directory, findings)
     if findings:
         raise PrivateSuiteError(findings)
     return Suite(spec_ref=spec_ref, language=language, directory=directory,
                  cases=parts["cases"], tests=parts["tests"], predicates=parts["predicates"],
-                 reference=reference, controls=controls, digest=digest)
+                 reference=reference, controls=controls, driver=driver, digest=digest)
 
 
 def check(suite: Suite, public_ir: Mapping[str, Any], *,
-          spec_kind: str | None) -> PrivateCases:
+          spec_kind: str | None, leaf_runner: bool) -> PrivateCases:
     """`suite` checked against `public_ir` (`self_test.check_case_subset`, with the reference
     values in the predicates' view of the cases alone), or `PrivateSuiteError`: besides that
     check's findings, a reference of a case the suite does not declare, a reference name equal
-    to one of the case's inputs, a reference value that is no numeric case input, and a
-    cross-target predicate (a scoring compares with no other target)."""
+    to one of the case's inputs, a reference value that is no numeric case input, a
+    cross-target predicate (a scoring compares with no other target), and a driver declared
+    for the language exactly when the node's runner is not the leaf's (`leaf_runner`, the
+    conductor's answer): the leaf's runner would run none of the suite's cases, and the host's
+    is rendered to run them."""
     from tools.primary_evidence import (
         PrimaryEvidenceError,
         is_cross_target_predicate,
@@ -289,6 +320,14 @@ def check(suite: Suite, public_ir: Mapping[str, Any], *,
                 resolve_input_value(values, leaf)
             except PrimaryEvidenceError as exc:
                 findings.append(f"{where}: {exc}")
+    if leaf_runner and suite.driver is None:
+        findings.append(f"{SUITE_FILE}: drivers.{suite.language} is not declared, and this "
+                        f"node's runner is the leaf's: it dispatches on the case ids it was "
+                        f"written for and would run none of the suite's")
+    if not leaf_runner and suite.driver is not None:
+        findings.append(f"{SUITE_FILE}: drivers.{suite.language} is declared, and this node's "
+                        f"runner is rendered by the host from the run IR, the suite's cases "
+                        f"among them")
     for index, pred in enumerate(suite.predicates):
         # A scoring has no other target's run to compare with: the predicate would be left
         # out of the verdict, and its test pass on the others alone.
@@ -372,7 +411,9 @@ def place_control(suite: Suite, control: Control, tree: str | Path) -> str | Non
     rule for a node whose runner the host renders and for one whose leaf writes it). The host
     assembles and checks the tree as it does a leaf's (`workshop_tree.assemble_bundle_document`,
     then the bundle contract), so a missing manifest is reported there; a source the manifest
-    does not name is laid out and not built, as a file a leaf leaves beside its bundle is.
+    does not name is laid out and not built, as a file a leaf leaves beside its bundle is. On
+    a node whose runner the leaf writes, the control's runner is laid out and checked with the
+    rest, and the scoring builds the suite's driver in its place (`driven`).
     Returns why the tree cannot be laid out — two sources of one basename — or None."""
     names = [PurePosixPath(s).name for s in control.sources]
     clash = sorted({n for n in names if names.count(n) > 1})
@@ -384,6 +425,29 @@ def place_control(suite: Suite, control: Control, tree: str | Path) -> str | Non
     for source, name in zip(control.sources, names):
         (root / name).write_bytes((suite.directory / source).read_bytes())
     return None
+
+
+def driven(suite: Suite, doc: Mapping[str, Any]) -> dict[str, Any] | str:
+    """Bundle document `doc` (each file's `content` in it) as a scoring builds it: the text of
+    its runner — its one file of role `runner` — replaced by the suite's driver; `doc` as it is
+    when the suite declares none (a node whose runner the host renders). A string, why, when
+    the bundle holds no single runner to replace."""
+    from tools.codegen_bundle import ENTRY_BEARING_ROLE
+
+    if suite.driver is None:
+        return dict(doc)
+    files = list(doc.get("files") or ())
+    runners = [i for i, entry in enumerate(files)
+               if isinstance(entry, Mapping) and entry.get("role") == ENTRY_BEARING_ROLE]
+    if len(runners) != 1:
+        return (f"the bundle holds {len(runners)} files of role {ENTRY_BEARING_ROLE!r}; the "
+                f"suite's driver replaces exactly one")
+    try:
+        text = (suite.directory / suite.driver).read_bytes().decode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        return f"the driver {suite.driver!r} does not read ({type(exc).__name__}: {exc})"
+    files[runners[0]] = {**files[runners[0]], "content": text}
+    return {**doc, "files": files}
 
 
 def calibration_key(inputs: Mapping[str, Any]) -> str:

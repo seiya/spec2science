@@ -388,6 +388,42 @@ class PrivateVerifyRecordTests(pss._Calibrating):
         self.assertEqual(kept["failure_category"], "private_suite_fail")
 
 
+class LeafRunnerVerifyTests(pss._LeafRunner):
+    """`_private_verify_record` on a node whose runner the leaf writes: the certified model is
+    scored with the suite's driver, never the certified runner (which exits 3 here)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.refs = wc.NodeRefs(node_key=NODE, spec_path=SPEC, ir_id="i1", pipeline_id="p1",
+                                target_id=FORTRAN_CPU.target_id, source_id="s1",
+                                binary_id="b1", run_id="r1")
+
+    def record(self, model: str, *, roles: tuple[str, ...] = ("model", "runner")) -> dict:
+        directory = self.repo / self.refs.source_dir()
+        (directory / "src").mkdir(parents=True, exist_ok=True)
+        (directory / "src" / MODEL).write_text(model)
+        (directory / "src" / pss.RUNNER).write_text(pss._CRASH)
+        (directory / "codegen_bundle.json").write_text(json.dumps({"files": [
+            {"logical_path": name, "role": role, "content": ""}
+            for name, role in zip((MODEL, pss.RUNNER), roles)]}))
+        return self.conductor._private_verify_record(self.refs, "a2")
+
+    def test_the_certified_model_is_scored_with_the_driver(self) -> None:
+        self.write_suite()
+        self.assertEqual(self.record("model")["status"], "pass")
+        record = self.record("SHORT")
+        self.assertEqual((record["status"], record["failure_category"], record["unmet"]),
+                         ("fail", "private_suite_fail", ["p_u"]), record)
+
+    def test_a_certified_bundle_with_no_runner_to_replace_is_the_host_s(self) -> None:
+        self.write_suite()
+        self.assertTrue(self.calibrate()["ok"])
+        record = self.record("model", roles=("model", "helper"))
+        self.assertEqual((record["status"], record["failure_category"]),
+                         ("fail", "private_suite_error"), record)
+        self.assertIn("files of role 'runner'", record["failure_excerpt"])
+
+
 class RunPhaseTests(unittest.TestCase):
     """The real `run_phase(refs, "validate")` over `test_workflow_conductor`'s fake conductor:
     `execute` writes a clean verdict, `private_verify` writes the record the row names, and
