@@ -1746,7 +1746,16 @@ PINNED_RENDER: dict[str, str] = {
     # `signatures.py` reads the model's text from the `views` mapping. No rendered byte moves
     # (`render_tuple()` against main c19c0673's: the `control_file.py` and `signatures.py` rows
     # and no other).
-    "render-23": "e37f63785972d7c5175aa6e2ccedb6d8d6daed8472bca718c5cc306307f619b0",
+    # The digest `render-23` shipped with at f67159de:
+    "render-23@f67159de": "e37f63785972d7c5175aa6e2ccedb6d8d6daed8472bca718c5cc306307f619b0",
+    # render-23 re-pinned in place by issue #788 §2 PR-0: the `cuda_cpp` driver allocates an
+    # array it zeroes (`zero_arrays`) at an extent floored at 0, as `allocate` gives the Fortran
+    # one, for a case only `xfail` tests target whose extent evaluates below 0, which Compile
+    # refused before this change. The rendered bytes move only for a driver with such an array:
+    # of the 217 `cpp_gpu` runners under the two Projects' `workspace/pipelines/`, the only ones
+    # that allocate one (`.assign(`) are the harness runners the leaf writes, which the host
+    # does not render, so no certified rendered runner moves and no key names two of them.
+    "render-23": "62f9600e4e68fdb23c887fa3415c950608c201fbaaa5bf8aa950dc6ca6cae0de",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2712,7 +2721,18 @@ PINNED_EXECUTE: dict[str, str] = {
     # other.) The digest
     # `execute-27` shipped with at 3887a795:
     "execute-27@3887a795": "ba74e0976fcfce1723eb6015af9bc28724e83d9b9223051c6e2a49df8bf49089",
-    "execute-27": "f4d6b8456d14d0fb8e22c4e05d7a9855b4475d8dc51fa9987ce06227ca8bf006",
+    # The digest `execute-27` shipped with at f67159de:
+    "execute-27@f67159de": "f4d6b8456d14d0fb8e22c4e05d7a9855b4475d8dc51fa9987ce06227ca8bf006",
+    # execute-27 re-pinned in place by issue #788 §2 PR-0: `tools/primary_evidence.py` takes a
+    # dimension that evaluates below 0 as an axis of no element on a case only `xfail` tests
+    # target (`_extent_by`), and a coordinate count below 0 the same way (`coordinate_arrays`,
+    # which refuses one on any other case, as before). It only admits what
+    # was refused, so every case file of an IR it admitted is the same.
+    # Measured: over the 1011 IRs of `sample/workspace/ir/`, the SCALE Project's
+    # `workspace/ir/` and `tools/tests/data/drive_ir/`, `validate_primary_predicate_schema`
+    # (13 refused alike) and, on the 280 with `drive`, `drive_violations` and
+    # `evaluate_case_inputs` (34 refused alike) are equal at main f67159de and at this change.
+    "execute-27": "240eac511adb76890c25c4e2987698fbef2b36f87ad7797b3bf8f920708c4dbf",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3054,7 +3074,18 @@ PINNED_VERDICT: dict[str, str] = {
     # main 3887a795's: the `tools/primary_evidence.py` row and no other.) The digest
     # `verdict-24` shipped with at 3887a795:
     "verdict-24@3887a795": "cbb69c55c7998570dcc1f4f6e8764a008776d8e49c0bb9d4c1da3bea1ae71331",
-    "verdict-24": "f559d27e709d5149311143958127bb74bb079d82afb42f380cab5a96f7a48b31",
+    # The digest `verdict-24` shipped with at f67159de:
+    "verdict-24@f67159de": "f559d27e709d5149311143958127bb74bb079d82afb42f380cab5a96f7a48b31",
+    # verdict-24 re-pinned in place by issue #788 §2 PR-0, for the change its execute-27 entry
+    # describes. The evaluator's only new reading is `coordinate_arrays` taking a count below 0
+    # as 0 cells on a case only `xfail` tests target, where it refused; the Compile gate
+    # refused such a count on every IR before this change (the same measurement), so no
+    # certified IR's record moves.
+    # Measured: over the 1011 IRs of `sample/workspace/ir/`, the SCALE Project's
+    # `workspace/ir/` and `tools/tests/data/drive_ir/`, `validate_primary_predicate_schema`
+    # (13 refused alike) and, on the 280 with `drive`, `drive_violations` and
+    # `evaluate_case_inputs` (34 refused alike) are equal at main f67159de and at this change.
+    "verdict-24": "3c81379159b6606bac22cea10c6167f5ff128aaaf71128844f51afc554bcc2f3",
 }
 
 
