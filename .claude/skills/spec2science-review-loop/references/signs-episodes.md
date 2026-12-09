@@ -622,6 +622,24 @@ build, now printed "caught by nothing". Codex's one pass in round 2 found that, 
 `--gate --all-mutants` dropped the gate's exit code; round 3 found the same exit-code gap in
 `--mutant` mode and a per-row status that used the other polarity from the summary.
 
+Issue #788 §2 PR-2 (PR #809) took the value-only rule to private-suite calibration, where a
+defective control must fail the tests it declares, and it over-refused. Round 2 credited a
+test only when one of its `evaluated` entries was not `reason: evaluation_error`. Round 3
+(a real no-pivot LU control on `dense_solve_lu`) showed that a capture holding NaN is refused
+at load as `evaluation_error` too, so the defect the suite exists for read "not observed". The
+fix credited an evaluation error on a case the run wrote a FINAL record for (the capture
+store's `case_ids`). Round 4's two reviewers, independently on two nodes, showed that the
+evaluator builds `at_envs` for every target case before judging each case and tags a load
+error with the case being judged: a control that stopped with exit 0 after its first case
+was credited on a two-case test through the error "capture file <second case>.json is absent"
+filed under the first. Round 4 credited a no-value failure only when every case the test
+targets was written (a predicate's `target_cases` must equal its test's —
+`primary_evidence.py` refuses any other, which the round-5 reviewer drove — so the test's
+cases are the loaded unit). Both wrong rules came from reading a field of the evaluator's OUTPUT as if it
+meant what its name says, without opening `primary_evidence` where it is written. Round 5
+left one residual: `captured` reads FINAL only, so a harness control that writes finals and
+no history is credited on a history-reading test by an extent error.
+
 ## Two runs that shared the defect (issue #632 P4)
 
 The sub-cycling pairs judged `substeps=m, dt_scale=s` against `substeps=1, dt_scale=s/m`: the
