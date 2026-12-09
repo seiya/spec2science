@@ -298,6 +298,22 @@ class PrivateVerifyRecordTests(pss._Calibrating):
         self.assert_failed(record, "private_suite_fail")
         self.assertEqual(record["unmet"], ["p_u"])
 
+    def test_the_certified_file_is_laid_out_byte_for_byte(self) -> None:
+        """What Build compiled, carriage returns included: a universal-newline read would lay
+        out other bytes than the certified file holds."""
+        self.write_suite()
+        suite, private = self.private()
+        self.assertTrue(self.conductor.calibrate_private_suite(
+            self.refs, "c1", suite, private)["ok"])
+        text = _LOOP_RUNNER.replace("\n", "\r\n", 1)
+        self.candidate(text)
+        laid: list[str] = []
+        with mock.patch.object(self.conductor, "_private_suite_tree",
+                               side_effect=lambda refs, doc, run_ir, src: laid.append(
+                                   doc["files"][0]["content"])):
+            self.conductor._private_verify_record(self.refs, "a2")
+        self.assertEqual(laid, [text])
+
     def test_a_certified_file_the_bundle_names_and_src_lacks_is_the_host_s(self) -> None:
         self.write_suite()
         self.candidate(_LOOP_RUNNER)

@@ -12220,8 +12220,8 @@ class Conductor:
         certified = self.repo_root / refs.source_dir() / "src"
         try:
             doc = {**doc, "files": [
-                {**entry, "content": (certified / entry["logical_path"]).read_text(
-                    encoding="utf-8")} for entry in doc["files"]]}
+                {**entry, "content": (certified / entry["logical_path"]).read_bytes().decode(
+                    "utf-8")} for entry in doc["files"]]}
         except (OSError, UnicodeError, KeyError, TypeError) as exc:
             return failed("private_suite_error", f"scoring: the certified source under "
                                                  f"{refs.source_dir()}/src does not read "

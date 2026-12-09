@@ -2808,7 +2808,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # values the candidate never sees, after the suite's calibration — and its key gains
     # `source`, `private_suite` and `dependencies`. New rows: the substep's body, record and
     # suite check. (New on this branch, so re-pinned in place by its review rounds.)
-    "execute-28": "68820ff2c57af45dba301ecb5a67648927dc239f6d49bb74426fe632d1070c04",
+    "execute-28": "f5222ed586c9c38330c0f129650681622f7ce20923613f645da5c73b2abaec3e",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
