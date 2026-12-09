@@ -159,7 +159,7 @@ class ScoreTests(_Node):
     def score(self, model: str = _LOOP_RUNNER, *, cap: float = SECRET,
               judging_ir: dict[str, Any] | None = None) -> dict[str, Any]:
         self.write_suite(_suite_doc(cap=cap))
-        suite, private = self.private()
+        _suite, private = self.private()
         run_ir = ps.private_run_ir(self.ir, private)
         work = self.repo / "work"
         if work.exists():
@@ -232,9 +232,9 @@ class ScoreTests(_Node):
 
     def test_an_unconfined_run_is_refused_before_anything_is_built(self) -> None:
         with mock.patch.object(self.conductor, "_private_suite_unconfined",
-                               return_value="the class's runs are not confined"):
-            with self.assertRaises(ps.PrivateSuiteUnconfined):
-                self.score()
+                               return_value="the class's runs are not confined"), \
+                self.assertRaises(ps.PrivateSuiteUnconfined):
+            self.score()
         self.assertEqual((self.builds, self.runs), ([], []))
 
 
@@ -384,9 +384,9 @@ class CalibrateTests(_Node):
     def test_an_unconfined_target_is_refused_and_nothing_is_kept(self) -> None:
         self.write_suite()
         with mock.patch.object(self.conductor, "_private_suite_unconfined",
-                               return_value="not confined"):
-            with self.assertRaises(ps.PrivateSuiteUnconfined):
-                self.calibrate()
+                               return_value="not confined"), \
+                self.assertRaises(ps.PrivateSuiteUnconfined):
+            self.calibrate()
         self.assertEqual(self.builds, [])
         self.assertFalse((self.repo / ps.CALIBRATIONS_DIR).exists())
 
@@ -450,9 +450,9 @@ class CalibrateSuiteCliTests(unittest.TestCase):
                            return_value="i1"), \
                 mock.patch.object(wc.Conductor, "_private_suite_unconfined",
                                   return_value="not confined"), \
-                mock.patch.object(ps, "load", side_effect=AssertionError("read")):
-            with self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
-                calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+                mock.patch.object(ps, "load", side_effect=AssertionError("read")), \
+                self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
         self.assertEqual((caught.exception.reason, caught.exception.detail),
                          ("private_suite_unconfined", "not confined"))
 
@@ -462,9 +462,9 @@ class CalibrateSuiteCliTests(unittest.TestCase):
                 mock.patch("tools.orchestration_runtime._certified_ir_candidate",
                            return_value=None), \
                 mock.patch.object(wc.Conductor, "_private_suite_unconfined",
-                                  side_effect=AssertionError("asked")):
-            with self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
-                calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+                                  side_effect=AssertionError("asked")), \
+                self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
         self.assertEqual(caught.exception.reason, "certified_ir_missing")
 
     def test_a_suite_that_does_not_load_is_refused(self) -> None:
@@ -475,9 +475,9 @@ class CalibrateSuiteCliTests(unittest.TestCase):
                 mock.patch.object(wc.Conductor, "_private_suite_unconfined",
                                   return_value=None), \
                 mock.patch.object(ps, "load",
-                                  side_effect=ps.PrivateSuiteError(["a", "b"])):
-            with self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
-                calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+                                  side_effect=ps.PrivateSuiteError(["a", "b"])), \
+                self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+            calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
         self.assertEqual((caught.exception.reason, caught.exception.detail),
                          ("private_suite_invalid", "a; b"))
 

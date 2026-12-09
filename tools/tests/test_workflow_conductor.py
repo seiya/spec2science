@@ -16055,9 +16055,10 @@ class WriteRunnerTest(unittest.TestCase):
                 asked: list[object] = []
 
                 def derived(profile):
-                    # The sentinel for `_write_runner`'s own read alone: the resolver that
-                    # selects the certified harness hashes the real set into its key.
-                    if _sys._getframe(1).f_code.co_name != "_write_runner":
+                    # The sentinel for the render's own read alone (`_runner_text`, which
+                    # `_write_runner` calls): the resolver that selects the certified harness
+                    # hashes the real set into its key.
+                    if _sys._getframe(1).f_code.co_name != "_runner_text":
                         return real(profile)
                     asked.append(profile)
                     return sentinel

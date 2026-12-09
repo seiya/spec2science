@@ -11968,7 +11968,10 @@ class Conductor:
         from functools import partial
 
         from tools import private_suite
-        from tools.codegen_bundle import derive_build_graph, pure_bundle_contract_violation
+        from tools.codegen_bundle import (
+            derive_build_graph,
+            pure_bundle_contract_violation,
+        )
         from tools.workshop_tree import (
             BUNDLE_MANIFEST_NAME,
             AssemblyFailure,
