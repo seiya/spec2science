@@ -11984,7 +11984,7 @@ class Conductor:
                                               self.target.target_id, key)
         if not force:
             kept = _read_json(path)
-            if isinstance(kept, dict) and kept.get("calibration_key") == key:
+            if isinstance(kept, dict):
                 return kept
         self._phase_closure_bindings[(refs.node_key, self.PRIVATE_SUITE_PHASE)] = (
             self._bind_closure_sources(refs, self.PRIVATE_SUITE_PHASE, inputs["closure"]))

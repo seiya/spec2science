@@ -122,6 +122,9 @@ class _Node(unittest.TestCase):
         bin_dir = next(Path(a.split("=", 1)[1]) for a in args["extra_args"]
                        if a.startswith("BINDIR="))
         bin_dir.mkdir(parents=True, exist_ok=True)
+        if "NOEXE" in (src / MODEL).read_text():
+            return {"ok": True, "return_code": 0, "stdout": "", "stderr": "",
+                    "command_id": f"build-{len(self.builds)}"}
         (bin_dir / f"{self.refs.spec_id}_runner").write_text((src / MODEL).read_text())
         return {"ok": True, "return_code": 0, "stdout": "", "stderr": "",
                 "command_id": f"build-{len(self.builds)}"}
@@ -153,7 +156,8 @@ class _Node(unittest.TestCase):
 class ScoreTests(_Node):
     """`_private_suite_score` on a source tree laid out by hand (the model file alone)."""
 
-    def score(self, model: str = _LOOP_RUNNER, *, cap: float = SECRET) -> dict[str, Any]:
+    def score(self, model: str = _LOOP_RUNNER, *, cap: float = SECRET,
+              judging_ir: dict[str, Any] | None = None) -> dict[str, Any]:
         self.write_suite(_suite_doc(cap=cap))
         suite, private = self.private()
         run_ir = ps.private_run_ir(self.ir, private)
@@ -165,7 +169,7 @@ class ScoreTests(_Node):
         (src / MODEL).write_text(model)
         return self.conductor._private_suite_score(
             self.refs, "a1", src=src, work=work, run_ir=run_ir,
-            judging_ir=ps.private_judging_ir(run_ir, private), case_ids=["d0"],
+            judging_ir=judging_ir or ps.private_judging_ir(run_ir, private), case_ids=["d0"],
             command_log=work / "command_log.jsonl")
 
     def test_a_correct_model_passes_with_the_reference_it_was_never_handed(self) -> None:
@@ -211,6 +215,20 @@ class ScoreTests(_Node):
         outcome = self.score(_CRASH)
         self.assertEqual((outcome["stage"], outcome["ok"]), ("run", False))
         self.assertIn("exit 3", outcome["findings"])
+
+    def test_a_build_that_leaves_no_binary_stops_at_the_build(self) -> None:
+        outcome = self.score("NOEXE")
+        self.assertEqual((outcome["stage"], outcome["ok"]), ("build", False), outcome)
+        self.assertIn("left no", outcome["findings"])
+        self.assertEqual(self.runs, [])
+
+    def test_captures_that_cannot_be_evaluated_stop_at_the_evaluation(self) -> None:
+        judging = copy.deepcopy(self.ir)
+        judging["io_contract"]["tests"] = []
+        outcome = self.score(judging_ir=judging)
+        self.assertEqual((outcome["stage"], outcome["ok"]), ("evaluate", False), outcome)
+        self.assertIn("no test to evaluate", outcome["findings"])
+        self.assertNotIn("unmet", outcome)
 
     def test_an_unconfined_run_is_refused_before_anything_is_built(self) -> None:
         with mock.patch.object(self.conductor, "_private_suite_unconfined",
@@ -291,6 +309,14 @@ class CalibrateTests(_Node):
         # Each control was built from its own bundle: the manifest's file, at its basename.
         self.assertEqual([Path(b["project_dir"]).parent.name for b in self.builds],
                          ["correct", "short"])
+        # What each control's run was handed names no reference value.
+        for run in self.runs:
+            argv = run["command"]
+            ir_dir = Path(argv[argv.index("--cases") + 1]).parent
+            files = [p for p in ir_dir.rglob("*") if p.is_file()]
+            self.assertTrue(files)
+            for path in files:
+                self.assertNotIn(str(SECRET), path.read_text(), path)
 
     def test_a_defective_control_the_suite_passes_is_not_calibrated(self) -> None:
         self.write_suite(controls={"correct": _LOOP_RUNNER, "short": _LOOP_RUNNER})
@@ -429,6 +455,135 @@ class CalibrateSuiteCliTests(unittest.TestCase):
                 calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
         self.assertEqual((caught.exception.reason, caught.exception.detail),
                          ("private_suite_unconfined", "not confined"))
+
+    def test_a_node_without_a_certified_ir_is_refused(self) -> None:
+        from tools import calibrate_suite
+        with mock.patch.object(ps, "declared", return_value=True), \
+                mock.patch("tools.orchestration_runtime._certified_ir_candidate",
+                           return_value=None), \
+                mock.patch.object(wc.Conductor, "_private_suite_unconfined",
+                                  side_effect=AssertionError("asked")):
+            with self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+                calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+        self.assertEqual(caught.exception.reason, "certified_ir_missing")
+
+    def test_a_suite_that_does_not_load_is_refused(self) -> None:
+        from tools import calibrate_suite
+        with mock.patch.object(ps, "declared", return_value=True), \
+                mock.patch("tools.orchestration_runtime._certified_ir_candidate",
+                           return_value="i1"), \
+                mock.patch.object(wc.Conductor, "_private_suite_unconfined",
+                                  return_value=None), \
+                mock.patch.object(ps, "load",
+                                  side_effect=ps.PrivateSuiteError(["a", "b"])):
+            with self.assertRaises(calibrate_suite.CalibrationRefused) as caught:
+                calibrate_suite.calibrate(SAMPLE_ROOT, self.NODE, "fortran_cpu")
+        self.assertEqual((caught.exception.reason, caught.exception.detail),
+                         ("private_suite_invalid", "a; b"))
+
+    def test_the_exit_status_and_the_printed_status(self) -> None:
+        import contextlib
+        import io
+
+        from tools import calibrate_suite
+
+        def record(ok: bool) -> dict[str, Any]:
+            return {"ok": ok, "node_key": NODE, "target_id": "fortran_cpu",
+                    "calibration_key": "k", "findings": [] if ok else ["f"],
+                    "controls": [{"id": "correct", "stage": "tests", "unmet": []}]}
+
+        for ok, rc, status in ((True, 0, "calibrated"), (False, 1, "not_calibrated")):
+            with self.subTest(ok=ok):
+                out = io.StringIO()
+                with mock.patch.object(calibrate_suite, "calibrate",
+                                       return_value=record(ok)), \
+                        contextlib.redirect_stdout(out):
+                    self.assertEqual(calibrate_suite.main([self.NODE, "--repo-root",
+                                                           str(SAMPLE_ROOT)]), rc)
+                self.assertEqual(json.loads(out.getvalue())["status"], status)
+        out = io.StringIO()
+        with mock.patch.object(calibrate_suite, "calibrate", side_effect=(
+                calibrate_suite.CalibrationRefused("r", "d"))), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(calibrate_suite.main([self.NODE]), 2)
+        self.assertEqual(json.loads(out.getvalue())["status"], "refused")
+
+
+class CalibrationFindingsTests(unittest.TestCase):
+    """`private_suite.calibration_findings` over outcomes built by hand."""
+
+    def suite(self) -> ps.Suite:
+        return mock.Mock(controls=[mock.Mock(control_id="correct", fails=()),
+                                   mock.Mock(control_id="short", fails=("p_u",))])
+
+    def test_a_control_with_no_outcome_is_a_finding(self) -> None:
+        findings = ps.calibration_findings(self.suite(), {
+            "short": {"stage": "tests", "unmet": ["p_u"]}})
+        self.assertEqual(findings, ["control 'correct' was not scored"])
+
+    def test_a_correct_control_stopped_before_its_tests_is_a_finding(self) -> None:
+        for stage in ("assemble", "contract", "build", "run", "evaluate"):
+            with self.subTest(stage=stage):
+                findings = ps.calibration_findings(self.suite(), {
+                    "correct": {"stage": stage, "ok": False, "findings": "x"},
+                    "short": {"stage": "tests", "unmet": ["p_u"]}})
+                self.assertEqual(len(findings), 1, findings)
+                self.assertIn(f"'correct' did not reach its tests (stage {stage})",
+                              findings[0])
+
+
+class PrivateSuiteTreeTests(unittest.TestCase):
+    """`_private_suite_tree` lays out the bundle's files and what the host renders beside them,
+    the runner from the run IR it is handed."""
+
+    def tree(self, *, authors_runner: bool) -> tuple[Path, list[Any]]:
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        conductor = wc.Conductor(repo_root=Path(td.name), orchestration_id="o",
+                                 orchestration_agent_run_id="o", env={},
+                                 target_profile=FORTRAN_CPU)
+        refs = wc.NodeRefs(node_key=NODE, spec_path=SPEC, ir_id="i1", pipeline_id="p1",
+                           target_id=FORTRAN_CPU.target_id)
+        conductor._phase_closure_bindings[(NODE, conductor.PRIVATE_SUITE_PHASE)] = [
+            {"node_key": "component/h@1", "interface_header_ref": "x/h_api.h",
+             "interface_header_sha256": "s"}, {"node_key": "component/g@1"}]
+        copied: list[Any] = []
+        run_ir = {"marker": "run-ir"}
+
+        def copy_bound(refs_, phase, nk, ref, sha, dest):
+            copied.append((phase, nk, ref, dest.name))
+            dest.write_text("dep")
+
+        with mock.patch.object(conductor, "_conductor_authors_runner",
+                               return_value=authors_runner), \
+                mock.patch.object(conductor, "_runner_basename", return_value="x_runner.f90"), \
+                mock.patch.object(conductor, "_runner_text",
+                                  side_effect=lambda r, ir: f"RUNNER {ir['marker']}"), \
+                mock.patch.object(conductor, "_interface_header_text",
+                                  return_value=("x_api.h", "HEADER")), \
+                mock.patch.object(conductor, "_copy_bound_file", side_effect=copy_bound), \
+                mock.patch.object(conductor, "_build_leaf_bundle_graph",
+                                  return_value="graph"), \
+                mock.patch.object(conductor, "_render_leaf_makefile_from_graph",
+                                  side_effect=lambda r, g: f"CONTROL {g}"), \
+                mock.patch.object(conductor, "_control_file_basename",
+                                  return_value="Makefile"):
+            src = Path(td.name) / "src"
+            conductor._private_suite_tree(refs, {"files": [
+                {"logical_path": MODEL, "content": "MODEL"}]}, run_ir, src)
+        return src, copied
+
+    def test_the_host_rendered_files_sit_beside_the_bundle(self) -> None:
+        src, copied = self.tree(authors_runner=True)
+        self.assertEqual({p.name: p.read_text() for p in src.iterdir()}, {
+            MODEL: "MODEL", "x_runner.f90": "RUNNER run-ir", "x_api.h": "HEADER",
+            "h_api.h": "dep", "Makefile": "CONTROL graph"})
+        self.assertEqual(copied, [(wc.Conductor.PRIVATE_SUITE_PHASE, "component/h@1",
+                                   "x/h_api.h", "h_api.h")])
+
+    def test_a_leaf_authored_runner_is_not_rendered(self) -> None:
+        src, _ = self.tree(authors_runner=False)
+        self.assertNotIn("x_runner.f90", {p.name for p in src.iterdir()})
 
 
 if __name__ == "__main__":
