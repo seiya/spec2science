@@ -84,6 +84,7 @@ class KeyMemberTests(unittest.TestCase):
     def test_a_node_without_a_suite_binds_its_source_and_its_dependencies(self) -> None:
         inputs = self.inputs()
         self.assertNotIn("private_suite", inputs)
+        self.assertNotIn("private_scoring", inputs)
         stamp = json.loads((self.repo / self.refs["binary_meta"]).read_text())
         self.assertEqual(inputs["source"], stamp["derivation_inputs"]["source"])
         harness_key = ort.DerivationResolver(self.repo, target=FORTRAN_CPU).select(
@@ -138,7 +139,28 @@ class KeyMemberTests(unittest.TestCase):
                          ps.suite_digest(ps.suite_dir(self.repo, _KEY_SPEC)))
         ok, detail = self.certified()
         self.assertFalse(ok)
-        self.assertIn("private_suite", str(detail.get("reason")))
+        # The first member that differs is named: a declaration adds two.
+        self.assertIn(str(detail.get("reason")), {"derivation_key_mismatch:private_scoring",
+                                                  "derivation_key_mismatch:private_suite"})
+
+    def test_a_suite_binds_the_versions_its_scoring_runs(self) -> None:
+        """`private_verify` re-renders and rebuilds, so while a suite is declared the render,
+        build, self-test and calibration versions are a member: a change that leaves the public
+        binary's bytes as they were still moves the key. Patching the first three re-keys the
+        fixture's whole chain, so they are read off the member; the calibration version, which
+        nothing else reads, is moved."""
+        from tools import self_test
+        from tools.derivation import RENDER_VERSION, transformation_tuple
+        _write_suite(self.repo, _KEY_SPEC)
+        before = self.inputs()
+        self.assertEqual(before["private_scoring"], [
+            RENDER_VERSION, *transformation_tuple("build"),
+            f"self-test-{self_test.SELF_TEST_VERSION}", f"calibration-{ps.CALIBRATION_VERSION}"])
+        with mock.patch.object(ps, "CALIBRATION_VERSION", ps.CALIBRATION_VERSION + 1):
+            moved = self.inputs()
+        self.assertNotEqual(moved["private_scoring"], before["private_scoring"])
+        self.assertEqual({k: v for k, v in moved.items() if k != "private_scoring"},
+                         {k: v for k, v in before.items() if k != "private_scoring"})
 
     def test_a_tolerance_edit_moves_the_member(self) -> None:
         _write_suite(self.repo, _KEY_SPEC, yaml.safe_dump(_suite_doc(cap=1.0)))

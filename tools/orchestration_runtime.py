@@ -3170,6 +3170,17 @@ def phase_derivation_inputs(
             raise DerivationInputsUnresolvable(
                 f"derivation_inputs_unresolvable: validate derivation of {node_key}: the "
                 f"private suite of {spec} cannot be read ({exc})") from exc
+        # The versions of what `private_verify` runs besides this phase's own transformation:
+        # it re-renders the runner with the private cases and rebuilds, so a change to the
+        # render, the build or the calibration contract that leaves the public binary's bytes
+        # as they were still re-scores (Codex, #788 §2 PR-3 round 2). The calibration key holds
+        # the same versions (`Conductor._private_suite_calibration_inputs`).
+        from tools import self_test
+        from tools.derivation import RENDER_VERSION, transformation_tuple
+        inputs["private_scoring"] = [
+            RENDER_VERSION, *transformation_tuple("build"),
+            f"self-test-{self_test.SELF_TEST_VERSION}",
+            f"calibration-{private_suite.CALIBRATION_VERSION}"]
     # Each direct dependency's CURRENT Validate, the target's harness among them (issue #788
     # §2): a dependency re-validated under another key re-validates its consumers. Its key,
     # not its output hash: the same key re-run with other bytes moves nothing here.
