@@ -23437,10 +23437,8 @@ class LeafEnvAllowlistHygieneTests(unittest.TestCase):
         collections disagree and this fails."""
         # SET IDENTITY, not iteration. The old version looped over the tuple, so removing
         # an entry just looped less and stayed green — measured: all 11 proxy/TLS drops
-        # survived it. At runtime only `_probe_http_provider` reads this constant, and only
-        # to NAME a set proxy variable in a failure detail (issue #83); it is a recorded
-        # decision, not a filter input. Dropping `HTTP_PROXY` also reddens
-        # `MultiProviderPreflightTests`' proxy-only row, and dropping one of the three claude
+        # survived it. Nothing reads this constant at runtime; it is a recorded decision, not
+        # a filter input. Dropping one of the three claude
         # credential names reddens `test_the_claude_credential_variables_are_excluded_by_name`;
         # for every other member this test is the only thing that can notice it shrinking.
         self.assertEqual(set(ort.LEAF_ENV_NAMED_EXCLUSIONS), {

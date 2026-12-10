@@ -3111,12 +3111,12 @@ def _leaf_usage_row(
             totals, source=LEAF_USAGE_SOURCE_ENVELOPE, cost_usd=cost, details=details)
         return usage or leaf_usage_unavailable(
             "result envelope carried no usable usage object")
-    # Everything else already carries its numbers on the ProcResult: the claude envelope was
-    # unwrapped at capture, and the codex pump takes them off `turn.completed`.
+    # A codex leaf carries its numbers on the ProcResult: the pump takes them off
+    # `turn.completed`.
     source = (LEAF_USAGE_SOURCE_CODEX if entry.provider == "codex_cli"
               else LEAF_USAGE_SOURCE_ENVELOPE)
     if isinstance(proc.usage, dict) and proc.usage:
-        # An already-normalized dict (the claude path) is passed through as it
+        # An already-normalized dict is passed through as it
         # stands; a raw provider dict (codex) is normalized here. `usage_source` is the
         # discriminator, so re-normalizing a normalized dict cannot happen silently.
         if proc.usage.get("usage_source"):

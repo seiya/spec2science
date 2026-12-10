@@ -4268,6 +4268,7 @@ class TransportFailureTest(unittest.TestCase):
             ("You've hit your session limit; resets at 5pm", "llm_usage_limit"),
             ("API Error: rate limit exceeded", "llm_rate_limit"),
             ("API Error: 429 Too Many Requests", "llm_rate_limit"),
+            ('{"type":"error","error":{"type":"rate_limit_error"}}', "llm_rate_limit"),
             ("Error: Overloaded", "llm_overloaded"),
             ("API Error: 529 overloaded_error", "llm_overloaded"),
             ("Permission checking is temporarily unavailable, so auto mode cannot determine "
@@ -4789,6 +4790,9 @@ class TransportFailureTest(unittest.TestCase):
             "TypeError: fetch failed",
             "Error: Premature close",
             "API Error: 503 Service Unavailable",
+            # the CLI's one-line result envelope: the status stands mid-line, so neither the
+            # line-anchored catch-all nor a phrase anchored at the line's end can take it
+            '{"type":"result","is_error":true,"result":"API Error: 500 from the edge"}',
             "Error: request timed out",
             # the catch-all: a transport wording we have not seen yet still self-heals, because
             # the CLI only ever opens a LINE with `API Error:` for an API/transport fault.
@@ -24185,8 +24189,8 @@ class LeafUsageRecordingTests(unittest.TestCase):
         self.assertIn("no leaf launched", usage["reason"])
 
     def test_a_codex_turns_raw_usage_is_normalized_at_the_row(self) -> None:
-        """The codex pump takes `usage` verbatim off `turn.completed`, so unlike the claude and
-        HTTP paths it arrives RAW — `_leaf_usage_row` is where it gets its derived total and its
+        """The codex pump takes `usage` verbatim off `turn.completed`, so unlike the claude
+        path it arrives RAW — `_leaf_usage_row` is where it gets its derived total and its
         provenance. `usage_source` is the discriminator that keeps an already-normalized dict
         from being normalized twice."""
         c = self._conductor(

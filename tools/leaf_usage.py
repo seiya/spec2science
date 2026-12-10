@@ -97,14 +97,15 @@ def normalize_leaf_usage(
     """One leaf's token usage in the single shape every writer and reader agrees on.
 
     `raw` carries the four CLI token classes under their canonical names
-    (`LEAF_TOKEN_CLASS_KEYS`) — the Claude CLI result envelope uses them natively, and the
-    codex reader maps its turn event onto them — plus, optionally, the subset counts in
-    `_SUBSET_USAGE_KEYS`. Absent and malformed values are dropped (`_nonneg_int_or_none`),
+    (`LEAF_TOKEN_CLASS_KEYS`), read by those names from whatever the caller hands over: the
+    Claude CLI's envelope has all four, codex's turn event the input and output counts. The
+    subset counts in
+    `_SUBSET_USAGE_KEYS` are kept too, for `audit_orchestration`, which passes rows already
+    recorded through here; neither CLI reports them under those names. Absent and malformed values are dropped (`_nonneg_int_or_none`),
     never coerced: a recorded 0 must mean the provider said 0.
 
     `total_tokens` is DERIVED here, and is the sum of the four token classes only. The
-    subset keys are deliberately excluded — see `_SUBSET_USAGE_KEYS`. This one rule is
-    correct for both, so there is no per-provider total to keep in step.
+    subset keys are deliberately excluded — see `_SUBSET_USAGE_KEYS`.
 
     Deriving `total_tokens` is not cosmetic. `audit_orchestration.collect_token_cost_summary`
     accepts a durable usage row only when `total_tokens` is an `int`, and the CLI
