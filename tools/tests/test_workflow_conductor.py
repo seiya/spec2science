@@ -4783,6 +4783,8 @@ class TransportFailureTest(unittest.TestCase):
             "connect ETIMEDOUT 160.79.104.10:443",
             "API Error: 502 Bad Gateway",
             "stream disconnected",
+            "stream interrupted",
+            "network error",
             "TypeError: terminated",
             "TypeError: fetch failed",
             "Error: Premature close",

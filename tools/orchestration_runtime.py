@@ -12970,9 +12970,8 @@ def record_agent_run(
                 # nothing was exploitable; what was missing is that the exemption did not read
                 # the fact it rests on.
                 #
-                # WHAT IS PINNED, stated because the halves differ. Neutering this whole arm
-                # kills 16 tests in `test_orchestration_runtime.py`, so the exemption itself is
-                # well witnessed. The `deterministic` conjunct added here is NOT driven by a
+                # WHAT IS PINNED, stated because the halves differ. The exemption itself is
+                # (`test_a_deterministic_row_is_recorded_unsandboxed`). The `deterministic` conjunct added here is NOT driven by a
                 # case of its own: constructing one needs a whole orchestration on disk with a
                 # response saying `in_process` and a request that does not, and the finding it
                 # answers is a symmetry rather than a reachable hole. Recorded rather than

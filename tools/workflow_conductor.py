@@ -14521,7 +14521,7 @@ class Conductor:
         dead leaf's own provider (`entry`) for the exhausted window's reset instant, and the
         wait is that instant plus `USAGE_RESET_MARGIN_SECONDS`. Every case with no usable
         instant falls back to `USAGE_LIMIT_WAIT_SCHEDULE_SECONDS[waits_done]`, and the event
-        names why (`fallback_reason`): the reader's own failure (`no_source`, `probe_failed`,
+        names why (`fallback_reason`): the reader's own failure (`probe_failed`,
         `no_exhausted_window`), or a bound this method applies — `instant_past`, or
         `instant_beyond_cap` when the wait would exceed `MAX_USAGE_RESET_WAIT_SECONDS`. Either
         kind of wait spends one of the `MAX_USAGE_LIMIT_WAITS`, so a credits stop the reset

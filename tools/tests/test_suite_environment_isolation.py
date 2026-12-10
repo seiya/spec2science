@@ -81,8 +81,8 @@ def _environment_names_read_by(repo_root: Path) -> set[str]:
     not. That distinction is why three hand-counts of "the names the tree reads"
     disagreed — 17, 23 and 25 — each answering a different question about spellings.
 
-    A read through a MODULE CONSTANT counts too — `_INSECURE_BASE_URL_OPT_IN_ENV =
-    "SPEC2SCIENCE_ALLOW_INSECURE_LLM_BASE_URL"` then `os.environ.get(_INSECURE_BASE_URL_OPT_IN_ENV)`.
+    A read through a MODULE CONSTANT counts too — `_X_ENV = "SPEC2SCIENCE_X"`
+    then `os.environ.get(_X_ENV)`.
     Several names in this tree are spelled that way and a literal-only reader misses every one of them,
     which is one of the reasons the hand-counts disagreed. Resolved one level, against
     module-scope assignments in the same file; a name computed at runtime or imported from

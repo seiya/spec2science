@@ -8,9 +8,6 @@ one-word text reply. An item is one of:
 
 * `(blocks, stop)` — a reply;
 * a dict `{"status": <code>, "body": <text>}` — an HTTP error;
-* a dict `{"sever": (blocks, stop)}` — that reply streamed with no terminator (no
-  `message_stop`);
-* a dict `{"sleep": <seconds>, "then": <item>}` — the item, answered after a delay;
 * a callable `(body: dict) -> item` — decided from the request.
 
 Request bodies are kept for the assertions. Unbilled: everything is loopback.
@@ -20,8 +17,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
-from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import BaseServer
 from typing import Any, ClassVar
@@ -69,9 +64,6 @@ class _ScriptedServer:
                     item = outer.script[len(self_main) - 1]
                 while callable(item):
                     item = item(doc)
-                while isinstance(item, dict) and "sleep" in item:
-                    time.sleep(float(item["sleep"]))
-                    item = item.get("then")
                 if isinstance(item, dict) and "status" in item:
                     data = str(item.get("body", "error")).encode()
                     self.send_response(int(item["status"]))
@@ -115,42 +107,28 @@ class _ScriptedServer:
 
 class ScriptedMessagesApi(_ScriptedServer):
     """An Anthropic Messages API stand-in answering with a SCRIPT (see the module docstring).
-    `blocks` are `{"type": "text", "text"}`, `{"type": "tool_use", "id", "name", "input"}` or
-    `{"type": "thinking", "thinking", "signature"}` dicts."""
+    `blocks` are `{"type": "text", "text"}` or `{"type": "tool_use", "id", "name", "input"}`
+    dicts."""
 
     model = "claude-opus-5-5"
-    # An `output_tokens_details` key set on an instance (`{"thinking_tokens": n}`) rides on the
-    # final `message_delta` of a stream and not on `message_start`, which is where the provider
-    # sends that breakdown when streaming; a buffered body carries it in its one `usage`.
     usage: ClassVar[dict[str, Any]] = {
         "input_tokens": 1, "output_tokens": 1,
         "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
 
-    def _events(self, blocks: list[dict], stop: str, *, terminated: bool = True) -> bytes:
+    def _events(self, blocks: list[dict], stop: str) -> bytes:
         evs: list[dict] = [{"type": "message_start", "message": {
             "id": "msg_1", "type": "message", "role": "assistant",
             "model": self.model, "content": [], "stop_reason": None,
             "stop_sequence": None,
-            "usage": {k: v for k, v in self.usage.items() if k != "output_tokens_details"}}}]
+            "usage": dict(self.usage)}}]
         for i, block in enumerate(blocks):
             if block["type"] == "text":
                 evs += [{"type": "content_block_start", "index": i,
                          "content_block": {"type": "text", "text": ""}},
                         {"type": "content_block_delta", "index": i,
                          "delta": {"type": "text_delta", "text": block["text"]}}]
-            elif block["type"] == "thinking":
-                evs += [{"type": "content_block_start", "index": i,
-                         "content_block": {"type": "thinking", "thinking": "",
-                                           "signature": ""}},
-                        {"type": "content_block_delta", "index": i,
-                         "delta": {"type": "thinking_delta", "thinking": block["thinking"]}},
-                        {"type": "content_block_delta", "index": i,
-                         "delta": {"type": "signature_delta",
-                                   "signature": block.get("signature", "sig")}}]
             else:
-                raw = block.get("raw_input")
-                if raw is None:
-                    raw = json.dumps(block["input"])
+                raw = json.dumps(block["input"])
                 evs.append({"type": "content_block_start", "index": i, "content_block": {
                     "type": "tool_use", "id": block["id"], "name": block["name"],
                     "input": {}}})
@@ -159,32 +137,19 @@ class ScriptedMessagesApi(_ScriptedServer):
                         "type": "input_json_delta", "partial_json": piece}})
             evs.append({"type": "content_block_stop", "index": i})
         final = {"output_tokens": self.usage.get("output_tokens", 1)}
-        if "output_tokens_details" in self.usage:
-            final["output_tokens_details"] = self.usage["output_tokens_details"]
         evs.append({"type": "message_delta", "delta": {"stop_reason": stop,
                                                        "stop_sequence": None},
                     "usage": final})
-        if terminated:
-            evs.append({"type": "message_stop"})
+        evs.append({"type": "message_stop"})
         return "".join(f"event: {e['type']}\ndata: {json.dumps(e, ensure_ascii=False)}\n\n"
                        for e in evs).encode()
 
     def _body(self, blocks: list[dict], stop: str) -> bytes:
-        content = []
-        for block in blocks:
-            raw = block.get("raw_input")
-            block = {k: v for k, v in block.items() if k != "raw_input"}
-            if raw is not None:
-                block["input"] = json.loads(raw)
-            content.append(block)
         return json.dumps({"id": "msg_1", "type": "message", "role": "assistant",
-                           "model": self.model, "content": content, "stop_reason": stop,
+                           "model": self.model, "content": blocks, "stop_reason": stop,
                            "usage": dict(self.usage)}, ensure_ascii=False).encode()
 
     def answer(self, body: dict, item: Any) -> tuple[int, str, bytes]:
-        if isinstance(item, dict) and "sever" in item:
-            blocks, stop = item["sever"]
-            return 200, "text/event-stream", self._events(blocks, stop, terminated=False)
         blocks, stop = item
         if body.get("stream") is True:
             return 200, "text/event-stream", self._events(blocks, stop)
@@ -201,6 +166,3 @@ class ScriptedMessagesApi(_ScriptedServer):
                     out += [c for c in message["content"] if c.get("type") == "tool_result"]
         return out
 
-
-Script = list[Any]
-Responder = Callable[[dict], Any]

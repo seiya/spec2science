@@ -13263,6 +13263,30 @@ class RecordTimeoutTests(unittest.TestCase):
          netns_socket_dir=netns_socket_dir())
         return arid
 
+    def test_a_deterministic_row_is_recorded_unsandboxed(self) -> None:
+        """A deterministic substep runs in the conductor's own process, so its row must not
+        claim a sandbox: `record_agent_run` reads the launch's own documents for that."""
+        with tempfile.TemporaryDirectory() as td:
+            repo_root = Path(td)
+            arid = self._setup_deterministic_launch(repo_root)
+            row = record_agent_run(
+                repo_root=repo_root, orchestration_id="orch_det_001",
+                payload={
+                    "agent_run_id": arid, "agent_role": "substep",
+                    "agent_backend": "claude", "agent_model": "deterministic",
+                    "parent_agent_run_id": "orch_run_det_001", "status": "fail",
+                    "started_at": "2026-05-09T08:00:00Z",
+                    "finished_at": "2026-05-09T08:01:00Z",
+                    "agent_session_id": arid, "context_id": arid,
+                    "context_isolated": True,
+                    "node_key": "problem/shallow_water2d@0.3.0",
+                    "step": "generate", "substep": "gate",
+                    "output_refs": [], "result_summary": "x",
+                })
+        self.assertEqual((row["sandbox_runtime"], row["sandbox_enforced"],
+                          row["leaf_transport"]), ("none", False, "in_process"))
+        self.assertNotIn("sandbox_profile_ref", row)
+
     def test_record_launch_prepares_no_claude_home_for_any_launch(self) -> None:
         """Z4 (issue #171): the private CLAUDE_CONFIG_DIR of the AGENTIC leaf, prepared by
         `record_launch` itself, went with that leaf. What prepares a claude home now is the

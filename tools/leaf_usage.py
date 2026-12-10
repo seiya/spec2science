@@ -2,7 +2,7 @@
 """The ONE shape a leaf's token usage is recorded in, for every backend.
 
 A leaf's cost arrives in whatever vocabulary its provider speaks — the Claude CLI's result
-envelope, an OpenAI-dialect `usage` object, a codex `turn.completed` event — and is recorded
+envelope, a codex `turn.completed` event — and is recorded
 in `agent_runs.jsonl` / `agents/<arid>/dialogs/agent.result.json`, which one audit reads
 across all of them. This module owns the conversion and the two "there is no number" states,
 so the conductor and the audit cannot disagree about what a usage row

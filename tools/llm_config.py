@@ -117,8 +117,8 @@ KNOWN_CAPABILITIES: frozenset[str] = frozenset({
 # THE capability authority. A config may restrict a provider's set; it may never exceed it.
 # Every provider is an agent CLI the conductor launches as a child process. The two HTTP
 # providers (`openai_compatible`, `anthropic_api`) and the host's own tool-use loop that served
-# them were deleted in issue #816; a configuration still naming one is refused
-# `llm_config_unknown_provider`.
+# them were deleted in issue #816; a configuration still naming one is refused, as an unknown
+# provider or at the first key only they read.
 PROVIDER_CAPABILITIES: Mapping[str, frozenset[str]] = {
     "claude_cli": frozenset({CAP_WARM_RESUME, CAP_WORKSHOP}),
     "codex_cli": frozenset({CAP_WARM_RESUME, CAP_WORKSHOP}),
