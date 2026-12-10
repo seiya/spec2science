@@ -70,10 +70,8 @@
 # and that has never been measured on this model. Run the A/B rather than reasoning from the 4.8
 # table — reasoning from it is the mistake this comment exists to prevent.
 #
-# To move one leaf elsewhere, replace its block. HTTP providers (`openai_compatible`,
-# `anthropic_api`) are admissible on every LLM leaf, through the host's tool-use loop.
-# `llm_openai_compatible.example.yaml` and `llm_anthropic_api.example.yaml` in this directory
-# are worked examples of each.
+# To move one leaf elsewhere, replace its block (`llm_codex.example.yaml` in this directory
+# shows the other provider's).
 #
 # `capabilities:` narrows what a provider may be used for. The key is RESTRICT-ONLY — it may
 # name a subset of what the provider has (`claude_cli`: warm_resume, workshop) and never more,

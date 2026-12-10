@@ -2245,8 +2245,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
             "substep. Relative paths resolve against --repo-root. Defaults to ./llm.yaml, "
             "which is yours to create: `cp <framework>/docs/examples/llm_claude.example.yaml "
             "llm.yaml`, where <framework> is the checkout this script is in "
-            f"({FRAMEWORK_ROOT}) (codex / openai_compatible / anthropic_api samples sit beside "
-            "it). See "
+            f"({FRAMEWORK_ROOT}) (a codex sample sits beside it). "
+            "See "
             "docs/ORCHESTRATION.md 'Leaf LLM configuration' for the resolution order, the "
             "provider capability matrix, and the named rejection rules."
         ),
@@ -2875,13 +2875,6 @@ def _run_main(
         llm_config.validate_runnable()
         # Downstream (preflight, the recorded invocation, the closure driver) still speaks the
         # single-backend vocabulary; derive it FROM the config, which is now its only source.
-        # NOT off `defaults` directly: since issue #169 `defaults` may be an HTTP provider (the
-        # one launch it serves, the escalate diagnostician, was a pure leaf and is a reading workshop
-        # leaf since issue #534 PR-J4-a), and an HTTP
-        # provider launches no process — `--agent-backend` / `--backend` take
-        # `choices={claude, codex}` and would die on an argparse usage dump. `cli_launch_identity`
-        # answers with what the configuration can actually launch and names its own refusal
-        # when that is nothing.
         llm, llm_command = llm_config.cli_launch_identity()
         if not spec_ref_in:
             raise ValueError("spec_ref is required unless --resume is set")
@@ -3474,9 +3467,7 @@ def _format_event_human(payload: dict[str, Any], *, elide_detail: bool = True) -
         phase = payload.get("step", "?")
         substep = payload.get("substep") or "step"
         reason = payload.get("reason", "?")
-        # Two reasons read alike and want opposite remedies; name which one this is.
-        hint = {"no_credential_file": "an HTTP entry: fix the provider key, not a CLI login",
-                "credential_file_missing": "the CLI credential file could not be read"}.get(reason)
+        hint = {"credential_file_missing": "the CLI credential file could not be read"}.get(reason)
         return (f"    [warn   ] credential failure ({payload.get('tag', '?')}) in "
                 f"{phase}.{substep}: no re-launch ({reason}"
                 + (f" — {hint}" if hint else "")

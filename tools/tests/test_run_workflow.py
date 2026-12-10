@@ -8549,9 +8549,8 @@ class StdoutFormatTests(unittest.TestCase):
             "[re-launch 1/1]: the operator's credential file was replaced during the launch; "
             "re-launching on the current one")
         hints = {
-            "no_credential_file": " — an HTTP entry: fix the provider key, not a CLI login",
             "credential_file_missing": " — the CLI credential file could not be read"}
-        for reason in ("budget_spent", "no_credential_file", "credential_file_missing",
+        for reason in ("budget_spent", "credential_file_missing",
                        "credential_unchanged"):
             with self.subTest(reason=reason):
                 self.assertEqual(
@@ -9538,9 +9537,7 @@ class LlmConfigStartupTests(unittest.TestCase):
             mixed = repo_root / "mixed.yaml"
             mixed.write_text(workshop_yaml("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
                 "phases:\n  generate:\n    substeps:\n      generate:\n"
-                "        provider: openai_compatible\n"
-                "        base_url: http://localhost:8000/v1\n"
-                "        api_key_env: LOCAL_KEY\n        model: m\n"), encoding="utf-8")
+                "        provider: codex_cli\n        model: m\n"), encoding="utf-8")
             code, kw, _, lines = self._run(repo_root, ["--llm-config", str(mixed)])
             self.assertEqual(code, 0, msg=json.dumps(lines[-1] if lines else {}))
             self.assertFalse(kw["llm_config"].is_uniform)

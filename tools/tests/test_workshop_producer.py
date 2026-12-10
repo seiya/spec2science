@@ -691,6 +691,57 @@ class OuterReopenTests(_Base):
         self.assertEqual(request["workshop_lineage_id"], "child-1")
         self.assertEqual(request["repair_findings"], "lint: unused variable x")
 
+    def _reopen_event(self, target: str, findings: str | None) -> dict:
+        """Reopen `target` through the REAL record reader; the `workshop_reopen` event."""
+        repair = {"repair_strategy": "reuse", "repair_target_agent_run_id": target,
+                  "issue_severity": "major", "repair_reason": "generate_gate_lint"}
+        if findings is not None:
+            repair["repair_findings"] = findings
+        events: list[dict] = []
+        self.c.leaf_actions = [_writes_bundle]
+        with mock.patch.object(self.c, "emit",
+                               lambda name, **kw: events.append({"event": name, **kw})):
+            self.assertEqual(self.run_substep(repair=repair).status, "pass")
+        [event] = [e for e in events if e["event"] == "workshop_reopen"]
+        return event
+
+    def test_a_damaged_launch_record_degrades_instead_of_raising(self) -> None:
+        """The reopen reads the target's launch record in a frame that must not raise: a raise
+        there takes the conductor down with no `step_result.json` for a `--resume`. Its
+        `except` once named `json.JSONDecodeError` rather than `ValueError`, so a non-UTF-8
+        record raised `UnicodeDecodeError` out of `run_substep` (malformed JSON would pass
+        against the narrow spelling). With no lineage to find, the reopen is a cold launch,
+        and the findings still ride."""
+        launches = (self.repo / "workspace" / "orchestrations" / self.c.orchestration_id
+                    / "launches")
+        launches.mkdir(parents=True, exist_ok=True)
+        (launches / "ar_prior.request.json").write_bytes(
+            b'{"workshop_lineage_id": "child-0", "source_id": "\xff\xfe"}')
+        event = self._reopen_event("ar_prior", "lint: unused x")
+        first = self.requests()[0]
+        self.assertFalse(first.get("warm_resume"))
+        self.assertEqual(first["repair_findings"], "lint: unused x")
+        self.assertEqual((event["mode"], event["findings_carried"]), ("cold", True))
+
+    def test_a_reopen_naming_the_none_target_carries_nothing_and_says_so(self) -> None:
+        """`"none"` is the payload-absent spelling: no launch is recorded under it, and
+        `_validate_launch_request_payload` refuses a reuse repair naming it. So the reopen is
+        a plain launch, and its event says the findings did not ride."""
+        with mock.patch.object(ort, "_read_launch_request_payload") as read:
+            event = self._reopen_event("none", "lint: unused x")
+        read.assert_not_called()
+        first = self.requests()[0]
+        self.assertNotIn("repair_findings", first)
+        self.assertNotEqual(first.get("repair_strategy"), "reuse")
+        self.assertEqual((event["target"], event["findings_carried"]), ("none", False))
+
+    def test_a_reopen_without_findings_is_a_plain_launch(self) -> None:
+        event = self._reopen_event("ar_prior", None)
+        first = self.requests()[0]
+        self.assertNotIn("repair_findings", first)
+        self.assertNotEqual(first.get("repair_strategy"), "reuse")
+        self.assertIs(event["findings_carried"], False)
+
     def test_another_node_s_lineage_is_not_continued(self) -> None:
         self.assertEqual(self.run_substep().status, "pass")
         paths = self.paths("child-1")
@@ -1160,10 +1211,9 @@ class RemeasureTests(_SelfTestBase):
         """The records a real runtime validates (round 1 of PR-3's review): the accepted
         measurement finalizes `pass` publishing the bundle it produced (a deterministic row
         with no output is refused), and it is recorded under `defaults`, as `generate.gate`
-        is, not under the producer's entry — which may name an HTTP provider, and
-        `record-launch` admits one only for a workshop leaf."""
+        is, not under the producer's entry."""
         orig = self.c.entry_for
-        producer = dataclasses.replace(orig("generate", "generate"), provider="anthropic_api")
+        producer = dataclasses.replace(orig("generate", "generate"), provider="codex_cli")
         self.assertNotEqual(producer.backend_token, orig(None, None).backend_token)
         with mock.patch.object(self.c, "entry_for",
                                lambda p, s: producer if (p, s) == ("generate", "generate")

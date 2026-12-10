@@ -51,10 +51,6 @@
 # economy is a model tier on `compile.verify`: smallest leaf, re-ran in 3 of 93 nodes, reads an
 # IR the deterministic gate already proved clean, and re-read downstream by two other leaves.
 #
-# HTTP providers (`openai_compatible`, `anthropic_api`) are admissible on every LLM leaf,
-# through the host's tool-use loop; see `llm_openai_compatible.example.yaml` and
-# `llm_anthropic_api.example.yaml` in this directory for worked examples of each.
-#
 # Every LLM leaf is a WORKSHOP leaf (issue #534) and works in a host-seeded tree. The two
 # producing substeps, `compile.generate` and `generate.generate`, edit that tree with codex's own
 # shell and patch tools, inside the lineage's sandbox, and ask the host for the

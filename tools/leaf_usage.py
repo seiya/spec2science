@@ -2,10 +2,10 @@
 """The ONE shape a leaf's token usage is recorded in, for every backend.
 
 A leaf's cost arrives in whatever vocabulary its provider speaks — the Claude CLI's result
-envelope, an OpenAI-dialect `usage` object, a codex `turn.completed` event — and is recorded
+envelope, a codex `turn.completed` event — and is recorded
 in `agent_runs.jsonl` / `agents/<arid>/dialogs/agent.result.json`, which one audit reads
 across all of them. This module owns the conversion and the two "there is no number" states,
-so the conductor, the HTTP transport and the audit cannot disagree about what a usage row
+so the conductor and the audit cannot disagree about what a usage row
 means (issue #47).
 
 Deliberately free of any transport, path or orchestration knowledge: stdlib only, pure
@@ -57,7 +57,6 @@ LEAF_USAGE_UNAVAILABLE = "unavailable"
 # `usage_source` provenance values — which channel the numbers came from, mirroring the
 # `agent_model_provenance` discipline (a recorded number must name where it came from).
 LEAF_USAGE_SOURCE_ENVELOPE = "cli_result_envelope"
-LEAF_USAGE_SOURCE_HTTP = "http_provider"
 LEAF_USAGE_SOURCE_CODEX = "codex_turn_event"
 # A row recorded before `usage_source` existed: the numbers are real, the channel that
 # produced them was not written down. A distinct value rather than a storage location, so a
@@ -98,22 +97,19 @@ def normalize_leaf_usage(
     """One leaf's token usage in the single shape every writer and reader agrees on.
 
     `raw` carries the four CLI token classes under their canonical names
-    (`LEAF_TOKEN_CLASS_KEYS`) — the Claude CLI result envelope uses them natively, and the
-    HTTP readers map their dialect onto them — plus, optionally, the subset counts in
-    `_SUBSET_USAGE_KEYS`. Absent and malformed values are dropped (`_nonneg_int_or_none`),
+    (`LEAF_TOKEN_CLASS_KEYS`), read by those names from whatever the caller hands over: the
+    Claude CLI's envelope has all four, codex's turn event the input and output counts. The
+    subset counts in
+    `_SUBSET_USAGE_KEYS` are kept too, for `audit_orchestration`, which passes rows already
+    recorded through here; neither CLI reports them under those names. Absent and malformed values are dropped (`_nonneg_int_or_none`),
     never coerced: a recorded 0 must mean the provider said 0.
 
     `total_tokens` is DERIVED here, and is the sum of the four token classes only. The
-    subset keys are deliberately excluded — see `_SUBSET_USAGE_KEYS`. This one rule is
-    correct for both wire dialects, so there is no per-dialect total to keep in step:
-    an OpenAI-dialect reader never populates the cache classes, and an Anthropic-dialect
-    one populates only `reasoning_tokens` of the subset keys (its thinking count, part of
-    `output_tokens`; issue #560), never `cached_tokens` — its cache reads are a class of
-    their own, not a subset of `input_tokens`.
+    subset keys are deliberately excluded — see `_SUBSET_USAGE_KEYS`.
 
     Deriving `total_tokens` is not cosmetic. `audit_orchestration.collect_token_cost_summary`
-    accepts a durable usage row only when `total_tokens` is an `int`, and neither the CLI
-    envelope nor the HTTP dict carries one — so before this, even a correctly persisted pure
+    accepts a durable usage row only when `total_tokens` is an `int`, and the CLI
+    envelope carries none — so before this, even a correctly persisted pure
     leaf's usage was discarded by the audit.
 
     Returns None when nothing measurable is present, so the caller records an explicit
@@ -139,11 +135,8 @@ def normalize_leaf_usage(
     # per-model pricing to read a trend. `bool` is excluded because it is an `int`.
     if isinstance(cost_usd, (int, float)) and not isinstance(cost_usd, bool) and cost_usd >= 0:
         usage["cost_usd"] = float(cost_usd)
-    # The provider's detail objects as the caller supplies them (OpenAI's
-    # `completion_tokens_details` / `prompt_tokens_details`; the HTTP reader passes only their
-    # int-valued entries, because this object is persisted without going through that module's
-    # redaction). A count this normalizer does not model is then still on disk rather than
-    # recoverable only from a multi-MB raw SSE capture.
+    # The provider's detail objects as the caller supplies them. A count this normalizer does
+    # not model is then still on disk.
     if isinstance(details, dict) and details:
         usage["provider_details"] = details
     return usage

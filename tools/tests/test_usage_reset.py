@@ -69,15 +69,8 @@ class ReaderTableTests(unittest.TestCase):
     def test_the_reader_table_covers_every_declared_provider(self) -> None:
         """A provider added to `llm_config` without a decision here fails: the table is the
         one per-provider declaration (`AGENTS.md` §Development premises — every declared
-        provider is part of the product), and an HTTP provider declares `None` explicitly."""
+        provider is part of the product)."""
         self.assertEqual(set(ur.RESET_READERS), set(llm_config.SUPPORTED_PROVIDERS))
-        self.assertIsNone(ur.RESET_READERS["openai_compatible"])
-        self.assertIsNone(ur.RESET_READERS["anthropic_api"])
-
-    def test_a_provider_with_no_source_reads_as_no_source(self) -> None:
-        reading = ur.read_reset_instant("openai_compatible", command_base=["x"], model="",
-                                        env={}, cwd=".")
-        self.assertEqual((reading.epoch, reading.failure), (None, ur.FAILURE_NO_SOURCE))
 
 
 class CodexParseTests(unittest.TestCase):

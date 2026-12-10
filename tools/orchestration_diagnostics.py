@@ -55,7 +55,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 # The canonical leaf-usage shape lives in its own module: it is the contract the conductor,
-# the HTTP transport and the audit all record against, where THIS module is post-mortem
+# and the audit both record against, where THIS module is post-mortem
 # forensics over the machine-local `~/.claude` transcripts. The pure-attempt sum keys below
 # derive from its token-class vocabulary so the two cannot drift.
 # Module-level, absolute, and NOT shimmed: this module needs `tools.operator_private_root` to do
@@ -454,12 +454,13 @@ class LeafTranscriptSearch(NamedTuple):
     reason: str | None
 
 
-# The four `workshop_provider` values a launch record may carry
-# (`leaf_contract.WORKSHOP_LINEAGE_BACKENDS`), spelled here so this module keeps its
+# The `workshop_provider` values a launch record may carry — the declared ones
+# (`leaf_contract.WORKSHOP_LINEAGE_BACKENDS`) and the two issue #816 deleted — spelled here so this module keeps its
 # stdlib-plus-`leaf_usage` import set; `tools/tests/test_orchestration_diagnostics.py` compares
 # the two spellings.
 _WORKSHOP_PROVIDER_CLAUDE = "claude_cli"
 _WORKSHOP_PROVIDER_CODEX = "codex_cli"
+# Deleted from the product in issue #816; a record of an older run still names one.
 _WORKSHOP_PROVIDERS_HTTP: tuple[str, ...] = ("anthropic_api", "openai_compatible")
 _WORKSHOP_PROVIDERS: tuple[str, ...] = (
     _WORKSHOP_PROVIDER_CLAUDE, _WORKSHOP_PROVIDER_CODEX, *_WORKSHOP_PROVIDERS_HTTP)

@@ -105,7 +105,7 @@ The bundled script handles all seven structurally; do not hand-sum these:
 | role / substep / status label | `workspace/orchestrations/<orch_id>/session_run_index.json`, `agent_runs.jsonl` |
 | run status / spec | `workspace/orchestrations/<orch_id>/orchestration_meta.json` |
 | per-leaf token usage | `workspace/orchestrations/<orch_id>/agent_runs.jsonl` (`usage`), mirrored in `agents/<agent_run_id>/dialogs/agent.result.json` |
-| per-leaf full transcript (per-TURN detail: thinking split, tool time) | `<projects-root>/<cwd-slug>/<agent_run_id>.jsonl` (`<projects-root>` is `~/.claude/projects` for a pure leaf — a claude leaf of a run between Z4, issue #171, and issue #534 PR-J4-b, which had no private home; a `workshop leaf`'s is its lineage's `~/.spec2science/homes/<orchestration_id>/claude/<lineage_id>/config/projects`, which the bundled script resolves per run id from the launch record `launches/<agent_run_id>.request.json` through `tools/operator_private_root.py::claude_leaf_projects_roots` and searches alone for that row (issue #565; a codex or HTTP `workshop leaf` row is read from nowhere — its launch record still makes it LLM time, reported as kind `LLM*` with no per-turn detail and no token figures, which §Step 1b says where to find); issue #63 had put an agentic leaf's under `orchestration_meta.json#claude_workflow_home` + `/projects`, and for a row whose launch record names no workshop the bundled script still searches that AND `~/.claude/projects`, private first and resolved per run id rather than either/or, because a run resumed across either migration has leaves in both — pass one directory explicitly with `--project-dir` to override the resolution for every row, workshop rows included) (`<cwd-slug>` = the leaf's cwd as an absolute path with `/`→`-` — the repo for a pure or agentic leaf, the lineage's `tree/` for a `workshop leaf`, whose slug also turns `.` and `_` into `-`; the leaf `agent_session_id` == `agent_run_id` == filename) |
+| per-leaf full transcript (per-TURN detail: thinking split, tool time) | `<projects-root>/<cwd-slug>/<agent_run_id>.jsonl` (`<projects-root>` is `~/.claude/projects` for a pure leaf — a claude leaf of a run between Z4, issue #171, and issue #534 PR-J4-b, which had no private home; a `workshop leaf`'s is its lineage's `~/.spec2science/homes/<orchestration_id>/claude/<lineage_id>/config/projects`, which the bundled script resolves per run id from the launch record `launches/<agent_run_id>.request.json` through `tools/operator_private_root.py::claude_leaf_projects_roots` and searches alone for that row (issue #565; a codex `workshop leaf` row is read from nowhere — its launch record still makes it LLM time, reported as kind `LLM*` with no per-turn detail and no token figures; `tools/audit_orchestration.py` §Token cost has its tokens); issue #63 had put an agentic leaf's under `orchestration_meta.json#claude_workflow_home` + `/projects`, and for a row whose launch record names no workshop the bundled script still searches that AND `~/.claude/projects`, private first and resolved per run id rather than either/or, because a run resumed across either migration has leaves in both — pass one directory explicitly with `--project-dir` to override the resolution for every row, workshop rows included) (`<cwd-slug>` = the leaf's cwd as an absolute path with `/`→`-` — the repo for a pure or agentic leaf, the lineage's `tree/` for a `workshop leaf`, whose slug also turns `.` and `_` into `-`; the leaf `agent_session_id` == `agent_run_id` == filename) |
 
 > **Operator context only.** Both roots in the row above are protected read roots for Bash
 > — the backend CLI's credential/session home, and since issue #64 `~/.spec2science`, under
@@ -147,32 +147,6 @@ python3 ../skills/workflow-timing-audit/scripts/analyze_timing.py orch_YYYYMMDDT
 python3 ../skills/workflow-timing-audit/scripts/analyze_timing.py <orch_id> --json
 ```
 If transcripts live elsewhere, pass `--project-dir <dir>`; it is read for every row, workshop rows included, in place of the per-run-id resolution.
-
-### Step 1b — for an HTTP leaf, take the per-request token and throughput figures
-`analyze_timing.py` reads transcripts, and an HTTP leaf has none. A `workshop leaf` on HTTP is many
-requests, and `launches/` keeps only its last response, so its tokens are in
-`tools/audit_orchestration.py` §Token cost; the script below says so for such a row and prints no
-figure. A codex workshop leaf's are there too, and the script finds no stream to read for it. A pure HTTP leaf of an older run is one request, and what it
-spent is in the run's own `launches/` artifacts. For those, run
-
-```bash
-python3 ../skills/workflow-timing-audit/scripts/leaf_token_report.py <orch_id | orchestration_dir> [substep ...]
-```
-
-One row per persisted leaf stream, in run order: prompt / reasoning / output tokens, the answer
-in CHARACTERS, elapsed, and tok/s. It reads the OpenAI dialect and says so rather than guessing
-when handed a Messages-API stream, and it separates the four ways a leaf yields no `usage` frame:
-a severed stream, a body from which no event-stream frame parsed, a launch with no
-`agent_runs.jsonl` row, and a run with no `finished_at`.
-
-The second of those is a REPORT about the persisted bytes, not a classification of the failure.
-An HTTP error body lands there — `orch_20260806T060306Z_ec3720ca` shows three nginx
-`504 Gateway Time-out` pages — and the conductor classifies those as `HTTP <code> from provider`
--> `llm_transport_flake` and RETRIES them. Do not read the note as the repository's
-`response_not_an_event_stream`, which names a 200 body that did not open as a stream and fails
-closed on the first attempt; `docs/ORCHESTRATION.md` §"An HTTP leaf STREAMS its answer by default"
-is canonical for that distinction. `docs/ORCHESTRATION.md` §"Leaf LLM configuration" is what this
-script's figures feed, and states the sizing rule they support.
 
 ### Step 2 — read the report top-down
 1. Read the **anomalies** section FIRST. It names waste and failure the time table hides:

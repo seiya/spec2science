@@ -9,18 +9,18 @@ describing the choice anywhere other than the command line.
 
 This module is the configuration authority for the replacement. It resolves a YAML document
 into one `ResolvedLeafEntry` per LLM leaf — the whole of what a launch needs to know about its
-model (provider, model id, wrapper command / endpoint, limits) plus the CAPABILITIES that
+model (provider, model id, wrapper command, limits) plus the CAPABILITIES that
 provider has. Everything downstream keys on the entry, so the conductor asks
 `entry.supports("warm_resume")` rather than `backend == "claude"`, and a new provider is a
 table row instead of a new branch.
 
 **Capabilities are declared, never inferred.** `PROVIDER_CAPABILITIES` below is the single
 source of truth; a config's own `capabilities:` list may only RESTRICT a provider's set (to
-model an endpoint that, say, cannot be warm-resumed), never extend it. Since issue #534 PR-J4-b
+model an installation that, say, cannot be warm-resumed), never extend it. Since issue #534 PR-J4-b
 the `workshop leaf` is the one leaf model every LLM leaf has, so every entry requires
 `workshop`, which every declared provider has, and an entry narrowed away from it is admissible
 nowhere (`llm_config_capability_insufficient_for_substep`). It is not a
-`provider == "openai_compatible"` branch.
+`provider == "claude_cli"` branch.
 
 Stdlib + PyYAML only, and deliberately importing nothing from `tools.orchestration_runtime` /
 `tools.workflow_conductor`: both of those import (or will import) this module, and the
@@ -37,13 +37,10 @@ from __future__ import annotations
 
 import hashlib
 import math
-import os
 import shlex
 from dataclasses import dataclass
-from ipaddress import ip_address
 from pathlib import Path
 from typing import Any, Mapping, Sequence
-from urllib.parse import urlparse
 
 import yaml
 
@@ -86,22 +83,6 @@ _NoDuplicateKeyLoader.add_constructor(
     lambda loader, node: _no_duplicate_keys(loader, node))
 
 
-# An `http://` endpoint sends the API key in cleartext. Loopback is exempt: that is where the
-# local servers this provider exists for run, and the traffic never leaves the host. Anything
-# else needs an explicit opt-in, because the realistic case is a typo or a LAN address, not a
-# deliberate choice.
-_INSECURE_BASE_URL_OPT_IN_ENV = "SPEC2SCIENCE_ALLOW_INSECURE_LLM_BASE_URL"
-
-
-def _is_loopback(host: str) -> bool:
-    host = (host or "").strip().strip("[]").lower()
-    if host in ("localhost", "localhost.localdomain") or host.endswith(".localhost"):
-        return True
-    try:
-        return ip_address(host).is_loopback
-    except ValueError:
-        return False
-
 # --- capabilities --------------------------------------------------------------------
 
 # The capability vocabulary. These are the questions the conductor actually asks of a leaf's
@@ -111,11 +92,10 @@ def _is_loopback(host: str) -> bool:
 #   workshop     the provider can run a `workshop leaf` (issue #534): a leaf that works in a
 #                host-seeded tree with file tools confined to it — a producing one also reaching
 #                the host's operations — its tree snapshotted into the same document a pure
-#                leaf returns. The two CLI providers run it with their own tools (launch shapes
+#                leaf returns. Each provider's CLI runs it with its own tools (launch shapes
 #                measured: `leaf_contract.workshop_leaf_flags`, `leaf_contract.codex_workshop_overrides`)
-#                and the wrapper's MCP endpoint; the two HTTP providers through the host's
-#                tool-use loop (`tools/llm_workshop_loop.py`, issue #534 PR-J3-b). Since issue
-#                #534 PR-J4-b it is the leaf model of every LLM leaf.
+#                and the wrapper's MCP endpoint. Since issue #534 PR-J4-b it is the leaf model of
+#                every LLM leaf.
 CAP_WARM_RESUME = "warm_resume"
 CAP_WORKSHOP = "workshop"
 
@@ -135,31 +115,23 @@ KNOWN_CAPABILITIES: frozenset[str] = frozenset({
 })
 
 # THE capability authority. A config may restrict a provider's set; it may never exceed it.
+# Every provider is an agent CLI the conductor launches as a child process. The two HTTP
+# providers (`openai_compatible`, `anthropic_api`) and the host's own tool-use loop that served
+# them were deleted in issue #816; a configuration still naming one is refused, as an unknown
+# provider or at the first key only they read.
 PROVIDER_CAPABILITIES: Mapping[str, frozenset[str]] = {
     "claude_cli": frozenset({CAP_WARM_RESUME, CAP_WORKSHOP}),
     "codex_cli": frozenset({CAP_WARM_RESUME, CAP_WORKSHOP}),
-    # HTTP providers: no session to reopen; the host loop serves the tools of a workshop leaf.
-    "openai_compatible": frozenset({CAP_WORKSHOP}),
-    "anthropic_api": frozenset({CAP_WORKSHOP}),
 }
 
 SUPPORTED_PROVIDERS: frozenset[str] = frozenset(PROVIDER_CAPABILITIES)
 
-# Providers that launch a child process (a CLI), vs. providers the conductor speaks to over
-# HTTP from its own process. `probe_all_providers` picks a prober by this split, and
-# `test_llm_config` pins that the two partition `SUPPORTED_PROVIDERS`.
-CLI_PROVIDERS: frozenset[str] = frozenset({"claude_cli", "codex_cli"})
-HTTP_PROVIDERS: frozenset[str] = frozenset({"openai_compatible", "anthropic_api"})
-
-# The `backend` token a provider is recorded and probed under. The two CLI providers keep the
-# legacy spellings ("claude" / "codex") so preflight payloads, agent_runs rows and every
-# existing consumer of `--backend` stay byte-compatible; the HTTP providers are their own
-# tokens (added to the validators' accepted set in Phase 4, NOT to `SUPPORTED_BACKENDS`).
+# The `backend` token a provider is recorded and probed under: the legacy spellings ("claude" /
+# "codex"), so preflight payloads, agent_runs rows and every existing consumer of `--backend`
+# stay byte-compatible.
 PROVIDER_BACKEND_TOKENS: Mapping[str, str] = {
     "claude_cli": "claude",
     "codex_cli": "codex",
-    "openai_compatible": "openai_compatible",
-    "anthropic_api": "anthropic_api",
 }
 
 # --- mirror tables (guarded copies) --------------------------------------------------
@@ -214,10 +186,9 @@ WORKSHOP_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = (
 
 # The providers a READING workshop entry may name: those whose reading launch shape is measured
 # and whose `<tool_surface>` row exists (`leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT`, compared
-# by `test_llm_config`). `codex_cli` joined with its measured reading argv (step 3, PR-J2); the
-# two HTTP providers with the host loop's five file tools (PR-J3-b).
+# by `test_llm_config`). `codex_cli` joined with its measured reading argv (step 3, PR-J2).
 WORKSHOP_READING_PROVIDERS: frozenset[str] = frozenset({
-    "claude_cli", "codex_cli", "anthropic_api", "openai_compatible"})
+    "claude_cli", "codex_cli"})
 
 # The bounds of the workshop leaf. SUBSTEP-SCOPED: admissible only at
 # `phases.<phase>.substeps.<substep>` (and `lineage_timeout_s` at `defaults`, for the
@@ -252,7 +223,7 @@ class LlmConfigError(ValueError):
 
     `rule` is a stable `llm_config_*` identifier; callers print it alongside the message so an
     operator can search for it. `where` is a dotted path into the document
-    (`phases.generate.substeps.verify.base_url`) or `"<file>"` for whole-document failures."""
+    (`phases.generate.substeps.verify.model`) or `"<file>"` for whole-document failures."""
 
     def __init__(self, rule: str, message: str, *, where: str = "") -> None:
         self.rule = rule
@@ -264,22 +235,15 @@ class LlmConfigError(ValueError):
 
 # Entry-level keys accepted anywhere an entry may appear.
 _ENTRY_FIELDS: frozenset[str] = frozenset({
-    "provider", "model", "command", "base_url", "api_key_env",
-    "timeout_s", "max_output_tokens", "effort", "capabilities", "stream",
+    "provider", "model", "command", "max_output_tokens", "effort", "capabilities",
     *WORKSHOP_ENTRY_FIELDS,
 })
 
 # Reasoning effort, per provider, because the VOCABULARY differs — this is not one enum with
 # different spellings, it is a different set of levels reaching a different surface:
-#   claude_cli        `--effort <level>`
-#   codex_cli         `--config model_reasoning_effort="<level>"` (the long spelling, which is
-#                     the one `CODEX_EXEC_RESUME_REQUIRED_FLAGS` certifies by name)
-#   openai_compatible `reasoning_effort` in the request body
-#   anthropic_api     `output_config: {"effort": "<level>"}` in the Messages-API request body
-# Until issue #560 `anthropic_api` refused the field, on the premise that the Messages API
-# expresses the idea as a thinking TOKEN BUDGET rather than a level. That premise is false for
-# the current models: their thinking is adaptive, there is no thinking budget to set, and the
-# effort level is the control (fetched 2026-10-30, below).
+#   claude_cli  `--effort <level>`
+#   codex_cli   `--config model_reasoning_effort="<level>"` (the long spelling, which is
+#               the one `CODEX_EXEC_RESUME_REQUIRED_FLAGS` certifies by name)
 _EFFORT_LEVELS: Mapping[str, frozenset[str]] = {
     "claude_cli": frozenset({"low", "medium", "high", "xhigh", "max"}),
     # Read off `~/.codex/models_cache.json` (`supported_reasoning_levels`), which is what the
@@ -287,58 +251,31 @@ _EFFORT_LEVELS: Mapping[str, frozenset[str]] = {
     # vocabulary, which is a different list. The union over the served coding models: Sol and
     # Terra accept all six, Luna every one but `ultra`. Codex has no `none` and no `minimal`.
     "codex_cli": frozenset({"low", "medium", "high", "xhigh", "max", "ultra"}),
-    "openai_compatible": frozenset({"minimal", "low", "medium", "high"}),
-    # Its OWN set, read off the provider's effort page
-    # (https://platform.claude.com/docs/en/build-with-claude/effort.md, fetched 2026-10-30:
-    # "Set `output_config.effort` on the request. With no value, the model's default level
-    # applies."), not an alias of the `claude_cli` set that happens to spell the same words.
-    # The DEFAULT is the model's, not the API's: `high` on every model that supports effort
-    # except Claude Opus 5.5 and Claude Haiku 5.5, which default to `medium`. Not every model
-    # takes every level (the page's availability table lists `xhigh` and `max` per model); the
-    # loader checks the VOCABULARY and the endpoint checks the MODEL, refusing a level the named
-    # model lacks on the first request as a client error (an HTTP 4xx other than 408 / 429 —
-    # the page states no code for it) which the conductor classifies `llm_client_error` and
-    # never retries, so the launch fails closed having generated nothing.
-    "anthropic_api": frozenset({"low", "medium", "high", "xhigh", "max"}),
 }
 
 # Fields that only make sense for some providers. Anything not listed applies to all.
 # Fields a provider does not read. Declaring one is an operator error, not a no-op: an ignored
 # `max_output_tokens` on a codex entry looks like a budget that was applied.
 # Rejected when a level whose own provider is this one declares the field; DROPPED when the
-# field merely inherited from a level on another provider. `timeout_s` / `max_output_tokens` /
-# `stream` are transport-neutral and inherit across a provider switch by design, so
-# "claude everywhere with a raised ceiling, except one leaf on codex" must load — with the
-# ceiling simply not reaching the codex leaf, which has nowhere to apply it.
+# field merely inherited from a level on another provider. `max_output_tokens` is
+# transport-neutral and inherits across a provider switch by design, so "claude everywhere with
+# a raised ceiling, except one leaf on codex" must load — with the ceiling simply not reaching
+# the codex leaf, which has nowhere to apply it: it reaches only the claude transport
+# (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`).
 _FIELDS_NOT_APPLICABLE: Mapping[str, frozenset[str]] = {
-    # `timeout_s` bounds an HTTP request; a CLI leaf's wall-clock cap is the conductor's own
-    # (`SPEC2SCIENCE_LEAF_TIMEOUT_SECONDS`). `max_output_tokens` reaches only the claude transport
-    # (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`) and the HTTP request bodies.
-    # `stream` names the shape of ONE HTTP request; a CLI leaf is a process, and how its
-    # transport frames the provider's answer is the CLI's business, not the operator's.
-    "claude_cli": frozenset({"base_url", "api_key_env", "timeout_s", "stream"}),
-    "codex_cli": frozenset({
-        "base_url", "api_key_env", "timeout_s", "max_output_tokens", "stream"}),
-    "openai_compatible": frozenset({"command"}),
-    "anthropic_api": frozenset({"command"}),
+    "codex_cli": frozenset({"max_output_tokens"}),
 }
 
 # Fields scoped to the provider that declared them. When a deeper level switches provider,
 # these are DROPPED rather than inherited: a `model` or `command` chosen for `claude_cli` is
-# meaningless — and usually actively wrong — under `openai_compatible`. `timeout_s` /
-# `max_output_tokens` / `stream` are transport-neutral and do inherit across a switch: the first
-# two are budgets and the third describes the endpoint's transport behaviour, and two leaves
-# pointed at the same gateway must keep the same answer about it.
+# meaningless — and usually actively wrong — under `codex_cli`. `max_output_tokens` is a budget,
+# transport-neutral, and does inherit across a switch.
 _PROVIDER_SCOPED_FIELDS: frozenset[str] = frozenset({
     # `effort` is provider-scoped for the same reason `model` is: the level names are the
-    # provider's own (`ultra` is a codex level, `minimal` an `openai_compatible` one), so
-    # carrying one across a switch would inherit a word the new provider does not have.
-    "provider", "model", "command", "base_url", "api_key_env", "effort", "capabilities",
+    # provider's own (`ultra` is a codex level), so carrying one across a switch would inherit
+    # a word the new provider does not have.
+    "provider", "model", "command", "effort", "capabilities",
 })
-
-# The Anthropic Messages API has one canonical endpoint, so `base_url` is optional there and
-# defaults to it; an OpenAI-compatible server is by definition operator-hosted and has none.
-ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com"
 
 
 @dataclass(frozen=True)
@@ -363,25 +300,7 @@ class ResolvedLeafEntry:
     provider: str
     model: str = ""
     command: str = ""
-    base_url: str = ""
-    api_key_env: str = ""
-    timeout_s: float | None = None
     max_output_tokens: int | None = None
-    # Ask the HTTP provider to stream its answer as server-sent events. DEFAULT ON, and the
-    # default is the load-bearing part: a non-streaming completion means the endpoint writes
-    # nothing until the whole answer exists, and any intermediary bounding the interval between
-    # upstream reads cuts the connection long before the model is done. Measured: three
-    # `generate.generate` attempts against an nginx-fronted endpoint died after 613.6 s /
-    # 612.3 s / 611.8 s with `HTTP 504 Gateway Time-out` — under two seconds apart, because
-    # what expired was the GATEWAY's read timeout — while the entry's own 2400 s `timeout_s`
-    # never fired. Streaming puts a frame on the wire every few hundred milliseconds, which
-    # resets that timer.
-    # `false` is the escape hatch for an endpoint that cannot speak SSE at all; it restores
-    # byte-identical pre-streaming request bodies. Streaming moves that silence to the FRONT of
-    # the request rather than abolishing it — though only as far as the PREFILL, since a
-    # reasoning model streams its thinking as `reasoning_content` deltas (measured) and those
-    # are bytes on the wire like any other.
-    stream: bool = True
     # Reasoning effort, in the provider's own vocabulary (see `_EFFORT_LEVELS`). Empty means
     # "say nothing", which leaves the provider's own default in force.
     effort: str = ""
@@ -414,10 +333,6 @@ class ResolvedLeafEntry:
     @property
     def backend_token(self) -> str:
         return PROVIDER_BACKEND_TOKENS.get(self.provider, self.provider)
-
-    @property
-    def is_http(self) -> bool:
-        return self.provider in HTTP_PROVIDERS
 
     def provenance(self) -> dict[str, str]:
         """The per-leaf provenance row recorded in the invocation record.
@@ -483,7 +398,7 @@ def _layer_fields(raw: Mapping[str, Any], where: str) -> dict[str, Any]:
                 f"unknown key {key!r}; accepted: {', '.join(sorted(_ENTRY_FIELDS))}{retired}",
                 where=f"{where}.{key}")
         loc = f"{where}.{key}"
-        if key in ("provider", "model", "command", "base_url", "api_key_env", "effort"):
+        if key in ("provider", "model", "command", "effort"):
             out[key] = _clean_str(value, loc)
         elif key == "max_wrapper_calls":
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
@@ -491,7 +406,7 @@ def _layer_fields(raw: Mapping[str, Any], where: str) -> dict[str, Any]:
                     "llm_config_invalid_field",
                     f"expected an integer >= 1, got {value!r}", where=loc)
             out[key] = int(value)
-        elif key in ("timeout_s", "lineage_timeout_s"):
+        elif key == "lineage_timeout_s":
             # `math.isfinite` as well as `> 0`: YAML reads `.nan` and `.inf` as floats, and
             # both slip past a `<= 0` test — a configuration advertising a positive wall-clock
             # bound would then carry a deadline that never fires or never holds.
@@ -507,17 +422,6 @@ def _layer_fields(raw: Mapping[str, Any], where: str) -> dict[str, Any]:
                     "llm_config_invalid_field",
                     f"expected a positive integer, got {value!r}", where=loc)
             out[key] = int(value)
-        elif key == "stream":
-            # `isinstance(value, bool)` and not truthiness: the ONE spelling that matters here is
-            # the opt-out, and every non-bool an operator might reach for is truthy. YAML reads
-            # `stream: "false"` as the STRING `false`, which would leave streaming on and
-            # reproduce the very 504 the opt-out exists to escape — silently, because the
-            # configuration says what the operator meant.
-            if not isinstance(value, bool):
-                raise LlmConfigError(
-                    "llm_config_invalid_field",
-                    f"expected true or false, got {value!r}", where=loc)
-            out[key] = value
         elif key == "capabilities":
             if not isinstance(value, list) or not all(isinstance(c, str) for c in value):
                 raise LlmConfigError(
@@ -541,16 +445,16 @@ def _merge_layers(
 
     Two kinds of field, resolved differently:
 
-    * **Transport-neutral** fields (`timeout_s`, `max_output_tokens`, `stream`) inherit
-      plainly: the deepest level that names one wins.
-    * **Provider-scoped** fields (`model`, `command`, `base_url`, `api_key_env`, `effort`,
-      `capabilities`) are contributed only by levels whose EFFECTIVE provider is the one this
+    * **Transport-neutral** fields (`max_output_tokens`) inherit plainly: the deepest level
+      that names one wins.
+    * **Provider-scoped** fields (`model`, `command`, `effort`, `capabilities`) are
+      contributed only by levels whose EFFECTIVE provider is the one this
       entry ends up on. A `model` chosen for `claude_cli` names nothing under
-      `openai_compatible`, so a level that switches provider contributes none of the outer
+      `codex_cli`, so a level that switches provider contributes none of the outer
       level's — and, symmetrically, a level that switches BACK re-inherits from the levels that
       share its provider. Resolving against effective providers rather than folding pairwise is
       what makes that second half true: pairwise folding drops a field permanently at the first
-      switch, so `defaults(claude) -> generate(http) -> generate.verify(claude)` silently lost
+      switch, so `defaults(claude) -> generate(codex) -> generate.verify(claude)` silently lost
       the operator's `defaults.command` wrapper on that one leaf.
 
     Returns `(fields, declared_on_this_provider, declared_below_defaults)`. The second tells
@@ -606,25 +510,7 @@ def _finalize_entry(fields: Mapping[str, Any], where: str,
             where=f"{where}.provider")
 
     for field in sorted(_FIELDS_NOT_APPLICABLE.get(provider, frozenset())):
-        # PRESENCE, not truthiness. `stream: false` on a claude entry is exactly the spelling an
-        # operator reaches for, and a falsy test swallows it — turning the error this loop exists
-        # to raise back into the silent no-op the comment above `_FIELDS_NOT_APPLICABLE` says it
-        # must not be. `_merge_layers` only puts keys some level actually wrote into `fields`, so
-        # presence here means the document said it. The falsy test was a shortcut that happened
-        # to hold while every field an operator actually wrote here was a non-empty string.
-        #
-        # WHAT ELSE THIS NEWLY REJECTS, enumerated rather than left to be discovered: exactly
-        # three spellings, each an explicitly-EMPTY inapplicable field —
-        #   `base_url: ""` and `api_key_env: ""` on a CLI entry, and
-        #   `command: ""` on an HTTP entry.
-        # All three previously loaded and were silently dropped; all three now name the field.
-        # That is the same rule read consistently: the field does not apply here, and writing it
-        # is the error whether the value is empty or not. An empty `timeout_s` is NOT in this
-        # set — `_layer_fields` rejects it earlier and on every provider, as `invalid_field`.
-        # Neither is `effort: ""` on an `anthropic_api` entry any more: it was the fourth member
-        # until issue #560 made `effort` apply there, and it now loads as "say nothing" (the
-        # model's own default), as an empty `effort` does on every provider.
-        # The four `docs/examples/*.yaml` samples are unaffected.
+        # PRESENCE, not truthiness: writing an inapplicable field is the error, whatever its value.
         if field not in fields:
             continue
         if field in declared_here:
@@ -634,11 +520,6 @@ def _finalize_entry(fields: Mapping[str, Any], where: str,
                 where=f"{where}.{field}")
         fields = {k: v for k, v in fields.items() if k != field}
 
-    # AFTER the applicability loop: a provider with no effort concept at all should report
-    # `llm_config_field_not_applicable`, which names the real problem, rather than "not a level
-    # it accepts", which implies there is a right level to pick. Since issue #560 every
-    # declared provider has a vocabulary (`anthropic_api` was the one without), so the order
-    # decides nothing today; it stays so that a provider added without one gets the loop's rule.
     effort = str(fields.get("effort") or "").strip().lower()
     if effort and effort not in _EFFORT_LEVELS.get(provider, frozenset()):
         raise LlmConfigError(
@@ -661,49 +542,13 @@ def _finalize_entry(fields: Mapping[str, Any], where: str,
                 where=f"{where}.capabilities")
         capabilities = frozenset(declared)
 
-    base_url = str(fields.get("base_url") or "")
-    if provider == "anthropic_api" and not base_url:
-        base_url = ANTHROPIC_DEFAULT_BASE_URL
-
-    if provider in HTTP_PROVIDERS:
-        if not fields.get("base_url") and provider != "anthropic_api":
-            raise LlmConfigError(
-                "llm_config_http_requires_base_url",
-                f"provider {provider!r} requires `base_url:`", where=where)
-        if not fields.get("api_key_env"):
-            raise LlmConfigError(
-                "llm_config_http_requires_api_key_env",
-                f"provider {provider!r} requires `api_key_env:` (the NAME of the environment "
-                f"variable holding the key; the key itself is never written to a config)",
-                where=where)
-        parsed = urlparse(base_url)
-        if parsed.scheme == "http" and not _is_loopback(parsed.hostname or ""):
-            if os.environ.get(_INSECURE_BASE_URL_OPT_IN_ENV, "").strip().lower() not in (
-                    "1", "true", "yes"):
-                raise LlmConfigError(
-                    "llm_config_insecure_base_url",
-                    f"`base_url` {base_url!r} is plain http to a non-loopback host, and the "
-                    f"API key named by `api_key_env` would be sent over it in cleartext. Use "
-                    f"https, point at loopback (where the local servers this provider exists "
-                    f"for run), or set {_INSECURE_BASE_URL_OPT_IN_ENV}=1 to accept the risk "
-                    f"deliberately", where=f"{where}.base_url")
-        if not fields.get("model"):
-            raise LlmConfigError(
-                "llm_config_http_requires_model",
-                f"provider {provider!r} requires an explicit `model:` (an HTTP endpoint has no "
-                f"alias to resolve at runtime)", where=where)
-
     return ResolvedLeafEntry(
         model_declared="model" in declared_here,
         declared=frozenset(declared_local),
         provider=provider,
         model=str(fields.get("model") or ""),
         command=str(fields.get("command") or ""),
-        base_url=base_url,
-        api_key_env=str(fields.get("api_key_env") or ""),
-        timeout_s=fields.get("timeout_s"),
         max_output_tokens=fields.get("max_output_tokens"),
-        stream=bool(fields.get("stream", True)),
         effort=effort,
         capabilities=capabilities,
         max_wrapper_calls=fields.get("max_wrapper_calls"),
@@ -767,44 +612,12 @@ class LlmConfig:
     def cli_launch_identity(self) -> tuple[str, str]:
         """The `(backend_token, command)` the run's `init` and preflight speak.
 
-        Those two still take ONE backend token, and its parser is
-        `choices=sorted(SUPPORTED_BACKENDS)` = {claude, codex}. It used to be read straight
-        off `defaults`, which was safe only because `defaults` had to be AGENTIC — a
-        requirement no HTTP provider meets, so an HTTP `defaults` was refused at load and the
-        single-token vocabulary never met one. Issue #169 made the launch `defaults` serves
-        (the `escalate` diagnostician) a PURE leaf, so that requirement became
-        `llm_config_defaults_not_pure` and the accident is gone (since issue #534 PR-J4-a the
-        launch is a reading workshop leaf and the rule `llm_config_defaults_not_workshop`).
-
-        Refusing an HTTP `defaults` instead would leave the diagnostician's migration
-        undelivered on two DECLARED providers, which `AGENTS.md` §Development premises does
-        not allow ("a change to the leaf model is complete only when it lands on every
-        declared provider"). So the token is resolved from what the configuration can actually
-        launch: `defaults` when it is a CLI provider, else the CLI entry the file does name —
-        the preflight already probes every provider through `--llm-config`, and this token is
-        only its top-level description. Deterministic in the `(phase, substep)` order the
-        entries sort in, so two runs of one file describe themselves identically.
-
-        Raises when nothing in the file launches a process. Since Z3 (issue #169) that IS
-        reachable: `validate.judge` (deleted since in issue #724 PR-2) was the last leaf
-        requiring `agentic`, so an all-HTTP file is valid to every other rule and this is the
-        single remaining floor between one and a run. It is a floor about `init` and the preflight — which take one CLI backend token
-        — not about the leaves, and it is to be lifted rather than worked around.
-        """
-        if not self.defaults.is_http:
-            return self.defaults.backend_token, (self.defaults.command
-                                                 or self.defaults.backend_token)
-        for (phase, substep), entry in sorted(self.entries.items()):
-            if not entry.is_http:
-                return entry.backend_token, (entry.command or entry.backend_token)
-        raise LlmConfigError(
-            "llm_config_no_cli_backend",
-            "no entry in this configuration launches a process: `defaults` is "
-            f"{self.defaults.provider!r} and every leaf is an HTTP provider too. The run's "
-            "`init` and preflight still speak one CLI backend token, so at least one entry "
-            "must name `claude_cli` or `codex_cli` — assign one to any leaf, or put one in "
-            "`defaults`",
-            where="defaults")
+        Those two take ONE backend token, and its parser is
+        `choices=sorted(SUPPORTED_BACKENDS)` = {claude, codex}: the `defaults` entry's. The
+        preflight probes every provider through `--llm-config`; this token is only its
+        top-level description."""
+        return self.defaults.backend_token, (self.defaults.command
+                                             or self.defaults.backend_token)
 
     def validate_runnable(self) -> None:
         """Run-start checks that are deliberately NOT applied at load.
@@ -812,9 +625,6 @@ class LlmConfig:
         A codex entry whose slug the operator has blanked must LOAD — that is a document one
         can still read, diff and test — while still failing before a run that would launch
         `codex exec --model ''`."""
-        # Resolve the single CLI identity `init` and the preflight speak, which raises a
-        # NAMED rule when the configuration can launch no process at all.
-        self.cli_launch_identity()
         for label, entry in self._labelled_entries():
             if entry.provider != "codex_cli":
                 continue
@@ -1116,8 +926,6 @@ SAMPLE_CONFIG_DIR = "docs/examples"
 SAMPLE_CONFIG_NAMES: tuple[str, ...] = (
     "llm_claude.example.yaml",
     "llm_codex.example.yaml",
-    "llm_openai_compatible.example.yaml",
-    "llm_anthropic_api.example.yaml",
 )
 
 
@@ -1173,7 +981,7 @@ def apply_defaults_overrides(
     The override reaches every entry that inherited the corresponding field from `defaults`;
     an entry that set its own is left alone, and an entry on a DIFFERENT provider than
     `defaults` is never touched (a run-wide value describes one backend, and forcing e.g. a
-    claude model alias onto an HTTP entry would be exactly the provider-scope leak that
+    claude model alias onto a codex entry would be exactly the provider-scope leak that
     `_merge_layers` exists to prevent). `sha256` still describes the file on disk."""
     model = (model or "").strip()
     command = (command or "").strip()
@@ -1202,12 +1010,8 @@ def apply_defaults_overrides(
             # model unpinned; without this the same value behaved two ways depending on whether
             # the file happened to declare one of its own.
             changes["model_declared"] = False
-        if (command and not entry.is_http
+        if (command
                 and entry.command == inherited.command and _inherited("command")):
-            # `command` is not applicable to an HTTP provider (it launches no process), and
-            # `defaults` may now BE an HTTP provider (issue #169 replaced the agentic
-            # requirement; `llm_config_defaults_not_workshop` is the rule since issue #534) — so the CLI-only guard is explicit here
-            # rather than inherited from what `defaults` was allowed to be.
             changes["command"] = command
         return ResolvedLeafEntry(**{**entry.__dict__, **changes}) if changes else entry
 
@@ -1221,22 +1025,17 @@ def describe_providers(cfg: LlmConfig) -> list[dict[str, str]]:
     """One row per DISTINCT provider the config can launch, for preflight (Phase 4).
 
     Deduplicated on the launch surface that a probe actually exercises — the backend token plus
-    the command / endpoint — so two entries differing only in model are probed once."""
+    the command — so two entries differing only in model are probed once."""
     seen: dict[tuple[str, str], dict[str, str]] = {}
     for _, entry in [("defaults", cfg.defaults)] + sorted(
             ((f"{p}.{s}", e) for (p, s), e in cfg.entries.items())):
-        # The api_key_env is part of the probed surface: two entries sharing a base_url but
-        # naming different key variables are two things that can independently be unset, and
-        # collapsing them would leave the second one unprobed.
-        key = (entry.backend_token, entry.command, entry.base_url, entry.api_key_env)
+        key = (entry.backend_token, entry.command)
         if key in seen:
             continue
         seen[key] = {
             "backend": entry.backend_token,
             "provider": entry.provider,
             "command": entry.command,
-            "base_url": entry.base_url,
-            "api_key_env": entry.api_key_env,
         }
     return [seen[k] for k in sorted(seen)]
 

@@ -81,8 +81,8 @@ def _environment_names_read_by(repo_root: Path) -> set[str]:
     not. That distinction is why three hand-counts of "the names the tree reads"
     disagreed — 17, 23 and 25 — each answering a different question about spellings.
 
-    A read through a MODULE CONSTANT counts too — `_INSECURE_BASE_URL_OPT_IN_ENV =
-    "SPEC2SCIENCE_ALLOW_INSECURE_LLM_BASE_URL"` then `os.environ.get(_INSECURE_BASE_URL_OPT_IN_ENV)`.
+    A read through a MODULE CONSTANT counts too — `_X_ENV = "SPEC2SCIENCE_X"`
+    then `os.environ.get(_X_ENV)`.
     Several names in this tree are spelled that way and a literal-only reader misses every one of them,
     which is one of the reasons the hand-counts disagreed. Resolved one level, against
     module-scope assignments in the same file; a name computed at runtime or imported from
@@ -383,8 +383,8 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
 
         # BREADTH. The walk's scope is an input to the answer, and nothing else pins it:
         # measured, pruning `tools/hooks` and `tools/backends`, or narrowing the file
-        # filter to one module, left the previous version of this test green. These four
-        # names live in four different files under the scanned root, so a scope that
+        # filter to one module, left the previous version of this test green. These three
+        # names live in three different files under the scanned root, so a scope that
         # stops covering one of them fails here instead of quietly shrinking the question.
         # `PYTHONPATH` anchored the second scanned root, `mcp_servers/`, because it was read
         # ONLY there; issue #444 moved that module to `tools/build_runtime.py`, where it is
@@ -401,9 +401,8 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
         # that replaces it is read through a module constant too, and in one file only.
         for name, where in (("SPEC2SCIENCE_WORKFLOW_HOMES_ROOT", "tools/operator_private_root.py"),
                             ("PYTHONPATH", "tools/build_runtime.py"),
-                            ("SPEC2SCIENCE_ALLOW_INSECURE_LLM_BASE_URL", "tools/llm_config.py"),
                             ("SPEC2SCIENCE_START_CLAIM_ROOT", "tools/run_workflow.py")):
-            # NOT PINNED BY ANYTHING ITSELF: removing these four assertions survives a
+            # NOT PINNED BY ANYTHING ITSELF: removing these three assertions survives a
             # sweep, because an assertion inside a test is not a mechanism. The regress
             # stops here — what it buys is that the walk's scope cannot shrink silently,
             # which the previous version of this test allowed.

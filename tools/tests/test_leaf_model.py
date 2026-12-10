@@ -99,13 +99,6 @@ def tearDownModule() -> None:
 _PROVIDER_BLOCKS = {
     "claude_cli": "        provider: claude_cli\n        model: opus\n",
     "codex_cli": "        provider: codex_cli\n        model: gpt-5.6-sol\n",
-    "openai_compatible": (
-        "        provider: openai_compatible\n"
-        "        base_url: http://localhost:8000/v1\n"
-        "        api_key_env: SPEC2SCIENCE_TEST_KEY\n        model: local-model\n"),
-    "anthropic_api": (
-        "        provider: anthropic_api\n"
-        "        api_key_env: SPEC2SCIENCE_TEST_KEY\n        model: claude-opus-5\n"),
 }
 
 
@@ -156,7 +149,7 @@ class EveryLlmLaunchIsAWorkshopLeafTests(unittest.TestCase):
     def _conductor(self, provider: str, shape: str | None) -> _DispatchProbe:
         c = _DispatchProbe(
             repo_root=self.repo, orchestration_id="o", orchestration_agent_run_id="orch",
-            env={"SPEC2SCIENCE_TEST_KEY": "sk-test"},
+            env={},
             llm_config=_config_on(provider, self.repo))
         # The shape is stubbed rather than built from an IR per shape: what this row is about
         # is the DISPATCH's dependence on the shape, and `_bundle_shape`'s own answer for each
@@ -253,10 +246,7 @@ class SpawnLeafRefusesTheRetiredReadonlyProfileTests(unittest.TestCase):
     profile, so the admission (`_admissible_leaf_profile`) now refuses it —
     a caller that still builds one fails here rather than launching a leaf whose edits land
     on the sandbox's tmpfs and vanish. Pinned at the spawn site rather than at the callers: a
-    guard that rests on the caller set goes quiet the moment a new caller appears. The HTTP
-    providers are refused before any profile is read — they launch no process at all, their
-    leaf runs in the host loop — which is asserted here too so that "every entry is gated on
-    a profile" cannot be read into it."""
+    guard that rests on the caller set goes quiet the moment a new caller appears."""
 
     _MCP = '{"mcpServers": {}}'
 
@@ -320,21 +310,6 @@ class SpawnLeafRefusesTheRetiredReadonlyProfileTests(unittest.TestCase):
         c = self._conductor()
         with self.assertRaises(wc.SandboxEnforcementError):
             self._spawn(c, "child-none")
-
-    def test_an_http_entry_launches_no_process_and_is_not_gated_on_a_profile(self) -> None:
-        """An HTTP entry is refused as a CLI launch (`ValueError`), before any profile is
-        read: no profile exists for `child-http`, and the refusal is not the missing-profile
-        `SandboxEnforcementError`."""
-        c = _PureFakeConductor(
-            repo_root=self.repo, orchestration_id="o", orchestration_agent_run_id="orch",
-            env={"SPEC2SCIENCE_TEST_KEY": "sk-test"},
-            llm_config=_config_on("anthropic_api", self.repo))
-        entry = c.entry_for("generate", "generate")
-        self.assertTrue(entry.is_http)
-        with self.assertRaises(ValueError) as ctx:
-            wc.Conductor.spawn_leaf(c, "PROMPT", {}, entry, child_arid="child-http")
-        self.assertNotIsInstance(ctx.exception, wc.SandboxEnforcementError)
-        self.assertIn("host loop", str(ctx.exception))
 
 
 class SpawnLeafAdmitsOneWritableProfileTests(unittest.TestCase):

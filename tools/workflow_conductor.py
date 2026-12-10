@@ -70,7 +70,6 @@ from tools.llm_config import (
 from tools.leaf_usage import (
     LEAF_USAGE_SOURCE_CODEX,
     LEAF_USAGE_SOURCE_ENVELOPE,
-    LEAF_USAGE_SOURCE_HTTP,
     leaf_usage_not_measured,
     leaf_usage_unavailable,
     normalize_leaf_usage,
@@ -2891,18 +2890,6 @@ class ProcResult:
     # conductor's own act, and routing it back through a regex over leaf-written text would let
     # any leaf claim it (see `_LEAF_INFRA_ERROR_PATTERNS`).
     timed_out: bool = False
-    # What to PERSIST in place of `stdout`: the HTTP host loop redacts the API key from every
-    # provider-supplied string, but the model's last reply cannot be redacted in the value
-    # itself (a key that is a common substring would corrupt it, a real defect measured on the
-    # pure transport). The loop reads `stdout`, the artifact gets this.
-    persist_stdout: str | None = None
-    # HTTP providers only: where `model` came from — `"http_response"` (the model name the
-    # provider's response reported) or `"configured_entry"` (the response named none, or the
-    # request failed, and `model` is the entry's configured name). Read into each attempt's
-    # `per_attempt[].model_provenance` (issue #348); the CLI providers derive theirs elsewhere.
-    # (A cut last reply is the loop result's `truncated`, read off the turn; the pure loops'
-    # `response_truncated` went with them in issue #534 PR-J4-b.)
-    model_provenance: str | None = None
 
 
 # The CLI envelope's PER-MODEL usage rows, mapped onto the canonical token-class names.
@@ -3124,14 +3111,12 @@ def _leaf_usage_row(
             totals, source=LEAF_USAGE_SOURCE_ENVELOPE, cost_usd=cost, details=details)
         return usage or leaf_usage_unavailable(
             "result envelope carried no usable usage object")
-    # Everything else already carries its numbers on the ProcResult: the claude envelope was
-    # unwrapped at capture, `tools/llm_http_leaf` normalized the HTTP dialect where it was
-    # still known, and the codex pump takes them off `turn.completed`.
+    # A codex leaf carries its numbers on the ProcResult: the pump takes them off
+    # `turn.completed`.
     source = (LEAF_USAGE_SOURCE_CODEX if entry.provider == "codex_cli"
-              else LEAF_USAGE_SOURCE_ENVELOPE if entry.provider == "claude_cli"
-              else LEAF_USAGE_SOURCE_HTTP)
+              else LEAF_USAGE_SOURCE_ENVELOPE)
     if isinstance(proc.usage, dict) and proc.usage:
-        # An already-normalized dict (the claude and HTTP paths) is passed through as it
+        # An already-normalized dict is passed through as it
         # stands; a raw provider dict (codex) is normalized here. `usage_source` is the
         # discriminator, so re-normalizing a normalized dict cannot happen silently.
         if proc.usage.get("usage_source"):
@@ -3485,14 +3470,6 @@ _LEAF_INFRA_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 #     for a `verify` death in Compile/Generate on an unmoved repo revision.)
 #   - an UNCLASSIFIABLE nonzero exit (crash, OOM, hook denial) is deterministic: retrying it just
 #     hides the same failure behind 3x the wall-clock.
-#   - two HTTP-leaf transport reports match no pattern above BY DESIGN, both produced in
-#     `tools/llm_http_leaf` (the deadline by `_iter_bounded` during the body, and by the post
-#     paths' exception branches through `_is_deadline_timeout` before the response headers
-#     arrive; the size cap by `_iter_bounded`). `response_deadline_exceeded` is the
-#     HTTP leaf's `leaf_timeout`: the request's own `timeout_s` is spent, and a re-launch stakes
-#     another full `timeout_s` (`TRANSIENT_RETRY_WALL_CLOCK_BUDGET_SECONDS`, below, declines
-#     that first re-launch only for a `timeout_s` above it). `response_too_large` reproduces
-#     for the same request.
 _RETRYABLE_LEAF_INFRA_TAGS = frozenset({
     "llm_transport_flake", "llm_overloaded", "llm_rate_limit"})
 MAX_LEAF_TRANSIENT_RETRIES = 2  # => at most 3 launches of the same substep
@@ -3513,10 +3490,10 @@ _LEAF_RETRY_BACKOFF_SECONDS: dict[str, tuple[float, ...]] = {
 # ran — used as the estimate of what the next one would cost, because the failure this bounds is
 # a deterministic function of how long the request runs.
 #
-# Measured, and the reason this exists: a `generate.generate` leaf on an nginx-fronted endpoint
-# took `HTTP 504 Gateway Time-out` three times, and the three requests ran 613.6 s / 612.3 s /
-# 611.8 s (`launches/<arid>.request.json` to `.http_response.txt` in
-# `orch_20260806T060306Z_ec3720ca`; those mtimes BRACKET the request, so these are close bounds
+# Measured, and the reason this exists: a `generate.generate` leaf of an HTTP provider (deleted
+# since, issue #816), on an nginx-fronted endpoint, took `HTTP 504 Gateway Time-out` three times,
+# and the three requests ran 613.6 s / 612.3 s / 611.8 s (`launches/<arid>.request.json` to
+# `.http_response.txt` in `orch_20260806T060306Z_ec3720ca`; those mtimes BRACKET the request, so these are close bounds
 # rather than exact durations). Under two seconds apart: what expired was the gateway's own read
 # timeout, not anything about the attempt, so the third was as doomed as the first and the
 # count budget alone spent 33 minutes proving it. Under this rule the first attempt already
@@ -3567,7 +3544,7 @@ MAX_STALE_CREDENTIAL_RELAUNCHES = 1
 #     was promoting under `llm_client_error` before issue #616 moved it.
 # Promotion is only upward (`rank < best`), so none of them overrides a stderr `llm_overloaded`
 # / `llm_rate_limit` / `llm_usage_limit` that outranks it.
-# On codex and HTTP stdout is leaf-controlled text, so a leaf's final message can rename a
+# On codex stdout is leaf-controlled text, so a leaf's final message can rename a
 # death's tag by promotion; and since issue #795 a codex leaf's command can also write whole
 # records into the CLI's stdout and end the launch, i.e. cause the death it names (bounded as
 # `docs/ORCHESTRATION.md` §workshop leaf "On `codex_cli`" states; a new launch is judged by
@@ -3707,7 +3684,7 @@ def _classify_leaf_infra_error(stderr: str, stdout: str = "") -> tuple[str, str]
     message, not one the run went on to survive.
 
     `stderr` is authoritative: stdout carries the leaf's OWN TEXT — the model's answer for a
-    codex or HTTP leaf, while a claude leaf's stdout is the CLI envelope itself, which is why
+    codex leaf, while a claude leaf's stdout is the CLI envelope itself, which is why
     the line-anchored patterns find nothing in it. (A third shape existed until Z4, issue #171:
     an AGENTIC claude leaf's stdout was the `result` string `_unwrap_agentic_envelope` had
     lifted out of that envelope.) The leaf's own text may well discuss "the rate-limiting step" of a numerical scheme, so a stdout match may override a
@@ -4275,8 +4252,7 @@ class Conductor:
             from tools.leaf_contract import workshop_leaf_flags
             flags += workshop_leaf_flags(mcp_config_json, reading=reading)
             return [*base, *flags, "-p"]
-        # codex_cli: the other CLI provider (`llm_config.CLI_PROVIDERS`). An HTTP entry never
-        # reaches here: `spawn_leaf` refuses it and `_launch_setting_surface` returns first.
+        # codex_cli: the other provider (`llm_config.SUPPORTED_PROVIDERS`).
         # JSONL is mandatory: thread.started is the sole authoritative Codex
         # session identity, and the warm resume of every repair turn is keyed on it.
         model = self._codex_pinned_model(entry)
@@ -4428,9 +4404,7 @@ class Conductor:
         leaf runs, the leaf's process group is terminated as at the cap and the result carries
         `LEAF_CANCELLED_MARKER` instead of a timeout marker — no `leaf_timeout` event, because
         no bound of this function fired. A workshop lineage's wrapper endpoint sets it when an
-        operation reports the lineage ENDED (`workshop_mcp.WrapperMcpServer(on_end=)`). CLI
-        leaves only (claude, and codex since issue #534 step 2 PR-2): the workshop leaf is the
-        one caller, and an HTTP entry, which has no process to end, refuses it.
+        operation reports the lineage ENDED (`workshop_mcp.WrapperMcpServer(on_end=)`).
 
         `timeout_seconds` replaces the environment cap (`_leaf_timeout_seconds()`) for this one
         leaf, and `timeout_name` names that bound in the `leaf_timeout` marker and event. It
@@ -4452,12 +4426,6 @@ class Conductor:
         `test_every_leaf_launch_site_passes_its_own_entry` pins by introspecting this module.
         """
         entry = entry if entry is not None else self.entry_for(None, None)
-        if entry.is_http:
-            # An HTTP entry has no process to spawn: its workshop leaf runs in the host's own
-            # tool-use loop (`_spawn_workshop_turn` -> `tools/llm_workshop_loop.py`). The pure
-            # HTTP transport this used to hand it to went in issue #534 PR-J4-b.
-            raise ValueError(f"spawn_leaf launches a CLI leaf; provider {entry.provider!r} "
-                             f"runs in the host loop")
         if timeout_seconds is not None:
             # The same sanity ceiling the environment cap is clamped to: a deadline past it
             # cannot be handed to a selecting wait.
@@ -5473,8 +5441,7 @@ class Conductor:
             # `spawn_leaf` that follows compute the identical dict, and the persisted
             # profile is a record of the leaf's real environment rather than of a second
             # one derived over there. Over STDIN, not argv: these values would otherwise
-            # be readable in `ps` by every process on the host, and an HTTP entry's
-            # credential can be among them. Not written to the request evidence file
+            # be readable in `ps` by every process on the host. Not written to the request evidence file
             # either — the profile is the ONE record, and a second copy would be a
             # second thing to keep true.
             "--child-env-from-stdin",
@@ -5513,8 +5480,7 @@ class Conductor:
         `backend_command` to `leaf_command(entry)[0]`.
 
         A deterministic substep (in-process) is declined outright, because it has no argv to
-        describe at all. An HTTP leaf has no argv either and records `http_tool_surface`
-        instead (issue #534 PR-J3-b).
+        describe at all.
 
         A WORKSHOP leaf (issue #534) records one more field, `claude_mcp_config` (codex:
         `codex_mcp_config`, issue #534 step 2 PR-2): the server name and URL its `--mcp-config`
@@ -5530,19 +5496,9 @@ class Conductor:
             # A deterministic substep is recorded through `record_launch` like any other, but
             # it runs IN-PROCESS (`_run_deterministic_substep`) and spawns no CLI at all.
             # Describing it with the argv a leaf WOULD have had is the very thing this field
-            # exists to prevent — a record of a launch that did not happen. Checked FIRST:
-            # its entry is `defaults`, a workshop entry since issue #534 PR-J4-a, so on an
-            # HTTP `defaults` the branch below would record a tool surface it was never given.
-            # The request's own stamp too: the host's re-measurement of a Generate output is a
+            # exists to prevent — a record of a launch that did not happen. The request's own stamp too: the host's re-measurement of a Generate output is a
             # `generate.generate` attempt with no leaf (`host_measure`, issue #788 §1 PR-3).
             return {}
-        if entry.is_http:
-            # There is no CLI leaf and no argv (`spawn_leaf` refuses an HTTP entry). An HTTP
-            # workshop leaf (issue #534 PR-J3-b) records the tools the host loop declares to it
-            # — the five file tools, plus the pair's operations on a producing pair
-            # (`WORKSHOP_OPS_BY_PAIR`).
-            return {"http_tool_surface": self._http_workshop_tool_names(
-                request.get("step"), request.get("substep"))}
         # `session_id=child_arid` because the claude argv carries it (`--session-id`), and this
         # field records the surface of the launch that HAPPENED: re-deriving it with the id
         # spawn_leaf passes keeps the recorded argv on the production path. `leaf_command` is
@@ -6699,7 +6655,7 @@ class Conductor:
         (`_read_repair_findings` reads the excerpt for the outer repair route), the attempt count,
         the prompt-contract version (an A7 observable event), and per-attempt model/usage with the
         model's provenance (`_spawn_workshop_turn`: claude's CLI result envelope, codex's
-        host-pinned slug, an HTTP provider's response or configured entry). A re-derivable value is not
+        host-pinned slug). A re-derivable value is not
         introduced beyond what only the transcript would otherwise hold."""
         from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
         meta: dict[str, Any] = {
@@ -7677,9 +7633,7 @@ class Conductor:
         except Exception as exc:  # noqa: BLE001 — a host precondition, before any launch
             raise WorkshopSetupFailed(f"{type(exc).__name__}: {exc}") from exc
         # Recorded under `record_entry`, the entry a deterministic substep is (`defaults`, as
-        # `run_substep` resolves `generate.gate`): the producer's own `entry` may name an HTTP
-        # provider, which `record-launch` admits only for a workshop leaf, and no leaf runs
-        # here. `entry` bounds the wrapper context, as a leaf's launch would.
+        # `run_substep` resolves `generate.gate`), because no leaf runs here. `entry` bounds the wrapper context, as a leaf's launch would.
         from tools.workshop_tree import read_lineage_record
         # Read before the launch is recorded, as a leaf's turn reads it.
         calls_before = int(read_lineage_record(paths).get("wrapper_calls_used") or 0)
@@ -7797,8 +7751,7 @@ class Conductor:
         launched_monotonic: float
         #: The lineage record's `ended_by` after this launch (None: still open).
         ended_by: str | None
-        #: True when a wrapper result ended a CLI leaf (`spawn_leaf(cancel_event=)`); False on
-        #: an HTTP launch.
+        #: True when a wrapper result ended the leaf (`spawn_leaf(cancel_event=)`).
         cancelled: bool
         wrapper_calls: int
         model_turns: int | None
@@ -7810,17 +7763,9 @@ class Conductor:
         #: A codex launch's `ProcResult.command_outputs` (what each command printed, from the
         #: host's own capture). None on claude.
         command_outputs: list[tuple[str, int]] | None = None
-        #: An HTTP launch whose last reply was cut at the output limit: the limit and the tool
-        #: the cut fell inside (`LoopResult.truncated`). None elsewhere.
-        truncated: str | None = None
-        #: An HTTP launch's end (`LoopResult.ended`: the last reply's stop reason, or why the
-        #: host loop stopped). None on a CLI launch.
-        ended_reason: str | None = None
-        #: Whether any reply of an HTTP launch made a tool call. None on a CLI launch.
-        tool_call_made: bool | None = None
         #: The operator credential file's `(st_dev, st_ino)` read immediately before this
-        #: launch's spawn (`Conductor._credential_identity`, issue #616). None on an HTTP
-        #: launch, and on a CLI launch whose file could not be stat'ed.
+        #: launch's spawn (`Conductor._credential_identity`, issue #616). None when the file
+        #: could not be stat'ed.
         credential_identity: tuple[int, int] | None = None
         #: The launch's frozen `WrapperContext` (a producing lineage's; None on a reading one):
         #: what the submission check recomputes the self-test inputs with (issue #788 §1).
@@ -7919,8 +7864,7 @@ class Conductor:
 
     def _workshop_backend(self, entry: Any) -> str:
         """The lineage-home backend of a workshop entry: `leaf_contract.WORKSHOP_LINEAGE_BACKENDS`
-        of its provider (the CLI's backend token; `http` for both HTTP providers, issue #534
-        PR-J3-b), when that is one of `workshop_tree.LINEAGE_BACKENDS` (the keys of
+        of its provider (the CLI's backend token), when that is one of `workshop_tree.LINEAGE_BACKENDS` (the keys of
         `orchestration_runtime.WORKSHOP_HOME_PREPARERS`)."""
         from tools.leaf_contract import WORKSHOP_LINEAGE_BACKENDS
         from tools.workshop_tree import LINEAGE_BACKENDS
@@ -8047,17 +7991,7 @@ class Conductor:
         leaf never writes; the pure leaf's `_claude_session_resumable` searched that root until
         issue #534 PR-J4-b). Codex: the thread's
         rollout, `<config>/sessions/<yyyy>/<mm>/<dd>/rollout-<timestamp>-<thread_id>.jsonl`
-        (measured on codex-cli 0.164.0, MX4; `exec resume` reads it from there). HTTP: the
-        lineage's conversation is in THIS process's memory (`_workshop_http_histories`, issue
-        #534 PR-J3-b) and the lineage is open; `session_id` names nothing on that transport."""
-        if paths.backend == "http":
-            from tools.workshop_tree import read_lineage_record
-            if paths.lineage_id not in self._workshop_http_histories():
-                return False
-            try:
-                return read_lineage_record(paths).get("ended_by") is None
-            except ValueError:
-                return False
+        (measured on codex-cli 0.164.0, MX4; `exec resume` reads it from there)."""
         if not isinstance(session_id, str) or not session_id.strip():
             return False
         sid = session_id.strip()
@@ -8088,137 +8022,6 @@ class Conductor:
         of the entry, which names no substep."""
         return spec.workshop_freeze_context is None
 
-    def _workshop_http_histories(self) -> dict[str, Any]:
-        """The conversation of every OPEN HTTP workshop lineage of this process, by lineage id
-        (`llm_workshop_loop.LoopHistory`; issue #534 PR-J3-b): the HTTP transport's warm state,
-        the twin of a CLI's session in the lineage home. Never persisted, so a lineage reopened
-        by another process is a cold reuse. No lock: the conductor runs one substep at a time,
-        and the loop runs on its main thread."""
-        histories = getattr(self, "_workshop_http_history", None)
-        if histories is None:
-            histories = {}
-            self._workshop_http_history = histories
-        return histories
-
-    def _drop_workshop_http_history(self, lineage_id: str) -> None:
-        """Forget an HTTP lineage's conversation: the lineage ended, or the loop moved on."""
-        self._workshop_http_histories().pop(lineage_id, None)
-
-    @staticmethod
-    def _http_workshop_tool_names(step: Any, substep: Any) -> list[str]:
-        """The tools an HTTP workshop launch of `(step, substep)` is declared, in order: the five
-        file tools, then the pair's operations (`workshop_wrapper.WORKSHOP_OPS_BY_PAIR`; none on
-        a reading pair)."""
-        from tools.leaf_contract import HTTP_FILE_TOOLS
-        from tools.workshop_wrapper import WORKSHOP_OPS_BY_PAIR
-        pair = (str(step or "").strip().lower(), str(substep or "").strip().lower())
-        return [*HTTP_FILE_TOOLS, *WORKSHOP_OPS_BY_PAIR.get(pair, ())]
-
-    @staticmethod
-    def _http_workshop_tools(step: Any, substep: Any) -> list[dict[str, Any]]:
-        """The declarations of `_http_workshop_tool_names(step, substep)`: the file tools'
-        (`leaf_contract.HTTP_FILE_TOOL_DECLARATIONS`) and the wrapper's (`workshop_mcp.
-        TOOL_DEFINITIONS`, whose `inputSchema` is the schema declared)."""
-        from tools.leaf_contract import HTTP_FILE_TOOL_DECLARATIONS
-        from tools.workshop_mcp import TOOL_DEFINITIONS
-        names = Conductor._http_workshop_tool_names(step, substep)
-        files = {d["name"]: d for d in HTTP_FILE_TOOL_DECLARATIONS}
-        out: list[dict[str, Any]] = []
-        for name in names:
-            if name in files:
-                out.append(dict(files[name]))
-            else:
-                definition = TOOL_DEFINITIONS[name]
-                out.append({"name": name, "description": definition["description"],
-                            "input_schema": definition["inputSchema"]})
-        return out
-
-    def _run_workshop_http_loop(self, refs: NodeRefs, rec: Mapping[str, Any], entry: Any,
-                                lineage: "Conductor._WorkshopLineage", *, child_arid: str,
-                                phase: str, substep: str | None, warm: bool, ctx: Any,
-                                timeout_seconds: int, timeout_name: str) -> tuple[Any, Any]:
-        """One launch of an HTTP workshop lineage through the host loop (issue #534 PR-J3-b):
-        `(ProcResult, LoopResult)`. The `ProcResult` is synthesized in the shape the turn's tail
-        reads — `returncode` 1 on a transport error (its message in `stderr`), `timed_out` when the deadline ended the launch, `usage`
-        summed over the launch's requests — so the tail ends the lineage, records the launch
-        and snapshots the tree as it does for a CLI leaf.
-
-        The tools run here: the five file tools on the lineage's tree (`llm_workshop_loop.
-        file_tool`, the host-placed names refused), and on a PRODUCING lineage every other name
-        through `workshop_wrapper.run_wrapper_op` on the frozen context `ctx` (a reading
-        lineage has none, and every other name is refused). Every request, response, call and
-        result is a row of `<record_dir>/loop_turns.jsonl`."""
-        from tools.llm_http_leaf import redact_secret
-        from tools.llm_workshop_loop import (
-            TOOL_ARGUMENTS_INVALID,
-            LoopHistory,
-            file_tool,
-            run_workshop_loop,
-        )
-        from tools.leaf_contract import (
-            HTTP_FILE_TOOLS,
-            WORKSHOP_READER_SYSTEM_PROMPT,
-            WORKSHOP_SYSTEM_PROMPT,
-        )
-        from tools.workshop_wrapper import run_wrapper_op
-        histories = self._workshop_http_histories()
-        lineage_id = lineage.paths.lineage_id
-        history = histories.get(lineage_id) if warm else None
-        if history is None:
-            history = LoopHistory()
-            histories[lineage_id] = history
-        tree = lineage.paths.tree
-        reserved = lineage.host_placed
-
-        def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
-            if name in HTTP_FILE_TOOLS:
-                return file_tool(tree, reserved, name, args)
-            if ctx is not None:
-                return run_wrapper_op(ctx, name, args)
-            return {"ok": False, "category": TOOL_ARGUMENTS_INVALID,
-                    "findings": f"{name!r} is not served on this lineage; your tools are "
-                                f"{list(HTTP_FILE_TOOLS)}"}
-
-        turns_path = lineage.paths.record_dir / "loop_turns.jsonl"
-
-        def record(event: dict[str, Any]) -> None:
-            # ASCII-escaped: a tool argument the model sent may carry a lone surrogate (JSON
-            # accepts `"\ud800"`), which UTF-8 cannot encode; escaped it is recorded, not raised.
-            turns_path.parent.mkdir(parents=True, exist_ok=True)
-            with turns_path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps({"agent_run_id": child_arid, "at": _iso_now(),
-                                         **event}) + "\n")
-
-        env = self._child_env(child_arid, entry)
-        result = run_workshop_loop(
-            entry,
-            system=(WORKSHOP_SYSTEM_PROMPT if ctx is not None
-                    else WORKSHOP_READER_SYSTEM_PROMPT),
-            history=history, prompt=str(rec["launch_prompt_text"]),
-            tools=self._http_workshop_tools(phase, substep), call_tool=call_tool,
-            deadline=time.monotonic() + timeout_seconds, deadline_name=timeout_name,
-            env=env, record=record)
-        path = (self.repo_root / "workspace" / "orchestrations" / self.orchestration_id
-                / "launches" / f"{child_arid}.http_response.txt")
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(result.raw_response or "", encoding="utf-8")
-        except OSError as exc:
-            self.emit("http_leaf_response_unpersisted", agent_run_id=child_arid,
-                      error=str(exc)[:200])
-        if result.transport_error is not None:
-            self.emit("http_leaf_transport_error", agent_run_id=child_arid,
-                      provider=entry.provider, error=result.transport_error[:400])
-        proc = ProcResult(
-            1 if result.transport_error is not None else 0,
-            result.text, (result.transport_error or "")[:4000],
-            usage=result.usage, model=result.model or entry.model or None,
-            timed_out=result.timed_out,
-            persist_stdout=redact_secret(result.text, entry, env),
-            model_provenance=("http_response" if result.model_reported
-                              else "configured_entry" if entry.model else None))
-        return proc, result
-
     def _spawn_workshop_turn(self, refs: NodeRefs, request: dict[str, Any], entry: Any,
                              lineage: "Conductor._WorkshopLineage", *, child_arid: str,
                              phase: str, substep: str | None,
@@ -8237,12 +8040,7 @@ class Conductor:
 
         Returns None when a WARM launch finds the lineage home gone (this function's own
         preparation, or `record_launch` answering `workshop_lineage_home_missing`): nothing was launched and the loop falls back to a
-        cold launch.
-
-        On an HTTP entry (issue #534 PR-J3-b) the leaf is the host's tool-use loop
-        (`_run_workshop_http_loop`): no endpoint is started and `spawn_leaf` is not reached; the
-        loop calls the wrapper's operations in this process, and the tail — the lineage's end,
-        `last_launch`, the snapshot — reads the `ProcResult` it synthesizes."""
+        cold launch."""
         from tools.leaf_contract import (
             _MISSING,
             ResultEnvelope,
@@ -8280,14 +8078,9 @@ class Conductor:
         # context is frozen, no endpoint started, and nothing can cancel the leaf. Its bound is
         # the spawn timeout alone (`_workshop_timeout`), recorded below as for a producer.
         reading = self._workshop_spec_reads(spec)
-        # An HTTP entry (issue #534 PR-J3-b) runs the host loop in this process: no endpoint is
-        # started (the loop calls the wrapper's operations in-process) and `spawn_leaf` is not
-        # reached — it refuses an HTTP entry (the pure HTTP request path went in PR-J4-b).
-        http = bool(getattr(entry, "is_http", False))
         cancel: threading.Event | None = None
         server: Any = None
         ctx: Any = None
-        loop: Any = None
         if not reading:
             assert spec.workshop_freeze_context is not None
             try:
@@ -8300,24 +8093,22 @@ class Conductor:
             except Exception as exc:  # noqa: BLE001 — a host precondition, before any launch
                 raise WorkshopSetupFailed(f"{type(exc).__name__}: {exc}") from exc
         calls_before = int(read_lineage_record(paths).get("wrapper_calls_used") or 0)
-        if not reading and not http:
+        if not reading:
             cancel = threading.Event()
             event = cancel
             server = self._start_wrapper_endpoint(ctx, lambda _ended_by: event.set())
         routes: Any = None
         try:
-            # Every CLI launch runs in a network namespace whose routes out the host serves for
-            # the life of the launch (issue #534 step 4), a reading one included; the HTTP host
-            # loop runs no leaf process and has none.
-            if not http:
-                routes = self._start_leaf_routes(entry, child_arid, server)
+            # Every launch runs in a network namespace whose routes out the host serves for the
+            # life of the launch (issue #534 step 4), a reading one included.
+            routes = self._start_leaf_routes(entry, child_arid, server)
             mcp_config_json = (workshop_mcp_config_json(server.url) if server is not None
                                else None)
             rec = self.record_launch(
                 child_arid, request, entry,
                 workshop_lineage_id=(paths.lineage_id if warm else None),
                 mcp_config_json=mcp_config_json,
-                netns_socket_dir=(routes.socket_dir if routes is not None else None))
+                netns_socket_dir=routes.socket_dir)
             if rec.get("workshop_lineage_home_missing"):
                 self.emit("resume_session_unavailable", phase=phase, substep=substep or "",
                           target=resume_session_id or "",
@@ -8331,25 +8122,19 @@ class Conductor:
             # `claude -p`) may themselves refresh the token, and before `spawn_leaf`, so the
             # identity is the inode the sandbox binds a few host calls later. Per launch, never
             # per lineage: a warm repair launch binds the file afresh.
-            credential_identity = None if http else self._credential_identity(entry)
+            credential_identity = self._credential_identity(entry)
             launched_monotonic = time.monotonic()
             timeout_seconds, timeout_name = self._workshop_timeout(lineage.deadline)
-            if http:
-                proc, loop = self._run_workshop_http_loop(
-                    refs, rec, entry, lineage, child_arid=child_arid, phase=phase,
-                    substep=substep, warm=warm, ctx=ctx, timeout_seconds=timeout_seconds,
-                    timeout_name=timeout_name)
-            else:
-                proc = self.spawn_leaf(
-                    rec["launch_prompt_text"], self._child_env(child_arid, entry), entry,
-                    session_id=child_arid,
-                    resume_session_id=(resume_session_id if warm else None),
-                    child_arid=child_arid,
-                    timeout_context={"node_key": refs.node_key, "step": phase,
-                                     "substep": substep or "", "agent_run_id": child_arid,
-                                     "leaf_mode": "workshop"},
-                    timeout_seconds=timeout_seconds, timeout_name=timeout_name,
-                    mcp_config_json=mcp_config_json, cancel_event=cancel, reading=reading)
+            proc = self.spawn_leaf(
+                rec["launch_prompt_text"], self._child_env(child_arid, entry), entry,
+                session_id=child_arid,
+                resume_session_id=(resume_session_id if warm else None),
+                child_arid=child_arid,
+                timeout_context={"node_key": refs.node_key, "step": phase,
+                                 "substep": substep or "", "agent_run_id": child_arid,
+                                 "leaf_mode": "workshop"},
+                timeout_seconds=timeout_seconds, timeout_name=timeout_name,
+                mcp_config_json=mcp_config_json, cancel_event=cancel, reading=reading)
             self._persist_leaf_output(child_arid, proc)
         finally:
             if routes is not None:
@@ -8360,8 +8145,6 @@ class Conductor:
             raise WorkshopEndpointNotStopped(
                 f"workshop wrapper endpoint of {child_arid}: {server.in_flight()} handler(s) "
                 "still running after stop; the tree is not snapshotted under a live operation")
-        # CLI only: an HTTP launch a wrapper result ended returns rc 0 after a tool call, so no
-        # reader below tells it from a clean one (its end is in the lineage record's `ended_by`).
         cancelled = cancel is not None and cancel.is_set()
         if not cancelled:
             if proc.timed_out:
@@ -8377,24 +8160,10 @@ class Conductor:
             paths, agent_run_id=child_arid, rc=proc.returncode,
             ended_at_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
         record = read_lineage_record(paths)
-        if http and record.get("ended_by") is not None:
-            # The lineage ended (a bound, a transport death, a wrapper result): its
-            # conversation is never continued.
-            self._drop_workshop_http_history(paths.lineage_id)
         snapshot_tree(paths, lineage.host_placed)
         items_completed: int | None = None
         command_outputs: list[tuple[str, int]] | None = None
-        if loop is not None:
-            # HTTP: the codex synthetic envelope shape (no CLI envelope exists), the model
-            # the response reported, the loop's summed usage, and its request count as the
-            # turn count. No `_codex_*` helper: the HTTP usage row reads no `resumed`.
-            envelope = ResultEnvelope(
-                True, proc.stdout, False, proc.model if proc.model else _MISSING,
-                proc.usage if proc.usage is not None else _MISSING, child_arid, None, None)
-            model, provenance = proc.model, proc.model_provenance
-            usage = _leaf_usage_row(proc, entry, envelope=None, resumed=None)
-            turns = loop.turns
-        elif entry.provider == "claude_cli":
+        if entry.provider == "claude_cli":
             envelope = parse_result_envelope(proc.stdout)
             model = None if envelope.model is _MISSING else envelope.model
             provenance = "result_envelope" if model is not None else None
@@ -8434,9 +8203,6 @@ class Conductor:
             turns if isinstance(turns, int) and not isinstance(turns, bool) else None,
             items_completed, round(time.monotonic() - launched_monotonic, 3),
             command_outputs,
-            truncated=(loop.truncated if loop is not None else None),
-            ended_reason=(loop.ended if loop is not None else None),
-            tool_call_made=(loop.tool_call_made if loop is not None else None),
             credential_identity=credential_identity, wrapper_context=ctx)
 
     class _WorkshopLineageMachine:
@@ -8467,10 +8233,7 @@ class Conductor:
             self.entry = entry
             self.spec = spec
             self.reading = Conductor._workshop_spec_reads(spec)
-            # An HTTP entry's warm state is the lineage's in-memory conversation (issue #534
-            # PR-J3-b); `warm_resume` stays a CLI capability (it names a session to reopen).
-            self.warm_capable = entry.supports(CAP_WARM_RESUME) or bool(
-                getattr(entry, "is_http", False))
+            self.warm_capable = entry.supports(CAP_WARM_RESUME)
             self.lineage = lineage
             self.prior = prior
             self.resume_session_id = resume_session_id
@@ -8503,7 +8266,6 @@ class Conductor:
                 # Its work goes on in a new lineage: record that nothing will continue it (a
                 # reason a bound already recorded stands).
                 end_lineage(lineage.paths, "superseded")
-                self.conductor._drop_workshop_http_history(lineage.paths.lineage_id)
                 self.prior, self.lineage, self.resume_session_id = lineage.paths, None, None
             return warm
 
@@ -8530,7 +8292,6 @@ class Conductor:
             from tools.workshop_tree import end_lineage
             assert self.lineage is not None
             end_lineage(self.lineage.paths, "superseded")
-            self.conductor._drop_workshop_http_history(self.lineage.paths.lineage_id)
             self.lineage, self.resume_session_id, self.prior = None, None, None
 
         def after_transport(self) -> None:
@@ -8542,12 +8303,9 @@ class Conductor:
             assert self.lineage is not None
             from tools.workshop_tree import end_lineage, read_lineage_record
             if read_lineage_record(self.lineage.paths).get("ended_by") is None:
-                # Still open: a READING launch the unfinished-review rule re-runs after a cut
-                # last reply (HTTP, issue #534 PR-J3-b), which no bound ended. Nothing will
-                # continue it, and its conversation is forgotten. A dead or timed-out launch was
-                # ended (and dropped) by its turn's tail already.
+                # Still open. A dead or timed-out launch was ended by its turn's tail already,
+                # so no caller reaches this today; a step guarded by its premise, for the next.
                 end_lineage(self.lineage.paths, "superseded")
-                self.conductor._drop_workshop_http_history(self.lineage.paths.lineage_id)
             self.prior = None if self.reading else self.lineage.paths
             self.lineage, self.resume_session_id = None, None
 
@@ -8603,10 +8361,6 @@ class Conductor:
                 # not carry (its `leaf_returncode` is 0 by the reviewer's rule).
                 "leaf_rc": turn.proc.returncode,
                 "leaf_wall_s": turn.leaf_wall_s,
-                # An HTTP launch's own end (issue #534 PR-J3-b): the host loop's stop reason,
-                # and the cut when a reply was cut at the output limit. Null on a CLI launch.
-                "ended_reason": turn.ended_reason,
-                "truncated": turn.truncated,
             }
 
         def assemble(self, turn: "Conductor._WorkshopTurn"
@@ -8632,40 +8386,8 @@ class Conductor:
             return None, None, assembled, None
 
         @staticmethod
-        def loop_note(turn: "Conductor._WorkshopTurn") -> str | None:
-            """What an HTTP launch's host loop observed about the turn, for the repair prompt
-            (issue #534 PR-J3-b): a reply cut at the output limit, or a launch whose replies
-            made no tool call at all. None on a CLI launch and on an HTTP launch with neither.
-
-            A DIAGNOSIS, never an instruction: the findings reach the leaf inside the repair
-            template's do-not-obey fence, where an instruction is text to ignore (the J3-a
-            `_reads_chained` episode). What to do about either — one file per reply, `edit_file`
-            for a long file, files only through the tools — is the HTTP tool-surface row's
-            (`leaf_contract.HTTP_PRODUCER_TOOL_SURFACE_TEXT` / `HTTP_READER_TOOL_SURFACE_TEXT`), the
-            contract outside the fence."""
-            if turn.truncated:
-                if " inside a `" in turn.truncated:
-                    return (f"your last reply was cut at the output limit ({turn.truncated}), "
-                            "and none of its tool calls ran: no file it was writing reached "
-                            "your tree")
-                return (f"your last reply was cut at the output limit ({turn.truncated}) "
-                        "before it finished")
-            if (turn.ended_reason is not None and turn.tool_call_made is False
-                    and turn.proc.returncode == 0 and not turn.proc.timed_out
-                    and not turn.cancelled):
-                # A finished turn (the model answered with no tool call), not one a bound or
-                # a transport error ended before any call.
-                return (f"the endpoint returned no tool call (stop reason: "
-                        f"{turn.ended_reason}): nothing your reply said reached your tree")
-            return None
-
-        @staticmethod
         def ended_note(findings: str | None, turn: "Conductor._WorkshopTurn") -> str | None:
-            """`findings` with the bound that ended the lineage, when one did, and the host
-            loop's note on an HTTP launch (`loop_note`) BEFORE the document's own findings."""
-            note = Conductor._WorkshopLineageMachine.loop_note(turn)
-            if note is not None:
-                findings = f"{note}\n{findings}" if findings else note
+            """`findings` with the bound that ended the lineage, when one did."""
             if turn.ended_by is None:
                 return findings
             return (f"{findings}\n(the lineage ended by {turn.ended_by}; the tree was taken as "
@@ -8717,7 +8439,7 @@ class Conductor:
                 ("pure_context_assembly_failed", _leaf_assembly_detail(exc)), 1)
         runner_host_authored = spec.runner_host_authored(refs)
         exemplar = self._resolve_exemplar(refs) if spec.wants_exemplar else None
-        warm_capable = entry.supports(CAP_WARM_RESUME) or bool(getattr(entry, "is_http", False))
+        warm_capable = entry.supports(CAP_WARM_RESUME)
         per_attempt: list[dict[str, Any]] = []
         #: The open lineage the next turn resumes, and the session it resumes.
         lineage: Conductor._WorkshopLineage | None = None
@@ -9777,12 +9499,10 @@ class Conductor:
                                 f"re-run test_bwrap_simulation.CodexReadingLeafCliTests, "
                                 f"MR5-e)")[:1000]
                     accepted_verdict = None
-            if ((proc.timed_out or turn.truncated)
+            if (proc.timed_out
                     and not (accepted_verdict is not None
                              and spec.status_of(accepted_verdict) == "fail")):
-                # A reading launch its BOUND ended (`lineage_timeout` / `leaf_timeout`) — or,
-                # on an HTTP lineage, whose last reply was CUT at the output limit, so its last
-                # action never reached the tree (issue #534 PR-J3-b) — is an
+                # A reading launch its BOUND ended (`lineage_timeout` / `leaf_timeout`) is an
                 # UNFINISHED review unless its tree holds a schema-valid `fail` (accepted: it
                 # routes to a repair or an escalation, never to a certification). Anything
                 # else — a `pass`, valid or not, or no document — is not accepted and not
@@ -9797,11 +9517,8 @@ class Conductor:
                 unfinished_review = True
                 accepted_verdict = None
                 category = spec.schema_category
-                ended_how = ("its last reply was cut at the output limit"
-                             if turn.truncated and not proc.timed_out
-                             else "the session was ended by its bound")
                 findings = machine.ended_note(
-                    f"{ended_how} before the review finished, and "
+                    f"the session was ended by its bound before the review finished, and "
                     f"{output} {held}: an unfinished review certifies nothing, so the review "
                     f"is run again from the seeds alone"[:1000], turn)
 
@@ -9946,12 +9663,6 @@ class Conductor:
                                                    WORKSHOP_ROLLOUT_UNREADABLE)
                               and attempt < MAX_BUNDLE_REPAIR_TURNS)
             if not can_repair:
-                if unfinished_review and turn.truncated:
-                    # An HTTP reading launch whose cut last reply exhausted the budget: no bound
-                    # ended its lineage (rc 0, not timed out), and nothing continues it — the
-                    # reviewer's machine starts empty — so it is ended and its conversation
-                    # forgotten, as `after_transport` does on the re-run path.
-                    machine.after_transport()
                 # Terminal: record verdict_meta with THIS (final) attempt's category/excerpt for the
                 # outer route (classify_failure's verdict table). `category`/`this_excerpt` are used
                 # rather than the `last_*` repair carriers: on a transport terminal the carriers were
@@ -10186,15 +9897,6 @@ class Conductor:
 
     # -- substep outcome (deterministic, reads canonical artifacts) -----------
 
-    def _declared_api_key_env_names(self) -> frozenset[str]:
-        """Every environment-variable NAME the loaded configuration declares as holding an
-        API key — across all entries, not just the one being launched. A leaf is entitled
-        to at most its own, so the rest are credentials this launch did not choose."""
-        cfg = self.llm_config
-        names = {(cfg.defaults.api_key_env or "").strip()}
-        names.update((e.api_key_env or "").strip() for e in cfg.entries.values())
-        return frozenset(n for n in names if n)
-
     def _child_env(self, child_arid: str,
                    entry: ResolvedLeafEntry | None = None) -> dict[str, str]:
         entry = entry if entry is not None else self.entry_for(None, None)
@@ -10208,14 +9910,6 @@ class Conductor:
         # of a leaf's environment, adding only the per-run values below.
         from tools.orchestration_runtime import leaf_env_from
         env = leaf_env_from(self.env)
-        # A name the configuration DECLARES as an `api_key_env` holds a credential — the
-        # file has said so — and the filter cannot know that: `SPEC2SCIENCE_*` is passed by
-        # prefix, so an operator who named their key `SPEC2SCIENCE_..._KEY` would have it
-        # forwarded to every leaf and, for a CLI leaf, written verbatim into the persisted
-        # `sandbox_profiles/<arid>.json`. Drop every declared key name here; the ONE entry
-        # that is entitled to its own gets it back in the HTTP branch below.
-        for declared in self._declared_api_key_env_names():
-            env.pop(declared, None)
         env["SPEC2SCIENCE_ORCHESTRATION_ID"] = self.orchestration_id
         # Codex assigns a thread id internally, so stdout-based discovery can
         # race its first hook.  The hook command inherits this immutable parent
@@ -10256,20 +9950,6 @@ class Conductor:
         # is the one `record_launch` PREPARED and the bwrap profile `--setenv`s
         # (`_prepare_codex_workshop_lineage`). A conflict between the two host values is
         # refused at preflight (`_probe_codex_home_writable`); this launch reads neither.
-        elif entry.is_http:
-            # An HTTP leaf's credential is named BY THE ENTRY (`api_key_env`), so the
-            # allowlist cannot enumerate it — the configuration file chooses the name. It
-            # is forwarded under exactly that name and no other, which is why a stranger
-            # `*_API_KEY` sitting in the operator's environment does not travel: only the
-            # declared one does. Absent from the host -> absent here, and
-            # `llm_http_leaf._api_key` already fails closed naming the variable
-            # (`missing_api_key`). It is never rendered into a bwrap profile: an HTTP leaf
-            # has no sandbox profile, so this value is persisted nowhere.
-            key_name = (entry.api_key_env or "").strip()
-            if key_name:
-                key_value = self.env.get(key_name)
-                if isinstance(key_value, str) and key_value:
-                    env[key_name] = key_value
         return env
 
     def read_case_ids(self, refs: NodeRefs) -> tuple[str, ...]:
@@ -14796,7 +14476,7 @@ class Conductor:
 
         The pure loops already relaunch in place for a usage limit; this extends the same shape
         to the tags the repo classifies as transient (`_RETRYABLE_LEAF_INFRA_TAGS` — a rate
-        limit, an overloaded provider, a dropped connection). Without it one 429 from an HTTP
+        limit, an overloaded provider, a dropped connection). Without it one 429 from a provider
         endpoint, or one dropped CLI connection, fail-closes a run that has already paid for
         every earlier phase.
 
@@ -14841,7 +14521,7 @@ class Conductor:
         dead leaf's own provider (`entry`) for the exhausted window's reset instant, and the
         wait is that instant plus `USAGE_RESET_MARGIN_SECONDS`. Every case with no usable
         instant falls back to `USAGE_LIMIT_WAIT_SCHEDULE_SECONDS[waits_done]`, and the event
-        names why (`fallback_reason`): the reader's own failure (`no_source`, `probe_failed`,
+        names why (`fallback_reason`): the reader's own failure (`probe_failed`,
         `no_exhausted_window`), or a bound this method applies — `instant_past`, or
         `instant_beyond_cap` when the wait would exceed `MAX_USAGE_RESET_WAIT_SECONDS`. Either
         kind of wait spends one of the `MAX_USAGE_LIMIT_WAITS`, so a credits stop the reset
@@ -14853,7 +14533,7 @@ class Conductor:
         did not carry. `evidence` is the classifier's own line (`infra_error[1]`), emitted
         verbatim as `leaf_transient_retry` does — and with the same residual: on the codex
         transport that line is `json.dumps` of a parsed JSONL event, so an escaped lone
-        surrogate in it would reach `emit` as a real one (the claude and HTTP transports hand
+        surrogate in it would reach `emit` as a real one (the claude transport hands
         over decoded process output, where it cannot). Flag off emits nothing and asks no
         provider: the caller falls through to the transient branch, which does not retry this
         tag, and the death stays terminal for a manual `--resume`. The declined event carries
@@ -14894,8 +14574,8 @@ class Conductor:
 
     def _credential_identity(self, entry: Any) -> tuple[int, int] | None:
         """`(st_dev, st_ino)` of the operator credential file a workshop launch of `entry`
-        binds (`orchestration_runtime.workshop_credential_source`), or None: for an HTTP entry
-        (no file is bound; nothing is stat'ed) and when the file cannot be stat'ed.
+        binds (`orchestration_runtime.workshop_credential_source`), or None when
+        the file cannot be stat'ed.
 
         The identity is the inode, not the mtime (issue #616): the leaf's own refresh writes in
         place onto the shared inode and moves its mtime while host and leaf still agree, so an
@@ -14906,8 +14586,6 @@ class Conductor:
         `_sleep_backoff` so tests replace it."""
         from tools import orchestration_runtime
         source = orchestration_runtime.workshop_credential_source(self._workshop_backend(entry))
-        if source is None:
-            return None
         try:
             st = os.stat(source)
         except OSError:
@@ -14932,8 +14610,6 @@ class Conductor:
         text. Checks, in order, each decline naming its reason on
         `leaf_stale_credential_relaunch_declined`:
           - `budget_spent`: `relaunches_done` reached the budget;
-          - `no_credential_file`: the entry's family binds no file (an HTTP entry, decided by
-            family, not by the identity);
           - `credential_file_missing`: the launch identity (`turn.credential_identity`) or the
             current one is None — the file could not be stat'ed at launch, or is gone or
             unreadable now (`identity_at_launch` / `identity_now` say which half);
@@ -14954,7 +14630,6 @@ class Conductor:
         Called by the producer and reviewer loops only. The failure diagnostician
         (`_diagnose_turn`) launches once with no retry of any kind, and a stale death there
         stays terminal."""
-        from tools import orchestration_runtime
         tag, evidence = infra_error
         assert tag == "llm_auth_expired"
         identity_at_launch = turn.credential_identity
@@ -14964,9 +14639,6 @@ class Conductor:
         identity_now: tuple[int, int] | None = None
         if relaunches_done >= MAX_STALE_CREDENTIAL_RELAUNCHES:
             reason = "budget_spent"
-        elif orchestration_runtime.workshop_credential_source(
-                self._workshop_backend(entry)) is None:
-            reason = "no_credential_file"
         else:
             identity_now = self._credential_identity(entry)
             if identity_at_launch is None or identity_now is None:
@@ -14996,12 +14668,7 @@ class Conductor:
         filtered environment; `tools/usage_reset.py` owns the per-provider readers, so no
         provider name is spelled here. The WHOLE body is guarded: a raise here — after the dead
         attempt is already finalized — must read as `probe_failed`, the schedule fallback, not crash the
-        run. A provider that declares no reader is answered before the environment is built,
-        so its reading is `no_source` rather than whatever building a probe it will never run
-        might raise."""
-        unsourced = usage_reset.no_source_reading(entry.provider)
-        if unsourced is not None:
-            return unsourced
+        run."""
         try:
             model = entry.model.strip() if entry.model_declared else ""
             env = self._child_env(child_arid, entry)
@@ -15094,9 +14761,6 @@ class Conductor:
         """Write the leaf process stdout/stderr to the child's dialogs dir."""
         dialogs = self._dialogs_dir(child_arid)
         dialogs.mkdir(parents=True, exist_ok=True)
-        # A redacted copy takes the place of stdout when the transport supplied one: the
-        # validators need the true document, the artifact must not hold the API key.
-        stdout_text = proc.persist_stdout if proc.persist_stdout is not None else proc.stdout
         # `backslashreplace`, because persisting a leaf's own output must never be able
         # to fail on leaf-controlled text. On the codex path `proc.stdout` is the
         # agent_message pulled through `json.loads`, which materializes an escaped
@@ -15107,7 +14771,7 @@ class Conductor:
         # the bundle-repair loop that exists to handle exactly such a reply never runs.
         # The pure loops' own surrogate guards are downstream of this point.
         (dialogs / f"{prefix}.stdout.log").write_text(
-            stdout_text or "", encoding="utf-8", errors="backslashreplace")
+            proc.stdout or "", encoding="utf-8", errors="backslashreplace")
         (dialogs / f"{prefix}.stderr.log").write_text(
             proc.stderr or "", encoding="utf-8", errors="backslashreplace")
         # Codex: `stdout` above is only the extracted final message, so the event stream
@@ -16408,18 +16072,16 @@ class Conductor:
         raises (`escalate` folds it); None when no launch happened.
 
         A READING workshop leaf (issue #534 PR-J4-a): a cold lineage of its own seeded with
-        `diagnosis.json`, one launch through `_spawn_workshop_turn` (no endpoint; on an HTTP
-        entry the host loop with the reader tools), then the directive read from the snapshot's
+        `diagnosis.json`, one launch through `_spawn_workshop_turn` (no endpoint), then the directive read from the snapshot's
         `directive.json`. A launch that did not FINISH — killed at a bound (`timed_out`; the
         lineage's `ended_by`), a leaf that died (a nonzero exit), a CLI envelope marked
-        `is_error`, an HTTP reply cut at the output limit (`truncated`), a codex launch that
+        `is_error`, a codex launch that
         read past its budget or whose rollout cannot be read (`_codex_cut_reads`) — does NOT
         route the phase, and its tree is not read: the judges' "tree wins" rule is theirs because their
         document is gated downstream, and a directive selects reopen / revoke targets that
         nothing gates. Decided on the turn, BEFORE `assemble`, which reads the tree of a
         timed-out leaf. The lineage is left as an accepted judge's is — its record names the
-        launch (`last_launch`), and a bound or a dead leaf ended it in the turn's tail — and an
-        HTTP conversation is dropped: nothing continues it. A `ValueError` escaping the turn's
+        launch (`last_launch`), and a bound or a dead leaf ended it in the turn's tail. A `ValueError` escaping the turn's
         TAIL after the leaf ran (a lineage record the tail cannot read) is the residual the
         two loops share. No retry of any kind runs here: an `llm_auth_expired` death on a
         replaced credential file stays terminal (`_stale_credential_relaunch` is the producer
@@ -16444,15 +16106,12 @@ class Conductor:
             except ValueError:
                 pass
             raise
-        finally:
-            self._drop_workshop_http_history(lineage.paths.lineage_id)
         if wturn is None:
             # A COLD launch never finds its home gone (`_spawn_workshop_turn` returns None for a
             # warm one alone); handled rather than asserted, as a diagnosis that did not happen.
             return None
         proc = wturn.proc
         finished = not (proc.timed_out or proc.returncode != 0 or wturn.ended_by is not None
-                        or wturn.truncated
                         or getattr(wturn.envelope, "is_error", None) is True)
         if finished and lineage.paths.backend == "codex":
             # A codex launch that exited cleanly may still have reasoned over a read that

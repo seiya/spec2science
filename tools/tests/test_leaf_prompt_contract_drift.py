@@ -23,7 +23,7 @@ historical pin. The assertions catch three drift directions:
 The pin set is deliberately NARROW (a churn magnet if widened): the launch template files and the
 fragment files composed into them, the two workshop system prompts (the `--system-prompt`
 strings), the leaf-read tables that sit in code (the `<tool_surface>` rows, the cut-read
-and schema-repair scope paragraphs, the repair prompt's document fence, the verdict-repair slots, the codex reading helper, the HTTP file-tool declarations),
+and schema-repair scope paragraphs, the repair prompt's document fence, the verdict-repair slots, the codex reading helper),
 and — since issue #143 — the `#### Severity of a finding` slice of
 `docs/workflow/phases/phase_02_generate.md`, which the reviewer is seeded verbatim. (The checks-ABI
 constants and the §1-4 slice of the checks-module contract were members until issue #589 deleted
@@ -1285,7 +1285,12 @@ PINNED: dict[str, str] = {
     # leaf-122 (issue #805): the model reviewer's range exemption covers the integer range of a
     # stated expression, a refusal condition included, where the source computes it as the spec
     # writes it and the spec says nothing of how its overflow is handled.
-    "leaf-122": "066cfabae616c97b70f89e9ecbb0993139404fafd4f5face045e033b25ec0116",
+    # leaf-122 re-pinned in place by issue #816: the HTTP providers' tool-surface rows and file-tool
+    # declarations left with them. No text a claude or codex leaf reads changed, so neither this
+    # version nor a reader one moves (the same holds for the reader pins below). The digest it
+    # shipped with at 61b1391c:
+    "leaf-122@61b1391c": "066cfabae616c97b70f89e9ecbb0993139404fafd4f5face045e033b25ec0116",
+    "leaf-122": "29644f14dd5dbbc5a9bf19d13ae77472e9cacfed5ff7b3bf3d9258779add4a67",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1312,7 +1317,8 @@ PINNED_READER: dict[str, str] = {
     # compile-verify-9 (issue #750 PR-3): `workshop_compile_verify.txt` points at the two parts of
     # the split phase contract the reviewer is seeded, `phase_01_compile_verify.md` and
     # `phase_01_compile_ir_schema.md`, and says the gates' checks are in a part it is not seeded.
-    "compile-verify-9": "821d47d73a75adb229ac867418ca7f320ea521b74dac709fd3a4c4805292c9f5",
+    "compile-verify-9@61b1391c": "821d47d73a75adb229ac867418ca7f320ea521b74dac709fd3a4c4805292c9f5",
+    "compile-verify-9": "273d0da0321325cd71e058ccaefd1776287dcb87184097f0a362e498a862ff41",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
@@ -1425,7 +1431,8 @@ PINNED_READER: dict[str, str] = {
     # key moves. The
     # digest it shipped with, last live at 1eb9a1c3:
     "generate-verify-18@1eb9a1c3": "e7e33401d5102ee1235a24014cd785bfb19a130aec1d4f69c4bbc1baf687a665",
-    "generate-verify-18": "d48796cf460b39db79336b66f6efa7e171b17f3501691f73383ba456b8d71cf3",
+    "generate-verify-18@61b1391c": "d48796cf460b39db79336b66f6efa7e171b17f3501691f73383ba456b8d71cf3",
+    "generate-verify-18": "c480f332db4398542257525e2fe707a84408a93e64be82d946c7321c5551f238",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
@@ -1446,7 +1453,8 @@ PINNED_READER: dict[str, str] = {
     # whitespace wherever JSON does, in any key order, refuses no byte of a key
     # but `\`, and says exactly when `__read_case` refuses; an overflow of an array's extent or
     # element count is no stated-refusal finding.
-    "harness:generate-verify-harness-21": "8caed7104022cdd9e0a2273cdcfdf0abc573ccc61570f8f12347afe6b6208763",
+    "harness:generate-verify-harness-21@61b1391c": "8caed7104022cdd9e0a2273cdcfdf0abc573ccc61570f8f12347afe6b6208763",
+    "harness:generate-verify-harness-21": "1de16de0d8f53f7976faa7092b1781b436f00f12189e9314cfaeb8bc5091c513",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",
@@ -1501,8 +1509,8 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
             **{str(path.relative_to(tpl_dir)): path.read_text(encoding="utf-8")
                for path in sorted((tpl_dir / "parallel_combination").glob("*.txt"))},
         },
-        # The two system prompts a workshop leaf runs under (`--system-prompt` on claude; the
-        # system block of an HTTP request), by kind.
+        # The two system prompts a workshop leaf runs under (`--system-prompt` on claude),
+        # by kind.
         "system_prompts": {"producing": leaf_contract.WORKSHOP_SYSTEM_PROMPT,
                            "reading": leaf_contract.WORKSHOP_READER_SYSTEM_PROMPT},
         # The `<tool_surface>` rows, per provider and kind: the one sentence of a launch prompt
@@ -1522,9 +1530,6 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # The codex reading helper, a seed every codex reading tree carries and the leaf runs.
         "codex_read_helper": [leaf_contract.CODEX_READ_HELPER_NAME,
                               leaf_contract.CODEX_READ_HELPER_TEXT],
-        # The five file tools an HTTP workshop leaf is declared: their names, descriptions and
-        # schemas are what the model reads.
-        "http_file_tool_declarations": list(leaf_contract.HTTP_FILE_TOOL_DECLARATIONS),
         # The severity-rubric SLICE of phase_02_generate.md (issue #143): since `pure-25` the `#### Severity of a finding` subsection is
         # inlined verbatim into the reviewer's prompt and is the sole rule for the
         # `issue_severity` a verdict carries, so it is a leaf INPUT, not a document the leaf
@@ -1674,7 +1679,6 @@ _EVERY_READER: frozenset[str] = frozenset({
     "doc_fence",
     "verdict_repair_slots",
     "codex_read_helper",
-    "http_file_tool_declarations",
 })
 _FRAGMENT_READER = {"generate_verify.txt": "generate",
                     "generate_verify_harness.txt": "generate.harness"}
@@ -1791,8 +1795,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
             f"({len(_TEMPLATE_FILES)} workshop_*.txt templates, a fragment file under "
             "prompt_templates/backends/, the two workshop system prompts, a <tool_surface> row, "
             "the cut-read or schema-repair scope paragraph, the document fence, the "
-            "verdict-repair slots, the codex reading helper, the HTTP "
-            "file-tool declarations, the language backends' gate-guard section, "
+            "verdict-repair slots, the codex reading helper, the language backends' gate-guard section, "
             "runner-output binding or exemplar note, or an inlined document slice — "
             "phase_02_generate.md's severity rubric, "
             "the whole of RUNNER_OUTPUT_CONTRACT.md, or the fixed text of "
@@ -1961,7 +1964,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
     def test_each_member_class_of_the_union_moves_the_digest(self) -> None:
         """Issue #534 PR-J4-b's union: each class of leaf-read text — a template (the escalate
         diagnostician's), a fragment file, a document slice, a tool-surface row, a system
-        prompt, the codex reading helper, an HTTP tool declaration and a
+        prompt, the codex reading helper and a
         gate-guards section — is witnessed by changing it and watching the digest move."""
         from unittest import mock
         base = _digest()
@@ -1992,8 +1995,6 @@ class PurePromptContractDriftTests(unittest.TestCase):
                     leaf_contract, "WORKSHOP_READER_SYSTEM_PROMPT", "changed")),
                 ("codex reading helper", mock.patch.object(
                     leaf_contract, "CODEX_READ_HELPER_TEXT", "changed")),
-                ("HTTP tool declarations", mock.patch.object(
-                    leaf_contract, "HTTP_FILE_TOOL_DECLARATIONS", ({"name": "changed"},))),
                 ("cut-read paragraph", mock.patch.object(
                     ort, "WORKSHOP_CUT_READ_SCOPE_PARAGRAPH", "changed")),
                 ("schema-repair scope paragraph", mock.patch.object(

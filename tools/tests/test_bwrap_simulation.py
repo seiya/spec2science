@@ -1915,51 +1915,6 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         self.assertTrue((run_dir / "restart" / "escape_attempted").exists())
         self.assertFalse((run_dir / "escape").exists())
 
-    def test_the_http_host_loop_runs_the_real_operations(self) -> None:
-        """Issue #534 PR-J3-b, MH2's bwrap row: an HTTP workshop leaf's host loop
-        (`llm_workshop_loop.run_workshop_loop`) answers a scripted Messages-API reply's
-        `derive` and `compile` calls through `run_wrapper_op` on this REAL context — so the
-        compile is the row-2 sandboxed one — and its `read_file` on the tree; every result
-        goes back in one message."""
-        import time as _time
-        from types import SimpleNamespace
-
-        from tools.llm_workshop_loop import LoopHistory, file_tool, run_workshop_loop
-        from tools.leaf_contract import HTTP_FILE_TOOL_DECLARATIONS, HTTP_FILE_TOOLS
-        from tools.tests.http_stand_ins import tool_use
-        from tools.workshop_mcp import TOOL_DEFINITIONS
-
-        api = ScriptedMessagesApi([
-            ([tool_use("t1", "derive", {}), tool_use("t2", "compile", {}),
-              tool_use("t3", "read_file", {"path": "x_model.f90", "max_lines": 2})],
-             "tool_use"),
-            ([{"type": "text", "text": "done"}], "end_turn")])
-        self.addCleanup(api.close)
-        tools = [*HTTP_FILE_TOOL_DECLARATIONS,
-                 *({"name": op, "description": TOOL_DEFINITIONS[op]["description"],
-                    "input_schema": TOOL_DEFINITIONS[op]["inputSchema"]}
-                   for op in self.ww.WRAPPER_OPS)]
-
-        def call_tool(name: str, args: dict) -> dict:
-            if name in HTTP_FILE_TOOLS:
-                return file_tool(self.paths.tree, self.ctx.reserved_names, name, args)
-            return self.ww.run_wrapper_op(self.ctx, name, args)
-
-        entry = SimpleNamespace(provider="anthropic_api", model="m", base_url=api.base_url,
-                                api_key_env="K", timeout_s=None, max_output_tokens=None,
-                                stream=True, effort="")
-        result = run_workshop_loop(
-            entry, system="S", history=LoopHistory(), prompt="P", tools=tools,
-            call_tool=call_tool, deadline=_time.monotonic() + 600, deadline_name="d",
-            env={"K": "placeholder"})
-        self.assertEqual(result.ended, "end_turn", result)
-        derive, compiled, read = [json.loads(r["content"]) for r in api.tool_results()]
-        self.assertTrue(derive["ok"], derive)
-        self.assertTrue(compiled["ok"], compiled)
-        self.assertEqual(compiled["binaries"], ["x_runner"])
-        self.assertEqual(read["text"], "module x_model\n  use dep_model, only: dep_twice")
-        self.assertEqual(self.wt.read_lineage_record(self.paths)["wrapper_calls_used"], 2)
-
     def test_the_operations_build_and_run_a_bundle_that_reaches_nothing_else(self) -> None:
         import socket
 
@@ -2247,8 +2202,7 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
 
 
 
-# The Messages-API stand-in the real claude CLI talks to here moved to `http_stand_ins`
-# (issue #534 PR-J3-b), where the HTTP workshop leaf's host loop tests use it too.
+# The Messages-API stand-in the real claude CLI talks to here is in `http_stand_ins`.
 _ScriptedApi = ScriptedMessagesApi
 
 
