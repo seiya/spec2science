@@ -2821,7 +2821,13 @@ PINNED_EXECUTE: dict[str, str] = {
     # suite check is handed whether the leaf writes the runner. A node without a suite, or
     # with one that declares no driver, is scored as before; no node declared a suite at main
     # 115bd93f, so no record it certified is computed differently.
-    "execute-28": "169aaf41a5592400fe91cb2cb5704ff9d7d303f997eb814c36d07a4a3380501a",
+    # The digest `execute-28` shipped with at 0c76f157:
+    "execute-28@0c76f157": "169aaf41a5592400fe91cb2cb5704ff9d7d303f997eb814c36d07a4a3380501a",
+    # execute-28 re-pinned in place by issue #820: `tools/primary_evidence.py` `state_shape_of`
+    # selects the captured arrays of a rank by their declared rank. It is read when a verdict
+    # loads its captures and by no writer of a case file. (`execute_tuple()` against main
+    # 0c76f157's: the `tools/primary_evidence.py` row and no other.)
+    "execute-28": "e76d19ec9852a2a30a9aa6d8c22c732d94532eee59e23a6cdc2abf27ef758dae",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3179,7 +3185,17 @@ PINNED_VERDICT: dict[str, str] = {
     # `private_verify.json` is absent while the key binds a suite, is not a pass, or names a
     # suite other than the key's (`_private_verify_blocker`, a new row). (New on this branch,
     # so re-pinned in place by its review rounds.)
-    "verdict-25": "53b710fb45ab260b02625a88d854dc1edb07963c66a60e5f34f4d8b4f7e45da4",
+    # The digest `verdict-25` shipped with at 0c76f157:
+    "verdict-25@0c76f157": "53b710fb45ab260b02625a88d854dc1edb07963c66a60e5f34f4d8b4f7e45da4",
+    # verdict-25 re-pinned in place by issue #820, for the change its execute-28 entry
+    # describes: a captured array of no element no longer gives its shape to a rank it is not
+    # declared of. It moves the record of a case with a zero extent alone, where it admits
+    # what was refused.
+    # Measured over the 1454 runs with a `verdict.json` of the sample and SCALE Projects, main
+    # 0c76f157's evaluator against this one: none of the 78,218 records differs (2 runs raise
+    # the same message at both). (`verdict_tuple()` against main 0c76f157's: the
+    # `tools/primary_evidence.py` row and no other.)
+    "verdict-25": "fa46594ef2add22bb7d46cedd24d31597dbbe1e0d61a68c696e2d67cd067b4a9",
 }
 
 
