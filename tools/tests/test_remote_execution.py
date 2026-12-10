@@ -888,8 +888,8 @@ class RefusalTests(unittest.TestCase):
 
     def test_a_program_that_did_not_start_is_the_hosts_failure(self) -> None:
         """126 / 127: a missing interpreter, a missing shared library at the site, a program
-        `timeout` could not execute. The stderr tail is in the message (`timeout`'s own line names itself;
-        whether it names the program is the implementation's)."""
+        `timeout` could not execute. The stderr tail is in the message (`timeout`'s own line
+        names itself; whether it names the program is the implementation's)."""
         loader = "#!/bin/sh\necho 'error while loading shared libraries' >&2\nexit 127\n"
         for body, rc, tail in (("#!/nonexistent/interpreter\n", "12[67]", "timeout: "),
                                (loader, "127", "error while loading shared libraries"),

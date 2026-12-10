@@ -677,7 +677,7 @@ class RunConfigurationTest(unittest.TestCase):
     def test_kept_names_the_restart_points_that_read(self) -> None:
         """A restart point a kill cut short is on disk and is no restart point
         (`--restart-from` refuses it), so `kept` leaves it out and keeps the ones before it
-        (Codex, review round 2). A capture directory whose mode forbids listing gives None,
+        (Codex, review round 2). A capture directory that cannot be read gives None,
         so the record is still written (a reviewer's `PermissionError`, round 2). Kills:
         listing the names without reading them; dropping the `OSError` branch."""
         snaps = capture_store.snapshot_dir(self.tmp / "cut")
@@ -687,12 +687,11 @@ class RunConfigurationTest(unittest.TestCase):
         (points / "m0__4.json").write_text('{"u": [1.0], "st')
         self.assertEqual(rc.kept_records(self.tmp / "cut", "m0", "json"),
                          {"restart_points": [2], "series": {"rows": 0, "last_step": None}})
-        if os.geteuid() != 0:   # root lists a directory whatever its mode
-            points.chmod(0o644)
-            try:
-                self.assertIsNone(rc.kept_records(self.tmp / "cut", "m0", "json"))
-            finally:
-                points.chmod(0o755)
+        # Raised here rather than provoked by a mode: `Path.is_file` answers False on a
+        # `PermissionError` since Python 3.14.
+        with mock.patch.object(capture_store.store("json"), "restart_point_steps",
+                               side_effect=PermissionError("restart_point")):
+            self.assertIsNone(rc.kept_records(self.tmp / "cut", "m0", "json"))
 
     def test_a_timed_out_run_records_what_it_kept(self) -> None:
         """A run killed at the timeout after committing restart points records them in
