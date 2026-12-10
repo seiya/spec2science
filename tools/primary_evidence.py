@@ -1245,11 +1245,16 @@ def coordinate_arrays(schema: dict[str, Any], inputs: Any,
     return out
 
 
-def state_shape_of(captures: dict[str, Any], rank: int) -> tuple[int, ...] | None:
-    """The one shape every captured array of ``rank`` has, or None when there is none or
-    they disagree."""
-    shapes = {np.shape(v) for v in captures.values() if np.ndim(v) == rank}
-    return next(iter(shapes)) if len(shapes) == 1 else None
+def state_shape_of(captures: dict[str, Any], variables: dict[str, list[str]],
+                   rank: int) -> tuple[int, ...] | None:
+    """The one shape every captured array DECLARED of ``rank`` (``variables``:
+    `schema_variables`) has, or None when there is none, they disagree, or the one they have is
+    of another rank: an array of no element is read without the extents after its zero
+    (`_load_capture`: `[3, 0, 3]` as `(3, 0)`), so its shape is not known."""
+    shapes = {np.shape(captures[name]) for name, dims in variables.items()
+              if len(dims) == rank and name in captures}
+    shape = next(iter(shapes)) if len(shapes) == 1 else None
+    return shape if shape is not None and len(shape) == rank else None
 
 
 def _state_shaped_derived(derived: Any, shape_of: Callable[[int], tuple[int, ...] | None],
@@ -1528,13 +1533,14 @@ def load_case_env(run_dir: Path, case: dict[str, Any], schema: dict[str, Any],
     final = _load_capture(captures, capture_store.FINAL, case_id, None, variables, tv,
                           empty_state=empty_state, zero_extent=zero)
     rank = state_rank(schema)
-    shape = state_shape_of(final, rank)
-    if shape is not None and initial is not None and state_shape_of(initial, rank) != shape:
+    shape = state_shape_of(final, variables, rank)
+    if (shape is not None and initial is not None
+            and state_shape_of(initial, variables, rank) != shape):
         raise PrimaryEvidenceError(
             f"{case_id}: the initial and final captures disagree on the state shape")
 
     def shape_of(r: int) -> tuple[int, ...] | None:
-        return state_shape_of(final, r)
+        return state_shape_of(final, variables, r)
 
     ranks = frozenset({rank, *coordinate_ranks(schema).values()})
     return CaseEnv(case_id=case_id, initial=initial, final=final, inputs=inputs,

@@ -527,6 +527,52 @@ class EvaluationTest(unittest.TestCase):
         with self.assertRaisesRegex(pe.PrimaryEvidenceError, "empty array"):
             pe._reducible("max", np.zeros((4, 0)))
 
+    def test_a_zero_extent_array_gives_no_shape_to_another_rank(self) -> None:
+        """Issue #820: a capture of extents `[3, 0, 4]` is read as `[[], [], []]`, shape `(3, 0)`;
+        its declared rank is 3, so it is not the shape of rank 2, and what loads is the case a
+        correct refusal leaves. Kills: `state_shape_of` selecting by the rank an array was read
+        with (`bare` raises "count 0 on axis 0 does not match"), dropping an array read
+        with another rank instead of leaving its rank without a shape (`beside` raises: `b` alone
+        would give rank 2 its shape), giving a rank a shape of another length (`bare`: `u`
+        alone gives rank 3 `(3, 0)`), and leaving every rank without a shape once one array is
+        read with another rank (the last row: `b`, whole, is the shape of rank 2)."""
+        coords = [{"name": n, "axis": axis, "rank": rank, "count": f"inputs.grid.{count}",
+                   "length": 1.0, "placement": "cell_center"}
+                  for n, axis, rank, count in (("x", 1, 3, "nx"), ("fx", 0, 2, "nx"),
+                                               ("fy", 1, 2, "ny"))]
+
+        def coordinate_shapes(nx: int, ny: int, *, beside: bool = False) -> dict[str, tuple]:
+            run = _RunDir()
+            self.addCleanup(run.cleanup)
+            state = {"u": np.zeros((3, nx, ny)).tolist(), "f": np.zeros((nx, ny)).tolist(),
+                     "g": 0.0, "t": 0.0}
+            variables = [{"name": "u", "shape_expr": "[ncomp, nx, ny]"},
+                         {"name": "f", "shape_expr": "[nx, ny]"},
+                         {"name": "g", "shape_expr": "scalar"}]
+            if beside:
+                state["b"] = np.zeros((ny, ny)).tolist()
+                variables.append({"name": "b", "shape_expr": "[ny, ny]"})
+            run.write("z", initial=state, final=state)
+            case = _case("z")
+            case["inputs"]["grid"].update(nx=nx, ny=ny)
+            schema = {"variables": variables, "coordinates": coords,
+                      "time_variable": "t", "time_shape_expr": "scalar"}
+            env = pe.load_case_env(run.root, case, schema, empty_state=True,
+                                   output_format="json")
+            self.assertEqual(pe.evaluate(pe.parse_expr("final.g"), env), 0.0)
+            return {name: arr.shape for name, arr in env.coordinates.items()}
+
+        self.assertEqual(np.shape(np.zeros((3, 0, 4)).tolist()), (3, 0))
+        bare = {"x": (1, 0, 1), "fx": (0, 1), "fy": (1, 4)}
+        self.assertEqual(coordinate_shapes(0, 4), bare)
+        self.assertEqual(coordinate_shapes(0, 4, beside=True), bare)
+        # a trailing zero is spelled, so every rank has its shape
+        self.assertEqual(coordinate_shapes(4, 0),
+                         {"x": (3, 4, 0), "fx": (4, 0), "fy": (4, 0)})
+        self.assertEqual(pe.state_shape_of(
+            {"u": np.zeros((3, 0)), "b": np.zeros((4, 4))},
+            {"u": ["ncomp", "nx", "ny"], "b": ["ny", "ny"]}, 2), (4, 4))
+
     def test_a_one_cell_state_reduces_over_its_own_extents(self) -> None:
         """Issue #589 PR-3: a case at the smallest valid grid. The extent-1 refusal is for a field
         the coordinates did not expand, and a field of the state's own shape is the state's."""
