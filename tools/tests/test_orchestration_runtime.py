@@ -20468,6 +20468,16 @@ class MultiProviderPreflightTests(unittest.TestCase):
     `record_launch` consult. A payload without the map is a pre-#28 preflight and every gate
     must behave exactly as it did."""
 
+    def setUp(self) -> None:
+        # The codex launches below prepare a lineage home, which binds the operator's
+        # `auth.json`: a temporary one here (CI has none).
+        auth_home = tempfile.TemporaryDirectory(prefix="spec2science-test-codex-cred-")
+        self.addCleanup(auth_home.cleanup)
+        (Path(auth_home.name) / "auth.json").write_text("{}\n", encoding="utf-8")
+        env = patch.dict(os.environ, {"CODEX_HOME": auth_home.name, "SPEC2SCIENCE_HOME": ""})
+        env.start()
+        self.addCleanup(env.stop)
+
     def _config(self, tmp: Path, text: str) -> Path:
         """Write `text` as the run's configuration, completed by `workshop_yaml` (every LLM
         substep entry and its bounds, issue #534 PR-J4-b): this class's subject is the
