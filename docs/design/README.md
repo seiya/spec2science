@@ -24,6 +24,7 @@ This index classifies every note under `docs/design/` by one status word and poi
 | `leaf_must_read_restructure.md` | superseded | Z4 ([issue #171](https://github.com/seiya/spec2science/issues/171)), then issue #534 PR-J4-b |
 | `producer_workshop_leaf.md` | landed | — |
 | `simplification_program.md` | landed | — |
+| [`three_phase_workflow.md`](three_phase_workflow.md) | proposed | [issue #816](https://github.com/seiya/spec2science/issues/816) |
 | `z4_enforcement_retirement.md` | landed | — |
 | `check_inventory_643/` | record | — (step 3 is final; its `README.md` records the decision on the residual, [issue #740](https://github.com/seiya/spec2science/issues/740)) |
 | `workflow_scaling_redesign.md` | proposed | `TODO.md` ("No test kind compares a node with its previously certified version"); the rest is in its §Items not taken |
