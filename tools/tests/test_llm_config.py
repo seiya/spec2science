@@ -111,7 +111,7 @@ def _discovered_samples() -> dict[str, Path]:
     """Every leaf-LLM sample on disk, DISCOVERED rather than listed.
 
     A sample nobody loads is the drift this file exists to prevent, so a new one must be picked
-    up without editing the test — and `test_the_samples_are_the_documented_four` separately
+    up without editing the test — and `test_the_samples_are_the_documented_two` separately
     pins the set, so a deletion or a rename still reds a test."""
     return {p.name: p for p in sorted(SAMPLE_DIR.glob("llm_*.example.yaml"))}
 
@@ -130,7 +130,7 @@ class SampleConfigTests(unittest.TestCase):
     (`docs/examples/*.yaml`), and these are the documents that decide which model runs each
     leaf. Loading them here is the condition under which YAML was chosen as the format."""
 
-    def test_the_samples_are_the_documented_four(self) -> None:
+    def test_the_samples_are_the_documented_two(self) -> None:
         self.assertEqual(set(_discovered_samples()), set(lc.SAMPLE_CONFIG_NAMES))
         self.assertEqual(lc.SAMPLE_CONFIG_DIR, "docs/examples")
 
@@ -146,8 +146,7 @@ class SampleConfigTests(unittest.TestCase):
         choice for the sample, where a reader would have to re-derive the answer.
 
         `effort` is required on every entry whose provider HAS one, which since issue #560 is
-        every provider: `anthropic_api` takes `output_config.effort` (it once refused the field
-        on a thinking-token-budget premise the current models' API does not have). The
+        every provider. The
         `inapplicable` branch below stays for a provider added later without one."""
         for name, path in _discovered_samples().items():
             document = _sample_body(path)
@@ -207,13 +206,9 @@ class SampleConfigTests(unittest.TestCase):
         deterministic `compile.static` gate already proved clean, and re-read downstream by two
         other leaves. `validate.judge` (deleted in issue #724 PR-2) was NOT economised despite
         never being re-run once in 69 nodes, because nothing followed it to catch what it
-        missed.
-
-        The mixed HTTP samples are out of scope: their `generate` leaves run a different
-        provider's model entirely, so "same model as generate.generate" says nothing there."""
+        missed."""
         for name in ("llm_claude.example.yaml", "llm_codex.example.yaml"):
             cfg = lc.load_llm_config(SAMPLE_DIR / name)
-            self.assertLessEqual(cfg.providers, lc.CLI_PROVIDERS, msg=name)
             top = cfg.entry_for("generate", "generate")
             self.assertEqual(top.effort, "medium", msg=name)
             for (phase, substep), entry in cfg.entries.items():
@@ -301,22 +296,6 @@ class SampleConfigTests(unittest.TestCase):
                         {f for f in ("max_wrapper_calls", "lineage_timeout_s") if f in entry},
                         set(lc.WORKSHOP_BOUND_FIELDS_BY_KIND[kind]), msg=where)
                     self.assertNotIn("leaf", entry, msg=where)
-
-    def test_the_http_samples_put_the_http_provider_on_every_llm_leaf(self) -> None:
-        """Every LLM leaf admits an HTTP provider (each is a workshop leaf, and both HTTP
-        providers declare `workshop`); what is checked here is that the HTTP samples USE that
-        whole surface rather than demonstrating one leaf and leaving the others on a CLI."""
-        for name in ("llm_openai_compatible.example.yaml", "llm_anthropic_api.example.yaml"):
-            cfg = lc.load_llm_config(SAMPLE_DIR / name)
-            provider = name[len("llm_"):-len(".example.yaml")]
-            self.assertIn(provider, lc.HTTP_PROVIDERS, msg=name)
-            on_http = {key for key, entry in cfg.entries.items() if entry.is_http}
-            self.assertEqual(on_http, set(lc.LLM_LEAF_SUBSTEPS), msg=name)
-            for key in on_http:
-                self.assertEqual(cfg.entries[key].provider, provider, msg=f"{name} {key}")
-            # ...and `defaults` stays on a CLI, which is what runs the `escalate`
-            # diagnostician.
-            self.assertFalse(cfg.defaults.is_http, msg=name)
 
     def test_a_codex_config_without_a_model_still_stops_before_launching(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -436,18 +415,13 @@ class ResolutionTests(_Tmp):
             "  command: claude --flag\n"
             "  max_output_tokens: 4096\n",
             entries={("generate", "generate"):
-                     "provider: openai_compatible\n"
-                     "base_url: http://localhost:8000/v1\n"
-                     "api_key_env: LOCAL_KEY\n"
-                     "model: local-model\n"
+                     "provider: codex_cli\n"
                      "max_wrapper_calls: 30\n"
                      "lineage_timeout_s: 2700"})))
         entry = cfg.entry_for("generate", "generate")
-        self.assertEqual(entry.provider, "openai_compatible")
-        self.assertEqual(entry.model, "local-model")
-        self.assertEqual(entry.command, "")           # dropped, not inherited
-        # Transport-neutral budgets DO inherit across a provider switch.
-        self.assertEqual(entry.max_output_tokens, 4096)
+        self.assertEqual(entry.provider, "codex_cli")
+        self.assertEqual(entry.model, "")             # dropped, not inherited
+        self.assertEqual(entry.command, "")
         self.assertEqual(cfg.entry_for("generate", "verify").command, "claude --flag")
 
     def test_switching_back_to_the_defaults_provider_re_inherits_from_it(self) -> None:
@@ -462,22 +436,18 @@ class ResolutionTests(_Tmp):
             "  command: wrapper-claude --sandbox\n",
             entries={("generate", "verify"):
                      "provider: claude_cli\nlineage_timeout_s: 2700"},
-            phase_fields={"generate": "provider: openai_compatible\n"
-                                      "base_url: http://localhost:8000/v1\n"
-                                      "api_key_env: LOCAL_KEY\n"
-                                      "model: local-model"})))
+            phase_fields={"generate": "provider: codex_cli\n"
+                                      "model: codex-model"})))
         back = cfg.entry_for("generate", "verify")
         self.assertEqual(back.provider, "claude_cli")
         self.assertEqual(back.model, "claude-model")
         self.assertEqual(back.command, "wrapper-claude --sandbox")
-        # ...and the level that switched away still contributes nothing provider-scoped.
-        self.assertEqual(back.base_url, "")
-        self.assertEqual(back.api_key_env, "")
-        self.assertEqual(cfg.entry_for("generate", "generate").command, "")
+        switched = cfg.entry_for("generate", "generate")
+        self.assertEqual((switched.model, switched.command), ("codex-model", ""))
 
     def test_a_transport_neutral_field_inherits_into_a_provider_that_ignores_it(self) -> None:
-        """`max_output_tokens` reaches only the claude transport and `timeout_s` only the HTTP
-        one, but both inherit across a provider switch by design. Rejecting an INHERITED one
+        """`max_output_tokens` reaches only the claude transport, but it inherits across a
+        provider switch by design. Rejecting an INHERITED one
         made "claude everywhere with a raised ceiling, except one leaf on codex" — a core use
         case — unloadable, and pointed the operator at a key their document does not contain."""
         cfg = lc.load_llm_config(self.write(_doc(
@@ -495,22 +465,6 @@ class ResolutionTests(_Tmp):
         self.assert_rule("llm_config_field_not_applicable",
                          _doc("defaults:\n  lineage_timeout_s: 2700\n  provider: codex_cli\n"
                               "  model: m\n  max_output_tokens: 32000\n"))
-        self.assert_rule("llm_config_field_not_applicable",
-                         _doc("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                              "  timeout_s: 300\n"))
-
-    def test_provider_switch_without_a_replacement_model_is_rejected_not_inherited(self) -> None:
-        """The drop is real: the outer `model` cannot satisfy the HTTP model requirement."""
-        self.assert_rule("llm_config_http_requires_model", _doc(
-            "defaults:\n  lineage_timeout_s: 2700\n"
-            "  provider: claude_cli\n"
-            "  model: claude-model\n",
-            entries={("generate", "generate"):
-                     "provider: openai_compatible\n"
-                     "base_url: http://localhost:8000/v1\n"
-                     "api_key_env: LOCAL_KEY\n"
-                     "max_wrapper_calls: 30\n"
-                     "lineage_timeout_s: 2700"}))
 
     def test_entry_for_none_none_is_defaults(self) -> None:
         cfg = lc.load_llm_config(self.write(_doc(
@@ -523,29 +477,16 @@ class ResolutionTests(_Tmp):
         cfg = lc.load_llm_config(self.write(_doc()))
         self.assertIs(cfg.entry_for("generate", "gate"), cfg.defaults)
 
-    _OPENAI_GENERATE = ("provider: openai_compatible\n"
-                        "base_url: http://localhost:8000/v1\n"
-                        "api_key_env: LOCAL_KEY\n"
-                        "model: local-model\n"
-                        "max_wrapper_calls: 30\n"
-                        "lineage_timeout_s: 2700")
-
-    def test_anthropic_api_base_url_defaults_to_the_canonical_endpoint(self) -> None:
-        cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("generate", "generate"):
-                "provider: anthropic_api\n"
-                "api_key_env: ANTHROPIC_API_KEY\n"
-                "model: claude-opus-5\n"
-                "max_wrapper_calls: 30\n"
-                "lineage_timeout_s: 2700"})))
-        self.assertEqual(cfg.entry_for("generate", "generate").base_url,
-                         lc.ANTHROPIC_DEFAULT_BASE_URL)
+    _CODEX_GENERATE = ("provider: codex_cli\n"
+                       "model: codex-model\n"
+                       "max_wrapper_calls: 30\n"
+                       "lineage_timeout_s: 2700")
 
     def test_mixed_config_reports_both_providers(self) -> None:
         cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("generate", "generate"): self._OPENAI_GENERATE})))
+            ("generate", "generate"): self._CODEX_GENERATE})))
         self.assertFalse(cfg.is_uniform)
-        self.assertEqual(cfg.providers, frozenset({"claude_cli", "openai_compatible"}))
+        self.assertEqual(cfg.providers, frozenset({"claude_cli", "codex_cli"}))
         cfg.validate_runnable()
 
     def test_provenance_map_is_per_leaf_and_includes_defaults(self) -> None:
@@ -554,14 +495,14 @@ class ResolutionTests(_Tmp):
         `leaf` key — the field that named the leaf model is retired, so a row written now
         never carries it (a row recorded before that PR may)."""
         cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("generate", "generate"): self._OPENAI_GENERATE.replace(
+            ("generate", "generate"): self._CODEX_GENERATE.replace(
                 "max_wrapper_calls: 30", "max_wrapper_calls: 12"),
             ("generate", "verify"): "{lineage_timeout_s: 600}"})))
         pm = cfg.provenance_map()
         self.assertEqual(set(pm), {"defaults"} | {f"{p}.{s}" for p, s in lc.LLM_LEAF_SUBSTEPS})
         self.assertEqual(pm["generate.generate"],
-                         {"provider": "openai_compatible", "backend": "openai_compatible",
-                          "model": "local-model", "command": "", "effort": "",
+                         {"provider": "codex_cli", "backend": "codex",
+                          "model": "codex-model", "command": "", "effort": "",
                           "max_wrapper_calls": "12", "lineage_timeout_s": "2700.0"})
         self.assertEqual(pm["generate.verify"],
                          {"provider": "claude_cli", "backend": "claude", "model": "",
@@ -672,12 +613,6 @@ class CapabilityTests(_Tmp):
             # Every LLM leaf is a workshop leaf (issue #534 PR-J4-b), so a provider without it
             # could run nothing; every declared provider has it.
             self.assertIn(lc.CAP_WORKSHOP, caps, msg=provider)
-        # The user-approved scope rule, as a property of the table rather than a branch: an
-        # HTTP provider has no session to reopen, and since issue #534 PR-J3-b runs a workshop
-        # leaf through the host loop.
-        for provider in lc.HTTP_PROVIDERS:
-            self.assertEqual(lc.PROVIDER_CAPABILITIES[provider],
-                             frozenset({lc.CAP_WORKSHOP}))
 
     def test_supports_is_fail_closed_on_an_unknown_capability_name(self) -> None:
         entry = lc.ResolvedLeafEntry(provider="claude_cli",
@@ -696,17 +631,6 @@ class CapabilityTests(_Tmp):
         self.assertFalse(entry.supports(lc.CAP_WARM_RESUME))
         self.assertFalse(cfg.defaults.supports(lc.CAP_WARM_RESUME))
 
-    def test_http_provider_on_a_generate_leaf_is_accepted(self) -> None:
-        for substep, bounds in (("generate", "max_wrapper_calls: 30\nlineage_timeout_s: 2700"),
-                                ("verify", "lineage_timeout_s: 2700")):
-            cfg = lc.load_llm_config(self.write(_doc(entries={
-                ("generate", substep):
-                    "provider: openai_compatible\n"
-                    "base_url: http://localhost:8000/v1\n"
-                    "api_key_env: LOCAL_KEY\n"
-                    "model: local-model\n" + bounds})))
-            self.assertEqual(cfg.entry_for("generate", substep).provider, "openai_compatible")
-
     def test_a_pair_outside_the_llm_leaf_table_requires_nothing(self) -> None:
         """`_validate_assignment` requires `workshop` of the pairs `LLM_LEAF_SUBSTEPS` names,
         and of nothing else: the requirement is derived from the table alone.
@@ -719,7 +643,7 @@ class CapabilityTests(_Tmp):
         self.assertNotIn(("future", "leaf"), lc.LLM_LEAF_SUBSTEPS)
         self.assertEqual(lc.required_capabilities("future", "leaf"), frozenset())
         entry = lc.ResolvedLeafEntry(
-            provider="anthropic_api", capabilities=frozenset(),
+            provider="claude_cli", capabilities=frozenset(),
             max_wrapper_calls=3, lineage_timeout_s=10.0)
         # No raise: nothing is required of a pair no LLM leaf runs.
         lc._validate_assignment("future", "leaf", entry, "phases.future.substeps.leaf")
@@ -783,13 +707,6 @@ class CapabilityTests(_Tmp):
         blocks = {
             "claude_cli": "provider: claude_cli\nmodel: opus\n",
             "codex_cli": "provider: codex_cli\nmodel: gpt-5.6-sol\n",
-            "openai_compatible": (
-                "provider: openai_compatible\n"
-                "base_url: http://localhost:8000/v1\n"
-                "api_key_env: LOCAL_KEY\nmodel: local-model\n"),
-            "anthropic_api": (
-                "provider: anthropic_api\n"
-                "api_key_env: ANTHROPIC_API_KEY\nmodel: claude-opus-5\n"),
         }
         self.assertEqual(set(blocks), set(lc.PROVIDER_CAPABILITIES))
         for provider, block in sorted(blocks.items()):
@@ -803,15 +720,24 @@ class CapabilityTests(_Tmp):
 
 
 class RuleTests(_Tmp):
-    #: An HTTP `generate.generate` entry, written whole (its bounds included).
-    _HTTP_ENTRY = ("provider: openai_compatible\n"
-                   "base_url: https://x/v1\napi_key_env: K\nmodel: m\n"
-                   "max_wrapper_calls: 30\nlineage_timeout_s: 2700")
-    # A producing `anthropic_api` entry (for `generate.generate`) and a reading one.
-    _ANTHROPIC_ENTRY = ("provider: anthropic_api\napi_key_env: K\nmodel: claude-opus-5\n"
-                        "max_wrapper_calls: 30\nlineage_timeout_s: 2700")
-    _ANTHROPIC_READING_ENTRY = ("provider: anthropic_api\napi_key_env: K\n"
-                                "model: claude-opus-5\nlineage_timeout_s: 2700")
+    _CODEX_ENTRY = ("provider: codex_cli\nmodel: m\n"
+                    "max_wrapper_calls: 30\nlineage_timeout_s: 2700")
+    #: The keys issue #816 retired with the HTTP providers.
+    _RETIRED_HTTP_KEYS = ("base_url: https://x/v1", "api_key_env: K", "timeout_s: 300",
+                          "stream: false")
+
+    def test_the_http_providers_and_their_keys_are_refused(self) -> None:
+        """Issue #816 deleted the HTTP providers: their names are unknown providers, and the
+        four keys only they read are unknown keys, at `defaults` and on a substep entry."""
+        for provider in ("openai_compatible", "anthropic_api"):
+            self.assert_rule("llm_config_unknown_provider", _doc(entries={
+                ("generate", "verify"):
+                    f"{{provider: {provider}, model: m, lineage_timeout_s: 2700}}"}))
+        for key in self._RETIRED_HTTP_KEYS:
+            with self.subTest(key=key):
+                self.assert_rule("llm_config_unknown_key", _doc(_DEFAULTS + f"  {key}\n"))
+                self.assert_rule("llm_config_unknown_key", _doc(entries={
+                    ("generate", "verify"): f"lineage_timeout_s: 2700\n{key}"}))
 
     def test_unreadable_missing_file(self) -> None:
         with self.assertRaises(lc.LlmConfigError) as ctx:
@@ -936,15 +862,9 @@ class RuleTests(_Tmp):
         self.assert_rule("llm_config_invalid_field",
                          "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: 12\n")
 
-    def test_invalid_field_non_positive_timeout(self) -> None:
-        self.assert_rule("llm_config_invalid_field",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  timeout_s: 0\n")
-
     def test_invalid_field_effort_level_is_per_provider(self) -> None:
         """The level names are the provider's own, so this is not one enum with different
-        spellings: `ultra` exists for codex and not claude, `minimal` for an OpenAI-compatible
-        endpoint and for neither CLI nor the Messages API, and `xhigh` / `max` for the Messages
-        API and not an OpenAI-compatible endpoint."""
+        spellings: `ultra` exists for codex and not claude, and `minimal` for neither."""
         self.assert_rule("llm_config_invalid_field",
                          "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  effort: ultra\n")
         self.assert_rule("llm_config_invalid_field",
@@ -955,13 +875,6 @@ class RuleTests(_Tmp):
         # against `supported_reasoning_levels`, which lists neither for any served model.
         self.assert_rule("llm_config_invalid_field",
                          "defaults:\n  lineage_timeout_s: 2700\n  provider: codex_cli\n  model: m\n  effort: none\n")
-        # `minimal` is the OpenAI API's word, not the Messages API's; `xhigh` the reverse.
-        self.assert_rule("llm_config_invalid_field",
-                         _doc(entries={("generate", "generate"): self._ANTHROPIC_ENTRY
-                                       + "\neffort: minimal"}))
-        self.assert_rule("llm_config_invalid_field",
-                         _doc(entries={("generate", "generate"): self._HTTP_ENTRY
-                                       + "\neffort: xhigh"}))
         # ...and each accepts its own.
         for body, expected in (
             ("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  effort: max\n", "max"),
@@ -969,163 +882,27 @@ class RuleTests(_Tmp):
         ):
             cfg = lc.load_llm_config(self.write(_doc(body), "levels.yaml"))
             self.assertEqual(cfg.entry_for("generate", "verify").effort, expected)
-        for level in ("xhigh", "max"):
-            cfg = lc.load_llm_config(self.write(_doc(entries={
-                ("generate", "generate"): self._ANTHROPIC_ENTRY + f"\neffort: {level}"}),
-                "levels.yaml"))
-            self.assertEqual(cfg.entry_for("generate", "generate").effort, level)
-
-    def test_effort_applies_to_the_anthropic_api_in_its_own_vocabulary(self) -> None:
-        """Issue #560: the Messages API takes `output_config.effort` (the provider's effort
-        page, fetched 2026-10-30), so the field applies and is checked against the API's own
-        levels. It once refused the field on a thinking-token-budget premise the current
-        models' API does not have."""
-        cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("generate", "generate"): self._ANTHROPIC_ENTRY + "\neffort: high"})))
-        self.assertEqual(cfg.entry_for("generate", "generate").effort, "high")
-        for level in ("minimal", "ultra"):
-            with self.subTest(level=level):
-                err = self.assert_rule("llm_config_invalid_field", _doc(entries={
-                    ("generate", "generate"): self._ANTHROPIC_ENTRY + f"\neffort: {level}"}))
-                self.assertIn("accepted: high, low, max, medium, xhigh", str(err))
-        # An explicitly empty effort says nothing, as on every provider with one.
-        cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("generate", "generate"): self._ANTHROPIC_ENTRY + '\neffort: ""'})))
-        self.assertEqual(cfg.entry_for("generate", "generate").effort, "")
-        # The loader lowercases and strips (the vocabulary is lowercase; the endpoint takes
-        # the lowercase word), so an operator's `HIGH` or `" Max "` reaches the wire as the
-        # level it names rather than being refused at load. Pins the normalisation, which no
-        # other row spells (review round 1: dropping `.lower()` survived the file).
-        for spelled, level in (("HIGH", "high"), ('" Max "', "max"), ("xHigh", "xhigh")):
+        # The loader lowercases and strips, so an operator's `HIGH` or `" Max "` is the level it
+        # names rather than refused at load; an explicitly empty effort says nothing.
+        for spelled, level in (("HIGH", "high"), ('" Max "', "max"), ("xHigh", "xhigh"),
+                               ('""', "")):
             with self.subTest(spelled=spelled):
                 cfg = lc.load_llm_config(self.write(_doc(entries={
-                    ("generate", "generate"): self._ANTHROPIC_ENTRY + f"\neffort: {spelled}"})))
-                self.assertEqual(cfg.entry_for("generate", "generate").effort, level)
+                    ("generate", "verify"):
+                        f"lineage_timeout_s: 2700\neffort: {spelled}"}), "levels.yaml"))
+                self.assertEqual(cfg.entry_for("generate", "verify").effort, level)
 
     def test_an_effort_does_not_inherit_across_a_provider_switch(self) -> None:
         """A level is a word in the outer provider's vocabulary; carrying it into another
-        provider would inherit a level it may not have. Both HTTP providers, because
-        `anthropic_api` shares every word of `claude_cli`'s set — the one switch where an
-        inherited level would LOAD and reach the wire unnoticed."""
+        provider would inherit a level it may not have. `max` is a word of both CLIs' sets, so
+        an inherited one would LOAD and reach the launch unnoticed."""
         cfg = lc.load_llm_config(self.write(_doc(
             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  effort: max\n",
-            entries={("generate", "generate"): self._HTTP_ENTRY,
-                     ("generate", "verify"): self._ANTHROPIC_READING_ENTRY,
-                     ("compile", "generate"): self._ANTHROPIC_ENTRY
-                     + "\neffort: high"})))
+            entries={("generate", "generate"): self._CODEX_ENTRY,
+                     ("compile", "generate"): self._CODEX_ENTRY + "\neffort: high"})))
         self.assertEqual(cfg.entry_for("generate", "generate").effort, "")
-        self.assertEqual(cfg.entry_for("generate", "verify").effort, "")
         self.assertEqual(cfg.entry_for("compile", "generate").effort, "high")
         self.assertEqual(cfg.entry_for("compile", "verify").effort, "max")
-
-    def test_stream_defaults_to_true_on_an_http_entry(self) -> None:
-        """The default is the whole fix. A non-streaming completion writes nothing until the
-        answer exists, and an intermediary that bounds the interval between upstream reads cuts
-        it long before then — measured, three attempts dead after 613.6 s / 612.3 s / 611.8 s
-        with `HTTP 504` while the entry's own 2400 s `timeout_s` never fired. An operator who says
-        nothing gets SSE."""
-        cfg = lc.load_llm_config(self.write(_doc(
-            entries={("generate", "generate"): self._HTTP_ENTRY})))
-        self.assertIs(cfg.entry_for("generate", "generate").stream, True)
-
-    def test_an_explicit_stream_false_reaches_the_entry(self) -> None:
-        """The escape hatch for an endpoint that cannot speak SSE at all."""
-        cfg = lc.load_llm_config(self.write(_doc(
-            entries={("generate", "generate"): self._HTTP_ENTRY + "\nstream: false"})))
-        self.assertIs(cfg.entry_for("generate", "generate").stream, False)
-
-    def test_a_non_boolean_stream_is_rejected(self) -> None:
-        """`stream: "false"` is the one that matters: YAML reads it as a STRING, every non-bool
-        here is truthy, and a truthiness test would leave streaming ON while the document says
-        otherwise — reproducing the 504 the opt-out exists to escape, silently."""
-        for value in ('"false"', "0", "[]", "no-thanks"):
-            self.assert_rule("llm_config_invalid_field",
-                             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                             "phases:\n  generate:\n    substeps:\n      generate:\n"
-                             "        provider: openai_compatible\n"
-                             "        base_url: https://x/v1\n        api_key_env: K\n"
-                             f"        model: m\n        stream: {value}\n")
-
-    def test_stream_on_a_cli_entry_is_rejected_as_not_applicable(self) -> None:
-        """`stream: false` on a CLI entry, which is the FALSY value — the regression test for a
-        `if not fields.get(field)` guard that swallowed exactly the spelling an operator writes.
-        A CLI leaf is a process; how its transport frames the answer is not configurable here."""
-        self.assert_rule("llm_config_field_not_applicable",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  stream: false\n")
-        self.assert_rule("llm_config_field_not_applicable",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: codex_cli\n  model: m\n  stream: true\n")
-
-    def test_an_explicitly_empty_inapplicable_field_is_rejected(self) -> None:
-        """The other half of the presence-not-truthiness guard, pinned deliberately rather than
-        left an accident, and pinned for EVERY spelling it changed rather than one of them — the
-        collateral of a guard flip is exactly what goes unnoticed. These three previously loaded
-        and were silently dropped. `effort: ""` on an `anthropic_api` entry was a fourth until
-        issue #560 made `effort` apply there; the sibling row below pins that it now LOADS."""
-        http = ("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                "phases:\n  generate:\n    substeps:\n      generate:\n"
-                "        provider: {provider}\n{extra}"
-                "        api_key_env: K\n        model: m\n")
-        for body in (
-            'defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  base_url: ""\n',
-            'defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  api_key_env: ""\n',
-            http.format(provider="openai_compatible",
-                        extra='        base_url: https://x/v1\n        command: ""\n'),
-        ):
-            with self.subTest(body=body):
-                self.assert_rule("llm_config_field_not_applicable", body)
-
-    def test_an_explicitly_empty_effort_on_the_anthropic_api_loads(self) -> None:
-        """The former fourth member of the row above: since issue #560 `effort` applies to
-        `anthropic_api`, so `effort: ""` is the "say nothing" spelling it is everywhere else,
-        not an inapplicable field."""
-        cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("generate", "generate"): self._ANTHROPIC_ENTRY + '\neffort: ""'})))
-        self.assertEqual(cfg.entry_for("generate", "generate").effort, "")
-        self.assertEqual(cfg.entry_for("generate", "generate").provider, "anthropic_api")
-
-    def test_an_empty_timeout_is_rejected_by_its_own_rule_not_this_one(self) -> None:
-        """The near neighbour that is NOT part of the guard flip: an empty `timeout_s` never
-        loaded, on any provider, because `_layer_fields` rejects it first and as a different
-        rule. Pinned so the comment enumerating the flip's collateral cannot quietly grow it."""
-        self.assert_rule("llm_config_invalid_field",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  timeout_s:\n")
-
-    def test_stream_survives_a_switch_between_two_http_providers(self) -> None:
-        """Deliberately NOT provider-scoped: it describes the endpoint's transport behaviour, not
-        a provider's vocabulary, and two leaves on the same gateway must both keep the opt-out."""
-        cfg = lc.load_llm_config(self.write(_doc(
-            entries={("generate", "verify"):
-                     "provider: anthropic_api\n"
-                     "api_key_env: ANTHROPIC_API_KEY\nmodel: claude-opus-5\n"
-                     "lineage_timeout_s: 2700"},
-            phase_fields={"generate": "provider: openai_compatible\n"
-                                      "base_url: https://x/v1\napi_key_env: K\nmodel: m\n"
-                                      "stream: false"})))
-        self.assertIs(cfg.entry_for("generate", "generate").stream, False)
-        self.assertIs(cfg.entry_for("generate", "verify").stream, False)
-
-    def test_stream_inherited_onto_a_cli_substep_is_dropped_not_rejected(self) -> None:
-        """Nothing in the document points at that leaf, so there is nothing to correct — the
-        same rule `timeout_s` already follows when it inherits onto a CLI leaf."""
-        cfg = lc.load_llm_config(self.write(_doc(
-            entries={("generate", "verify"):
-                     "{provider: claude_cli, model: opus, lineage_timeout_s: 2700}"},
-            phase_fields={"generate": "provider: openai_compatible\n"
-                                      "base_url: https://x/v1\napi_key_env: K\nmodel: m\n"
-                                      "stream: false"})))
-        self.assertIs(cfg.entry_for("generate", "generate").stream, False)
-        self.assertIs(cfg.entry_for("generate", "verify").stream, True)
-
-    def test_invalid_field_non_finite_timeout(self) -> None:
-        """YAML reads `.nan` / `.inf` as floats and both slip past a `<= 0` test, so a config
-        advertising a positive wall-clock bound would carry a deadline that never fires."""
-        for value in (".nan", ".inf"):
-            self.assert_rule("llm_config_invalid_field",
-                             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                             "phases:\n  generate:\n    substeps:\n      generate:\n"
-                             "        provider: openai_compatible\n"
-                             "        base_url: https://x/v1\n        api_key_env: K\n"
-                             f"        model: m\n        timeout_s: {value}\n")
 
     def test_invalid_field_unknown_capability_name(self) -> None:
         self.assert_rule("llm_config_invalid_field",
@@ -1143,80 +920,6 @@ class RuleTests(_Tmp):
                     "llm_config_invalid_field",
                     _doc("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
                          f"  capabilities: [workshop, {retired}]\n"))
-
-    def test_field_not_applicable_http_field_on_a_cli_provider(self) -> None:
-        self.assert_rule("llm_config_field_not_applicable",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  base_url: http://x/v1\n")
-
-    def test_field_not_applicable_command_on_an_http_provider(self) -> None:
-        self.assert_rule("llm_config_field_not_applicable",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                         "phases:\n  generate:\n    substeps:\n      generate:\n"
-                         "        provider: openai_compatible\n"
-                         "        base_url: http://localhost:8000/v1\n"
-                         "        api_key_env: LOCAL_KEY\n"
-                         "        model: m\n"
-                         "        command: vllm-wrapper\n")
-
-    def test_http_requires_base_url(self) -> None:
-        self.assert_rule("llm_config_http_requires_base_url",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                         "phases:\n  generate:\n    substeps:\n      generate:\n"
-                         "        provider: openai_compatible\n"
-                         "        api_key_env: LOCAL_KEY\n"
-                         "        model: m\n")
-
-    def test_http_requires_api_key_env(self) -> None:
-        self.assert_rule("llm_config_http_requires_api_key_env",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                         "phases:\n  generate:\n    substeps:\n      generate:\n"
-                         "        provider: openai_compatible\n"
-                         "        base_url: http://localhost:8000/v1\n"
-                         "        model: m\n")
-
-    def test_http_requires_model(self) -> None:
-        self.assert_rule("llm_config_http_requires_model",
-                         "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                         "phases:\n  generate:\n    substeps:\n      generate:\n"
-                         "        provider: openai_compatible\n"
-                         "        base_url: http://localhost:8000/v1\n"
-                         "        api_key_env: LOCAL_KEY\n")
-
-    def _http(self, url: str) -> str:
-        return _doc(entries={("generate", "generate"):
-                             "provider: openai_compatible\napi_key_env: LOCAL_KEY\n"
-                             f"model: m\nbase_url: {url}\n"
-                             "max_wrapper_calls: 30\nlineage_timeout_s: 2700"})
-
-    def test_insecure_base_url(self) -> None:
-        """Plain http to a non-loopback host sends the API key in cleartext. The realistic case
-        is a typo or a LAN address, not a deliberate choice."""
-        err = self.assert_rule("llm_config_insecure_base_url",
-                               self._http("http://192.168.1.9:8000/v1"))
-        self.assertIn("cleartext", str(err))
-
-    def test_loopback_http_is_allowed(self) -> None:
-        """Where the local servers this provider exists for run; the traffic never leaves the
-        host, and requiring https there would make the headline use case impossible."""
-        for url in ("http://localhost:8000/v1", "http://127.0.0.1:8000/v1",
-                    "http://[::1]:8000/v1", "http://myhost.localhost:8000/v1"):
-            cfg = lc.load_llm_config(self.write(self._http(url), "lb.yaml"))
-            self.assertEqual(cfg.entry_for("generate", "generate").base_url, url)
-
-    def test_https_is_allowed_anywhere(self) -> None:
-        cfg = lc.load_llm_config(
-            self.write(self._http("https://api.example.com/v1")))
-        self.assertEqual(cfg.entry_for("generate", "generate").base_url,
-                         "https://api.example.com/v1")
-
-    def test_insecure_base_url_has_an_explicit_opt_in(self) -> None:
-        import os
-        from unittest.mock import patch
-        with patch.dict(os.environ, {lc._INSECURE_BASE_URL_OPT_IN_ENV: "1"}, clear=False):
-            cfg = lc.load_llm_config(
-                self.write(self._http("http://192.168.1.9:8000/v1")))
-        self.assertEqual(cfg.entry_for("generate", "generate").base_url,
-                         "http://192.168.1.9:8000/v1")
 
     def test_an_unhashable_mapping_key_is_a_named_rejection(self) -> None:
         """`? [a, b]` is legal YAML and produces a LIST key. Testing it for membership raised
@@ -1274,21 +977,15 @@ class RuleTests(_Tmp):
                          "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: a\n  model: b\n")
 
     def test_capability_exceeds_provider(self) -> None:
-        """An HTTP provider declares `workshop` and nothing else, so naming any second
-        capability is the superset this rule refuses. `warm_resume` is the probe because it is
-        a real capability the CLI providers have and the HTTP ones do not — `agentic`, which
-        stood here until Z4 (issue #171), and `pure`, which stood beside `workshop` until issue
-        #534 PR-J4-b, are no longer capability names at all and are refused one rule earlier,
-        by `llm_config_invalid_field`."""
-        err = self.assert_rule(
-            "llm_config_capability_exceeds_provider",
-            _doc(entries={("generate", "generate"):
-                          "provider: openai_compatible\n"
-                          "base_url: http://localhost:8000/v1\n"
-                          "api_key_env: LOCAL_KEY\n"
-                          "model: m\n"
-                          "capabilities: [workshop, warm_resume]\n"
-                          "max_wrapper_calls: 30\nlineage_timeout_s: 2700"}))
+        """Naming a capability the provider's table row lacks is the superset this rule
+        refuses. Both declared providers have every capability, so the table is narrowed for
+        the row."""
+        with mock.patch.dict(lc.PROVIDER_CAPABILITIES,
+                             {"codex_cli": frozenset({lc.CAP_WORKSHOP})}):
+            err = self.assert_rule(
+                "llm_config_capability_exceeds_provider",
+                _doc(entries={("generate", "generate"): self._CODEX_ENTRY
+                              + "\ncapabilities: [workshop, warm_resume]"}))
         self.assertIn("warm_resume", str(err))
 
     def test_capability_insufficient_after_a_restriction(self) -> None:
@@ -1367,64 +1064,15 @@ class RuleTests(_Tmp):
         self.assert_rule("llm_config_workshop_field_not_substep_scoped",
                          _doc(phase_fields={"generate": "lineage_timeout_s: 30"}))
 
-    def test_an_http_defaults_loads_and_runs_beside_a_cli_leaf(self) -> None:
-        """`defaults` serves the `escalate` diagnostician, a reading workshop leaf that both
-        HTTP providers can run, so an HTTP provider gets past `load_llm_config` AND reaches a
-        run.
-
-        The second half is not automatic. `init` and the preflight still take one backend
-        token whose parser is `choices={claude, codex}`; measured before `cli_launch_identity`
-        existed, this file reached `init` and died on `argument --agent-backend: invalid
-        choice: 'anthropic_api'`. Refusing the file instead would have left the
-        diagnostician's migration undelivered on two DECLARED providers, and `AGENTS.md`
-        §Development premises does not allow that. So the token is resolved from what the
-        configuration can LAUNCH, and this row is that shape: an HTTP `defaults` beside a CLI
-        `generate.verify`."""
+    def test_the_launch_identity_is_the_defaults(self) -> None:
+        """The single backend token and command `init` and the preflight speak are
+        `defaults`', command included, whatever a leaf below it runs on."""
         cfg = lc.load_llm_config(self.write(_doc(
-            "defaults:\n  lineage_timeout_s: 2700\n"
-            "  provider: anthropic_api\n"
-            "  api_key_env: ANTHROPIC_API_KEY\n"
-            "  model: claude-opus-5\n",
-            entries={("generate", "verify"):
-                     "{provider: claude_cli, lineage_timeout_s: 2700}"}), "http_defaults.yaml"))
-        self.assertEqual(cfg.defaults.provider, "anthropic_api")
-        self.assertTrue(cfg.defaults.is_http)
-        cfg.validate_runnable()
-        # ...and the single CLI token `init` and the preflight speak comes from what the file
-        # can actually LAUNCH, not from `defaults`. Refusing the file instead would leave the
-        # diagnostician's migration undelivered on two declared providers, which
-        # `AGENTS.md` §Development premises does not allow.
-        self.assertEqual(cfg.cli_launch_identity(), ("claude", "claude"))
-        # A CLI `defaults` still answers for itself, command included.
-        cli = lc.load_llm_config(self.write(_doc(
             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-            "  command: /opt/claude --flag\n"), "cli_defaults.yaml"))
-        cli.validate_runnable()
-        self.assertEqual(cli.cli_launch_identity(), ("claude", "/opt/claude --flag"))
-
-    def test_a_configuration_that_launches_nothing_is_refused_by_name(self) -> None:
-        """The floor under `cli_launch_identity`. Z3 (issue #169) made an all-HTTP file LOAD,
-        so this is reached from a loaded document: an HTTP `defaults` that every substep entry
-        inherits its provider from (each writes only its bounds)."""
-        cfg = lc.load_llm_config(self.write(_doc(
-            "defaults:\n  lineage_timeout_s: 2700\n"
-            "  provider: anthropic_api\n  api_key_env: ANTHROPIC_API_KEY\n"
-            "  model: claude-opus-5\n"), "all_http.yaml"))
-        self.assertEqual(cfg.providers, frozenset({"anthropic_api"}))
-        with self.assertRaises(lc.LlmConfigError) as ctx:
-            cfg.cli_launch_identity()
-        self.assertEqual(ctx.exception.rule, "llm_config_no_cli_backend")
-        # ...and RUN START is where it arrives. Calling the resolver directly leaves the hook
-        # in `validate_runnable` unpinned: deleting that one line left this file green.
-        with self.assertRaises(lc.LlmConfigError) as run_start:
-            cfg.validate_runnable()
-        self.assertEqual(run_start.exception.rule, "llm_config_no_cli_backend")
-        # The remedy names both halves, so it cannot be followed by half: a CLI provider on
-        # any leaf, or one in `defaults`. (It named `validate.judge` as THE leaf until that
-        # substep was deleted in issue #724 PR-2; no leaf is singled out any more.)
-        self.assertIn("assign one to any leaf", str(ctx.exception))
-        self.assertIn("defaults", str(ctx.exception))
-        self.assertNotIn("validate.judge", str(ctx.exception).replace("`", ""))
+            "  command: /opt/claude --flag\n",
+            entries={("generate", "generate"): self._CODEX_ENTRY})))
+        cfg.validate_runnable()
+        self.assertEqual(cfg.cli_launch_identity(), ("claude", "/opt/claude --flag"))
 
     def test_codex_requires_model_only_at_run_start(self) -> None:
         cfg = lc.load_llm_config(self.write(_doc(
@@ -1656,11 +1304,11 @@ class WorkshopEntryTests(_Tmp):
         predicate became this one's). Reached two ways: a provider whose table row lacks it (no
         provider lacks it today, so the table is narrowed for the row), and `capabilities:`
         narrowing it away."""
-        http = "provider: anthropic_api, model: m, api_key_env: K"
-        with mock.patch.dict(lc.PROVIDER_CAPABILITIES, {"anthropic_api": frozenset()}):
+        with mock.patch.dict(lc.PROVIDER_CAPABILITIES, {"codex_cli": frozenset()}):
             err = self.assert_rule(
                 "llm_config_capability_insufficient_for_substep",
-                _doc(entries={("generate", "generate"): f"{{{http}, {self.BOUNDS}}}"}))
+                _doc(entries={("generate", "generate"):
+                              f"{{provider: codex_cli, model: m, {self.BOUNDS}}}"}))
             self.assertIn("'workshop'", str(err))
         for (phase, substep), body in (
             (("generate", "generate"), f"{{capabilities: [warm_resume], {self.BOUNDS}}}"),
@@ -1688,82 +1336,6 @@ class WorkshopEntryTests(_Tmp):
     def test_a_complete_configuration_passes_its_run_start(self) -> None:
         """The run-start check refuses nothing a complete, bounded configuration states."""
         lc.load_llm_config(self.write(_doc())).validate_runnable()
-
-    @staticmethod
-    def _commented_block(sample: str, head: str) -> list[str]:
-        lines = (SAMPLE_DIR / sample).read_text(encoding="utf-8").splitlines()
-        start = lines.index(f"#       {head}:")
-        block = []
-        for line in lines[start:]:
-            if not line.startswith("#       "):
-                break
-            block.append(line[len("#       "):].split("#", 1)[0].rstrip())
-        return block
-
-    def test_the_http_samples_producing_block_loads_on_each_producing_substep(self) -> None:
-        """Issue #534 PR-J3-b: each HTTP sample's commented PRODUCING block, uncommented and
-        loaded under both producing substeps, is an HTTP entry with both bounds — and writes no
-        `leaf:`, which would be refused."""
-        for sample, provider in (("llm_anthropic_api.example.yaml", "anthropic_api"),
-                                 ("llm_openai_compatible.example.yaml", "openai_compatible")):
-            block = self._commented_block(sample, "generate")
-            self.assertFalse([line for line in block if line.strip().startswith("leaf:")])
-            for phase in ("compile", "generate"):
-                with self.subTest(sample=sample, phase=phase):
-                    cfg = lc.load_llm_config(self.write(_doc(entries={
-                        (phase, "generate"): "\n".join(line.strip() for line in block[1:])})))
-                    cfg.validate_runnable()
-                    entry = cfg.entry_for(phase, "generate")
-                    self.assertEqual((entry.provider, entry.is_http), (provider, True))
-                    self.assertIsNotNone(entry.max_wrapper_calls)
-                    self.assertIsNotNone(entry.lineage_timeout_s)
-
-    def test_the_http_samples_reading_block_loads_on_each_judging_substep(self) -> None:
-        """Each HTTP sample's commented READING block (issue #534 step 3) is uncommented and
-        loaded under each judging substep: a block that stops loading teaches a refused
-        configuration. (The CLI samples carry no such block since issue #534 PR-J4-b: their
-        live entries ARE the workshop entries, loaded by
-        `test_every_sample_loads_resolves_every_leaf_and_is_runnable` and read by
-        `test_every_sample_entry_states_the_bounds_of_its_kind_and_no_leaf`.)"""
-        for sample, provider in (("llm_anthropic_api.example.yaml", "anthropic_api"),
-                                 ("llm_openai_compatible.example.yaml", "openai_compatible")):
-            block = self._commented_block(sample, "verify")
-            self.assertIn(f"  provider: {provider}", block)
-            self.assertNotIn("max_wrapper_calls", "\n".join(block))
-            self.assertFalse([line for line in block if line.strip().startswith("leaf:")])
-            for phase, substep in sorted(lc.WORKSHOP_READING_SUBSTEPS):
-                with self.subTest(sample=sample, pair=f"{phase}.{substep}"):
-                    cfg = lc.load_llm_config(self.write(_doc(entries={
-                        (phase, substep): "\n".join(line.strip() for line in block[1:])})))
-                    cfg.validate_runnable()
-                    entry = cfg.entry_for(phase, substep)
-                    self.assertEqual(entry.provider, provider)
-                    self.assertIsNone(entry.max_wrapper_calls)
-                    self.assertIsNotNone(entry.lineage_timeout_s)
-
-    def test_an_http_workshop_entry_loads_on_every_substep(self) -> None:
-        """Both HTTP providers run a workshop leaf on every LLM pair, a producer with both
-        bounds and a reader with `lineage_timeout_s` alone; a bound at `defaults` or at a
-        phase is still refused (substep-scoped)."""
-        for provider, extra in (("anthropic_api", "api_key_env: K"),
-                                ("openai_compatible",
-                                 "base_url: 'http://127.0.0.1:8000/v1', api_key_env: K")):
-            for phase, substep in sorted(lc.LLM_LEAF_SUBSTEPS):
-                reading = (phase, substep) in lc.WORKSHOP_READING_SUBSTEPS
-                bounds = "lineage_timeout_s: 60" if reading else self.BOUNDS
-                with self.subTest(provider=provider, pair=f"{phase}.{substep}"):
-                    cfg = lc.load_llm_config(self.write(_doc(entries={
-                        (phase, substep): f"{{provider: {provider}, model: m, {extra}, {bounds}}}"})))
-                    self.assertTrue(cfg.entry_for(phase, substep).is_http)
-        for level, body in (
-            ("defaults", _doc("defaults:\n  lineage_timeout_s: 2700\n  provider: anthropic_api\n"
-                              "  api_key_env: K\n  model: m\n  max_wrapper_calls: 3\n")),
-            ("phase", _doc(phase_fields={"generate": "provider: anthropic_api\n"
-                                                     "api_key_env: K\nmodel: m\n"
-                                                     "lineage_timeout_s: 60"})),
-        ):
-            with self.subTest(level=level):
-                self.assert_rule("llm_config_workshop_field_not_substep_scoped", body)
 
     def test_the_workshop_pairs_match_the_launch_validator(self) -> None:
         from tools import leaf_contract
@@ -1833,9 +1405,7 @@ class DefaultsOverrideTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "mixed.yaml"
             path.write_text(_doc(entries={
-                ("generate", "generate"): "provider: openai_compatible\n"
-                                          "base_url: http://localhost:8000/v1\n"
-                                          "api_key_env: LOCAL_KEY\n"
+                ("generate", "generate"): "provider: codex_cli\n"
                                           "model: local-model\n"
                                           "max_wrapper_calls: 30\nlineage_timeout_s: 2700"}),
                 encoding="utf-8")
@@ -2052,13 +1622,10 @@ class MirrorTableDriftTests(unittest.TestCase):
              ("generate", "generate"), ("generate", "verify")])
 
     def test_backend_tokens_cover_the_legacy_supported_backends(self) -> None:
-        cli_tokens = {lc.PROVIDER_BACKEND_TOKENS[p] for p in lc.CLI_PROVIDERS}
-        self.assertEqual(cli_tokens, set(ort.SUPPORTED_BACKENDS))
+        self.assertEqual(set(lc.PROVIDER_BACKEND_TOKENS.values()), set(ort.SUPPORTED_BACKENDS))
         self.assertEqual(set(lc.PROVIDER_BACKEND_TOKENS), set(lc.SUPPORTED_PROVIDERS))
         self.assertEqual(len(set(lc.PROVIDER_BACKEND_TOKENS.values())),
                          len(lc.SUPPORTED_PROVIDERS))
-        self.assertEqual(lc.CLI_PROVIDERS | lc.HTTP_PROVIDERS, lc.SUPPORTED_PROVIDERS)
-        self.assertEqual(lc.CLI_PROVIDERS & lc.HTTP_PROVIDERS, frozenset())
 
     def test_the_recorded_hash_describes_the_bytes_that_were_parsed(self) -> None:
         """Hashing via a SECOND read lets a replacement between the two resolve the entries

@@ -4894,14 +4894,11 @@ def _validate_orchestration_hierarchy(
                                     # sandbox profile, which bwrap enforces, and the terminal row's `output_refs`,
                                     # which the host's own bundle writer would contradict if it were wrong.
                                     # (4) The sandbox profile. A leaf launched as a CHILD
-                                    # PROCESS must have one. An
-                                    # HTTP pure leaf (issue #28) is answered from the conductor's
-                                    # own process over HTTPS: there is no process to confine, so
-                                    # `record_launch` writes no profile and stamps the response
-                                    # `leaf_transport: "http"` instead. Demanding a profile of it
-                                    # would fail every such run at this gate — as `unrecoverable`,
-                                    # after the whole pipeline was paid for, naming a file the
-                                    # operator cannot create. The exemption is read from the
+                                    # PROCESS must have one. An HTTP leaf (issue #28; deleted in
+                                    # issue #816) was answered from the conductor's own process:
+                                    # `record_launch` wrote no profile and stamped the response
+                                    # `leaf_transport: "http"`, and a record of such a run is
+                                    # still read here. No launch writes that stamp now. The exemption is read from the
                                     # host-authored launch RESPONSE's transport marker.
                                     resp_transport = (
                                         str(resp_payload_for_launch.get("leaf_transport") or "")

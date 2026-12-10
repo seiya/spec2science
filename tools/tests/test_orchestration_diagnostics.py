@@ -723,14 +723,15 @@ class LeafTranscriptRootTests(unittest.TestCase):
                     self.assertIn(str(lineage), search.reason or "")
 
     def test_the_provider_spelling_matches_the_launch_record_vocabulary(self) -> None:
-        """The locator spells the four `workshop_provider` values rather than importing
-        `leaf_contract`; a fifth provider added there must be classified here too."""
+        """The locator spells the `workshop_provider` values rather than importing
+        `leaf_contract`: the two declared ones, and the two HTTP ones issue #816 deleted, which
+        an older record still names. A provider added there must be classified here too."""
         from tools.leaf_contract import WORKSHOP_LINEAGE_BACKENDS
-        self.assertEqual(set(diag._WORKSHOP_PROVIDERS), set(WORKSHOP_LINEAGE_BACKENDS))
+        self.assertEqual(set(diag._WORKSHOP_PROVIDERS) - set(diag._WORKSHOP_PROVIDERS_HTTP),
+                         set(WORKSHOP_LINEAGE_BACKENDS))
         self.assertEqual(WORKSHOP_LINEAGE_BACKENDS[diag._WORKSHOP_PROVIDER_CLAUDE], "claude")
         self.assertEqual(WORKSHOP_LINEAGE_BACKENDS[diag._WORKSHOP_PROVIDER_CODEX], "codex")
-        self.assertEqual({WORKSHOP_LINEAGE_BACKENDS[p] for p in diag._WORKSHOP_PROVIDERS_HTTP},
-                         {"http"})
+        self.assertEqual(diag._WORKSHOP_PROVIDERS_HTTP, ("anthropic_api", "openai_compatible"))
 
     def test_the_lineage_id_grammar_is_one_grammar(self) -> None:
         """The locator, the resolver and `workshop_tree` each spell `[A-Za-z0-9_-]+`; the

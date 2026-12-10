@@ -58,15 +58,6 @@ WRAPPER_OPS: tuple[str, ...] = ("derive", "compile", "syntax_check", "run", "sel
 IR_OPS: tuple[str, ...] = ("run_script", "check_ir")
 #: Every operation any lineage may serve.
 ALL_OPS: tuple[str, ...] = WRAPPER_OPS + IR_OPS
-#: The operations each PRODUCING pair's lineage serves, by `(step, substep)` (issue #534
-#: PR-J3-b): what the conductor's producer specs freeze into `WrapperContext.ops`, and what an
-#: HTTP workshop launch's declared tool surface is composed from. A test pins the specs equal
-#: to this table.
-WORKSHOP_OPS_BY_PAIR: dict[tuple[str, str], tuple[str, ...]] = {
-    ("generate", "generate"): WRAPPER_OPS,
-    ("compile", "generate"): IR_OPS,
-}
-
 #: The categories a refused call carries. A bound's category ends the lineage.
 CATEGORY_MAX_WRAPPER_CALLS = "max_wrapper_calls"
 CATEGORY_LINEAGE_TIMEOUT = "lineage_timeout"

@@ -305,136 +305,13 @@ WORKSHOP_READER_SYSTEM_PROMPT = (
     "complete task."
 )
 
-#: The page of an HTTP workshop leaf's `read_file` (issue #534 PR-J3-b, operator decision O2):
-#: at most this many lines per call — the default `max_lines` and its ceiling — and at most this
-#: many UTF-8 bytes of text, a page stopping at the last WHOLE line under the cap. Host
-#: constants, not entry fields: 2,000 lines is the claude `Read` default under which the reading
-#: judges were adopted, and 100,000 bytes (about 25,000 tokens) bounds a page of long JSON lines.
-HTTP_READ_PAGE_LINES = 2000
-HTTP_READ_PAGE_BYTES = 100_000
-
-#: The file tools an HTTP workshop leaf is declared, in the order they are declared: the twins
-#: of claude's `Read / Write / Edit / Glob / Grep` (`WORKSHOP_FILE_TOOLS`), which the host loop
-#: (`tools/llm_workshop_loop.py`) runs on the lineage's tree.
-HTTP_FILE_TOOLS: tuple[str, ...] = (
-    "read_file", "write_file", "edit_file", "list_files", "grep_file")
-
-_PATH_PROPERTY = {"type": "string",
-                  "description": "a path relative to your work tree's root, with `/` separators"}
-
-#: What the model reads of the five file tools: name, description and JSON schema, in one table
-#: both dialects serialize (`llm_workshop_loop`). Leaf-read contract text: a change here is a
-#: prompt-contract change (`LEAF_PROMPT_CONTRACT_VERSION`).
-HTTP_FILE_TOOL_DECLARATIONS: tuple[dict[str, Any], ...] = (
-    {"name": "read_file",
-     "description": (
-         f"Read lines of one file of your work tree. One call returns at most "
-         f"{HTTP_READ_PAGE_LINES:,} lines and at most {HTTP_READ_PAGE_BYTES:,} bytes of text, "
-         "stopping at the last whole line under both, and says `total_lines` and "
-         "`next_start_line`; call again from `next_start_line` until it is null to read the "
-         "rest. A single line longer than the byte page is not returned: the result names it "
-         "in `skipped_line`, and `grep_file` shows its start."),
-     "input_schema": {
-         "type": "object",
-         "properties": {
-             "path": _PATH_PROPERTY,
-             "start_line": {"type": "integer", "description": "first line to return (from 1)"},
-             "max_lines": {"type": "integer",
-                           "description": f"at most this many lines (at most "
-                                          f"{HTTP_READ_PAGE_LINES:,})"},
-         },
-         "required": ["path"],
-         "additionalProperties": False,
-     }},
-    {"name": "write_file",
-     "description": ("Write a whole file of your work tree, creating it and its directories "
-                     "or replacing it. The seeds and CONTRACT.md are read-only."),
-     "input_schema": {
-         "type": "object",
-         "properties": {"path": _PATH_PROPERTY,
-                        "content": {"type": "string", "description": "the file's whole text"}},
-         "required": ["path", "content"],
-         "additionalProperties": False,
-     }},
-    {"name": "edit_file",
-     "description": ("Replace one exact occurrence of `old_text` in a file of your work tree "
-                     "with `new_text`. Refused when `old_text` occurs zero times or more than "
-                     "once. The seeds and CONTRACT.md are read-only."),
-     "input_schema": {
-         "type": "object",
-         "properties": {"path": _PATH_PROPERTY,
-                        "old_text": {"type": "string"},
-                        "new_text": {"type": "string"}},
-         "required": ["path", "old_text", "new_text"],
-         "additionalProperties": False,
-     }},
-    {"name": "list_files",
-     "description": ("List every file of your work tree with its size in bytes, and any "
-                     "symbolic link (not followed, not readable)."),
-     "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
-    {"name": "grep_file",
-     "description": (
-         "Find the lines of ONE file of your work tree that match a Python regular expression. "
-         "Returns each matching line with its line number, at most `max_matches` of them "
-         f"(default and ceiling 200) and at most {HTTP_READ_PAGE_BYTES:,} bytes of text, a "
-         "long line cut to fit, and `total_matches`."),
-     "input_schema": {
-         "type": "object",
-         "properties": {
-             "path": _PATH_PROPERTY,
-             "pattern": {"type": "string", "description": "a Python `re` pattern"},
-             "max_matches": {"type": "integer",
-                             "description": "at most this many matches (at most 200)"},
-         },
-         "required": ["path", "pattern"],
-         "additionalProperties": False,
-     }},
-)
-
-#: The default and ceiling of `grep_file`'s `max_matches`.
-HTTP_GREP_MAX_MATCHES = 200
-
-if tuple(d["name"] for d in HTTP_FILE_TOOL_DECLARATIONS) != HTTP_FILE_TOOLS:  # pragma: no cover
-    raise RuntimeError("HTTP_FILE_TOOL_DECLARATIONS must declare HTTP_FILE_TOOLS in order")
-
-#: The `<tool_surface>` sentence of a PRODUCING workshop launch on either HTTP provider: one
-#: text, because the host loop is one transport whichever dialect it speaks.
-HTTP_PRODUCER_TOOL_SURFACE_TEXT = (
-    "You have no shell. Your tools are `read_file`, `write_file`, `edit_file`, `list_files` "
-    "and `grep_file`, which reach your work tree and nothing else, and the host's operations, "
-    "declared to you as tools under their own names, which run on your tree when you call "
-    f"them. `read_file` returns at most {HTTP_READ_PAGE_LINES:,} lines and "
-    f"{HTTP_READ_PAGE_BYTES:,} bytes per call and says `next_start_line`; `grep_file` finds "
-    "lines in one file; `list_files` says each file's size. The seeds and `CONTRACT.md` are "
-    "read-only: a write to one with these tools is refused. A file reaches your tree only "
-    "through `write_file`, `edit_file` or a host operation, never through the text of your "
-    "reply. A reply longer than your output "
-    "limit is cut and none of its tool calls run: write one file per reply, and change a long "
-    "file with `edit_file` rather than writing it whole again.")
-
-#: The `<tool_surface>` sentence of a READING workshop launch on either HTTP provider.
-HTTP_READER_TOOL_SURFACE_TEXT = (
-    "You have no shell. Your tools are `read_file`, `write_file`, `edit_file`, `list_files` "
-    "and `grep_file`, which reach your work tree and nothing else; you are served no host "
-    f"operation. `read_file` returns at most {HTTP_READ_PAGE_LINES:,} lines and "
-    f"{HTTP_READ_PAGE_BYTES:,} bytes per call: read each file from its first line, continuing "
-    "from `next_start_line` until it is null, and search one file with `grep_file`. Write your "
-    "one document with `write_file`: it reaches your tree that way only, never through the text "
-    "of your reply. A reply longer than your output limit is cut and none of its tool calls "
-    "run, and a session whose last reply is cut is reviewed again from the seeds: write your "
-    "document in a reply of its own, and keep each reply short. The seeds and `CONTRACT.md` "
-    "are read-only: a write to one is refused.")
-
 #: The lineage-home directory of each provider that runs a workshop leaf, keyed by PROVIDER
-#: (issue #534 PR-J3-b): the two CLIs keep their backend tokens, the two HTTP providers share
-#: one transport and one directory, `http` (`workshop_tree.LINEAGE_BACKENDS`). The one place the
-#: provider-to-dirname mapping lives: the conductor's `_workshop_backend` and `record_launch`'s
-#: workshop block read it.
+#: (issue #534 PR-J3-b): its CLI's backend token (`workshop_tree.LINEAGE_BACKENDS`). The one
+#: place the provider-to-dirname mapping lives: the conductor's `_workshop_backend` and
+#: `record_launch`'s workshop block read it.
 WORKSHOP_LINEAGE_BACKENDS: dict[str, str] = {
     "claude_cli": "claude",
     "codex_cli": "codex",
-    "anthropic_api": "http",
-    "openai_compatible": "http",
 }
 
 #: What a claude workshop leaf's file tools are: the reader row's opening, and the producer
@@ -454,8 +331,6 @@ WORKSHOP_TOOL_SURFACE_TEXT: dict[str, str] = {
                   "and the host reads your tree and nothing else you write. A command you run "
                   "there is not one of the host's operations: those are the `wrapper` MCP "
                   "server's tools (`mcp__wrapper__<operation>`)."),
-    "anthropic_api": HTTP_PRODUCER_TOOL_SURFACE_TEXT,
-    "openai_compatible": HTTP_PRODUCER_TOOL_SURFACE_TEXT,
 }
 
 #: The token budget codex applies to a direct `exec` result (and, by default, to each
@@ -633,8 +508,6 @@ WORKSHOP_READER_TOOL_SURFACE_TEXT: dict[str, str] = {
                   f"which any command's output exceeded {CODEX_EXEC_OUTPUT_BUDGET_BYTES:,} "
                   "bytes, any output reached you cut, or a read was delegated to a sub-agent is "
                   "refused, and the review is run again from the seeds with those reads named."),
-    "anthropic_api": HTTP_READER_TOOL_SURFACE_TEXT,
-    "openai_compatible": HTTP_READER_TOOL_SURFACE_TEXT,
 }
 
 #: The MCP server name the wrapper is registered under in `--mcp-config`. The CLI names its
@@ -977,7 +850,7 @@ def parse_result_envelope(stdout: Any) -> ResultEnvelope:
 # producer's repair reads (via `last_fail_reason`, on the warm, cold and `--resume` paths alike),
 # so a finding the reviewer left out of its one-line reason still reaches the repair (issue
 # #347). The verdict document itself is kept only in the reviewer's own transport record (its
-# dialog logs, and for an HTTP provider the saved response under `launches/`).
+# dialog logs).
 # Vocabularies match the conductor's routing (`classify_verify_severity`): status is
 # `pass`/`fail`, severity is `none`/`minor`/`major`/`critical`.
 VERDICT_STATUSES: tuple[str, ...] = ("pass", "fail")

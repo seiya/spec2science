@@ -1370,7 +1370,7 @@ class _FakeConductor(wc.Conductor):
             return False
         if not str(repair.get("repair_findings", "")).strip():
             return False
-        warm_capable = entry.supports(lc.CAP_WARM_RESUME) or bool(getattr(entry, "is_http", False))
+        warm_capable = entry.supports(lc.CAP_WARM_RESUME)
         return warm_capable and bool(self.fake_lineage_resumable)
 
     def _fake_leaf_substep(self, refs, phase, substep, repair):
@@ -4800,31 +4800,6 @@ class TransportFailureTest(unittest.TestCase):
                 self.assertTrue(got[1], "the evidence line must be non-empty")
         self.assertIn("llm_transport_flake", wc._RETRYABLE_LEAF_INFRA_TAGS)
 
-    def test_the_buffered_http_transport_report_is_tagged_by_its_prefix_alone(self) -> None:
-        """#467: the buffered HTTP leaf's transport exceptions are retryable because the
-        TRANSPORT prefixes them (`tools/llm_http_leaf._TRANSPORT_FAILED`), not because this
-        classifier learned urllib's exception vocabulary. The negatives are that record: the
-        UNPREFIXED spellings stay untagged, as does the numerics prose the same words occur in."""
-        from tools import llm_http_leaf as hl
-        prefix = hl._TRANSPORT_FAILED
-        for text in (
-                f"{prefix}: TimeoutError: timed out",
-                f"{prefix}: URLError: <urlopen error [Errno -3] Temporary failure in name "
-                f"resolution>",
-                f"{prefix}: URLError: <urlopen error timed out>",
-                f"{prefix}: RemoteDisconnected: Remote end closed connection without response",
-                f"{prefix}: IncompleteRead: IncompleteRead(0 bytes read)"):
-            with self.subTest(text=text):
-                got = wc._classify_leaf_infra_error(text)
-                self.assertIsNotNone(got, f"expected a tag for {text!r}")
-                self.assertEqual(got[0], "llm_transport_flake")
-        for text in ("TimeoutError: timed out",
-                     "URLError: <urlopen error timed out>",
-                     "the solver timed out after 500 iterations",
-                     "the DNS probe in the model's init timed out"):
-            with self.subTest(text=text):
-                self.assertIsNone(wc._classify_leaf_infra_error(text), text)
-
     def test_classify_leaf_infra_error_transport_does_not_fire_on_numerics_prose(self) -> None:
         """A false transport tag is not a cosmetic mislabel: it ARMS A RETRY, so a deterministic
         failure (a crash, a hook denial, a compiler error) would be re-run three times and cost
@@ -6082,63 +6057,6 @@ class LeafChildEnvTest(unittest.TestCase):
                          env={"SPEC2SCIENCE_HOME": "/b/two", "PATH": "/host/bin"})
         self.assertNotIn("CODEX_HOME", c._child_env("child-1"))
 
-    def _http_conductor(self, env: dict) -> wc.Conductor:
-        d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, d, True)
-        path = Path(d) / "llm.yaml"
-        path.write_text(_workshop_yaml(
-            "defaults:\n  provider: claude_cli\n  model: opus\n"
-            "phases:\n  generate:\n    substeps:\n      generate:\n"
-            "        provider: openai_compatible\n"
-            "        base_url: http://localhost:8000/v1\n"
-            "        api_key_env: SPEC2SCIENCE_TEST_HTTP_KEY\n"
-            "        model: local-coder\n"), encoding="utf-8")
-        return _TargetedConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="orch_x",
-                            orchestration_agent_run_id="ORCH",
-                            llm_config=lc.load_llm_config(path), env=env)
-
-    def test_an_http_leaf_gets_the_credential_ITS_ENTRY_names(self) -> None:
-        """The one name the allowlist structurally cannot carry: the configuration FILE
-        chooses it, so it is forwarded by entry lookup, not by enumeration. `_api_key`
-        reads `child_env`, so without this every HTTP leaf would fail `missing_api_key`."""
-        c = self._http_conductor({"SPEC2SCIENCE_TEST_HTTP_KEY": "sk-declared", "PATH": "/b"})
-        env = c._child_env("child-1", c.entry_for("generate", "generate"))
-        self.assertEqual(env["SPEC2SCIENCE_TEST_HTTP_KEY"], "sk-declared")
-
-    def test_an_http_leaf_gets_only_the_credential_its_entry_names(self) -> None:
-        """Forwarding by ENTRY, not by shape. A `*_API_KEY` the operator happens to have
-        exported is a credential the run did not choose; sending it to a base_url the run
-        DID choose is how a key reaches the wrong endpoint."""
-        c = self._http_conductor({"SPEC2SCIENCE_TEST_HTTP_KEY": "sk-declared",
-                                  "OPENAI_API_KEY": "sk-stranger",
-                                  "ANTHROPIC_API_KEY": "sk-stranger-2", "PATH": "/b"})
-        env = c._child_env("child-1", c.entry_for("generate", "generate"))
-        self.assertNotIn("OPENAI_API_KEY", env)
-        self.assertNotIn("ANTHROPIC_API_KEY", env)
-
-    def test_an_absent_http_credential_is_absent_not_empty(self) -> None:
-        """`llm_http_leaf._api_key` already fails closed NAMING the variable
-        (`missing_api_key`), which is a better message than an empty header — so the
-        conductor must not manufacture a `""` that would make the header look present."""
-        c = self._http_conductor({"PATH": "/b"})
-        env = c._child_env("child-1", c.entry_for("generate", "generate"))
-        self.assertNotIn("SPEC2SCIENCE_TEST_HTTP_KEY", env)
-
-    def test_a_cli_leaf_does_not_get_the_http_credential(self) -> None:
-        """The delta is per-KIND. `defaults` in the same file is a claude_cli entry, and a
-        CLI leaf's environment is rendered into a persisted bwrap profile — a credential
-        landing there would be written to disk in `sandbox_profiles/<arid>.json`.
-
-        The fixture name is deliberately inside the `SPEC2SCIENCE_` prefix, because that is the
-        case that actually bites: the prefix would forward it, and only the "a declared
-        `api_key_env` name is a credential" rule takes it back out. With a name outside
-        the prefix this test would have passed while the hole stayed open — it did, and
-        that is how the hole was found."""
-        c = self._http_conductor({"SPEC2SCIENCE_TEST_HTTP_KEY": "sk-declared", "PATH": "/b"})
-        env = c._child_env("child-1", c.entry_for("compile", "generate"))
-        self.assertFalse(c.entry_for("compile", "generate").is_http)
-        self.assertNotIn("SPEC2SCIENCE_TEST_HTTP_KEY", env)
-
 
 class LeafEnvThreadingSiteTest(unittest.TestCase):
     """The seam where the AUTHORED dict has to reach the DELIVERER.
@@ -6169,7 +6087,7 @@ class LeafEnvThreadingSiteTest(unittest.TestCase):
     def test_record_launch_sends_the_authored_env_on_stdin(self) -> None:
         """Asserted on the runtime call's `input=`, and on the argv NOT carrying the
         values: stdin is the point, because argv is readable in `ps` by every process on
-        the host and an HTTP entry's credential can be in this dict."""
+        the host."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             c = self._conductor(repo)
@@ -6562,7 +6480,7 @@ class LeafTransientRetryTest(unittest.TestCase):
                                  (source, reason))
 
     def test_a_failed_probe_falls_back_to_the_schedule(self) -> None:
-        for failure in (usage_reset.FAILURE_PROBE_FAILED, usage_reset.FAILURE_NO_SOURCE,
+        for failure in (usage_reset.FAILURE_PROBE_FAILED,
                         usage_reset.FAILURE_NO_EXHAUSTED_WINDOW):
             with self.subTest(failure=failure):
                 dead = wc.ProcResult(1, "", self._QUOTA_STDERR)
@@ -6583,8 +6501,7 @@ class LeafTransientRetryTest(unittest.TestCase):
 
         def _raise(*_a, **_k):
             raise RuntimeError("home conflict")
-        with mock.patch.object(usage_reset, "no_source_reading", return_value=None), \
-                mock.patch.object(type(c), "_child_env", _raise):
+        with mock.patch.object(type(c), "_child_env", _raise):
             reading = c._read_usage_reset(c.entry_for("compile", "verify"), "child-1")
         self.assertEqual(reading.failure, usage_reset.FAILURE_PROBE_FAILED)
         self.assertIn("home conflict", reading.detail)
@@ -8159,9 +8076,8 @@ class _DiagnoseFake(_FakeConductor):
         home.mkdir(parents=True)
         out = {"homes_root": str(self.homes), "home": str(home), "tree": str(home / "tree"),
                "lineage_id": lineage_id}
-        if not entry.is_http:                     # an `http/` home has no `config/`
-            (home / "config").mkdir()
-            out["config"] = str(home / "config")
+        (home / "config").mkdir()
+        out["config"] = str(home / "config")
         return out
 
     def _start_wrapper_endpoint(self, ctx, on_end):  # type: ignore[override]
@@ -8900,98 +8816,28 @@ class DiagnosticianTest(unittest.TestCase):
                 self.assertFalse(any("child-1" in part for part in argv), msg=str(kwargs))
             self.assertFalse((Path(tmp) / "workspace").exists())
 
-    #: An HTTP `defaults` beside a CLI `compile.verify` (`validate.judge` until issue #724
-    #: PR-2 deleted it): the shape the shipped examples
-    #: describe, and the one `cli_launch_identity` exists to keep runnable.
-    _HTTP_DEFAULTS = ("defaults:\n  lineage_timeout_s: 2700\n  provider: anthropic_api\n"
-                      "  api_key_env: HTTP_KEY\n  model: claude-opus-5\n  base_url: {url}\n"
-                      "phases:\n  compile:\n    substeps:\n      verify:\n"
-                      "        provider: claude_cli\n")
-    _DIRECTIVE = ('{"action":"retry","target_phase":"generate","severity":"minor",'
-                  '"repair_strategy":"reuse","reason":"x"}')
-
-    def _http(self, script: list, oid: str) -> tuple[_DiagnoseFake, object]:
-        """A `_DiagnoseFake` whose `defaults` is `anthropic_api` against a loopback stand-in
-        answering `script`: the REAL host loop (`_run_workshop_http_loop`) runs."""
-        from tools.tests.http_stand_ins import ScriptedMessagesApi
-        api = ScriptedMessagesApi(script)
-        self.addCleanup(api.close)
-        d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, d, True)
-        path = Path(d) / "llm.yaml"
-        path.write_text(_workshop_yaml(self._HTTP_DEFAULTS.format(url=api.base_url)),
-                        encoding="utf-8")
-        c = self._make(lc.load_llm_config(path), oid)
-        c.env = {"HTTP_KEY": "sk-diagnose"}
-        self.assertTrue(c.entry_for(None, None).is_http, "the fixture must reach the HTTP path")
-        return c, api
-
-    @staticmethod
-    def _writes_directive(cid: str, directive: str) -> tuple:
-        from tools.tests.http_stand_ins import tool_use
-        return ([tool_use(cid, "write_file", {"path": "directive.json", "content": directive})],
-                "tool_use")
-
     def test_each_escalation_of_a_phase_is_a_fresh_conversation(self) -> None:
-        """On the HTTP transport a lineage's conversation lives in memory
-        (`_workshop_http_histories`). Each escalation is a lineage of its own (its child arid),
-        and its conversation is dropped once the launch ends: nothing continues it. Before
-        issue #534 PR-J4-a the pure `_run_http_leaf` history was keyed by `(step, substep)` —
-        `(<phase>, diagnose)` for every escalation of one phase — so the second escalation
-        carried the FIRST diagnosis document and directive as prior turns unless reset.
+        """Each escalation of one phase is a cold launch on a lineage of its own (its child
+        arid): nothing of the previous diagnosis reaches it.
 
-        Two things would come out wrong, and the first is a `leaf shortcut`: the diagnostician
-        reads a superseded attempt's artifact content as input, which the closed-context
-        contract forbids and which this very template tells it it is not doing ("reason ONLY
-        over the diagnosis document below"). The second is that attempts 2 and 3 are anchored
-        on the model's own earlier answer, so a defect that has since become `critical` keeps
-        being graded the way it was graded first."""
-        done = ([{"type": "text", "text": "done"}], "end_turn")
-        c, api = self._http(
-            [step for n in range(3) for step in (
-                self._writes_directive(f"w{n}", self._DIRECTIVE), done)], "o_http_history")
+        Two things would come out wrong otherwise, and the first is a `leaf shortcut`: the
+        diagnostician reads a superseded attempt's artifact content as input, which the
+        closed-context contract forbids and which its template tells it it is not doing. The
+        second is that attempts 2 and 3 are anchored on the model's own earlier answer, so a
+        defect that has since become `critical` keeps being graded the way it was first."""
+        c = self._conductor()
+        c.leaf = lambda prompt, env, entry=None, **kw: wc.ProcResult(  # type: ignore[assignment]
+            0, self._directive_stdout(
+                '{"action":"retry","target_phase":"generate","severity":"minor",'
+                '"repair_strategy":"reuse","reason":"x"}'), "")
         for _ in range(3):
             d = c.escalate(self._refs(), "generate", wc.PhaseOutcome("generate", "fail"))
             self.assertEqual(d.action, "retry")
-            self.assertEqual(c._workshop_http_histories(), {},
-                             "the diagnostician's conversation outlived its launch")
-        bodies = api.main_requests()
-        firsts = [b for b in bodies if len([m for m in b["messages"]
-                                            if m["role"] != "system"]) == 1]
-        self.assertEqual(len(firsts), 3,
-                         "each escalation must open with ONE message — its own prompt. A "
-                         "longer opening is a previous diagnosis replayed as prior turns.")
-        lineages = [cap["--request-json"]["workshop_lineage_id"]
-                    for sub, cap in c.calls if sub == "record-launch"]
-        self.assertEqual(len(set(lineages)), 3)
-
-    def test_a_truncated_http_reply_does_not_get_to_route_the_phase(self) -> None:
-        """A reply the provider cut at the output limit ends the launch (`LoopResult.truncated`)
-        with the lineage OPEN — no bound ended it — so the turn's `ended_by` does not answer
-        for it: `truncated` is the half that refuses it. The tree holds a complete
-        `directive.json` the leaf wrote before the cut, and it is not read.
-
-        A leaf whose provider stopped it mid-sentence would otherwise have the directive it had
-        already written obeyed, and its row laundered `diagnose_pass` — the same laundering the
-        `is_error` half exists to stop, on the other transport."""
-        cut = ([{"type": "text", "text": "But wait, I should also cons"}], "max_tokens")
-        c, _api = self._http([self._writes_directive("w", self._DIRECTIVE), cut],
-                             "o_truncated_http")
-        decision = c.escalate(self._refs(), "validate", wc.PhaseOutcome("validate", "fail"))
-        self.assertEqual(decision.action, "fail_closed")
-        self.assertEqual(decision.reason, "validate_diagnose_unparsable")
-        self.assertEqual(self._finalized_row(c)["status"], "fail")
-        tree = c.homes / c.orchestration_id / "http" / "child-1" / "tree"
-        self.assertTrue((tree / "directive.json").is_file(), "the directive was written")
-        self.assertEqual(c._workshop_http_histories(), {})
-        # The control: the SAME directive on the SAME transport, the launch finished, is
-        # honoured — so the refusal above is this half's and not the transport's.
-        done = ([{"type": "text", "text": "done"}], "end_turn")
-        c2, _api2 = self._http([self._writes_directive("w", self._DIRECTIVE), done],
-                               "o_truncated_http_ok")
-        self.assertEqual(
-            c2.escalate(self._refs(), "validate",
-                        wc.PhaseOutcome("validate", "fail")).action, "retry")
+        requests = [cap["--request-json"] for sub, cap in c.calls if sub == "record-launch"]
+        self.assertEqual([r["workshop_lineage_id"] for r in requests],
+                         ["child-1", "child-2", "child-3"])
+        self.assertFalse([r for r in requests if r.get("warm_resume")])
+        self.assertEqual([s.get("resume_session_id") for s in c.spawns], [None] * 3)
 
     def test_the_template_tells_the_leaf_what_a_null_target_actually_does(self) -> None:
         """A directive is prose the leaf ACTS on, so a sentence that is wrong there costs a
@@ -9062,15 +8908,13 @@ class DiagnosticianTest(unittest.TestCase):
             self.assertIn(phase, criteria[0])
 
     def test_each_half_of_the_directive_guard_refuses_on_its_own(self) -> None:
-        """`finished = not (timed_out or rc != 0 or ended_by is not None or truncated or
-        is_error)` — decided on the TURN, before the tree is read (issue #534 PR-J4-a).
+        """`finished = not (timed_out or rc != 0 or ended_by is not None or is_error)` — decided on the TURN, before the tree is read (issue #534 PR-J4-a).
 
         Each CLI row below leaves a syntactically perfect `directive.json` in the tree and
         trips one of the conditions; the `is_error` row is decided by its half alone, while the
         `timed_out` and `returncode` rows are each refused by more than one (see below: deleting
         `timed_out`, `returncode != 0` or `ended_by` alone leaves them red-free, and a nonzero
-        exit is also `assemble`'s `pure_transport`). The HTTP `truncated` half is `test_a_truncated_http_reply_does_not_get_to_route_
-        the_phase`. The gain each half denies is the same: a leaf whose turn did not finish
+        exit is also `assemble`'s `pure_transport`). The gain each half denies is the same: a leaf whose turn did not finish
         would otherwise have its directive obeyed and its row written `diagnose_pass`.
 
         `ended_by` and `timed_out` / `rc` are not independent on a READING lineage: its
@@ -23474,14 +23318,12 @@ class LeafEntryThreadingTests(unittest.TestCase):
     def test_every_provider_falls_back_to_the_same_schedule(self) -> None:
         """`AGENTS.md` §Development premises (no vendor lock-in): the `--wait-usage-reset` wait
         is ARMED by the `llm_usage_limit` tag alone, and when no reset instant is obtained a
-        codex leaf and an HTTP leaf get the SAME schedule a claude leaf gets — the inverse of
+        codex leaf gets the SAME schedule a claude leaf gets — the inverse of
         the retired `usage_probe` capability, which only `claude_cli` held and which left every
-        other provider's usage-limit death effectively unwaitable. The reason differs by what
-        the provider declares (issue #405): an HTTP provider has no source (`no_source`), a
-        CLI provider's probe is refused by the suite's conftest (`probe_failed`). Driven on a
+        other provider's usage-limit death effectively unwaitable. The probe is refused by the suite's conftest (`probe_failed`). Driven on a
         REAL `Conductor` per provider sample, with only the sleep and the event write
         replaced."""
-        for backend in ("claude", "codex", "openai_compatible", "anthropic_api"):
+        for backend in ("claude", "codex"):
             with self.subTest(backend=backend):
                 c = _TargetedConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
                                  orchestration_agent_run_id="O", env={},
@@ -23507,21 +23349,19 @@ class LeafEntryThreadingTests(unittest.TestCase):
                 self.assertEqual([e for e, _ in events],
                                  ["leaf_usage_limit_wait"] * wc.MAX_USAGE_LIMIT_WAITS
                                  + ["leaf_usage_limit_wait_declined"])
-                expected = (usage_reset.FAILURE_PROBE_FAILED if entry.provider in lc.CLI_PROVIDERS
-                            else usage_reset.FAILURE_NO_SOURCE)
                 for event, fields in events[:-1]:
                     self.assertEqual(fields["reset_source"], "schedule")
-                    self.assertEqual(fields["fallback_reason"], expected)
+                    self.assertEqual(fields["fallback_reason"],
+                                     usage_reset.FAILURE_PROBE_FAILED)
 
     def test_every_provider_takes_a_reported_instant_the_same_way(self) -> None:
         """The provider half of the test above (issue #405 disclosure review): when a reading
         carries an instant, EVERY provider sample — codex_cli is the issue's own case — waits
         that instant plus the margin and records `reset_source: provider`. Without this the
         provider branch was driven on a claude entry alone, so a provider-specific defect in it
-        stayed green. The reading is stubbed (an HTTP provider declares no source in
-        production; the branch is still provider-blind and pinned so), the clock is pinned."""
+        stayed green. The reading is stubbed and the clock is pinned."""
         now = 1_791_000_000.0
-        for backend in ("claude", "codex", "openai_compatible", "anthropic_api"):
+        for backend in ("claude", "codex"):
             with self.subTest(backend=backend):
                 c = _TargetedConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
                                        orchestration_agent_run_id="O", env={},
@@ -23859,56 +23699,39 @@ class LeafEntryThreadingTests(unittest.TestCase):
 
     def test_a_deterministic_substep_on_its_own_entry_records_nothing(self) -> None:
         """Production records a deterministic substep with `entry_for(phase, substep)`, which is
-        `defaults` — a reading workshop entry since issue #534 PR-J4-a. On a CLI `defaults` that
-        must record no argv, and on an HTTP one no `http_tool_surface`: the deterministic branch
-        is decided before the entry's transport (it ran after the HTTP branch, which returned
-        the five file tools for `build` once `defaults` became a workshop entry)."""
+        `defaults` — a reading workshop entry since issue #534 PR-J4-a — and must record no
+        argv for it."""
         repo = self._scratch_repo_root()
-        for body, field in (
-                ("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n",
-                 "claude_tools"),
-                (("defaults:\n  lineage_timeout_s: 2700\n  provider: anthropic_api\n"
-                  "  api_key_env: K\n  model: m\n"
-                  "phases:\n  compile:\n    substeps:\n      verify:\n"
-                  "        provider: claude_cli\n"), "http_tool_surface")):
-            c = wc.Conductor(repo_root=repo, orchestration_id="o",
-                             orchestration_agent_run_id="O", env={},
-                             llm_config=self._config_text(body))
-            for phase, substep in (("build", None), ("validate", "execute"),
-                                   ("generate", "gate")):
-                with self.subTest(field=field, phase=phase):
-                    entry = c.entry_for(phase, substep)
-                    self.assertTrue(entry.supports(lc.CAP_WORKSHOP))
-                    response = self._record_launch_response(
-                        c, f"arid-{phase}", {"step": phase, "substep": substep or ""}, entry)
-                    self.assertNotIn(field, response)
+        c = wc.Conductor(repo_root=repo, orchestration_id="o",
+                         orchestration_agent_run_id="O", env={},
+                         llm_config=self._config_text(
+                             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"))
+        for phase, substep in (("build", None), ("validate", "execute"), ("generate", "gate")):
+            with self.subTest(phase=phase):
+                entry = c.entry_for(phase, substep)
+                self.assertTrue(entry.supports(lc.CAP_WORKSHOP))
+                response = self._record_launch_response(
+                    c, f"arid-{phase}", {"step": phase, "substep": substep or ""}, entry)
+                self.assertNotIn("claude_tools", response)
 
     def test_the_build_diagnostician_records_its_surface(self) -> None:
         """`build`'s PHASE runs in-process, its diagnostician does not: `build.diagnose` records
-        the reading surface like every other phase's — the five file tools on an HTTP
-        `defaults`, the reader tool list on a claude one. Round 2 found `_is_deterministic_substep`
+        the reading surface like every other phase's — the reader tool list. Round 2 found `_is_deterministic_substep`
         answering True for `(build, diagnose)`, so the deterministic-first order of round 1
         recorded nothing there and the next Validate failed the run on the diagnostician's
         own record."""
-        from tools.leaf_contract import HTTP_FILE_TOOLS
         self.assertFalse(wc.Conductor._is_deterministic_substep("build", "diagnose"))
         repo = self._scratch_repo_root()
-        for body, field, value in (
-                ("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n",
-                 "claude_tools", ["Read,Write,Edit,Glob,Grep"]),
-                (("defaults:\n  lineage_timeout_s: 2700\n  provider: anthropic_api\n"
-                  "  api_key_env: K\n  model: m\n"
-                  "phases:\n  compile:\n    substeps:\n      verify:\n"
-                  "        provider: claude_cli\n"), "http_tool_surface", list(HTTP_FILE_TOOLS))):
-            c = wc.Conductor(repo_root=repo, orchestration_id="o",
-                             orchestration_agent_run_id="O", env={},
-                             llm_config=self._config_text(body))
-            for phase in ("build", "compile", "generate", "validate"):
-                with self.subTest(field=field, phase=phase):
-                    response = self._record_launch_response(
-                        c, f"arid-{phase}", {"step": phase, "substep": "diagnose"},
-                        c.entry_for(None, None))
-                    self.assertEqual(response.get(field), value)
+        c = wc.Conductor(repo_root=repo, orchestration_id="o",
+                         orchestration_agent_run_id="O", env={},
+                         llm_config=self._config_text(
+                             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"))
+        for phase in ("build", "compile", "generate", "validate"):
+            with self.subTest(phase=phase):
+                response = self._record_launch_response(
+                    c, f"arid-{phase}", {"step": phase, "substep": "diagnose"},
+                    c.entry_for(None, None))
+                self.assertEqual(response.get("claude_tools"), ["Read,Write,Edit,Glob,Grep"])
 
     def test_record_launch_does_not_write_a_stray_codex_schema(self) -> None:
         """Re-deriving the argv must not have side effects of its own.
@@ -24437,7 +24260,7 @@ class LeafUsageRecordingTests(unittest.TestCase):
         """The invariant that retired the runtime's ~/.claude backfill: `finalize_child` no
         longer reconstructs anything, so a path that leaves `usage` absent silently loses the
         measurement instead of falling back. (The pure loops are covered by
-        `test_leaf_producer` / `test_llm_http_wiring`; this fixture drives no pure leaf.)"""
+        `test_leaf_producer`; this fixture drives no pure leaf.)"""
         c = self._conductor(wc.ProcResult(0, "done", "", usage=dict(self._CAPTURED_USAGE)))
         c.conduct(self._refs(), "validate")
         rows = [cap["--agent-run-json"] for sub, cap in c.calls if sub == "finalize-child"]

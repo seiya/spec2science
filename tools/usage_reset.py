@@ -21,8 +21,6 @@ measurements are recorded on issue #405, https://github.com/seiya/spec2science/i
               is open (measured: $0.000628 on haiku); the shut window was not measured. The leaf's own launch keeps
               `--output-format json`, whose single envelope carries no such event, which is why
               this is a probe and not a read of the dead leaf.
-  HTTP        none. What tags `llm_usage_limit` on an HTTP leaf is a billing text naming no
-              window and no instant, and the transport keeps no response header.
 
 Nothing is read from the dead leaf's output. The probe is not a leaf: its prompt is a host
 constant, it holds no tool, and only CLI-authored lines are read — a model's text reaches
@@ -50,7 +48,6 @@ _DETAIL_MAX_CHARS = 400
 # autouse fixture makes every probe fail, so no test launches a real provider CLI).
 _spawn = subprocess.Popen
 
-FAILURE_NO_SOURCE = "no_source"
 FAILURE_PROBE_FAILED = "probe_failed"
 FAILURE_NO_EXHAUSTED_WINDOW = "no_exhausted_window"
 
@@ -58,7 +55,7 @@ FAILURE_NO_EXHAUSTED_WINDOW = "no_exhausted_window"
 class ResetReading(NamedTuple):
     epoch: int | None      # provider-reported reset instant, unix seconds
     window: str | None     # the provider's own name for the exhausted window
-    failure: str | None    # None, or FAILURE_NO_SOURCE / _PROBE_FAILED / _NO_EXHAUSTED_WINDOW
+    failure: str | None    # None, or FAILURE_PROBE_FAILED / _NO_EXHAUSTED_WINDOW
     detail: str            # clipped, host-rendered summary of what the provider answered
 
 
@@ -297,32 +294,16 @@ Reader = Callable[..., ResetReading]
 
 # THE per-provider declaration. `test_usage_reset` pins that its keys are exactly
 # `llm_config.SUPPORTED_PROVIDERS`, so a provider added there without a decision here fails.
-RESET_READERS: Mapping[str, Reader | None] = {
+RESET_READERS: Mapping[str, Reader] = {
     "claude_cli": _read_claude_cli,
     "codex_cli": _read_codex_cli,
-    "openai_compatible": None,
-    "anthropic_api": None,
 }
-
-
-def no_source_reading(provider: str) -> ResetReading | None:
-    """The `no_source` reading when `provider` declares no reader, else None. Lets a caller
-    skip assembling the probe's environment for a provider that will never be probed."""
-    if RESET_READERS.get(provider) is not None:
-        return None
-    return ResetReading(None, None, FAILURE_NO_SOURCE,
-                        f"provider {provider!r} declares no reset source")
 
 
 def read_reset_instant(provider: str, *, command_base: list[str], model: str,
                        env: Mapping[str, str], cwd: str) -> ResetReading:
     """The reset instant `provider` reports for its exhausted window. Never raises."""
-    unsourced = no_source_reading(provider)
-    if unsourced is not None:
-        return unsourced
-    reader = RESET_READERS[provider]
-    assert reader is not None
     try:
-        return reader(command_base=command_base, model=model, env=env, cwd=cwd)
+        return RESET_READERS[provider](command_base=command_base, model=model, env=env, cwd=cwd)
     except Exception as exc:  # noqa: BLE001 — a probe failure must read as the fallback
         return _failed(f"{type(exc).__name__}: {exc}")

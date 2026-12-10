@@ -48,8 +48,8 @@ do not declare); `judge_replay_context_keys_moved` (the key set is not the CURRE
 `judge_replay_spec_unresolved` (the source's `spec_ref` no longer resolves, through the catalog,
 to the request's node — its spec VERSION moved since the record, so its replay window is
 closed); `judge_replay_refs_invalid` (the request's `ir_ref` / `pipeline_ref` are not this
-node's store refs); `judge_replay_llm_config_invalid`;
-`judge_replay_http_lineage_unsupported` (the entry is an HTTP provider). After it is created, ending it `fail`:
+node's store refs); `judge_replay_llm_config_invalid`.
+After it is created, ending it `fail`:
 `judge_replay_preflight_failed` (reason code `preflight_failed`) and `judge_replay_not_ready`
 (the launch gate `--check` answers does not pass). An exception ends it `fail` /
 `judge_replay_error` and propagates.
@@ -874,18 +874,6 @@ def replay(repo_root: Path, args: argparse.Namespace, argv: list[str]) -> int:
         raise ReplayRefused("judge_replay_llm_config_invalid", str(exc)) from exc
     step, substep = source.pair
     diagnose = source.pair in DIAGNOSE_PAIRS
-    entry = llm_config.entry_for(step, substep)
-    if diagnose:
-        # The diagnostician runs on `defaults` (`run_diagnose_repetition`).
-        entry = llm_config.defaults
-    if entry.is_http:
-        # Issue #534 PR-J3-b (operator decision O3): an HTTP lineage's transcript is the host
-        # loop's `loop_turns.jsonl`, which `read_coverage` does not read; refused before any
-        # orchestration is created, `--check` included.
-        raise ReplayRefused(
-            "judge_replay_http_lineage_unsupported",
-            f"a replay of an HTTP lineage ({entry.provider}) reads `loop_turns.jsonl`, which "
-            "this tool does not read yet (issue #534 follow-up)")
     target_id = refs.target_id
     invocation = replay_invocation(source, llm_config=llm_config, argv=argv,
                                    check=args.check, label=args.label, mutations=mutations,

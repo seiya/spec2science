@@ -4582,21 +4582,6 @@ DEFAULT_BACKEND_COMMANDS = {
     "claude": "claude",
 }
 
-# Every token a launch may be RECORDED under. `SUPPORTED_BACKENDS` stays exactly what it was —
-# the CLI backends a leaf is spawned as a child process of — because that is what the sandbox,
-# hook and session machinery keys on. The HTTP providers (issue #28) are answered from the
-# conductor's own process and never spawn anything, so they are not backends in that sense; but
-# they DO appear in `record-launch` responses, `agent_runs` rows and `--backend` arguments, and
-# every validator that used to accept only `SUPPORTED_BACKENDS` has to admit them or the first
-# HTTP leaf fails closed on its own provenance.
-_HTTP_PROVIDER_TOKENS = frozenset({"openai_compatible", "anthropic_api"})
-SUPPORTED_PROVIDER_TOKENS = frozenset(SUPPORTED_BACKENDS) | _HTTP_PROVIDER_TOKENS
-
-# Escape hatch for an air-gapped or offline preflight: the unauthenticated reachability GET is
-# skipped, the key-presence and URL-shape checks are NOT (those cost nothing and catch the two
-# mistakes an operator actually makes).
-_HTTP_PREFLIGHT_SKIP_REACHABILITY_ENV = "SPEC2SCIENCE_HTTP_PREFLIGHT_SKIP_REACHABILITY"
-
 # The documents the HOST inlines into a pure launch prompt (see docs/workflow/). No leaf
 # reads one off disk since Z4 (issue #171): `skill_must_read_refs` is declared empty on every
 # launch and `docs/AGENT_CONTRACT.md`, which carried the leaf-actionable invariants and the
@@ -6508,9 +6493,7 @@ LEAF_ENV_PATH_DEFAULT = "/usr/bin:/bin"
 # operator exports IS forwarded to every CLI leaf and IS persisted verbatim into
 # `sandbox_profiles/<arid>.json` and its `rendered_command`, which every agentic leaf can
 # read (`Bash(cat workspace/orchestrations/*)`). If that value is a secret, it is exposed.
-# The one credential-shaped case the repository can recognise — a name the loaded
-# configuration declares as an `api_key_env` — is dropped by `_child_env` before anything
-# else. Beyond that this is an operator putting a secret inside the repository's own
+# This is an operator putting a secret inside the repository's own
 # namespace, a path only the operator can reach; enumerating instead would trade it for a
 # list that silently drops a variable the day someone adds one and forgets, which is the
 # failure this project has actually had. Revisit if a leaf ever gains a way to set one.
@@ -6536,10 +6519,7 @@ CLAUDE_LEAF_ENV_EXTRAS = ("CLAUDE_CODE_MAX_OUTPUT_TOKENS",
 # `sandbox_profiles/<arid>.json` and the rendered argv; and their absence fails LOUDLY
 # rather than silently redirecting, which is the failure mode the whole closure exists to
 # prevent. For the proxy members that means at egress for every leaf (it cannot reach the
-# API at all) and, for an HTTP provider, already at preflight, whose reachability probe
-# takes the leaf's route (issue #83). The TLS members bind a CLI leaf only: an HTTP leaf
-# and that probe run in the conductor's own process, where OpenSSL reads `SSL_CERT_FILE` /
-# `SSL_CERT_DIR` from the process environment. An operator on a proxied host moves the
+# API at all). An operator on a proxied host moves the
 # names from this tuple to `LEAF_ENV_ALLOWLIST` with a justification (removing them here
 # alone forwards nothing) — this comment is the record that the decision was made and what
 # it costs.
@@ -6562,8 +6542,7 @@ LEAF_ENV_NAMED_EXCLUSIONS = (
     # not this exclusion list, whose members are precisely the ones that do NOT
     # travel — is persisted verbatim into `sandbox_profiles/<arid>.json` and into
     # that file's `rendered_command`. So allowlisting a live API key here writes it
-    # into a record that lives under `workspace/`, which every later run reads — the
-    # same hole the `api_key_env` rule above closes. Since Z4 (issue #171) no leaf
+    # into a record that lives under `workspace/`, which every later run reads. Since Z4 (issue #171) no leaf
     # holds a tool with which to read that record itself, and since issue #227 no
     # leaf's sandbox holds the checkout at all, which narrows the reader to the
     # operator and to whatever else reads `workspace/`, and does not change the
@@ -7989,8 +7968,8 @@ def _reprobe_recorded_providers(
 ) -> dict[str, Any]:
     """Re-probe every provider row a preflight recorded, from the row itself.
 
-    The rows carry everything a probe needs — `provider_type`, and the `probe_command` or the
-    `base_url` / `api_key_env` — so this does not reload the configuration file (which the
+    The rows carry everything a probe needs — `provider_type`, and the `probe_command` —
+    so this does not reload the configuration file (which the
     preflight deliberately does not record: `orchestration_meta.json#invocation` already pins
     its path and hash). A row that is not a mapping is carried through as unlaunchable rather
     than dropped, so a corrupted document cannot become a launchable one by re-probing."""
@@ -8007,9 +7986,7 @@ def _reprobe_recorded_providers(
         surfaces = row.get("surfaces")
         if not isinstance(surfaces, list) or not surfaces:
             surfaces = [{"provider_type": row.get("provider_type", ""),
-                         "probe_command": row.get("probe_command", ""),
-                         "base_url": row.get("base_url", ""),
-                         "api_key_env": row.get("api_key_env", "")}]
+                         "probe_command": row.get("probe_command", "")}]
         merged: dict[str, Any] | None = None
         for surface in surfaces:
             surface = surface if isinstance(surface, dict) else {}
@@ -8025,16 +8002,17 @@ def _reprobe_recorded_providers(
                     "launchable": _preflight_allows_agent_launch(probe),
                 }
             else:
-                probed = _probe_http_provider({
-                    "backend": str(token), "provider": provider_type,
-                    "base_url": surface.get("base_url", ""),
-                    "api_key_env": surface.get("api_key_env", ""),
-                })
+                # A row of a provider this tree does not declare: an HTTP one recorded before
+                # issue #816 deleted them. Nothing can launch it.
+                probed = {
+                    "provider_type": provider_type,
+                    "checks": [{"name": "provider_not_declared", "pass": False,
+                                "detail": provider_type or "(no provider_type)"}],
+                    "launchable": False,
+                }
             probed["surfaces"] = [{
                 "provider_type": provider_type,
                 "probe_command": str(surface.get("probe_command") or ""),
-                "base_url": str(surface.get("base_url") or ""),
-                "api_key_env": str(surface.get("api_key_env") or ""),
                 **({"workshop": True}
                    if provider_type in ("claude_cli", "codex_cli") else {}),
             }]
@@ -9090,8 +9068,7 @@ def _render_leaf_repair_prompt(request_payload: dict[str, Any]) -> str:
         # The launch body starts after the persona line, which carries a workshop prompt's
         # `<tool_surface>`; every workshop repair template states it beside the body — the
         # verdict repair since step 3 PR-J2 (a reader row carries its transport's paging rule),
-        # the bundle and IR repairs since PR-J3-b (an HTTP producer row carries what to do about
-        # a cut reply, which the findings' fence may only diagnose). `_leaf_launch_body` has
+        # the bundle and IR repairs since PR-J3-b. `_leaf_launch_body` has
         # already refused a provider with no row.
         subs["tool_surface"] = (
             _workshop_tool_surface_table(request_payload)[request_payload["workshop_provider"]])
@@ -10608,8 +10585,9 @@ def _probe_codex_home_writable() -> dict[str, Any]:
 # so the backend must be a directory level rather than part of the orchestration
 # directory itself.
 #
-# `http` holds the lineage homes of an HTTP `workshop leaf` (issue #534 PR-J3-b): one directory
-# for both HTTP providers, whose host loop is one transport (`leaf_contract.WORKSHOP_LINEAGE_BACKENDS`).
+# `http` held the lineage homes of an HTTP `workshop leaf` (issue #534 PR-J3-b) until issue #816
+# deleted the HTTP providers. Nothing makes one now; the name stays so that the prune tool still
+# recognizes, and can remove, a home an older run left.
 WORKFLOW_BACKEND_HOME_DIRNAMES = ("claude", "codex", "http")
 
 # The owner marker's filename, written in the orchestration directory that is the
@@ -11281,81 +11259,13 @@ def _prepare_codex_workshop_home(repo_root: Path, orchestration_id: str, lineage
                                         resume=resume)
 
 
-def _prepare_http_workshop_home(repo_root: Path, orchestration_id: str, lineage_id: str,
-                                *, resume: bool) -> dict[str, str] | None:
-    """Prepare the lineage home of ONE HTTP `workshop leaf` lineage (issue #534 PR-J3-b).
-
-    `_prepare_claude_workshop_home` minus what a CLI needs: no `config/` and no credentials —
-    the host loop runs in the conductor's process and reads the API key from the leaf
-    environment per request (`llm_http_leaf._api_key`). The container
-    `<homes-root>/<oid>/http/` is recorded in `orchestration_meta.json#http_workflow_home`; the
-    lineage home `<container>/<lineage_id>/` is `workshop_tree.LineagePaths(backend="http")
-    .home`. `resume` means what it means for the claude preparer: cold creates the home
-    EXCLUSIVELY, 0700, and its work directories; warm answers `None` when it is gone.
-
-    Returns `{home, tree, lineage_id, homes_root}`."""
-    lineage_token = (lineage_id or "").strip() if isinstance(lineage_id, str) else ""
-    meta_path = _orchestration_root(repo_root, orchestration_id) / "orchestration_meta.json"
-    with _orchestration_meta_exclusive_lock(repo_root, orchestration_id):
-        meta = _read_json(meta_path)
-        raw_home = meta.get("http_workflow_home")
-        container: Path | None = None
-        if isinstance(raw_home, str) and raw_home.strip():
-            container = Path(raw_home)
-            try:
-                container.lstat()
-            except FileNotFoundError:
-                container = None
-            else:
-                _refresh_workflow_home_owner_on_reuse(
-                    repo_root, orchestration_id, container, "HTTP")
-        if container is None:
-            container = _create_workflow_backend_home(
-                repo_root, orchestration_id, "http", "HTTP")
-            meta["http_workflow_home"] = str(container)
-            _write_json(meta_path, meta)
-        home = container / lineage_token
-        if resume:
-            try:
-                home.lstat()
-            except FileNotFoundError:
-                return None
-        else:
-            try:
-                os.mkdir(home, 0o700)
-            except FileExistsError as exc:
-                raise ValueError(
-                    f"HTTP workshop lineage home already exists: {home}. A lineage is created "
-                    f"once, by the cold launch whose agent_run_id names it ({lineage_token}); a "
-                    "directory already there was made by hand or left by a run that crashed "
-                    "between creating it and recording the launch. Inspect it; if it is "
-                    "debris, remove that one directory and re-run.") from exc
-            except OSError as exc:
-                raise ValueError(
-                    f"cannot create HTTP workshop lineage home {home}: {exc}") from exc
-            os.chmod(home, 0o700)
-            from tools.workshop_tree import LineagePaths
-            LineagePaths(homes_root=container.parent.parent,
-                         orchestration_id=orchestration_id, lineage_id=lineage_token,
-                         orchestration_dir=_orchestration_root(repo_root, orchestration_id),
-                         backend="http").make_work_dirs()
-    return {
-        "home": str(home.resolve()),
-        "tree": str((home / "tree").resolve()),
-        "lineage_id": lineage_token,
-        "homes_root": str(container.resolve().parent.parent),
-    }
-
-
 #: A `workshop leaf`'s lineage-home preparer and the profile kwargs a prepared home implies, by
 #: LINEAGE backend (`leaf_contract.WORKSHOP_LINEAGE_BACKENDS` maps a provider to it; issue #534 step
-#: 2 PR-2, `http` PR-J3-b). The conductor and `record_launch` read the same tables, so the home a
-#: launch is recorded against is the one the conductor seeded. `http` has no profile row: an
-#: HTTP launch runs no sandboxed process.
+#: 2 PR-2). The conductor and `record_launch` read the same tables, so the home a launch is
+#: recorded against is the one the conductor seeded.
 WORKSHOP_HOME_PREPARERS: dict[str, Callable[..., dict[str, str] | None]] = {
     "claude": _prepare_claude_workshop_home,
     "codex": _prepare_codex_workshop_home,
-    "http": _prepare_http_workshop_home,
 }
 WORKSHOP_PROFILE_KWARGS: dict[str, Callable[[Mapping[str, str]], dict[str, Any]]] = {
     "claude": claude_workshop_profile_kwargs,
@@ -11374,9 +11284,8 @@ def codex_origin_home() -> Path:
     return Path(raw).expanduser() if raw else Path.home() / ".codex"
 
 
-def workshop_credential_source(cli_family: str) -> Path | None:
-    """The operator's credential file a workshop lineage of `cli_family` binds, or None for a
-    family that binds none (`http`: the key is read from the leaf environment per request).
+def workshop_credential_source(cli_family: str) -> Path:
+    """The operator's credential file a workshop lineage of `cli_family` (`claude` / `codex`) binds.
 
     ONE source for two readers that must name the same file: the preparers' bind source
     (`_prepare_claude_workshop_home`, and `_prepare_codex_workshop_lineage` under
@@ -11389,9 +11298,7 @@ def workshop_credential_source(cli_family: str) -> Path | None:
     if cli_family == "claude":
         from tools import operator_private_root
         return operator_private_root.claude_credentials_file()
-    if cli_family == "codex":
-        return codex_origin_home() / "auth.json"
-    return None
+    return codex_origin_home() / "auth.json"
 
 
 #: The two preflight rows of the leaf's network namespace (issue #534 step 4).
@@ -11819,123 +11726,6 @@ _BACKEND_PROBERS: dict[
 }
 
 
-def _probe_http_provider(
-    provider_row: Mapping[str, Any],
-    *,
-    opener: Callable[..., Any] | None = None,
-) -> dict[str, Any]:
-    """Probe one HTTP leaf provider (issue #28). Fail-closed on every check.
-
-    An HTTP provider spawns no process, so none of the CLI probe's questions (version, feature
-    flags, hooks, sandbox) apply. Three things CAN be established before a run spends tokens
-    finding out, and all three are the mistakes operators actually make:
-
-      1. the environment variable named by `api_key_env` is set and non-empty. Its VALUE is
-         never read into the payload, logged, or hashed — only the fact that it is there.
-      2. `base_url` is a well-formed http(s) URL with a host.
-      3. the endpoint answers at all. Any HTTP status counts as reachable — a 401 or a 404
-         proves a server is there, which is what this check is for; only DNS failure, a refused
-         connection or a timeout mean "nothing is listening". The request takes the LEAF's
-         route — `llm_http_leaf._default_opener` over `leaf_env_from(os.environ)`: no proxy,
-         redirects refused and reported as their status — so what this check certifies
-         reachable is what the leaf will reach (issue #83); on a host that reaches the
-         endpoint only through a proxy it fails, naming the proxy variables. The request is
-         UNAUTHENTICATED deliberately: preflight must not send the operator's key to a URL it
-         has not yet validated, and must not spend a token on a probe.
-
-    `SPEC2SCIENCE_HTTP_PREFLIGHT_SKIP_REACHABILITY=1` drops only (3), for an offline preflight."""
-    import urllib.error
-    import urllib.request
-    from urllib.parse import urlparse
-
-    token = str(provider_row.get("backend") or "").strip().lower()
-    base_url = str(provider_row.get("base_url") or "").strip()
-    api_key_env = str(provider_row.get("api_key_env") or "").strip()
-    checks: list[dict[str, Any]] = []
-
-    key_present = bool(api_key_env) and bool(os.environ.get(api_key_env, "").strip())
-    checks.append({
-        "name": f"{token}_api_key_env_set",
-        "pass": key_present,
-        # Names the VARIABLE, never its value.
-        "detail": (f"{api_key_env} is set" if key_present else
-                   f"{api_key_env or '(no api_key_env)'} is unset or empty"),
-    })
-
-    parsed = urlparse(base_url)
-    url_ok = parsed.scheme in {"http", "https"} and bool(parsed.netloc)
-    checks.append({
-        "name": f"{token}_base_url_well_formed",
-        "pass": url_ok,
-        "detail": base_url if url_ok else f"not an http(s) URL with a host: {base_url!r}",
-    })
-
-    skip = os.environ.get(_HTTP_PREFLIGHT_SKIP_REACHABILITY_ENV, "").strip().lower() in {
-        "1", "true", "yes"}
-    if skip:
-        checks.append({
-            "name": f"{token}_endpoint_reachable",
-            "pass": True,
-            "detail": f"skipped ({_HTTP_PREFLIGHT_SKIP_REACHABILITY_ENV} set)",
-        })
-    elif not url_ok:
-        checks.append({
-            "name": f"{token}_endpoint_reachable",
-            "pass": False,
-            "detail": "not attempted: base_url is not well-formed",
-        })
-    else:
-        # The LEAF's route, not the process's: an HTTP leaf opens its request with
-        # `_default_opener` over the filtered environment (`workflow_conductor._child_env`
-        # starts from `leaf_env_from`), which carries no proxy family and refuses redirects.
-        # Bare `urlopen` read the operator's proxy instead, so on a proxied host this check
-        # passed through the proxy and the leaf it vouched for then could not connect
-        # (issue #83). `None` is not the same thing: `_default_opener(None)` installs
-        # urllib's environment-reading ProxyHandler (measured).
-        if opener is None:
-            # A private name, imported here by its one caller outside its module.
-            from tools.llm_http_leaf import _default_opener
-            opener = _default_opener(leaf_env_from(os.environ))
-        open_url = opener
-        reachable, detail = True, "responded"
-        try:
-            open_url(urllib.request.Request(base_url, method="GET"),
-                     timeout=_HTTP_PREFLIGHT_TIMEOUT_SECONDS)
-        except urllib.error.HTTPError as exc:
-            detail = f"HTTP {exc.code}"        # a server answered: reachable
-        except Exception as exc:               # noqa: BLE001 - DNS/TLS/refused/timeout
-            reachable = False
-            detail = f"{type(exc).__name__}: {exc}"
-        if not reachable:
-            # NAMES only: a proxy URL carries credentials and this payload is persisted.
-            # `NO_PROXY` names no route, so it alone cannot explain a direct failure.
-            shadowed = [name for name in LEAF_ENV_NAMED_EXCLUSIONS
-                        if name.lower().endswith("_proxy") and name.lower() != "no_proxy"
-                        and os.environ.get(name, "").strip()]
-            if shadowed:
-                detail += (f"; the probe went direct, as a leaf does — {', '.join(shadowed)} "
-                           f"{'is' if len(shadowed) == 1 else 'are'} set on this host and "
-                           "not forwarded to a leaf (LEAF_ENV_NAMED_EXCLUSIONS)")
-        checks.append({
-            "name": f"{token}_endpoint_reachable",
-            "pass": reachable,
-            "detail": detail,
-        })
-
-    return {
-        "provider_type": str(provider_row.get("provider") or ""),
-        "base_url": base_url,
-        "api_key_env": api_key_env,
-        "checks": checks,
-        "launchable": all(item.get("pass") is True for item in checks),
-    }
-
-
-# Short on purpose: preflight is not a health check, and a hung endpoint must not hold a run at
-# the starting line.
-_HTTP_PREFLIGHT_TIMEOUT_SECONDS = 10
-
-
 def probe_all_providers(
     *,
     llm_config_path: str | Path | None = None,
@@ -11946,7 +11736,6 @@ def probe_all_providers(
     model_override: str = "",
     command_override: str = "",
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
-    opener: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """The `providers` map of a preflight payload: one entry per DISTINCT provider a config can
     launch.
@@ -11977,39 +11766,33 @@ def probe_all_providers(
     cfg = apply_defaults_overrides(
         config, model=model_override, command=command_override)
     providers: dict[str, dict[str, Any]] = {}
-    # Every CLI surface is a workshop surface since issue #534 PR-J4-b (`defaults` included —
+    # Every surface is a workshop surface since issue #534 PR-J4-b (`defaults` included —
     # it serves the `escalate` diagnostician); the recorded surface keeps its `workshop` stamp.
     for row in describe_providers(cfg):
         token = row["backend"]
-        workshop = row["provider"] in ("claude_cli", "codex_cli")
-        if workshop:
-            probe = probe_execution_platform(
-                backend=token, agent_command=row["command"] or None,
-                runner=runner, repo_root=repo_root)
-            entry = {
-                "provider_type": row["provider"],
-                "probe_command": probe.get("probe_command", ""),
-                "checks": probe.get("checks", []),
-                "launchable": _preflight_allows_agent_launch(probe),
-            }
-        else:
-            entry = _probe_http_provider(row, opener=opener)
+        probe = probe_execution_platform(
+            backend=token, agent_command=row["command"] or None,
+            runner=runner, repo_root=repo_root)
+        entry = {
+            "provider_type": row["provider"],
+            "probe_command": probe.get("probe_command", ""),
+            "checks": probe.get("checks", []),
+            "launchable": _preflight_allows_agent_launch(probe),
+        }
         # Every surface is recorded, not just the first. The row is what the TTL re-probe
         # reconstructs its probes from (`_reprobe_recorded_providers`), so keeping one
-        # command/endpoint would silently stop checking the others after the first expiry —
+        # command would silently stop checking the others after the first expiry —
         # and an unavailable one would then be certified fresh until its leaf launch failed.
         entry["surfaces"] = [{
             "provider_type": row["provider"],
             "probe_command": row["command"],
-            "base_url": row["base_url"],
-            "api_key_env": row["api_key_env"],
-            **({"workshop": True} if workshop else {}),
+            "workshop": True,
         }]
         prior = providers.get(token)
         if prior is None:
             providers[token] = entry
         else:
-            # Same token, different command/endpoint: AND them, and keep both check lists so
+            # Same token, different command: AND them, and keep both check lists so
             # the operator can see WHICH one failed.
             prior["checks"] = list(prior.get("checks", [])) + list(entry.get("checks", []))
             prior["surfaces"] = list(prior.get("surfaces", [])) + entry["surfaces"]
@@ -12453,24 +12236,6 @@ def record_launch(
     else:
         backend_token = preflight_backend if preflight_backend in SUPPORTED_BACKENDS else "claude"
 
-    # Defense in depth, and BEFORE any durable launch/session/graph mutation — the same rule
-    # the build-recurrence guard and the codex-home transaction check obey. `llm_config` refuses
-    # an HTTP provider on an agentic substep and the conductor refuses one on a node with no
-    # pure path, but this is the authorization gate and must not be the only layer assuming the
-    # other two ran: a non-pure HTTP launch would receive allowed_output_paths, file-tool pins
-    # and a write-authorized capability with no sandbox at all. Raising here leaves no
-    # agent-graph edge and no session-index row behind.
-    #
-    # A WORKSHOP request is what it admits (issue #534 PR-J3-b; the pure leaf it also admitted
-    # went in PR-J4-b): its tools are the host loop's, run in the conductor's process on the
-    # lineage's tree, and it holds no write authority under the checkout (the host writes every
-    # artifact from the snapshot).
-    if (backend_token in _HTTP_PROVIDER_TOKENS
-            and not _leaf_contract_is_workshop_request(request_payload)):
-        raise RuntimeError(
-            f"record-launch: provider {backend_token!r} runs no confined child process and is "
-            f"admissible only for a workshop leaf; this launch is not one")
-
     # A WORKSHOP leaf's lineage (issue #534): a claude or codex launch in the lineage's private
     # home,
     # whose id the request names (`workshop_lineage_id`). A COLD launch starts the lineage —
@@ -12490,8 +12255,7 @@ def record_launch(
     is_workshop = _leaf_contract_is_workshop_request(request_payload)
     workshop_isolation: dict[str, str] | None = None
     #: The lineage-home backend of a workshop launch (`leaf_contract.WORKSHOP_LINEAGE_BACKENDS`,
-    #: keyed by provider): the CLI's own token on a CLI launch, `http` for both HTTP providers,
-    #: whose `backend_token` is the provider token (issue #534 PR-J3-b).
+    #: keyed by provider): the CLI's own token.
     lineage_backend: str | None = None
     if is_workshop:
         # The request's provider, lineage id and the warm `--workshop-lineage-id` are all
@@ -12596,9 +12360,6 @@ def record_launch(
     #      used before per-substep configuration and what a legacy payload still carries.
     #   3. the default command for the preflight's own backend (not a fixed backend), so a
     #      codex preflight without a probe_command still binds ~/.codex.
-    # `.get`, not `[...]`: an HTTP provider token names no CLI at all (issue #28). The bwrap
-    # profile built from it is skipped for those launches — an HTTP leaf runs no
-    # model-directed tool and so has nothing to confine.
     backend_command = DEFAULT_BACKEND_COMMANDS.get(backend_token, "")
     if isinstance(preflight_payload, dict):
         probe_command = preflight_payload.get("probe_command")
@@ -12865,39 +12626,23 @@ def record_launch(
                 # cross-phase loop here only handles existence + pass-state
                 # of the generation referenced from the cross-phase audit
                 # log path (build step's Make-only path).
-        # An HTTP leaf (issue #28; a workshop leaf's host loop since issue #534 PR-J3-b) runs in
-        # the conductor's own process over HTTPS: there is no child process to confine, no CLI
-        # home to isolate, and no `backend_command` to pin. The launch record written BELOW — the `launches/` files, the session-index row,
-        # the hook entry, the agent-graph edge — is written for it too, because those describe
-        # the LAUNCH, which is as real as any other. Only the process-sandbox layer is
-        # skipped, and it is marked so
-        # the audit validators (which key on `sandbox_profile` presence) can tell a skipped
-        # profile from a missing one.
         if is_workshop:
-            # Every workshop record, on any transport, names its lineage and the home the
-            # launch ran in (`<lineage backend>_workflow_home`; issue #534 PR-J3-b moved the
-            # two stamps out of the CLI arm below so an HTTP workshop record carries them too).
+            # Every workshop record names its lineage and the home the launch ran in
+            # (`<lineage backend>_workflow_home`).
             assert workshop_isolation is not None and lineage_backend is not None
             response_payload[f"{lineage_backend}_workflow_home"] = workshop_isolation["home"]
             response_payload["workshop_lineage_id"] = workshop_isolation["lineage_id"]
-        if backend_token in _HTTP_PROVIDER_TOKENS:
-            request_payload.setdefault("leaf_transport", "http")
-            response_payload.setdefault("leaf_transport", "http")
-            response_payload.setdefault("sandbox_runtime", "none")
-            response_payload.setdefault("sandbox_enforced", False)
-        elif request_payload.get("deterministic"):
+        if request_payload.get("deterministic"):
             # A DETERMINISTIC substep runs in the conductor's own process
             # (`_run_deterministic_substep`): there is no child to confine and no backend home
-            # to isolate. Recorded in the same shape as the HTTP arm above, and for the same
-            # reason — a bwrap profile and a private CLAUDE_CONFIG_DIR built for a process that
+            # to isolate. Marked so, so that the audit validators (which key on `sandbox_profile`
+            # presence) can tell a skipped profile from a missing one — a bwrap profile and a private CLAUDE_CONFIG_DIR built for a process that
             # never exists are a record of a confinement that never happened.
             # `_launch_setting_surface` already returns `{}` for exactly this launch; this is
             # the sandbox half of the same statement.
             #
-            # `record_agent_run` stamps `sandbox_runtime: "bwrap"` on a non-HTTP row unless this
-            # marks it in-process, so it takes this as its second exemption. Stamped on the RESPONSE,
-            # like the HTTP one and for the same reason: the response is host-authored and
-            # outside every read-write bind of a leaf's sandbox, so a leaf cannot claim it.
+            # `record_agent_run` stamps `sandbox_runtime: "bwrap"` on a row unless this marks it
+            # in-process. Stamped on the RESPONSE: the response is host-authored and outside every read-write bind of a leaf's sandbox, so a leaf cannot claim it.
             request_payload.setdefault("leaf_transport", "in_process")
             response_payload.setdefault("leaf_transport", "in_process")
             response_payload.setdefault("sandbox_runtime", "none")
@@ -13208,23 +12953,9 @@ def record_agent_run(
                 launch_response_path = repo_root / payload["launch_response_ref"]
                 launch_response_payload = _read_json(launch_response_path)
                 sandbox_ref = launch_response_payload.get("sandbox_profile_ref")
-                # An HTTP leaf (issue #28) is answered from the conductor's own process: there
-                # is no child process, so there is nothing for bwrap to confine and
-                # `record_launch` records `leaf_transport: "http"` with no profile. The
-                # sandbox stamps below name a profile that, for such a launch, correctly does
-                # not exist. The exemption is granted on the LAUNCH RESPONSE — host-authored,
-                # and outside every read-write bind of a leaf's sandbox — and only when it names a genuine HTTP
-                # provider token, so a leaf cannot claim it. Everything else about the terminal
-                # payload, including the unauthorized-write check below, still applies.
-                _launch_backend = launch_response_payload.get("backend")
-                _http_leaf = (
-                    str(launch_response_payload.get("leaf_transport") or "").strip().lower()
-                    == "http"
-                    and isinstance(_launch_backend, str)
-                    and _launch_backend.strip().lower() in _HTTP_PROVIDER_TOKENS)
-                # A DETERMINISTIC substep (Z4, issue #171) runs in the conductor's own process
-                # for the same structural reason, and `record_launch` marks it the same way:
-                # `leaf_transport: "in_process"` with no profile. Both documents the exemption
+                # A DETERMINISTIC substep (Z4, issue #171) runs in the conductor's own process:
+                # there is no child process, so there is nothing for bwrap to confine, and
+                # `record_launch` records `leaf_transport: "in_process"` with no profile. Both documents the exemption
                 # reads are HOST-AUTHORED and outside every write root: the launch response,
                 # and — since the conjunct below — the launch request, reached through the row's
                 # `launch_request_ref`. That ref is the row's, so the row does participate; what
@@ -13233,12 +12964,11 @@ def record_agent_run(
                 # is read here, which is the property that matters, and the round-2 review is
                 # why this says so precisely rather than "never off the row".
                 #
-                # TWO conditions, symmetric with the HTTP arm above, which requires the
-                # transport string AND a genuine provider token. The round-1 review found this
-                # arm taking the string alone. No leaf can reach either document — both are
-                # host-authored and outside every write root, so nothing was exploitable; what
-                # was missing is that the exemption did not read the fact it rests on, and the
-                # HTTP arm beside it does (`validate_pipeline_semantics` re-checks both there).
+                # TWO conditions, the transport string AND the request's `deterministic`. The
+                # round-1 review found this arm taking the string alone. No leaf can reach
+                # either document — both are host-authored and outside every write root, so
+                # nothing was exploitable; what was missing is that the exemption did not read
+                # the fact it rests on.
                 #
                 # WHAT IS PINNED, stated because the halves differ. Neutering this whole arm
                 # kills 16 tests in `test_orchestration_runtime.py`, so the exemption itself is
@@ -13264,11 +12994,10 @@ def record_agent_run(
                     == "in_process"
                     and isinstance(_launch_request_payload, dict)
                     and _launch_request_payload.get("deterministic") is True)
-                if _http_leaf or _in_process_leaf:
+                if _in_process_leaf:
                     payload.setdefault("sandbox_runtime", "none")
                     payload.setdefault("sandbox_enforced", False)
-                    payload.setdefault(
-                        "leaf_transport", "http" if _http_leaf else "in_process")
+                    payload.setdefault("leaf_transport", "in_process")
                 else:
                     # `record_launch` stamps bwrap, enforcement, the network namespace and the
                     # profile on every CLI launch or fails closed, and `spawn_leaf` refuses to
@@ -14691,7 +14420,7 @@ def main(argv: list[str] | None = None) -> int:
             "JSON object for the agent run record. "
             "Always required: agent_run_id (UUID), agent_role ('orchestration'|'step'|'substep'), "
             "status ('running'|'pass'|'fail'|...), started_at (ISO8601). "
-            "agent_backend names the provider ('claude'|'codex'|an HTTP provider token). "
+            "agent_backend names the provider ('claude'|'codex'). "
             "Required for step/substep: agent_session_id (for Claude Code = agent_run_id), "
             "context_id (unique UUID per run), context_isolated (true), node_key "
             "(<spec_kind>/<spec_id>@<spec_version>). "
@@ -14794,10 +14523,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     launch_check_parser.add_argument("--step", required=True,
                                      help="Workflow step name: compile, generate, build, validate, etc.")
-    # Provider tokens, not just spawnable backends: the conductor passes the LAUNCHING leaf's
-    # own token, which for an HTTP pure leaf is not a CLI backend at all.
     launch_check_parser.add_argument("--backend", default="claude",
-                                     choices=sorted(SUPPORTED_PROVIDER_TOKENS))
+                                     choices=sorted(SUPPORTED_BACKENDS))
 
     reserve_root_parser = subparsers.add_parser(
         "reserve-phase-root",

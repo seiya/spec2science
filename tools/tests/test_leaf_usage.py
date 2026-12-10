@@ -36,7 +36,7 @@ class NormalizeLeafUsageTests(unittest.TestCase):
         usage = lu.normalize_leaf_usage(
             {"input_tokens": 33_000, "output_tokens": 23_538,
              "reasoning_tokens": 23_438, "cached_tokens": 32_832},
-            source=lu.LEAF_USAGE_SOURCE_HTTP)
+            source=lu.LEAF_USAGE_SOURCE_CODEX)
         self.assertEqual(usage["total_tokens"], 33_000 + 23_538)
         # ...and they ARE recorded: dropping them is what made `output_tokens` unreadable.
         self.assertEqual(usage["reasoning_tokens"], 23_438)
@@ -51,7 +51,7 @@ class NormalizeLeafUsageTests(unittest.TestCase):
             {"input_tokens": 201, "output_tokens": 16_384,
              "cache_read_input_tokens": 5_000, "cache_creation_input_tokens": 1_000,
              "reasoning_tokens": 16_384},
-            source=lu.LEAF_USAGE_SOURCE_HTTP)
+            source=lu.LEAF_USAGE_SOURCE_CODEX)
         self.assertEqual(usage["reasoning_tokens"], 16_384)
         self.assertEqual(usage["total_tokens"], 201 + 16_384 + 5_000 + 1_000)
 
@@ -61,15 +61,15 @@ class NormalizeLeafUsageTests(unittest.TestCase):
         usage = lu.normalize_leaf_usage(
             {"input_tokens": 11, "output_tokens": None, "cache_read_input_tokens": "12",
              "cache_creation_input_tokens": -1, "reasoning_tokens": True},
-            source=lu.LEAF_USAGE_SOURCE_HTTP)
+            source=lu.LEAF_USAGE_SOURCE_CODEX)
         self.assertEqual(usage, {"input_tokens": 11, "total_tokens": 11,
-                                 "usage_source": "http_provider"})
+                                 "usage_source": "codex_turn_event"})
 
     def test_nothing_measurable_returns_none_so_the_caller_records_a_marker(self) -> None:
         """An empty dict would read as zero cost; None makes the caller say why instead."""
         for raw in ({}, None, "usage", {"reasoning_tokens": 5}, {"total_tokens": 9}):
             self.assertIsNone(
-                lu.normalize_leaf_usage(raw, source=lu.LEAF_USAGE_SOURCE_HTTP), msg=repr(raw))
+                lu.normalize_leaf_usage(raw, source=lu.LEAF_USAGE_SOURCE_CODEX), msg=repr(raw))
 
     def test_the_provider_cost_and_detail_objects_are_carried(self) -> None:
         """The CLI envelope's own billed figure, and the detail objects the caller supplies —
@@ -86,10 +86,10 @@ class NormalizeLeafUsageTests(unittest.TestCase):
         # would read as "the provider sent an object" when it sent nothing.
         for bad_cost in (True, -0.5, "0.5"):
             self.assertNotIn("cost_usd", lu.normalize_leaf_usage(
-                {"input_tokens": 1}, source=lu.LEAF_USAGE_SOURCE_HTTP, cost_usd=bad_cost),
+                {"input_tokens": 1}, source=lu.LEAF_USAGE_SOURCE_CODEX, cost_usd=bad_cost),
                 msg=repr(bad_cost))
         self.assertNotIn("provider_details", lu.normalize_leaf_usage(
-            {"input_tokens": 1}, source=lu.LEAF_USAGE_SOURCE_HTTP, details={}))
+            {"input_tokens": 1}, source=lu.LEAF_USAGE_SOURCE_CODEX, details={}))
 
     def test_the_two_marker_states_are_distinguishable(self) -> None:
         """`not_measured` (no leaf launched — nothing to measure) is not a defect;

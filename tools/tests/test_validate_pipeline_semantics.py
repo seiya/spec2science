@@ -20664,7 +20664,7 @@ class PureLaunchRecordSweepTest(unittest.TestCase):
                    backend: str = "openai_compatible",
                    transport: str = "http") -> None:
         """Turn the record into the shape `record_launch` writes for an HTTP leaf (the retired
-        pure one, or a workshop one through `_make_http_workshop`): the response marks the
+        pure one, or a workshop one through `_make_http_workshop`; issue #816 deleted both): the response marks the
         transport and the provider, and NO sandbox profile exists."""
         orch_root = self._orch_root(repo_root)
         resp_path = orch_root / "launches" / f"{self._ARID}.response.json"
@@ -20823,12 +20823,10 @@ class PureLaunchRecordSweepTest(unittest.TestCase):
     def _make_http_workshop(self, repo_root: Path, provider: str = "anthropic_api",
                             **response: object) -> None:
         """The workshop record an HTTP provider's launch leaves (issue #534 PR-J3-b):
-        `record_launch`'s HTTP arm (no profile, `leaf_transport: http`), the lineage stamps it
-        moves into the workshop block, and the declared tool surface
-        `Conductor._launch_setting_surface` records. `response` overrides response fields
-        (`None` deletes one)."""
-        from tools.leaf_contract import HTTP_FILE_TOOLS
-        self._make_workshop(repo_root, provider=provider)
+        no profile, `leaf_transport: http`, the lineage stamps and the declared tool surface.
+        Issue #816 deleted the launch; a record of one is still read. `response` overrides
+        response fields (`None` deletes one)."""
+        self._make_workshop(repo_root)
         self._make_http(repo_root, backend=provider)
         resp_path = self._orch_root(repo_root) / "launches" / f"{self._ARID}.response.json"
         resp = json.loads(resp_path.read_text(encoding="utf-8"))
@@ -20836,8 +20834,8 @@ class PureLaunchRecordSweepTest(unittest.TestCase):
         resp.update({
             "workshop_lineage_id": self._ARID,
             "http_workflow_home": f"/tmp/homes/{self._ORCH}/http/{self._ARID}",
-            "http_tool_surface": [*HTTP_FILE_TOOLS, "derive", "compile", "lint",
-                                  "syntax_check", "run"]})
+            "http_tool_surface": ["read_file", "write_file", "edit_file", "list_files",
+                                  "grep_file", "derive", "compile", "syntax_check", "run"]})
         for key, value in response.items():
             if value is None:
                 resp.pop(key, None)
@@ -20924,10 +20922,7 @@ class PureLaunchRecordSweepTest(unittest.TestCase):
             if llm_config.CAP_WORKSHOP in llm_config.PROVIDER_CAPABILITIES[p]})
         for provider, backend in leaf_contract.WORKSHOP_LINEAGE_BACKENDS.items():
             self.assertIn(backend, ort_.WORKSHOP_HOME_PREPARERS, provider)
-            if provider in llm_config.CLI_PROVIDERS:
-                self.assertEqual(backend, llm_config.PROVIDER_BACKEND_TOKENS[provider])
-            else:
-                self.assertEqual(backend, "http")
+            self.assertEqual(backend, llm_config.PROVIDER_BACKEND_TOKENS[provider])
 
     # ----------------------------------------------------------------------------------
     # PR-2 of Z4 (issue #171): the records this sweep used to demand are no longer written.

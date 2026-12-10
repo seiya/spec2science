@@ -9339,8 +9339,8 @@ class PreflightOneReasonListTests(unittest.TestCase):
                 (f"{tag} checks dict", {**base, "checks": {"claude_prompt_stdin": True}},
                  "checks must be a list of capability probe results"),
                 (f"{tag} unlaunchable provider",
-                 {**base, "providers": {"openai_compatible": {"launchable": False}}},
-                 "probed provider(s) openai_compatible are not launchable"),
+                 {**base, "providers": {"codex": {"launchable": False}}},
+                 "probed provider(s) codex are not launchable"),
                 (f"{tag} malformed provider entry",
                  {**base, "providers": {"codex_cli": {"launchable": True}, "x": "launchable"}},
                  "probed provider(s) x are not launchable"),
@@ -9451,11 +9451,11 @@ class PreflightOneReasonListTests(unittest.TestCase):
     def test_reasons_keep_the_gate_order_and_hide_none(self) -> None:
         from tools.orchestration_runtime import _preflight_launch_refusals
         payload = {**_launchable_preflight_dict(), "status": "fail", "sandbox_enforced": False,
-                   "providers": {"openai_compatible": {"launchable": False}}}
+                   "providers": {"codex": {"launchable": False}}}
         self.assertEqual(_preflight_launch_refusals(payload), [
             "status must be pass",
             "sandbox_enforced must be true",
-            "probed provider(s) openai_compatible are not launchable",
+            "probed provider(s) codex are not launchable",
         ])
 
     def test_a_stored_unlaunchable_preflight_names_its_reason_to_the_operator(self) -> None:
@@ -13313,7 +13313,7 @@ class RecordTimeoutTests(unittest.TestCase):
     def test_deterministic_launch_records_no_sandbox(self) -> None:
         """A launch that spawns no process has no sandbox, and says so.
 
-        Same shape as the HTTP arm, which has said it since issue #28: `sandbox_runtime:
+        The record says so: `sandbox_runtime:
         "none"` plus `sandbox_enforced: false`, and no profile on disk. Recording a bwrap
         profile for a body that runs in the conductor's own process describes a confinement
         that never happened — the precedent for refusing that is `_launch_setting_surface`,
@@ -20436,49 +20436,6 @@ class HostPycacheRedirectRootTest(unittest.TestCase):
             r"(?:.*\n)*?\s*finally:\s*\n\s*sys\.pycache_prefix\s*=\s*saved_pycache_prefix")
 
 
-def _recording_server(status: int = 200, location: str | None = None):
-    """A loopback HTTP server that records each request line it receives (issue #83).
-
-    Returns `(server, seen)`; the caller shuts it down. Real sockets, so a probe's ROUTE —
-    direct, through a proxy, following a redirect — is observed rather than assumed."""
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-    from tools.tests.http_stand_ins import start_serving
-
-    seen: list[str] = []
-
-    class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            seen.append(self.requestline)
-            self.send_response(status)
-            if location:
-                self.send_header("Location", location)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        def log_message(self, *_a) -> None:
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    start_serving(server)
-    return server, seen
-
-
-def _dead_loopback_port() -> int:
-    """A loopback port nothing listens on: bound, read, closed."""
-    import socket
-
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
-
-
-def _env_without_proxies() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
-
-
 class MultiProviderPreflightTests(unittest.TestCase):
     """Issue #28 Phase 4: preflight probes EVERY provider a configuration can launch.
 
@@ -20498,215 +20455,23 @@ class MultiProviderPreflightTests(unittest.TestCase):
 
     _MIXED = ("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
               "phases:\n  generate:\n    substeps:\n      generate:\n"
-              "        provider: openai_compatible\n"
-              "        base_url: http://localhost:8000/v1\n"
-              "        api_key_env: SPEC2SCIENCE_TEST_LOCAL_KEY\n        model: local-model\n")
-
-    # --- the HTTP prober -------------------------------------------------------------
-
-    def _row(self, **kw):
-        row = {"backend": "openai_compatible", "provider": "openai_compatible",
-               "base_url": "http://localhost:8000/v1", "api_key_env": "SPEC2SCIENCE_TEST_LOCAL_KEY"}
-        row.update(kw)
-        return row
-
-    def test_http_provider_probes_launchable_when_all_three_checks_pass(self) -> None:
-        with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "secret-value"}, clear=False):
-            out = ort._probe_http_provider(self._row(), opener=lambda *a, **k: object())
-        self.assertTrue(out["launchable"])
-        self.assertEqual(len(out["checks"]), 3)
-        self.assertEqual(out["provider_type"], "openai_compatible")
-
-    def test_http_provider_never_records_the_key_value(self) -> None:
-        with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "super-secret"}, clear=False):
-            out = ort._probe_http_provider(self._row(), opener=lambda *a, **k: object())
-        self.assertNotIn("super-secret", json.dumps(out))
-        self.assertIn("SPEC2SCIENCE_TEST_LOCAL_KEY", json.dumps(out))
-
-    def test_http_provider_fails_closed_when_the_key_variable_is_unset(self) -> None:
-        env = {k: v for k, v in os.environ.items() if k != "SPEC2SCIENCE_TEST_LOCAL_KEY"}
-        with patch.dict(os.environ, env, clear=True):
-            out = ort._probe_http_provider(self._row(), opener=lambda *a, **k: object())
-        self.assertFalse(out["launchable"])
-        self.assertFalse(
-            [c for c in out["checks"] if c["name"].endswith("api_key_env_set")][0]["pass"])
-
-    def test_http_provider_fails_closed_on_a_malformed_base_url(self) -> None:
-        with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "k"}, clear=False):
-            out = ort._probe_http_provider(
-                self._row(base_url="localhost:8000"), opener=lambda *a, **k: object())
-        self.assertFalse(out["launchable"])
-        names = {c["name"]: c["pass"] for c in out["checks"]}
-        self.assertFalse(names["openai_compatible_base_url_well_formed"])
-        # Reachability is not even attempted against a URL that is not one.
-        self.assertFalse(names["openai_compatible_endpoint_reachable"])
-
-    def test_http_provider_fails_closed_when_nothing_is_listening(self) -> None:
-        def _refuse(*_a, **_k):
-            raise OSError("Connection refused")
-        with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "k"}, clear=False):
-            out = ort._probe_http_provider(self._row(), opener=_refuse)
-        self.assertFalse(out["launchable"])
-
-    def test_an_http_error_status_still_counts_as_reachable(self) -> None:
-        """A 401 proves a server is there, which is the whole question this check asks — the
-        probe is deliberately unauthenticated, so an auth failure is the EXPECTED answer."""
-        import urllib.error
-
-        def _unauthorized(*_a, **_k):
-            raise urllib.error.HTTPError("http://x", 401, "Unauthorized", {}, None)
-        with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "k"}, clear=False):
-            out = ort._probe_http_provider(self._row(), opener=_unauthorized)
-        self.assertTrue(out["launchable"])
-        self.assertIn("HTTP 401",
-                      [c["detail"] for c in out["checks"] if "reachable" in c["name"]][0])
-
-    def test_the_reachability_escape_hatch_never_skips_the_other_two(self) -> None:
-        env = {k: v for k, v in os.environ.items() if k != "SPEC2SCIENCE_TEST_LOCAL_KEY"}
-        env["SPEC2SCIENCE_HTTP_PREFLIGHT_SKIP_REACHABILITY"] = "1"
-        with patch.dict(os.environ, env, clear=True):
-            out = ort._probe_http_provider(self._row(), opener=None)
-        self.assertFalse(out["launchable"])       # the missing key still fails it
-        self.assertTrue([c for c in out["checks"] if "reachable" in c["name"]][0]["pass"])
-
-    # --- the probe takes the leaf's route (issue #83) ---------------------------------
-
-    def _serve(self, **kw):
-        server, seen = _recording_server(**kw)
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return f"http://127.0.0.1:{server.server_port}", seen
-
-    @staticmethod
-    def _reachable(out):
-        return next(c for c in out["checks"] if c["name"].endswith("endpoint_reachable"))
-
-    def test_the_reachability_probe_takes_the_leafs_route_not_the_operators_proxy(
-            self) -> None:
-        """The proxy families are a named exclusion, so a leaf goes direct; the probe that
-        vouches for it must go the same way. The control at the end shows the environment
-        DOES route a bare `urlopen` through the proxy, so the two routes are told apart."""
-        import urllib.request
-
-        proxy, proxy_seen = self._serve()
-        endpoint, endpoint_seen = self._serve()
-        env = _env_without_proxies()
-        env.update({"HTTP_PROXY": proxy, "http_proxy": proxy, "HTTPS_PROXY": proxy,
-                    "SPEC2SCIENCE_TEST_LOCAL_KEY": "k"})
-        with patch.dict(os.environ, env, clear=True):
-            out = ort._probe_http_provider(self._row(base_url=f"{endpoint}/v1"), opener=None)
-            self.assertTrue(out["launchable"], out)
-            self.assertEqual(self._reachable(out)["detail"], "responded")
-            self.assertEqual(len(endpoint_seen), 1)
-            self.assertTrue(endpoint_seen[0].startswith("GET /v1 "), endpoint_seen)
-            self.assertEqual(proxy_seen, [])
-            # control: the process's own route goes through the proxy
-            urllib.request.urlopen(f"{endpoint}/v1", timeout=5).close()
-        self.assertEqual(len(proxy_seen), 1)
-        self.assertEqual(len(endpoint_seen), 1)
-
-    def test_a_proxy_only_endpoint_fails_preflight_as_it_will_fail_the_leaf(self) -> None:
-        """The issue's shape: the endpoint is reachable only through the proxy. Preflight now
-        fails, as the leaf would, and the detail names the proxy variables — never a value,
-        which carries credentials and lands in a persisted payload."""
-        proxy, proxy_seen = self._serve()
-        proxy_with_userinfo = proxy.replace("http://", "http://user:pw@")
-        env = _env_without_proxies()
-        env.update({"HTTP_PROXY": proxy_with_userinfo, "SPEC2SCIENCE_TEST_LOCAL_KEY": "k"})
-        base_url = f"http://127.0.0.1:{_dead_loopback_port()}/v1"
-        with patch.dict(os.environ, env, clear=True):
-            out = ort._probe_http_provider(self._row(base_url=base_url), opener=None)
-        self.assertFalse(out["launchable"])
-        detail = self._reachable(out)["detail"]
-        self.assertIn("Connection refused", detail)
-        self.assertIn("HTTP_PROXY is set on this host and not forwarded to a leaf", detail)
-        self.assertEqual(proxy_seen, [])
-        dumped = json.dumps(out)
-        self.assertNotIn(proxy.removeprefix("http://"), dumped)
-        self.assertNotIn("user:pw", dumped)
-
-    def test_a_redirecting_endpoint_is_reachable_and_the_redirect_is_not_followed(
-            self) -> None:
-        """The leaf's opener refuses redirects; a redirect proves a server answered, so it
-        counts as reachable by its status, and the target is never contacted."""
-        target, target_seen = self._serve()
-        endpoint, endpoint_seen = self._serve(status=302, location=f"{target}/elsewhere")
-        env = _env_without_proxies()
-        env["SPEC2SCIENCE_TEST_LOCAL_KEY"] = "k"
-        with patch.dict(os.environ, env, clear=True):
-            out = ort._probe_http_provider(self._row(base_url=f"{endpoint}/v1"), opener=None)
-        self.assertTrue(out["launchable"], out)
-        self.assertEqual(self._reachable(out)["detail"], "HTTP 302")
-        self.assertEqual(len(endpoint_seen), 1)
-        self.assertEqual(target_seen, [])
-
-    def test_the_probe_filters_the_environment_the_way_the_conductor_does(self) -> None:
-        """The opener is built over `leaf_env_from(os.environ)` — the environment
-        `_child_env` starts from — so no proxy family reaches it."""
-        from tools import llm_http_leaf
-
-        host = {"HTTPS_PROXY": "http://user:pw@proxy:3128", "NO_PROXY": "localhost",
-                "all_proxy": "socks5://p:1", "SPEC2SCIENCE_TEST_LOCAL_KEY": "k"}
-        self.assertEqual(llm_http_leaf._env_proxies(ort.leaf_env_from(host)), {})
-        captured: list[Any] = []
-
-        def _recorder(env=None):
-            captured.append(env)
-            return lambda *_a, **_k: object()
-
-        with patch.dict(os.environ, host, clear=False), \
-                patch.object(llm_http_leaf, "_default_opener", _recorder):
-            out = ort._probe_http_provider(self._row(), opener=None)
-            expected = ort.leaf_env_from(os.environ)
-        self.assertTrue(out["launchable"])
-        self.assertEqual(len(captured), 1)
-        self.assertIsNotNone(captured[0])
-        self.assertEqual(captured[0], expected)
-        self.assertEqual(llm_http_leaf._env_proxies(captured[0]), {})
-
-    def test_the_reachability_probe_is_bounded_by_the_preflight_timeout(self) -> None:
-        """A hung endpoint must not hold a run at the starting line: the leaf's opener gets
-        `_HTTP_PREFLIGHT_TIMEOUT_SECONDS`, as bare `urlopen` did."""
-        from tools import llm_http_leaf
-
-        calls: list[dict[str, Any]] = []
-
-        def _opener_factory(env=None):
-            return lambda *_a, **kw: calls.append(kw)
-
-        with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "k"}, clear=False), \
-                patch.object(llm_http_leaf, "_default_opener", _opener_factory):
-            out = ort._probe_http_provider(self._row(), opener=None)
-        self.assertTrue(out["launchable"])
-        self.assertEqual(calls, [{"timeout": ort._HTTP_PREFLIGHT_TIMEOUT_SECONDS}])
-        self.assertLessEqual(ort._HTTP_PREFLIGHT_TIMEOUT_SECONDS, 30)
-
-    def test_no_proxy_note_on_a_direct_failure_without_a_proxy(self) -> None:
-        """The note is for a proxied host only; `NO_PROXY` alone, or a proxy variable set to
-        an empty value, names no route."""
-        base_url = f"http://127.0.0.1:{_dead_loopback_port()}/v1"
-        for extra in ({}, {"NO_PROXY": "localhost", "no_proxy": "localhost"},
-                      {"HTTP_PROXY": "", "https_proxy": "  "}):
-            env = _env_without_proxies()
-            env.update(extra, SPEC2SCIENCE_TEST_LOCAL_KEY="k")
-            with self.subTest(extra=extra), patch.dict(os.environ, env, clear=True):
-                out = ort._probe_http_provider(self._row(base_url=base_url), opener=None)
-                self.assertFalse(out["launchable"])
-                self.assertNotIn("not forwarded", self._reachable(out)["detail"])
+              "        provider: codex_cli\n        model: some-slug\n")
 
     # --- the providers map -----------------------------------------------------------
 
     def test_probe_all_providers_covers_every_distinct_provider(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = self._config(Path(tmp), self._MIXED)
-            with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "k"}, clear=False), \
-                 patch.object(ort, "probe_execution_platform",
-                              return_value=_launchable_preflight_dict(backend="claude")):
-                out = ort.probe_all_providers(llm_config_path=cfg,
-                                              opener=lambda *a, **k: object())
-        self.assertEqual(set(out), {"claude", "openai_compatible"})
+            with patch.object(ort, "probe_execution_platform",
+                              side_effect=lambda **kw: _launchable_preflight_dict(
+                                  backend=kw["backend"])):
+                out = ort.probe_all_providers(llm_config_path=cfg)
+        self.assertEqual(set(out), {"claude", "codex"})
+        self.assertEqual({k: v["provider_type"] for k, v in out.items()},
+                         {"claude": "claude_cli", "codex": "codex_cli"})
         self.assertTrue(all(entry["launchable"] for entry in out.values()))
-        self.assertEqual([s.get("workshop") for s in out["claude"]["surfaces"]], [True])
+        for entry in out.values():
+            self.assertEqual([s.get("workshop") for s in entry["surfaces"]], [True])
 
     def test_preflight_accepts_the_snapshot_it_was_given(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -20827,26 +20592,35 @@ class MultiProviderPreflightTests(unittest.TestCase):
             payload["providers"] = {
                 "claude": {"provider_type": "claude_cli", "probe_command": "claude",
                            "checks": [], "launchable": True},
-                "openai_compatible": {"provider_type": "openai_compatible",
-                                      "base_url": "http://localhost:8000/v1",
-                                      "api_key_env": "SPEC2SCIENCE_TEST_LOCAL_KEY",
-                                      "checks": [], "launchable": True},
+                "codex": {"provider_type": "codex_cli", "probe_command": "codex",
+                          "checks": [], "launchable": True},
             }
             self._orch_with_preflight(repo_root, payload)
-            # The endpoint has since gone away.
-            def _refuse(*_a, **_k):
-                raise OSError("Connection refused")
 
-            with patch.dict(os.environ, {"SPEC2SCIENCE_TEST_LOCAL_KEY": "k"}, clear=False), \
-                 patch.object(ort, "probe_execution_platform",
-                              return_value=_launchable_preflight_dict(backend="claude")), \
-                 patch("tools.llm_http_leaf._default_opener",
-                       lambda env=None: _refuse), \
-                 self.assertRaises(RuntimeError):
+            # The second CLI has since gone away.
+            def _probe(**kw):
+                out = _launchable_preflight_dict(backend=kw["backend"])
+                return dict(out, status="fail") if kw["backend"] == "codex" else out
+
+            with patch.object(ort, "probe_execution_platform", side_effect=_probe), \
+                 self.assertRaisesRegex(RuntimeError, "codex"):
                 ort._run_live_probe_and_update(
                     repo_root, "orch_001",
                     json.loads((repo_root / "workspace/orchestrations/orch_001/preflight.json")
                                .read_text(encoding="utf-8")))
+
+    def test_a_recorded_row_of_an_undeclared_provider_is_unlaunchable(self) -> None:
+        """A preflight recorded before issue #816 may name an HTTP provider. Nothing can launch
+        it now, so its re-probe answers so rather than probing a CLI under its name."""
+        with patch.object(ort, "probe_execution_platform") as probe:
+            out = ort._reprobe_recorded_providers(
+                {"openai_compatible": {"provider_type": "openai_compatible",
+                                       "base_url": "http://localhost:8000/v1",
+                                       "checks": [], "launchable": True}}, None)
+        probe.assert_not_called()
+        self.assertFalse(out["openai_compatible"]["launchable"])
+        self.assertEqual([c["name"] for c in out["openai_compatible"]["checks"]],
+                         ["provider_not_declared"])
 
     def test_the_reprobe_covers_every_surface_recorded_under_a_token(self) -> None:
         """Two entries can share a backend token with different commands; the initial probe
@@ -20896,8 +20670,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
                 {"claude": {"provider_type": "claude_cli", "probe_command": "wrapA",
                             "checks": [], "launchable": True,
                             "surfaces": [{"provider_type": "claude_cli",
-                                          "probe_command": "wrapA", "base_url": "",
-                                          "api_key_env": ""}]}}, None)
+                                          "probe_command": "wrapA"}]}}, None)
         row = fresh["claude"]
         self.assertTrue(row["launchable"])
         self.assertEqual([s.get("workshop") for s in row["surfaces"]], [True])
@@ -20948,7 +20721,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
         self.assertTrue(ort._preflight_allows_agent_launch(payload))
         payload["providers"] = {
             "claude": {"launchable": True, "checks": []},
-            "openai_compatible": {"launchable": True, "checks": []},
+            "codex": {"launchable": True, "checks": []},
         }
         self.assertTrue(ort._preflight_allows_agent_launch(payload))
 
@@ -20956,7 +20729,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
         payload = _launchable_preflight_dict(backend="claude")
         payload["providers"] = {
             "claude": {"launchable": True, "checks": []},
-            "openai_compatible": {"launchable": False, "checks": []},
+            "codex": {"launchable": False, "checks": []},
         }
         self.assertFalse(ort._preflight_allows_agent_launch(payload))
         # Fail-closed on a malformed entry too.
@@ -20982,10 +20755,10 @@ class MultiProviderPreflightTests(unittest.TestCase):
             payload = _launchable_preflight_dict(backend="claude")
             payload["providers"] = {
                 "claude": {"launchable": True, "checks": []},
-                "openai_compatible": {"launchable": True, "checks": []},
+                "codex": {"launchable": True, "checks": []},
             }
             self._orch_with_preflight(repo_root, payload)
-            for backend in ("claude", "openai_compatible"):
+            for backend in ("claude", "codex"):
                 self.assertEqual(self._check(repo_root, backend)["status"], "pass",
                                  msg=backend)
 
@@ -20995,7 +20768,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
             payload = _launchable_preflight_dict(backend="claude")
             payload["providers"] = {"claude": {"launchable": True, "checks": []}}
             self._orch_with_preflight(repo_root, payload)
-            out = self._check(repo_root, "anthropic_api")
+            out = self._check(repo_root, "codex")
             self.assertNotEqual(out["status"], "pass")
             self.assertEqual(out["reason_code"], "backend_not_probed")
 
@@ -21012,74 +20785,47 @@ class MultiProviderPreflightTests(unittest.TestCase):
 
     # --- record_launch: the token comes from THIS launch --------------------------------
 
-    #: The `workshop_provider` a launch on each response backend token names, and the
-    #: lineage-home backend its cold home is prepared under (`leaf_contract.WORKSHOP_LINEAGE_
-    #: BACKENDS`).
-    _WORKSHOP_PROVIDER = {"claude": ("claude_cli", "claude"),
-                          "openai_compatible": ("openai_compatible", "http"),
-                          "anthropic_api": ("anthropic_api", "http")}
+    #: The `workshop_provider` a launch on each response backend token names; the token is also
+    #: the lineage-home backend its cold home is prepared under.
+    _WORKSHOP_PROVIDER = {"claude": "claude_cli", "codex": "codex_cli"}
 
     def _launch(self, repo_root: Path, response_backend: str, arid: str,
-                *, workshop: bool = True, extra_response: dict | None = None) -> dict:
-        """A real `record_launch`. A cold WORKSHOP `generate.generate` launch by default (every
-        leaf is one since issue #534 PR-J4-b, and an HTTP provider is admissible only for one,
-        which `record_launch` asserts itself), its lineage home prepared first as the host
-        does. `workshop=False` builds a launch that is neither workshop nor deterministic."""
+                *, extra_response: dict | None = None) -> dict:
+        """A real `record_launch` of a cold WORKSHOP `generate.generate` launch, its lineage
+        home prepared first as the host does."""
         from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
-        if workshop:
-            provider, lineage_backend = self._WORKSHOP_PROVIDER[response_backend]
-            _prepare_workshop_lineage(repo_root, "orch_001", arid, backend=lineage_backend)
-            request: dict = {
-                "leaf_mode": "workshop",
-                "workshop_provider": provider,
-                "workshop_lineage_id": arid,
-                "pure_language": "fortran",
-                "pure_parallel": "openmp",
-                "agent_model": "some-model",
-                "agent_run_id": arid,
-                "agent_role": "substep",
-                "node_key": "problem/shallow_water2d@0.3.0",
-                "step": "generate",
-                "substep": "generate",
-                "orchestration_id": "orch_001",
-                "parent_agent_run_id": "orch_run_001",
-                "ir_ref": _FIX_IR_REF,
-                "pipeline_ref": _FIX_PIPE_REF,
-                "dependency_ref": "spec/problem/shallow_water2d/deps.yaml",
-                "source_id": "src_20260415_001",
-                "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION,
-                "allowed_output_paths": [],
-                "pure_context": {
-                    "controlled_spec_document": "the model conserves mass",
-                    "tests_document": "- test: conserves mass",
-                    "ir_document": "algorithm:\n  state_variables: [h]\n",
-                    "runner_document": "program p\nend program p\n",
-                    "harness_document": "module m\nend module m\n",
-                    "harness_signatures_document": "{}",
-                    "harness_capabilities": "{}",
-                    "target_profile": "{}",
-                },
-            }
-        else:
-            request = {
-                "agent_model": "some-model",
-                "agent_run_id": arid,
-                "agent_role": "substep",
-                "node_key": "problem/shallow_water2d@0.3.0",
-                "step": "compile",
-                "substep": "generate",
-                "orchestration_id": "orch_001",
-                "parent_agent_run_id": "orch_run_001",
-                "ir_ref": _FIX_IR_REF,
-                "pipeline_ref": _FIX_PIPE_REF,
-                "dependency_ref": "spec/problem/shallow_water2d/deps.yaml",
-                "skill_name": "workflow-compile-generate",
-                "skill_ref": "skills/workflow-compile-generate/SKILL.md",
-                "skill_must_read_refs": "",
-                "allowed_output_paths": [f"{_FIX_IR_REF}/spec.ir.yaml"],
-                "launch_prompt_full": _substep_launch_prompt(
-                    "problem/shallow_water2d@0.3.0", "compile", "generate", arid),
-            }
+        _prepare_workshop_lineage(repo_root, "orch_001", arid, backend=response_backend)
+        request: dict = {
+            "leaf_mode": "workshop",
+            "workshop_provider": self._WORKSHOP_PROVIDER[response_backend],
+            "workshop_lineage_id": arid,
+            "pure_language": "fortran",
+            "pure_parallel": "openmp",
+            "agent_model": "some-model",
+            "agent_run_id": arid,
+            "agent_role": "substep",
+            "node_key": "problem/shallow_water2d@0.3.0",
+            "step": "generate",
+            "substep": "generate",
+            "orchestration_id": "orch_001",
+            "parent_agent_run_id": "orch_run_001",
+            "ir_ref": _FIX_IR_REF,
+            "pipeline_ref": _FIX_PIPE_REF,
+            "dependency_ref": "spec/problem/shallow_water2d/deps.yaml",
+            "source_id": "src_20260415_001",
+            "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION,
+            "allowed_output_paths": [],
+            "pure_context": {
+                "controlled_spec_document": "the model conserves mass",
+                "tests_document": "- test: conserves mass",
+                "ir_document": "algorithm:\n  state_variables: [h]\n",
+                "runner_document": "program p\nend program p\n",
+                "harness_document": "module m\nend module m\n",
+                "harness_signatures_document": "{}",
+                "harness_capabilities": "{}",
+                "target_profile": "{}",
+            },
+        }
         return record_launch(
             repo_root=repo_root,
             orchestration_id="orch_001",
@@ -21098,7 +20844,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
         payload = _launchable_preflight_dict(backend="claude")
         payload["providers"] = {
             "claude": {"launchable": True, "checks": []},
-            "openai_compatible": {"launchable": True, "checks": []},
+            "codex": {"launchable": True, "checks": []},
         }
         self._orch_with_preflight(repo_root, payload)
 
@@ -21106,18 +20852,20 @@ class MultiProviderPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._mixed_preflight(repo_root)
-            self._launch(repo_root, "openai_compatible", "substep_run_http_001")
+            self._launch(repo_root, "codex", "substep_run_codex_001")
             launch = json.loads(
                 (repo_root / "workspace/orchestrations/orch_001/launches"
-                 / "substep_run_http_001.response.json").read_text(encoding="utf-8"))
-            self.assertEqual(launch["backend"], "openai_compatible")
+                 / "substep_run_codex_001.response.json").read_text(encoding="utf-8"))
+            self.assertEqual(launch["backend"], "codex")
 
     def test_record_launch_refuses_a_provider_preflight_did_not_probe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            self._mixed_preflight(repo_root)
+            payload = _launchable_preflight_dict(backend="claude")
+            payload["providers"] = {"claude": {"launchable": True, "checks": []}}
+            self._orch_with_preflight(repo_root, payload)
             with self.assertRaises(RuntimeError) as ctx:
-                self._launch(repo_root, "anthropic_api", "substep_run_bad_001")
+                self._launch(repo_root, "codex", "substep_run_bad_001")
             # The launch check (`pre_phase_launch` -> `workflow_launch_check`) refuses the
             # provider, and record_launch persists its own reason: the run is terminalized
             # `fail_closed` / `backend_not_probed` (issue #643: the write used to be refused by
@@ -21129,25 +20877,9 @@ class MultiProviderPreflightTests(unittest.TestCase):
                              ("fail_closed", "backend_not_probed"))
             self.assertFalse((root / "launches" / "substep_run_bad_001.request.json").exists())
 
-    def test_an_http_launch_skips_the_sandbox_profile_and_says_so(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._mixed_preflight(repo_root)
-            arid = "substep_run_http_002"
-            out = self._launch(repo_root, "openai_compatible", arid)
-            self.assertNotIn("sandbox_profile_ref", out)
-            self.assertFalse((repo_root / "workspace/orchestrations/orch_001/sandbox_profiles"
-                              / f"{arid}.json").exists())
-            response = json.loads(
-                (repo_root / "workspace/orchestrations/orch_001/launches"
-                 / f"{arid}.response.json").read_text(encoding="utf-8"))
-            self.assertEqual(response["leaf_transport"], "http")
-            self.assertEqual(response["sandbox_runtime"], "none")
-            self.assertIs(response["sandbox_enforced"], False)
-
     def test_a_cli_launch_still_gets_its_sandbox_profile(self) -> None:
-        """The control: the skip is keyed on the provider, not on the leaf kind (both
-        launches are workshop ones)."""
+        """A CLI launch is sandboxed, and its response says so and names no `leaf_transport`
+        (the in-process arm's stamp)."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._mixed_preflight(repo_root)
@@ -21159,48 +20891,10 @@ class MultiProviderPreflightTests(unittest.TestCase):
             self.assertEqual(response["sandbox_runtime"], "bwrap")
             self.assertNotIn("leaf_transport", response)
 
-    def test_an_http_leaf_can_actually_be_finalized(self) -> None:
-        """`record_agent_run` demanded `sandbox_runtime == "bwrap"` unconditionally, so the
-        first real HTTP leaf died at finalize — AFTER its turn was paid for, and past the point
-        `finalize-child` can be retried."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._mixed_preflight(repo_root)
-            arid = "substep_run_http_003"
-            self._launch(repo_root, "openai_compatible", arid)
-            record_agent_run(
-                repo_root=repo_root, orchestration_id="orch_001",
-                payload={
-                    "agent_run_id": arid,
-                    "agent_role": "substep",
-                    "agent_backend": "openai_compatible",
-                    "agent_model": "local-coder",
-                    "parent_agent_run_id": "orch_run_001",
-                    "status": "pass",
-                    "started_at": "2026-03-11T00:00:00Z",
-                    "finished_at": "2026-03-11T00:01:00Z",
-                    "agent_session_id": f"sess_{arid}",
-                    "context_id": arid,
-                    "context_isolated": True,
-                    "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "generate",
-                    "substep": "generate",
-                    "output_refs": [],
-                    "result_summary": "workshop_generate: bundle accepted",
-                })
-            rows = [json.loads(ln) for ln in
-                    (repo_root / "workspace/orchestrations/orch_001/agent_runs.jsonl")
-                    .read_text(encoding="utf-8").splitlines() if ln.strip()]
-            row = [r for r in rows if r.get("agent_run_id") == arid][0]
-            self.assertEqual(row["agent_backend"], "openai_compatible")
-            self.assertEqual(row["sandbox_runtime"], "none")
-            self.assertIs(row["sandbox_enforced"], False)
-            self.assertFalse((repo_root / "workspace/orchestrations/orch_001"
-                              / "agent_runs_invalid.jsonl").exists())
-
-    def test_a_cli_leaf_does_not_get_the_http_exemption(self) -> None:
-        """The exemption is granted on the launch RESPONSE's provider token, so a CLI launch
-        whose response names the HTTP transport is still recorded as sandboxed."""
+    def test_an_http_transport_stamp_grants_no_sandbox_exemption(self) -> None:
+        """The one exemption from the sandbox stamps is the in-process substep's. A launch
+        response naming the HTTP transport (deleted in issue #816) grants none: the row is
+        still recorded as sandboxed."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._mixed_preflight(repo_root)
@@ -21227,31 +20921,6 @@ class MultiProviderPreflightTests(unittest.TestCase):
                     })
             self.assertEqual(row["sandbox_runtime"], "bwrap")
             self.assertNotIn("leaf_transport", row)
-
-    def test_an_http_token_on_a_non_workshop_launch_is_refused(self) -> None:
-        """`record_launch` is the authorization gate; it must not be the one layer that assumes
-        the config and conductor checks ran. A WORKSHOP request is what it admits (issue #534
-        PR-J3-b; the pure leaf it also admitted went in PR-J4-b, and the launches the other
-        rows of this class record are workshop ones); a launch that is not one is refused."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._mixed_preflight(repo_root)
-            before = self._tree(repo_root)
-            with self.assertRaises(RuntimeError) as ctx:
-                self._launch(repo_root, "openai_compatible", "substep_run_agentic_001",
-                             workshop=False)
-            self.assertIn("admissible only for a workshop leaf; this launch is not one",
-                          str(ctx.exception))
-            # AND it must refuse before any durable launch state — the same rule the
-            # build-recurrence guard and the codex-home transaction obey. Placed inside the
-            # sandbox block (where it first landed) it raised only after the capability,
-            # manifests, agent-graph edge and session-index row were already written.
-            self.assertEqual(self._tree(repo_root) - before, set())
-
-    @staticmethod
-    def _tree(repo_root: Path) -> set:
-        root = repo_root / "workspace" / "orchestrations" / "orch_001"
-        return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
 
     def test_the_sandbox_profile_binds_the_executable_this_leaf_launches(self) -> None:
         """The profile's read-only bind of the CLI install root used to come from
@@ -21297,13 +20966,13 @@ class MultiProviderPreflightTests(unittest.TestCase):
             payload = _launchable_preflight_dict(backend="claude")
             payload["providers"] = {
                 "claude": {"launchable": True, "checks": []},
-                "openai_compatible": {"launchable": False, "checks": []},
+                "codex": {"launchable": False, "checks": []},
             }
             write_preflight(repo_root=repo_root, orchestration_id="orch_001", payload=payload)
             with self.assertRaises(RuntimeError) as ctx:
                 ort._require_preflight_launchable(repo_root, "orch_001",
                                                   enforce_live_probe=False)
-            self.assertIn("openai_compatible", str(ctx.exception))
+            self.assertIn("codex", str(ctx.exception))
 
 
 class JsonPayloadFileArgTests(unittest.TestCase):
@@ -23762,25 +23431,6 @@ class LeafEnvAllowlistHygieneTests(unittest.TestCase):
                 self.assertFalse(any(name.startswith(p)
                                      for p in ort.LEAF_ENV_ALLOWED_PREFIXES))
 
-    def test_the_two_spellings_of_is_http_cannot_drift(self) -> None:
-        """A credential is gated by ONE question asked in TWO places.
-
-        `_child_env` adds the entry's `api_key_env` value when `entry.is_http`
-        (`llm_config.HTTP_PROVIDERS`); `record_launch` skips building a sandbox profile
-        when `backend_token in _HTTP_PROVIDER_TOKENS`. Today they agree, so the key is
-        never persisted. If a provider were ever added to the FIRST set alone, its API
-        key would be written verbatim into `sandbox_profiles/<arid>.json#env` and its
-        `rendered_command` — which every agentic leaf can read
-        (`Bash(cat workspace/orchestrations/*)`) — which is precisely the hole the
-        credential exclusion and the `api_key_env` drop exist to close. Nothing named
-        both constants before this test."""
-        from tools import llm_config as lc
-        self.assertEqual(set(lc.HTTP_PROVIDERS), set(ort._HTTP_PROVIDER_TOKENS))
-        # ...and the mapping between them is identity, which is what makes comparing the
-        # two sets the same question as comparing the two predicates.
-        for provider in lc.HTTP_PROVIDERS:
-            self.assertEqual(lc.PROVIDER_BACKEND_TOKENS.get(provider, provider), provider)
-
     def test_backend_home_vars_are_not_host_passthrough(self) -> None:
         """Single-route rule: the config home reaches a leaf through the bwrap
         profile's `--setenv` alone, so the filter must never forward a host copy."""
@@ -23817,9 +23467,7 @@ class LeafEnvAllowlistHygieneTests(unittest.TestCase):
     def test_a_non_string_key_or_value_is_skipped_not_forwarded(self) -> None:
         """`Conductor.env` is a plain dict, so nothing upstream guarantees str->str.
 
-        The value check is the one that matters: the CLI path would still be refused by
-        the renderer's own type guard, but an HTTP leaf gets `child_env` handed straight
-        to `_run_http_leaf` with no such guard. The key check is a crash-to-skip
+        A non-string value would be refused by the renderer's own type guard. The key check is a crash-to-skip
         converter — without it a non-string key raises `AttributeError` from
         `startswith` rather than being filtered."""
         got = ort.leaf_env_from({"PATH": "/b", "HOME": object(), 1: "x",
