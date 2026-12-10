@@ -725,8 +725,9 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(rec["evaluated"][0]["error"],
                          "name 'nope' is not a bind, a coordinate or a constant")
         [rec] = self._eval([self._one("final.s + 1 / 0")])
-        self.assertEqual(rec["evaluated"][0]["error"],
-                         "evaluation failed: ZeroDivisionError: float division by zero")
+        # Python's own words after the type, which 3.14 shortened.
+        self.assertRegex(rec["evaluated"][0]["error"],
+                         r"\Aevaluation failed: ZeroDivisionError: (float )?division by zero\Z")
 
     def test_deep_nesting_is_a_parse_refusal(self) -> None:
         """Round 3: a 990-deep unary chain passed parse and recursed out of `evaluate`; the
