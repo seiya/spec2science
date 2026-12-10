@@ -1282,6 +1282,10 @@ PINNED: dict[str, str] = {
     # a case file from what `__read_case` refuses (a closed list); the harness reviewer's
     # stated-refusal clause excludes an overflow of an array's extent or element count.
     "leaf-121": "a15358e6732c73202474eaea28a025e5a2fc54dd2141f8664943e23cd0b92b8f",
+    # leaf-122 (issue #805): the model reviewer's range exemption covers the integer range of a
+    # stated expression, a refusal condition included, where the source computes it as the spec
+    # writes it and the spec says nothing of how its overflow is handled.
+    "leaf-122": "066cfabae616c97b70f89e9ecbb0993139404fafd4f5face045e033b25ec0116",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1414,7 +1418,14 @@ PINNED_READER: dict[str, str] = {
     # static check refuses instead of the warnings lint held (OQ-5 (a)), and on Fortran the
     # instruction that follows is unchanged. The digest it shipped with at 13af67c8:
     "generate-verify-18@13af67c8": "9eb4e1caf0c905b43968b57b186fbf1c654014e9ff10a241c4b63361905cdb42",
-    "generate-verify-18": "e7e33401d5102ee1235a24014cd785bfb19a130aec1d4f69c4bbc1baf687a665",
+    # generate-verify-18 re-pinned in place again by issue #805 under the operator decision D2
+    # (c-7569168512): the model reviewer's range exemption covers the integer range of a stated
+    # expression, a refusal condition included, where the source computes it as the spec writes it
+    # and the spec says nothing of how its overflow is handled. It only removes findings, so no
+    # key moves. The
+    # digest it shipped with, last live at 1eb9a1c3:
+    "generate-verify-18@1eb9a1c3": "e7e33401d5102ee1235a24014cd785bfb19a130aec1d4f69c4bbc1baf687a665",
+    "generate-verify-18": "d48796cf460b39db79336b66f6efa7e171b17f3501691f73383ba456b8d71cf3",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.

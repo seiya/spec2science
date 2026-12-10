@@ -73,7 +73,10 @@ from typing import Any, NamedTuple
 # writes a case file in from what `__read_case` refuses, which becomes a closed list; the harness
 # reviewer's stated-refusal clause no longer asks for an overflow of an array's extent or element
 # count.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-121"
+# `leaf-122` (issue #805): the model reviewer's range exemption covers the integer range of a
+# stated expression, a refusal condition included, where the source computes it as the spec writes
+# it and the spec says nothing of how its overflow is handled.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-122"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -107,6 +110,13 @@ COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
 # case: the model reviewer's input side names a `controlled_spec.md` that states nowhere the
 # defining math of an operation the source must compute, which the rubric grades `major`, and
 # the harness reviewer's H2 files a runtime input the spec and tests give no role under it.
+# `generate-verify-18` re-pinned in place by issue #805 (D2, c-7569168512): the model reviewer's
+# range exemption covers the integer range of a stated expression, a refusal condition included,
+# where the source computes it as the spec writes it and the spec says nothing of how its overflow
+# is handled (the harness reviewer keeps such a refusal a finding unless what overflows is an
+# array's extent or a count of its elements, #757). It only removes findings, so every
+# source that passed under the earlier text passes under this one and no key moves. Not measured
+# before it shipped.
 GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # The harness reviewer's (`workshop_generate_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`
