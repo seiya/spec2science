@@ -533,8 +533,9 @@ class EvaluationTest(unittest.TestCase):
         correct refusal leaves. Kills: `state_shape_of` selecting by the rank an array was read
         with (`bare` raises "count 0 on axis 0 does not match"), dropping an array read
         with another rank instead of leaving its rank without a shape (`beside` raises: `b` alone
-        would give rank 2 its shape), and giving a rank a shape of another length (`bare`: `u`
-        alone gives rank 3 `(3, 0)`)."""
+        would give rank 2 its shape), giving a rank a shape of another length (`bare`: `u`
+        alone gives rank 3 `(3, 0)`), and leaving every rank without a shape once one array is
+        read with another rank (the last row: `b`, whole, is the shape of rank 2)."""
         coords = [{"name": n, "axis": axis, "rank": rank, "count": f"inputs.grid.{count}",
                    "length": 1.0, "placement": "cell_center"}
                   for n, axis, rank, count in (("x", 1, 3, "nx"), ("fx", 0, 2, "nx"),
@@ -568,6 +569,9 @@ class EvaluationTest(unittest.TestCase):
         # a trailing zero is spelled, so every rank has its shape
         self.assertEqual(coordinate_shapes(4, 0),
                          {"x": (3, 4, 0), "fx": (4, 0), "fy": (4, 0)})
+        self.assertEqual(pe.state_shape_of(
+            {"u": np.zeros((3, 0)), "b": np.zeros((4, 4))},
+            {"u": ["ncomp", "nx", "ny"], "b": ["ny", "ny"]}, 2), (4, 4))
 
     def test_a_one_cell_state_reduces_over_its_own_extents(self) -> None:
         """Issue #589 PR-3: a case at the smallest valid grid. The extent-1 refusal is for a field
