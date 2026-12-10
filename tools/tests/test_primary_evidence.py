@@ -531,7 +531,7 @@ class EvaluationTest(unittest.TestCase):
         """Issue #820: a capture of extents `[3, 0, 4]` is read as `[[], [], []]`, shape `(3, 0)`;
         its declared rank is 3, so it is not the shape of rank 2, and what loads is the case a
         correct refusal leaves. Kills: `state_shape_of` selecting by the rank an array was read
-        with (`bare` and `beside` raise "count 0 on axis 0 does not match"), dropping an array read
+        with (`bare` raises "count 0 on axis 0 does not match"), dropping an array read
         with another rank instead of leaving its rank without a shape (`beside` raises: `b` alone
         would give rank 2 its shape), and giving a rank a shape of another length (`bare`: `u`
         alone gives rank 3 `(3, 0)`)."""

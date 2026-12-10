@@ -3189,8 +3189,7 @@ PINNED_VERDICT: dict[str, str] = {
     "verdict-25@0c76f157": "53b710fb45ab260b02625a88d854dc1edb07963c66a60e5f34f4d8b4f7e45da4",
     # verdict-25 re-pinned in place by issue #820, for the change its execute-28 entry
     # describes: a captured array of no element no longer gives its shape to a rank it is not
-    # declared of. It moves the record of a case with a zero extent alone, where it admits
-    # what was refused.
+    # declared of. It moves the record of a case with a zero extent alone.
     # Measured over the 1454 runs with a `verdict.json` of the sample and SCALE Projects, main
     # 0c76f157's evaluator against this one: none of the 78,218 records differs (2 runs raise
     # the same message at both). (`verdict_tuple()` against main 0c76f157's: the
