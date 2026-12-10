@@ -881,26 +881,29 @@ class BwrapLineageProfileTests(unittest.TestCase):
         output too. The probe runs from the HOST (`_under_layout`), not nested in the outer
         bwrap: a host that restricts unprivileged user namespaces refuses a bwrap inside a
         bwrap (Ubuntu's AppArmor `bwrap-userns-restrict`), and no leaf runs in one (#795)."""
+        errors = tempfile.TemporaryFile("w+")  # a file: no pipe for the child to block on
+        self.addCleanup(errors.close)
         child = subprocess.Popen([*self._outer_bwrap(binds, tmpfs), "--", *argv],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, text=True)
+                                 stderr=errors, text=True)
         killer = threading.Timer(120, child.kill)
         killer.start()
         try:
             verdict = child.stdout.readline()
             probed = ""
-            if verdict == "ACCEPTED\n":
-                rendered = json.loads(child.stdout.readline())
-                res = subprocess.run(self._under_layout(rendered, binds), capture_output=True,
-                                     text=True, timeout=60, check=False)
+            # No second line: the rendering raised, and the exit code below reports it.
+            if verdict == "ACCEPTED\n" and (rendered := child.stdout.readline()):
+                res = subprocess.run(self._under_layout(json.loads(rendered), binds),
+                                     capture_output=True, text=True, timeout=60, check=False)
                 probed = (res.stdout.strip()
                           or f"PROBE FAILED rc={res.returncode} {res.stderr.strip()}")
-            rest, stderr = child.communicate()
+            rest, _ = child.communicate()
         finally:
             killer.cancel()
             child.kill()
             child.wait()
-        self.assertEqual(child.returncode, 0, stderr)
+        errors.seek(0)
+        self.assertEqual(child.returncode, 0, errors.read())
         return verdict + rest + probed
 
     def test_a_bind_mounted_install_root_that_aliases_the_checkout_is_refused(self) -> None:
