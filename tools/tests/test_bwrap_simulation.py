@@ -823,8 +823,8 @@ class BwrapLineageProfileTests(unittest.TestCase):
         else:
             print("ACCEPTED")
             # An ACCEPTED root is exempt because its spelling contains the checkout and the
-            # tmpfs stacks on top: observe that under the rendered profile (a nested bwrap)
-            # rather than take the docstring's word for it. Both the run artifact and the
+            # tmpfs stacks on top: observe that under the rendered profile (`_run_layout` runs
+            # it) rather than take the docstring's word for it. Both the run artifact and the
             # gate's implementation are read at the ALIAS the root exposes. The leaf starts in
             # its tree; the probe reads relative to the checkout's path.
             probe = (
@@ -835,11 +835,10 @@ class BwrapLineageProfileTests(unittest.TestCase):
                 " ('TOOLS', 'tools/validate_pipeline_semantics.py'),"
                 " ('UNDER_REPO', 'alias2/orchestrations/o/agents/p/dialogs/leaf.stdout.jsonl')):\\n"
                 "    print(tag + ':' + ('READABLE' if Path(rel).exists() else 'HIDDEN'), flush=True)\\n")
-            import subprocess
-            res = subprocess.run(
-                ort.render_bwrap_command(profile=profile, command_argv=["python3", "-c", probe]),
-                capture_output=True, text=True, timeout=60, check=False)
-            print(res.stdout.strip() or f"PROBE FAILED rc={res.returncode} {res.stderr.strip()}")
+            import json
+            print(json.dumps(ort.render_bwrap_command(
+                profile=profile, command_argv=["python3", "-c", probe])), flush=True)
+            sys.stdin.read()  # the routes' socket directory lives until the probe has run
     """)
 
     @staticmethod
@@ -850,6 +849,62 @@ class BwrapLineageProfileTests(unittest.TestCase):
         for point in tmpfs:
             argv += ["--tmpfs", str(point)]
         return argv
+
+    @staticmethod
+    def _under_layout(argv: list[str], binds: list[tuple[Path, Path]]) -> list[str]:
+        """The rendered `argv` as it would mount from inside `_outer_bwrap(binds)`, spelled for
+        the host: each bind's source resolved through the layout, followed by the layout's
+        mounts below that source (bwrap's binds are recursive). A layout tmpfs needs no
+        spelling: it is empty, and so is the directory it stands over."""
+        out: list[str] = []
+        i = 0
+        while i < len(argv) and argv[i] != "--":
+            if argv[i] not in ("--bind", "--ro-bind"):
+                out.append(argv[i])
+                i += 1
+                continue
+            op, src, dst = argv[i], Path(argv[i + 1]), Path(argv[i + 2])
+            real = src
+            for frm, to in binds:
+                if src == to or to in src.parents:
+                    real = frm / src.relative_to(to)
+            out += [op, str(real), str(dst)]
+            for frm, to in binds:
+                if src in to.parents:
+                    out += [op, str(frm), str(dst / to.relative_to(src))]
+            i += 3
+        return out + argv[i:]
+
+    def _run_layout(self, argv: list[str], binds: list[tuple[Path, Path]],
+                    tmpfs: list[Path] = ()) -> str:
+        """`_BIND_ALIAS_CHILD` under `_outer_bwrap`; for an ACCEPTED profile, its probe's
+        output too. The probe runs from the HOST (`_under_layout`), not nested in the outer
+        bwrap: a host that restricts unprivileged user namespaces refuses a bwrap inside a
+        bwrap (Ubuntu's AppArmor `bwrap-userns-restrict`), and no leaf runs in one (#795)."""
+        errors = tempfile.TemporaryFile("w+")  # a file: no pipe for the child to block on
+        self.addCleanup(errors.close)
+        child = subprocess.Popen([*self._outer_bwrap(binds, tmpfs), "--", *argv],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=errors, text=True)
+        killer = threading.Timer(120, child.kill)
+        killer.start()
+        try:
+            verdict = child.stdout.readline()
+            probed = ""
+            # No second line: the rendering raised, and the exit code below reports it.
+            if verdict == "ACCEPTED\n" and (rendered := child.stdout.readline()):
+                res = subprocess.run(self._under_layout(json.loads(rendered), binds),
+                                     capture_output=True, text=True, timeout=60, check=False)
+                probed = (res.stdout.strip()
+                          or f"PROBE FAILED rc={res.returncode} {res.stderr.strip()}")
+            rest, _ = child.communicate()
+        finally:
+            killer.cancel()
+            child.kill()
+            child.wait()
+        errors.seek(0)
+        self.assertEqual(child.returncode, 0, errors.read())
+        return verdict + rest + probed
 
     def test_a_bind_mounted_install_root_that_aliases_the_checkout_is_refused(self) -> None:
         """Round-3 security finding (issue #226): `realpath` is blind to a bind mount, so a
@@ -878,25 +933,21 @@ class BwrapLineageProfileTests(unittest.TestCase):
             (d / "ch").mkdir(mode=0o700)
             repo_root = Path(__file__).resolve().parents[2]
             home_work = d / "home" / "user" / "work"
-            outer = [*self._outer_bwrap([(data_work, home_work)]), "--",
-                     sys.executable, "-c", self._BIND_ALIAS_CHILD, str(repo_root), str(d)]
-            refused = subprocess.run([*outer, str(data_work / "spec2science"), str(home_work / "npm" / "bin")],
-                                     capture_output=True, text=True, timeout=120,
-                                     check=False)  # the exit code is asserted below
-            self.assertEqual(refused.returncode, 0, refused.stderr)
-            self.assertIn("REFUSED", refused.stdout, refused.stdout)
-            self.assertIn("is the same directory as", refused.stdout)
-            accepted = subprocess.run([*outer, str(home_work / "spec2science"), str(home_work / "npm" / "bin")],
-                                      capture_output=True, text=True, timeout=120,
-                                      check=False)  # the exit code is asserted below
-            self.assertEqual(accepted.returncode, 0, accepted.stderr)
-            self.assertEqual(accepted.stdout.split("\n")[0], "ACCEPTED", accepted.stdout)
+            binds = [(data_work, home_work)]
+            child = [sys.executable, "-c", self._BIND_ALIAS_CHILD, str(repo_root), str(d)]
+            refused = self._run_layout(
+                [*child, str(data_work / "spec2science"), str(home_work / "npm" / "bin")], binds)
+            self.assertIn("REFUSED", refused, refused)
+            self.assertIn("is the same directory as", refused)
+            accepted = self._run_layout(
+                [*child, str(home_work / "spec2science"), str(home_work / "npm" / "bin")], binds)
+            self.assertEqual(accepted.split("\n")[0], "ACCEPTED", accepted)
             # The exemption holds under the mount: the root `~/work` is ro-bound and the
             # tmpfs at `~/work/spec2science` stacks on top, so neither the dialogs nor the gate's
             # implementation is readable at the alias (issue #227 widened the second name's
             # gain from the artifact trees to `tools/`).
-            self.assertIn("DIALOG:HIDDEN", accepted.stdout, accepted.stdout)
-            self.assertIn("TOOLS:HIDDEN", accepted.stdout, accepted.stdout)
+            self.assertIn("DIALOG:HIDDEN", accepted, accepted)
+            self.assertIn("TOOLS:HIDDEN", accepted, accepted)
 
     def test_a_bind_mount_of_a_hidden_tree_at_or_below_the_install_root_is_refused(self) -> None:
         """Round-5 security finding and the round-3 residual, closed together by the mount
@@ -1037,27 +1088,23 @@ class BwrapLineageProfileTests(unittest.TestCase):
             ]
             for label, argv, binds, path_dir, expected, *tmpfs in cases:
                 with self.subTest(case=label):
-                    outer = self._outer_bwrap(binds, tmpfs[0] if tmpfs else [])
                     # `sys_child` carries its own path_dir and HOME (both under the bind).
                     tail = [] if path_dir is None else [str(path_dir)]
-                    res = subprocess.run([*outer, "--", *argv, *tail],
-                                         capture_output=True, text=True, timeout=120,
-                                         check=False)  # the exit code is asserted below
-                    self.assertEqual(res.returncode, 0, res.stderr)
-                    self.assertTrue(res.stdout.startswith(expected), res.stdout)
+                    out = self._run_layout([*argv, *tail], binds, tmpfs[0] if tmpfs else [])
+                    self.assertTrue(out.startswith(expected), out)
                     if expected == "REFUSED":
-                        self.assertIn("carries a mount", res.stdout)
+                        self.assertIn("carries a mount", out)
                         # The refusal names WHICH bind set carried the second name.
                         self.assertIn("system directory bound read-only" if "/usr/local/src" in label
-                                      else "backend install root", res.stdout, res.stdout)
+                                      else "backend install root", out, out)
                     else:
                         # An accepted layout is only right if the rendered profile then
                         # hides the planted dialogs at every name the probe can reach: the
                         # checkout's own path and the mount under it. (`child`'s own layout
                         # plants nothing, so its control prints HIDDEN vacuously; every other
                         # accepted row has `PRODUCER REASONING` planted at the checkout.)
-                        self.assertIn("DIALOG:HIDDEN", res.stdout, res.stdout)
-                        self.assertIn("UNDER_REPO:HIDDEN", res.stdout, res.stdout)
+                        self.assertIn("DIALOG:HIDDEN", out, out)
+                        self.assertIn("UNDER_REPO:HIDDEN", out, out)
 
     def test_codex_cli_starts_inside_its_own_profile(self) -> None:
         self._assert_backend_cli_starts_inside_its_profile("codex", "codex")

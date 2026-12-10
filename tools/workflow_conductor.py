@@ -3654,7 +3654,7 @@ def _indented_json_seed(text: str) -> str:
     per line (`indent=2`), so a file tool that pages by line can reach every value. The value
     is the parsed document's (a number keeps its value, not necessarily its spelling: `1.0E-5`
     is written `1e-05`). Text that is not JSON (or nests past the
-    parser's depth), a document with a repeated key in one object (`json.loads` keeps the last
+    recursion limit), a document with a repeated key in one object (`json.loads` keeps the last
     value, so a re-serialization would drop the others the raw text shows), and one whose
     strings hold an unpaired surrogate escape (the indented text would not encode as UTF-8)
     are seeded as they are."""
@@ -3667,7 +3667,10 @@ def _indented_json_seed(text: str) -> str:
 
     try:
         doc = json.loads(text, object_pairs_hook=pairs)
-        out = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+        # `iterencode`, not `dumps`: it is the encoder the recursion limit bounds. The parser and
+        # the one-shot encoder of Python 3.14 nest as deep as the C stack allows, and the
+        # indentation is quadratic in the depth (measured: 200 KB of brackets laid out as 20 GB).
+        out = "".join(json.JSONEncoder(indent=2, ensure_ascii=False).iterencode(doc)) + "\n"
         out.encode("utf-8")
     except (ValueError, RecursionError):
         return text

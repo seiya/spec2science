@@ -11667,7 +11667,9 @@ class LeafSpawnTest(unittest.TestCase):
         # buffer inside `communicate` and was measured at 4.2 GB captured / 16 GB peak RSS.
         # A reader that clipped the capture but still held the flood would satisfy every
         # other assertion here.
-        self.assertLess(growth, 500_000,
+        # The bound sits between the streaming reader's own buffers (0.7 MB measured on Python
+        # 3.14, whatever the flood's size) and one held stream (`blob`).
+        self.assertLess(growth, 1_000_000,
                         f"grew {growth} bytes: the flood was held rather than streamed")
         self.assertEqual(proc.returncode, 0)             # it finished; it was never blocked
         self.assertIs(proc.timed_out, False)
@@ -12690,14 +12692,24 @@ class LeafSpawnTest(unittest.TestCase):
         and terminalizes the whole orchestration as a generic conductor_error; a leaf's own
         output must never be able to do that."""
         nested = "[" * 100_000 + "]" * 100_000
-        with self.assertRaises(RecursionError):          # the hazard is real, not theoretical
-            json.loads(nested)
-        proc = self._codex_stream_result(
-            nested + "\n"
-            + '[1,2,3]\n'                                # valid JSON, not an object...
-            + '"a bare string"\n'                        # ...nor is this
-            + '{"type":"thread.started","thread_id":"t-1"}\n'
-            + '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}\n')
+        # Raised here rather than provoked: which depth blows the stack is the interpreter's
+        # (3.10's recursion limit; on 3.14 the C stack, so none under `ulimit -s unlimited`).
+        real_loads, raised = json.loads, []
+
+        def loads(text, *args, **kwargs):  # type: ignore[no-untyped-def]
+            if isinstance(text, str) and text.strip() == nested:
+                raised.append(1)
+                raise RecursionError("maximum recursion depth exceeded")
+            return real_loads(text, *args, **kwargs)
+
+        with patch.object(wc.json, "loads", loads):
+            proc = self._codex_stream_result(
+                nested + "\n"
+                + '[1,2,3]\n'                            # valid JSON, not an object...
+                + '"a bare string"\n'                    # ...nor is this
+                + '{"type":"thread.started","thread_id":"t-1"}\n'
+                + '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}\n')
+        self.assertTrue(raised)                          # the line did reach the parser
         self.assertEqual(proc.stdout, "done")            # ...and the turn still lands
         self.assertEqual(proc.returncode, 0)
 
