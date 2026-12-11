@@ -75,6 +75,7 @@ from tools.tests.private_root_fixture import (
     restore_isolated_homes_root_for_module,
     restore_provider_probes_for_module,
 )
+from tools.tests.control_file_fixture import node_control_file
 from tools.tests.llm_samples import sample_config as _sample_config
 from tools.tests.llm_samples import sample_config_with as _cfg
 from tools.tests.llm_samples import workshop_yaml as _workshop_yaml
@@ -1163,6 +1164,15 @@ class _TargetedConductor(wc.Conductor):
     def target(self):  # type: ignore[override]
         from tools.tests.target_fixtures import fixture_target
         return fixture_target(self.repo_root, self.target_profile)
+
+    def _lay_out_build_tree(self, refs: wc.NodeRefs) -> Path:
+        """A row whose source has no bundle brings its own control file in `src/`: the build
+        tree is the copy alone."""
+        if (Path(self.repo_root) / refs.source_dir() / "codegen_bundle.json").is_file():
+            return super()._lay_out_build_tree(refs)
+        tree = self._build_tree(refs)
+        wc.copy_source_files(Path(self.repo_root) / refs.source_dir() / "src", tree)
+        return tree
 
     def _bind_a_harness_only_closure(self, refs: wc.NodeRefs, phase: str) -> None:
         from tools.tests.orchestration_fixtures import ensure_target_harness_certified
@@ -2740,6 +2750,8 @@ class PhaseDerivationWiringTest(unittest.TestCase):
             result = next(cap["--result-json"] for s, cap in c.calls if s == "write-step-result")
             src = refs.source_dir()
             self.assertIn(f"{src}/src/sw_private_helpers.f90", result["required_outputs"])
+            # ... and the document Build derives the control file from.
+            self.assertIn(f"{src}/codegen_bundle.json", result["required_outputs"])
             self.assertEqual(result["required_outputs"].count(f"{src}/src/spec_x_model.f90"), 1)
 
     def test_unresolvable_inputs_fail_closed_before_any_substep(self) -> None:
@@ -7848,7 +7860,7 @@ class NodeAllocationTest(unittest.TestCase):
         for phase in ("compile", "test_contract", "generate", "build", "validate"):
             with self.subTest(phase=phase):
                 declared = wc.phase_required_outputs(
-                    refs, phase, exe_name="spec_x_runner", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
+                    refs, phase, exe_name="spec_x_runner", bundle_facts=_FORTRAN_BUNDLE_FACTS)
                 ref = wc.Conductor._certified_meta_ref(phase, cert, refs.node_key)
                 self.assertIn(ref, declared)
 
@@ -8043,7 +8055,7 @@ class ConductorProducedChainCertifiesTest(unittest.TestCase):
             (src.parent / "codegen_bundle.json").write_text("{}", encoding="utf-8")
             ort._stamp_certification(
                 root, step="generate",
-                required_outputs=wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile"),
+                required_outputs=wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS),
                 derivation=c._phase_derivation(refs, "generate"))
             ok, detail = ort._phase_certified(root, "o1", self.NODE_KEY, "generate", target=_TP)
             self.assertTrue(ok, detail)
@@ -14984,10 +14996,7 @@ class WriteMakefileTest(unittest.TestCase):
             refs = self._refs()
             self._write_ir(repo, refs)
             c = self._conductor(repo)
-            c._write_makefile(refs)
-            mk = repo / refs.source_dir() / "src" / "Makefile"
-            self.assertTrue(mk.is_file())
-            text = mk.read_text(encoding="utf-8")
+            text = node_control_file(c, refs)
             self.assertIn("BIN ?= foo_bar_runner", text)
             # SPEC/CASES are ?= overridable (Validate.execute injects the authoritative
             # values; the defaults keep a local `make all test` runnable).
@@ -14997,22 +15006,22 @@ class WriteMakefileTest(unittest.TestCase):
             self.assertIn("$(BINDIR)/$(BIN) --cases $(SPEC) $(CASES)", text)
             self.assertIn("-std=f2008 -O2 -fopenmp -J$(OBJDIR) -I$(OBJDIR)", text)
             # The fixture IR states no `meta.spec_kind`, so it is not M3c (the fail-safe).
-            self.assertIn("$(RUNNER_OBJ): $(RUNNER_SRC) $(MODEL_OBJ)", text)
+            self.assertIn("$(OBJDIR)/foo_bar_model.o $(OBJDIR)/foo_bar_runner.o | $(BINDIR)", text)
             self.assertIn(
                 'test -x $(BINDIR)/$(BIN) || { echo "error: $(BINDIR)/$(BIN) not built',
                 text)
             # recipe lines must be tab-indented
-            self.assertIn("\n\t$(FC) $(FFLAGS) -c $(MODEL_SRC)", text)
+            self.assertIn("\n\t$(FC) $(FFLAGS) -c foo_bar_model.f90", text)
             # L1: the dir rule dedups its targets via $(sort ...) so OBJDIR==BINDIR=="."
             # (in-source make) collapses to one target — no `target '.' given more than
             # once` warning. The bare two-target form must not appear.
             self.assertIn("$(sort $(OBJDIR) $(BINDIR)):", text)
             self.assertNotIn("\n$(OBJDIR) $(BINDIR):", text)
 
-    def test_authored_makefile_passes_post_generate_validators(self) -> None:
+    def test_the_control_file_passes_its_validators(self) -> None:
         # The Makefile gates live in the make backend since issue #289 (R4-b PR-3); the
         # validator's one dispatch into them is `_validate_control_file`, driven here as the
-        # post_generate / post_build stages drive it.
+        # post_build stage drives it.
         from tools.backends.build_system.make.control_file import validate_bin_overridable
         from tools.validate_pipeline_semantics import _validate_control_file
         with tempfile.TemporaryDirectory() as tmp:
@@ -15020,8 +15029,9 @@ class WriteMakefileTest(unittest.TestCase):
             refs = self._refs()
             self._write_ir(repo, refs)
             c = self._conductor(repo)
-            c._write_makefile(refs)
             src = repo / refs.source_dir() / "src"
+            src.mkdir(parents=True)
+            (src / "Makefile").write_text(node_control_file(c, refs), encoding="utf-8")
             (src / "foo_bar_model.f90").write_text(
                 "module foo_bar_model\nimplicit none\nend module foo_bar_model\n", encoding="utf-8")
             (src / "foo_bar_runner.f90").write_text(
@@ -15030,8 +15040,7 @@ class WriteMakefileTest(unittest.TestCase):
             mk = src / "Makefile"
             violations: list[str] = []
             validate_bin_overridable(mk, mk.read_text(encoding="utf-8"), violations)
-            _validate_control_file(src, violations, build_system="make", language="fortran",
-                                   report_language_refusal=True)
+            _validate_control_file(src, violations, build_system="make", language="fortran")
             self.assertEqual(violations, [])
 
     def test_no_fopenmp_when_backend_not_openmp(self) -> None:
@@ -15040,16 +15049,14 @@ class WriteMakefileTest(unittest.TestCase):
             refs = self._refs()
             self._write_ir(repo, refs, backend="serial")
             c = self._conductor(repo)
-            c._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
+            text = node_control_file(c, refs)
             self.assertNotIn("-fopenmp", text)
             self.assertIn("-std=f2008 -O2 -J$(OBJDIR) -I$(OBJDIR)", text)
 
     def test_a_compiler_wrapper_backend_pins_the_wrapper_and_says_so(self) -> None:
         """Issue #316: a parallel backend that declares `compiler_wrapper` puts it in the
-        compiler variable (the build compiles and links through it), and the pin comment names
-        it; any other backend keeps the language's default, with the comment it always had.
-        Driven through both conductor writers: the IR-shaped one and the bundle-derived one."""
+        compiler variable (the build compiles and links through it); any other backend keeps
+        the language's default."""
         from tools.backends import registry
         wrapper = registry.capability_module("parallel", "mpi", "compiler_wrapper")
         with tempfile.TemporaryDirectory() as tmp:
@@ -15057,22 +15064,13 @@ class WriteMakefileTest(unittest.TestCase):
             refs = self._refs()
             self._write_ir(repo, refs, backend="mpi")
             c = self._conductor(repo)
-            c._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
-            graph_text = c._render_leaf_makefile_from_graph(refs, {
-                "compile_units": [], "link_units": [], "dependency_edges": []})
+            text = node_control_file(c, refs)
             self._write_ir(repo, refs, backend="openmp")
             c = self._conductor(repo)
-            c._write_makefile(refs)
-            default = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
-        for rendered in (text,):
-            self.assertRegex(rendered, rf"\nFC +:= {wrapper.COMPILER_WRAPPER}\n")
-            self.assertIn(f"{wrapper.COMPILER_WRAPPER}, the parallel backend's compiler "
-                          "wrapper", rendered)
-            self.assertNotIn("-fopenmp", rendered)
-        self.assertRegex(graph_text, rf"\nFC +:= {wrapper.COMPILER_WRAPPER}\n")
+            default = node_control_file(c, refs)
+        self.assertRegex(text, rf"\nFC +:= {wrapper.COMPILER_WRAPPER}\n")
+        self.assertNotIn("-fopenmp", text)
         self.assertRegex(default, rf"\nFC +:= {wc.default_compiler('fortran')}\n")
-        self.assertIn("toolchain.compiler when it sets one", default)
         self.assertNotIn(wrapper.COMPILER_WRAPPER, default)
         self.assertEqual(wc.build_compiler({"backend": "mpi", "compiler": "",
                                             "language": "fortran"}), wrapper.COMPILER_WRAPPER)
@@ -15098,7 +15096,7 @@ class WriteMakefileTest(unittest.TestCase):
         """Registering a backend must not make the host author for it.
 
         The predicate reads `registry.provides(..., "control_file")`, not "is this value
-        implemented": `_write_makefile` emits ONE build system's syntax with ONE language's
+        implemented": the control-file writer emits ONE build system's syntax with ONE language's
         compile rules, so a value that is implemented ELSEWHERE (an extracted backend of its
         own) must fall to the leaf-authored path rather than into this writer. Both halves are
         driven — a declared-only value and an extracted-but-capability-less one — because
@@ -15425,8 +15423,8 @@ class WriteMakefileTest(unittest.TestCase):
                                ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
             self._write_dep_ir(repo, refs)
             # The pipeline closure (issue #284): the target's harness first, then the sidecar's.
-            self.assertEqual(self._conductor(repo)._dependency_closure(refs),
-                             [wc.spec_id_of(_HARNESS_NK), "base", "mid"])
+            self.assertEqual(self._conductor(repo)._dependency_closure_nodes(refs),
+                             [_HARNESS_NK, "component/base@0.1.0", "component/mid@0.1.0"])
 
     def test_dependency_closure_one_hop_direct_only(self) -> None:
         # A one-hop chain (top -> base, base a leaf) has a non-empty direct_deps and an EMPTY
@@ -15452,15 +15450,13 @@ class WriteMakefileTest(unittest.TestCase):
             c = self._conductor(repo)
             self.assertEqual(c._dependency_closure_nodes(refs),
                              [_HARNESS_NK, "component/base@0.1.0"])
-            self.assertEqual(c._dependency_closure(refs), [wc.spec_id_of(_HARNESS_NK), "base"])
 
     def test_dependency_closure_raises_on_spec_id_basename_collision(self) -> None:
         # L6: two distinct closure node_keys sharing a spec_id (a diamond on `foo`: two
         # versions) collide on the bare-spec_id staged source `foo_model.f90` / object
         # `foo_model.o` / `module foo_model`. The closure must fail closed with an actionable
         # cause rather than silently clobber (last-write-wins). Guarded at the shared
-        # `_dependency_closure_nodes` chokepoint, so both _dependency_closure (Makefile rules)
-        # and _stage_dependency_sources inherit it.
+        # `_dependency_closure_nodes` chokepoint, so _stage_dependency_sources inherits it.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
@@ -15485,9 +15481,7 @@ class WriteMakefileTest(unittest.TestCase):
                 c._dependency_closure_nodes(refs)
             # The staged source is named by the target language's backend (issue #469).
             self.assertIn(f"(`{c._language_facts().model_basename('foo')}`)", str(ctx.exception))
-            # both named consumers inherit the guard at the shared chokepoint
-            with self.assertRaisesRegex(RuntimeError, "spec_id basename collision"):
-                c._dependency_closure(refs)
+            # the staging inherits the guard at the shared chokepoint
             with self.assertRaisesRegex(RuntimeError, "spec_id basename collision"):
                 c._stage_dependency_sources(refs, repo / "obj", phase="build")
 
@@ -15497,12 +15491,9 @@ class WriteMakefileTest(unittest.TestCase):
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
                                ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
             self._write_dep_ir(repo, refs)
-            self._conductor(repo)._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
+            text = node_control_file(self._conductor(repo), refs)
             h = wc.spec_id_of(_HARNESS_NK)
-            self.assertIn(
-                f"DEP_OBJS = $(OBJDIR)/{h}_model.o $(OBJDIR)/base_model.o $(OBJDIR)/mid_model.o",
-                text)
+            deps = f"$(OBJDIR)/{h}_model.o $(OBJDIR)/base_model.o $(OBJDIR)/mid_model.o"
             # deepest-first: the target's harness (issue #284), then base before mid, and each
             # object depends on the ones before it
             self.assertIn(f"$(OBJDIR)/{h}_model.o: $(OBJDIR)/{h}_model.f90 | $(OBJDIR)", text)
@@ -15510,8 +15501,9 @@ class WriteMakefileTest(unittest.TestCase):
                 f"$(OBJDIR)/mid_model.o: $(OBJDIR)/mid_model.f90 $(OBJDIR)/{h}_model.o "
                 "$(OBJDIR)/base_model.o | $(OBJDIR)",
                 text)
-            self.assertIn("$(MODEL_OBJ): $(MODEL_SRC) $(DEP_OBJS) | $(OBJDIR)", text)
-            self.assertIn("$(BINDIR)/$(BIN): $(DEP_OBJS) $(MODEL_OBJ) $(RUNNER_OBJ)", text)
+            self.assertIn(f"$(OBJDIR)/top_model.o: top_model.f90 {deps} | $(OBJDIR)", text)
+            self.assertIn(
+                f"$(BINDIR)/$(BIN): {deps} $(OBJDIR)/top_model.o $(OBJDIR)/top_runner.o |", text)
 
     def _seed_dep_pipeline(self, repo: Path, node_key: str, pipeline_id: str,
                            source_id: str, body: str, *, binary_id: str = "bin_20260101_001",
@@ -15921,6 +15913,7 @@ class WriteRunnerTest(unittest.TestCase):
     (a non-infra node of a make+fortran target, over the TARGET's harness — issue #284), and
     the Makefile compiles the leaf-authored model and the runner over it."""
 
+    DRIVER_MUST_RENDER = True
     SID = "boundary_x"
 
     def _conductor(self, repo: Path) -> _FakeConductor:
@@ -15928,6 +15921,10 @@ class WriteRunnerTest(unittest.TestCase):
                            orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
         c.calls = []
         return c
+
+    def _runner_text(self, repo: Path, refs: wc.NodeRefs) -> str:
+        c = self._conductor(repo)
+        return c._runner_text(refs, c._node_ir(refs))
 
     def _refs(self) -> wc.NodeRefs:
         return wc.NodeRefs(target_id=_TARGET_ID,
@@ -16035,8 +16032,8 @@ class WriteRunnerTest(unittest.TestCase):
             (repo / refs.ir_ref / "spec.ir.yaml").write_text(_yaml.safe_dump(ir))
             self.assertFalse(self._conductor(repo)._conductor_authors_runner(refs))
 
-    def test_write_runner_renders_through_the_NODE_S_language_backend(self) -> None:
-        """`_write_runner`'s render (`_runner_text`) hands the seam the language it read, and
+    def test_driver_renders_through_the_NODE_S_language_backend(self) -> None:
+        """`host_render.node_runner_text` hands the seam the language it read, and
         does not assume one.
 
         Measured before this existed: replacing `language = _ir_language(ir)` with a fixed value
@@ -16093,23 +16090,20 @@ class WriteRunnerTest(unittest.TestCase):
                 asked: list[object] = []
 
                 def derived(profile):
-                    # The sentinel for the render's own read alone (`_runner_text`, which
-                    # `_write_runner` calls): the resolver that selects the certified harness
+                    # The sentinel for the render's own read alone: the resolver that selects the certified harness
                     # hashes the real set into its key.
-                    if _sys._getframe(1).f_code.co_name != "_runner_text":
+                    if _sys._getframe(1).f_code.co_name != "node_runner_text":
                         return real(profile)
                     asked.append(profile)
                     return sentinel
 
                 with mock.patch.object(_tp, "harness_capabilities", derived):
-                    c._write_runner(refs)
-            text = (repo / refs.source_dir() / "src"
-                    / f"{self.SID}_runner.f90").read_text(encoding="utf-8")
+                    text = c._runner_text(refs, c._node_ir(refs))
         self.assertEqual(f"! rendered by zz for {self.SID}\n", text)
         self.assertEqual([p.toolchain["language"] for p in asked], ["zz_wr"])
         self.assertEqual(handed, [("pin", sentinel), ("render", sentinel)])
 
-    def test_write_runner_names_a_declaration_that_outruns_its_package(self) -> None:
+    def test_driver_names_a_declaration_that_outruns_its_package(self) -> None:
         """The clauses added to fix the previous round, which were themselves unobserved.
 
         A record can declare `runner_render` in `backend_provides` while its package carries no
@@ -16149,12 +16143,12 @@ class WriteRunnerTest(unittest.TestCase):
                 # the authorship predicate approves it — that is the premise, not a bug
                 self.assertTrue(c._conductor_authors_runner(refs))
                 with self.assertRaises(RuntimeError) as ctx:
-                    c._write_runner(refs)
+                    c._runner_text(refs, c._node_ir(refs))
         message = str(ctx.exception)
         self.assertIn("cannot be dispatched to", message)
         self.assertIn("zz_hollow", message)
 
-    def test_write_runner_renders_and_pins(self) -> None:
+    def test_driver_renders_and_pins(self) -> None:
         from tools.backends.language.fortran.runner import render_runner
         from tools.tests.test_fortran_runner import _boundary_ir
         with tempfile.TemporaryDirectory() as tmp:
@@ -16163,27 +16157,25 @@ class WriteRunnerTest(unittest.TestCase):
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(repo)
             c = self._conductor(repo)
-            c._write_runner(refs)
-            runner = repo / refs.source_dir() / "src" / f"{self.SID}_runner.f90"
-            self.assertTrue(runner.is_file())
+            text = c._runner_text(refs, c._node_ir(refs))
             # host-rendered output == render_runner(ir, spec_id, harness) exactly
             ir = _boundary_ir()
             ir["dependency"]["direct_deps"] = [
                 {"node_key": "infrastructure/harness_fortran_cpu@0.2.0"}]
             expected = render_runner(ir, self.SID, "harness_fortran_cpu", target=_TARGET_PROFILE.doc,
                 harness_provides=provides_for("harness_fortran_cpu"))
-            self.assertEqual(runner.read_text(encoding="utf-8"), expected)
+            self.assertEqual(text, expected)
 
-    def test_write_runner_fail_closed_on_missing_harness(self) -> None:
+    def test_driver_fail_closed_on_missing_harness(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()
             self._write_consumer_ir(repo, refs)
             # no harness pipeline seeded -> build precondition failure
             with self.assertRaises(RuntimeError):
-                self._conductor(repo)._write_runner(refs)
+                self._runner_text(repo, refs)
 
-    def test_write_runner_fail_closed_on_pin_drift(self) -> None:
+    def test_driver_fail_closed_on_pin_drift(self) -> None:
         from tools.host_render import RenderError
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -16191,9 +16183,9 @@ class WriteRunnerTest(unittest.TestCase):
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(repo, tamper_source=True)
             with self.assertRaises(RenderError):
-                self._conductor(repo)._write_runner(refs)
+                self._runner_text(repo, refs)
 
-    def test_write_runner_pins_without_source_meta_ir_ref(self) -> None:
+    def test_driver_pins_without_source_meta_ir_ref(self) -> None:
         # Regression for E2E #4: a contract-minimal source_meta.json (no `ir_ref`, as a
         # harness-0.3.0 leaf writes) must still resolve the certified IR structurally and pin.
         from tools.backends.language.fortran.runner import render_runner
@@ -16203,16 +16195,15 @@ class WriteRunnerTest(unittest.TestCase):
             refs = self._refs()
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(repo)  # source_meta has NO ir_ref
-            self._conductor(repo)._write_runner(refs)
-            runner = repo / refs.source_dir() / "src" / f"{self.SID}_runner.f90"
+            text = self._runner_text(repo, refs)
             ir = _boundary_ir()
             ir["dependency"]["direct_deps"] = [
                 {"node_key": "infrastructure/harness_fortran_cpu@0.2.0"}]
-            self.assertEqual(runner.read_text(encoding="utf-8"),
+            self.assertEqual(text,
                              render_runner(ir, self.SID, "harness_fortran_cpu", target=_TARGET_PROFILE.doc,
                                  harness_provides=provides_for("harness_fortran_cpu")))
 
-    def test_write_runner_ignores_source_meta_ir_ref(self) -> None:
+    def test_driver_ignores_source_meta_ir_ref(self) -> None:
         # Even a present-but-bogus `ir_ref` must be entirely disregarded: the field is no
         # longer read, so a dangling path cannot break (or steer) resolution.
         with tempfile.TemporaryDirectory() as tmp:
@@ -16221,11 +16212,9 @@ class WriteRunnerTest(unittest.TestCase):
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(
                 repo, extra_source_meta={"ir_ref": "workspace/ir/does/not/exist"})
-            self._conductor(repo)._write_runner(refs)  # renders successfully regardless
-            self.assertTrue(
-                (repo / refs.source_dir() / "src" / f"{self.SID}_runner.f90").is_file())
+            self.assertIn(f"{self.SID}", self._runner_text(repo, refs))
 
-    def test_write_runner_fail_closed_on_uncertified_harness_ir(self) -> None:
+    def test_driver_fail_closed_on_uncertified_harness_ir(self) -> None:
         # ir_meta absent or verification_status != pass -> transport fail_closed (RuntimeError),
         # NOT a RenderError (this is a build precondition, not interface drift).
         from tools.host_render import RenderError
@@ -16236,11 +16225,11 @@ class WriteRunnerTest(unittest.TestCase):
                 self._write_consumer_ir(repo, refs)
                 self._seed_harness_pipeline(repo, **kwargs)
                 with self.assertRaises(RuntimeError) as cm:
-                    self._conductor(repo)._write_runner(refs)
+                    self._runner_text(repo, refs)
                 self.assertNotIsInstance(cm.exception, RenderError)
                 self.assertIn("--with-deps", str(cm.exception))
 
-    def test_write_runner_pin_and_source_are_one_generation(self) -> None:
+    def test_driver_pin_and_source_are_one_generation(self) -> None:
         """The pinned IR and the linked source come from ONE selection (issue #250 PR-2):
         the harness's selected certified Generate output binds, in its key, the output hash
         of the IR it was generated from. A newer certified harness IR with different
@@ -16255,7 +16244,7 @@ class WriteRunnerTest(unittest.TestCase):
             refs = self._refs()
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(repo)
-            self._conductor(repo)._write_runner(refs)  # the standing chain renders
+            self._runner_text(repo, refs)  # the standing chain renders
             certify_node(
                 repo, "orch_harness2", _HARNESS_NK,
                 through="test_contract", ir_id="harness-fortran-cpu_20260707_003",
@@ -16265,12 +16254,12 @@ class WriteRunnerTest(unittest.TestCase):
                      "signature": {"kind": "function", "name": "harness_fortran_cpu__box",
                                    "args": [{"name": "other"}]}}]}}))
             with self.assertRaises(RuntimeError) as cm:
-                self._conductor(repo)._write_runner(refs)
+                self._runner_text(repo, refs)
             self.assertNotIsInstance(cm.exception, RenderError)
             self.assertIn("derivation_key_mismatch:ir", str(cm.exception))
             self.assertIn("--with-deps", str(cm.exception))
 
-    def test_write_runner_no_signatures_in_certified_ir_fails_closed(self) -> None:
+    def test_driver_no_signatures_in_certified_ir_fails_closed(self) -> None:
         # Certified IR present + pass, but its public_api carries no USABLE signatures
         # (missing list, or a non-empty list of all-malformed entries) -> RuntimeError
         # (re-certify), never a RenderError — so the conductor precondition, not the pin's
@@ -16285,7 +16274,7 @@ class WriteRunnerTest(unittest.TestCase):
                 self._write_consumer_ir(repo, refs)
                 self._seed_harness_pipeline(repo, **kwargs)
                 with self.assertRaises(RuntimeError) as cm:
-                    self._conductor(repo)._write_runner(refs)
+                    self._runner_text(repo, refs)
                 self.assertNotIsInstance(cm.exception, RenderError)
 
     def test_run_phase_routes_render_failure_to_fail_closed(self) -> None:
@@ -16309,11 +16298,11 @@ class WriteRunnerTest(unittest.TestCase):
                 "all_nodes": [
                     {"node_key": f"component/{self.SID}@0.1.0", "topo_level": 0},
                 ]}), encoding="utf-8")
-            self._conductor(repo)._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
+            text = node_control_file(self._conductor(repo), refs)
             self.assertNotIn("CHECKS", text)
-            self.assertIn("$(RUNNER_OBJ): $(RUNNER_SRC) $(MODEL_OBJ) | $(OBJDIR)", text)
-            self.assertIn("$(DEP_OBJS) $(MODEL_OBJ) $(RUNNER_OBJ) -o $(BINDIR)/$(BIN)", text)
+            self.assertIn(f"$(OBJDIR)/{self.SID}_runner.o: {self.SID}_runner.f90 ", text)
+            self.assertIn(f"$(OBJDIR)/{self.SID}_model.o $(OBJDIR)/{self.SID}_runner.o "
+                          "-o $(BINDIR)/$(BIN)", text)
 
     def test_makefile_of_a_harness_node_links_its_own_runner(self) -> None:
         # The `infrastructure` harness node authors its own self-test runner and declares no
@@ -16322,9 +16311,9 @@ class WriteRunnerTest(unittest.TestCase):
             repo = Path(tmp)
             refs = self._refs()
             self._write_consumer_ir(repo, refs, infra=0, spec_kind="infrastructure")
-            self._conductor(repo)._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
-            self.assertIn("$(RUNNER_OBJ): $(RUNNER_SRC) $(MODEL_OBJ)", text)
+            text = node_control_file(self._conductor(repo), refs)
+            self.assertIn(f"$(OBJDIR)/{self.SID}_model.o $(OBJDIR)/{self.SID}_runner.o "
+                          "-o $(BINDIR)/$(BIN)", text)
 
     def test_makefile_test_recipe_pre_creates_the_store_s_directories_on_every_node(
             self) -> None:
@@ -16332,14 +16321,12 @@ class WriteRunnerTest(unittest.TestCase):
         # the bare capture directory alone): the `test:` recipe pre-creates the json store's four
         # directories (`initial/`, `history/`, `restart_point/`, `series/`) on EVERY node, since
         # every runner — a harness self-test's included — writes through the harness's capture
-        # interface, which opens each file relatively and creates no directory. Both conductor
-        # writers: the IR-shaped one and the bundle-derived one.
+        # interface, which opens each file relatively and creates no directory.
         initial = ("\tmkdir -p $(RUNDIR)/raw/state_snapshots/initial "
                    "$(RUNDIR)/raw/state_snapshots/history "
                    "$(RUNDIR)/raw/state_snapshots/restart_point "
                    "$(RUNDIR)/raw/state_snapshots/series\n")
         bare = "\tmkdir -p $(RUNDIR)/raw/state_snapshots\n"
-        graph = {"compile_units": [], "link": {"objects": []}}
         for spec_kind, authored in (("problem", True), ("infrastructure", False)):
             with self.subTest(spec_kind=spec_kind), tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
@@ -16354,44 +16341,31 @@ class WriteRunnerTest(unittest.TestCase):
                     self._write_consumer_ir(repo, refs, infra=0, spec_kind=spec_kind)
                 c = self._conductor(repo)
                 self.assertEqual(c._conductor_authors_runner(refs), authored)
-                c._write_makefile(refs)
-                node = (repo / refs.source_dir() / "src" / "Makefile").read_text(
-                    encoding="utf-8")
-                from_graph = c._render_leaf_makefile_from_graph(refs, graph)
-                for rendered in (node, from_graph):
-                    self.assertIn(initial, rendered)
-                    self.assertNotIn(bare, rendered)
+                rendered = node_control_file(c, refs)
+                self.assertIn(initial, rendered)
+                self.assertNotIn(bare, rendered)
 
-    def test_phase_required_outputs_symmetry(self) -> None:
-        """The phase's deliverables on both shapes (issue #250 made the host-rendered runner
-        and the control file Generate deliverables — they are what Build compiles and what
-        the generate output hash must cover): model + runner + Makefile. Since the checks module
-        went (issue #589) no entry follows the shape, and the flag that selected it is gone."""
+    def test_phase_required_outputs_of_generate(self) -> None:
+        """The bundle's files and the bundle itself, whose manifest Build derives the control
+        file from; what the host renders to build them is Build's (issue #816)."""
         refs = self._refs()
         src = refs.source_dir()
-        outs = wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS,
-                                         control_file_basename="Makefile")
-        self.assertEqual(outs, [
-            f"{src}/src/{self.SID}_model.f90", f"{src}/src/{self.SID}_runner.f90",
-            f"{src}/src/Makefile", f"{src}/source_meta.json"])
+        self.assertEqual(
+            wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS), [
+                f"{src}/src/{self.SID}_model.f90", f"{src}/codegen_bundle.json",
+                f"{src}/source_meta.json"])
         # The names are the LANGUAGE's (issue #289, R4-b PR-3): another language's facts name
         # other files, and a caller that hands none is refused rather than given one
         # language's names by default.
         from types import SimpleNamespace
-        other = SimpleNamespace(model_basename=lambda s: f"{s}_model.zz",
-                                runner_basename=lambda s: f"{s}_runner.zz")
+        other = SimpleNamespace(model_basename=lambda s: f"{s}_model.zz")
         self.assertEqual(
-            wc.phase_required_outputs(refs, "generate", bundle_facts=other,
-                                      control_file_basename="Ctl.zz"),
-            [f"{src}/src/{self.SID}_model.zz", f"{src}/src/{self.SID}_runner.zz",
-             f"{src}/src/Ctl.zz", f"{src}/source_meta.json"])
+            wc.phase_required_outputs(refs, "generate", bundle_facts=other),
+            [f"{src}/src/{self.SID}_model.zz", f"{src}/codegen_bundle.json",
+             f"{src}/source_meta.json"])
         with self.assertRaises(ValueError):
             wc.phase_required_outputs(refs, "generate")
-        # The control file's name is the BUILD SYSTEM's (issue #424 PR-2): a caller that hands
-        # none is refused rather than given one build system's name by default.
-        with self.assertRaises(ValueError) as caught:
-            wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS)
-        self.assertIn("control file", str(caught.exception))
+
 
 
 class PureLeafSubstepPredicateTests(unittest.TestCase):
@@ -16695,20 +16669,20 @@ class GenerateLeafAuthorizationTest(unittest.TestCase):
 
     def test_phase_required_outputs_declares_every_bundle_source(self) -> None:
         """A `helper` / `internal_module` bundle file is written to `src/` and compiled by the
-        bundle-derived Makefile (round-1 review, issue #250 PR-1: the fixed list omitted it,
-        so two generate outputs differing only in a helper hashed equal). `bundle_sources`
-        joins the fixed names, de-duplicated and in bundle order, before the control file."""
+        bundle-derived control file (round-1 review, issue #250 PR-1: the fixed list omitted
+        it, so two generate outputs differing only in a helper hashed equal). `bundle_sources`
+        joins the model, de-duplicated and in bundle order; a harness node's runner is one."""
         refs = self._refs()
         sid, src = refs.spec_id, refs.source_dir()
         outs = wc.phase_required_outputs(
             refs, "generate",
             bundle_sources=[f"{sid}_model.f90", "sw_private_helpers.f90",
                             f"{sid}_runner.f90", "sw_private_helpers.f90", " ", ""],
-            bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
+            bundle_facts=_FORTRAN_BUNDLE_FACTS)
         self.assertEqual(outs, [
             f"{src}/src/{sid}_model.f90",
-            f"{src}/src/{sid}_runner.f90", f"{src}/src/sw_private_helpers.f90",
-            f"{src}/src/Makefile", f"{src}/source_meta.json"])
+            f"{src}/src/sw_private_helpers.f90", f"{src}/src/{sid}_runner.f90",
+            f"{src}/codegen_bundle.json", f"{src}/source_meta.json"])
 
     def test_bundle_source_names_read_the_accepted_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -16726,15 +16700,6 @@ class GenerateLeafAuthorizationTest(unittest.TestCase):
             self.assertEqual(c._bundle_source_names(refs), ["a_model.f90", "helpers.f90"])
             path.write_text("{not json", encoding="utf-8")
             self.assertEqual(c._bundle_source_names(refs), [])
-
-    def test_phase_required_outputs_always_declares_the_control_file(self) -> None:
-        """Whoever authors it, the control file is a Generate DELIVERABLE (issue #250): Build
-        compiles with it, so the generate output hash Build's key binds to must cover it. The
-        LAUNCH request above still omits it from a pure leaf's output set — that is the leaf's
-        write authority, which is empty; this is the phase's output."""
-        refs = self._refs()
-        mk = f"{refs.source_dir()}/src/Makefile"
-        self.assertIn(mk, wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile"))
 
 
 def _record_build_site(repo: Path, refs: wc.NodeRefs, site: str = "local") -> None:
@@ -17069,7 +17034,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_build_inproc_runs_each_local_build_confined_to_its_own_directories(self) -> None:
         """Issue #764: the certified and the checked build each run under the host-run head,
-        with `src/` read-only and their own object and binary directories read-write, under
+        with the build tree read-only and their own object and binary directories read-write, under
         the wrapper's base environment; the directories exist before the run."""
         import tempfile
         from unittest import mock
@@ -17097,6 +17062,7 @@ class DeterministicBuildTest(unittest.TestCase):
             with mock.patch.object(build_runtime, "tool_compile_project", fake_compile):
                 c._build_inproc(refs, "child-1")
             binary = repo / refs.binary_dir()
+            src = binary / "src"
             obj = repo / "workspace" / "tmp" / "child-1"
             self.assertEqual(len(seen), 2, "the fixture's compiler declares checked flags")
             for args, (o, b) in zip(seen, (("build", "bin"), ("build_checked", "bin_checked"))):
@@ -17412,7 +17378,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
             env = captured["env"]
             self.assertEqual(
-                env["SPEC"], str((repo / refs.ir_ref / "spec.ir.yaml").resolve()))
+                env["SPEC"], str(repo / "workspace" / "tmp" / "child-1" / "cases" / "cases"))
             self.assertEqual(env["CASES"], "c_alpha c_beta")  # read_case_ids is sorted
             self.assertEqual(env["BIN"], "spec_x_runner")
 
@@ -17490,7 +17456,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_execute_inproc_payload_reaches_the_real_build_runtime_entry_points(self) -> None:
         """Validate.execute's six-key quality-check `env` is derived from the IR (`CASES`
-        from the case ids, `BIN` from the spec id, `SPEC` from the IR path) rather than
+        from the case ids, `BIN` from the spec id) and from the launch (`SPEC`), rather than
         written out here. Replace `_run_command` rather than the tool functions, so the
         real payload crosses the real entry points."""
         import tempfile
@@ -17566,18 +17532,18 @@ class DeterministicBuildTest(unittest.TestCase):
                                               **serial_execution_env(c.target.parallel_backend)})
             self.assertEqual(Path(checked["cwd"]).name, "checked")
             # Each call confined to its own directory (issue #764): read-write its shape
-            # directory alone; read-only the binary's own directory and the IR directory, and
-            # the quality check `src/` too.
+            # directory alone; read-only the binary's own directory and the case files', and the
+            # quality check the build tree too.
             r = repo.resolve()
             tmp = r / "workspace" / "tmp" / "child-1"
-            ir_dir = str(r / refs.ir_ref)
+            case_dir = str(tmp / "cases")
             binary = r / refs.binary_dir()
-            expected = [({str(tmp / "run")}, {str(binary / "bin"), ir_dir}),
+            expected = [({str(tmp / "run")}, {str(binary / "bin"), case_dir}),
                         ({str(tmp / "qc_run")},
-                         {str(r / refs.source_dir() / "src"), str(binary / "bin"), ir_dir}),
-                        *(({str(tmp / "sweep" / shape.label)}, {str(binary / "bin"), ir_dir})
+                         {str(binary / "src"), str(binary / "bin"), case_dir}),
+                        *(({str(tmp / "sweep" / shape.label)}, {str(binary / "bin"), case_dir})
                           for shape in shapes[1:]),
-                        ({str(tmp / "sweep" / "checked")}, {str(binary / "bin_checked"), ir_dir})]
+                        ({str(tmp / "sweep" / "checked")}, {str(binary / "bin_checked"), case_dir})]
             self.assertEqual([_head_binds(call["sandbox_argv_prefix"]) for call in seen],
                              expected)
 
@@ -19500,7 +19466,7 @@ class DeterministicBuildTest(unittest.TestCase):
             cause = meta["failure_excerpt"].split("[execute fail: quality_check]")[1]
             self.assertIn(f"the {execute.QUALITY_CHECK_PRESET} re-run", cause)
             self.assertIn(f"the {control_file.CONTROL_FILE_BASENAME} quality-check target", cause)
-            self.assertIn("`<binary> --cases <spec> <case_id>...`", cause)
+            self.assertIn("`<binary> --cases <path> <case_id>...`", cause)
             self.assertIn("docs/backends/build_system/make/CONTROL_FILE.md §2", cause)
 
     def test_execute_inproc_records_snapshot_deliverable_gap(self) -> None:

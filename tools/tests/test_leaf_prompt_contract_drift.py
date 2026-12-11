@@ -1299,6 +1299,9 @@ PINNED: dict[str, str] = {
     # leaf-124 (issue #816, W-2a): the reviewer's substep and its document are named by their new
     # names (`source_review.verify`, `phase_02_source_review.md`), and the diagnostician's phase order names `source_review`.
     "leaf-124": "2f8de87e173463064691202bb75b46d334fb0ef49a7dee80041e2242f1af0003",
+    # leaf-125 (issue #816, W-2b): the runner-output contract names the `--cases` path by what it
+    # is, a path whose directory holds the case files.
+    "leaf-125": "a8bd7e27beafe8f30ff9e5f90cabcbed81e322ac913ed7f3c7f309224231af5a",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1479,7 +1482,10 @@ PINNED_READER: dict[str, str] = {
     # to do is the same.
     # The digest at 6518d36b:
     "harness:generate-verify-harness-22@6518d36b": "519b508ef08d8d946d8964ef519e77a3f1ae22ef5f676c7af24acb8e8340bb4d",
-    "harness:generate-verify-harness-22": "be97ca00b219cf22f0e3e82aa4af49f94cbdd2a274fc1239f4e3974ddf00bb09",
+    # ... and by issue #816 (W-2b): the same contract names the `--cases` path by what it is. The
+    # reader the reviewer judges behaves the same. The digest at f7576d7b:
+    "harness:generate-verify-harness-22@f7576d7b": "be97ca00b219cf22f0e3e82aa4af49f94cbdd2a274fc1239f4e3974ddf00bb09",
+    "harness:generate-verify-harness-22": "9a3416d1703fcab857ce73e10a49e1285ce67ab33b12c60b81c32a88bf32d478",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

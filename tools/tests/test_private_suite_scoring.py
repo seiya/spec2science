@@ -244,7 +244,7 @@ class ScoreTests(_Node):
         work = self.repo / "work"
         self.assertEqual((build["rw"], build["ro"], build["judged"]),
                          ([work / "build", work / "bin"], [work / "src"], False))
-        self.assertEqual((run["rw"], run["ro"]), ([work / "run"], [work / "bin", work / "ir"]))
+        self.assertEqual((run["rw"], run["ro"]), ([work / "run"], [work / "bin", work / "cases"]))
         self.assertTrue(run.get("confined", True))
         # The run directory the evaluation reads is scanned as a judged run's is.
         self.assertTrue(run.get("judged", True))
@@ -612,7 +612,7 @@ class CalibrationInputsTests(unittest.TestCase):
             "target": {"target_id": FORTRAN_CPU.target_id, "profile": FORTRAN_CPU.sha256},
             "closure": [{"node_key": "component/h@1", "surface": "f", "source": "s1"}],
             "toolchain": {"v": 1},
-            "transformation": [d.RENDER_VERSION, d.BUILD_VERSION, d.EXECUTE_VERSION,
+            "transformation": [d.BUILD_VERSION, d.RENDER_VERSION, d.EXECUTE_VERSION,
                                d.VERDICT_VERSION, f"self-test-{self_test.SELF_TEST_VERSION}"],
             "calibration_version": ps.CALIBRATION_VERSION})
         self.assertEqual(self.inputs(libraries=[{"id": "l"}])["libraries"], [{"id": "l"}])

@@ -66,7 +66,7 @@ from tools.build_runtime import tool_run_program
 tool_run_program({
     "project_dir": "/path/to/project",
     "command_log_path": "logs/run_commands.jsonl",
-    "command": ["./bin/simulate", "--cases", "spec.ir.yaml", "<case_id>"],
+    "command": ["./bin/simulate", "--cases", "cases/cases", "<case_id>"],
     "env": {"OMP_NUM_THREADS": "8", "OMP_THREAD_LIMIT": "8"},
     "timeout_sec": 1800,
 })

@@ -3830,6 +3830,19 @@ def _input_paths(block: DriveBlock, entries: list[DriveEntry]) -> list[str]:
     return sorted(set(paths))
 
 
+def _derived_names(block: DriveBlock, entries: list[DriveEntry]) -> set[str]:
+    """The `derived` names ``entries`` and the loop bind, a procedure's expression included."""
+    names: set[str] = set()
+    for binding in [*(b for entry in entries for b in entry.arguments.values()),
+                    *(block.loop or {}).values()]:
+        if binding.kind == _DERIVED:
+            names.add(binding.ref)
+        elif binding.kind == "procedure":
+            names.update(r.name for r in expr_names(parse_expr(binding.ref))
+                         if r.kind == _DERIVED)
+    return names
+
+
 def _evaluate_case(model: DriveModel, schema: dict[str, Any],
                    case: dict[str, Any], *, refusal_subject: bool = False) -> CaseValues:
     """SHAPE §4 steps 1-4 for one case; raises `PrimaryEvidenceError` naming the entry.
@@ -4231,21 +4244,40 @@ def evaluate_case_inputs(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
-#: The directory beside `spec.ir.yaml` the case files are written to.
+#: The directory the case files are written to, under the directory of the `--cases` path.
 CASE_INPUTS_DIRNAME = "case_inputs"
+#: The last component of the path a host run passes to `--cases`. The host places no file there:
+#: the program reads the path's directory alone (`docs/workflow/RUNNER_OUTPUT_CONTRACT.md` §6).
+CASES_ARGUMENT_BASENAME = "cases"
 
 
-def write_case_inputs(ir: dict[str, Any], ir_dir: Path) -> list[Path]:
-    """Write `<ir_dir>/case_inputs/<case_id>.json` for every case that is no continuation
-    (`evaluate_case_inputs`; a continuation's file is `write_continuation_inputs`'),
+def case_file_payloads(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """What each case's file holds: `evaluate_case_inputs` without the `derived.<name>` entries
+    no `drive` binding of the case reads. Such a value is a predicate's alone, and the program
+    under judgment is not handed what it is judged by (issue #816, C1)."""
+    payloads = evaluate_case_inputs(ir)
+    if not _has_drive(ir):
+        return payloads
+    block = drive_model(ir).block
+    out: dict[str, dict[str, Any]] = {}
+    for cid, payload in payloads.items():
+        read = {f"{_DERIVED}.{name}" for name in _derived_names(block, block.entries_for(cid))}
+        out[cid] = {key: value for key, value in payload.items()
+                    if key in read or not key.startswith(f"{_DERIVED}.")}
+    return out
+
+
+def write_case_inputs(ir: dict[str, Any], case_dir: Path) -> list[Path]:
+    """Write `<case_dir>/case_inputs/<case_id>.json` for every case that is no continuation
+    (`case_file_payloads`; a continuation's file is `write_continuation_inputs`'),
     each through a temporary name of its own beside it (`tempfile.mkstemp`) and `os.replace`,
     so a reader never sees a truncated file and two writers never share a temporary name. The
     directory is created when absent and never removed, and no other file in it is touched.
     Bytes are deterministic: sorted keys, finite numbers only (`allow_nan=False`). Returns the
     paths written, in case order."""
     bases = set(base_case_ids(ir))
-    payloads = {cid: p for cid, p in evaluate_case_inputs(ir).items() if cid in bases}
-    return _write_case_files(payloads, Path(ir_dir) / CASE_INPUTS_DIRNAME)
+    payloads = {cid: p for cid, p in case_file_payloads(ir).items() if cid in bases}
+    return _write_case_files(payloads, Path(case_dir) / CASE_INPUTS_DIRNAME)
 
 
 def _write_case_files(payloads: dict[str, dict[str, Any]], out_dir: Path) -> list[Path]:
@@ -4273,8 +4305,8 @@ def _write_case_files(payloads: dict[str, dict[str, Any]], out_dir: Path) -> lis
 
 
 #: The subdirectory of an execution shape's directory the second pass runs in (issue #632):
-#: `<shape>/restart/case_inputs/<C>.json`, `<shape>/restart/spec.ir.yaml` and the
-#: continuations' captures under `<shape>/restart/raw/state_snapshots/`.
+#: `<shape>/restart/case_inputs/<C>.json` and the continuations'
+#: captures under `<shape>/restart/raw/state_snapshots/`.
 RESTART_DIRNAME = "restart"
 
 
@@ -4366,8 +4398,8 @@ def write_continuation_inputs(ir: dict[str, Any], shape_dir: Path, read: Restart
     continuation case `C` (`continuation_cases`, base `B`, step `K`), from the restart point
     ``read`` returns for `B` at `K` — the shape's OWN restart point for the conductor
     (`restart_point_reader(shape_dir, <the target's output format>)`) —
-    `<shape_dir>/restart/case_inputs/<C>.json`: `B`'s evaluated payload whole
-    (`evaluate_case_inputs`), with `restart.step` = `K` and, per restart variable `v`
+    `<shape_dir>/restart/case_inputs/<C>.json`: `B`'s payload
+    (`case_file_payloads`), with `restart.step` = `K` and, per restart variable `v`
     (`restart_variables`), the sample's value under `restart.<v>` (an integer for an
     integer-typed state). A refused restart point (`_restart_point`) writes no file for `C`.
     Returns the files written, in case order, and case_id -> the refusal of each other one."""
@@ -4378,7 +4410,7 @@ def write_continuation_inputs(ir: dict[str, Any], shape_dir: Path, read: Restart
     names = restart_variables(ir)
     model = drive_model(ir)
     evaluated = _evaluate_cases(ir)
-    payloads = evaluate_case_inputs(ir)
+    payloads = case_file_payloads(ir)
     files: dict[str, dict[str, Any]] = {}
     points: dict[str, dict[str, Any]] = {}
     refused: dict[str, str] = {}

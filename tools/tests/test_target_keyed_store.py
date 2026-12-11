@@ -459,8 +459,8 @@ class EveryStageRefusesAnUnresolvableTargetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             ref = self._undeclared_pipeline(repo)
-            violations = vps._validate_post_build_stage_impl(
-                repo, "workspace", ref, self._SOURCE_ID)
+            (repo / ref / "binary" / "bin_1" / "src").mkdir(parents=True)
+            violations = vps.validate_post_build_stage(repo, ref, "bin_1")
             self.assertTrue(any(self._REFUSAL in v for v in violations), violations)
 
     def test_the_execution_stages(self) -> None:

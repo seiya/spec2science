@@ -20,24 +20,22 @@ def _file(case_id: str, base: str = "b", step: int = 2) -> ContinuationFile:
 
 
 class PrepareRestartTests(unittest.TestCase):
-    def test_the_restart_directory_holds_the_ir_and_every_capture_directory(self) -> None:
+    def test_the_restart_directory_holds_every_capture_directory(self) -> None:
         """A continuation runs in `<shape>/restart/` and the harness opens its capture files
         there, so the layout is laid out whatever continuation is written: for every store, each
-        of its run directories and the IR copy, even when the IR declares no continuation."""
+        of its run directories, even when the IR declares no continuation."""
         from tools import capture_store
         from tools.backends import registry
         for fmt in registry.implemented_backend_ids("output_format"):
             with self.subTest(output_format=fmt), tempfile.TemporaryDirectory() as tmp:
-                shape, ir_spec = Path(tmp) / "run", Path(tmp) / "spec.ir.yaml"
+                shape = Path(tmp) / "run"
                 shape.mkdir()
-                ir_spec.write_text("ir: copy\n", encoding="utf-8")
                 raw_dirs = capture_store.run_dirs(fmt)
                 self.assertTrue(raw_dirs)
                 files, refused = case_execution.prepare_restart(
-                    {}, ir_spec, shape, raw_dirs, fmt)
+                    {}, shape, raw_dirs, fmt)
                 self.assertEqual((files, refused), ([], {}))
                 rdir = shape / "restart"
-                self.assertEqual((rdir / "spec.ir.yaml").read_text(encoding="utf-8"), "ir: copy\n")
                 for parts in raw_dirs:
                     self.assertTrue(rdir.joinpath(*parts).is_dir(), parts)
 

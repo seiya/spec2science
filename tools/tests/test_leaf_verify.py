@@ -751,15 +751,11 @@ class PureVerifySubstepTests(unittest.TestCase):
         findings = reviewer._read_repair_findings(refs, decision.reason, "source_review")
         repair = reviewer._repair_payload(decision, target, findings=findings)
         # What `run_phase` does before a reopened producer attempt
-        # (`_ensure_fresh_producer_id`): a new source directory holding only what the host
-        # places in it.
-        runner = producer._runner_basename(refs)
-        text = (repo / refs.source_dir() / "src" / runner).read_text(encoding="utf-8")
+        # (`_ensure_fresh_producer_id`): a new source directory.
         refs = wc.NodeRefs(target_id=refs.target_id, node_key=refs.node_key,
                            spec_path=refs.spec_path, ir_id=refs.ir_id,
                            pipeline_id=refs.pipeline_id, source_id=refs.source_id + "_reopen")
         (repo / refs.source_dir() / "src").mkdir(parents=True)
-        (repo / refs.source_dir() / "src" / runner).write_text(text, encoding="utf-8")
         # The producer repair turn, on the producer's fake: one valid bundle answers it.
         producer.calls = []
         producer.resumable = resumable
@@ -1678,7 +1674,7 @@ class PureStepResultValidationTests(unittest.TestCase):
             json.dumps({"leaf_mode": "pure", "step": "generate", "substep": "generate"}),
             encoding="utf-8")
         # Host-authored deliverables on disk (what the pure producer + verify write).
-        required = wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
+        required = wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS)
         for ref in required:
             p = repo / ref
             p.parent.mkdir(parents=True, exist_ok=True)

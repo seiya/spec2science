@@ -15,7 +15,7 @@ backend happens to be extracted, is the authorship flip the capability question 
 prevent.
 
 `RenderError` is defined HERE rather than in the backend, and that is deliberate. The neutral
-core catches it in `workflow_conductor._write_runner`, and a class obtained through
+core catches it in `orchestration_runtime.phase_derivation_inputs`, and a class obtained through
 `registry.load` is not the class an `except` clause in a neutral module names — the clause would
 have to be `except Exception`, which is the same as no clause at all. (The backend has a second
 `except RenderError` inside `ir_content_violations`, where it catches its own raise and class
@@ -37,11 +37,15 @@ gates collected, which is exactly what the gate's own comment promises cannot ha
 from __future__ import annotations
 
 from collections.abc import Collection
+from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tools.backends import registry
 
+if TYPE_CHECKING:
+    from tools.orchestration_runtime import DerivationResolver
+    from tools.target_profile import TargetProfile
 
 
 class RenderError(RuntimeError):
@@ -209,3 +213,80 @@ def harness_block_drift(language: Any, harness_spec_id: str, section51: str, *,
     (`skills/spec-input-check`)."""
     return list(_module(language).harness_block_drift(
         harness_spec_id, section51, harness_provides=frozenset(harness_provides)))
+
+
+def node_runner_text(repo_root: Path, *, node_key: str, ir: Any, target: "TargetProfile",
+                     resolver: "DerivationResolver") -> str:
+    """The driver of the physics node `node_key` for `target`, rendered from `ir` against the
+    target's CERTIFIED harness: the one Build links (`_certified_model_source`, the harness's
+    selected certified Generate output) and the IR `public_api.signatures` that source was
+    certified against (`_certified_ir_dir`). The signature pin (`assert_harness_pin`) runs first;
+    the render reads `ir` and the target alone. `resolver` makes both selections, so the source
+    and the IR come from one evaluation.
+
+    The one definition the conductor writes the driver with (`Conductor._runner_text`) and the
+    build derivation key hashes (`orchestration_runtime.phase_derivation_inputs`).
+
+    Raises `RuntimeError` (`RenderError` included) on an unresolvable or unbuilt harness (a build
+    precondition: run `--with-deps` first), a harness-interface drift, or an unrenderable IR."""
+    from tools.orchestration_runtime import (
+        _certified_ir_dir,
+        _certified_model_source,
+        _read_json_or_none,
+        harness_node_key_for,
+    )
+    from tools.target_profile import harness_capabilities, pipelines_dir
+    import yaml
+
+    language = target.toolchain["language"]
+    spec_id = node_key.partition("@")[0].partition("/")[2]
+    harness_nk = harness_node_key_for(repo_root, node_key, target)
+    kind_rest, _, harness_ver = harness_nk.partition("@")
+    harness_kind, _, harness_sid = kind_rest.partition("/")
+    safe = f"{harness_kind}__{harness_sid}__{harness_ver}"
+    model_src = _certified_model_source(repo_root, harness_nk, resolver=resolver)
+    if model_src is None:
+        model = registry.capability_module("language", language,
+                                           "bundle_facts").model_basename(harness_sid)
+        raise RuntimeError(
+            f"harness dependency {harness_nk}: cannot resolve certified {model} under "
+            f"{pipelines_dir(safe, target.target_id)} "
+            f"({resolver.select(harness_nk, 'generate').reason}; harness not built ready — "
+            f"run_workflow.py --with-deps first)")
+    harness_ir_dir = _certified_ir_dir(repo_root, harness_kind, harness_sid, harness_ver,
+                                       resolver=resolver)
+    ir_meta = (_read_json_or_none(harness_ir_dir / "ir_meta.json")
+               if harness_ir_dir is not None else None)
+    if harness_ir_dir is None or not (
+            isinstance(ir_meta, dict)
+            and str(ir_meta.get("verification_status", "")).strip().lower() == "pass"):
+        # A build precondition, NOT interface drift: no certified IR to pin against.
+        raise RuntimeError(
+            f"harness dependency {harness_nk}: no certified IR (ir_meta.json "
+            f"verification_status=pass) bound to the linked source under workspace/ir/{safe} "
+            f"to pin the driver of {node_key} against — run_workflow.py --with-deps first")
+    harness_ir = yaml.safe_load((harness_ir_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
+    pub = harness_ir.get("public_api") if isinstance(harness_ir, dict) else None
+    signatures: Any = pub.get("signatures") if isinstance(pub, dict) else None
+    # A list with no usable entry is an incomplete certified artifact (a build precondition), so
+    # the pin's `RenderError` stays a genuine drift of a present signature.
+    if not (isinstance(signatures, list) and any(
+            isinstance(e, dict) and isinstance(e.get("symbol"), str) and e["symbol"].strip()
+            and isinstance(e.get("signature"), dict) and e["signature"] for e in signatures)):
+        raise RuntimeError(
+            f"harness dependency {harness_nk}: certified IR under workspace/ir/{safe} "
+            f"carries no usable public_api.signatures to pin against (re-certify the harness)")
+    # The interface block the driver is written against is the one for the capabilities the
+    # target implies (issue #690); the pin and the render take the same set.
+    provides = harness_capabilities(target)
+    try:
+        assert_harness_pin(language, ir, spec_id, harness_sid, signatures,
+                           model_src.read_text(encoding="utf-8"), harness_provides=provides)
+    except RunnerRenderUnavailable as exc:
+        # A registry declaration that outruns its package, which nothing catches at declaration
+        # time. Named here: a generic handler would report a render failure and point at the IR.
+        raise RuntimeError(
+            f"host render for {node_key}: the registry says this repository renders a runner "
+            f"for language {language!r}, but the backend cannot be dispatched to: {exc}") from exc
+    return render_runner(language, ir, spec_id, harness_sid, target=target.doc,
+                         harness_provides=provides)

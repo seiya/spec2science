@@ -201,16 +201,12 @@ class _Base(unittest.TestCase):
 
     def fresh_source(self) -> None:
         """What `run_phase` does before a reopened attempt (`_ensure_fresh_producer_id`): a new
-        source directory holding only what the host places in it."""
-        runner = self.c._runner_basename(self.refs)
-        text = (self.repo / self.refs.source_dir() / "src" / runner).read_text()
+        source directory."""
         self.refs = wc.NodeRefs(target_id=self.refs.target_id, node_key=self.refs.node_key,
                                 spec_path=self.refs.spec_path, ir_id=self.refs.ir_id,
                                 pipeline_id=self.refs.pipeline_id,
                                 source_id="src_20260715_002")
-        src = self.repo / self.refs.source_dir() / "src"
-        src.mkdir(parents=True)
-        (src / runner).write_text(text, encoding="utf-8")
+        (self.repo / self.refs.source_dir() / "src").mkdir(parents=True)
 
     def run_substep(self, repair=None) -> wc.SubstepOutcome:
         return self.c.run_substep(self.refs, "generate", "generate", repair=repair)
@@ -294,7 +290,7 @@ class HappyPathTests(_Base):
         tree = self.paths("child-1").tree
         runner = self.c._runner_basename(self.refs)
         self.assertEqual((tree / runner).read_text(),
-                         (self.repo / self.refs.source_dir() / "src" / runner).read_text())
+                         self.c._runner_text(self.refs, self.c._node_ir(self.refs)))
         self.assertEqual((tree / "tests.md").read_text(),
                          (self.repo / self.refs.spec_path / "tests.md").read_text())
         self.assertEqual(yaml.safe_load((tree / "spec.ir.yaml").read_text()),
@@ -807,10 +803,8 @@ class SeedTests(_Base):
     def test_every_file_the_host_placed_in_src_is_a_seed(self) -> None:
         src = self.repo / self.refs.source_dir() / "src"
         (src / "dep_model.h").write_text("// dep\n", encoding="utf-8")
-        (src / self.c._control_file_basename(self.refs)).write_text("x", encoding="utf-8")
         seeds = _seeds(self.c, self.refs, self.c._build_leaf_context(self.refs))
         self.assertEqual(seeds["dep_model.h"], "// dep\n")
-        self.assertNotIn(self.c._control_file_basename(self.refs), seeds)
 
 
 # --- the templates ---------------------------------------------------------------------
@@ -1186,15 +1180,11 @@ class RemeasureTests(_SelfTestBase):
         self.assertTrue(all("deterministic" not in r for r in self.requests()))
 
     def fresh_source_again(self) -> None:
-        runner = self.c._runner_basename(self.refs)
-        text = (self.repo / self.refs.source_dir() / "src" / runner).read_text()
         self.refs = wc.NodeRefs(target_id=self.refs.target_id, node_key=self.refs.node_key,
                                 spec_path=self.refs.spec_path, ir_id=self.refs.ir_id,
                                 pipeline_id=self.refs.pipeline_id,
                                 source_id="src_20260715_003")
-        src = self.repo / self.refs.source_dir() / "src"
-        src.mkdir(parents=True)
-        (src / runner).write_text(text, encoding="utf-8")
+        (self.repo / self.refs.source_dir() / "src").mkdir(parents=True)
 
     def test_a_target_not_self_tested_takes_the_earlier_bundle_on_the_other_checks(
             self) -> None:
@@ -1313,7 +1303,6 @@ class RemeasureTests(_SelfTestBase):
                 mock.patch.object(c, "workflow_launch_check", return_value=None), \
                 mock.patch.object(c, "_ensure_fresh_producer_id", return_value=None), \
                 mock.patch.object(c, "_write_lineage", return_value=[]), \
-                mock.patch.object(c, "_write_runner", return_value=None), \
                 mock.patch.object(c, "_phase_derivation", return_value=derivation), \
                 mock.patch.object(c, "_write_dependency_headers", return_value=None):
             oc = c.run_phase(self.refs, "generate")

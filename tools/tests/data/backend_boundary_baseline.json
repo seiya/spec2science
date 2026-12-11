@@ -54,7 +54,7 @@
       "fortran": 9,
       "fortran-kind": 1,
       "fortran-suffix": 2,
-      "make-control-file": 5
+      "make-control-file": 1
     },
     "docs/workflow/WORKFLOW_CORE.md": {
       "fortran": 2
@@ -65,7 +65,6 @@
     "docs/workflow/phases/phase_02_generate.md": {
       "fortran": 22,
       "fortran-subroutine": 1,
-      "make-control-file": 1,
       "parallel-directive": 1
     },
     "requirements-dev.txt": {
@@ -95,7 +94,7 @@
       "make-control-file": 2
     },
     "tools/dependency_graph.py": {
-      "make-control-file": 3
+      "make-control-file": 2
     },
     "tools/orchestration_runtime.py": {
       "fortran": 5,
@@ -107,20 +106,20 @@
       "fortran-subroutine": 6
     },
     "tools/validate_pipeline_semantics.py": {
-      "fortran": 6,
+      "fortran": 5,
       "fortran-subroutine": 2,
       "fortran-suffix": 2,
-      "make-control-file": 2,
+      "make-control-file": 1,
       "parallel-directive": 1
     },
     "tools/workflow_conductor.py": {
       "compiler-driver": 3,
-      "fortran": 15,
+      "fortran": 12,
       "fortran-implicit-none": 1,
       "fortran-kind": 1,
-      "fortran-suffix": 12,
-      "make-control-file": 50,
-      "make-variable": 9
+      "fortran-suffix": 6,
+      "make-control-file": 18,
+      "make-variable": 6
     }
   }
 }

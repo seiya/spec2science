@@ -307,6 +307,24 @@ def _no_real_usage_reset_probe(monkeypatch):
     monkeypatch.setattr(usage_reset, "_spawn", refuse_provider_probe)
 
 
+@pytest.fixture(autouse=True)
+def _driver_stands_in_where_it_cannot_render(request, monkeypatch):
+    """A driver that does not render becomes one constant line, so a row about keys, selection or
+    the leaf loop needs no certified harness and no renderable IR (issue #816 W-2b: the build key
+    and every Generate launch render the node's driver).
+
+    The real render runs first, so a row whose fixture CAN render gets the real driver. A class
+    whose subject is the render or its refusal sets `DRIVER_MUST_RENDER = True` and gets nothing
+    else.
+    """
+    if getattr(request.cls, "DRIVER_MUST_RENDER", False):
+        return
+    from tools import host_render
+    from tools.tests.orchestration_fixtures import driver_or_stand_in
+
+    monkeypatch.setattr(host_render, "node_runner_text", driver_or_stand_in())
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _forbid_anything_in_operator_secret_root():
     """Fail any test about to resolve one of the private roots to the real `~/.spec2science`."""

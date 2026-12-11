@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The deterministic gates over a node's `src/Makefile` (issue #289, R4-b PR-3).
+"""The deterministic gates over a build tree's Makefile (issue #289, R4-b PR-3).
 
 Moved unchanged out of `tools/validate_pipeline_semantics.py`: the overridable-`BIN` rule, the
 module-dependency / out-of-source prerequisite rule, the `make test` no-relink rule and the

@@ -183,9 +183,12 @@ class _Node:
         (ir / "spec.ir.yaml").write_text(_IR, encoding="utf-8")
         self.src = self.repo / self.refs.source_dir() / "src"
         self.src.mkdir(parents=True)
-        (self.src / "Makefile").write_text(_MAKEFILE, encoding="utf-8")
-        # A source file the quality check does not need, which must not be shipped.
-        (self.src / "kernel.f90").write_text("! not shipped\n", encoding="utf-8")
+        # The tree Build compiled: the control file the quality check runs, and a source file
+        # it does not need, which must not be shipped.
+        self.tree = self.repo / self.refs.binary_dir() / "src"
+        self.tree.mkdir(parents=True)
+        (self.tree / "Makefile").write_text(_MAKEFILE, encoding="utf-8")
+        (self.tree / "kernel.f90").write_text("! not shipped\n", encoding="utf-8")
         bin_dir = self.repo / self.refs.binary_dir() / "bin"
         bin_dir.mkdir(parents=True)
         self.binary = bin_dir / "spec_x_runner"
@@ -287,7 +290,7 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
         # directory, with both case ids.
         run_tmp = n.repo / "workspace" / "tmp" / "arid-1" / "run"
         argv = json.loads((run_tmp / "argv.json").read_text())
-        self.assertEqual(argv["argv"][1:], ["--cases", f"{job}/ir/spec.ir.yaml",
+        self.assertEqual(argv["argv"][1:], ["--cases", f"{job}/cases/cases",
                                             "c_alpha", "c_beta"])
         self.assertEqual(argv["argv"][0], f"{job}/bin/spec_x_runner")
         self.assertEqual(argv["cwd"], f"{job}/run")
@@ -314,8 +317,8 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                    if p.is_file()}
         # ... and the bounds-checked binary beside the certified one (issue #589 PR-0).
         self.assertEqual(shipped, {"bin/spec_x_runner", "bin_checked/spec_x_runner",
-                                   "ir/spec.ir.yaml", "ir/case_inputs/c_alpha.json",
-                                   "ir/case_inputs/c_beta.json", "src/Makefile"})
+                                   "cases/case_inputs/c_alpha.json",
+                                   "cases/case_inputs/c_beta.json", "src/Makefile"})
         # And the job directory is gone from the site.
         self.assertFalse(Path(job).exists())
 
@@ -358,7 +361,7 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
         self.assertEqual(run_log[0]["command"][0], str(n.binary.resolve()))
         self.assertEqual(run_log[0]["cwd"], str(run_tmp))
         self.assertEqual(qc_log[0]["command"], ["make", "test"])
-        self.assertEqual(qc_log[0]["cwd"], str(n.src))
+        self.assertEqual(qc_log[0]["cwd"], str(n.tree))
         self.assertEqual(run_log[0]["site"]["remote_cwd"], f"{job}/run")
         self.assertEqual(qc_log[0]["site"]["remote_cwd"], f"{job}/src")
         # The server's own bounds, passed because no server applies them at a site.
@@ -468,7 +471,7 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                 with self.subTest(where=where, rc=rc), tempfile.TemporaryDirectory() as tmp:
                     n = _Node(tmp, target=target,
                               site=None if where == "site" else Site(LOCAL_SITE, ("cpu",)))
-                    (n.src / "Makefile").write_text(
+                    (n.tree / "Makefile").write_text(
                         _MAKEFILE + "\techo 'qc reference boom' >&2\n"
                         + "".join(f"\techo 'qc frame {i}' >&2\n" for i in range(1, 41))
                         + f"\texit {rc}\n",
@@ -579,9 +582,9 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                                        "- case_id: c_alpha\n      inputs: {mode: 3}\n"),
                            encoding="utf-8")
         request = self._job_request(n)
-        written = n.repo / n.refs.ir_ref / "case_inputs"
+        written = n.repo / "workspace" / "tmp" / "arid-1" / "cases" / "case_inputs"
         self.assertEqual({k: v for k, v in request.ship.items() if "case_inputs" in k},
-                         {f"ir/case_inputs/{c}.json": written / f"{c}.json"
+                         {f"cases/case_inputs/{c}.json": written / f"{c}.json"
                           for c in ("c_alpha", "c_beta")})
         tmp = n.repo / "workspace" / "tmp" / "arid-1"
         for prefix in ("run", *(f"sweep/{s.label}" for s in n.target.sweep_shapes),
@@ -912,9 +915,9 @@ assert _NON_FINITE_IR != _IR
 
 
 class CaseFilesAtExecuteTests(unittest.TestCase):
-    """Issue #589 D2: `Validate.execute` rewrites `<ir>/case_inputs/` at every run, for every node,
-    before any command, one file at a time, because one IR directory serves every target's
-    pipeline and they run in parallel. Driven through `_execute_inproc` at the local site."""
+    """Issue #589 D2: `Validate.execute` writes the case files at every run, for every node, before
+    any command — in a directory of its launch, the one thing beside the binary a run is handed
+    (issue #816). Driven through `_execute_inproc` at the local site."""
 
     def _node(self, tmp: str) -> _Node:
         return _Node(tmp, site=Site(LOCAL_SITE, ("cpu",)))
@@ -924,6 +927,9 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
             _IR.replace("- case_id: c_alpha\n",
                         f"- case_id: c_alpha\n      inputs: {{mode: {mode}}}\n"),
             encoding="utf-8")
+
+    def _case_inputs(self, n: _Node) -> Path:
+        return n.repo / "workspace" / "tmp" / "arid-1" / "cases" / "case_inputs"
 
     def _seen(self, n: _Node) -> dict:
         return json.loads((n.repo / "workspace" / "tmp" / "arid-1" / "run" / "argv.json")
@@ -942,43 +948,35 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
             self.assertIn("linked.json", out["stderr"])
             self.assertFalse((n.node_dir / "trial_meta.json").exists())
 
-    def test_a_stale_file_is_replaced_through_a_temporary_name_and_a_sibling_is_left(self) -> None:
+    def test_the_ir_directory_is_neither_written_nor_handed_to_a_run(self) -> None:
+        """The IR holds the judging values (issue #816, C1): no run is given its path, and the
+        directory each one is given holds the case files alone."""
         with tempfile.TemporaryDirectory() as tmp:
             n = self._node(tmp)
             self._ir(n, 3)
-            directory = n.repo / n.refs.ir_ref / "case_inputs"
-            directory.mkdir()
-            stale = directory / "c_alpha.json"
-            stale.write_text('{"inputs.mode":0}\n', encoding="utf-8")
-            sibling = directory / "other_target_case.json"
-            sibling.write_text("sibling\n", encoding="utf-8")
-            inode = directory.stat().st_ino
-            replaced: list[tuple[str, str]] = []
-            real_replace = os.replace
+            ir_dir = n.repo / n.refs.ir_ref
+            before = sorted(p.name for p in ir_dir.iterdir())
+            heads: list[list[str]] = []
+            real = wc.Conductor._host_run
 
-            def spy(src, dst, **kwargs):
-                replaced.append((str(src), str(dst)))
-                return real_replace(src, dst, **kwargs)
+            def spy(self_, tool, payload, **kwargs):
+                heads.append([str(p) for p in (*kwargs["rw"], *kwargs["ro"])])
+                return real(self_, tool, payload, **kwargs)
 
-            with mock.patch.object(os, "replace", side_effect=spy):
+            with mock.patch.object(wc.Conductor, "_host_run", spy):
                 n.execute()
-            self.assertEqual(stale.read_text(encoding="utf-8"), '{"inputs.mode":3}\n')
-            # The replacement is the writer's own: from a temporary name beside the file.
-            to_case = [(Path(src), Path(dst)) for src, dst in replaced
-                       if Path(dst).parent == directory]
-            self.assertEqual({dst.name for _src, dst in to_case},
-                             {"c_alpha.json", "c_beta.json"})
-            for src, dst in to_case:
-                self.assertEqual(src.parent, directory)
-                self.assertTrue(src.name.startswith(f".{dst.stem}."), src)
-                self.assertNotEqual(src, dst)
-            # A sibling keeps its bytes, the directory is the one that was there, nothing is left.
-            self.assertEqual(sibling.read_text(encoding="utf-8"), "sibling\n")
-            self.assertEqual(directory.stat().st_ino, inode)
-            self.assertEqual(sorted(p.name for p in directory.iterdir()),
-                             ["c_alpha.json", "c_beta.json", "other_target_case.json"])
-            # And the run read the new bytes: the file was in place before the binary started.
-            self.assertEqual(self._seen(n)["c_alpha"], '{"inputs.mode":3}\n')
+            self.assertTrue(heads)
+            self.assertEqual(sorted(p.name for p in ir_dir.iterdir()), before)
+            entries = [*n.log_entries(n.node_dir / "command_log.jsonl"),
+                       *n.log_entries(n.src / "command_log.jsonl")]
+            self.assertTrue(entries)
+            for entry in entries:
+                self.assertNotIn(str(ir_dir), json.dumps(entry))
+            self.assertNotIn(str(ir_dir), json.dumps(heads))
+            case_dir = self._case_inputs(n).parent
+            self.assertEqual([p.name for p in case_dir.iterdir()], ["case_inputs"])
+            self.assertEqual(sorted(p.name for p in self._case_inputs(n).iterdir()),
+                             ["c_alpha.json", "c_beta.json"])
 
     def test_a_repaired_ir_s_values_reach_the_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -989,7 +987,7 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
                     n.execute()
                     text = f'{{"inputs.mode":{mode}}}\n'
                     self.assertEqual(
-                        (n.repo / n.refs.ir_ref / "case_inputs" / "c_alpha.json").read_text(),
+                        (self._case_inputs(n) / "c_alpha.json").read_text(),
                         text)
                     self.assertEqual(self._seen(n)["c_alpha"], text)
 
@@ -1000,7 +998,7 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
                 with mock.patch.object(wc.Conductor, "_conductor_authors_runner",
                                        return_value=authored):
                     n.execute()
-                self.assertTrue((n.repo / n.refs.ir_ref / "case_inputs" / "c_beta.json").is_file())
+                self.assertTrue((self._case_inputs(n) / "c_beta.json").is_file())
 
     def test_a_writer_refusal_raises_and_runs_nothing(self) -> None:
         # A real refusal, the writer's own: an input it cannot evaluate to a finite number.
@@ -1014,7 +1012,7 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
                     self.assertRaises(PrimaryEvidenceError) as caught:
                 n.execute()
             self.assertIn("inputs.mode produced a non-finite value", str(caught.exception))
-            self.assertFalse((n.repo / n.refs.ir_ref / "case_inputs").exists())
+            self.assertFalse(self._case_inputs(n).exists())
 
     def test_the_refusal_routes_as_a_deterministic_failure(self) -> None:
         # Through the substep: the raise is the host's inconsistency, not the kernel's.
@@ -1305,7 +1303,7 @@ class ContinuationAtExecuteTests(unittest.TestCase):
         self.assertEqual(len(conts), 4)   # the run's, each sweep shape's, the checked one's
         for argv in conts:
             self.assertEqual(argv[-1], "m0_cont")
-            self.assertTrue(argv[-2].endswith("/restart/spec.ir.yaml"), argv)
+            self.assertTrue(argv[-2].endswith("/restart/cases"), argv)
         for e in runs:
             if "m0_cont" not in e["command"]:
                 self.assertEqual(e["command"][-1], "m0")
@@ -1364,7 +1362,7 @@ class ContinuationAtExecuteTests(unittest.TestCase):
                 (rdir,) = rw
                 binds[Path(rdir)] = ro
             self.assertEqual(binds, {
-                rdir: ({str(bin_ro), str(n.src.resolve())}
+                rdir: ({str(bin_ro), str(n.tree.resolve())}
                        if rdir.parent.name == "qc_run" else {str(bin_ro)})
                 for rdir, bin_ro in restart.items()})
 
@@ -1653,19 +1651,13 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             self.assertTrue(runs and all(e["return_code"] == 0 for e in runs))
 
     def test_the_build_control_file_s_default_lists_the_base_cases(self) -> None:
-        """Both writers of the control file (`_write_makefile`, and the inputs the bundle-derived
-        render takes) default `CASES` to the base cases: a hand-run quality check then runs."""
+        """The control file defaults `CASES` to the base cases: a hand-run quality check then runs."""
         with tempfile.TemporaryDirectory() as tmp:
             n = self._node(tmp)
             self.assertEqual(n.conductor.read_base_case_ids(n.refs), ("m0",))
             self.assertEqual(n.conductor.read_case_ids(n.refs), ("m0", "m0_cont"))
             _render, inputs = n.conductor._control_file_render_inputs(n.refs)
             self.assertEqual(inputs["cases_default"], "m0")
-            with mock.patch.object(wc.Conductor, "_dependency_closure", return_value=[]):
-                n.conductor._write_makefile(n.refs)
-            lines = [line for line in (n.src / "Makefile").read_text().splitlines()
-                     if line.startswith("CASES")]
-            self.assertEqual(lines, ["CASES ?= m0"])
 
     def test_a_sweep_shape_s_failing_continuation_fails_that_shape(self) -> None:
         """The second pass of a sweep shape exits non-zero: that shape's row is not `ok`,

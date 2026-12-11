@@ -126,7 +126,7 @@ program the compiler builds.
   (`DEFAULT_COMPILER`).
 - **Module artifacts.** Compiling a CUDA C++ source leaves none beside its object
   (`source.MODULE_ARTIFACT_SUFFIX` is `None`).
-- **Control file.** The host authors every node's `src/Makefile` (the language half of
+- **Control file.** The host writes every node's `Makefile` at `Build` (the language half of
   `control_file`, `tools/backends/language/cuda_cpp/control_file.py`): `NVCC` pinned, `NVCCFLAGS`
   `-std=<toolchain.standard> -O2 -rdc=true -arch=<hardware.architecture> -I$(OBJDIR)`, one object
   per `.cu`, one link.

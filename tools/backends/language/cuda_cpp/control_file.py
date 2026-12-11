@@ -15,8 +15,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from tools.backends.language.cuda_cpp.bundle import HOST_SOURCE_EXTENSION
-
 #: Whether the rules READ the target's `hardware.architecture` (`-arch=`): they do, so the build
 #: derivation key carries it (`orchestration_runtime._target_toolchain_identity`) — a build for
 #: another architecture is another build.
@@ -58,26 +56,16 @@ def preprocessed_view_argv(*, compiler: str, standard: str, architecture: str | 
     return [compiler, *compile_flags(standard, architecture), "-E", "-o", output, source]
 
 
-def rules(*, standard: str, parallel_backend: str, architecture: str | None = None,
-          compiler_wrapper: str | None = None) -> dict[str, Any]:
+def rules(*, standard: str, parallel_backend: str,
+          architecture: str | None = None) -> dict[str, Any]:
     """The language facts a build system's control-file renderer composes with its grammar.
     `parallel_backend` is ACCEPTED AND NOT READ: CUDA's parallelism is in the source (kernels
-    and launches), not a compiler switch. `compiler_wrapper` is ACCEPTED AND NOT READ: a
-    target whose parallel backend declares a wrapper that runs another compiler than this
-    language's is refused at launch (`target_profile.target_profile_violations`), and no
-    wrapper runs this language's compiler."""
-    del parallel_backend, compiler_wrapper  # accepted, not read (see the docstring)
+    and launches), not a compiler switch."""
+    del parallel_backend  # accepted, not read (see the docstring)
     return {
-        "language": "cuda_cpp",
         "compiler_variable": "NVCC",
         "flags_variable": "NVCCFLAGS",
         "flags": flags(standard, architecture),
-        "source_suffix": HOST_SOURCE_EXTENSION,
         # A compile leaves nothing beside its object.
         "compile_artifact_globs": (),
-        "compiler_pin_comment": (
-            "NVCC is pinned with := so an environment value of the same name cannot redirect the",
-            "build. The pinned value is the target profile's toolchain.compiler when it sets one,",
-            "else nvcc.",
-        ),
     }

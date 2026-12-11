@@ -1323,11 +1323,11 @@ class WrapperSelfTestTests(_LineageCase):
         self.assertEqual(sorted((t["test_id"], t["status"]) for t in out["tests"]),
                          [("t_restart", "pass"), ("t_u", "pass")])
         # The base case in the first pass, the continuation alone in a process of its own,
-        # from its own restart/ copy of the IR.
+        # from its own restart/ directory.
         first, second = self.runs
         self.assertEqual(first["command"][-1:], ["m0"])
         self.assertEqual(second["command"][-1:], ["m0_cont"])
-        self.assertTrue(second["command"][-2].endswith("run_public/restart/spec.ir.yaml"))
+        self.assertTrue(second["command"][-2].endswith("run_public/restart/cases"))
         (row,) = self.rows()
         self.assertTrue(row["ok"])
         self.assertEqual(row["self_test_id"], out["self_test_id"])

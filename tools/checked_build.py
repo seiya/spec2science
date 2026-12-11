@@ -47,19 +47,16 @@ def target_compiler(profile: Any) -> str:
 
 def control_file_rules(profile: Any) -> dict[str, Any]:
     """The language backend's `control_file.rules(...)` for `profile`: its standard, parallel
-    backend, hardware architecture and the backend's compiler wrapper — the inputs the
+    backend and hardware architecture — the inputs the
     conductor's control-file writer hands the same function (`Conductor._control_file_rules`; a
     test couples the two). The post-execute gate composes the checked build's expected
     variables from it (`build_execute.checked_build_overrides`)."""
     tc = profile.toolchain
     backend = profile.parallel_backend
-    wrapper = (str(registry.capability_module(
-        "parallel", backend, "compiler_wrapper").COMPILER_WRAPPER)
-        if registry.provides("parallel", backend, "compiler_wrapper") else None)
     architecture = (profile.doc.get("hardware") or {}).get("architecture")
     return registry.capability_module("language", tc["language"], "control_file").rules(
         standard=str(tc["standard"]), parallel_backend=backend,
-        architecture=str(architecture) if architecture else None, compiler_wrapper=wrapper)
+        architecture=str(architecture) if architecture else None)
 
 
 def checked_flags_for(profile: Any) -> tuple[str, ...]:

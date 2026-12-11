@@ -16,7 +16,7 @@ judges nothing (the host's predicates over the captures do, issue #582).
 Split of authorship on an M3c node:
 - ``<spec_id>_model.f90`` — the physics kernel + its published operations   (LLM leaf)
 - ``<spec_id>_runner.f90`` — this renderer                                  (host)
-- ``src/Makefile``          — ``workflow_conductor._write_makefile``        (host)
+- the build control file     — the build system's ``control_file`` renderer  (host)
 
 The rendered program ``use``s two modules: ``<harness_spec_id>_model`` (the certified plumbing) and
 ``<spec_id>_model`` (the node's operations), and on a node with a host-rendered procedure argument
@@ -303,7 +303,7 @@ def ir_content_violations(ir: dict[str, Any], spec_id: str, harness_spec_id: str
 
     It is an EXACT mirror by construction: it invokes ``render_runner`` itself (a pure,
     side-effect-free, deterministic ~ms render) with the SAME ``(ir, spec_id, harness_spec_id,
-    harness_provides)`` the conductor's ``_write_runner`` passes, and reports whatever
+    harness_provides)`` ``host_render.node_runner_text`` passes, and reports whatever
     ``RenderError`` the render raises. No hand-maintained list of preconditions to drift out of sync — every current and
     future content fail-close (reserved-key collision, rank>4, a control char in
     an IR name, a rendered line over the column limit, …) is caught here the instant the renderer

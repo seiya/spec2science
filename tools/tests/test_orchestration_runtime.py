@@ -200,6 +200,12 @@ def setUpModule() -> None:
     # backend homes, and without this it writes them into the operator's real
     # `~/.spec2science/homes` whenever it is run outside pytest.
     redirect_isolated_homes_root_for_module(__name__)
+    # The build key renders the node's driver, and the toy IRs here render none: what
+    # `conftest.py` does under pytest, for a run outside it.
+    from tools.tests.orchestration_fixtures import driver_or_stand_in
+    driver = mock.patch("tools.host_render.node_runner_text", driver_or_stand_in())
+    driver.start()
+    unittest.addModuleCleanup(driver.stop)
     # A claude `workshop leaf` lineage home binds the operator's credentials file
     # (`_prepare_claude_workshop_home`, issue #534), which `record_launch` re-checks on every
     # workshop launch. The fixtures here launch claude workshop leaves as SETUP for something
@@ -21490,8 +21496,8 @@ class DerivationInputsTests(unittest.TestCase):
 
     def test_each_phase_hashes_exactly_its_contract_inputs(self) -> None:
         """Set identity of the top-level inputs, per phase. Nothing advisory — no model, no
-        exemplar, no usage, no repo revision — and nothing derived from a listed member (the
-        host-rendered runner, the bundle shape) is a member."""
+        exemplar, no usage, no repo revision — and nothing derived from a listed member
+        (the bundle shape) is a member. The driver is one: rendered from the IR, which is not."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
@@ -21503,7 +21509,7 @@ class DerivationInputsTests(unittest.TestCase):
                                   "dependency_surface"},
                 "generate": {"ir", "spec", "target", "harness", "closure"},
                 "source_review": {"source", "bundle", "ir", "spec", "target", "closure"},
-                "build": {"source", "closure", "toolchain"},
+                "build": {"source", "driver", "closure", "toolchain"},
                 "validate": {"binary", "source_review", "ir", "spec", "run_policy", "source",
                              "dependencies"},
             }
