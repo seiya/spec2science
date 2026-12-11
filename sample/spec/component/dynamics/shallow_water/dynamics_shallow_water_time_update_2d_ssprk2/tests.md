@@ -6,7 +6,7 @@
 - `status`: `draft`
 - `spec_ref.spec_kind`: `component`
 - `spec_ref.spec_id`: `dynamics_shallow_water_time_update_2d_ssprk2`
-- `spec_ref.spec_version`: `0.4.1`
+- `spec_ref.spec_version`: `0.4.2`
 - `spec_ref.controlled_spec_path`: `spec/component/dynamics/shallow_water/dynamics_shallow_water_time_update_2d_ssprk2/controlled_spec.md`
 
 ## 1. Test purpose
@@ -22,7 +22,7 @@ Of the transformations of `docs/TESTS.md` §Symmetry pairs, the suite carries th
 - `l0_stage_weight` uses the fields, the extents, `dx` and `dy` of `l0_frozen_rhs` with `dt=0.05`.
 - `l0_zero_rhs` uses `U_n`, `z_b`, the extents, `dt`, `dx` and `dy` of `l0_frozen_rhs` with `L_flux = 0` and `S_b = 0` at every element.
 - `l0_small_step` uses the fields, the extents and the `z_b` of `l0_frozen_rhs` with `dt=1.0e-3`, `dx=0.015625`, `dy=0.015625`: a guard that bounds `dt`, `dx` or `dy` from below by a positive value refuses it.
-- `l0_ncomp4` uses `ncomp=4`, the `nx`, `ny`, `z_b`, `dt`, `dx` and `dy` of `l0_frozen_rhs`, and its formulas for `U_n`, `L_flux` and `S_b` at `c=1..4`: the Controlled Spec §4 has no clause on `ncomp`, so a loop over the components bounded by `3` leaves the fourth component unwritten and a guard on `ncomp` refuses the case.
+- `l0_ncomp4` uses `ncomp=4`, the `nx`, `ny`, `z_b`, `dt`, `dx` and `dy` of `l0_frozen_rhs`, and its formulas for `U_n`, `L_flux` and `S_b` at `c=1..4`: the Controlled Spec §4 makes `ncomp` no condition of the guard, so a loop over the components bounded by `3` leaves the fourth component unwritten and a guard on `ncomp` refuses the case.
 - `L_flux` and `S_b` are supplied as fixed fields; the `operation` does not recompute them.
 - Every case declares `z_b` by three inputs, the coefficients of `z_b(i,j) = a0 + a_i*i + a_j*j` (`a0=0`, `a_i=0.1`, `a_j=0.05` wherever §2 gives `0.1*i + 0.05*j`, and `a0=0`, `a_i=0.05`, `a_j=0.1` on `l0_frozen_rhs_axis`).
 - The `z_b`-invariance pair is two cases, `l0_zb_invariance` and `l0_zb_invariance_zb2`, the second sorting after the first. Both hold the extents, `U_n`, `L_flux`, `S_b`, `dt`, `dx` and `dy` of `l0_frozen_rhs`, and they differ in the `z_b` inputs alone: `a0=0`, `a_i=0.1`, `a_j=0.05` on the first and `a0=0.5`, `a_i=-0.2`, `a_j=0.3` on the second.

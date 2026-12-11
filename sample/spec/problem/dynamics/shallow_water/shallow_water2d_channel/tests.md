@@ -6,7 +6,7 @@
 - `test_profile_version`: `0.10.0`
 - `spec_ref.spec_kind`: `problem`
 - `spec_ref.spec_id`: `shallow_water2d_channel`
-- `spec_ref.spec_version`: `0.4.2`
+- `spec_ref.spec_version`: `0.4.3`
 - `spec_ref.controlled_spec_path`: `spec/problem/dynamics/shallow_water/shallow_water2d_channel/controlled_spec.md`
 
 ## 1. Test purpose

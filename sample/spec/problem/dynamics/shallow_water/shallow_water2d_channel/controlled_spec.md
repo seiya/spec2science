@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `shallow_water2d_channel`
-- `spec_version`: `0.4.2`
+- `spec_version`: `0.4.3`
 - `status`: `controlled_draft`
 - `spec_kind`: `problem`
 - `domain`: `dynamics`
@@ -105,7 +105,11 @@ For the threshold, refer to the judgment conditions of `tests.md`.
 
 The published `operation_id`s are exactly `shallow_water2d_channel__init` and `shallow_water2d_channel__step`. The time loop is not the operation's: the host-rendered driver calls `shallow_water2d_channel__init` once per case and `shallow_water2d_channel__step` once per step (`tests.md` §3).
 
-`shallow_water2d_channel__init` is the setup of this `problem`. It exists because the discrete initial state of `tc3_compact_jet` is the composite Simpson quadrature of §6, which is part of its definition and no closed form `tests.md` can state over the inputs. It validates the inputs (§6), writes the discrete initial state `h`, `hu`, `hv`, evaluates the procedure of `tests.md` §3 over that state and writes its results `dt` and `n_step_plan`, and returns its result `init_ok`. A refusal of §6 writes `init_ok` as `false`; the case then runs no step.
+`shallow_water2d_channel__init` is the setup of this `problem`. It exists because the discrete initial state of `tc3_compact_jet` is the composite Simpson quadrature of §6, which is part of its definition and no closed form `tests.md` can state over the inputs. It validates the inputs (§6), writes the discrete initial state `h`, `hu`, `hv`, evaluates the following procedure over that state and writes its results `dt` and `n_step_plan`, and returns its result `init_ok`.
+  1. $\lambda_0=\max_{i,j}\left((|u_{i,j}|+\sqrt{g\,h_{i,j}})/dx+(|v_{i,j}|+\sqrt{g\,h_{i,j}})/dy\right)$ over the initial state, with $u=hu/h$ and $v=hv/h$.
+  2. $\mathrm{dt\_raw}=\mathrm{dt\_scale}\cdot\mathrm{cfl\_target}/\lambda_0$, with the arguments `dt_scale` and `cfl_target`.
+  3. $\mathrm{n\_step\_plan}=\lceil (t_{end}-t_{start})/\mathrm{dt\_raw}\rceil$, with the arguments `t_start` and `t_end`.
+  4. $dt=(t_{end}-t_{start})/\mathrm{n\_step\_plan}$. A refusal of §6 writes `init_ok` as `false`; the case then runs no step.
 
 `shallow_water2d_channel__step` advances `h`, `hu`, `hv` by the one time step above, at the time `t` with the time step `dt`. Its result `ok` is `false` on the wet-domain error above or on a `false` result of a `component` it calls, and the driver commits the state only on a `true` result.
 
@@ -113,7 +117,7 @@ The model holds data between `shallow_water2d_channel__init` and `shallow_water2
 
 **The block.** Each operation computes over the block of the grid of §3 that it is handed, and the block's indices are arguments of §5.1. The arguments `nx`, `ny` are the block's interior counts, `nx_g`, `ny_g` are the case's interior counts (the `nx`, `ny` of §3 and §6), and `i0`, `j0` are the global indices, counted from 1, of the block's first cell along `x` and `y`. The block is the cells $i_0..i_0+nx-1$ along `x` and $j_0..j_0+ny-1$ along `y`, and its cell $(i, j)$ is the grid's cell $(i_0+i-1,\ j_0+j-1)$; the arrays `h`, `hu`, `hv` of both operations hold the block's cells. When the block is the whole grid, `nx` = `nx_g`, `ny` = `ny_g` and `i0` = `j0` = 1. `shallow_water2d_channel__step` is handed the block of its case's `shallow_water2d_channel__init` and takes the block's indices from the data that call establishes.
 - `shallow_water2d_channel__init` evaluates every setup-time field at the grid's index: the spacing is $dx=L_x/nx_g$ and $dy=L_y/ny_g$, the cell centres of the block are $x_i=(i_0+i-1-\tfrac12)\,dx$ and $y_j=(j_0+j-1-\tfrac12)\,dy$, and the `tc3_compact_jet` quadrature of §6 at the block's cross-channel line $k$ runs to the cross-channel coordinate of the grid's line $k_0+k-1$, with $k_0=j_0$ for `channel_axis=x` and $k_0=i_0$ for `channel_axis=y`.
-- A quantity that §6 or `tests.md` §3 defines over the whole grid — the maximum $\lambda_0$ of the `dt` procedure, and so `dt` and `n_step_plan` — has the value of the whole grid on every block of a case.
+- A quantity that §6 or the `dt` procedure above defines over the whole grid — its maximum $\lambda_0$, and so `dt` and `n_step_plan` — has the value of the whole grid on every block of a case.
 - A side of the block across the channel is a wall side by its global index alone: for `channel_axis=x`, the lower `y` side lies on the wall $y=0$ if and only if $j_0=1$, and the upper `y` side on the wall $y=L_y$ if and only if $j_0+ny-1=ny_g$; for `channel_axis=y`, the same holds along `x` with $i_0$, `nx` and `nx_g`. The kernel decides a wall side from these indices and from nothing it queries of its execution environment.
 - The ghost lines beyond a wall side are the mirror ghost of §3 (step 1). The ghost lines beyond every other side of the block hold the grid's cells that lie there, with the periodic mapping along the channel; on a block that is not the whole grid, the values step 1's boundary `component` writes into those lines are replaced by those cells before step 2 reads them. When the block is the whole grid, both sides across the channel are wall sides and step 1 writes every ghost line.
 
