@@ -675,7 +675,7 @@ consumers at `Validate.execute`, where no leaf can repair it.
 The operator decided that a harness `generate.generate` producer is seeded §3 and §4 of its
 own `controlled_spec.md`, which reverses `phase_02_generate.md` §2-1 for harness nodes. The
 branch added the seed, a label for it in the producer's template, and the exception in §2-1.
-The harness `generate.verify` reviewer is seeded the whole spec and the severity rubric of
+The harness `source_review.verify` reviewer is seeded the whole spec and the severity rubric of
 §2-2. Neither was edited. The rubric's `major` example is "`spec.ir.yaml` drops or distorts a
 requirement that `controlled_spec.md` carries", and checklist item H4 fails code that adds
 "an operation, iteration, branch the IR omits". Both were true of a producer that read no

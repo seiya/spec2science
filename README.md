@@ -13,32 +13,34 @@ Spec2Science generates, validates, and certifies weather and climate compute ker
 
 ## Workflow
 
-The core workflow is six phases. Each phase produces exactly one kind of primary artifact. `docs/WORKFLOW.md` is the entry point of the contract, and `docs/workflow/WORKFLOW_CORE.md` is the canonical source for the common invariants and the per-phase I/O contract.
+The core workflow is seven phases. Each phase produces exactly one kind of primary artifact. `docs/WORKFLOW.md` is the entry point of the contract, and `docs/workflow/WORKFLOW_CORE.md` is the canonical source for the common invariants and the per-phase I/O contract.
 
 | # | phase | role | primary artifact |
 |---|-------|------|------------------|
 | 0 | Spec | manual authoring of the natural-language specification | `controlled_spec.md` / `tests.md` / `deps.yaml` (a `profile` has no `tests.md`) |
 | 1-a | Compile | specification → interface (deterministic) | `interface.yaml` |
 | 1-b | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
-| 2 | Generate | IR → source code | `source/<source_id>/` |
+| 2-a | Generate | IR → source code | `source/<source_id>/` |
+| 2-b | SourceReview | independent review of the source | `source_review.json` |
 | 3 | Build | source → binary (deterministic) | `binary/<binary_id>/bin/` |
 | 4 | Validate | execution and pass/fail judgment | `verdict.json` / `aggregate_verdict.json` |
 
 `Tune` (implementation-variant exploration) and `Promote` (publication to `releases/`) are optional flows outside the core workflow. Neither is implemented: their contracts are deferred (`docs/WORKFLOW.md` §Optional flows), and no `spec` in this tree carries an official release.
 
-From `Generate` onward, `spec.ir.yaml` is the contract for the calling interface, the cases and the I/O contract. `Generate` alone also reads `controlled_spec.md`: the producer takes the algorithm from it, and the model reviewer judges the source against it.
+From `Generate` onward, `spec.ir.yaml` is the contract for the calling interface, the cases and the I/O contract. `Generate` and `SourceReview` alone also read `controlled_spec.md`: the producer takes the algorithm from it, and the reviewer judges the source against it.
 
-Each phase runs an ordered substep sequence, and there are three launch shapes. Every `LLM` substep runs as a `workshop leaf` ([issue #534](https://github.com/seiya/spec2science/issues/534); since PR-J4-b there is no other leaf model and no `leaf:` field to write — the `pure-function leaf` it replaced took a host-inlined closed context and returned one JSON document with no tools). A deterministic substep runs in the conductor's own process. The two producing substeps, `TestContract.generate` and `Generate.generate`, run the producing kind: an agent that edits a host-seeded work tree outside the checkout — on `Generate.generate` asking the host to derive, compile, syntax-check and run its bundle, on `TestContract.generate` writing the whole IR and asking the host to check it as `TestContract.static` will — after which the host snapshots the tree into one document and runs the gates. The two judging substeps, `TestContract.verify` and `Generate.verify`, run the reading kind (adopted on the A/B of 2026-10-25), on every provider: it reads its documents as files in a host-seeded tree, is served no host operation, and writes its one verdict document there, which the host checks and writes as it does a returned one (`docs/ORCHESTRATION.md` §workshop leaf). The agentic leaf of the pre-Z4 design ([issue #171](https://github.com/seiya/spec2science/issues/171)), which ran in the checkout with tools and a hook layer around it, is retired, and a node with no bundle shape fails closed rather than falling back to one.
+Each phase runs an ordered substep sequence, and there are three launch shapes. Every `LLM` substep runs as a `workshop leaf` ([issue #534](https://github.com/seiya/spec2science/issues/534); since PR-J4-b there is no other leaf model and no `leaf:` field to write — the `pure-function leaf` it replaced took a host-inlined closed context and returned one JSON document with no tools). A deterministic substep runs in the conductor's own process. The two producing substeps, `TestContract.generate` and `Generate.generate`, run the producing kind: an agent that edits a host-seeded work tree outside the checkout — on `Generate.generate` asking the host to derive, compile, syntax-check and run its bundle, on `TestContract.generate` writing the whole IR and asking the host to check it as `TestContract.static` will — after which the host snapshots the tree into one document and runs the gates. The two judging substeps, `TestContract.verify` and `SourceReview.verify`, run the reading kind (adopted on the A/B of 2026-10-25), on every provider: it reads its documents as files in a host-seeded tree, is served no host operation, and writes its one verdict document there, which the host checks and writes as it does a returned one (`docs/ORCHESTRATION.md` §workshop leaf). The agentic leaf of the pre-Z4 design ([issue #171](https://github.com/seiya/spec2science/issues/171)), which ran in the checkout with tools and a hook layer around it, is retired, and a node with no bundle shape fails closed rather than falling back to one.
 
 | phase | substeps | `LLM` substeps |
 |---|---|---|
 | Compile | none (deterministic) | none |
 | TestContract | `generate` → `static` → `verify` | `generate`, `verify` |
-| Generate | `generate` → `gate` → `verify` | `generate`, `verify` |
+| Generate | `generate` → `gate` | `generate` |
+| SourceReview | `verify` | `verify` |
 | Build | none (a single step) | none |
 | Validate | `execute` → `private_verify` → `post_judge` | none |
 
-The deterministic `TestContract.static` and `Generate.gate` substeps route a violation back to the phase's `generate` substep, so the `verify` leaf is reached only on a deterministically-clean artifact. The conductor blocks `Validate` before `execute` when the dependency DAG is not ready, `Validate.private_verify` scores the certified source on the node's private verification suite when the node declares one (`<spec_ref>/verification/`, issue #788 §2), and `Validate.post_judge` runs the `--stage pre_judge` gate over a run whose own tests passed and classifies the severity of a violation it finds.
+The deterministic `TestContract.static` and `Generate.gate` substeps route a violation back to the phase's `generate` substep, so a `verify` leaf is reached only on a deterministically-clean artifact. A `minor` finding of `SourceReview` routes back to `Generate`. The conductor blocks `Validate` before `execute` when the dependency DAG is not ready, `Validate.private_verify` scores the certified source on the node's private verification suite when the node declares one (`<spec_ref>/verification/`, issue #788 §2), and `Validate.post_judge` runs the `--stage pre_judge` gate over a run whose own tests passed and classifies the severity of a violation it finds.
 
 ## Running a workflow
 
@@ -64,7 +66,7 @@ python3 ../tools/run_workflow.py <spec_ref> <until_phase> --target <target_id> [
 python3 ../tools/run_workflow.py spec/problem/dynamics/advection_diffusion/advdiff1d_linear validate --with-deps --target fortran_cpu
 ```
 
-`<spec_ref>` is the `spec` directory of the target node, relative to the Project root, and `<until_phase>` is one of `compile` / `test_contract` / `generate` / `build` / `validate`. `--llm-config` defaults to `./llm.yaml`; a missing default stops the run with `llm_config_default_missing` rather than being filled in. `python3 ../tools/run_workflow.py --help` is canonical for the full option set (`docs/CLI_REFERENCE.md` §Information-acquisition policy); the options a first run needs are:
+`<spec_ref>` is the `spec` directory of the target node, relative to the Project root, and `<until_phase>` is one of `compile` / `test_contract` / `generate` / `source_review` / `build` / `validate`. `--llm-config` defaults to `./llm.yaml`; a missing default stops the run with `llm_config_default_missing` rather than being filled in. `python3 ../tools/run_workflow.py --help` is canonical for the full option set (`docs/CLI_REFERENCE.md` §Information-acquisition policy); the options a first run needs are:
 
 | option | effect |
 |---|---|

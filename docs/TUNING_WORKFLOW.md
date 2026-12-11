@@ -1,7 +1,7 @@
 # Auto-tuning operational workflow (optional flow)
 
 ## Position
-`Tune` is treated as an **optional flow** separated from the core workflow (`Spec → Compile → TestContract → Generate → Build → Validate`). The core workflow fixes the target profile (`spec/targets/<target_id>.yaml`) at launch and fixes the lowering plan (the CodegenBundle's `target_lowering_plan`) when `Generate` certifies the bundle (`docs/IMPL_PLAN_SPEC.md`). `Tune` explores variants of the lowering plan with `spec.ir.yaml` and the target profile as invariant premises.
+`Tune` is treated as an **optional flow** separated from the core workflow (`Spec → Compile → TestContract → Generate → SourceReview → Build → Validate`). The core workflow fixes the target profile (`spec/targets/<target_id>.yaml`) at launch and fixes the lowering plan (the CodegenBundle's `target_lowering_plan`) when `Generate` certifies the bundle (`docs/IMPL_PLAN_SPEC.md`). `Tune` explores variants of the lowering plan with `spec.ir.yaml` and the target profile as invariant premises.
 
 ## Basic policy
 The tuner is separated from the generator, and the following loop is the standard operation.

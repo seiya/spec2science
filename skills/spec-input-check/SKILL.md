@@ -1,6 +1,6 @@
 ---
 name: spec-input-check
-description: Use this before starting the workflow to check whether a spec's input set (`controlled_spec.md` / `deps.yaml` / `tests.md`) is sufficient and self-consistent to run `Spec -> Compile -> TestContract -> Generate -> Build -> Validate`. It detects missing required items, cross-file contradictions, ambiguous statements, unresolvable dependencies, and declared tests that cannot reach their `expected_outcome` as written, and reports them as proposals. It never modifies the spec.
+description: Use this before starting the workflow to check whether a spec's input set (`controlled_spec.md` / `deps.yaml` / `tests.md`) is sufficient and self-consistent to run `Spec -> Compile -> TestContract -> Generate -> SourceReview -> Build -> Validate`. It detects missing required items, cross-file contradictions, ambiguous statements, unresolvable dependencies, and declared tests that cannot reach their `expected_outcome` as written, and reports them as proposals. It never modifies the spec.
 ---
 
 # Spec Input Check
