@@ -7725,6 +7725,7 @@ class NodeAllocationTest(unittest.TestCase):
             on_disk = certify_node(root, "o", "component/spec_x@0.1.0",
                                    through="validate", reserve=False)
             for forced, expect_adopted in ((frozenset({"test_contract"}), False),
+                                           (frozenset({"compile"}), True),
                                            (frozenset({"build"}), True)):
                 with self.subTest(rederive=sorted(forced)):
                     c = _FakeConductor(repo_root=root, orchestration_id="o",
@@ -7733,6 +7734,9 @@ class NodeAllocationTest(unittest.TestCase):
                     c.calls = []
                     refs = wc.prepare_node(c, "component/spec_x@0.1.0",
                                            "spec/component/spec_x")
+                    # The interface is minted under `--rederive compile` alone (issue #816).
+                    self.assertEqual(refs.interface_ref == on_disk["interface_ref"],
+                                     "compile" not in forced)
                     if expect_adopted:
                         self.assertEqual(refs.ir_id, on_disk["ir_id"])
                         self.assertEqual(refs.pipeline_id, on_disk["pipeline_id"])

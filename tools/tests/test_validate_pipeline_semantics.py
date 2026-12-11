@@ -18679,6 +18679,38 @@ class IrFixtureShapeTests(unittest.TestCase):
         plain = {"io_contract": {"tests": [{"test_id": "t1"}]}}
         self.assertIs(vps._authored_view(plain), plain)
 
+    def test_the_tests_md_line_gates_read_the_authored_view(self) -> None:
+        """A case only a derived test targets is in no line of tests.md, so the `history:`,
+        `restart:` and restart-required gates do not see it (issue #816)."""
+        seen: dict[str, list[str]] = {}
+
+        def recorder(name: str):
+            def gate(tests_path: Path, ir: dict, **_kw: object) -> list[str]:
+                seen[name] = [c["case_id"] for c in ir["case"]["test_case_set"]]
+                return []
+            return gate
+
+        names = ("_history_line_violations", "_restart_line_violations",
+                 "_restart_required_violations")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._compile_with_tests_md(repo_root)
+            path = repo_root / _FIXTURE_IR_REL
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            authored = [c["case_id"] for c in doc["case"]["test_case_set"]]
+            doc["case"]["test_case_set"].append(
+                {**doc["case"]["test_case_set"][0], "case_id": "g1"})
+            doc["io_contract"]["tests"].append(
+                {"test_id": "d1", "origin": "derived", "clause": "§4", "expected_outcome": "pass",
+                 "target_cases": ["g1"], "quantities": ["mass_drift_rel"]})
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            with contextlib.ExitStack() as stack:
+                for name in names:
+                    stack.enter_context(unittest.mock.patch.object(vps, name, recorder(name)))
+                validate_test_contract_stage(
+                    repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent))
+        self.assertEqual(seen, dict.fromkeys(names, authored))
+
     def test_tests_reject_a_duplicated_test_id(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             violations = self._compile_with_tests_md(Path(tmp), test_ids=("t1",),

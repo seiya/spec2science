@@ -4905,6 +4905,15 @@ def _write_deps(repo_root: Path, spec_ref: str, spec_kind: str, spec_id: str,
     (d / "deps.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+class DependencyUntilPhaseTests(unittest.TestCase):
+    def test_a_target_that_stops_before_generate_needs_its_dependencies_interfaces(self) -> None:
+        """Issue #816: such a target bills no dependency's TestContract or later phase."""
+        self.assertEqual(
+            {p: run_workflow._dependency_until_phase(p) for p in run_workflow.PHASE_ORDER},
+            {"Compile": "Compile", "Test_contract": "Compile", "Generate": "Validate",
+             "Build": "Validate", "Validate": "Validate"})
+
+
 class DependencyClosureTests(unittest.TestCase):
     def _seed_diamond(self, repo_root: Path) -> None:
         # problem A → component B + component C ; B → C ; C leaf. (Until issue #284 C was the
