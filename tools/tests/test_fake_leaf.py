@@ -33,6 +33,13 @@ class FakeLeafTests(unittest.TestCase):
         done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate",
                              "--target", "fortran_cpu", "--with-deps")
         self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        leaves = [line for line in done.stdout.splitlines() if line.startswith("[fake leaf]")]
+        # Every operation a leaf called passed (`check_ir` judges the merged IR), and the author
+        # of the test contract alone was launched with a shell.
+        self.assertTrue(leaves)
+        self.assertEqual([line for line in leaves if "False" in line], [])
+        for line in leaves:
+            self.assertEqual(line.endswith(" shell"), "test_contract.generate" in line, line)
         interface = yaml.safe_load(
             self._one(f"interface/{SAFE}/*/interface.yaml").read_text(encoding="utf-8"))
         ir = yaml.safe_load(

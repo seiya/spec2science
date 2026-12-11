@@ -9294,6 +9294,42 @@ class SubstepStatusAndResumeTest(unittest.TestCase):
             self.assertTrue((runs / other.run_id).is_dir())
             self.assertFalse(any((runs / "run_20260101_007").iterdir()))
 
+    def test_a_retried_target_free_phase_writes_into_a_directory_of_its_own(self) -> None:
+        """A resumed Compile or TestContract leaves the failed attempt's record standing."""
+        import tempfile
+        for phase, name in (("compile", "interface_id"), ("test_contract", "ir_id")):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as d:
+                c = self._real_conductor(Path(d))
+                c.reserve_root = mock.Mock()  # type: ignore[method-assign]
+                refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                                   spec_path="spec/component/spec_x", ir_id="ir1",
+                                   pipeline_id="p1", interface_id="if1")
+                before = getattr(refs, name)
+                c._ensure_fresh_producer_id(refs, phase)
+                self.assertEqual(getattr(refs, name), before)
+                out = Path(d) / (refs.interface_ref if phase == "compile" else refs.ir_ref)
+                (out / "meta.json").write_text("{}", encoding="utf-8")
+                c._ensure_fresh_producer_id(refs, phase)
+                fresh = getattr(refs, name)
+                self.assertNotEqual(fresh, before)
+                self.assertEqual(c.reserve_root.call_args.args[1:3], (phase, fresh))
+
+    def test_a_certification_of_another_run_is_adopted_by_its_ids(self) -> None:
+        """The interface and the IR another orchestration certified are what this run goes on
+        from, reservations included."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            c = self._real_conductor(Path(d))
+            c.reserve_root = mock.Mock()  # type: ignore[method-assign]
+            refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                               spec_path="spec/component/spec_x", ir_id="ir1",
+                               pipeline_id="p1", interface_id="if1")
+            c._adopt_certified_refs(refs, "compile", {"interface_id": "if2"})
+            c._adopt_certified_refs(refs, "test_contract", {"ir_id": "ir2"})
+            self.assertEqual((refs.interface_id, refs.ir_id), ("if2", "ir2"))
+            self.assertEqual([call.args[1:3] for call in c.reserve_root.call_args_list],
+                             [("compile", "if2"), ("test_contract", "ir2")])
+
     def test_producer_stale_outputs_fail_freshness_gate(self) -> None:
         import tempfile
         import time

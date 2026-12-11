@@ -403,7 +403,7 @@ This document defines the orchestration contract — the **conductor** (`tools/w
 - For each `(node, phase)` this orchestration wrote a `step_result.json` for, the LATEST attempt passed and its `required_outputs` are on disk — "latest" by the executor's position in `agent_runs.jsonl`, never mtime, which a copy or a restore forges. An executor with no recorded run cannot be ordered and is refused. A phase recorded `skipped_certified` is exempt: it did not run here, so an earlier attempt's `fail` is not this run's account of it. What is NOT required, since issue #177, is that every terminal `agent_run_id` be vouched by a `step_result.json` — that rule is what made 17 tombstone call sites necessary, and an attempt that ended without a step_result is simply a failed attempt.
 - The `required_outputs` of `step_result.json` match the phase contract of `docs/workflow/WORKFLOW_CORE.md` and the corresponding `docs/workflow/phases/phase_*.md`.
 - When `step_result.json` holds `retry_decisions`, the `effective pass substep` set can be uniquely restored.
-- For `Compile` / `TestContract` / `Generate` / `Build` / `Validate` where `step_result.json` has a terminal status, `validation_stage` matches the per-phase allowed values (item 45).
+- For `TestContract` / `Generate` / `Build` / `Validate` where `step_result.json` has a terminal status, `validation_stage` matches the per-phase allowed values (item 45).
 
 ## Patch application contract (removed in P2-7)
 

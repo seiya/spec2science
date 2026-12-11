@@ -126,7 +126,7 @@ def main(argv: list[str]) -> int:
         url = json.loads(config)["mcpServers"]["wrapper"]["url"] if config else None
         results = reply(current["step"], current["node"], current["tree"], url)
         print("[fake leaf]", current["node"], current["step"],
-              [r.get("ok") for r in results], flush=True)
+              [r.get("ok") for r in results], *(["shell"] if kw.get("shell") else []), flush=True)
         for result in results:
             if not result.get("ok"):
                 print(result, flush=True)
