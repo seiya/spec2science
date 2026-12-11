@@ -666,13 +666,22 @@ def calibration_tuple() -> dict[str, str]:
 
 
 def interface_tuple() -> dict[str, str]:
-    """What Compile composes (issue #816, W-1). The published-surface readers it calls also
-    serve the render and are its version's."""
-    return {"tools/interface_contract.py": _file_digest("tools/interface_contract.py")}
+    """What Compile composes (issue #816, W-1): the composer, and the readers of §5 / §5.1 it
+    composes from and refuses on. No gate re-reads a certified interface against them."""
+    import tools.validate_pipeline_semantics as vps
+    return {
+        **{rel: _file_digest(rel) for rel in (
+            "tools/interface_contract.py", "tools/structured_signatures.py")},
+        **{name: _source_digest(getattr(vps, name)) for name in (
+            "published_surface_violations", "_section51_surface_violations",
+            "_parse_public_api_from_controlled_spec",
+            "_parse_canonical_interface_from_controlled_spec", "_section51_fence_body",
+            "_extract_controlled_spec_section", "_extract_subsection_51")},
+    }
 
 
 PINNED_INTERFACE: dict[str, str] = {
-    "interface-1": "f390227e3cd239e5d54951f710ee85dc4c2d9b24a5b0fdd060f23a74acf1726d",
+    "interface-1": "8e989dab64033e98e4c8a7130ea4ef38c2136f8048754fe98ff6cd69c3e916d4",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {
