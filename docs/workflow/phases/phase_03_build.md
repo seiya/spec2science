@@ -59,7 +59,7 @@ The return to Generate on a `Build` failure is **decided deterministically witho
 
 | field | range | extraction source |
 |---|---|---|
-| `failure_category` | `compile_error` / `link_error` / `make_error` / `validate_post_build_violation` | mechanically classified by the `command_log`'s exit code and stderr patterns |
+| `failure_category` | `compile_error` / `link_error` / `make_error` / `validate_post_build_violation` | mechanically classified by the `command_log`'s exit code and stderr patterns; the last by the library symbol checks |
 | `failure_excerpt` | text (last 50 lines of stderr) | a direct excerpt of the `command_log` |
 
 Classification convention for `failure_category`:
@@ -75,7 +75,7 @@ The `orchestration agent` chooses `repair_strategy` deterministically from `fail
 |---|---|---|
 | `compile_error` | `reuse` | assumed to converge with a local syntax / type fix |
 | `link_error` | `reuse` | a local fix of function-signature consistency |
-| `make_error` | `restart` | the whole build control file / dependency description needs reconstruction |
+| `make_error` | `restart` | no local fix of the source is indicated; the control file's rules are the host's, derived from the bundle |
 | `validate_post_build_violation` | `restart` | a structural invariant violation does not converge with a local fix |
 
 ### What the Generate retry receives

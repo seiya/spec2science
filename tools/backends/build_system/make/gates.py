@@ -2,11 +2,11 @@
 """The deterministic gates over a build tree's Makefile (issue #289, R4-b PR-3).
 
 Moved unchanged out of `tools/validate_pipeline_semantics.py`: the overridable-`BIN` rule, the
-module-dependency / out-of-source prerequisite rule, the `make test` no-relink rule and the
+out-of-source prerequisite rule, the `make test` no-relink rule and the
 `make test` case-invocation rule, with the shell-command reader the no-relink rule stands on.
 The validator reaches them through `registry.capability_module("build_system", "make",
 "control_file")` and decides only WHEN they apply; the language half of the prerequisite rule
-(which sources exist and which modules each one uses) is asked of the language backend's
+(what a module artifact is called) is asked of the language backend's
 `source_reading` capability, which the validator hands in.
 
 Stdlib only; imports nothing from the neutral core.
@@ -87,41 +87,21 @@ def validate_bin_overridable(
 
 
 def validate_src_dir(
-    src_dir: Path, violations: list[str], *, source_reading: Any, language: str
+    src_dir: Path, violations: list[str], *, source_reading: Any
 ) -> None:
-    """The module-dependency and out-of-source prerequisite rules over `src_dir/Makefile`.
+    """The overridable-`BIN` rule and the out-of-source prerequisite rule over
+    `src_dir/Makefile`. What a compiled module's artifact is called is the node's LANGUAGE's
+    (``source_reading.MODULE_ARTIFACT_SUFFIX``).
 
-    Which files are module sources, which modules each one uses, and what a compiled module's
-    artifact is called are the node's LANGUAGE's (``source_reading``, its `source_reading`
-    module: `MODULE_SOURCE_SUFFIXES`, `source_module_deps`, `MODULE_ARTIFACT_SUFFIX`); what a
-    prerequisite is and where `$(OBJDIR)/` puts it are this build system's."""
-    if not src_dir.is_dir():
+    Whether the rules order the sources as they use each other is NOT asked here: the order is
+    the bundle's (`codegen_bundle.derive_build_graph`), so a wrong one is the leaf's, and the
+    compile, which follows that order, refuses it."""
+    makefile_path = src_dir / "Makefile"
+    if not makefile_path.exists():
         return
-
-    module_suffixes = tuple(source_reading.MODULE_SOURCE_SUFFIXES)
     # `None`: the language leaves no module artifact beside an object (issue #289, R4-b PR-4),
     # so no prerequisite is ever taken for one.
     artifact_suffix = source_reading.MODULE_ARTIFACT_SUFFIX
-    src_files = sorted(
-        p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in module_suffixes
-    )
-    if not src_files:
-        return
-
-    deps_by_stem = source_reading.source_module_deps(src_files)
-    required_object_deps = {
-        stem: deps for stem, deps in deps_by_stem.items() if deps
-    }
-
-    makefile_path = src_dir / "Makefile"
-    if not makefile_path.exists():
-        # The module-dependency build contract requires a Makefile; the
-        # directory-prefix check below has nothing to inspect without one.
-        if required_object_deps:
-            violations.append(
-                f"{makefile_path}: missing for {language} module dependency build"
-            )
-        return
 
     makefile_text = makefile_path.read_text(encoding="utf-8", errors="ignore")
 
@@ -138,49 +118,13 @@ def validate_src_dir(
     # value gate. Mirrors the `OBJDIR/BINDIR/RUNDIR ?=` out-of-source parameterization.
     validate_bin_overridable(makefile_path, makefile_text, violations)
 
-    rules = _parse_makefile_rules(makefile_text)
-    # Directory-prefix-aware view: detects a prerequisite whose `$(OBJDIR)/`
-    # prefix structure disagrees with its producing object rule. The basename
-    # `rules` view above normalizes the prefix away, so a bare `foo.o`
-    # prerequisite passes there even though the only rule that produces it
-    # targets `$(OBJDIR)/foo.o` — which breaks `make -j` under an out-of-source
-    # OBJDIR override (no rule makes the bare target). See SKILL.md L42.
+    # Directory-prefix-aware view: detects a prerequisite whose `$(OBJDIR)/` prefix disagrees with
+    # its producing object rule. A bare `foo.o` prerequisite whose only producing rule targets
+    # `$(OBJDIR)/foo.o` breaks `make -j` under an out-of-source OBJDIR override (no rule makes
+    # the bare target).
     target_has_objdir, prereqs_diraware = _parse_makefile_rules_objdir_aware(
         makefile_text
     )
-    # Basename-level: every used-module dependency must be a prerequisite of
-    # the consuming object rule (the `.mod` or the `.o`). Gated by
-    # `required_object_deps` — only meaningful when sources have local `use`
-    # dependencies on each other.
-    for stem, deps in sorted(required_object_deps.items()):
-        object_target = f"{stem}.o"
-        prereqs = rules.get(object_target)
-        if prereqs is None:
-            violations.append(
-                f"{makefile_path}: missing explicit object dependency rule ({object_target})"
-            )
-            continue
-
-        for dep_stem in sorted(deps):
-            dep_obj = f"{dep_stem}.o"
-            if artifact_suffix is None:
-                if dep_obj not in prereqs:
-                    violations.append(
-                        f"{makefile_path}: {object_target} missing prerequisite for used module "
-                        f"({dep_obj})")
-                continue
-            dep_mod = f"{dep_stem}{artifact_suffix}"
-            if dep_mod not in prereqs and dep_obj not in prereqs:
-                violations.append(
-                    f"{makefile_path}: {object_target} missing prerequisite for used module ({dep_mod} or {dep_obj})"
-                )
-
-    # Out-of-source correctness (directory-prefix consistency) runs
-    # UNCONDITIONALLY — independent of `required_object_deps` and source count.
-    # A bare object prerequisite on a link rule (e.g. `$(BINDIR)/app: main.o`
-    # against `$(OBJDIR)/main.o:`) breaks the out-of-source Build even when no
-    # source has a local `use` dependency, so this pass must not be gated by the
-    # module-dependency early returns above.
     # Checked across
     # ALL rules — object rules AND the link/default rule. When an object (or its
     # paired `.mod`) is produced under `$(OBJDIR)/`, every rule that consumes it

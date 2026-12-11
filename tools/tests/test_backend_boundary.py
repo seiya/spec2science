@@ -2527,7 +2527,7 @@ class RegistryConsistencyTests(unittest.TestCase):
             "model_harness_isolation_violations",
             "validate_dependency_operations", "validate_runner_json_serialization",
             "validate_runner_snapshot_filenames", "published_subroutines", "counted_loops",
-            "source_module_deps", "MODULE_SOURCE_SUFFIXES", "MODULE_ARTIFACT_SUFFIX",
+            "MODULE_SOURCE_SUFFIXES", "MODULE_ARTIFACT_SUFFIX",
             # R4-b PR-4: the component-surface gate's remedies.
             "published_operation_missing", "published_operation_extra",
             # Issue #469 PR-4: the Python modules a launch for this language must find.

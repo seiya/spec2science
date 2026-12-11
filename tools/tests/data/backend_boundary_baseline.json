@@ -118,7 +118,7 @@
       "fortran-implicit-none": 1,
       "fortran-kind": 1,
       "fortran-suffix": 5,
-      "make-control-file": 18,
+      "make-control-file": 17,
       "make-variable": 6
     }
   }

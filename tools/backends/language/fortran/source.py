@@ -1402,76 +1402,6 @@ def iter_calls(text: str) -> list[tuple[str, str, int]]:
 
 
 
-def source_views(src_files: list[Path]) -> dict[Path, str]:
-    """Each source read once and reduced to its `joined_masked_view`.
-
-    The two readers below need the same view of the same files, and the view is the expensive
-    part. Sharing it HALVES the cost; it does not remove it. The multiplier over a raw
-    read-and-lower is 43x-86x per shared view across six real three-source directories (so
-    86x-172x if both readers built their own) — quoted as a RANGE because two earlier drafts of
-    this note each gave a single directory's figure and neither reproduced for the other reader.
-    The number that does not move is the absolute: 1.9s for the whole tree of 357 directories,
-    against 0.02s of raw reads. Large multiplier, small absolute — a note rather than a concern,
-    and the multiplier is what to check first if that stops being true."""
-    return {
-        src_file: joined_masked_view(
-            src_file.read_text(encoding="utf-8", errors="ignore").lower()
-        )
-        for src_file in src_files
-    }
-
-
-
-def local_module_map(src_views: dict[Path, str]) -> dict[str, str]:
-    """Which source stem provides each locally-defined module.
-
-    Reads `joined_masked_view`s, like its consumer below, because a `module &` / `name`
-    wrap would otherwise leave the module unregistered — and an unregistered provider silently
-    deletes every dependency edge into it. Masking is not what closes that (the pattern is
-    `^`-anchored and comments are already gone by then); the reason to take the shared view rather
-    than call `fortran_logical_lines` here is that this defect class IS "N slightly different
-    Fortran views", and a fourth hand-rolled one is how it comes back."""
-    module_map: dict[str, str] = {}
-    pattern = re.compile(r"^\s*module\s+(?!procedure\b)([a-z_][a-z0-9_]*)\b", re.MULTILINE)
-    for src_file, text in src_views.items():
-        stem = src_file.stem.lower()
-        for match in pattern.finditer(text):
-            module_name = match.group(1)
-            module_map.setdefault(module_name, stem)
-    return module_map
-
-
-
-def source_module_deps(src_files: list[Path]) -> dict[str, set[str]]:
-    """The local module-dependency edges between ``src_files``, by source stem.
-
-    The `^\\s*use` pattern is anchored at a LOGICAL line start, so it must read
-    `joined_masked_view`: a continuation placed between `use` and the module name
-    (`use &` / `dep_model`) matched nothing on physical lines, which emptied the caller's
-    `required_object_deps` — and the make backend's `validate_src_dir` returns before it can
-    require a Makefile at all when that mapping is empty. One wrapped `use` therefore switched
-    off the module-dependency build contract for the whole directory. Fail-open."""
-    src_views = source_views(src_files)
-    module_map = local_module_map(src_views)
-    use_pattern = re.compile(
-        r"^\s*use(?:\s*,\s*(?:intrinsic|non_intrinsic)\s*::|\s*::|\s+)?\s*([a-z_][a-z0-9_]*)\b",
-        re.MULTILINE,
-    )
-    deps_by_stem: dict[str, set[str]] = {}
-    for src_file, text in src_views.items():
-        stem = src_file.stem.lower()
-        deps: set[str] = set()
-        for match in use_pattern.finditer(text):
-            used_module = match.group(1)
-            provider_stem = module_map.get(used_module)
-            if provider_stem is None or provider_stem == stem:
-                continue
-            deps.add(provider_stem)
-        deps_by_stem[stem] = deps
-    return deps_by_stem
-
-
-
 # Edit descriptors may carry a leading repeat count (e.g. ``2l1`` / ``3f0.6``);
 # the negative lookbehind excludes letters so multi-letter descriptors such as
 # ``tl`` (tab-left) are not mistaken for an ``L`` (logical) descriptor.
@@ -3345,7 +3275,7 @@ def model_source_not_found_violation(
     return f"{src_dir}: node model source not found ({expected_model_name})"
 
 
-#: The sources a build control file must order by module dependency, and the artifact a compiled
+#: The suffixes of this language's sources, and the artifact a compiled
 #: module leaves beside its object — what the build system's prerequisite gate
 #: (`tools/backends/build_system/make/gates.validate_src_dir`) asks of this language.
 MODULE_SOURCE_SUFFIXES: tuple[str, ...] = (".f90",)

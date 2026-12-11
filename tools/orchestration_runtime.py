@@ -10338,8 +10338,7 @@ STEP_REQUIRED_VALIDATION_STAGES: dict[str, frozenset[str]] = {
     "test_contract": frozenset({"test_contract"}),
     # Generate accepts only `post_generate` (the validator stage that
     # checks generation outputs). `post_build` is Build's
-    # responsibility — its semantics are "validation after the build
-    # artifact exists" and applying it to a Generate terminal status
+    # responsibility — it reads the tree a Build compiles, and applying it to a Generate terminal status
     # would conflate phase boundaries. No production code or test
     # exercises `generate + post_build`; the previous permissive set was
     # a tolerance with no legitimate use case.

@@ -39,8 +39,8 @@ BUILD_ARTIFACT_SUFFIXES: tuple[str, ...] = (".o", ".a", ".so")
 
 #: `(failure_category, excerpt)` of a build that reported success and left no binary at the
 #: imposed `$(BINDIR)/$(BIN)`: the control file's build rule does not honour `BIN`. The category
-#: routes to a Generate restart (`workflow_conductor.BUILD_FAILURE_ROUTING`), which re-renders a
-#: host-authored control file from the same template.
+#: routes to a Generate restart (`workflow_conductor.BUILD_FAILURE_ROUTING`), whose
+#: bundle the control file is derived from.
 BINARY_MISSING: tuple[str, str] = (
     "make_error", "the Makefile build rule must produce $(BINDIR)/$(BIN)")
 

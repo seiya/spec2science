@@ -1301,7 +1301,7 @@ PINNED: dict[str, str] = {
     "leaf-124": "2f8de87e173463064691202bb75b46d334fb0ef49a7dee80041e2242f1af0003",
     # leaf-125 (issue #816, W-2b): the runner-output contract names the `--cases` path by what it
     # is, a path whose directory holds the case files.
-    "leaf-125": "e5f9b8192b4988a651786ffa5fcf345c7a3eded4368d5dfd16799c6341d4dbde",
+    "leaf-125": "2e0d6c9fbf7af8ad56c1d72ab487b10789735ac5c30ba95d02a6ad40747bc38a",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1485,7 +1485,7 @@ PINNED_READER: dict[str, str] = {
     # ... and by issue #816 (W-2b): the same contract names the `--cases` path by what it is. The
     # reader the reviewer judges behaves the same. The digest at f7576d7b:
     "harness:generate-verify-harness-22@f7576d7b": "be97ca00b219cf22f0e3e82aa4af49f94cbdd2a274fc1239f4e3974ddf00bb09",
-    "harness:generate-verify-harness-22": "9a3416d1703fcab857ce73e10a49e1285ce67ab33b12c60b81c32a88bf32d478",
+    "harness:generate-verify-harness-22": "3b641df4827de64f9127d597d4166301f4e582460ba1341c97b39c9e0737f7a0",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

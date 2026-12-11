@@ -38,7 +38,7 @@ stands beside one that reads it TOGETHER with an array state the same operation 
 The host also EVALUATES each case's inputs (`evaluate_case_inputs` / `write_case_inputs`, issue
 #589 D2): the state extents from the bound dummies' `dims`, every `initial_state` entry and every
 `derived` entry, with the predicate grammar; the case file the host-rendered driver reads
-holds those its `drive` block binds (`case_file_payloads`).
+holds them without the `derived` entries no binding reads (`case_file_payloads`).
 
 The IR shape (`docs/workflow/phases/phase_01_test_contract.md` §`spec.ir.yaml` schema)::
 

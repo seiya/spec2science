@@ -2022,8 +2022,8 @@ def _validate_control_file(
     language: str | None,
 ) -> None:
     """The deterministic gates over `src_dir`'s build control file, run by the TARGET's build
-    system backend (`control_file`, issue #289 R4-b PR-3): the prerequisite rule (with the
-    language's module-dependency facts), then the quality-check rules — no relink in the test
+    system backend (`control_file`, issue #289 R4-b PR-3): the overridable-name and out-of-source
+    prerequisite rules, then the quality-check rules — no relink in the test
     target, the test target invokes the runner as `run_program` does — which bind only where
     `_make_quality_check_applies` says the quality-check contract does.
 
@@ -2039,7 +2039,7 @@ def _validate_control_file(
     source_reading = _language_source_reading(language, src_dir, violations)
     if source_reading is not None:
         control_file.validate_src_dir(
-            src_dir, violations, source_reading=source_reading, language=language)
+            src_dir, violations, source_reading=source_reading)
     applies = _make_quality_check_applies(build_system, language)
     control_file.validate_test_no_relink(src_dir, violations, applies=applies)
     control_file.validate_test_invokes_cases(src_dir, violations, applies=applies)

@@ -4,7 +4,7 @@ The `source_reading` capability. Every reader here works on `lines.mask` of the 
 or the inside of a literal never answers a question about code.
 
 WHAT IS IMPLEMENTED. Every gate a node of this language reaches: the build control file's source
-facts (`MODULE_SOURCE_SUFFIXES`, `source_module_deps`), the runner scans
+facts (`MODULE_SOURCE_SUFFIXES`), the runner scans
 (`validate_runner_json_serialization`, `validate_runner_snapshot_filenames`), the model gates
 (`model_source_gates`: the literal-metric floors, and on a `problem` node the three model gates
 of `run_problem_model_gates`), the lexical rules the validator runs before any of them
@@ -55,8 +55,7 @@ def code_view(text: str) -> str:
 
 # --- the build control file's source facts ------------------------------------------------------
 
-#: The sources the build control file's prerequisite gate reads
-#: (`tools/backends/build_system/make/gates.validate_src_dir`).
+#: The suffixes of this language's sources.
 MODULE_SOURCE_SUFFIXES: tuple[str, ...] = (".cu",)
 
 #: NONE: compiling a CUDA C++ source leaves no module artifact beside its object. The make
@@ -68,14 +67,6 @@ MODULE_ARTIFACT_SUFFIX: str | None = None
 #: module, so a launch for a target in this language requires no Python package of its own
 #: (`tools/host_prerequisites.required_python_modules`).
 REQUIRED_PYTHON_MODULES: tuple[tuple[str, str], ...] = ()
-
-
-def source_module_deps(src_files: list[Path]) -> dict[str, set[str]]:
-    """The object-level dependency edges between `src_files`, by stem: NONE. A source reaches
-    another's surface through its host-rendered HEADER (BUNDLE_BINDING.md §1), which compiling
-    needs and no object does, so no object of one is a prerequisite of another's compile; the
-    objects meet at link."""
-    return {path.stem: set() for path in src_files}
 
 
 # --- the lexical rules: what a leaf-authored source's RAW text may contain ---------------------

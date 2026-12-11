@@ -551,8 +551,8 @@ def _seeded_continuations(ctx: WrapperContext) -> frozenset[str]:
 
 
 def _write_case_files(ctx: WrapperContext) -> None:
-    """Write `case_inputs/` beside the tree's IR, as `Validate.execute` writes it beside the
-    certified one (`docs/workflow/RUNNER_OUTPUT_CONTRACT.md` §6), from the IR the host SEEDED: a
+    """Write `case_inputs/` beside the tree's IR, as `Validate.execute` writes it in a
+    directory of the run's (`docs/workflow/RUNNER_OUTPUT_CONTRACT.md` §6), from the IR the host SEEDED: a
     `cases_file` the leaf names selects cases, never what a case holds. The IR came through
     `TestContract.static`, which evaluated every case."""
     from tools.primary_evidence import write_case_inputs

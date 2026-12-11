@@ -10763,7 +10763,7 @@ class Conductor:
 
         WHERE it builds is the execution site's (issue #333): a binary is built at the site that
         runs it. At the local site `compile_project` runs in-process, as before; at a remote
-        one the node's `src/` and the staged dependency sources are shipped, the same argv runs
+        one the build tree and the staged dependency sources are shipped, the same argv runs
         as one job (`tools/remote_execution.py`), the binary is collected into this node's
         `bin/`, and the job's output names the local paths it stands for.
         `binary_meta.json#environment` records where it was built, and `Validate.execute`
@@ -10897,7 +10897,7 @@ class Conductor:
         attribution = {"orchestration_id": self.orchestration_id, "agent_run_id": child_arid}
         checked_result: dict[str, Any] | None = None
         if site is None or site.is_local:
-            # Confined (issue #764): each build sees `src/` read-only and writes its own object
+            # Confined (issue #764): each build sees the build tree read-only and writes its own object
             # and binary directories alone (`_host_run`).
             roots = self._host_run_roots(tc, libraries)
             result = self._host_run(tool_compile_project, {
@@ -11056,8 +11056,7 @@ class Conductor:
         stderr = result.get("stderr", "") or ""
         # A compile that reports success but did NOT produce the binary at the imposed
         # bin/<spec_id>_runner (Build passes BIN=<spec_id>_runner) means the Makefile's
-        # build rule does not honor $(BIN). Treat as a build failure that regenerates the
-        # Makefile rather than writing a pass binary_meta pointing at a missing file (which
+        # build rule does not honor $(BIN). Treat as a build failure rather than writing a pass binary_meta pointing at a missing file (which
         # desyncs from determine_substep_status -> inconsistent escalate/fail_closed).
         binary_missing = ok and not (bin_dir / exe).is_file()
         if binary_missing:

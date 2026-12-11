@@ -72,8 +72,7 @@ def _targeted_pipeline(root: Path, node_key_safe: str = "node", pipeline_id: str
 
 
 def _validate_fortran_makefile_src_dir(src_dir, violations):
-    make_gates.validate_src_dir(src_dir, violations, source_reading=fortran_source,
-                                language="fortran")
+    make_gates.validate_src_dir(src_dir, violations, source_reading=fortran_source)
 
 
 def _validate_makefile_test_no_relink(src_dir, violations, build_system=None, language=None):
@@ -3392,210 +3391,6 @@ end program shallow_water2d_runner
             violations = validate(repo_root=repo_root, workspace_root="workspace")
             self.assertTrue(
                 any("metric-only scalar kernel" in v for v in violations)
-            )
-
-    def test_detects_makefile_missing_fortran_module_dependency(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            dep_spec_id = "dynamics_shallow_water_flux_2d_rusanov_p0"
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-use shallow_water2d_model
-implicit none
-logical :: flag
-call solve(flag)
-write(*,*) flag
-end program shallow_water2d_runner
-"""
-            dep_model_text = """module dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-  logical, intent(out) :: flag
-  flag = .true.
-end subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
-end module dynamics_shallow_water_flux_2d_rusanov_p0_model
-"""
-            makefile_text = """FC ?= gfortran
-OBJS = dynamics_shallow_water_flux_2d_rusanov_p0_model.o shallow_water2d_model.o shallow_water2d_runner.o
-
-simulate: $(OBJS)
-\t$(FC) -o $@ $(OBJS)
-
-dynamics_shallow_water_flux_2d_rusanov_p0_model.o dynamics_shallow_water_flux_2d_rusanov_p0_model.mod: dynamics_shallow_water_flux_2d_rusanov_p0_model.f90
-\t$(FC) -c $<
-
-shallow_water2d_model.o shallow_water2d_model.mod: shallow_water2d_model.f90
-\t$(FC) -c $<
-
-shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
-\t$(FC) -c $<
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id=dep_spec_id,
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                extra_sources={
-                    "dynamics_shallow_water_flux_2d_rusanov_p0_model.f90": dep_model_text
-                },
-                makefile_text=makefile_text,
-            )
-
-            violations = _post_build(repo_root)
-            self.assertTrue(
-                any("missing prerequisite for used module" in v for v in violations)
-            )
-
-    def test_accepts_makefile_variable_resolved_fortran_module_dependency(self) -> None:
-        # Mirrors the real generated Makefile: the runner object rule declares
-        # its used-module prerequisite via a variable ($(MODEL_OBJ)) defined as
-        # $(OBJDIR)/..._model.o. This is valid Make and must not be flagged as a
-        # missing prerequisite (regression guard against the false positive).
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            dep_spec_id = "dynamics_shallow_water_flux_2d_rusanov_p0"
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-use shallow_water2d_model
-implicit none
-logical :: flag
-call solve(flag)
-write(*,*) flag
-end program shallow_water2d_runner
-"""
-            dep_model_text = """module dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-  logical, intent(out) :: flag
-  flag = .true.
-end subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
-end module dynamics_shallow_water_flux_2d_rusanov_p0_model
-"""
-            makefile_text = """FC ?= gfortran
-OBJDIR ?= .
-DEP_OBJ = $(OBJDIR)/dynamics_shallow_water_flux_2d_rusanov_p0_model.o
-MODEL_OBJ = $(OBJDIR)/shallow_water2d_model.o
-RUNNER_OBJ = $(OBJDIR)/shallow_water2d_runner.o
-OBJS = $(DEP_OBJ) $(MODEL_OBJ) $(RUNNER_OBJ)
-
-simulate: $(OBJS)
-\t$(FC) -o $@ $(OBJS)
-
-$(DEP_OBJ): dynamics_shallow_water_flux_2d_rusanov_p0_model.f90 | $(OBJDIR)
-\t$(FC) -J$(OBJDIR) -c $< -o $@
-
-$(MODEL_OBJ): shallow_water2d_model.f90 $(DEP_OBJ) | $(OBJDIR)
-\t$(FC) -J$(OBJDIR) -I$(OBJDIR) -c $< -o $@
-
-$(RUNNER_OBJ): shallow_water2d_runner.f90 $(MODEL_OBJ) | $(OBJDIR)
-\t$(FC) -I$(OBJDIR) -c $< -o $@
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id=dep_spec_id,
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                extra_sources={
-                    "dynamics_shallow_water_flux_2d_rusanov_p0_model.f90": dep_model_text
-                },
-                makefile_text=makefile_text,
-            )
-
-            violations = _post_build(repo_root)
-            self.assertFalse(
-                any("missing prerequisite for used module" in v for v in violations),
-                f"variable-resolved prerequisite should be accepted; got: {violations}",
-            )
-
-    def test_detects_makefile_forward_referenced_prereq_variable(self) -> None:
-        # A prerequisite variable referenced *before* its definition expands to
-        # empty in GNU make (rule prerequisites are expanded at read time), so
-        # the dependency is genuinely absent and must still be flagged.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            dep_spec_id = "dynamics_shallow_water_flux_2d_rusanov_p0"
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-use shallow_water2d_model
-implicit none
-logical :: flag
-call solve(flag)
-write(*,*) flag
-end program shallow_water2d_runner
-"""
-            dep_model_text = """module dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-  logical, intent(out) :: flag
-  flag = .true.
-end subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
-end module dynamics_shallow_water_flux_2d_rusanov_p0_model
-"""
-            # MODEL_OBJ is used in the runner rule's prerequisites but defined
-            # only afterwards -> make sees an empty prerequisite -> violation.
-            makefile_text = """FC ?= gfortran
-OBJDIR ?= .
-DEP_OBJ = $(OBJDIR)/dynamics_shallow_water_flux_2d_rusanov_p0_model.o
-
-$(DEP_OBJ): dynamics_shallow_water_flux_2d_rusanov_p0_model.f90 | $(OBJDIR)
-\t$(FC) -J$(OBJDIR) -c $< -o $@
-
-shallow_water2d_model.o: shallow_water2d_model.f90 $(DEP_OBJ) | $(OBJDIR)
-\t$(FC) -J$(OBJDIR) -I$(OBJDIR) -c $< -o $@
-
-shallow_water2d_runner.o: shallow_water2d_runner.f90 $(MODEL_OBJ) | $(OBJDIR)
-\t$(FC) -I$(OBJDIR) -c $< -o $@
-
-MODEL_OBJ = $(OBJDIR)/shallow_water2d_model.o
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id=dep_spec_id,
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                extra_sources={
-                    "dynamics_shallow_water_flux_2d_rusanov_p0_model.f90": dep_model_text
-                },
-                makefile_text=makefile_text,
-            )
-
-            violations = _post_build(repo_root)
-            self.assertTrue(
-                any("missing prerequisite for used module" in v for v in violations),
-                f"forward-referenced prereq variable should be flagged; got: {violations}",
             )
 
     def test_detects_dependency_call_outputs_not_used_in_out_dataflow(self) -> None:
@@ -10639,6 +10434,20 @@ class FortranMakefileObjdirPrefixTest(unittest.TestCase):
             f"bare object prereq on the link rule must be flagged; got: {violations}",
         )
 
+    def test_an_order_against_the_sources_uses_is_not_a_host_file_s_defect(self) -> None:
+        # The order is the bundle's, so a wrong one is the leaf's: the compile refuses it and
+        # Build routes that to Generate. A finding here would end the run as the host's
+        # (`--stage post_build`, issue #816 W-2b).
+        makefile = (
+            "FC ?= gfortran\n"
+            "OBJDIR ?= .\n"
+            "$(OBJDIR)/swm_runner.o: swm_runner.f90\n"
+            "\t$(FC) -c $< -o $@\n"
+            "$(OBJDIR)/swm_model.o: swm_model.f90 $(OBJDIR)/swm_runner.o\n"
+            "\t$(FC) -c $< -o $@\n"
+        )
+        self.assertEqual([], self._run(makefile))
+
     def test_in_source_bare_makefile_is_accepted(self) -> None:
         # Fully in-source (no $(OBJDIR) in targets): bare prerequisites are
         # legitimate and must not be flagged by the directory-aware check.
@@ -10653,93 +10462,6 @@ class FortranMakefileObjdirPrefixTest(unittest.TestCase):
         self.assertEqual(
             [], violations, f"in-source bare Makefile must stay valid; got: {violations}"
         )
-
-    def _run_without_makefile(self, sources: dict[str, str]) -> list[str]:
-        with tempfile.TemporaryDirectory() as tmp:
-            src_dir = Path(tmp)
-            for name, text in sources.items():
-                (src_dir / name).write_text(text, encoding="utf-8")
-            violations: list[str] = []
-            _validate_fortran_makefile_src_dir(src_dir, violations)
-            return violations
-
-    def test_a_labelled_use_statement_still_requires_a_makefile(self) -> None:
-        # The same fail-open as the wrapped `use` below, reached by a different spelling: a
-        # statement LABEL. `100 use dep_model` compiles clean under `-std=f2008`, and anchoring
-        # `^\s*use` at the start of the joined line missed it, emptying `required_object_deps` and
-        # switching the module-dependency build contract off for the directory. The label is now
-        # stripped in the shared view, so every reader of it is covered at once rather than this
-        # one being patched.
-        violations = self._run_without_makefile(
-            {
-                "swm_model.f90": self._MODEL,
-                "swm_runner.f90": (
-                    "program swm_runner\n"
-                    "100 use swm_model\n"
-                    "implicit none\n"
-                    "logical :: flag\n"
-                    "call solve(flag)\n"
-                    "write(*,*) flag\n"
-                    "end program swm_runner\n"
-                ),
-            }
-        )
-        self.assertTrue(
-            any("missing for fortran module dependency build" in v for v in violations),
-            f"a labelled `use` must still create the dependency edge; got: {violations}",
-        )
-
-    def test_a_wrapped_use_statement_still_requires_a_makefile(self) -> None:
-        # The fail-open this closes: `_fortran_source_module_deps` anchored `^\s*use` at a
-        # PHYSICAL line start, so a continuation between `use` and the module name matched
-        # nothing. With no edges, `required_object_deps` is empty and
-        # `_validate_fortran_makefile_src_dir` returns before requiring a Makefile at all — one
-        # wrapped `use` switched the module-dependency build contract off for the directory.
-        violations = self._run_without_makefile(
-            {
-                "swm_model.f90": self._MODEL,
-                "swm_runner.f90": (
-                    "program swm_runner\n"
-                    "use &\n"
-                    "  swm_model\n"
-                    "implicit none\n"
-                    "logical :: flag\n"
-                    "call solve(flag)\n"
-                    "write(*,*) flag\n"
-                    "end program swm_runner\n"
-                ),
-            }
-        )
-        self.assertTrue(
-            any("missing for fortran module dependency build" in v for v in violations),
-            f"a wrapped `use` must still create the dependency edge; got: {violations}",
-        )
-
-    def test_a_wrapped_module_statement_is_registered_as_the_provider(self) -> None:
-        # The other half of the same fail-open, one layer earlier: an unregistered provider
-        # deletes every edge INTO it, so the consumer's perfectly ordinary `use swm_model`
-        # resolves to nothing and the directory again escapes the Makefile requirement.
-        violations = self._run_without_makefile(
-            {
-                "swm_model.f90": (
-                    "module &\n"
-                    "  swm_model\n"
-                    "implicit none\n"
-                    "contains\n"
-                    "subroutine solve(flag)\n"
-                    "  logical, intent(out) :: flag\n"
-                    "  flag = .true.\n"
-                    "end subroutine solve\n"
-                    "end module swm_model\n"
-                ),
-                "swm_runner.f90": self._RUNNER,
-            }
-        )
-        self.assertTrue(
-            any("missing for fortran module dependency build" in v for v in violations),
-            f"a wrapped `module` must still register the provider; got: {violations}",
-        )
-
 
 class WrappedLiteralMetricAssignmentTest(unittest.TestCase):
     """The literal-metric floor was escapable by wrapping the assignments.

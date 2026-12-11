@@ -199,9 +199,9 @@ to this document wherever this document is seeded whole.
 
 - The host evaluates each case's inputs and writes the result to
   `case_inputs/<case_id>.json` in the directory of the `--cases` path, before the program runs, for every
-  case of the IR that is no continuation: at every `Validate.execute`, and in a `workshop leaf`'s
+  case of the IR that is no continuation: at every `Validate.execute`, where it is all the program is handed, and in a `workshop leaf`'s
   `run` operation beside the IR the host seeded in its tree (a continuation's: `phase_04_validate.md` §4-1).
-  It is all the program is handed. The `runner` opens this file through the certified harness's `__read_case`
+  The `runner` opens this file through the certified harness's `__read_case`
   and reads each value through the typed getters; it does not parse the file itself.
 - The file is one flat JSON object, which the host writes on one line with sorted keys. A reader admits JSON
   whitespace (LF, CR included) wherever JSON does, in any key order. A key is

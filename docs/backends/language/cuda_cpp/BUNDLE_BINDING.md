@@ -28,8 +28,7 @@
   (`workflow_conductor._write_dependency_headers`); Build stages the same bytes beside each
   member's source in the object directory (`_stage_dependency_sources`), which is on the include
   path.
-  No object of one source is a prerequisite of another's compile (`source.source_module_deps`
-  states no edge). The rendered control file does not name the header as a prerequisite either:
+  No compile of one source needs another's object. The rendered control file does not name the header as a prerequisite either:
   Build compiles into a fresh object directory, and the header is rewritten with every accepted
   bundle.
 - **`modules`.** A module is a C++ namespace. The model file declares the namespace
