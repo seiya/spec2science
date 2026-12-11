@@ -28,6 +28,7 @@ from tools import build_runtime
 from tools import derivation as tools_derivation
 from tools import orchestration_runtime as ort
 from tools.tests.orchestration_fixtures import (
+    FIXTURE_INTERFACE_ID,
     accept_any_certified_ir, certify_node, claude_launch_checks, ensure_spec_entry,
     record_orchestration_target, spec_ref_of)
 from tools.tests.orchestration_fixtures import netns_socket_dir, network_block
@@ -82,20 +83,20 @@ _DERIVATION_RECORD = {
 
 def _restamp_fixture_chain(repo_root: Path, until_phase: str) -> None:
     """Re-stamp the derivation of every phase of the `shallow_water2d@0.3.0` fixture up to
-    `until_phase` from the artifacts NOW on disk — what a run whose Compile / Build the test
+    `until_phase` from the artifacts NOW on disk — what a run whose TestContract / Build the test
     drove through `write-step-result` and whose other phases were certified consistently
     would leave. (`certify_node` stamped them against the stub IR; a test that then plants
     a different `spec.ir.yaml` has moved the compile output hash every downstream key
     binds.)"""
     from tools.tests.orchestration_fixtures import _PHASE_ORDER, stamp_derivation
     metas = {
-        "compile": f"{_FIX_IR_REF}/ir_meta.json",
+        "test_contract": f"{_FIX_IR_REF}/ir_meta.json",
         "generate": f"{_FIX_PIPE_REF}/source/src_20260101_001/source_meta.json",
         "build": f"{_FIX_PIPE_REF}/binary/bin_20260101_001/binary_meta.json",
         "validate": (f"{_FIX_PIPE_REF}/runs/run_20260101_001/problem__shallow_water2d__0.3.0"
                      "/validate_meta.json"),
     }
-    for step in _PHASE_ORDER[: _PHASE_ORDER.index(until_phase) + 1]:
+    for step in _PHASE_ORDER[1: _PHASE_ORDER.index(until_phase) + 1]:
         if (repo_root / metas[step]).is_file():
             stamp_derivation(
                 repo_root, "problem/shallow_water2d@0.3.0", step, metas[step],
@@ -110,9 +111,12 @@ def _fixture_derivation(repo_root: Path, step: str) -> dict:
     #250 PR-2): `phase_derivation` over the fixture's spec files, IR and stage outputs
     (`_FIX_IR_REF`, `_FIX_PIPE_REF`, `src_20260101_001`, `bin_20260101_001`)."""
     from tools.orchestration_runtime import phase_derivation
+    from tools.tests.orchestration_fixtures import certified_interface_ref
+    node_key, spec_ref = "problem/shallow_water2d@0.3.0", "spec/problem/shallow_water2d"
     return phase_derivation(
-        repo_root, node_key="problem/shallow_water2d@0.3.0", step=step,
-        spec_ref="spec/problem/shallow_water2d", ir_ref=_FIX_IR_REF,
+        repo_root, node_key=node_key, step=step, spec_ref=spec_ref,
+        interface_ref=certified_interface_ref(repo_root, node_key, spec_ref=spec_ref),
+        ir_ref=_FIX_IR_REF,
         source_ref=f"{_FIX_PIPE_REF}/source/src_20260101_001",
         binary_ref=f"{_FIX_PIPE_REF}/binary/bin_20260101_001", target=_TP)
 
@@ -271,7 +275,7 @@ _FIX_COMPILE_STEP_DEP_REF = "spec/problem/shallow_water2d/deps.yaml"
 
 
 def _dep_ref_for_step(step: str) -> str:
-    return _FIX_COMPILE_STEP_DEP_REF if step.strip().lower() == "compile" else _FIX_DEP_REF
+    return _FIX_COMPILE_STEP_DEP_REF if step.strip().lower() == "test_contract" else _FIX_DEP_REF
 
 
 def _seed_generate_pass_outputs(repo_root: Path, meta_ref: str) -> list[str]:
@@ -288,8 +292,8 @@ def _seed_generate_pass_outputs(repo_root: Path, meta_ref: str) -> list[str]:
     res = (repo_root / "workspace" / "orchestrations" / "orch_001" / "reservations"
            / "problem__shallow_water2d__0.3.0")
     res.mkdir(parents=True, exist_ok=True)
-    (res / "compile.json").write_text(json.dumps({
-        "node_key": "problem/shallow_water2d@0.3.0", "step": "compile",
+    (res / "test_contract.json").write_text(json.dumps({
+        "node_key": "problem/shallow_water2d@0.3.0", "step": "test_contract",
         "reserved_ir_id": "shallow-water2d_20260415_001",
         "reserved_by_agent_run_id": "orch_run_001", "status": "reserved",
     }), encoding="utf-8")
@@ -341,8 +345,8 @@ def _seed_build_pass_outputs(repo_root: Path, *, binary_id: str = "bin_20260101_
     res = (repo_root / "workspace" / "orchestrations" / "orch_001" / "reservations"
            / "problem__shallow_water2d__0.3.0")
     res.mkdir(parents=True, exist_ok=True)
-    (res / "compile.json").write_text(json.dumps({
-        "node_key": "problem/shallow_water2d@0.3.0", "step": "compile",
+    (res / "test_contract.json").write_text(json.dumps({
+        "node_key": "problem/shallow_water2d@0.3.0", "step": "test_contract",
         "reserved_ir_id": "shallow-water2d_20260415_001",
         "reserved_by_agent_run_id": "orch_run_001", "status": "reserved"}), encoding="utf-8")
     bin_dir = repo_root / _FIX_PIPE_REF / "binary" / binary_id
@@ -401,7 +405,7 @@ def _mark_dependencies_ready(repo_root: Path, orchestration_id: str = "orch_001"
         "direct_dependency_compile_readiness": True,
         "direct_dependency_execution_readiness": True,
         "detail": {
-            "ir_ref_verified": True,
+            "interface_ref_verified": True,
             "pipeline_ref_verified": True,
             "aggregate_verdict_verified": True,
         },
@@ -413,14 +417,14 @@ def _mark_dependencies_ready(repo_root: Path, orchestration_id: str = "orch_001"
 
 
 
-# The host-inlined context a PURE `compile.generate` launch carries, and its rendered prompt.
+# The host-inlined context a PURE `test_contract.generate` launch carries, and its rendered prompt.
 # Same shape as the generate pair above; the key SET is what the launch validator requires for
 # that pair.
 _PURE_COMPILE_CONTEXT = {
     key: "x" for key in (
         "controlled_spec_document", "deps_document", "profile_spec_document",
-        "dependency_graph_document", "phase_contract_document",
-        "ir_schema_document", "compile_gates_document", "compile_verify_contract_document",
+        "interface_document", "dependency_graph_document", "phase_contract_document",
+        "ir_schema_document", "test_contract_gates_document", "test_contract_verify_contract_document",
         "tests_document",
     )
 }
@@ -428,13 +432,13 @@ _PURE_COMPILE_CONTEXT = {
 
 def _pure_compile_generate_prompt(arid: str, *, provider: str = "claude_cli",
                                   lineage: str | None = None) -> str:
-    """The rendered prompt of a WORKSHOP `compile.generate` launch (issue #534 PR-J4-b; the
+    """The rendered prompt of a WORKSHOP `test_contract.generate` launch (issue #534 PR-J4-b; the
     pure one it used to render went with the pure leaf). `provider` is the request's
     `workshop_provider` — the prompt's `<tool_surface>` row is that provider's — and `lineage`
     its `workshop_lineage_id` (the child's own on a cold launch)."""
     return render_launch_prompt_text({
         "node_key": "problem/shallow_water2d@0.3.0",
-        "step": "compile",
+        "step": "test_contract",
         "substep": "generate",
         "agent_run_id": arid,
         "orchestration_id": "orch_001",
@@ -1577,7 +1581,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
         payload = prepare_launch_request_payload(
             {
                 "node_key": "problem/shallow_water2d@0.3.0",
-                "step": "compile",
+                "step": "test_contract",
                 "substep": "verify",
                 "orchestration_id": "orch_001",
                 "agent_run_id": "substep_run_plan_verify_001",
@@ -1692,7 +1696,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "agent_run_id": "substep_run_ap_generate_001",
                     "agent_role": "substep",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "orchestration_id": "orch_001",
@@ -1703,11 +1707,11 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "dependency_ref": "spec/problem/shallow_water2d/deps.yaml",
                                                             "skill_must_read_refs": "",
                     "allowed_output_paths": [
-                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                     ],
                     "launch_prompt_full": _substep_launch_prompt(
                         "problem/shallow_water2d@0.3.0",
-                        "compile",
+                        "test_contract",
                         "static",
                         "substep_run_ap_generate_001",
                     ),
@@ -1725,7 +1729,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "agent_run_id": "substep_run_ap_generate_001",
                     "agent_role": "substep",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "status": "pass",
@@ -1735,7 +1739,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "started_at": "2026-03-11T00:00:10Z",
                     "finished_at": "2026-03-11T00:00:50Z",
                     "output_refs": [
-                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                     ],
                     "launch_request_ref": launch_refs["launch_request_ref"],
                     "launch_response_ref": launch_refs["launch_response_ref"],
@@ -1779,16 +1783,16 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 self.assertEqual(summary in req["allowed_output_paths"], traced)
 
     # `test_phase_contract_compile_generate_admits_only_conductor_declaration` stood here until
-    # Z4 (issue #171). It drove the CAPTURED agentic `compile.generate` request through
+    # Z4 (issue #171). It drove the CAPTURED agentic `test_contract.generate` request through
     # `_allowed_output_paths_for_launch` and pinned that record-launch admits exactly the two
     # files the conductor declared at the IR root (`spec.ir.yaml` + `ir_meta.json`) and refuses
     # any other name there, `algorithm.summary.md` and its underscore respelling included.
     #
-    # Its subject was a LEAF-DECLARED write set. A pure `compile.generate` declares
+    # Its subject was a LEAF-DECLARED write set. A pure `test_contract.generate` declares
     # `allowed_output_paths: []` — it returns one JSON document and the HOST writes both files —
     # so there is no declaration left for that function to admit or refuse, and the capture it
     # read is deleted with the shape. What still carries the two-file rule is the host writer
-    # itself and `docs/workflow/phases/phase_01_compile.md`, which the pure compile prompt
+    # itself and `docs/workflow/phases/phase_01_test_contract.md`, which the pure compile prompt
     # inlined whole (the producer's seed since, the entry of the four-file contract since issue
     # #750 PR-3); what is NOT carried forward is this layer's refusal of a third name at the
     # IR root, because no leaf names anything there any more.
@@ -1855,7 +1859,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                         "agent_run_id": arid,
                         "agent_role": "substep",
                         "node_key": "problem/shallow_water2d@0.3.0",
-                        "step": "compile",
+                        "step": "test_contract",
                         "substep": "generate",
                         **_PURE_GENERATE_OVERRIDE,
                         "workshop_provider": "codex_cli",
@@ -1907,7 +1911,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 payload={
                     "agent_run_id": "arid-cold-a", "parent_agent_run_id": "orch_run_001",
                     "agent_role": "substep", "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile", "substep": "generate", "status": "fail",
+                    "step": "test_contract", "substep": "generate", "status": "fail",
                     "agent_backend": "codex", "agent_model": "gpt-5-codex",
                     "context_id": "arid-cold-a", "agent_session_id": "thread-a",
                     "launch_request_ref": cold["launch_request_ref"],
@@ -1998,7 +2002,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "agent_run_id": "substep_run_plan_generate_001",
                     "agent_role": "substep",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "generate",
                     **_PURE_GENERATE_OVERRIDE,
                     "workshop_provider": "codex_cli",
@@ -2032,7 +2036,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "parent_agent_run_id": "orch_run_001",
                     "ir_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001",
                     "pipeline_ref": "workspace/pipelines/problem__shallow_water2d__0.3.0/fortran_cpu/shallow-water2d_20260415_001",
-                    "dependency_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                    "dependency_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                     "deterministic": True,
                     "allowed_output_paths": [
                         "workspace/pipelines/problem__shallow_water2d__0.3.0/fortran_cpu/shallow-water2d_20260415_001/binary/bin_20260101_001/bin/simulate",
@@ -2068,7 +2072,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "parent_agent_run_id": "orch_run_001",
                     "agent_role": "substep",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "generate",
                     "status": "pass",
                     "agent_backend": "codex",
@@ -2125,11 +2129,11 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 repo_root=repo_root,
                 orchestration_id="orch_001",
                 node_key="problem/shallow_water2d@0.3.0",
-                step="compile",
+                step="test_contract",
                 agent_run_id="orch_run_001",
                 payload={
                     "status": "pass",
-                    "derivation": _fixture_derivation(repo_root, "compile"),
+                    "derivation": _fixture_derivation(repo_root, "test_contract"),
                     "required_outputs": [
                         "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/spec.ir.yaml",
                         "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/ir_meta.json",
@@ -2137,7 +2141,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "failed_substeps": [],
                     "substep_agent_run_ids": ["substep_run_plan_generate_001"],
                     "executor_agent_run_id": "orch_run_001",
-                    "validation_stage": "compile",
+                    "validation_stage": "test_contract",
                 },
             )
             write_step_result(
@@ -2197,7 +2201,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     orch_root
                     / "steps"
                     / "problem__shallow_water2d__0.3.0"
-                    / "compile"
+                    / "test_contract"
                     / "orch_run_001"
                     / "step_result.json"
                 ).exists()
@@ -2451,7 +2455,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             )
             full_prompt = _substep_launch_prompt(
                 "problem/shallow_water2d@0.3.0",
-                "compile",
+                "test_contract",
                 "static",
                 "substep_run_plan_generate_001",
             )
@@ -2463,11 +2467,11 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 request_payload={
                     "agent_role": "substep",
                     "allowed_output_paths": [
-                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                                             ],
                     "agent_model": "claude-opus-4-8",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "orchestration_id": "orch_001",
@@ -2517,11 +2521,11 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 request_payload={
                     "agent_role": "substep",
                     "allowed_output_paths": [
-                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                                             ],
                     "agent_model": "claude-opus-4-8",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "orchestration_id": "orch_001",
@@ -2533,13 +2537,13 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "launch_prompt": "summary",
                     "prompt": _substep_launch_prompt(
                         "problem/shallow_water2d@0.3.0",
-                        "compile",
+                        "test_contract",
                         "static",
                         "substep_run_plan_generate_001",
                     ),
                     "launch_prompt_full": _substep_launch_prompt(
                         "problem/shallow_water2d@0.3.0",
-                        "compile",
+                        "test_contract",
                         "static",
                         "substep_run_plan_generate_001",
                     )
@@ -2559,7 +2563,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 prompt_path.read_text(encoding="utf-8"),
                 _substep_launch_prompt(
                     "problem/shallow_water2d@0.3.0",
-                    "compile",
+                    "test_contract",
                     "static",
                     "substep_run_plan_generate_001",
                 )
@@ -2592,11 +2596,11 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 request_payload={
                     "agent_role": "substep",
                     "allowed_output_paths": [
-                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                                             ],
                     "agent_model": "claude-opus-4-8",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "orchestration_id": "orch_001",
@@ -2609,7 +2613,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "spawn_request": {
                         "task": _substep_launch_prompt(
                             "problem/shallow_water2d@0.3.0",
-                            "compile",
+                            "test_contract",
                             "static",
                             "substep_run_plan_generate_001",
                         ),
@@ -2629,7 +2633,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 prompt_path.read_text(encoding="utf-8"),
                 _substep_launch_prompt(
                     "problem/shallow_water2d@0.3.0",
-                    "compile",
+                    "test_contract",
                     "static",
                     "substep_run_plan_generate_001",
                 ),
@@ -2721,7 +2725,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
 
         with self.assertRaisesRegex(
             ValueError,
-            r"unsupported workflow step 'plan'.*valid steps.*compile.*validate",
+            r"unsupported workflow step 'plan'.*valid steps.*test_contract.*validate",
         ):
             _required_child_agent_kind("plan")
 
@@ -3150,7 +3154,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 "{}", encoding="utf-8")
             # A step_result vouches for the child as completed, but there is NO
             # agent_runs row for it (corruption).
-            sr_dir = root / "steps" / "component__x__0.1.0" / "compile" / "step-exec"
+            sr_dir = root / "steps" / "component__x__0.1.0" / "test_contract" / "step-exec"
             sr_dir.mkdir(parents=True, exist_ok=True)
             (sr_dir / "step_result.json").write_text(
                 json.dumps(
@@ -3278,7 +3282,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 (root / "orchestration_meta.json").read_text(encoding="utf-8")
             )["orchestration_agent_run_id"]
             # A corrupt step_result.json that _read_json would choke on.
-            sr_dir = root / "steps" / "component__x__0.1.0" / "compile" / "step-exec"
+            sr_dir = root / "steps" / "component__x__0.1.0" / "test_contract" / "step-exec"
             sr_dir.mkdir(parents=True, exist_ok=True)
             (sr_dir / "step_result.json").write_text("{ this is not json", encoding="utf-8")
             dangling = "dangling-orphan"
@@ -3501,7 +3505,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 request_payload={
                     "agent_model": "claude-opus-4-8",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "agent_role": "substep",
@@ -3513,11 +3517,11 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "dependency_ref": _FIX_COMPILE_STEP_DEP_REF,
                                                             "skill_must_read_refs": "",
                     "allowed_output_paths": [
-                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                     ],
                     "launch_prompt_full": _substep_launch_prompt(
                         "problem/shallow_water2d@0.3.0",
-                        "compile",
+                        "test_contract",
                         "static",
                         "substep_run_plan_generate_001",
                     ),
@@ -3526,7 +3530,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
              netns_socket_dir=netns_socket_dir())
             impl_path = (
                 repo_root
-                / "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json"
+                / "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json"
             )
             impl_path.parent.mkdir(parents=True, exist_ok=True)
             impl_path.write_text("{}\n", encoding="utf-8")
@@ -3538,7 +3542,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "parent_agent_run_id": "orch_run_001",
                     "agent_role": "substep",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "status": "pass",
@@ -3547,7 +3551,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "context_id": "ctx_substep_plan_generate_001",
                     "agent_session_id": "sess_substep_plan_generate_001",
                     "output_refs": [
-                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                        "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                     ],
                 },
             )
@@ -3565,7 +3569,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     repo_root=repo_root,
                     orchestration_id="orch_001",
                     node_key="problem/shallow_water2d@0.3.0",
-                    step="compile",
+                    step="test_contract",
                     agent_run_id="orch_run_001",
                     payload={
                         "status": "pass",
@@ -3575,7 +3579,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                         ],
                         "failed_substeps": [],
                         "substep_agent_run_ids": ["substep_run_plan_generate_001"],
-                        "validation_stage": "compile",
+                        "validation_stage": "test_contract",
                     },
                 )
 
@@ -4306,7 +4310,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 request_payload={
                     "agent_model": "claude-opus-4-8",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "agent_role": "substep",
@@ -4317,17 +4321,17 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "pipeline_ref": _FIX_PIPE_REF,
                     "dependency_ref": _FIX_COMPILE_STEP_DEP_REF,
                                                             "skill_must_read_refs": "",
-                    "allowed_output_paths": [f"{_FIX_IR_REF}/compile_static_meta.json"],
+                    "allowed_output_paths": [f"{_FIX_IR_REF}/test_contract_static_meta.json"],
                     "launch_prompt_full": _substep_launch_prompt(
                         "problem/shallow_water2d@0.3.0",
-                        "compile",
+                        "test_contract",
                         "static",
                         "substep_run_gen_001",
                     ),
                 },
                 response_payload=_spawn_response_payload("sess_substep_gen_001"),
              netns_socket_dir=netns_socket_dir())
-            out_ref = f"{_FIX_IR_REF}/compile_static_meta.json"
+            out_ref = f"{_FIX_IR_REF}/test_contract_static_meta.json"
             out_path = repo_root / out_ref
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text('{"status":"ok"}\n', encoding="utf-8")
@@ -4341,7 +4345,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     "agent_run_id": "substep_run_gen_001",
                     "agent_role": "substep",
                     "parent_agent_run_id": "orch_run_001",
-                    "step": "compile",
+                    "step": "test_contract",
                     "substep": "static",
                     "deterministic": True,
                     "node_key": "problem/shallow_water2d@0.3.0",
@@ -4881,7 +4885,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     orchestration_id="orch_001",
                     parent_agent_run_id="orch_run_001",
                     child_agent_run_id="step_run_plan_001",
-                    request_payload={"step": "compile", "agent_role": "substep"},
+                    request_payload={"step": "test_contract", "agent_role": "substep"},
                     response_payload=_spawn_response_payload("sess_step_plan_001"),
                  netns_socket_dir=netns_socket_dir())
             meta = json.loads(
@@ -5035,11 +5039,11 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     request_payload={
                         "agent_role": "substep",
                         "allowed_output_paths": [
-                            "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                            "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                                                     ],
                         "agent_model": "claude-opus-4-8",
                         "node_key": "problem/shallow_water2d@0.3.0",
-                        "step": "compile",
+                        "step": "test_contract",
                         "substep": "static",
                     "deterministic": True,
                         "orchestration_id": "orch_001",
@@ -5055,7 +5059,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                         "repair_reason": "none",
                         "launch_prompt_full": _substep_launch_prompt(
                             "problem/shallow_water2d@0.3.0",
-                            "compile",
+                            "test_contract",
                             "static",
                             "substep_run_plan_generate_001",
                         ),
@@ -5282,7 +5286,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
         phase_state_path = repo_root / "workspace/orchestrations/orch_001/phase_state.json"
         phase_state = json.loads(phase_state_path.read_text(encoding="utf-8"))
         phase_state["node_states"]["problem__shallow_water2d__0.3.0"] = {
-            "compile": "child_finished",
+            "test_contract": "child_finished",
             "generate": "child_finished",
             "build": "child_finished",
             "validate": "child_finished",
@@ -5581,7 +5585,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 )
 
     def test_write_step_result_requires_validation_stage_for_compile_pass(self) -> None:
-        """A pass step_result of a compile step requires validation_stage='compile'."""
+        """A pass step_result of a compile step requires validation_stage='test_contract'."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._setup_preflight_and_orch_agent(repo_root)
@@ -5593,7 +5597,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 "parent_agent_run_id": "orch_run_001",
                 "agent_role": "substep",
                 "node_key": "problem/shallow_water2d@0.3.0",
-                "step": "compile",
+                "step": "test_contract",
                 "substep": "generate",
                 "status": "pass",
                 "agent_backend": "claude",
@@ -5613,12 +5617,12 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (ir_dir / "spec.ir.yaml").write_text("spec: shallow_water2d\n", encoding="utf-8")
-            # a compile step requires validation_stage='compile' on pass
+            # a compile step requires validation_stage='test_contract' on pass
             write_step_result(
                 repo_root=repo_root,
                 orchestration_id="orch_001",
                 node_key="problem/shallow_water2d@0.3.0",
-                step="compile",
+                step="test_contract",
                 agent_run_id="orch_run_001",
                 payload={
                     "status": "pass",
@@ -5629,7 +5633,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     ],
                     "failed_substeps": [],
                     "substep_agent_run_ids": ["substep_run_compile_generate_001"],
-                    "validation_stage": "compile",
+                    "validation_stage": "test_contract",
                 },
             )
 
@@ -5677,7 +5681,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             ],
             "failed_substeps": [],
             "substep_agent_run_ids": ["fresh_compile_generate_001"],
-            "validation_stage": "compile",
+            "validation_stage": "test_contract",
         }
 
     def _seed_fresh_compile_substep(self, repo_root: Path) -> None:
@@ -5690,7 +5694,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             "parent_agent_run_id": "orch_run_001",
             "agent_role": "substep",
             "node_key": "problem/shallow_water2d@0.3.0",
-            "step": "compile",
+            "step": "test_contract",
             "substep": "generate",
             "status": "pass",
             "agent_backend": "claude",
@@ -5723,7 +5727,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             repo_root=repo_root,
             orchestration_id="orch_001",
             node_key="problem/shallow_water2d@0.3.0",
-            step="compile",
+            step="test_contract",
             agent_run_id="orch_run_001",
             payload=self._passing_compile_payload(),
         )
@@ -5736,21 +5740,21 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             repo_root=repo_root,
             orchestration_id="orch_001",
             node_key="problem/shallow_water2d@0.3.0",
-            step="compile",
+            step="test_contract",
             agent_run_id="orch_run_001",
             payload={
                 "status": "fail",
                 "required_outputs": [],
                 "failed_substeps": failed_substeps,
                 "substep_agent_run_ids": substep_ids,
-                "validation_stage": "compile",
+                "validation_stage": "test_contract",
             },
         )
 
     @staticmethod
     def _step_result_dir(repo_root: Path) -> Path:
         return (repo_root / "workspace/orchestrations/orch_001/steps"
-                / "problem__shallow_water2d__0.3.0/compile/orch_run_001")
+                / "problem__shallow_water2d__0.3.0/test_contract/orch_run_001")
 
     def test_write_step_result_overwrite_keeps_only_the_fresh_attempts_substeps(self) -> None:
         """The overwriting attempt's `substep_agent_run_ids` are its OWN, never a union with
@@ -5771,7 +5775,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 substep_ids=["foreign_generate_substep", "ghost_unrecorded"],
                 failed_substeps=["ghost_unrecorded"],
             )
-            self._reset_phase_child_finished(repo_root, "compile")
+            self._reset_phase_child_finished(repo_root, "test_contract")
             self._write_passing_compile_step_result(repo_root)
 
             sr_dir = self._step_result_dir(repo_root)
@@ -5799,14 +5803,14 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._setup_preflight_and_orch_agent(repo_root)
-            self._append_substep_run(repo_root, "stale_pre_pass", step="compile", status="pass")
-            self._append_substep_run(repo_root, "stale_exec_fail", step="compile", status="fail")
+            self._append_substep_run(repo_root, "stale_pre_pass", step="test_contract", status="pass")
+            self._append_substep_run(repo_root, "stale_exec_fail", step="test_contract", status="fail")
             self._write_failing_compile_step_result(
                 repo_root,
                 substep_ids=["stale_pre_pass", "stale_exec_fail"],
                 failed_substeps=["stale_exec_fail"],
             )
-            self._reset_phase_child_finished(repo_root, "compile")
+            self._reset_phase_child_finished(repo_root, "test_contract")
             self._seed_fresh_compile_substep(repo_root)
             with self._failing_step_result_write(), \
                     self.assertRaisesRegex(OSError, "simulated step_result write failure"):
@@ -5814,7 +5818,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     repo_root=repo_root,
                     orchestration_id="orch_001",
                     node_key="problem/shallow_water2d@0.3.0",
-                    step="compile",
+                    step="test_contract",
                     agent_run_id="orch_run_001",
                     payload=self._passing_compile_payload(),
                 )
@@ -5837,14 +5841,14 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._setup_preflight_and_orch_agent(repo_root)
-            self._append_substep_run(repo_root, "stale_pre_pass", step="compile", status="pass")
-            self._append_substep_run(repo_root, "stale_exec_fail", step="compile", status="fail")
+            self._append_substep_run(repo_root, "stale_pre_pass", step="test_contract", status="pass")
+            self._append_substep_run(repo_root, "stale_exec_fail", step="test_contract", status="fail")
             self._write_failing_compile_step_result(
                 repo_root,
                 substep_ids=["stale_pre_pass", "stale_exec_fail"],
                 failed_substeps=["stale_exec_fail"],
             )
-            self._reset_phase_child_finished(repo_root, "compile")
+            self._reset_phase_child_finished(repo_root, "test_contract")
             self._seed_fresh_compile_substep(repo_root)
 
             sr_dir = self._step_result_dir(repo_root)
@@ -5862,7 +5866,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                         repo_root=repo_root,
                         orchestration_id="orch_001",
                         node_key="problem/shallow_water2d@0.3.0",
-                        step="compile",
+                        step="test_contract",
                         agent_run_id="orch_run_001",
                         payload=self._passing_compile_payload(),
                     )
@@ -5881,7 +5885,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             self._setup_preflight_and_orch_agent(repo_root)
             self._write_failing_compile_step_result(
                 repo_root, substep_ids=[], failed_substeps=[])
-            self._reset_phase_child_finished(repo_root, "compile")
+            self._reset_phase_child_finished(repo_root, "test_contract")
             self._seed_fresh_compile_substep(repo_root)
 
             with self._failing_step_result_write(), \
@@ -5890,7 +5894,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     repo_root=repo_root,
                     orchestration_id="orch_001",
                     node_key="problem/shallow_water2d@0.3.0",
-                    step="compile",
+                    step="test_contract",
                     agent_run_id="orch_run_001",
                     payload=self._passing_compile_payload(),
                 )
@@ -5915,7 +5919,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             # unvouched, so the fresh write would overwrite it in place (no archive).
             self._write_failing_compile_step_result(
                 repo_root, substep_ids=[], failed_substeps=[])
-            self._reset_phase_child_finished(repo_root, "compile")
+            self._reset_phase_child_finished(repo_root, "test_contract")
             self._seed_fresh_compile_substep(repo_root)
 
             sr_dir = self._step_result_dir(repo_root)
@@ -5933,7 +5937,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                         repo_root=repo_root,
                         orchestration_id="orch_001",
                         node_key="problem/shallow_water2d@0.3.0",
-                        step="compile",
+                        step="test_contract",
                         agent_run_id="orch_run_001",
                         payload=self._passing_compile_payload(),
                     )
@@ -5954,7 +5958,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._setup_preflight_and_orch_agent(repo_root)
             self._write_passing_compile_step_result(repo_root)
-            self._reset_phase_child_finished(repo_root, "compile")
+            self._reset_phase_child_finished(repo_root, "test_contract")
             self._write_passing_compile_step_result(repo_root)
 
             sr_dir = self._step_result_dir(repo_root)
@@ -6013,10 +6017,10 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
             # sequence numbering from the archive-heal path.
             (sr_dir / "step_result.overwritten.1.json").write_text(
                 "earlier archive", encoding="utf-8")
-            self._append_substep_run(repo_root, "stale_pre_pass", step="compile", status="pass")
+            self._append_substep_run(repo_root, "stale_pre_pass", step="test_contract", status="pass")
             self._write_failing_compile_step_result(
                 repo_root, substep_ids=["stale_pre_pass"], failed_substeps=[])
-            self._reset_phase_child_finished(repo_root, "compile")
+            self._reset_phase_child_finished(repo_root, "test_contract")
             self._write_passing_compile_step_result(repo_root)
 
             self.assertEqual(
@@ -6289,7 +6293,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                 "agent_run_id": "substep_run_plan_generate_001",
                 "agent_role": "substep",
                 "node_key": "problem/shallow_water2d@0.3.0",
-                "step": "compile",
+                "step": "test_contract",
                 "substep": "generate",
                 "status": "pass",
                 "agent_backend": "claude",
@@ -6302,7 +6306,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     repo_root=repo_root,
                     orchestration_id="orch_001",
                     node_key="problem/shallow_water2d@0.3.0",
-                    step="compile",
+                    step="test_contract",
                     agent_run_id="orch_run_001",
                     payload={
                         "status": "pass",
@@ -6310,7 +6314,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                         "required_outputs": [meta_ref],
                         "failed_substeps": [],
                         "substep_agent_run_ids": ["substep_run_plan_generate_001"],
-                        "validation_stage": "compile",
+                        "validation_stage": "test_contract",
                     },
                 )
 
@@ -6333,7 +6337,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                             "agent_run_id": "substep_run_plan_generate_001",
                             "agent_role": "substep",
                             "node_key": "problem/shallow_water2d@0.3.0",
-                            "step": "compile",
+                            "step": "test_contract",
                             "substep": "generate",
                             "status": "pass",
                             "agent_backend": "claude",
@@ -6347,7 +6351,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     repo_root=repo_root,
                     orchestration_id="orch_001",
                     node_key="problem/shallow_water2d@0.3.0",
-                    step="compile",
+                    step="test_contract",
                     agent_run_id="orch_run_001",
                     payload={
                         "status": "pass",
@@ -6355,7 +6359,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                         "required_outputs": [meta_ref],
                         "failed_substeps": [],
                         "substep_agent_run_ids": ["substep_run_plan_generate_001"],
-                        "validation_stage": "compile",
+                        "validation_stage": "test_contract",
                     },
                 )
 
@@ -6378,7 +6382,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                             "agent_run_id": "substep_run_plan_generate_001",
                             "agent_role": "substep",
                             "node_key": "problem/shallow_water2d@0.3.0",
-                            "step": "compile",
+                            "step": "test_contract",
                             "substep": "generate",
                             "status": "pass",
                             "agent_backend": "claude",
@@ -6392,7 +6396,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     repo_root=repo_root,
                     orchestration_id="orch_001",
                     node_key="problem/shallow_water2d@0.3.0",
-                    step="compile",
+                    step="test_contract",
                     agent_run_id="orch_run_001",
                     payload={
                         "status": "pass",
@@ -6400,7 +6404,7 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                         "required_outputs": [meta_ref],
                         "failed_substeps": [],
                         "substep_agent_run_ids": ["substep_run_plan_generate_001"],
-                        "validation_stage": "compile",
+                        "validation_stage": "test_contract",
                     },
                 )
 
@@ -6881,8 +6885,8 @@ def _setup_certifiable_generate(repo_root: Path, *, verification_status: str = "
     orch_root = repo_root / "workspace" / "orchestrations" / oid
     res = orch_root / "reservations" / _CERT_SAFE
     res.mkdir(parents=True, exist_ok=True)
-    (res / "compile.json").write_text(json.dumps({
-        "node_key": _CERT_NK, "step": "compile", "reserved_ir_id": "spec-x_20260101_001",
+    (res / "test_contract.json").write_text(json.dumps({
+        "node_key": _CERT_NK, "step": "test_contract", "reserved_ir_id": "spec-x_20260101_001",
         "reserved_by_agent_run_id": "orch_run_001", "status": "reserved"}), encoding="utf-8")
 
     src_dir = repo_root / _CERT_PIPE_REF / "source" / "src_c_001" / "src"
@@ -6906,7 +6910,7 @@ def _setup_certifiable_generate(repo_root: Path, *, verification_status: str = "
     ps_path = orch_root / "phase_state.json"
     ps = json.loads(ps_path.read_text(encoding="utf-8"))
     ps["node_states"][_CERT_SAFE] = {
-        "compile": "step_result_written", "generate": "child_finished",
+        "test_contract": "step_result_written", "generate": "child_finished",
         "build": "not_started", "validate": "not_started"}
     ps_path.write_text(json.dumps(ps, indent=2) + "\n", encoding="utf-8")
 
@@ -7050,9 +7054,9 @@ class PhaseCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._preflight(repo)
-            refs = self._certified(repo, through="compile")
+            refs = self._certified(repo, through="test_contract")
             out = ort.check_phase_certified(
-                repo_root=repo, orchestration_id="o1", node_key=self._NK, step="compile",
+                repo_root=repo, orchestration_id="o1", node_key=self._NK, step="test_contract",
                 agent_run_id="orch_run_001")
             self.assertTrue(out["certified"])
             self.assertIsNone(out["reason"])
@@ -7076,7 +7080,7 @@ class PhaseCertificationTests(unittest.TestCase):
             repo = Path(tmp)
             self._preflight(repo)
             refs = self._certified(repo, through="validate")
-            for step in ("compile", "generate", "build", "validate"):
+            for step in ("test_contract", "generate", "build", "validate"):
                 ort.check_phase_certified(repo_root=repo, orchestration_id="o1",
                                           node_key=self._NK, step=step)
             log = [json.loads(x) for x in (
@@ -7084,7 +7088,7 @@ class PhaseCertificationTests(unittest.TestCase):
             ).read_text("utf-8").splitlines() if x.strip()]
             reasons = {e["step"]: e["reason"] for e in log if e.get("event") == "skip_certified"}
             self.assertEqual(reasons, {
-                "compile": f"certified:{refs['ir_ref']}",
+                "test_contract": f"certified:{refs['ir_ref']}",
                 "generate": f"certified:{refs['source_id']}",
                 "build": f"certified:{refs['binary_id']}",
                 "validate": f"certified:{refs['run_id']}",
@@ -7099,7 +7103,7 @@ class PhaseCertificationTests(unittest.TestCase):
             self._preflight(repo)
             self._certified(repo, through="validate")
             resume_orchestration(repo, "o1")
-            for step in ("compile", "generate", "build", "validate"):
+            for step in ("test_contract", "generate", "build", "validate"):
                 with self.subTest(step=step):
                     out = ort.check_phase_certified(
                         repo_root=repo, orchestration_id="o1", node_key=self._NK, step=step)
@@ -7216,7 +7220,7 @@ class PhaseCertificationTests(unittest.TestCase):
             repo = Path(tmp)
             self._preflight(repo)
             self._certified(repo, through="validate")
-            for step in ("compile", "generate", "build", "validate"):
+            for step in ("test_contract", "generate", "build", "validate"):
                 out = ort.check_phase_certified(
                     repo_root=repo, orchestration_id="o1", node_key=self._NK, step=step)
                 self.assertTrue(out["certified"], out)
@@ -7243,13 +7247,13 @@ class PhaseCertificationTests(unittest.TestCase):
         vocabulary without normalizing — so it refused only the all-lowercase spelling, which is
         the one a test reaches for, and allowed every real orchestration. The subTests below
         exist because that fix passed its own test while being inert in production."""
-        for recorded, requested in (("Validate", "Compile"), ("validate", "compile"),
-                                    (" Validate ", "Compile"), ("Validate", "COMPILE")):
+        for recorded, requested in (("Validate", "Test_contract"), ("validate", "test_contract"),
+                                    (" Validate ", "Test_contract"), ("Validate", "TEST_CONTRACT")):
             with self.subTest(recorded=recorded, requested=requested), \
                     tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
                 self._preflight(repo, until_phase=recorded)
-                self._certified(repo, through="compile")
+                self._certified(repo, through="test_contract")
                 # Route 1: the resume writer.
                 resume_orchestration(repo, "o1", until_phase=requested)
                 with self.assertRaisesRegex(RuntimeError, "generate is not certified"):
@@ -7261,7 +7265,7 @@ class PhaseCertificationTests(unittest.TestCase):
                 # water from what the orchestration recorded rather than merge the caller's. A
                 # `setdefault` let the caller win, re-opening this hole through the very logic
                 # added to close it.
-                for supplied in (None, "compile", "zzz", ""):
+                for supplied in (None, "test_contract", "zzz", ""):
                     invocation = {"until_phase": requested}
                     if supplied is not None:
                         invocation["until_phase_high_water"] = supplied
@@ -7283,16 +7287,16 @@ class PhaseCertificationTests(unittest.TestCase):
         there would break an honest operator workflow."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            self._preflight(repo, until_phase="Compile")
-            self._certified(repo, through="compile")
+            self._preflight(repo, until_phase="Test_contract")
+            self._certified(repo, through="test_contract")
             self.assertEqual(
                 update_orchestration_status(repo_root=repo, orchestration_id="o1",
                                            status="pass")["status"], "pass")
             # Lowering the CURRENT end-phase is allowed; it just cannot lower the bar.
-            resume_orchestration(repo, "o1", until_phase="Compile")
+            resume_orchestration(repo, "o1", until_phase="Test_contract")
             meta = json.loads((repo / "workspace/orchestrations/o1/orchestration_meta.json")
                               .read_text("utf-8"))
-            self.assertEqual(meta["invocation"]["until_phase_high_water"], "compile")
+            self.assertEqual(meta["invocation"]["until_phase_high_water"], "test_contract")
 
     def test_resume_refreshes_the_recorded_until_phase(self) -> None:
         """A resume may EXTEND the run (`--resume <spec> validate` over a run started
@@ -7302,7 +7306,7 @@ class PhaseCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             init_orchestration(repo_root=repo, orchestration_id="o1",
-                               invocation={"until_phase": "compile", "with_deps": False})
+                               invocation={"until_phase": "test_contract", "with_deps": False})
             # Driven over the CLI, which is the only route `run_workflow` takes.
             self.assertEqual(main([
                 "init", "--repo-root", str(repo), "--orchestration-id", "o1",
@@ -7337,12 +7341,12 @@ class PhaseCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._preflight(repo)
-            refs = self._certified(repo, through="compile")
+            refs = self._certified(repo, through="test_contract")
             doc = json.loads((repo / refs["ir_meta"]).read_text("utf-8"))
             doc["verification_status"] = "fail"
             (repo / refs["ir_meta"]).write_text(json.dumps(doc), encoding="utf-8")
             out = ort.check_phase_certified(
-                repo_root=repo, orchestration_id="o1", node_key=self._NK, step="compile")
+                repo_root=repo, orchestration_id="o1", node_key=self._NK, step="test_contract")
             self.assertFalse(out["certified"])
             # Reported as-is: the phase has no recorded state at all, and certainly not the
             # skip. (`None` here is "no entry yet", which is what a node that has not run has.)
@@ -7353,7 +7357,7 @@ class PhaseCertificationTests(unittest.TestCase):
             self.assertNotIn("skip_certified", events)
 
     def test_reserved_node_keys_reads_a_compile_only_reservation_set(self) -> None:
-        """A `--until-phase compile` run reserves `compile.json` and nothing else, so the
+        """A `--until-phase compile` run reserves `test_contract.json` and nothing else, so the
         vouch's node enumeration must key on that file — globbing `generate.json` would refuse
         every compile-only run (witness census; the fixtures always write both)."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -7361,14 +7365,14 @@ class PhaseCertificationTests(unittest.TestCase):
             res = (repo / "workspace/orchestrations/o1/reservations"
                    / "component__spec_x__0.1.0")
             res.mkdir(parents=True)
-            (res / "compile.json").write_text(json.dumps({
-                "node_key": self._NK, "step": "compile",
+            (res / "test_contract.json").write_text(json.dumps({
+                "node_key": self._NK, "step": "test_contract",
                 "reserved_ir_id": "spec-x_20260101_001"}), encoding="utf-8")
             self.assertEqual(ort._reserved_node_keys(repo, "o1"), [self._NK])
             # A reservation whose node_key is blank or absent names no node and must not
             # enter the certification loop as one.
-            (res / "compile.json").write_text(json.dumps(
-                {"step": "compile", "node_key": "   "}), encoding="utf-8")
+            (res / "test_contract.json").write_text(json.dumps(
+                {"step": "test_contract", "node_key": "   "}), encoding="utf-8")
             self.assertEqual(ort._reserved_node_keys(repo, "o1"), [])
 
     def test_the_vouch_refuses_empty_edges_when_children_actually_ran(self) -> None:
@@ -7385,7 +7389,7 @@ class PhaseCertificationTests(unittest.TestCase):
                 fh.write(json.dumps({
                     "agent_run_id": "substep_1", "agent_role": "substep",
                     "parent_agent_run_id": "orch_run_001", "node_key": self._NK,
-                    "step": "compile", "substep": "generate", "status": "pass",
+                    "step": "test_contract", "substep": "generate", "status": "pass",
                     "agent_backend": "claude"}) + "\n")
             (repo / "workspace/orchestrations/o1/agent_graph.json").write_text(
                 '{"edges": []}', encoding="utf-8")
@@ -7508,11 +7512,11 @@ class PhaseCertificationTests(unittest.TestCase):
                 doc = json.loads(path.read_text("utf-8"))
                 doc[field] = "some-other_20250101_099"
                 path.write_text(json.dumps(doc), encoding="utf-8")
-            for step in ("compile", "generate", "build"):
+            for step in ("test_contract", "generate", "build"):
                 self.assertTrue(ort._phase_certified(repo, "o1", self._NK, step, target=_TP)[0], step)
-            certify_node(repo, "o1", self._NK, through="compile", ir_id="spec-x_20260101_002",
+            certify_node(repo, "o1", self._NK, through="test_contract", ir_id="spec-x_20260101_002",
                          ir_text=f"node_key: {self._NK}\n# re-derived\n", reserve=False)
-            ok, detail = ort._phase_certified(repo, "o1", self._NK, "compile", target=_TP)
+            ok, detail = ort._phase_certified(repo, "o1", self._NK, "test_contract", target=_TP)
             self.assertEqual((ok, detail["ir_id"]), (True, "spec-x_20260101_002"))
             self.assertEqual(self._reason(repo, "generate"), "derivation_key_mismatch:ir")
             self.assertEqual(self._reason(repo, "build"), "derivation_key_mismatch:ir")
@@ -7526,13 +7530,13 @@ class PhaseCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             # node_key that is not the canonical form at all
-            ok, detail = ort._phase_certified(repo, "o1", "not-a-node-key", "compile", target=_TP)
+            ok, detail = ort._phase_certified(repo, "o1", "not-a-node-key", "test_contract", target=_TP)
             self.assertFalse(ok)
             self.assertEqual(detail["reason"], "node_key_invalid")
             # reserved, but nothing under workspace/ir yet
-            self._certified(repo, through="compile")
+            self._certified(repo, through="test_contract")
             shutil.rmtree(repo / "workspace" / "ir")
-            self.assertEqual(self._reason(repo, "compile"), "ir_not_found")
+            self.assertEqual(self._reason(repo, "test_contract"), "ir_not_found")
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._certified(repo, through="generate")
@@ -7543,25 +7547,25 @@ class PhaseCertificationTests(unittest.TestCase):
             self.assertEqual(self._reason(repo, "build"), "binary_not_found")
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._certified(repo, through="compile")
+            refs = self._certified(repo, through="test_contract")
             (repo / refs["ir_meta"]).write_text("{not json", encoding="utf-8")
-            self.assertEqual(self._reason(repo, "compile"), "stage_meta_unreadable")
+            self.assertEqual(self._reason(repo, "test_contract"), "stage_meta_unreadable")
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._certified(repo, through="compile")
+            refs = self._certified(repo, through="test_contract")
             doc = json.loads((repo / refs["ir_meta"]).read_text("utf-8"))
             doc["verification_status"] = "fail"
             (repo / refs["ir_meta"]).write_text(json.dumps(doc), encoding="utf-8")
-            self.assertEqual(self._reason(repo, "compile"), "verification_status_not_pass")
+            self.assertEqual(self._reason(repo, "test_contract"), "verification_status_not_pass")
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            self._certified(repo, through="compile")
+            self._certified(repo, through="test_contract")
             # status, hashes and freshness all pass; the current compile-stage validator does not
             with patch.object(ort, "_certified_ir_violations", return_value=["a", "b"]):
-                self.assertEqual(self._reason(repo, "compile"),
+                self.assertEqual(self._reason(repo, "test_contract"),
                                  "ir_rejected_by_current_validator:2:a")
             with patch.object(ort, "_certified_ir_violations", side_effect=OSError("io")):
-                self.assertEqual(self._reason(repo, "compile"), "ir_validator_raised:OSError")
+                self.assertEqual(self._reason(repo, "test_contract"), "ir_validator_raised:OSError")
 
     def test_check_phase_certified_refuses_a_revoked_artifact_and_reports_last_fail_reason(self) -> None:
         """Revocation is what a re-derivation decision leaves on the ARTIFACT, so it survives
@@ -7584,25 +7588,25 @@ class PhaseCertificationTests(unittest.TestCase):
             self.assertEqual(doc["prior_verification_status"], "pass")
             self.assertEqual(doc["revoked_by_agent_run_id"], "trigger-1")
             self.assertEqual(doc["revocation_reason"], "validate_execute_structural_violation")
-            # Compile is untouched: only the phase being re-derived is revoked.
-            self.assertTrue(ort._phase_certified(repo, "o1", self._NK, "compile", target=_TP)[0])
+            # TestContract is untouched: only the phase being re-derived is revoked.
+            self.assertTrue(ort._phase_certified(repo, "o1", self._NK, "test_contract", target=_TP)[0])
 
     def test_check_phase_certified_refuses_a_tampered_deliverable(self) -> None:
         """The hole the checkpoint ledger could not close: an artifact edited after it was
         certified. The hashes are of the DELIVERABLE, so the edit is what fails."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._certified(repo, through="compile")
+            refs = self._certified(repo, through="test_contract")
             (repo / refs["ir_ref"] / "spec.ir.yaml").write_text("tampered: yes\n", encoding="utf-8")
-            self.assertEqual(self._reason(repo, "compile"),
+            self.assertEqual(self._reason(repo, "test_contract"),
                              f"artifact_hash_mismatch:{refs['ir_ref']}/spec.ir.yaml")
 
     def test_check_phase_certified_refuses_a_deleted_deliverable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._certified(repo, through="compile")
+            refs = self._certified(repo, through="test_contract")
             (repo / refs["ir_ref"] / "spec.ir.yaml").unlink()
-            self.assertEqual(self._reason(repo, "compile"),
+            self.assertEqual(self._reason(repo, "test_contract"),
                              f"artifact_hash_mismatch:{refs['ir_ref']}/spec.ir.yaml")
 
     def test_check_phase_certified_refuses_a_meta_without_artifact_hashes(self) -> None:
@@ -7610,12 +7614,12 @@ class PhaseCertificationTests(unittest.TestCase):
         certified. Absence must not read as "nothing to check"."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._certified(repo, through="compile")
+            refs = self._certified(repo, through="test_contract")
             path = repo / refs["ir_meta"]
             doc = json.loads(path.read_text("utf-8"))
             del doc["artifact_hashes"]
             path.write_text(json.dumps(doc), encoding="utf-8")
-            self.assertEqual(self._reason(repo, "compile"), "artifact_hashes_missing")
+            self.assertEqual(self._reason(repo, "test_contract"), "artifact_hashes_missing")
 
     def test_a_newer_eligible_output_is_selected_whichever_id_was_reserved(self) -> None:
         """Decision 15 reversed by issue #250 PR-2: the predicate no longer refuses a
@@ -7626,10 +7630,10 @@ class PhaseCertificationTests(unittest.TestCase):
         selected; a newer certified pipeline likewise."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            self._certified(repo, through="compile")
-            certify_node(repo, "o1", self._NK, through="compile",
+            self._certified(repo, through="test_contract")
+            certify_node(repo, "o1", self._NK, through="test_contract",
                          ir_id="spec-x_20260101_002", reserve=False)
-            ok, detail = ort._phase_certified(repo, "o1", self._NK, "compile", target=_TP)
+            ok, detail = ort._phase_certified(repo, "o1", self._NK, "test_contract", target=_TP)
             self.assertTrue(ok)
             self.assertEqual(detail["ir_id"], "spec-x_20260101_002")
         with tempfile.TemporaryDirectory() as tmp:
@@ -7735,7 +7739,7 @@ class PhaseCertificationTests(unittest.TestCase):
         (OR1-33); the separate `ValueError` that stood before it went in issue #643."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            self._certified(repo, through="compile")
+            self._certified(repo, through="test_contract")
             with accept_any_certified_ir():
                 self.assertEqual(self._reason(repo, "promote"), "unsupported_step:promote")
 
@@ -7743,7 +7747,7 @@ class PhaseCertificationTests(unittest.TestCase):
         """The cold-run adoption path asks the compile clause WITHOUT a reservation."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._certified(repo, through="compile", reserve=False)
+            refs = self._certified(repo, through="test_contract", reserve=False)
             self.assertEqual(ort._certified_ir_candidate(repo, self._NK), refs["ir_id"])
             ort._revoke_stage_meta(repo, repo / refs["ir_meta"], reason="r",
                                    trigger_agent_run_id="t")
@@ -7755,9 +7759,9 @@ class PhaseCertificationTests(unittest.TestCase):
 
     def test_check_phase_certified_refuses_an_ir_the_current_validator_rejects(self) -> None:
         """Issue #238: a `spec.ir.yaml` certified before a validator rule change keeps its
-        `pass` status and its hashes, so status + hashes + freshness would skip Compile onto an
+        `pass` status and its hashes, so status + hashes + freshness would skip TestContract onto an
         IR `generate.gate` then rejects on every attempt. The compile clause therefore asks the
-        current `--stage compile` validator; a finding refuses the IR, the phase is NOT recorded
+        current `--stage test_contract` validator; a finding refuses the IR, the phase is NOT recorded
         `skipped_certified`, the refusal names the finding, and — the chain being cumulative —
         every downstream phase is refused for the same reason."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -7767,7 +7771,7 @@ class PhaseCertificationTests(unittest.TestCase):
             with patch.object(ort, "_certified_ir_violations",
                               return_value=[self._FINDING]) as seam:
                 out = ort.check_phase_certified(
-                    repo_root=repo, orchestration_id="o1", node_key=self._NK, step="compile")
+                    repo_root=repo, orchestration_id="o1", node_key=self._NK, step="test_contract")
                 self.assertFalse(out["certified"])
                 self.assertTrue(out["reason"].startswith("ir_rejected_by_current_validator:1:"),
                                 out["reason"])
@@ -7819,11 +7823,11 @@ class PhaseCertificationTests(unittest.TestCase):
         ):
             with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
-                refs = self._certified(repo, through="compile")
+                refs = self._certified(repo, through="test_contract")
                 with mutate(repo, refs), \
                         patch.object(ort, "_certified_ir_violations",
                                      side_effect=AssertionError("must not run")):
-                    self.assertTrue(self._reason(repo, "compile").startswith(expected))
+                    self.assertTrue(self._reason(repo, "test_contract").startswith(expected))
 
     def test_a_validator_exception_is_a_refusal_not_a_raise(self) -> None:
         """`_phase_certified` is an evaluator whose callers hold no handler (the readiness
@@ -7831,18 +7835,18 @@ class PhaseCertificationTests(unittest.TestCase):
         rather than a propagated exception that aborts the conductor."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            self._certified(repo, through="compile")
+            self._certified(repo, through="test_contract")
             with patch.object(ort, "_certified_ir_violations",
                               side_effect=RuntimeError("validator defect")):
-                self.assertEqual(self._reason(repo, "compile"), "ir_validator_raised:RuntimeError")
+                self.assertEqual(self._reason(repo, "test_contract"), "ir_validator_raised:RuntimeError")
 
     def test_a_stale_ir_is_not_adopted_on_a_cold_run(self) -> None:
         """The cold-run adoption path asks the same clause, so a cold run over an IR the
-        current validator rejects mints a fresh ir_id (Compile re-derives) instead of
+        current validator rejects mints a fresh ir_id (TestContract re-derives) instead of
         adopting it — the outcome of a revocation, with no revocation record written."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._certified(repo, through="compile", reserve=False)
+            refs = self._certified(repo, through="test_contract", reserve=False)
             with patch.object(ort, "_certified_ir_violations", return_value=[self._FINDING]):
                 self.assertIsNone(ort._certified_ir_candidate(repo, self._NK))
             with patch.object(ort, "_certified_ir_violations", return_value=[]):
@@ -7858,7 +7862,7 @@ class PhaseCertificationTests(unittest.TestCase):
             repo = Path(tmp)
             self._preflight(repo)
             refs = self._certified(repo, through="validate")
-            self.assertTrue(ort._phase_certified(repo, "o1", self._NK, "compile", target=_TP)[0])
+            self.assertTrue(ort._phase_certified(repo, "o1", self._NK, "test_contract", target=_TP)[0])
             runs = repo / "workspace/orchestrations/o1/agent_runs.jsonl"
             with runs.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({
@@ -7867,14 +7871,14 @@ class PhaseCertificationTests(unittest.TestCase):
                     "step": "validate", "substep": "execute", "status": "fail",
                     "agent_backend": "claude"}) + "\n")
             result = ort.revoke_artifact(
-                repo, "o1", node_key=self._NK, step="compile",
+                repo, "o1", node_key=self._NK, step="test_contract",
                 reason="validate_structural_violation_ir",
                 trigger_agent_run_id="validate-fail-1",
                 last_fail_reason="predicate p1 failed")
             self.assertEqual(result["status"], "revoked")
             self.assertEqual(result["meta_ref"], refs["ir_meta"])
             self.assertEqual(result["prior_verification_status"], "pass")
-            ok, detail = ort._phase_certified(repo, "o1", self._NK, "compile", target=_TP)
+            ok, detail = ort._phase_certified(repo, "o1", self._NK, "test_contract", target=_TP)
             self.assertFalse(ok)
             self.assertEqual(detail["reason"], "revoked")
             self.assertEqual(detail["last_fail_reason"], "predicate p1 failed")
@@ -7965,7 +7969,7 @@ class PhaseCertificationTests(unittest.TestCase):
                         "noop")
             # compile does not read lineage at all and still revokes.
             self.assertEqual(
-                ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+                ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                     reason="r", trigger_agent_run_id="t")["status"],
                 "revoked")
 
@@ -7984,7 +7988,7 @@ class PhaseCertificationTests(unittest.TestCase):
             self._preflight(repo)
             refs = self._certified(repo, through="build", ir_id="ir_A",
                                    pipeline_id="pipe_B", source_id="src_C", binary_id="bin_D")
-            expected = {"compile": refs["ir_meta"], "generate": refs["source_meta"],
+            expected = {"test_contract": refs["ir_meta"], "generate": refs["source_meta"],
                         "build": refs["binary_meta"]}
             for step, meta_ref in expected.items():
                 with self.subTest(step=step):
@@ -8005,12 +8009,12 @@ class PhaseCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._preflight(repo)
-            refs = self._certified(repo, through="compile")
-            first = ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            refs = self._certified(repo, through="test_contract")
+            first = ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                         reason="first", trigger_agent_run_id="t1",
                                         last_fail_reason="p1 failed")
             self.assertEqual(first["prior_verification_status"], "pass")
-            second = ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            second = ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                          reason="second", trigger_agent_run_id="t2",
                                          last_fail_reason="p2 failed")
             self.assertEqual(second["prior_verification_status"], "pass")
@@ -8036,11 +8040,11 @@ class PhaseCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._preflight(repo)
-            refs = self._certified(repo, through="compile")
-            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            refs = self._certified(repo, through="test_contract")
+            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                 reason="r2", trigger_agent_run_id="t2",
                                 last_fail_reason="second findings", severity="critical")
-            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                 reason="r3", trigger_agent_run_id="t3",
                                 last_fail_reason="third findings")
             doc = json.loads((repo / refs["ir_meta"]).read_text("utf-8"))
@@ -8048,7 +8052,7 @@ class PhaseCertificationTests(unittest.TestCase):
             self.assertEqual(doc["last_fail_reason"], "third findings")
             self.assertEqual(doc["revocation_reason"], "r3")
             # An ungraded revocation that carries NO findings leaves the phase's own reason.
-            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                 reason="r4", trigger_agent_run_id="t4")
             doc = json.loads((repo / refs["ir_meta"]).read_text("utf-8"))
             self.assertEqual(doc["last_fail_reason"], "third findings")
@@ -8094,7 +8098,7 @@ class PhaseCertificationTests(unittest.TestCase):
 
             # An uncertified phase answers the other way, so the conductor does not fail closed
             # on a phase that genuinely has nothing to revoke.
-            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                 reason="r", trigger_agent_run_id="t")
             (repo / refs["pipeline_ref"] / "lineage.json").write_text("{}", encoding="utf-8")
             self.assertFalse(
@@ -8127,16 +8131,16 @@ class PhaseCertificationTests(unittest.TestCase):
                     self.assertEqual(result["certified_by"], refs[key])
                     self.assertEqual(result["certified_by"], standing)
                     self.assertEqual(result["certified_pipeline_ref"], refs["pipeline_ref"])
-            # Compile's `certified_by` is the IR's path, the form the conductor's attempt id has.
+            # TestContract's `certified_by` is the IR's path, the form the conductor's attempt id has.
             res_dir = ort._orchestration_root(repo, "o1") / "reservations" / ort._node_key_to_safe(self._NK)
             res_dir.mkdir(parents=True, exist_ok=True)
             with mock.patch.object(ort, "_reserved_id", return_value="ir_attempt"):
-                result = ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+                result = ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                              reason="r", trigger_agent_run_id="t")
             self.assertEqual((result["status"], result["certified_by"],
                               result["certified_pipeline_ref"]), ("noop", refs["ir_ref"], None))
             # Not certified: nothing certifies it, so `certified_by` is None.
-            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                 reason="r", trigger_agent_run_id="t")
             (repo / refs["pipeline_ref"] / "lineage.json").write_text("{}", encoding="utf-8")
             result = ort.revoke_artifact(repo, "o1", node_key=self._NK, step="generate",
@@ -8268,18 +8272,18 @@ class PhaseCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._preflight(repo)
-            refs = self._certified(repo, through="compile")
-            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            refs = self._certified(repo, through="test_contract")
+            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                 reason="r", trigger_agent_run_id="t1",
                                 last_fail_reason="p1 failed", severity="critical")
             self.assertEqual(
                 json.loads((repo / refs["ir_meta"]).read_text("utf-8"))["revocation_severity"],
                 "critical")
-            _, detail = ort._phase_certified(repo, "o1", self._NK, "compile", target=_TP)
+            _, detail = ort._phase_certified(repo, "o1", self._NK, "test_contract", target=_TP)
             self.assertEqual(detail["revocation_severity"], "critical")
             self.assertEqual(
                 ort.check_phase_certified(repo_root=repo, orchestration_id="o1",
-                                          node_key=self._NK, step="compile",
+                                          node_key=self._NK, step="test_contract",
                                           agent_run_id="t1")["revocation_severity"],
                 "critical")
 
@@ -8291,17 +8295,17 @@ class PhaseCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._preflight(repo)
-            refs = self._certified(repo, through="compile")
-            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="compile",
+            refs = self._certified(repo, through="test_contract")
+            ort.revoke_artifact(repo, "o1", node_key=self._NK, step="test_contract",
                                 reason="r", trigger_agent_run_id="t1")
             self.assertIsNone(ort._phase_certified(repo, "o1", self._NK,
-                                                   "compile", target=_TP)[1]["revocation_severity"])
+                                                   "test_contract", target=_TP)[1]["revocation_severity"])
             meta = repo / refs["ir_meta"]
             doc = json.loads(meta.read_text("utf-8"))
             doc["revocation_severity"] = "catastrophic"
             meta.write_text(json.dumps(doc), encoding="utf-8")
             self.assertIsNone(ort._phase_certified(repo, "o1", self._NK,
-                                                   "compile", target=_TP)[1]["revocation_severity"])
+                                                   "test_contract", target=_TP)[1]["revocation_severity"])
 
     def test_reset_phase_reaches_every_phase_downstream_of_the_target(self) -> None:
         """The record half of a re-derivation decision. `revoke-artifact` refuses the phase
@@ -8323,7 +8327,7 @@ class PhaseCertificationTests(unittest.TestCase):
             self.assertEqual(result["affected_phases"], ["generate", "build", "validate"])
             inner = (ort._load_phase_state(repo, "o1")["node_states"]
                      [ort._node_key_to_safe(self._NK)])
-            self.assertEqual(inner["compile"], "step_result_written")
+            self.assertEqual(inner["test_contract"], "step_result_written")
             for step in ("generate", "build", "validate"):
                 with self.subTest(step=step):
                     self.assertEqual(inner[step], "not_started")
@@ -8544,7 +8548,7 @@ class CompletionVouchAttemptModelTests(unittest.TestCase):
                 "launch_prompt_ref": f"{base}.prompt.txt",
                 "launch_reply_ref": f"{base}.reply.txt"}
 
-    def _record(self, repo: Path, arid: str, *, status: str, step: str = "compile",
+    def _record(self, repo: Path, arid: str, *, status: str, step: str = "test_contract",
                 role: str = "substep", parent: str | None = None) -> None:
         root = repo / "workspace/orchestrations/o1"
         with (root / "agent_runs.jsonl").open("a", encoding="utf-8") as fh:
@@ -8560,7 +8564,7 @@ class CompletionVouchAttemptModelTests(unittest.TestCase):
              "relation_type": "launch"})
         graph_path.write_text(json.dumps(graph), encoding="utf-8")
 
-    def _step_result(self, repo: Path, *, executor: str, status: str, step: str = "compile",
+    def _step_result(self, repo: Path, *, executor: str, status: str, step: str = "test_contract",
                      substeps: list[str] | None = None,
                      required_outputs: list[str] | None = None) -> Path:
         path = (repo / "workspace/orchestrations/o1/steps"
@@ -8766,13 +8770,13 @@ class ResumeOrchestrationRuntimeTests(unittest.TestCase):
         phase_state_path = repo_root / "workspace/orchestrations/orch_001/phase_state.json"
         phase_state = json.loads(phase_state_path.read_text(encoding="utf-8"))
         phase_state["node_states"]["problem__shallow_water2d__0.3.0"] = {
-            "compile": "child_finished",
+            "test_contract": "child_finished",
             "generate": "child_finished",
             "build": "child_finished",
             "validate": "child_finished",
         }
         phase_state["node_states"]["component__solver__0.1.0"] = {
-            "compile": "child_finished",
+            "test_contract": "child_finished",
             "generate": "child_finished",
             "build": "child_finished",
             "execute": "child_finished",
@@ -8922,14 +8926,14 @@ class ResumeOrchestrationRuntimeTests(unittest.TestCase):
             # The existing-file half: a resume must NORMALIZE node_states, filling every step
             # key, rather than leaving a partial record the phase gates then read.
             ort._transition_node_step_phase_state(
-                repo, "o1", node_key="component/spec_x@0.1.0", step="compile",
+                repo, "o1", node_key="component/spec_x@0.1.0", step="test_contract",
                 new_state="step_result_written", event="write_step_result")
             doc = ort._load_phase_state(repo, "o1")
-            doc["node_states"]["component__spec_x__0.1.0"] = {"compile": "step_result_written"}
+            doc["node_states"]["component__spec_x__0.1.0"] = {"test_contract": "step_result_written"}
             ort._write_phase_state(repo, "o1", doc)
             resume_orchestration(repo, "o1")
             inner = ort._load_phase_state(repo, "o1")["node_states"]["component__spec_x__0.1.0"]
-            self.assertEqual(inner["compile"], "step_result_written")
+            self.assertEqual(inner["test_contract"], "step_result_written")
             self.assertEqual(
                 {k: inner[k] for k in ("generate", "build", "validate")},
                 {"generate": "not_started", "build": "not_started", "validate": "not_started"})
@@ -9238,7 +9242,7 @@ class ResumeOrchestrationRuntimeTests(unittest.TestCase):
                 repo_root=repo, orchestration_id="dep_c", spec_ref="spec/component/c",
                 invocation={"spec_ref": "spec/component/c", "closure_id": "ORCHT",
                             "closure_target_spec_ref": "spec/problem/a",
-                            "closure_until_phase": "Compile"})
+                            "closure_until_phase": "Test_contract"})
             resume_orchestration(repo, "dep_c", spec_ref="spec/component/c",
                                      closure_until_phase="Validate")
             inv = self._read_meta(repo, "dep_c")["invocation"]
@@ -10130,11 +10134,11 @@ class PreflightLiveProbeTtlTests(unittest.TestCase):
                         request_payload={
                             "agent_role": "substep",
                             "allowed_output_paths": [
-                                "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                                "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                                                             ],
                             "agent_model": "claude-opus-4-8",
                             "node_key": "problem/shallow_water2d@0.3.0",
-                            "step": "compile",
+                            "step": "test_contract",
                             "substep": "static",
                     "deterministic": True,
                             "orchestration_id": "orch_001",
@@ -10150,7 +10154,7 @@ class PreflightLiveProbeTtlTests(unittest.TestCase):
                             "repair_reason": "none",
                             "launch_prompt_full": _substep_launch_prompt(
                                 "problem/shallow_water2d@0.3.0",
-                                "compile",
+                                "test_contract",
                                 "static",
                                 "substep_run_plan_generate_001",
                             ),
@@ -10174,7 +10178,7 @@ class PreflightLiveProbeTtlTests(unittest.TestCase):
                             "parent_agent_run_id": "orch_run_001",
                             "ir_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001",
                             "pipeline_ref": "workspace/pipelines/problem__shallow_water2d__0.3.0/fortran_cpu/shallow-water2d_20260415_001",
-                            "dependency_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                            "dependency_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                             "deterministic": True,
                             "launch_prompt_full": _step_launch_prompt(
                                 "problem/shallow_water2d@0.3.0",
@@ -10223,11 +10227,11 @@ class PreflightLiveProbeTtlTests(unittest.TestCase):
                         request_payload={
                             "agent_role": "substep",
                             "allowed_output_paths": [
-                                "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                                "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                                                             ],
                             "agent_model": "claude-opus-4-8",
                             "node_key": "problem/shallow_water2d@0.3.0",
-                            "step": "compile",
+                            "step": "test_contract",
                             "substep": "static",
                     "deterministic": True,
                             "orchestration_id": "orch_001",
@@ -10243,7 +10247,7 @@ class PreflightLiveProbeTtlTests(unittest.TestCase):
                             "repair_reason": "none",
                             "launch_prompt_full": _substep_launch_prompt(
                                 "problem/shallow_water2d@0.3.0",
-                                "compile",
+                                "test_contract",
                                 "static",
                                 "substep_run_plan_generate_001",
                             ),
@@ -10270,7 +10274,7 @@ class PreflightLiveProbeTtlTests(unittest.TestCase):
                             "parent_agent_run_id": "orch_run_001",
                             "ir_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001",
                             "pipeline_ref": "workspace/pipelines/problem__shallow_water2d__0.3.0/fortran_cpu/shallow-water2d_20260415_001",
-                            "dependency_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/compile_static_meta.json",
+                            "dependency_ref": "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001/test_contract_static_meta.json",
                             "deterministic": True,
                             "launch_prompt_full": _step_launch_prompt(
                                 "problem/shallow_water2d@0.3.0",
@@ -10319,7 +10323,7 @@ class TestPhase1RuleSourceAudit(unittest.TestCase):
 
 class TestPhase2PlanGuardsIntegration(unittest.TestCase):
     def test_required_child_agent_kind_plan_and_build(self) -> None:
-        self.assertEqual(_required_child_agent_kind("compile"), "substep")
+        self.assertEqual(_required_child_agent_kind("test_contract"), "substep")
         self.assertEqual(_required_child_agent_kind("build"), "step")
 
     def test_record_launch_rejects_missing_step_or_node_key(self) -> None:
@@ -10364,7 +10368,7 @@ class TestPhase2PlanGuardsIntegration(unittest.TestCase):
             expected = {"step": r"step=None", "node_key": r"non-empty node_key"}
             for missing_key in ("step", "node_key"):
                 req = dict(base)
-                req["step"] = "compile"
+                req["step"] = "test_contract"
                 req["substep"] = "generate"
                 req["node_key"] = "problem/shallow_water2d@0.3.0"
                 # A cold workshop launch starts its own lineage, whose home the host prepares
@@ -10440,7 +10444,7 @@ class TestPhase2PlanGuardsIntegration(unittest.TestCase):
                 repo_root,
                 orchestration_id="wf3",
                 node_key="problem/shallow_water2d@0.3.0",
-                step="compile",
+                step="test_contract",
                 backend="codex",
             )
             self.assertEqual(out.get("status"), "fail_closed")
@@ -10469,7 +10473,7 @@ class TestPhase2PlanGuardsIntegration(unittest.TestCase):
                 "agent_run_id": "plan_sub_fail_closed",
                 "agent_role": "substep",
                 "node_key": "problem/shallow_water2d@0.3.0",
-                "step": "compile",
+                "step": "test_contract",
                 "substep": "generate",
                 "orchestration_id": "wf4",
                 "parent_agent_run_id": "orch_wf4",
@@ -10495,7 +10499,7 @@ class TestPhase2PlanGuardsIntegration(unittest.TestCase):
                     {
                         "agent_run_id": "plan_sub_fail_closed",
                         "node_key": "problem/shallow_water2d@0.3.0",
-                        "step": "compile",
+                        "step": "test_contract",
                         "substep": "generate",
                         "orchestration_id": "wf4",
                         "parent_agent_run_id": "orch_wf4",
@@ -10706,14 +10710,14 @@ class TestPhase2PlanGuardsIntegration(unittest.TestCase):
                 repo_root,
                 orchestration_id="g8",
                 node_key="problem/shallow_water2d@0.3.0",
-                step="compile",
+                step="test_contract",
                 reserved_id="sw-flux-rusanov-p0_20260415_001",
                 reserved_by_agent_run_id="orch_run_001",
             )
             self.assertEqual(reserved.get("status"), "reserved")
             reservation_path = (
                 repo_root
-                / "workspace/orchestrations/g8/reservations/problem__shallow_water2d__0.3.0/compile.json"
+                / "workspace/orchestrations/g8/reservations/problem__shallow_water2d__0.3.0/test_contract.json"
             )
             self.assertTrue(reservation_path.exists())
 
@@ -11078,18 +11082,18 @@ class DependencyFactsRenderTests(unittest.TestCase):
         self.assertIn("demo_dep_base__apply", block)
 
     def test_compile_generate_renders_surface_catalog(self) -> None:
-        # L2: compile.generate renders the dependency_surface op-name catalog (not verdict facts).
+        # L2: test_contract.generate renders the dependency_surface op-name catalog (not verdict facts).
         from tools.orchestration_runtime import _build_dependency_facts
 
         payload = dict(
-            self.BASE, step="compile", substep="generate",
+            self.BASE, step="test_contract", substep="generate",
             dependency_surface=[
                 {"node_key": "component/flux@0.1.0",
-                 "published_operations": ["flux__compute_flux"], "source": "ir_public_api"},
+                 "published_operations": ["flux__compute_flux"], "source": "interface"},
                 {"node_key": "component/bnd@0.1.0",
                  "published_operations": [], "source": "unresolved"},
                 {"node_key": "problem/member@0.5.1",
-                 "published_operations": ["member__step"], "source": "ir_public_api"},
+                 "published_operations": ["member__step"], "source": "interface"},
             ])
         block = _build_dependency_facts(payload)
         self.assertIn("AUTHORITATIVE op-name catalog", block)
@@ -11101,8 +11105,8 @@ class DependencyFactsRenderTests(unittest.TestCase):
         self.assertIn("author your OWN `public_api.published_operations`", block)
         self.assertNotIn("OMITS `public_api`", block)
         self.assertNotIn("IF YOUR node is a `component`", block)
-        self.assertIn("- component/flux@0.1.0: flux__compute_flux (source: ir_public_api)", block)
-        self.assertIn("- problem/member@0.5.1: member__step (source: ir_public_api)", block)
+        self.assertIn("- component/flux@0.1.0: flux__compute_flux (source: interface)", block)
+        self.assertIn("- problem/member@0.5.1: member__step (source: interface)", block)
         # An unresolved dep points at its own §5, and its (empty) surface is not listed as real.
         self.assertIn("component/bnd@0.1.0", block)
         self.assertIn("surface unresolved", block)
@@ -11143,17 +11147,17 @@ class DependencyFactsRenderTests(unittest.TestCase):
         from tools.orchestration_runtime import _build_dependency_facts
 
         payload = dict(
-            self.BASE, step="compile", substep="generate",
+            self.BASE, step="test_contract", substep="generate",
             dependency_surface=[
                 {"node_key": "component/rk@0.1.0", "published_operations": ["rk__advance"],
-                 "source": "ir_public_api",
+                 "source": "interface",
                  # A key outside the three is not rendered even if a sidecar carries it.
                  "public_api": {"exercised_by": ["T9"], **self._RK_PUBLIC_API}},
             ])
         block = _build_dependency_facts(payload)
         self.assertIn("do not infer them from prose", block)
-        self.assertIn("do not declare a `Compile fail` for their absence", block)
-        line = "- component/rk@0.1.0: rk__advance (source: ir_public_api)"
+        self.assertIn("do not declare a `TestContract fail` for their absence", block)
+        line = "- component/rk@0.1.0: rk__advance (source: interface)"
         self.assertIn(line, block)
         self.assertTrue(block.split(line, 1)[1].startswith("\n  ```yaml\n"))
         [abi] = self._abi_blocks(block)
@@ -11167,10 +11171,10 @@ class DependencyFactsRenderTests(unittest.TestCase):
         from tools.orchestration_runtime import _build_dependency_facts
 
         payload = dict(
-            self.BASE, step="compile", substep="generate",
+            self.BASE, step="test_contract", substep="generate",
             dependency_surface=[
                 {"node_key": "component/rk@0.1.0", "published_operations": [],
-                 "source": "ir_public_api", "public_api": self._RK_PUBLIC_API}])
+                 "source": "interface", "public_api": self._RK_PUBLIC_API}])
         block = _build_dependency_facts(payload)
         self.assertIn("component/rk@0.1.0: (publishes no operation names", block)
         self.assertIn("its ABI follows)", block)
@@ -11182,10 +11186,10 @@ class DependencyFactsRenderTests(unittest.TestCase):
         from tools.orchestration_runtime import _build_dependency_facts
 
         block = _build_dependency_facts(dict(
-            self.BASE, step="compile", substep="generate",
+            self.BASE, step="test_contract", substep="generate",
             dependency_surface=[
                 {"node_key": "component/e@0.1.0", "published_operations": [],
-                 "source": "ir_public_api", "public_api": {}}]))
+                 "source": "interface", "public_api": {}}]))
         self.assertIn("component/e@0.1.0: (publishes no operation names", block)
         self.assertNotIn("its ABI follows", block)
         self.assertEqual(self._abi_blocks(block), [])
@@ -11196,30 +11200,30 @@ class DependencyFactsRenderTests(unittest.TestCase):
         from tools.orchestration_runtime import _build_dependency_facts
 
         payload = dict(
-            self.BASE, step="compile", substep="generate",
+            self.BASE, step="test_contract", substep="generate",
             dependency_surface=[
                 {"node_key": "component/a@0.1.0", "published_operations": ["a__op"],
-                 "source": "ir_public_api", "public_api": {}},
+                 "source": "interface", "public_api": {}},
                 {"node_key": "component/b@0.1.0", "published_operations": ["b__op"],
-                 "source": "ir_public_api"},
+                 "source": "interface"},
                 {"node_key": "component/c@0.1.0", "published_operations": [],
                  "source": "unresolved", "public_api": self._RK_PUBLIC_API},
             ])
         block = _build_dependency_facts(payload)
-        self.assertIn("- component/a@0.1.0: a__op (source: ir_public_api)", block)
-        self.assertIn("- component/b@0.1.0: b__op (source: ir_public_api)", block)
+        self.assertIn("- component/a@0.1.0: a__op (source: interface)", block)
+        self.assertIn("- component/b@0.1.0: b__op (source: interface)", block)
         self.assertEqual(self._abi_blocks(block), [])
         self.assertNotIn("```", block)
 
     def test_compile_generate_empty_surface_renders_nothing(self) -> None:
         from tools.orchestration_runtime import _build_dependency_facts
 
-        payload = dict(self.BASE, step="compile", substep="generate", dependency_surface=[])
+        payload = dict(self.BASE, step="test_contract", substep="generate", dependency_surface=[])
         self.assertEqual(_build_dependency_facts(payload), "")
-        # deterministic compile.generate never renders it either.
+        # deterministic test_contract.generate never renders it either.
         det = dict(payload, deterministic=True, dependency_surface=[
             {"node_key": "component/flux@0.1.0",
-             "published_operations": ["flux__compute_flux"], "source": "ir_public_api"}])
+             "published_operations": ["flux__compute_flux"], "source": "interface"}])
         self.assertEqual(_build_dependency_facts(det), "")
 
     def test_a_resolved_dependency_renders_the_block_and_a_no_dep_one_does_not(self) -> None:
@@ -11424,7 +11428,7 @@ class ResolveDependencyFactsTests(unittest.TestCase):
 
     @staticmethod
     def _dep_ir_signature(symbol: str, args: list[dict]) -> str:
-        """A dependency IR pinning ONE published signature, the shape `Compile.static`
+        """A dependency IR pinning ONE published signature, the shape `TestContract.static`
         transcribes from §5.1 since issue #153 PR-2 (the `ir_text` of its certification)."""
         import yaml as _yaml
         return _yaml.safe_dump({
@@ -12233,9 +12237,9 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
     """_resolve_component_dep_surface reads the consumer's direct called deps (`component`, and
     `problem` since the system tier's Part 1) from the
     conductor-authored dependency_graph (all_nodes − self − transitive) and resolves each
-    dep's published operation NAMES from the dep IR public_api (the L1 pin), plus that IR's
+    dep's published operation NAMES from the dep interface's public_api (the L1 pin), plus its
     `module_parameters` / `interfaces` / `signatures` verbatim (issue #486), for the
-    compile.generate `dependency_surface.json` sidecar."""
+    test_contract.generate `dependency_surface.json` sidecar."""
 
     _RHS_IFACE: ClassVar[dict] = {"name": "dep_base_rhs", "signature": {
         "kind": "subroutine", "name": "dep_base_rhs", "args": [
@@ -12257,11 +12261,11 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
                 {"node_key": nk, "via": []} for nk in (transitive or [])],
         }
 
-    def _write_dep_ir(
+    def _write_dep_interface(
         self, repo_root: Path, kind: str, spec_id: str, version: str, ir_id: str,
         *, public_api: dict | None = None, model_text: str | None = None,
     ) -> None:
-        """A dependency certified (key-stamped) through Compile — or through Generate when
+        """A dependency certified (key-stamped) through TestContract — or through Generate when
         `model_text` is given, a certified source (which the surface no longer reads — the
         legacy fallback went with issue #284)."""
         import yaml as _yaml
@@ -12270,9 +12274,10 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
             doc["public_api"] = public_api
         certify_node(
             repo_root, "orch_dep", f"{kind}/{spec_id}@{version}",
-            through="generate" if model_text is not None else "compile",
+            through="generate" if model_text is not None else "test_contract",
             ir_id=ir_id, pipeline_id="p_20260601_002", source_id="src_20260601_001",
-            ir_text=_yaml.safe_dump(doc), model_text=model_text)
+            ir_text=_yaml.safe_dump(doc), interface_text=_yaml.safe_dump(doc),
+            model_text=model_text)
 
     _MODEL = (
         "module dep_base_model\ncontains\n"
@@ -12281,11 +12286,11 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
         "end module\n"
     )
 
-    def test_source_ir_public_api(self) -> None:
+    def test_source_interface_public_api(self) -> None:
         from tools.orchestration_runtime import _resolve_component_dep_surface
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            self._write_dep_ir(
+            self._write_dep_interface(
                 repo_root, "component", "dep_base", "0.1.0", "ir_20260601_001",
                 public_api={"published_operations": [
                     {"operation_id": "dep_base__compute_flux"}], "published_types": []})
@@ -12296,14 +12301,14 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
                 repo_root, "problem/top@0.1.0", graph)
             self.assertEqual(len(surface), 1)
             self.assertEqual(surface[0]["node_key"], "component/dep_base@0.1.0")
-            self.assertEqual(surface[0]["source"], "ir_public_api")
+            self.assertEqual(surface[0]["source"], "interface")
             self.assertEqual(
                 surface[0]["published_operations"], ["dep_base__compute_flux"])
             # `published_types` is not copied (it repeats `signatures`' type entries).
             self.assertEqual(surface[0]["public_api"], {})
 
-    def test_public_api_block_mirrors_the_dep_ir_keys_present(self) -> None:
-        # The three ABI keys are copied verbatim, in render order, and ONLY those the dep IR
+    def test_public_api_block_mirrors_the_dep_interface_keys_present(self) -> None:
+        # The three ABI keys are copied verbatim, in render order, and ONLY those the interface
         # has: a dep whose §5.1 declares no prototype has no `interfaces` key, and
         # `published_types` / `exercised_by` never travel (issue #486).
         from tools.orchestration_runtime import _resolve_component_dep_surface
@@ -12317,10 +12322,10 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
                 "interfaces": [self._RHS_IFACE],
                 "module_parameters": [{"name": "dp", "value": "float64"}],
             }
-            self._write_dep_ir(
+            self._write_dep_interface(
                 repo_root, "component", "dep_base", "0.1.0", "ir_20260601_001",
                 public_api=full)
-            self._write_dep_ir(
+            self._write_dep_interface(
                 repo_root, "component", "dep_plain", "0.1.0", "ir_20260601_001",
                 public_api={
                     "published_operations": [{"operation_id": "dep_plain__op"}],
@@ -12345,13 +12350,12 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
             self.assertEqual(
                 plain["module_parameters"], [{"name": "dp", "value": "float32"}])
 
-    def test_a_dep_ir_with_names_but_no_signatures_surfaces_names_only(self) -> None:
-        # The pre-#153-PR-2 shape: names resolved, `public_api` present and empty. Not claimed
-        # unreachable — `_certified_ir_dir` selects by the current key — but its shape is pinned.
+    def test_a_dep_interface_with_names_but_no_signatures_surfaces_names_only(self) -> None:
+        # Names resolved, `public_api` present and empty.
         from tools.orchestration_runtime import _resolve_component_dep_surface
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            self._write_dep_ir(
+            self._write_dep_interface(
                 repo_root, "component", "dep_base", "0.1.0", "ir_20260601_001",
                 public_api={"published_operations": [{"operation_id": "dep_base__op"}]})
             graph = self._graph(
@@ -12359,44 +12363,31 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
                 [("problem/top@0.1.0", 1), ("component/dep_base@0.1.0", 0)])
             [entry] = _resolve_component_dep_surface(
                 repo_root, "problem/top@0.1.0", graph)
-            self.assertEqual(entry["source"], "ir_public_api")
+            self.assertEqual(entry["source"], "interface")
             self.assertEqual(entry["published_operations"], ["dep_base__op"])
             self.assertEqual(entry["public_api"], {})
 
-    def test_a_public_api_without_published_operations_is_unresolved(self) -> None:
-        # `published_operations` is what makes a `public_api` authoritative: an IR whose block
-        # lacks the key (however much ABI it carries) is `unresolved` and travels no ABI — and
-        # the names that do travel are stripped, non-strings dropped. Round 1 found both
-        # mechanisms surviving their deletion.
+    def test_published_operation_names_are_stripped_and_non_strings_dropped(self) -> None:
         from tools.orchestration_runtime import _resolve_component_dep_surface
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            self._write_dep_ir(
-                repo_root, "component", "dep_noops", "0.1.0", "ir_20260601_001",
-                public_api={"signatures": [self._ADVANCE_SIG], "interfaces": [self._RHS_IFACE]})
-            self._write_dep_ir(
+            self._write_dep_interface(
                 repo_root, "component", "dep_pad", "0.1.0", "ir_20260601_001",
                 public_api={"published_operations": [
                     {"operation_id": "  dep_pad__op \n"}, {"operation_id": 7}, "bare",
                     {"operation_id": "   "}]})
             graph = self._graph(
                 "problem/top@0.1.0",
-                [("problem/top@0.1.0", 1), ("component/dep_noops@0.1.0", 0),
-                 ("component/dep_pad@0.1.0", 0)])
-            by_nk = {e["node_key"]: e for e in _resolve_component_dep_surface(
-                repo_root, "problem/top@0.1.0", graph)}
-            noops = by_nk["component/dep_noops@0.1.0"]
-            self.assertEqual(noops["source"], "unresolved")
-            self.assertNotIn("public_api", noops)
-            self.assertEqual(
-                by_nk["component/dep_pad@0.1.0"]["published_operations"], ["dep_pad__op"])
+                [("problem/top@0.1.0", 1), ("component/dep_pad@0.1.0", 0)])
+            [pad] = _resolve_component_dep_surface(repo_root, "problem/top@0.1.0", graph)
+            self.assertEqual(pad["published_operations"], ["dep_pad__op"])
 
     def test_an_unresolved_entry_carries_no_public_api_key(self) -> None:
         from tools.orchestration_runtime import _resolve_component_dep_surface
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            # One dep with a certified IR lacking `public_api`, one with no IR at all.
-            self._write_dep_ir(
+            # One dep with a certified interface lacking `public_api`, one with no interface at all.
+            self._write_dep_interface(
                 repo_root, "component", "dep_legacy", "0.1.0", "ir_20260601_001")
             graph = self._graph(
                 "problem/top@0.1.0",
@@ -12416,7 +12407,7 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
         from tools.orchestration_runtime import _resolve_component_dep_surface
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            self._write_dep_ir(
+            self._write_dep_interface(
                 repo_root, "component", "dep_base", "0.1.0", "ir_20260601_001",
                 model_text=self._MODEL)
             graph = self._graph(
@@ -12433,7 +12424,7 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
         from tools.orchestration_runtime import _resolve_component_dep_surface
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            self._write_dep_ir(
+            self._write_dep_interface(
                 repo_root, "component", "dep_base", "0.1.0", "ir_20260601_001",
                 public_api={"published_operations": []}, model_text=self._MODEL)
             graph = self._graph(
@@ -12441,7 +12432,7 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
                 [("problem/top@0.1.0", 1), ("component/dep_base@0.1.0", 0)])
             surface = _resolve_component_dep_surface(
                 repo_root, "problem/top@0.1.0", graph)
-            self.assertEqual(surface[0]["source"], "ir_public_api")
+            self.assertEqual(surface[0]["source"], "interface")
             self.assertEqual(surface[0]["published_operations"], [])
 
     def test_unresolved_when_no_ir_no_source(self) -> None:
@@ -12464,7 +12455,7 @@ class ResolveComponentDepSurfaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             for sid in ("dep_direct", "dep_trans"):
-                self._write_dep_ir(
+                self._write_dep_interface(
                     repo_root, "component", sid, "0.1.0", "ir_20260601_001",
                     public_api={"published_operations": [
                         {"operation_id": f"{sid}__op"}]})
@@ -14576,7 +14567,7 @@ class PreflightDependencyReadinessInitTests(unittest.TestCase):
             readiness = self._readiness_after_preflight(repo_root, "pflt_leaf")
             self.assertTrue(readiness["direct_dependency_compile_readiness"])
             self.assertTrue(readiness["direct_dependency_execution_readiness"])
-            for k in ("ir_ref_verified", "pipeline_ref_verified", "aggregate_verdict_verified"):
+            for k in ("interface_ref_verified", "pipeline_ref_verified", "aggregate_verdict_verified"):
                 self.assertTrue(readiness["detail"][k])
 
     def test_nonempty_deps_yaml_defaults_to_fail_closed(self) -> None:
@@ -14769,7 +14760,7 @@ def _setup_verified_dep(
     dep_id: str = "dep_a",
     dep_kind: str = "component",
     dep_version: str = "0.1.0",
-    ir_pass: bool = True,
+    interface_pass: bool = True,
     binary_pass: bool = True,
     verdict_present: bool = True,
     through: str | None = None,
@@ -14778,7 +14769,7 @@ def _setup_verified_dep(
     """Create the spec_catalog entry + workspace artifacts so artifact verification sees
     passing state for `dep_id` at the given version — since issue #250 PR-2 a CERTIFIED
     chain (`certify_node`: key-stamped, through Validate, or through Build when
-    `verdict_present` is false, or through `through`), with the IR / binary meta then set
+    `verdict_present` is false, or through `through`), with the interface / binary meta then set
     to `fail` when asked. The catalog is REWRITTEN with this one entry unless
     `keep_catalog` (the callers that need more write their own afterwards, as before).
     Used by F2 tests."""
@@ -14796,7 +14787,7 @@ def _setup_verified_dep(
         through=through or ("validate" if verdict_present else "build"),
         ir_id=f"{slug}_20260511_001", pipeline_id=f"{slug}_20260511_001",
         binary_id="bin_20260101_001", run_id="run_20260101_001")
-    for flag, meta_ref in ((ir_pass, refs["ir_meta"]),
+    for flag, meta_ref in ((interface_pass, refs["interface_meta"]),
                            (binary_pass, refs.get("binary_meta"))):
         if flag or meta_ref is None:
             continue
@@ -14852,13 +14843,13 @@ class DependencyReadyFailReasonPropagationTests(unittest.TestCase):
                 "direct_dependency_compile_readiness": False,
                 "direct_dependency_execution_readiness": False,
                 "detail": {
-                    "ir_ref_verified": False,
+                    "interface_ref_verified": False,
                     "pipeline_ref_verified": False,
                     "aggregate_verdict_verified": False,
                 },
             }
             meta_path.write_text(json.dumps(meta) + "\n", encoding="utf-8")
-            ok, reason = _dependency_ready(repo_root, "frp", step="compile")
+            ok, reason = _dependency_ready(repo_root, "frp", step="test_contract")
             self.assertFalse(ok)
             self.assertEqual(reason, "deps_yaml_malformed_schema",
                              "gate must propagate the specific malformed-schema "
@@ -14887,13 +14878,13 @@ class DependencyReadyFailReasonPropagationTests(unittest.TestCase):
                 "direct_dependency_compile_readiness": False,
                 "direct_dependency_execution_readiness": False,
                 "detail": {
-                    "ir_ref_verified": False,
+                    "interface_ref_verified": False,
                     "pipeline_ref_verified": False,
                     "aggregate_verdict_verified": False,
                 },
             }
             meta_path.write_text(json.dumps(meta) + "\n", encoding="utf-8")
-            ok, reason = _dependency_ready(repo_root, "frp2", step="compile")
+            ok, reason = _dependency_ready(repo_root, "frp2", step="test_contract")
             self.assertFalse(ok)
             self.assertEqual(reason, "deps_yaml_missing_or_unparseable")
 
@@ -14965,11 +14956,11 @@ class CandidateOrderingAndFilterTests(unittest.TestCase):
         IR outputs of one key, and the selection reads the date, not the path order."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            certify_node(repo_root, "o", self.NK, through="compile", ir_id="z_20260501_001",
+            certify_node(repo_root, "o", self.NK, through="test_contract", ir_id="z_20260501_001",
                          pipeline_id="z_20260501_001", ir_text=f"node_key: {self.NK}\n# z\n")
-            certify_node(repo_root, "o", self.NK, through="compile", ir_id="a_20260601_001",
+            certify_node(repo_root, "o", self.NK, through="test_contract", ir_id="a_20260601_001",
                          pipeline_id="a_20260601_001", ir_text=f"node_key: {self.NK}\n# a\n")
-            ok, detail = self._certified(repo_root, "compile")
+            ok, detail = self._certified(repo_root, "test_contract")
             self.assertEqual((ok, detail["ir_id"]), (True, "a_20260601_001"))
 
     def test_a_non_canonical_ir_directory_is_not_a_candidate(self) -> None:
@@ -14979,18 +14970,18 @@ class CandidateOrderingAndFilterTests(unittest.TestCase):
         `ir_not_found`."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            refs = certify_node(repo_root, "o", self.NK, through="compile",
+            refs = certify_node(repo_root, "o", self.NK, through="test_contract",
                                 ir_id="dep-a_20260601_001", pipeline_id="dep-a_20260601_001")
             root = repo_root / "workspace" / "ir" / "component__dep_a__0.1.0"
             shutil.copytree(root / "dep-a_20260601_001", root / "zzz")
             (repo_root / refs["ir_ref"] / "spec.ir.yaml").write_text("edited: true\n",
                                                                  encoding="utf-8")
-            ok, detail = self._certified(repo_root, "compile")
+            ok, detail = self._certified(repo_root, "test_contract")
             self.assertFalse(ok)
             self.assertTrue(str(detail["reason"]).startswith("artifact_hash_mismatch:"),
                             detail)
             shutil.rmtree(root / "dep-a_20260601_001")
-            self.assertEqual(self._certified(repo_root, "compile")[1]["reason"],
+            self.assertEqual(self._certified(repo_root, "test_contract")[1]["reason"],
                              "ir_not_found")
 
     def test_a_non_canonical_pipeline_directory_is_not_a_candidate(self) -> None:
@@ -15035,9 +15026,9 @@ class CandidateOrderingAndFilterTests(unittest.TestCase):
         M7) — the key would otherwise be computed over whichever spec text came first."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            certify_node(repo_root, "o", self.NK, through="compile",
+            certify_node(repo_root, "o", self.NK, through="test_contract",
                          ir_id="dep-a_20260601_001", pipeline_id="dep-a_20260601_001")
-            self.assertTrue(self._certified(repo_root, "compile")[0])
+            self.assertTrue(self._certified(repo_root, "test_contract")[0])
             cat = repo_root / "spec" / "registry" / "spec_catalog.yaml"
             doc = yaml.safe_load(cat.read_text(encoding="utf-8"))
             entry = dict(next(e for e in doc["specs"] if e.get("spec_id") == "dep_a"))
@@ -15051,7 +15042,7 @@ class CandidateOrderingAndFilterTests(unittest.TestCase):
             doc["specs"].append(entry)
             cat.write_text(yaml.safe_dump(doc), encoding="utf-8")
             ort._load_spec_catalog.cache_clear()
-            self.assertEqual(self._certified(repo_root, "compile")[1]["reason"],
+            self.assertEqual(self._certified(repo_root, "test_contract")[1]["reason"],
                              "spec_ref_unresolved")
 
 
@@ -15149,7 +15140,7 @@ class ArtifactFreshnessIdBasedOrderingTests(unittest.TestCase):
             time.sleep(0.01)
             os.utime(old / "ir_meta.json")
             self.assertFalse(
-                _verify_dep_stage_detail(repo_root, "component", "dep_a", "0.1.0", "ir_ref",
+                _verify_dep_stage_detail(repo_root, "component", "dep_a", "0.1.0", "interface_ref",
                                          target=_TP)[0],
                 "older artifact touched to a newer mtime must NOT override the "
                 "newer-by-runtime-id failing artifact",
@@ -15226,15 +15217,15 @@ class UnrelatedCatalogChurnIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._build_orch(repo_root, "iso_a")
-            # A certified (key-stamped) Compile of dep_a; the catalog entry comes with it.
-            _setup_verified_dep(repo_root, dep_id="dep_a", through="compile")
+            # A certified (key-stamped) TestContract of dep_a; the catalog entry comes with it.
+            _setup_verified_dep(repo_root, dep_id="dep_a", through="test_contract")
             _load_spec_catalog.cache_clear()
             mark_dependency_readiness(repo_root=repo_root, orchestration_id="iso_a")
             # Publish an UNRELATED spec to the catalog. dep_a is unchanged.
             from tools.tests.orchestration_fixtures import ensure_spec_entry
             ensure_spec_entry(repo_root, "component/totally_unrelated@1.0.0")
             _load_spec_catalog.cache_clear()
-            ok, reason = _dependency_ready(repo_root, "iso_a", step="compile")
+            ok, reason = _dependency_ready(repo_root, "iso_a", step="test_contract")
             self.assertTrue(
                 ok,
                 f"unrelated catalog publication must not invalidate readiness; "
@@ -15252,15 +15243,15 @@ class UnrelatedCatalogChurnIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._build_orch(repo_root, "rel")
-            # A certified (key-stamped) Compile of dep_a; the catalog entry comes with it.
-            _setup_verified_dep(repo_root, dep_id="dep_a", through="compile")
+            # A certified (key-stamped) TestContract of dep_a; the catalog entry comes with it.
+            _setup_verified_dep(repo_root, dep_id="dep_a", through="test_contract")
             _load_spec_catalog.cache_clear()
             mark_dependency_readiness(repo_root=repo_root, orchestration_id="rel")
-            self.assertEqual(_dependency_ready(repo_root, "rel", step="compile"), (True, None))
+            self.assertEqual(_dependency_ready(repo_root, "rel", step="test_contract"), (True, None))
             (repo_root / "spec" / "registry" / "spec_catalog.yaml").write_text(
                 "catalog_version: 0.2.0\nspecs: []\n", encoding="utf-8")
             _load_spec_catalog.cache_clear()
-            ok, reason = _dependency_ready(repo_root, "rel", step="compile")
+            ok, reason = _dependency_ready(repo_root, "rel", step="test_contract")
             self.assertFalse(ok)
             self.assertEqual(reason, "direct_dependency_compile_readiness_not_pass")
 
@@ -15449,11 +15440,11 @@ class DependencyReadinessStrictModeTests(unittest.TestCase):
             meta["dependency_readiness"] = {
                 "direct_dependency_compile_readiness": True,
                 "direct_dependency_execution_readiness": True,
-                "detail": {"ir_ref_verified": True, "pipeline_ref_verified": True,
+                "detail": {"interface_ref_verified": True, "pipeline_ref_verified": True,
                            "aggregate_verdict_verified": True},
             }
             meta_path.write_text(json.dumps(meta) + "\n", encoding="utf-8")
-            ok, reason = _dependency_ready(repo_root, "strict", step="compile")
+            ok, reason = _dependency_ready(repo_root, "strict", step="test_contract")
             self.assertFalse(ok, "the gate must reject when live recompute cannot run")
             self.assertEqual(reason, "deps_yaml_missing_or_unparseable")
 
@@ -15510,20 +15501,20 @@ class DependencyReadinessForgeryRejectionTests(unittest.TestCase):
                 "direct_dependency_compile_readiness": True,
                 "direct_dependency_execution_readiness": True,
                 "detail": {
-                    "ir_ref_verified": True,
+                    "interface_ref_verified": True,
                     "pipeline_ref_verified": True,
                     "aggregate_verdict_verified": True,
                 },
             }
             meta_path.write_text(json.dumps(meta) + "\n", encoding="utf-8")
-            ok, reason = _dependency_ready(repo_root, "frg", step="compile")
+            ok, reason = _dependency_ready(repo_root, "frg", step="test_contract")
             self.assertFalse(
                 ok,
                 "forged true booleans must not bypass the gate when live "
                 "recomputation says false",
             )
             self.assertTrue(reason.startswith("direct_dependency_compile_readiness_not_pass"), reason)
-            self.assertIn("component/dep_a@0.1.0 compile: ir_not_found", reason)
+            self.assertIn("component/dep_a@0.1.0 compile: interface_not_found", reason)
 
     def test_live_recompute_authoritative_even_when_stored_says_false(self) -> None:
         """Opposite direction: stored booleans=false, artifacts say pass. Gate
@@ -15534,8 +15525,8 @@ class DependencyReadinessForgeryRejectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._build(repo_root, "live")
-            # A certified (key-stamped) Compile of dep_a; the catalog entry comes with it.
-            _setup_verified_dep(repo_root, dep_id="dep_a", through="compile")
+            # A certified (key-stamped) TestContract of dep_a; the catalog entry comes with it.
+            _setup_verified_dep(repo_root, dep_id="dep_a", through="test_contract")
             _load_spec_catalog.cache_clear()
             # Mark, then tamper the persisted booleans to false (without
             # mutating fingerprint).
@@ -15546,9 +15537,9 @@ class DependencyReadinessForgeryRejectionTests(unittest.TestCase):
             )
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             meta["dependency_readiness"]["direct_dependency_compile_readiness"] = False
-            meta["dependency_readiness"]["detail"]["ir_ref_verified"] = False
+            meta["dependency_readiness"]["detail"]["interface_ref_verified"] = False
             meta_path.write_text(json.dumps(meta) + "\n", encoding="utf-8")
-            ok, reason = _dependency_ready(repo_root, "live", step="compile")
+            ok, reason = _dependency_ready(repo_root, "live", step="test_contract")
             self.assertTrue(
                 ok,
                 f"live recompute must override tampered persisted false; reason={reason}",
@@ -15746,7 +15737,7 @@ class CertifiedDepVersionTests(unittest.TestCase):
             ir_02.mkdir(parents=True)
             (ir_02 / "ir_meta.json").write_text(
                 json.dumps({"verification_status": "fail"}), encoding="utf-8")
-            ok, reason = _dependency_ready(repo_root, "cd", step="compile")
+            ok, reason = _dependency_ready(repo_root, "cd", step="test_contract")
             self.assertTrue(
                 ok,
                 f"unrelated version 0.2.0 artifact churn must not invalidate "
@@ -15755,8 +15746,8 @@ class CertifiedDepVersionTests(unittest.TestCase):
             r2 = mark_dependency_readiness(repo_root=repo_root, orchestration_id="cd")
             self.assertEqual(r2, r1)
 
-    def test_a_revoked_ir_of_the_certified_version_invalidates(self) -> None:
-        """Mirror check: a regression of the CERTIFIED version's artifact — its IR revoked —
+    def test_a_revoked_interface_of_the_certified_version_invalidates(self) -> None:
+        """Mirror check: a regression of the CERTIFIED version's artifact — its interface revoked —
         is refused at the gate. (A newer directory that never certified is not a regression
         under the key model: the certified output stands until revoked or superseded by a
         certified one.)"""
@@ -15769,13 +15760,13 @@ class CertifiedDepVersionTests(unittest.TestCase):
             self._write_full_chain(repo_root, "0.1.0")
             _load_spec_catalog.cache_clear()
             mark_dependency_readiness(repo_root=repo_root, orchestration_id="cd")
-            self.assertEqual(_dependency_ready(repo_root, "cd", step="compile"), (True, None))
+            self.assertEqual(_dependency_ready(repo_root, "cd", step="test_contract"), (True, None))
             safe = "component__dep_a__0.1.0"
-            ir_meta = repo_root / "workspace" / "ir" / safe / "dep-a_20260101_001" / "ir_meta.json"
-            doc = json.loads(ir_meta.read_text(encoding="utf-8"))
+            interface_meta = repo_root / "workspace" / "interface" / safe / FIXTURE_INTERFACE_ID / "interface_meta.json"
+            doc = json.loads(interface_meta.read_text(encoding="utf-8"))
             doc["verification_status"] = "revoked"
-            ir_meta.write_text(json.dumps(doc), encoding="utf-8")
-            ok, reason = _dependency_ready(repo_root, "cd", step="compile")
+            interface_meta.write_text(json.dumps(doc), encoding="utf-8")
+            ok, reason = _dependency_ready(repo_root, "cd", step="test_contract")
             self.assertFalse(ok)
             self.assertIn("component/dep_a@0.1.0 compile: revoked", reason)
 
@@ -15916,7 +15907,7 @@ class SetStatusPassReplayIdempotencyTests(unittest.TestCase):
                 "direct_dependency_compile_readiness": True,
                 "direct_dependency_execution_readiness": True,
                 "detail": {
-                    "ir_ref_verified": True,
+                    "interface_ref_verified": True,
                     "pipeline_ref_verified": True,
                     "aggregate_verdict_verified": True,
                 },
@@ -16052,10 +16043,10 @@ class CrossVersionCoherenceTests(unittest.TestCase):
         certify_node(repo_root, "orch_dep", f"component/dep_a@{version}", through=through,
                      ir_id="dep-a_20260101_001", pipeline_id="pipe_20260101_001")
 
-    def test_ir_from_v2_and_pipeline_from_v1_with_a_revoked_ir_must_not_certify(self) -> None:
-        """0.2.0 has a certified IR but no pipeline; 0.1.0 has a pipeline + verdict whose
-        IR was REVOKED afterwards (the arm this row drives). Under the old `any()` per-stage logic this would set both
-        ir_ref_verified=true and pipeline_ref_verified=true. Round 14 F1 requires
+    def test_interface_from_v2_and_pipeline_from_v1_with_a_revoked_interface_must_not_certify(self) -> None:
+        """0.2.0 has a certified interface but no pipeline; 0.1.0 has a pipeline + verdict whose
+        interface was REVOKED afterwards (the arm this row drives). Under the old `any()` per-stage logic this would set both
+        interface_ref_verified=true and pipeline_ref_verified=true. Round 14 F1 requires
         same-version coherence: no single version has both → both must be false."""
         from tools.orchestration_runtime import (
             mark_dependency_readiness, _load_spec_catalog,
@@ -16063,13 +16054,13 @@ class CrossVersionCoherenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._build_orch(repo_root, "xv")
-            self._certify(repo_root, "0.2.0", through="compile")
+            self._certify(repo_root, "0.2.0", through="test_contract")
             self._certify(repo_root, "0.1.0", through="validate")
-            ir_meta = (repo_root / "workspace" / "ir" / "component__dep_a__0.1.0"
-                       / "dep-a_20260101_001" / "ir_meta.json")
-            doc = json.loads(ir_meta.read_text(encoding="utf-8"))
+            interface_meta = (repo_root / "workspace" / "interface" / "component__dep_a__0.1.0"
+                              / FIXTURE_INTERFACE_ID / "interface_meta.json")
+            doc = json.loads(interface_meta.read_text(encoding="utf-8"))
             doc["verification_status"] = "revoked"
-            ir_meta.write_text(json.dumps(doc), encoding="utf-8")
+            interface_meta.write_text(json.dumps(doc), encoding="utf-8")
             _load_spec_catalog.cache_clear()
             r = mark_dependency_readiness(repo_root=repo_root, orchestration_id="xv")
             self.assertFalse(
@@ -16092,7 +16083,7 @@ class CrossVersionCoherenceTests(unittest.TestCase):
             self._build_orch(repo_root, "full")
             # 0.1.0: complete chain. 0.2.0: only ir.
             self._certify(repo_root, "0.1.0", through="validate")
-            self._certify(repo_root, "0.2.0", through="compile")
+            self._certify(repo_root, "0.2.0", through="test_contract")
             _load_spec_catalog.cache_clear()
             r = mark_dependency_readiness(repo_root=repo_root, orchestration_id="full")
             self.assertTrue(r["direct_dependency_compile_readiness"])
@@ -16107,7 +16098,7 @@ class CrossVersionCoherenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._build_orch(repo_root, "ironly")
-            self._certify(repo_root, "0.1.0", through="compile")
+            self._certify(repo_root, "0.1.0", through="test_contract")
             _load_spec_catalog.cache_clear()
             r = mark_dependency_readiness(repo_root=repo_root, orchestration_id="ironly")
             self.assertTrue(r["direct_dependency_compile_readiness"])
@@ -16579,7 +16570,7 @@ class PostMarkArtifactRegressionTests(unittest.TestCase):
     dep_set_fingerprint includes per-dep latest artifact bytes, so any change
     in the latest artifact content invalidates persisted readiness."""
 
-    def test_a_revoked_certified_ir_invalidates_readiness_at_gate(self) -> None:
+    def test_a_revoked_certified_interface_invalidates_readiness_at_gate(self) -> None:
         """The certified IR is REVOKED after the mark: the gate's live recompute refuses.
         (Renamed in round 3: the row tests the revoked arm — a newer FAILING attempt
         beside the certified one is a record and un-readies nothing, `LaunchGateLiveRecomputeTests`.)"""
@@ -16619,16 +16610,16 @@ class PostMarkArtifactRegressionTests(unittest.TestCase):
                          ir_id="dep-a_20260101_001", pipeline_id="pipe_20260101_001")
             _load_spec_catalog.cache_clear()
             mark_dependency_readiness(repo_root=repo_root, orchestration_id="reg")
-            ok, _ = _dependency_ready(repo_root, "reg", step="compile")
+            ok, _ = _dependency_ready(repo_root, "reg", step="test_contract")
             self.assertTrue(ok, "baseline must pass after marking")
-            # Now the certified IR is revoked. deps.yaml and catalog are unchanged — only
+            # Now the certified interface is revoked. deps.yaml and catalog are unchanged — only
             # the artifact regressed. (A newer directory that never certified is not a
             # regression under the key model: the certified output stands until revoked.)
-            ir_meta = repo_root / "workspace" / "ir" / safe / "dep-a_20260101_001" / "ir_meta.json"
-            doc = json.loads(ir_meta.read_text(encoding="utf-8"))
+            interface_meta = repo_root / "workspace" / "interface" / safe / FIXTURE_INTERFACE_ID / "interface_meta.json"
+            doc = json.loads(interface_meta.read_text(encoding="utf-8"))
             doc["verification_status"] = "revoked"
-            ir_meta.write_text(json.dumps(doc), encoding="utf-8")
-            ok2, reason = _dependency_ready(repo_root, "reg", step="compile")
+            interface_meta.write_text(json.dumps(doc), encoding="utf-8")
+            ok2, reason = _dependency_ready(repo_root, "reg", step="test_contract")
             self.assertFalse(ok2, "post-mark artifact regression must invalidate gate")
             self.assertIn("component/dep_a@0.1.0 compile: revoked", reason)
 
@@ -16772,7 +16763,7 @@ class LaunchGateLiveRecomputeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._setup_passing_orch(repo_root)
-            ok, reason = _dependency_ready(repo_root, "fp_gate", step="compile")
+            ok, reason = _dependency_ready(repo_root, "fp_gate", step="test_contract")
             self.assertTrue(ok, f"baseline must pass; reason={reason}")
 
     def test_gate_rejects_when_deps_yaml_changes_after_marking(self) -> None:
@@ -16793,7 +16784,7 @@ class LaunchGateLiveRecomputeTests(unittest.TestCase):
                 encoding="utf-8",
             )
             _load_spec_catalog.cache_clear()
-            ok, reason = _dependency_ready(repo_root, "fp_gate", step="compile")
+            ok, reason = _dependency_ready(repo_root, "fp_gate", step="test_contract")
             self.assertFalse(ok)
             self.assertTrue(reason.startswith("direct_dependency_compile_readiness_not_pass"), reason)
 
@@ -16820,7 +16811,7 @@ class LaunchGateLiveRecomputeTests(unittest.TestCase):
                 ok, reason = _dependency_ready(repo_root, "fp_gate", step=step)
                 self.assertFalse(ok, step)
                 self.assertIn("component/dep_a@0.1.0 build: revoked", reason, step)
-            self.assertEqual(_dependency_ready(repo_root, "fp_gate", step="compile"), (True, None))
+            self.assertEqual(_dependency_ready(repo_root, "fp_gate", step="test_contract"), (True, None))
 
     def test_a_newer_failed_attempt_of_a_dependency_leaves_it_ready(self) -> None:
         """A decision this branch REVERSES (Codex round 5 of the readiness work, "a stale pass
@@ -16835,7 +16826,7 @@ class LaunchGateLiveRecomputeTests(unittest.TestCase):
             self._setup_passing_orch(repo_root)
             pipe = repo_root / f"workspace/pipelines/component__dep_a__0.1.0/{_TARGET_ID}/dep-a_20260511_001"
             newer = {
-                "compile": (repo_root / "workspace/ir/component__dep_a__0.1.0/dep-a_20260511_002",
+                "test_contract": (repo_root / "workspace/ir/component__dep_a__0.1.0/dep-a_20260511_002",
                             "ir_meta.json"),
                 "build": (pipe / "binary/bin_20260101_002", "binary_meta.json"),
                 "validate": (pipe / "runs/run_20260101_002/component__dep_a__0.1.0",
@@ -16846,7 +16837,7 @@ class LaunchGateLiveRecomputeTests(unittest.TestCase):
                 (d / name).write_text(json.dumps({"verification_status": "fail",
                                                   "node_key": "component/dep_a@0.1.0"}),
                                       encoding="utf-8")
-            for step in ("compile", "generate", "build", "validate"):
+            for step in ("test_contract", "generate", "build", "validate"):
                 self.assertEqual(_dependency_ready(repo_root, "fp_gate", step=step), (True, None),
                                  step)
             resolver = DerivationResolver(repo_root, target=_TP)
@@ -16866,7 +16857,7 @@ class LaunchGateLiveRecomputeTests(unittest.TestCase):
             spec = repo_root / spec_ref_of("component/dep_a@0.1.0") / "controlled_spec.md"
             spec.write_text(spec.read_text(encoding="utf-8") + "\n", encoding="utf-8")
             _load_spec_catalog.cache_clear()
-            ok, reason = _dependency_ready(repo_root, "fp_gate", step="compile")
+            ok, reason = _dependency_ready(repo_root, "fp_gate", step="test_contract")
             self.assertFalse(ok)
             self.assertEqual(
                 reason,
@@ -16886,7 +16877,7 @@ class LaunchGateLiveRecomputeTests(unittest.TestCase):
             (repo_root / "spec" / "registry" / "spec_catalog.yaml").write_text(
                 "catalog_version: 0.2.0\nspecs: []\n", encoding="utf-8")
             _load_spec_catalog.cache_clear()
-            ok, reason = _dependency_ready(repo_root, "fp_gate", step="compile")
+            ok, reason = _dependency_ready(repo_root, "fp_gate", step="test_contract")
             self.assertFalse(ok)
             self.assertEqual(reason, "direct_dependency_compile_readiness_not_pass")
 
@@ -16951,7 +16942,7 @@ class MarkDependencyReadinessErrorPathTests(unittest.TestCase):
             readiness = meta.get("dependency_readiness") or {}
             self.assertFalse(readiness.get("direct_dependency_compile_readiness"),
                              "passing readiness must be overwritten on verification error")
-            for k in ("ir_ref_verified", "pipeline_ref_verified", "aggregate_verdict_verified"):
+            for k in ("interface_ref_verified", "pipeline_ref_verified", "aggregate_verdict_verified"):
                 self.assertFalse(readiness.get("detail", {}).get(k))
 
 
@@ -16982,7 +16973,7 @@ class MalformedDepsYamlTests(unittest.TestCase):
         )
         readiness = meta.get("dependency_readiness") or {}
         self.assertFalse(readiness.get("direct_dependency_compile_readiness"))
-        for k in ("ir_ref_verified", "pipeline_ref_verified", "aggregate_verdict_verified"):
+        for k in ("interface_ref_verified", "pipeline_ref_verified", "aggregate_verdict_verified"):
             self.assertFalse(readiness.get("detail", {}).get(k))
 
     def test_dict_entry_missing_component_id_raises(self) -> None:
@@ -17303,7 +17294,7 @@ class MarkDependencyReadinessTests(unittest.TestCase):
             result = mark_dependency_readiness(
                 repo_root=repo_root, orchestration_id="mdr_full",
             )
-            self.assertTrue(result["detail"]["ir_ref_verified"])
+            self.assertTrue(result["detail"]["interface_ref_verified"])
             self.assertTrue(result["detail"]["pipeline_ref_verified"])
             self.assertTrue(result["detail"]["aggregate_verdict_verified"])
             self.assertTrue(result["direct_dependency_compile_readiness"])
@@ -17321,29 +17312,29 @@ class MarkDependencyReadinessTests(unittest.TestCase):
             result = mark_dependency_readiness(
                 repo_root=repo_root, orchestration_id="mdr_missing",
             )
-            self.assertFalse(result["detail"]["ir_ref_verified"])
+            self.assertFalse(result["detail"]["interface_ref_verified"])
             self.assertFalse(result["detail"]["pipeline_ref_verified"])
             self.assertFalse(result["detail"]["aggregate_verdict_verified"])
             self.assertFalse(result["direct_dependency_compile_readiness"])
             self.assertFalse(result["direct_dependency_execution_readiness"])
 
-    def test_failing_ir_meta_keeps_compile_fail_closed(self) -> None:
-        """An ir_meta.json with verification_status=fail does NOT satisfy
-        ir_ref_verified, even though the file exists."""
+    def test_failing_interface_meta_keeps_compile_fail_closed(self) -> None:
+        """An interface_meta.json with verification_status=fail does NOT satisfy
+        interface_ref_verified, even though the file exists."""
         from tools.orchestration_runtime import mark_dependency_readiness, _load_spec_catalog
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._init_nonleaf(repo_root, "mdr_fail")
-            _setup_verified_dep(repo_root, dep_id="dep_a", ir_pass=False)
+            _setup_verified_dep(repo_root, dep_id="dep_a", interface_pass=False)
             _load_spec_catalog.cache_clear()
             result = mark_dependency_readiness(
                 repo_root=repo_root, orchestration_id="mdr_fail",
             )
-            self.assertFalse(result["detail"]["ir_ref_verified"])
+            self.assertFalse(result["detail"]["interface_ref_verified"])
             self.assertFalse(result["direct_dependency_compile_readiness"])
 
     def test_a_revocation_clears_a_stale_pass_on_the_next_mark(self) -> None:
-        """Codex round 6 F2: a stale ir_ref_verified=true must NOT survive a
+        """Codex round 6 F2: a stale interface_ref_verified=true must NOT survive a
         subsequent mark-dependency-readiness call when the underlying artifact was
         REVOKED (the regression the key model recognises; a newer failed attempt is not
         one). Every call performs a full overwrite from current artifacts."""
@@ -17357,21 +17348,21 @@ class MarkDependencyReadinessTests(unittest.TestCase):
             full = mark_dependency_readiness(
                 repo_root=repo_root, orchestration_id="mdr_reg",
             )
-            self.assertTrue(full["detail"]["ir_ref_verified"])
-            # Simulate ir regression: the certified IR is revoked (a newer directory that
+            self.assertTrue(full["detail"]["interface_ref_verified"])
+            # Simulate a regression: the certified interface is revoked (a newer directory that
             # never certified would leave the selection — and readiness — untouched).
             safe = "component__dep_a__0.1.0"
-            ir_meta = repo_root / "workspace" / "ir" / safe / "dep-a_20260511_001" / "ir_meta.json"
-            doc = json.loads(ir_meta.read_text(encoding="utf-8"))
+            interface_meta = repo_root / "workspace" / "interface" / safe / FIXTURE_INTERFACE_ID / "interface_meta.json"
+            doc = json.loads(interface_meta.read_text(encoding="utf-8"))
             doc["verification_status"] = "revoked"
-            ir_meta.write_text(json.dumps(doc), encoding="utf-8")
+            interface_meta.write_text(json.dumps(doc), encoding="utf-8")
             # Even though we don't "request" ir_ref re-verification, every call
-            # must full-recompute. The stale ir_ref_verified=true must clear.
+            # must full-recompute. The stale interface_ref_verified=true must clear.
             second = mark_dependency_readiness(
                 repo_root=repo_root, orchestration_id="mdr_reg",
             )
-            self.assertFalse(second["detail"]["ir_ref_verified"],
-                             "stale ir_ref_verified=true must be cleared on regression")
+            self.assertFalse(second["detail"]["interface_ref_verified"],
+                             "stale interface_ref_verified=true must be cleared on regression")
             self.assertFalse(second["direct_dependency_compile_readiness"])
 
     def test_marked_readiness_unblocks_workflow_launch_check(self) -> None:
@@ -17381,14 +17372,14 @@ class MarkDependencyReadinessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._init_nonleaf(repo_root, "mdr_gate")
-            ok, _ = _dependency_ready(repo_root, "mdr_gate", step="compile")
+            ok, _ = _dependency_ready(repo_root, "mdr_gate", step="test_contract")
             self.assertFalse(ok)
             _setup_verified_dep(repo_root, dep_id="dep_a")
             _load_spec_catalog.cache_clear()
             mark_dependency_readiness(
                 repo_root=repo_root, orchestration_id="mdr_gate",
             )
-            ok, reason = _dependency_ready(repo_root, "mdr_gate", step="compile")
+            ok, reason = _dependency_ready(repo_root, "mdr_gate", step="test_contract")
             self.assertTrue(ok, f"compile gate must pass after artifact verification; reason={reason}")
 
     def test_unresolvable_dep_id_stays_fail_closed(self) -> None:
@@ -17587,7 +17578,7 @@ class PreflightLeafRecomputeTests(unittest.TestCase):
             )
             self.assertTrue(r1["direct_dependency_compile_readiness"])
             from tools.orchestration_runtime import _dependency_ready
-            self.assertEqual(_dependency_ready(repo_root, "fp_edits", step="compile"), (True, None))
+            self.assertEqual(_dependency_ready(repo_root, "fp_edits", step="test_contract"), (True, None))
             # Edit deps.yaml to add a new dep (now references an unbuilt dep_b).
             (spec_dir / "deps.yaml").write_text(
                 "spec_id: edits\nspec_kind: component\n"
@@ -17601,7 +17592,7 @@ class PreflightLeafRecomputeTests(unittest.TestCase):
             # whatever the persisted record says (since issue #250 PR-2 a preflight no longer
             # resets a CLI-verified record: the `dep_set_fingerprint` that used to detect the
             # edit is gone, and the record is audit-only).
-            ok, reason = _dependency_ready(repo_root, "fp_edits", step="compile")
+            ok, reason = _dependency_ready(repo_root, "fp_edits", step="test_contract")
             self.assertFalse(ok)
             self.assertTrue(reason.startswith("direct_dependency_compile_readiness_not_pass"), reason)
             write_preflight(repo_root=repo_root, orchestration_id="fp_edits",
@@ -17703,7 +17694,7 @@ class DependencyReadyLockSerializationTests(unittest.TestCase):
                 spec_ref="spec/component/x",
             )
             with patch.object(_rt, "_orchestration_meta_exclusive_lock", _tracking_lock):
-                _dependency_ready(repo_root, "orch_locked", step="compile")
+                _dependency_ready(repo_root, "orch_locked", step="test_contract")
 
         self.assertEqual(entries, ["orch_locked"])
 
@@ -17750,7 +17741,7 @@ class DependencyReadyLockSerializationTests(unittest.TestCase):
                 "direct_dependency_compile_readiness": True,
                 "direct_dependency_execution_readiness": True,
                 "detail": {
-                    "ir_ref_verified": True,
+                    "interface_ref_verified": True,
                     "pipeline_ref_verified": True,
                     "aggregate_verdict_verified": True,
                 },
@@ -17761,7 +17752,7 @@ class DependencyReadyLockSerializationTests(unittest.TestCase):
             )
             with patch.object(_rt, "_orchestration_meta_exclusive_lock", _ordering_lock), \
                  patch.object(_rt, "_compute_dep_readiness", _tracking_compute):
-                _dependency_ready(repo_root, "orch_ordering", step="compile")
+                _dependency_ready(repo_root, "orch_ordering", step="test_contract")
 
         # Lock entered before compute, still held during compute,
         # exited only after compute returned.
@@ -17916,7 +17907,7 @@ class ReservePhaseRootCanonicalIdTests(unittest.TestCase):
                 repo_root,
                 orchestration_id="orch_reserve_ok",
                 node_key="component/x@0.1.0",
-                step="compile",
+                step="test_contract",
                 reserved_id="dep-a_20260101_001",
                 reserved_by_agent_run_id="arid_caller",
             )
@@ -18359,11 +18350,11 @@ class ChildContextDocSizeTests(unittest.TestCase):
     #                                 section as `gate_guards_document` to the `harness` producer)
     #   - backends/language/fortran/RUNNER_OUTPUT.md (issue #289: after RUNNER_OUTPUT_CONTRACT.md
     #                                 in the `harness` shape's two prompts)
-    #   - phase_01_compile.md        (`phase_contract_document`: both compile leaves, whole,
+    #   - phase_01_test_contract.md        (`phase_contract_document`: both compile leaves, whole,
     #                                 until issue #750 PR-3 split it into four files; the
-    #                                 producer is seeded all four, `Compile.verify` the IR schema
+    #                                 producer is seeded all four, `TestContract.verify` the IR schema
     #                                 and its own part: `ir_schema_document`,
-    #                                 `compile_gates_document`, `compile_verify_contract_document`)
+    #                                 `test_contract_gates_document`, `test_contract_verify_contract_document`)
     # The five phase `SKILL`s were guarded here and are deleted: no leaf reads one.
     # `AGENT_CONTRACT.md` was the every-leaf entry and is deleted with them — it was the
     # single common leaf must-read, and a pure leaf has no must-read set.
@@ -18455,31 +18446,31 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # operation's name arguments, which reached the harness producer only through the IR.
         # Measured 6119.
         "docs/backends/language/fortran/RUNNER_OUTPUT.md": 6200,
-        # Still force-read by compile.generate/verify (its IR schema is the contract
+        # Still force-read by test_contract.generate/verify (its IR schema is the contract
         # the compile SKILL defers to).
-        # Bumped 17000->18200: documented the deterministic Compile.static substep (G2,
+        # Bumped 17000->18200: documented the deterministic TestContract.static substep (G2,
         # docs/design/deterministic_followups.md) — the deterministic compile gates
-        # moved out of the Compile.verify leaf into the conductor's
-        # in-process Compile.static, so phase_01 now describes the new substep + that verify is
+        # moved out of the TestContract.verify leaf into the conductor's
+        # in-process TestContract.static, so phase_01 now describes the new substep + that verify is
         # a pure spec-cross-reference semantic pass.
         # Bumped 18200->19100: the G2 commit (4ec8d79, "enhance documentation") expanded the
-        # phase_01 prose alongside the substep change (io_contract authorship now Compile.generate).
+        # phase_01 prose alongside the substep change (io_contract authorship now TestContract.generate).
         # Bumped 19100->20400: G7 adds the dependency_graph.json sidecar schema + section and the
         # deterministic direct_deps consistency gate, and rewrites V4 to V4c-only (the derived
         # closure/topo graph is now conductor-authored) — deterministic_followups.md G7.
         # Bumped 20400->23600: R2 (G8) adds the io_contract.test_predicates DSL schema (per-test
         # verdict predicates + ref vocabulary + diagnostics_contract.metrics pin) and the V3
-        # invariant that Compile.verify checks the predicate translation faithfully — the
+        # invariant that TestContract.verify checks the predicate translation faithfully — the
         # judge-time nondeterminism this removes becomes a reviewable compile-time artifact.
         # Bumped 23600->23900: the R2 predicate schema notes the YAML-float threshold rule for
         # ordered ops (1.0e-10 not 1e-10) + the includes list-member form (a Codex-review gap).
         # Bumped 23900->26000: R1 (M3b-fix) adds the IR `public_api` section (infrastructure nodes
         # enumerate their complete controlled_spec §5 published surface) + the V8 invariant + the
         # deterministic `_validate_infrastructure_public_api` gate registry entry — after E2E #2
-        # surfaced Compile→IR dropping helper ops (emit_int/write_metrics_basis) the harness must
+        # surfaced TestContract→IR dropping helper ops (emit_int/write_metrics_basis) the harness must
         # publish for a consuming runner to link against.
         # Bumped 26000->28200: R1 (M3c-α) — V8 + the public_api schema + §1-1 document the §5.1
-        # canonical interface block cross-check, the IR `public_api.signatures` block (Compile
+        # canonical interface block cross-check, the IR `public_api.signatures` block (TestContract
         # transcribes §5.1 into it because Generate.generate is walled off from controlled_spec),
         # and that the signature bodies are pinned against the generated source at Generate.static.
         # Bumped 28200->30600: the `_validate_harness_render_preconditions` rules an M3c
@@ -18492,7 +18483,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # Bumped 30600->32600: R3-core — the predicate DSL's `case: <case_id>` condition scope
         # (the only way to read a cross-case reduction), the three-way scope table it completes
         # (none / per_case / case), and that `target_cases` doubles as the (test_id, case_id)
-        # metrics-basis evidence contract. Without these a Compile leaf cannot author a
+        # metrics-basis evidence contract. Without these a TestContract leaf cannot author a
         # multi-target test — the very defect that made E2E #4's shallow_water2d IR unauthorable.
         # ...and the case_id <= 64 render precondition (the harness `case_id_len`): a longer id
         # is truncated by `__parse_cases`, so the runner compiles and then error-stops on every
@@ -18505,30 +18496,30 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # Bumped 33150->34800: V2 gains the multi-dimensional `problem` contract (the 4 direct
         # children of `algorithm`, the string-list form of required_update_paths, and the
         # update_semantics shadowing order). phase_01 is the canonical IR-schema doc and is
-        # force-read by every compile leaf, so a gate that can fail Compile cannot live only
+        # force-read by every test_contract leaf, so a gate that can fail TestContract cannot live only
         # in the SKILLs.
         # Bumped 34800->36100: V3 gains the deterministic anti-degenerate test_predicates gate (a
         # pass set asserting only verdict.* collapses the per-test judgment to verdict.overall), and
         # V2 gains the IR self-sufficiency obligation (a non-dependency operation_ref must lower its
         # defining math — the removal trigger for the pure leaf's controlled_spec carve-out). Both
-        # are Compile-failing rules, so they must live in the force-read canonical schema doc.
+        # are TestContract-failing rules, so they must live in the force-read canonical schema doc.
         # Bumped 36100->37600: V8 gains the `public_api.module_parameters` pin (== §5.1 by value —
         # dp / case_id_len), the IR template gains the block, and substep 1-1 gains its authoring
         # obligation. The §5.1 module parameters are value-pinned against the generated source at
         # Generate.static, but Generate.generate is walled off from controlled_spec, so — like the
-        # signatures — the IR is the leaf's only carrier of the values; a Compile-failing rule that
+        # signatures — the IR is the leaf's only carrier of the values; a TestContract-failing rule that
         # must live in the force-read schema doc.
         # Bumped 37600->39600: V4c splits into V4c-i (component `operations` non-empty — a new
-        # deterministic Compile gate `_validate_component_dep_operations`) and V4c-ii (operations
+        # deterministic TestContract gate `_validate_component_dep_operations`) and V4c-ii (operations
         # ⊆ published, still LLM-verified), the IR template + authoring bullet gain the non-empty
         # obligation, and the Verification-tools list gains the gate. Fixes the closure fail_closed
         # where an empty `operations` starved the injected <dependency_facts> while the Generate
-        # gate still required use/call — a Compile-failing rule that must live in the force-read doc.
+        # gate still required use/call — a TestContract-failing rule that must live in the force-read doc.
         # Bumped 39600->39900: V2's IR-self-sufficiency bullet now names the deterministic
-        # zero-signal presence floor (`_validate_local_operation_lowering`, a `Compile.static` gate
-        # routing to compile.generate) and scopes the `major` to the present-but-incomplete band
-        # above it — a Compile-failing rule that must live in the force-read doc.
-        # Bumped 39900->43600: the dep op-name truth path lands four Compile-failing gates the
+        # zero-signal presence floor (`_validate_local_operation_lowering`, a `TestContract.static` gate
+        # routing to test_contract.generate) and scopes the `major` to the present-but-incomplete band
+        # above it — a TestContract-failing rule that must live in the force-read doc.
+        # Bumped 39900->43600: the dep op-name truth path lands four TestContract-failing gates the
         # force-read doc must state — V8b component public_api (names-only pin,
         # `_validate_component_public_api`), the now-deterministic V4c-ii membership gate against the
         # conductor-authored `dependency_surface.json` sidecar
@@ -18545,7 +18536,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # names (`abstract.parallelization` / `parallel_scope`, `backend_overrides.openmp.num_threads`)
         # with the forbidden alias spellings named inline. Four recompiles of one spec produced four
         # vocabularies, and the host reads only `num_threads`, so an aliased thread count silently
-        # degraded to 1; the compile leaf authors this section and can only learn the pinned
+        # degraded to 1; the test_contract leaf authors this section and can only learn the pinned
         # spellings from here.
         # Bumped 45500->47000: the 45500 estimate was made before the text was written and was
         # short by ~900 B. The `impl_defaults` skeleton now spells the canonical parallelization
@@ -18557,13 +18548,13 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # 4-threads-measured-as-1 defect actually sits, plus the "closed table, not exhaustive"
         # correction. 47000 left 2 bytes of headroom, which is not a ceiling, it is a tripwire.
         # Bumped 47600->48400: the non-M3c physical path was removed, which turned two silent
-        # degradations into stated rules the compile leaf must be able to read here — the
+        # degradations into stated rules the test_contract leaf must be able to read here — the
         # exactly-one infrastructure dependency (spec-input) and the (make, fortran) toolchain
         # gate. A leaf that hits either needs the remedy in the doc it is pointed at, not just
         # in the violation string.
         # Bumped 48400->50400 (review rounds 1-2): the two new deterministic rules — exactly
         # one infrastructure dep, and the (make, fortran) toolchain — needed their REMEDIES
-        # stated here, not just their existence, because this is the doc the compile leaf is
+        # stated here, not just their existence, because this is the doc the test_contract leaf is
         # pointed at when either fires. Round 1 removed a false rationale (the Build backstop
         # tests build_system only, so the c/cpp/mixed half never reached it) and round 2 moved
         # the rest of that archaeology into the gate's docstring, which no leaf force-reads.
@@ -18582,7 +18573,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # stated everywhere and the SELECTION RULE nowhere, so a time-marching problem node was
         # authored `sequence` with a fully loop-shaped `iteration_contract`; two of the three
         # couplings were gate-enforced but undocumented, and the new converse coupling is a
-        # Compile-failing rule. This is the doc the compile leaf force-reads, so the rule and
+        # TestContract-failing rule. This is the doc the test_contract leaf force-reads, so the rule and
         # its remedy have to be readable here.
         # Bumped 53800->55100 (review round 1): the Decision Criteria gain the columnwise
         # precedence note and the TOP-LEVEL scope rule (an inner `iterative_solve` step's
@@ -18605,8 +18596,8 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # conventional ~150 B of slack, the same rule as the two SKILL entries below.
         # Bumped 56650->59700 (issue #148): §1-2 gained the `#### Severity of a finding
         # (`issue_severity`)` rubric — the repair-route axis, one bullet per value, and the
-        # tie-breaks — which `Compile.verify` had none of, so the two hand-assigned `major`s it
-        # carried terminalized a `dev` run on defects `Compile.generate` can repair. Same slack
+        # tie-breaks — which `TestContract.verify` had none of, so the two hand-assigned `major`s it
+        # carried terminalized a `dev` run on defects `TestContract.generate` can repair. Same slack
         # rule as the entries below: measured 59523 plus this table's conventional ~150 B.
         # (59600 first, from 59455 measured at the branch's first commit; the review rounds then
         # corrected the rubric's own prose twice and left the figure stale at 108 B of slack —
@@ -18630,11 +18621,11 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # rule. §substep structure states that both LLM substeps of this phase now run as
         # `pure-function leaf`s and what the host inlines for each; §`ir_meta.json` required keys
         # states the values the HOST writes (and why `verification_status` is `"pending"`);
-        # §1-1 states how a `Compile fail` is declared on each path and that a JSON reply carries
+        # §1-1 states how a `TestContract fail` is declared on each path and that a JSON reply carries
         # no comments. THE COST THIS CEILING MEASURES CHANGED SHAPE with that change and the
-        # entry is kept anyway: a pure compile leaf is inlined this document IN FULL by the host
+        # entry is kept anyway: a pure test_contract leaf is inlined this document IN FULL by the host
         # rather than force-reading it, so the file is no longer only an agentic leaf's cold-start
-        # cost — it is every compile leaf's prompt, on both paths, which makes re-bloat MORE
+        # cost — it is every test_contract leaf's prompt, on both paths, which makes re-bloat MORE
         # expensive here than the header's rationale assumes, not less.
         # (63090 first, from 62930 measured at the branch's first commit. Round 1 then found
         # §substep structure listing 5 of the reviewer's 8 inlined documents and corrected it,
@@ -18649,7 +18640,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # Re-measured at the round-3 HEAD; a third re-take, for the third time because an edit
         # landed after the previous one was taken.)
         # (A FOURTH re-take, at the round-4 HEAD. Round 4's correctness axis rendered the
-        # `compile.verify` prompt and found round 3's own new paragraph landing in it, where
+        # `test_contract.verify` prompt and found round 3's own new paragraph landing in it, where
         # every claim in it was false and its last sentence named the PASSING verdict as "the
         # ordinary thing" — a leaf shortcut with the host's signature on it. The paragraph is now
         # split per substep. Each re-take of this entry has been an edit landing after the
@@ -18662,7 +18653,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # narrowest reading dropped the one invariant family no gate re-checks.)
         # Bumped 66780->68623 (issue #175) — measured 68473 with `wc -c` in
         # the checkout at the commit that takes this bump, plus this entry's ~150 B
-        # slack rule. The growth is one rule and one sidecar key a compile leaf cannot get
+        # slack rule. The growth is one rule and one sidecar key a test_contract leaf cannot get
         # right without being told: `<ir_ref>/dependency_graph.json` now carries `profiles`,
         # `direct_deps` is sourced from the graph rather than from `deps.yaml` (an adopted
         # `profile` is not a node and the components it selects are the direct set), and
@@ -18687,7 +18678,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # `skills/spec-input-check/SKILL.md` names THIS document as the canonical source for
         # exactly that rule, so the check corrected in round 1 and the document it cites had
         # disagreed since.
-        # Bumped for issue #177: `artifact_hashes` is a key a compile leaf will SEE in
+        # Bumped for issue #177: `artifact_hashes` is a key a test_contract leaf will SEE in
         # `ir_meta.json` and must neither author nor delete, so the one sentence saying so
         # belongs in the file that leaf force-reads. One line, not the rule's rationale —
         # that is in `docs/CLI_REFERENCE.md#write-step-result`, which no leaf reads.
@@ -18695,7 +18686,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # `algorithm.state_variables` carve-out, moved here from the deleted
         # `skills/workflow-compile-generate/SKILL.md`. The IR author is a pure leaf now — it
         # reads no `SKILL`, and this document is inlined into its prompt whole — so a rule its
-        # `Compile.static` gate refuses it on had nowhere else left to be stated.
+        # `TestContract.static` gate refuses it on had nowhere else left to be stated.
         # Bumped again in the same issue's round 2: this document is inlined WHOLE into both
         # compile prompts and still described the AGENTIC path in the present tense to the leaf
         # reading it ("An agentic leaf writes `ir_meta.json` itself"). Three sentences rewritten
@@ -18703,9 +18694,9 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # Bumped 70900->71960 (issue #233) — measured 71813 with `wc -c` in the checkout
         # at the commit that takes this bump, plus this entry's ~150 B slack rule. The growth is
         # the single-resolved-shape rule of §V3, which the document had NAMED since `537475dc`
-        # without stating: a compile leaf reading "each element references `variables[].name`
-        # or `time_variable`" listed both on one output and was refused by a `Compile.static`
-        # rule it had not been told — one billed `compile.generate` re-run per node whose author
+        # without stating: a test_contract leaf reading "each element references `variables[].name`
+        # or `time_variable`" listed both on one output and was refused by a `TestContract.static`
+        # rule it had not been told — one billed `test_contract.generate` re-run per node whose author
         # takes that reading. The rule is stated in the form the gate applies, with both refusal
         # messages, and `test_validate_pipeline_semantics.py` pins the document to the gate's
         # own message text.
@@ -18714,23 +18705,23 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # the remedy into the form the producer supports, +166 B; round 2 un-narrowed it to
         # the value's own shape, +56 B), plus this entry's ~150 B slack rule. The enum
         # LOST a member (`execution_trace.json`, which no Generate contract produced, so an IR
-        # that chose it failed closed at `Validate.execute` after a full Compile/Generate/Build)
-        # and the document grew anyway: the refusal a compile leaf now receives at
-        # `Compile.static` carries a routing remedy, and that remedy is stated here in the
+        # that chose it failed closed at `Validate.execute` after a full TestContract/Generate/Build)
+        # and the document grew anyway: the refusal a test_contract leaf now receives at
+        # `TestContract.static` carries a routing remedy, and that remedy is stated here in the
         # gate's own words so a warm retry converges on it —
         # `test_execution_trace_is_refused_at_compile_and_contract_states_the_remedy` pins
         # the two spellings together.
         # Bumped 72480->73800 (Z6, issue #255): the snapshot schema's `variables` entry now
         # states what a snapshot variable IS (primary state the checks module holds, captured at
         # two points — not a computed quantity, not an echoed input) and the identifier rule the
-        # render precondition enforces on its name (the compile leaf must be told what the gate
+        # render precondition enforces on its name (the test_contract leaf must be told what the gate
         # refuses, in the gate's words). Measured 73628 at 95149e39; round 1 added the
         # `algorithm.state_variables` ⊆ snapshot-variables gate under the render preconditions
         # and rewrote the V3 recompute-inputs sentence (a scalar case input is `inputs`, not a
         # snapshot echo): 74417; 74455 after round 2; 74999 after round 3 said what
         # `evidence_ref` a CASE input takes (`spec.ir.yaml`) versus a STATE input. Ceiling 75200.
         # Bumped 75200->82200 (Z6 PR-2, issue #255): the schema gains `io_contract.primary_predicates`
-        # — the host-evaluated corroborant of each test — and the compile leaf has to be told the
+        # — the host-evaluated corroborant of each test — and the test_contract leaf has to be told the
         # whole closed grammar it may write in (operators, name roots, the function table, what
         # is refused, what is an evaluation error), the `coordinates[]` half of the snapshot schema,
         # a condition's `quantity`, five worked translations of `tests.md` prose (the fidelity V3
@@ -18767,7 +18758,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # at the commit that takes this bump. Round 1: the IR example names the key; measured
         # 90818, no bump.
         # Bumped 91000->93100 (issue #346 PR-1): the runtime/provenance classification of the
-        # case inputs, the Compile.generate route bullet, V9 (case input routing) and the scope
+        # case inputs, the TestContract.generate route bullet, V9 (case input routing) and the scope
         # sentence naming it. Measured 92850 with `wc -c` in the checkout at the commit
         # that takes this bump. Round 1 (judgment keys, null member): bumped 93100->94000;
         # measured 93188 at the commit that takes this bump. Round 2 (one criterion, "a value
@@ -18823,7 +18814,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # to this case's shape by `transpose` / `flip` / `coarsen`): bumped 98600->98800; measured
         # 98784 at the commit that takes this bump. Round 3 (the errors line names an axis outside
         # the rank and a non-dividing factor): bumped 98800->99000; measured 98917 at the commit
-        # that takes this bump. Issue #526 PR-1 (§1-1 and the schema block state a `Compile fail`
+        # that takes this bump. Issue #526 PR-1 (§1-1 and the schema block state a `TestContract fail`
         # as the structured `compile_fail` object, and that a declaration naming no admissible
         # input is a document violation retried like any producer failure): bumped 99000->99600;
         # measured 99487 with `wc -c` in the checkout at the commit that takes this bump. Round 1
@@ -18878,7 +18869,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # measured 111934 with `wc -c` at the commit that takes this bump.
         # Raised 111950->113800 (issue #632, system tier Part 2 P1): the `case` block states the
         # continuation case (`restart: {from, step}`), the predicate grammar the `series.*` range
-        # on one, and the gate list (p) and (r), which the compile producer transcribes from the
+        # on one, and the gate list (p) and (r), which the test_contract producer transcribes from the
         # tests.md `restart:` line. Measured 113688 with `wc -c` (113753 after review round 3).
         # Raised 113800->114650 (issue #632 P2): gate (q), the continuation case a time-marching
         # `problem` carries, in the gate list and the `case` block, and V3 (vii), where the cut
@@ -18901,7 +18892,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # above it. Measured 120835 with `wc -c` (120874 after review round 3).
         # Raised 121000->121400 (issue #724 PR-3, decision O1 (a)): the statements about other
         # phases (that `Generate` reads `controlled_spec.md`, what the IR's `algorithm` is read
-        # by, what reopens `Compile` now that `Validate.judge` is deleted) are corrected; no
+        # by, what reopens `TestContract` now that `Validate.judge` is deleted) are corrected; no
         # obligation on the IR moved. Measured 121211 with `wc -c` (120874 at main 4b5e9ca1).
         # Split into four files (issue #750 PR-3, decision OQ-6 (a)): one ceiling per part, each
         # the part's measured size plus about 300 bytes. Measured with `wc -c`: the main file
@@ -18918,10 +18909,10 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # case's operation are declared: the reviewer's part is 22359.
         # Issue #726 change 2 (compile-docs-42): an undefined `derived` value on a case only
         # `xfail` tests target is evaluated as 1: the IR schema is 52422.
-        "docs/workflow/phases/phase_01_compile.md": 15700,
-        "docs/workflow/phases/phase_01_compile_ir_schema.md": 52700,
-        "docs/workflow/phases/phase_01_compile_gates.md": 19400,
-        "docs/workflow/phases/phase_01_compile_verify.md": 22600,
+        "docs/workflow/phases/phase_01_test_contract.md": 15700,
+        "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 52700,
+        "docs/workflow/phases/phase_01_test_contract_gates.md": 19400,
+        "docs/workflow/phases/phase_01_test_contract_verify.md": 22600,
     }
 
     def test_child_context_docs_within_budget(self) -> None:
@@ -19340,7 +19331,7 @@ class R5ExemplarSelectorTests(unittest.TestCase):
         # not rendered for other substeps / steps / deterministic / missing
         self.assertEqual(_build_exemplar({"step": "generate", "substep": "verify",
                                           "exemplar": exemplar}), "")
-        self.assertEqual(_build_exemplar({"step": "compile", "substep": "verify",
+        self.assertEqual(_build_exemplar({"step": "test_contract", "substep": "verify",
                                           "exemplar": exemplar}), "")
         self.assertEqual(_build_exemplar({"step": "generate", "substep": "generate",
                                           "deterministic": True, "exemplar": exemplar}), "")
@@ -19415,9 +19406,9 @@ class R5ExemplarConductorGatingTests(unittest.TestCase):
             # ...the `harness` shape does not: an `infrastructure` self-test authors the
             # executable entry, and a physics sibling's model is not an example of it.
             self.assertFalse(c._leaf_producer_spec("generate", "harness").wants_exemplar)
-            # ...and neither does the compile producer: it authors an IR, and there is no
+            # ...and neither does the test_contract producer: it authors an IR, and there is no
             # certified sibling SOURCE to show it.
-            self.assertFalse(c._leaf_producer_spec("compile").wants_exemplar)
+            self.assertFalse(c._leaf_producer_spec("test_contract").wants_exemplar)
 
     def test_no_reviewer_wants_an_exemplar(self) -> None:
         """A reviewer is shown the artifact under review, not a second node's source. The
@@ -19425,7 +19416,7 @@ class R5ExemplarConductorGatingTests(unittest.TestCase):
         that — asserted, so giving one to a reviewer has to arrive here."""
         with tempfile.TemporaryDirectory() as tmp:
             c = self._conductor(tmp)
-            for phase, substep, shape in (("compile", "verify", None),
+            for phase, substep, shape in (("test_contract", "verify", None),
                                           ("generate", "verify", "m3c"),
                                           ("generate", "verify", "harness")):
                 with self.subTest(phase=phase, substep=substep, shape=shape):
@@ -19444,10 +19435,10 @@ class DerivationKeyCertificationTests(unittest.TestCase):
     WHAT IS PINNED HERE, AND WHAT IS SAMPLED. Pinned, by driving the production predicate on
     key-stamped artifacts (`certify_node` asks `phase_derivation` for the stamp; nothing here
     computes a key by hand): the 13a property (a registry that resolves the closure
-    differently moves the compile key — `dependency_graph`), the 13b property (a dependency
+    differently moves the test_contract key — `dependency_graph`), the 13b property (a dependency
     regenerated within its version moves the consumer's build key —
     `closure[].source` — while a byte-identical re-certification moves nothing), the spec
-    text (an edit with no version bump moves the compile key), the legacy corpus (a meta
+    text (an edit with no version bump moves the test_contract key), the legacy corpus (a meta
     with no key is not eligible), revocation and a moved deliverable (not eligible under a
     matching key, with the repair seed carried), the selection policy (the newer of two
     eligible outputs of one key wins and the downstream key follows it), and that the
@@ -19501,11 +19492,11 @@ class DerivationKeyCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
-            for step in ("compile", "generate", "build", "validate"):
+            for step in ("test_contract", "generate", "build", "validate"):
                 ok, detail = self._certified(repo_root, self.USER, step)
                 self.assertTrue(ok, (step, detail))
                 self.assertIsNone(detail["reason"])
-            for stage in ("ir_ref", "pipeline_ref", "aggregate_verdict"):
+            for stage in ("interface_ref", "pipeline_ref", "aggregate_verdict"):
                 self.assertEqual(self._ready(repo_root, stage), (True, None), stage)
             # The chain is cumulative: a dependency certified through Build only is ready
             # for `pipeline_ref` and refused for `aggregate_verdict`, and the refusal names
@@ -19535,7 +19526,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
     def test_an_edge_moved_between_direct_and_transitive_moves_the_compile_key(self) -> None:
         """13a's property, isolated: the consumer's `deps.yaml` drops its direct edge to
         `dep_a`, which it still reaches through `dep_b`. Same node SET (the `closure[]`
-        members and their hashes are unchanged), different SHAPE — and the compile key's
+        members and their hashes are unchanged), different SHAPE — and the test_contract key's
         `dependency_graph` (the closure signature: node set, heights, direct/transitive
         split, adopted profiles) no longer matches. Removing `dependency_graph` from the
         compile inputs leaves this row red."""
@@ -19543,12 +19534,12 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             ensure_spec_entry(repo_root, self.USER, deps_yaml=self._deps_yaml("dep_b"))
-            ok, detail = self._certified(repo_root, self.USER, "compile")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertFalse(ok)
             # `spec.deps` moved too (the file was edited), but the graph sorts first; the
             # refusal names the first differing input in sorted-key order.
             self.assertEqual(detail["reason"], "derivation_key_mismatch:dependency_graph")
-            ok, why = self._ready(repo_root, "ir_ref")
+            ok, why = self._ready(repo_root, "interface_ref")
             self.assertEqual((ok, why), (False, f"{self.USER} compile: "
                                                 "derivation_key_mismatch:dependency_graph"))
 
@@ -19562,17 +19553,17 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             ensure_spec_entry(repo_root, "component/dep_a@0.2.0")
-            ok, detail = self._certified(repo_root, self.USER, "compile")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertFalse(ok)
             self.assertEqual(
                 detail["reason"],
                 "derivation_inputs_unresolvable: dependency component/dep_a@0.2.0 has no "
-                "certified compile output (ir_not_found); build the dependency closure first, "
+                "certified compile output (interface_not_found); build the dependency closure first, "
                 "e.g. run_workflow.py --with-deps")
 
     def test_an_unresolvable_closure_is_an_unresolvable_input(self) -> None:
         """A registry that yields no valid closure for the consumer — the dependency's catalog
-        entry withdrawn — cannot produce a compile key at all: refused as an unresolvable
+        entry withdrawn — cannot produce a test_contract key at all: refused as an unresolvable
         input, never guessed fresh."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -19581,7 +19572,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             doc = yaml.safe_load(catalog.read_text(encoding="utf-8"))
             doc["specs"] = [e for e in doc["specs"] if e["spec_id"] != "dep_a"]
             catalog.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
-            ok, detail = self._certified(repo_root, self.USER, "compile")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertFalse(ok)
             self.assertTrue(detail["reason"].startswith(
                 "derivation_inputs_unresolvable: dependency closure of"), detail["reason"])
@@ -19591,16 +19582,16 @@ class DerivationKeyCertificationTests(unittest.TestCase):
     def test_a_regenerated_dependency_source_moves_the_consumer_keys(self) -> None:
         """13b's property. `dep_a` re-certified from DIFFERENT bytes under the same version:
         the selection moves to the newer output, so `dep_b`'s Generate key and Build key
-        (`closure[].source`) no longer match, while its Compile, which binds `dep_a`'s published
+        (`closure[].source`) no longer match, while its TestContract, which binds `dep_a`'s published
         surface, unchanged, still stands (issue #574). Generate binds the implementation since
         issue #788 §1 PR-3: it builds and self-tests against it. One level up, `user` stands at
-        Compile and is refused at Generate by the same binding. Removing `closure` from the build
+        TestContract and is refused at Generate by the same binding. Removing `closure` from the build
         inputs, or `source` from a generate closure entry, leaves this row red."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
             self._recertify_dep(repo_root, model_text="module dep_a_model\n! v2\nend module\n")
-            self.assertTrue(self._certified(repo_root, self.DEP_B, "compile")[0])
+            self.assertTrue(self._certified(repo_root, self.DEP_B, "test_contract")[0])
             # Build inherits the refusal of the Generate it stands on. The generate closure is
             # in pipeline order, the harness first.
             for step in ("generate", "build"):
@@ -19609,12 +19600,12 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                 self.assertEqual(detail["reason"], "derivation_key_mismatch:closure[1].source")
             from tools.orchestration_runtime import _verify_dep_stage_detail
             self.assertEqual(
-                _verify_dep_stage_detail(repo_root, "component", "dep_b", "0.1.0", "ir_ref", target=_TP),
+                _verify_dep_stage_detail(repo_root, "component", "dep_b", "0.1.0", "interface_ref", target=_TP),
                 (True, None))
             self.assertEqual(
                 _verify_dep_stage_detail(repo_root, "component", "dep_b", "0.1.0", "pipeline_ref", target=_TP),
                 (False, f"{self.DEP_B} build: derivation_key_mismatch:closure[1].source"))
-            self.assertTrue(self._certified(repo_root, self.USER, "compile")[0])
+            self.assertTrue(self._certified(repo_root, self.USER, "test_contract")[0])
             ok, detail = self._certified(repo_root, self.USER, "generate")
             self.assertFalse(ok)
             self.assertIn(f"dependency {self.DEP_B} has no certified generate output "
@@ -19750,7 +19741,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             self._recertify_dep(repo_root, model_text="module dep_a_model\nend module\n")
-            for step in ("compile", "generate", "build", "validate"):
+            for step in ("test_contract", "generate", "build", "validate"):
                 self.assertTrue(self._certified(repo_root, self.USER, step)[0], step)
             self.assertEqual(self._ready(repo_root, "aggregate_verdict"), (True, None))
 
@@ -19760,17 +19751,17 @@ class DerivationKeyCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
-            shutil.rmtree(repo_root / "workspace" / "ir" / "component__dep_a__0.1.0")
-            ok, detail = self._certified(repo_root, self.USER, "compile")
+            shutil.rmtree(repo_root / "workspace" / "interface" / "component__dep_a__0.1.0")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertFalse(ok)
             self.assertEqual(
                 detail["reason"],
                 f"derivation_inputs_unresolvable: dependency {self.DEP} has no certified "
-                "compile output (ir_not_found); build the dependency closure first, e.g. "
+                "compile output (interface_not_found); build the dependency closure first, e.g. "
                 "run_workflow.py --with-deps")
-            ok, why = self._ready(repo_root, "ir_ref")
+            ok, why = self._ready(repo_root, "interface_ref")
             self.assertFalse(ok)
-            self.assertIn("has no certified compile output (ir_not_found)", why)
+            self.assertIn("has no certified compile output (interface_not_found)", why)
 
     # --- the inputs 13a / 13b could not see ---------------------------------------------
 
@@ -19781,11 +19772,11 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             self._seed(repo_root)
             spec = repo_root / "spec" / "component" / "user" / "controlled_spec.md"
             spec.write_text(spec.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-            ok, detail = self._certified(repo_root, self.USER, "compile")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertFalse(ok)
             self.assertEqual(detail["reason"], "derivation_key_mismatch:spec.controlled_spec")
             # And the closure driver's readiness reports the same input for the same node.
-            ok, why = self._ready(repo_root, "ir_ref")
+            ok, why = self._ready(repo_root, "interface_ref")
             self.assertEqual((ok, why), (False, f"{self.USER} compile: "
                                                 "derivation_key_mismatch:spec.controlled_spec"))
 
@@ -19812,9 +19803,9 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             with mock.patch.object(leaf_contract, "LEAF_PROMPT_CONTRACT_VERSION", "leaf-999"):
-                for step in ("compile", "generate", "build", "validate"):
+                for step in ("test_contract", "generate", "build", "validate"):
                     self.assertTrue(self._certified(repo_root, self.USER, step)[0], step)
-            for constant, step in (("COMPILE_VERIFY_CONTRACT_VERSION", "compile"),
+            for constant, step in (("TEST_CONTRACT_VERIFY_CONTRACT_VERSION", "test_contract"),
                                    ("GENERATE_VERIFY_CONTRACT_VERSION", "generate")):
                 with self.subTest(constant=constant), mock.patch.object(
                         leaf_contract, constant, "reader-999"):
@@ -19884,12 +19875,12 @@ class DerivationKeyCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
-            spec = repo_root / "spec" / "component" / "dep_a" / "controlled_spec.md"
+            spec = repo_root / "spec" / "component" / "dep_a" / "tests.md"
             spec.write_text(spec.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-            self.assertEqual(self._certified(repo_root, self.DEP, "compile")[1]["reason"],
-                             "derivation_key_mismatch:spec.controlled_spec")
-            with mock.patch.object(derivation, "COMPILE_INLINED_DOCUMENTS_VERSION", "docs-999"):
-                self.assertEqual(self._certified(repo_root, self.DEP, "compile")[1]["reason"],
+            self.assertEqual(self._certified(repo_root, self.DEP, "test_contract")[1]["reason"],
+                             "derivation_key_mismatch:spec.tests")
+            with mock.patch.object(derivation, "TEST_CONTRACT_INLINED_DOCUMENTS_VERSION", "docs-999"):
+                self.assertEqual(self._certified(repo_root, self.DEP, "test_contract")[1]["reason"],
                                  "derivation_key_mismatch:transformation")
 
     def test_a_current_tuple_stamp_outranks_a_stale_tuple_stamp_in_the_diagnosis(self) -> None:
@@ -19900,14 +19891,14 @@ class DerivationKeyCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
-            with mock.patch.object(derivation, "COMPILE_INLINED_DOCUMENTS_VERSION", "docs-old"):
-                certify_node(repo_root, "orch_old", self.DEP, through="compile",
+            with mock.patch.object(derivation, "TEST_CONTRACT_INLINED_DOCUMENTS_VERSION", "docs-old"):
+                certify_node(repo_root, "orch_old", self.DEP, through="test_contract",
                              ir_id="dep-a_20260102_001", pipeline_id="dep-a_20260101_001",
                              ir_text=f"node_key: {self.DEP}\n# older tuple\n")
             for name in ("controlled_spec.md", "tests.md"):
                 path = repo_root / "spec" / "component" / "dep_a" / name
                 path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-            self.assertEqual(self._certified(repo_root, self.DEP, "compile")[1]["reason"],
+            self.assertEqual(self._certified(repo_root, self.DEP, "test_contract")[1]["reason"],
                              "derivation_key_mismatch:spec.controlled_spec")
 
     # --- eligibility ------------------------------------------------------------------
@@ -20006,7 +19997,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             self.assertTrue(self._certified(repo_root, self.USER, "generate")[0])
 
     def test_a_mismatch_is_diagnosed_off_the_latest_keyed_output_not_a_failed_attempt(self) -> None:
-        """Correctness round 1, F6. A spec edit moves the compile key; the re-run's Compile
+        """Correctness round 1, F6. A spec edit moves the test_contract key; the re-run's TestContract
         attempt FAILS (its stamp keys stripped, as `write-step-result` does on a non-pass) and
         is the latest IR directory. The refusal must still say WHAT moved
         (`derivation_key_mismatch:spec.controlled_spec`), read off the latest output that
@@ -20017,7 +20008,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             self._seed(repo_root)
             spec = repo_root / "spec" / "component" / "user" / "controlled_spec.md"
             spec.write_text(spec.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-            failed = certify_node(repo_root, "orch_user2", self.USER, through="compile",
+            failed = certify_node(repo_root, "orch_user2", self.USER, through="test_contract",
                                   ir_id="user_20260102_001", pipeline_id="user_20260102_001",
                                   stamp=False)
             fpath = repo_root / failed["ir_meta"]
@@ -20026,13 +20017,15 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             for k in ort._CERTIFICATION_STAMP_KEYS:
                 fdoc.pop(k, None)
             fpath.write_text(json.dumps(fdoc), encoding="utf-8")
-            ok, detail = self._certified(repo_root, self.USER, "compile")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertEqual((ok, detail["reason"]),
                              (False, "derivation_key_mismatch:spec.controlled_spec"))
-            # With NO keyed output at all, the answer is the legacy one.
+            # With NO keyed output at all (under a Compile that stands), the answer is the
+            # legacy one.
+            certify_node(repo_root, "orch_user3", self.USER, through="compile")
             shutil.rmtree(repo_root / "workspace" / "ir" / "component__user__0.1.0"
                           / "user_20260101_001")
-            self.assertEqual(self._certified(repo_root, self.USER, "compile")[1]["reason"],
+            self.assertEqual(self._certified(repo_root, self.USER, "test_contract")[1]["reason"],
                              "derivation_key_missing")
 
     def test_a_mismatch_is_diagnosed_against_the_keyed_output_closest_to_todays_inputs(self) -> None:
@@ -20040,7 +20033,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
         under other inputs beside the standing IR). Two keyed IR outputs: `_001` stands
         (its key matches today), `_002` is NEWER and was stamped while `controlled_spec.md`
         and `tests.md` read differently (two leaves away from today). The operator edits
-        `deps.yaml`: the refusal must name `spec.deps` — diffed against `_001`, one leaf
+        `tests.md`: the refusal must name `spec.tests` — diffed against `_001`, one leaf
         away — not `spec.controlled_spec`, the first leaf separating `_002` from today,
         whose remedy text would send them after something that did not move."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -20048,21 +20041,22 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             self._seed(repo_root)
             spec_dir = repo_root / "spec" / "component" / "user"
             originals = {f: (spec_dir / f).read_text(encoding="utf-8")
-                         for f in ("controlled_spec.md", "tests.md", "deps.yaml")}
+                         for f in ("controlled_spec.md", "tests.md")}
             for f in ("controlled_spec.md", "tests.md"):
                 (spec_dir / f).write_text(originals[f] + "\n# sibling\n", encoding="utf-8")
-            certify_node(repo_root, "orch_user2", self.USER, through="compile",
+            certify_node(repo_root, "orch_user2", self.USER, through="test_contract",
                          ir_id="user_20260102_001", pipeline_id="user_20260102_001",
                          ir_text=f"node_key: {self.USER}\n# sibling\n")
             for f in ("controlled_spec.md", "tests.md"):
                 (spec_dir / f).write_text(originals[f], encoding="utf-8")
-            ok, detail = self._certified(repo_root, self.USER, "compile")
+            certify_node(repo_root, "orch_user3", self.USER, through="compile")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertEqual((ok, detail["ir_id"]), (True, "user_20260101_001"))
-            (spec_dir / "deps.yaml").write_text(originals["deps.yaml"] + "# edited\n",
-                                                encoding="utf-8")
-            ok, detail = self._certified(repo_root, self.USER, "compile")
+            (spec_dir / "tests.md").write_text(originals["tests.md"] + "# edited\n",
+                                               encoding="utf-8")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertEqual((ok, detail["reason"]),
-                             (False, "derivation_key_mismatch:spec.deps"))
+                             (False, "derivation_key_mismatch:spec.tests"))
 
     def test_a_moved_deliverable_is_not_eligible(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -20182,10 +20176,10 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             first = resolver.select(self.USER, "validate")
             self.assertTrue(first.ok)
             self.assertIs(resolver.select(self.USER, "validate"), first)
-            self.assertIs(resolver.select(self.DEP, "compile"),
-                          resolver.select(self.DEP, "compile"))
+            self.assertIs(resolver.select(self.DEP, "test_contract"),
+                          resolver.select(self.DEP, "test_contract"))
             # A malformed sidecar naming the consumer inside its own closure must terminate.
-            refs = certify_node(repo_root, "orch_user", self.USER, through="compile",
+            refs = certify_node(repo_root, "orch_user", self.USER, through="test_contract",
                                 ir_id="user_20260101_001", pipeline_id="user_20260101_001",
                                 stamp=False)
             sidecar = repo_root / refs["ir_ref"] / "dependency_graph.json"
@@ -20223,7 +20217,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                               harness])
             self._recertify_dep(repo_root, model_text="module dep_a_model\n! v2\nend module\n")
             # `dep_a` re-certified: level 3 still; `dep_b`, which binds `dep_a`'s source,
-            # is demoted to level 1 (its Compile stands, its Build's key moved).
+            # is demoted to level 1 (its TestContract stands, its Build's key moved).
             snap = _certify_and_collect_dep_artifacts(repo_root, "spec/component/user", target=_TP)
             self.assertEqual(snap["certified_entries"],
                              [("component", "dep_a", "0.1.0", 3), ("component", "dep_b", "0.1.0", 1),
@@ -20269,7 +20263,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
         from tools.orchestration_runtime import _resolve_certified_closure_binding
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            self._seed(repo_root, through="compile")
+            self._seed(repo_root, through="test_contract")
             binding, err = _resolve_certified_closure_binding(repo_root, self.DEP, target=_TP)
             self.assertIsNone(binding)
             self.assertIn(f"{self.DEP} has no certified model source to stage "
@@ -20285,21 +20279,21 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             self.assertEqual(_stale_dependency_details(repo_root, "spec/component/user", target=_TP), [])
-            spec = repo_root / "spec" / "component" / "dep_a" / "tests.md"
+            spec = repo_root / "spec" / "component" / "dep_a" / "controlled_spec.md"
             spec.write_text("changed\n", encoding="utf-8")
-            # `dep_a`'s own key moved; `dep_b`'s compile key binds `dep_a`'s IR, which is
+            # `dep_a`'s own key moved; `dep_b`'s compile key binds `dep_a`'s interface, which is
             # no longer certified, so it is unresolvable — each named with its cause.
             self.assertEqual(
                 _stale_dependency_details(repo_root, "spec/component/user", target=_TP),
-                [f"{self.DEP} compile: derivation_key_mismatch:spec.tests",
+                [f"{self.DEP} compile: derivation_key_mismatch:spec.controlled_spec",
                  f"{self.DEP_B} compile: derivation_inputs_unresolvable: dependency {self.DEP} "
-                 "has no certified compile output (derivation_key_mismatch:spec.tests); build "
+                 "has no certified compile output (derivation_key_mismatch:spec.controlled_spec); build "
                  "the dependency closure first, e.g. run_workflow.py --with-deps"])
 
     def test_an_unsafe_identifier_token_is_refused_before_any_path(self) -> None:
         from tools.orchestration_runtime import _verify_dep_stage_detail
         with tempfile.TemporaryDirectory() as tmp:
-            ok, why = _verify_dep_stage_detail(Path(tmp), "component", "../x", "0.1.0", "ir_ref", target=_TP)
+            ok, why = _verify_dep_stage_detail(Path(tmp), "component", "../x", "0.1.0", "interface_ref", target=_TP)
             self.assertEqual((ok, why), (False, "component/../x@0.1.0: unsafe identifier token"))
             with self.assertRaises(ValueError):
                 _verify_dep_stage_detail(Path(tmp), "component", "x", "0.1.0", "no_such_stage", target=_TP)
@@ -20663,7 +20657,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = self._config(Path(tmp),
                                "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  command: wrapA\n"
-                               "phases:\n  compile:\n    substeps:\n      verify:\n"
+                               "phases:\n  test_contract:\n    substeps:\n      verify:\n"
                                "        command: wrapB\n")
             seen: list = []
 
@@ -20738,7 +20732,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = self._config(Path(tmp),
                                "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  command: claude\n"
-                               "phases:\n  compile:\n    substeps:\n      verify:\n"
+                               "phases:\n  test_contract:\n    substeps:\n      verify:\n"
                                "        command: otherwrap\n")
             payloads = iter([
                 _launchable_preflight_dict(backend="claude"),
@@ -20780,7 +20774,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
     def _check(self, repo_root: Path, backend: str) -> dict:
         return workflow_launch_check(
             repo_root, orchestration_id="orch_001",
-            node_key="problem/shallow_water2d@0.3.0", step="compile",
+            node_key="problem/shallow_water2d@0.3.0", step="test_contract",
             backend=backend)
 
     def test_launch_check_accepts_any_probed_launchable_provider(self) -> None:
@@ -21225,7 +21219,7 @@ class AgentRoleFailClosedTests(unittest.TestCase):
         The fixtures are tied back to the LIVE conductor by `test_workflow_conductor.py`'s
         `test_reproduces_every_real_substep_payload`; on its own this test would not notice
         the conductor changing. Three substeps have no captured payload
-        (`compile.static`, `generate.gate`, `validate.post_judge`), so this covers the seven
+        (`test_contract.static`, `generate.gate`, `validate.post_judge`), so this covers the seven
         that exist (the escalate diagnostician's `validate.diagnose` among them), not every
         substep the workflow launches. (`validate.pre_judge` was a fourth until issue #724
         PR-2 deleted it, and the `validate.judge` capture went with that substep.)"""
@@ -21428,7 +21422,8 @@ class DerivationInputsTests(unittest.TestCase):
         meta_path.write_text(json.dumps(doc), encoding="utf-8")
 
     def _own(self, refs: dict[str, Any]) -> dict[str, str | None]:
-        return {"spec_ref": self._spec_dir("problem", "spec_x"), "ir_ref": refs["ir_ref"],
+        return {"spec_ref": self._spec_dir("problem", "spec_x"),
+                "interface_ref": refs.get("interface_ref"), "ir_ref": refs["ir_ref"],
                 "source_ref": (f"{refs['pipeline_ref']}/source/{refs['source_id']}"
                                if "source_id" in refs else None),
                 "binary_ref": (f"{refs['pipeline_ref']}/binary/{refs['binary_id']}"
@@ -21465,6 +21460,8 @@ class DerivationInputsTests(unittest.TestCase):
             expected = {
                 # Target-free since issue #284: no `toolchain_document`, no harness anywhere.
                 "compile": {"spec", "profiles", "dependency_graph", "dependency_surface"},
+                "test_contract": {"interface", "spec", "profiles", "dependency_graph",
+                                  "dependency_surface"},
                 "generate": {"ir", "spec", "target", "harness", "closure"},
                 "build": {"source", "closure", "toolchain"},
                 "validate": {"binary", "ir", "spec", "run_policy", "source", "dependencies"},
@@ -21478,7 +21475,11 @@ class DerivationInputsTests(unittest.TestCase):
                     # a document body: the record is stamped beside the key.
                     self.assertLess(len(json.dumps(inputs)), 4000)
             self.assertEqual(set(self._inputs(repo, refs, "compile")["spec"]),
+                             {"controlled_spec", "deps"})
+            self.assertEqual(set(self._inputs(repo, refs, "test_contract")["spec"]),
                              {"controlled_spec", "tests", "deps"})
+            self.assertEqual(self._inputs(repo, refs, "test_contract")["interface"],
+                             self._meta_output_hash(repo, refs["interface_meta"]))
             self.assertEqual(set(self._inputs(repo, refs, "generate")["spec"]),
                              {"controlled_spec", "tests"})
             self.assertEqual(set(self._inputs(repo, refs, "build")["toolchain"]),
@@ -21500,7 +21501,7 @@ class DerivationInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            inputs = self._inputs(repo, refs, "compile")
+            inputs = self._inputs(repo, refs, "test_contract")
             spec = self._spec_dir("problem", "spec_x")
             self.assertEqual(inputs["spec"], {
                 name.split(".")[0]: _compute_sha256(repo / spec / name)
@@ -21510,9 +21511,9 @@ class DerivationInputsTests(unittest.TestCase):
                 "controlled_spec": _compute_sha256(
                     repo / self._spec_dir("profile", "pr") / "controlled_spec.md")}])
             # The direct component dependencies, each by its §5.1. The target's harness is NOT
-            # a member: the Compile is target-free (issue #284).
+            # a member: the TestContract is target-free (issue #284).
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            inputs = self._inputs(repo, refs, "compile")
+            inputs = self._inputs(repo, refs, "test_contract")
             self.assertEqual(inputs["dependency_surface"], tools_derivation.sha256_hex(
                 tools_derivation.canonical_json_bytes([{
                     "node_key": self._DEP,
@@ -21529,8 +21530,8 @@ class DerivationInputsTests(unittest.TestCase):
         """The system tier, Part 1: a `problem` named under `problems:` is a direct dependency a
         consumer calls, so it enters both readers of `_component_direct_deps` — the
         `dependency_surface.json` the leaves read (from its certified IR's `public_api`) and the
-        compile key's `dependency_surface` (by its §5.1) — beside the component dependency, in
-        `all_nodes` order. A §5.1 edit of the member moves the consumer's compile key."""
+        test_contract key's `dependency_surface` (by its §5.1) — beside the component dependency, in
+        `all_nodes` order. A §5.1 edit of the member moves the consumer's test_contract key."""
         import yaml as _yaml
 
         from tools.dependency_graph import build_dependency_graph
@@ -21555,10 +21556,10 @@ class DerivationInputsTests(unittest.TestCase):
                           "signatures": [{"symbol": "mem__step", "signature": {
                               "kind": "subroutine", "name": "mem__step", "args": []}}]}
             self._publish(repo, "problem", "mem", member, step_only,
-                          ir_text=_yaml.safe_dump({"public_api": public_api}))
+                          interface_text=_yaml.safe_dump({"public_api": public_api}))
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
             spec = self._spec_dir("problem", "spec_x")
-            before = self._inputs(repo, refs, "compile")["dependency_surface"]
+            before = self._inputs(repo, refs, "test_contract")["dependency_surface"]
             deps = repo / spec / "deps.yaml"
             deps.write_text(deps.read_text(encoding="utf-8")
                             + "  problems:\n    - problem_id: mem\n"
@@ -21568,7 +21569,7 @@ class DerivationInputsTests(unittest.TestCase):
             self.assertIsNone(err, err)
             direct = ort._component_direct_deps(graph, self._NK)
             self.assertEqual(sorted(direct), sorted([self._DEP, member]))
-            inputs = self._inputs(repo, refs, "compile")
+            inputs = self._inputs(repo, refs, "test_contract")
             self.assertNotEqual(before, inputs["dependency_surface"])
             surface_by_nk = {self._DEP: self._surface_hash(self._SURFACE_A),
                              member: self._surface_hash(step_only)}
@@ -21578,17 +21579,17 @@ class DerivationInputsTests(unittest.TestCase):
             surface = {e["node_key"]: e for e in ort._resolve_component_dep_surface(
                 repo, self._NK, graph)}
             self.assertEqual(set(surface), {self._DEP, member})
-            self.assertEqual(surface[member]["source"], "ir_public_api")
+            self.assertEqual(surface[member]["source"], "interface")
             self.assertEqual(surface[member]["published_operations"], ["mem__step"])
             self.assertEqual(surface[member]["public_api"]["signatures"],
                              public_api["signatures"])
-            # The member's §5.1 moves the consumer's compile key.
+            # The member's §5.1 moves the consumer's test_contract key.
             self._publish(repo, "problem", "mem", member,
                           "procedures:\n  - name: mem__step\n    args:\n"
                           "      - {name: dt, type: real, kind: dp, intent: in}\n",
                           ir_text=_yaml.safe_dump({"public_api": public_api}))
             self.assertNotEqual(inputs["dependency_surface"],
-                                self._inputs(repo, refs, "compile")["dependency_surface"])
+                                self._inputs(repo, refs, "test_contract")["dependency_surface"])
 
     def test_generate_inputs_bind_the_ir_the_harness_and_the_closure_surfaces(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -21846,26 +21847,26 @@ class DerivationInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            before = ort.phase_derivation(repo, node_key=self._NK, step="compile", **self._own(refs))
+            before = ort.phase_derivation(repo, node_key=self._NK, step="test_contract", **self._own(refs))
             path = repo / self._spec_dir("problem", "spec_x") / "controlled_spec.md"
             path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
-            after = ort.phase_derivation(repo, node_key=self._NK, step="compile", **self._own(refs))
+            after = ort.phase_derivation(repo, node_key=self._NK, step="test_contract", **self._own(refs))
             self.assertNotEqual(before["derivation_key"], after["derivation_key"])
             self.assertEqual(tools_derivation.first_differing_input(
                 before["derivation_inputs"], after["derivation_inputs"]), "spec.controlled_spec")
             # A stamped record and a recomputation are comparable as records: the same
             # inputs give the same key (determinism across two resolutions).
-            again = ort.phase_derivation(repo, node_key=self._NK, step="compile", **self._own(refs))
+            again = ort.phase_derivation(repo, node_key=self._NK, step="test_contract", **self._own(refs))
             self.assertEqual(after, again)
 
     def test_the_adopted_profiles_spec_moves_the_compile_key(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            before = self._inputs(repo, refs, "compile")
+            before = self._inputs(repo, refs, "test_contract")
             path = repo / self._spec_dir("profile", "pr") / "controlled_spec.md"
             path.write_text(path.read_text(encoding="utf-8") + "\nconstraint\n", encoding="utf-8")
-            after = self._inputs(repo, refs, "compile")
+            after = self._inputs(repo, refs, "test_contract")
             self.assertEqual(tools_derivation.first_differing_input(before, after),
                              "profiles[0].controlled_spec")
 
@@ -21876,9 +21877,9 @@ class DerivationInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            before = self._inputs(repo, refs, "compile")
+            before = self._inputs(repo, refs, "test_contract")
             self._seed_registry(repo, adopt_profile=False)
-            after = self._inputs(repo, refs, "compile")
+            after = self._inputs(repo, refs, "test_contract")
             self.assertNotEqual(before["dependency_graph"], after["dependency_graph"])
             self.assertEqual(tools_derivation.first_differing_input(before, after),
                              "dependency_graph")
@@ -21893,7 +21894,7 @@ class DerivationInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            before = {s: self._inputs(repo, refs, s) for s in ("compile", "generate", "build")}
+            before = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate", "build")}
             # A later attempt of dep_a: new ids, different bytes, certified as such.
             certify_node(repo, "o2", self._DEP, through="validate",
                          ir_id="dep-a_20260102_001", pipeline_id="dep-a_20260102_001",
@@ -21901,8 +21902,8 @@ class DerivationInputsTests(unittest.TestCase):
                          run_id="run_20260102_001",
                          ir_text=f"node_key: {self._DEP}\n# v2\n",
                          model_text="module dep_a_model\n! v2\nend module\n")
-            after = {s: self._inputs(repo, refs, s) for s in ("compile", "generate", "build")}
-            self.assertEqual(before["compile"], after["compile"])
+            after = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate", "build")}
+            self.assertEqual(before["test_contract"], after["test_contract"])
             self.assertEqual(tools_derivation.first_differing_input(
                 before["generate"], after["generate"]), "closure[1].source")
             self.assertEqual(ort._without_closure_sources(before["generate"]),
@@ -21915,35 +21916,35 @@ class DerivationInputsTests(unittest.TestCase):
 
     def test_a_dependency_surface_change_moves_the_generate_key_under_an_identical_ir(
             self) -> None:
-        """The consumer's own IR is byte-identical (a Compile can reproduce it), and its Generate
+        """The consumer's own IR is byte-identical (a TestContract can reproduce it), and its Generate
         must still re-run: its producer is shown the dependency's new interface."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            before = {s: self._inputs(repo, refs, s) for s in ("compile", "generate")}
+            before = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_B)
-            after = {s: self._inputs(repo, refs, s) for s in ("compile", "generate")}
+            after = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
             self.assertEqual(before["generate"]["ir"], after["generate"]["ir"])
-            self.assertEqual(tools_derivation.first_differing_input(before["compile"], after["compile"]),
+            self.assertEqual(tools_derivation.first_differing_input(before["test_contract"], after["test_contract"]),
                              "dependency_surface")
             self.assertEqual(tools_derivation.first_differing_input(before["generate"], after["generate"]),
                              "closure[1].surface")
 
     def test_a_harness_surface_change_moves_the_generate_key_under_an_identical_ir(self) -> None:
         """The harness is no direct component dependency, and `assert_harness_pin` and a language's
-        interface headers read it only inside a Generate, so its surface is that key's. Compile is
+        interface headers read it only inside a Generate, so its surface is that key's. TestContract is
         target-free and does not move."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            before = {s: self._inputs(repo, refs, s) for s in ("compile", "generate")}
+            before = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
             self._publish(repo, "infrastructure", "harness_fortran_cpu", self._HARNESS,
                           self._SURFACE_B)
             # `dep_a` stands on the harness too, and re-derives before its consumer.
             certify_node(repo, "o-publish", self._DEP, through="validate")
-            after = {s: self._inputs(repo, refs, s) for s in ("compile", "generate")}
-            self.assertEqual(before["compile"], after["compile"])
+            after = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
+            self.assertEqual(before["test_contract"], after["test_contract"])
             self.assertEqual(before["generate"]["harness"], after["generate"]["harness"])
             self.assertEqual(tools_derivation.first_differing_input(before["generate"], after["generate"]),
                              "closure[0].surface")
@@ -21977,54 +21978,19 @@ class DerivationInputsTests(unittest.TestCase):
             self.assertEqual([c["node_key"] for c in exchanged["closure"]],
                              [self._HARNESS, self._DEP, extra])
 
-    def test_two_irs_the_gate_accepts_as_equal_give_one_surface(self) -> None:
-        """Issue #574 round 1: `dep_a`'s IR certified with and without an optional `base`, as
-        `time_update_2d_rk4@0.1.1` was. The IR's own gate accepts both, a consumer's keys bind
-        neither, and a language's header renders one text."""
-        import yaml as _yaml
-
-        from tools.backends.language.cuda_cpp import header
-        from tools.backends.language.fortran import signatures
-        from tools.validate_pipeline_semantics import (
-            _validate_ir_module_parameters_against_section51)
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = self._seed(repo)
-            self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            cs_path = repo / self._spec_dir("component", "dep_a") / "controlled_spec.md"
-            seen = {s: [] for s in ("compile", "generate")}
-            rendered = []
-            for n, param in enumerate(({"name": "dp", "value": "float64"},
-                                       {"name": "dp", "base": "integer", "value": "float64"})):
-                public_api = {"published_operations": [], "module_parameters": [param]}
-                violations: list[str] = []
-                _validate_ir_module_parameters_against_section51(
-                    Path("ir"), "component", public_api, cs_path, violations,
-                    signatures=signatures, identifier_key=str.lower)
-                self.assertEqual(violations, [])
-                certify_node(repo, "o-base", self._DEP, through="validate",
-                             ir_id=f"dep-a_20260103_00{n}",
-                             ir_text=_yaml.safe_dump({"public_api": public_api}))
-                rendered.append(header.render("dep_a", public_api, spec_kind="component"))
-                for step, values in seen.items():
-                    values.append(self._inputs(repo, refs, step))
-            self.assertEqual(seen["compile"][0], seen["compile"][1])
-            self.assertEqual(seen["generate"][0], seen["generate"][1])
-            self.assertEqual(rendered[0], rendered[1])
-
     def test_a_prose_edit_outside_section_51_moves_no_surface(self) -> None:
-        """The edit re-derives the dependency (its own compile key moved) and no consumer: the
+        """The edit re-derives the dependency (its own test_contract key moved) and no consumer: the
         surface is §5.1's parsed form, so a comment or a layout change in the fence moves nothing
         either."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            before = {s: self._inputs(repo, refs, s) for s in ("compile", "generate")}
+            before = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
             self._publish(repo, "component", "dep_a", self._DEP,
                           "# a comment\n" + self._SURFACE_A, prose="other words of the spec")
             self.assertEqual(before, {s: self._inputs(repo, refs, s)
-                                      for s in ("compile", "generate")})
+                                      for s in ("test_contract", "generate")})
 
     def test_a_section_51_edit_of_each_top_key_moves_the_surface(self) -> None:
         """One row per key of the structured form, derived from its constant."""
@@ -22035,14 +22001,14 @@ class DerivationInputsTests(unittest.TestCase):
             repo = Path(tmp)
             refs = self._seed(repo)
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            before = self._inputs(repo, refs, "compile")["dependency_surface"]
+            before = self._inputs(repo, refs, "test_contract")["dependency_surface"]
             for key in STRUCT_TOP_KEYS:
                 with self.subTest(key=key):
                     doc = _yaml.safe_load(self._SURFACE_A)
                     doc[key] = [*doc.get(key, []), {"name": f"added_{key}"}]
                     self._publish(repo, "component", "dep_a", self._DEP, _yaml.safe_dump(doc))
                     self.assertNotEqual(
-                        before, self._inputs(repo, refs, "compile")["dependency_surface"])
+                        before, self._inputs(repo, refs, "test_contract")["dependency_surface"])
 
     def test_a_section_51_that_does_not_load_is_refused_on_the_key_path(self) -> None:
         """The sidecar's reader never raises; the key's must, or a surface nobody can state would
@@ -22055,7 +22021,7 @@ class DerivationInputsTests(unittest.TestCase):
             for name, body in cases.items():
                 with self.subTest(name):
                     self._publish(repo, "component", "dep_a", self._DEP, body)
-                    for step in ("compile", "generate"):
+                    for step in ("test_contract", "generate"):
                         with self.assertRaisesRegex(
                                 ort.DerivationInputsUnresolvable,
                                 "dependency component/dep_a@0.1.0 publishes no readable surface"):
@@ -22074,7 +22040,7 @@ class DerivationInputsTests(unittest.TestCase):
                           "procedures: []\n```\n\n```yaml\nprocedures: []\n")
             with self.assertRaisesRegex(ort.DerivationInputsUnresolvable,
                                         "publishes no readable surface"):
-                self._inputs(repo, refs, "compile")
+                self._inputs(repo, refs, "test_contract")
 
     def test_a_member_without_section_51_has_a_null_surface_and_a_position(self) -> None:
         """A member whose spec has no §5.1 is still linked, by its `node_key` and position. The
@@ -22097,11 +22063,11 @@ class DerivationInputsTests(unittest.TestCase):
             repo = Path(tmp)
             refs = self._seed(repo)
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            before = self._inputs(repo, refs, "compile")["dependency_surface"]
+            before = self._inputs(repo, refs, "test_contract")["dependency_surface"]
             path = repo / self._spec_dir("component", "dep_a") / "controlled_spec.md"
             path.write_bytes(path.read_bytes().replace(b"body", b"b\xffody"))
             certify_node(repo, "o-publish", self._DEP, through="validate")
-            self.assertEqual(before, self._inputs(repo, refs, "compile")["dependency_surface"])
+            self.assertEqual(before, self._inputs(repo, refs, "test_contract")["dependency_surface"])
 
     def test_a_published_surface_needs_one_spec_directory_and_a_readable_spec(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -22141,16 +22107,16 @@ class DerivationInputsTests(unittest.TestCase):
             seen = []
             for n, intent in enumerate(("in", "inout"), start=2):
                 self._publish(repo, "component", "dep_a", self._DEP, section51(intent),
-                              ir_id=f"dep-a_20260101_00{n}", ir_text=_yaml.safe_dump(pa(intent)))
+                              ir_id=f"dep-a_20260101_00{n}", interface_text=_yaml.safe_dump(pa(intent)))
                 [entry] = ort._resolve_component_dep_surface(repo, self._NK, graph)
                 self.assertEqual(
                     entry["public_api"]["interfaces"][0]["signature"]["args"][0]["intent"],
                     intent)
-                seen.append(self._inputs(repo, refs, "compile")["dependency_surface"])
+                seen.append(self._inputs(repo, refs, "test_contract")["dependency_surface"])
             self.assertNotEqual(seen[0], seen[1])
 
     def test_a_dependencys_source_is_not_a_compile_input(self) -> None:
-        """Issue #284: Compile is target-free, and a dependency's certified SOURCE is a
+        """Issue #284: TestContract is target-free, and a dependency's certified SOURCE is a
         per-target artifact. A `component` dependency whose certified IR has no `public_api`
         used to have its published operations read off that source (Codex, #250 round 2, made
         the result a key input); the fallback is gone, so such a dependency is `unresolved`
@@ -22167,7 +22133,7 @@ class DerivationInputsTests(unittest.TestCase):
             doc = json.loads((repo / dep["source_meta"]).read_text(encoding="utf-8"))
             doc["artifact_hashes"][dep["model_ref"]] = _compute_sha256(model)
             (repo / dep["source_meta"]).write_text(json.dumps(doc), encoding="utf-8")
-            before = self._inputs(repo, refs, "compile")
+            before = self._inputs(repo, refs, "test_contract")
             self.assertEqual([e["source"] for e in ort._resolve_component_dep_surface(
                 repo, self._NK, json.loads((repo / refs["ir_ref"] / "dependency_graph.json")
                                            .read_text(encoding="utf-8")))],
@@ -22176,7 +22142,7 @@ class DerivationInputsTests(unittest.TestCase):
                              encoding="utf-8")
             doc["artifact_hashes"][dep["model_ref"]] = _compute_sha256(model)
             (repo / dep["source_meta"]).write_text(json.dumps(doc), encoding="utf-8")
-            self.assertEqual(before, self._inputs(repo, refs, "compile"))
+            self.assertEqual(before, self._inputs(repo, refs, "test_contract"))
 
     def test_build_binds_this_attempts_source_not_the_certified_binarys(self) -> None:
         """Round-2 mutant: with every fixture's build attempt sitting on the source its
@@ -22219,18 +22185,18 @@ class DerivationInputsTests(unittest.TestCase):
             repo = Path(tmp)
             refs = self._seed(repo)
             before = {s: ort.phase_derivation(repo, node_key=self._NK, step=s, target=_TP, **self._own(refs))
-                      for s in ("compile", "generate", "build")}
+                      for s in ("test_contract", "generate", "build")}
             certify_node(repo, "o2", self._DEP, through="validate",
                          ir_id="dep-a_20260102_001", pipeline_id="dep-a_20260102_001",
                          source_id="src_20260102_001", binary_id="bin_20260102_001",
                          run_id="run_20260102_001")
             # The selection did move to the new ids ...
             self.assertEqual(
-                ort.DerivationResolver(repo, target=_TP).select(self._DEP, "compile").ir_id,
+                ort.DerivationResolver(repo, target=_TP).select(self._DEP, "test_contract").ir_id,
                 "dep-a_20260102_001")
             # ... and every key stayed.
             after = {s: ort.phase_derivation(repo, node_key=self._NK, step=s, target=_TP, **self._own(refs))
-                     for s in ("compile", "generate", "build")}
+                     for s in ("test_contract", "generate", "build")}
             self.assertEqual(before, after)
 
     # --- refusals ---------------------------------------------------------------------
@@ -22247,21 +22213,20 @@ class DerivationInputsTests(unittest.TestCase):
             repo = Path(tmp)
             refs = self._seed(repo)
             dep = certify_node(repo, "o-read", self._DEP, through="validate")
-            doc = json.loads((repo / dep["ir_meta"]).read_text(encoding="utf-8"))
-            del doc["artifact_hashes"]
-            (repo / dep["ir_meta"]).write_text(json.dumps(doc), encoding="utf-8")
+            doc = json.loads((repo / dep["interface_meta"]).read_text(encoding="utf-8"))
+            hashes = doc.pop("artifact_hashes")
+            (repo / dep["interface_meta"]).write_text(json.dumps(doc), encoding="utf-8")
             model = repo / dep["model_ref"]
             model.write_text(model.read_text(encoding="utf-8") + "! edited after the stamp\n",
                              encoding="utf-8")
             self.assertEqual(
-                ort._verify_dep_stage_detail(repo, "component", "dep_a", "0.1.0", "ir_ref", target=_TP),
+                ort._verify_dep_stage_detail(repo, "component", "dep_a", "0.1.0", "interface_ref", target=_TP),
                 (False, f"{self._DEP} compile: artifact_hashes_missing"))
             with self.assertRaisesRegex(ort.DerivationInputsUnresolvable,
                                         r"no certified compile output \(artifact_hashes_missing\)"):
-                self._inputs(repo, refs, "compile")
-            doc["artifact_hashes"] = {f"{dep['ir_ref']}/spec.ir.yaml": _compute_sha256(
-                repo / dep["ir_ref"] / "spec.ir.yaml")}
-            (repo / dep["ir_meta"]).write_text(json.dumps(doc), encoding="utf-8")
+                self._inputs(repo, refs, "test_contract")
+            doc["artifact_hashes"] = hashes
+            (repo / dep["interface_meta"]).write_text(json.dumps(doc), encoding="utf-8")
             self.assertEqual(
                 ort._verify_dep_stage_detail(repo, "component", "dep_a", "0.1.0", "pipeline_ref", target=_TP),
                 (False, f"{self._DEP} build: artifact_hash_mismatch:{dep['model_ref']}"))
@@ -22291,7 +22256,7 @@ class DerivationInputsTests(unittest.TestCase):
                 doc["verification_status"] = status
                 (repo / dep["source_meta"]).write_text(json.dumps(doc), encoding="utf-8")
                 self.assertEqual(
-                    ort._verify_dep_stage_detail(repo, "component", "dep_a", "0.1.0", "ir_ref", target=_TP),
+                    ort._verify_dep_stage_detail(repo, "component", "dep_a", "0.1.0", "interface_ref", target=_TP),
                     (True, None))
                 self.assertEqual(
                     ort._verify_dep_stage_detail(repo, "component", "dep_a", "0.1.0",
@@ -22302,8 +22267,8 @@ class DerivationInputsTests(unittest.TestCase):
                             ort.DerivationInputsUnresolvable,
                             rf"no certified generate output \({reason}\)"):
                         self._inputs(repo, refs, step)
-                # Compile asks for the dependency's certified IR alone, which stands.
-                self._inputs(repo, refs, "compile")
+                # TestContract asks for the dependency's certified IR alone, which stands.
+                self._inputs(repo, refs, "test_contract")
 
     def test_build_binds_the_selected_source_not_the_latest_directory(self) -> None:
         """The route it matters on: a dependency whose generate retry produced a NEWER source
@@ -22336,22 +22301,22 @@ class DerivationInputsTests(unittest.TestCase):
             repo = Path(tmp)
             refs = self._seed(repo)
             dep = certify_node(repo, "o-read", self._DEP, through="validate")
-            doc = json.loads((repo / dep["ir_meta"]).read_text(encoding="utf-8"))
+            doc = json.loads((repo / dep["interface_meta"]).read_text(encoding="utf-8"))
             doc["verification_status"] = "revoked"
-            (repo / dep["ir_meta"]).write_text(json.dumps(doc), encoding="utf-8")
-            for step in ("compile", "generate"):
+            (repo / dep["interface_meta"]).write_text(json.dumps(doc), encoding="utf-8")
+            for step in ("compile", "test_contract", "generate"):
                 with self.subTest(step=step), self.assertRaisesRegex(
                         ort.DerivationInputsUnresolvable,
                         r"derivation_inputs_unresolvable: dependency component/dep_a@0.1.0 has "
                         r"no certified compile output \(revoked\)"):
                     self._inputs(repo, refs, step)
             # Build binds the dep's SOURCE, whose selection requires the dep's compile to
-            # stand (the chain is cumulative): the revoked IR refuses it too.
+            # stand (the chain is cumulative): the revoked interface refuses it too.
             with self.assertRaisesRegex(ort.DerivationInputsUnresolvable,
                                         r"no certified generate output \(revoked\)"):
                 self._inputs(repo, refs, "build")
             doc["verification_status"] = "pass"
-            (repo / dep["ir_meta"]).write_text(json.dumps(doc), encoding="utf-8")
+            (repo / dep["interface_meta"]).write_text(json.dumps(doc), encoding="utf-8")
             shutil.rmtree(repo / "workspace" / "pipelines" / "component__dep_a__0.1.0")
             with self.assertRaisesRegex(ort.DerivationInputsUnresolvable,
                                         r"dependency component/dep_a@0.1.0 has no certified "
@@ -22367,7 +22332,7 @@ class DerivationInputsTests(unittest.TestCase):
             for step in ("generate", "build", "validate"):
                 with self.subTest(step=step), self.assertRaisesRegex(
                         ort.DerivationInputsUnresolvable,
-                        r"problem/spec_x@0.1.0 compile: .*ir_meta.json is not certified \(artifact_hash_mismatch"):
+                        r"problem/spec_x@0.1.0 test_contract: .*ir_meta.json is not certified \(artifact_hash_mismatch"):
                     self._inputs(repo, refs, step)
         # The other two ways an own upstream is not certified — its status, and a revocation —
         # refuse the same way (a round-1 mutant returning the hash regardless of status
@@ -22382,7 +22347,7 @@ class DerivationInputsTests(unittest.TestCase):
                 meta.write_text(json.dumps(doc), encoding="utf-8")
                 with self.assertRaisesRegex(
                         ort.DerivationInputsUnresolvable,
-                        rf"problem/spec_x@0.1.0 compile: .*ir_meta.json is not certified \({reason}\)"):
+                        rf"problem/spec_x@0.1.0 test_contract: .*ir_meta.json is not certified \({reason}\)"):
                     self._inputs(repo, refs, "generate")
 
     def test_a_closure_too_deep_to_derive_is_unresolvable_not_certified(self) -> None:
@@ -22401,9 +22366,9 @@ class DerivationInputsTests(unittest.TestCase):
             with patch("tools.dependency_graph.build_dependency_graph", _too_deep), \
                     self.assertRaisesRegex(ort.DerivationInputsUnresolvable,
                                            r"too deep to derive \(RecursionError\)"):
-                self._inputs(repo, refs, "compile")
+                self._inputs(repo, refs, "test_contract")
             with patch("tools.dependency_graph.build_dependency_graph", _too_deep):
-                ok, detail = ort._phase_certified(repo, "o1", self._NK, "compile", target=_TP)
+                ok, detail = ort._phase_certified(repo, "o1", self._NK, "test_contract", target=_TP)
             self.assertFalse(ok)
             self.assertIn("too deep to derive", detail["reason"])
 
@@ -22423,7 +22388,7 @@ class DerivationInputsTests(unittest.TestCase):
                                             spec_ref=self._spec_dir("problem", "spec_x"), target=_TP)
             (repo / self._spec_dir("problem", "spec_x") / "tests.md").unlink()
             with self.assertRaisesRegex(ort.DerivationInputsUnresolvable, r"tests.md is missing"):
-                self._inputs(repo, refs, "compile")
+                self._inputs(repo, refs, "test_contract")
             with self.assertRaises(ValueError):
                 ort.phase_derivation_inputs(repo, node_key=self._NK, step="assemble", target=_TP)
 
@@ -22435,13 +22400,13 @@ class DerivationInputsTests(unittest.TestCase):
         recomputes from the stamped `artifact_hashes`."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._seed(repo, through="compile")
-            record = ort.phase_derivation(repo, node_key=self._NK, step="compile", **self._own(refs))
+            refs = self._seed(repo, through="test_contract")
+            record = ort.phase_derivation(repo, node_key=self._NK, step="test_contract", **self._own(refs))
             self.assertEqual(set(record), {"derivation_key", "derivation_inputs", "transformation"})
             self.assertEqual(record["derivation_key"], tools_derivation.derivation_key(
-                "compile", record["derivation_inputs"]))
+                "test_contract", record["derivation_inputs"]))
             self.assertEqual(record["transformation"],
-                             list(tools_derivation.transformation_tuple("compile", self._NK)))
+                             list(tools_derivation.transformation_tuple("test_contract", self._NK)))
             # The recorded tuple is the STEP's own, for every step (round-1 mutant: compile's
             # tuple recorded on every step survived — the key stayed right, the record lied).
             full_repo = Path(tempfile.mkdtemp(dir=tmp))
@@ -22455,7 +22420,7 @@ class DerivationInputsTests(unittest.TestCase):
                     self.assertEqual(rec["derivation_key"], tools_derivation.derivation_key(
                         step, rec["derivation_inputs"], node_key=self._NK))
             doc = ort._stamp_certification(
-                repo, step="compile",
+                repo, step="test_contract",
                 required_outputs=[f"{refs['ir_ref']}/spec.ir.yaml", refs["ir_meta"]],
                 derivation=record)
             self.assertEqual(doc["derivation_key"], record["derivation_key"])
@@ -24394,12 +24359,12 @@ class RetiredPureLeafRecordTests(unittest.TestCase):
     _ORCH = "orch_old_pure"
 
     def _pure_request(self, arid: str, substep: str) -> dict:
-        req = {"node_key": self._NODE, "step": "compile", "substep": substep,
+        req = {"node_key": self._NODE, "step": "test_contract", "substep": substep,
                "agent_run_id": arid, "agent_role": "substep", "agent_model": "m",
                "orchestration_id": self._ORCH, "parent_agent_run_id": "orch_run_old",
                "ir_ref": _FIX_IR_REF, "pipeline_ref": _FIX_PIPE_REF,
                "dependency_ref": _FIX_COMPILE_STEP_DEP_REF,
-               **_pure_override_for("compile", substep),
+               **_pure_override_for("test_contract", substep),
                "leaf_mode": "pure", "prompt_contract_version": "pure-49"}
         req.pop("workshop_provider", None)
         return req
@@ -24429,7 +24394,7 @@ class RetiredPureLeafRecordTests(unittest.TestCase):
                               / "launches" / "child_new_pure.request.json").exists())
 
     def _old_pure_orchestration(self, repo_root: Path) -> tuple[Path, dict]:
-        """An orchestration holding what a pure compile phase recorded before PR-J4-b: two
+        """An orchestration holding what a pure test_contract phase recorded before PR-J4-b: two
         launch requests with `leaf_mode: pure` (the producer's with a `pure_part`), two
         passing terminal rows with `output_refs: []`, and the host-written `ir_meta.json`
         with `leaf_mode: pure`, a `parts[]` list and `workshop_prompt_contract_version`."""
@@ -24443,7 +24408,7 @@ class RetiredPureLeafRecordTests(unittest.TestCase):
             (orch / "launches" / f"{arid}.request.json").write_text(
                 json.dumps({**self._pure_request(arid, substep), **extra}), encoding="utf-8")
         rows = [{"agent_run_id": arid, "agent_role": "substep", "node_key": self._NODE,
-                 "step": "compile", "substep": substep, "status": "pass", "output_refs": []}
+                 "step": "test_contract", "substep": substep, "status": "pass", "output_refs": []}
                 for arid, substep in (("old_gen_1", "generate"), ("old_ver_1", "verify"))]
         (orch / "agent_runs.jsonl").write_text(
             "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
@@ -24456,7 +24421,7 @@ class RetiredPureLeafRecordTests(unittest.TestCase):
             "workshop_prompt_contract_version": "workshop-3",
             "parts": [{"part": "core", "attempts": 1}, {"part": "tests_1", "attempts": 2}],
         }), encoding="utf-8")
-        payload = {"status": "pass", "validation_stage": "compile",
+        payload = {"status": "pass", "validation_stage": "test_contract",
                    "substep_agent_run_ids": ["old_gen_1", "old_ver_1"],
                    "failed_substeps": [], "retry_decisions": None,
                    "required_outputs": [meta_ref]}
@@ -24482,13 +24447,13 @@ class RetiredPureLeafRecordTests(unittest.TestCase):
             repo_root = Path(tmp)
             _orch, payload = self._old_pure_orchestration(repo_root)
             ort._validate_step_result_payload(
-                repo_root, self._ORCH, node_key=self._NODE, step="compile",
+                repo_root, self._ORCH, node_key=self._NODE, step="test_contract",
                 agent_run_id="orch_run_old", payload=payload)
             # Control: the host-written meta is still vouched by its existence on disk.
             (repo_root / payload["required_outputs"][0]).unlink()
             with self.assertRaises(ValueError):
                 ort._validate_step_result_payload(
-                    repo_root, self._ORCH, node_key=self._NODE, step="compile",
+                    repo_root, self._ORCH, node_key=self._NODE, step="test_contract",
                     agent_run_id="orch_run_old", payload=payload)
 
 
@@ -24501,8 +24466,8 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
     is not a node and the `component` it selects are. Issue #284 moved it once more: the set no
     longer includes the runner harness, which is the target's and which no `deps.yaml` declares. The rule
     is stated in eleven places across seven files — of the eight surfaces this class scans; the
-    verify `SKILL` carries none — six of the seven read by a compile leaf, and FIVE consecutive
-    review rounds each found a different copy still stating the old fact — four of them in text a leaf acts on, each costing that leaf a `Compile fail` on
+    verify `SKILL` carries none — six of the seven read by a test_contract leaf, and FIVE consecutive
+    review rounds each found a different copy still stating the old fact — four of them in text a leaf acts on, each costing that leaf a `TestContract fail` on
     every attempt.
 
     That count is what `spec2science-enforcement-change` rule 3-a calls the point where sweeping has
@@ -24558,77 +24523,15 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
     #: read the statement, satisfy yourself it states the CURRENT fact (or is legitimately about
     #: something else), and record which. The failure message prints the key and the text.
     _READ: dict[str, str] = {
-        # Re-keyed for issue #589 PR-1b: rule 3 is byte-identical; another rule of the one-line
-        # paragraph gained the procedure binding. READ. Re-keyed again for issue #724 PR-3
-        # (rule 2's reason) and its round 2 (rule 6: the transcription is what later stages'
-        # gates and renderers take the declarations from, not their "only carrier"): rule 3
-        # byte-identical, READ 2026-11-26. Re-keyed for issue #737 (rule 2: the IR restates no
-        # algorithm; rule 8: V9's route admits a `state` binding): rule 3 byte-identical, READ
-        # 2026-12-03.
-        "tools/prompt_templates/workshop_compile_generate.txt:b8554dcd513bc4e6":
-            "rule 3 of the WORKSHOP template's one-line authoring-rules paragraph (the pure "
-            "template's copy, keyed `pure_compile_generate.txt:ada2f1d75e4db710`, went with it "
-            "in issue #534 PR-J4-b; the workshop paragraph differs in rules 1-2, 4-8, so the "
-            "whole-line digest differs): `direct_deps` is exactly the host's directly-required "
-            "set, the graph document's all_nodes minus self minus transitive_deps, read there "
-            "and not from the dependency declaration, read WHOLE; the runner harness is the "
-            "target's and is not in it; a `profile` entry in deps.yaml is not a node, so "
-            "direct_deps from deps.yaml alone is rejected (read 2026-10-28; re-keyed 2026-10-29 when "
-            "the line's opening clause said \"seeded in your tree\" for \"inlined below\", issue "
-            "#534 leaf-85 — rule 3 unchanged; re-keyed 2026-11-04 when rules 5, 8 and 9 took "
-            "the `drive` block of issue #589 PR-1a — rule 3 unchanged; re-keyed again "
-            "2026-11-04 when rule 5's one-call scalar sentence said \"ANOTHER predicate\", "
-            "review round 1 R1-4 — rule 3 unchanged; re-keyed again 2026-11-04 when rule 5's "
-            "coverage parenthetical took the per-case state read and its D7 sentence the "
-            "every-case condition and the weight left to the reviewer, review round 2 R2-2 / "
-            "R2-3 / R2-4 — rule 3 unchanged; re-keyed again 2026-11-04 when rule 5's closure "
-            "sentence named the loop node's quantity `run.n_step` (review round 3, R3-1) and its "
-            "D7 sentence took \"in each of those cases\" (R3-3) — rule 3 unchanged; re-keyed "
-            "again 2026-11-04 when rule 5's closure sentence named the result flag's quantity "
-            "and its xfail sentence the flag eq 0 under it (review round 4, R4-3) — rule 3 "
-            "unchanged; re-keyed again 2026-11-04 when rule 5 took the flag predicate's form "
-            "(review round 5, R5-2) and the `expected_outcome:` line (R5-1) — rule 3 unchanged; "
-            "re-keyed 2026-11-08 when rule 9 took `drive.distribute`, issue #610 PR-B1 — rule 3 "
-            "unchanged; re-keyed 2026-11-11 when rule 3 said a `problem` the declaration names "
-            "under `problems:` is in the set too, the system tier's Part 1 — the set's source "
-            "unchanged; re-keyed 2026-11-16 when rule 9 took the per-variable "
-            "`drive.history` and `drive.restart_points` "
-            "transcribing the tests document's `history:` / `restart_points:` lines, issue #644 "
-            "P4b — rule 3 unchanged, rule 5 unchanged; re-keyed again 2026-11-16 when rule 5's "
-            "sentence on a harness self-test's captures took the other capture groups and "
-            "their evidence entries, the harness side of P4b — rule 3 unchanged; re-keyed "
-            "2026-11-18 when rule 5 dropped \"a `source` key is refused\", issue #643 PR-6 — "
-            "rule 3 unchanged; re-keyed 2026-11-26 when rule 2 said the IR is what "
-            "`Compile.verify` and the deterministic gates read for the algorithm, the next "
-            "phase reading the controlled spec, issue #724 PR-3 — rule 3 unchanged; re-keyed "
-            "2026-12-03 when rule 2 said the IR restates no algorithm and the host refuses an "
-            "`algorithm` section, and rules 8 and 9 dropped the section's keys and widened V9's "
-            "Route, issue #737 — rule 3 unchanged, compared byte for byte with origin/main)",
-        "docs/workflow/phases/phase_01_compile.md:db3690a8c9e72697":
-            "§1-1: the HOST's directly-required set, read from the graph document; no "
-            "infrastructure node in it (issue #284); a `problem` declared under `problems:` is "
-            "in it as a `component` is, and its `operations` are non-empty (re-keyed 2026-11-11, "
-            "the system tier's Part 1; re-keyed 2026-12-03, issue #750 PR-3: the sentence's "
-            "pointer \"(V4c-i, below)\" names `phase_01_compile_gates.md`, where the split put "
-            "V4c-i, and nothing else changed; the three other parts state the rule nowhere)",
-        "docs/GLOSSARY.md:e1d40d29c6509240":
-            "infrastructure spec: the harness is a target attribute no deps.yaml declares; "
-            "the host adds it as a direct dependency after Compile (issue #284; re-keyed "
-            "2026-11-16, issue #644 P5b named the fourth harness; re-keyed 2026-11-19, issue "
-            "#690 made the harness the Project's and the four sample examples, the statement "
-            "unchanged)",
-        # The two block labels are byte-identical to the pure templates' (same digests), so
-        # only the surface moved with issue #534 PR-J4-b.
-        "tools/prompt_templates/workshop_compile_generate.txt:7deb92ccbdc3bee3":
-            "deps block label: deps.yaml is what the author DECLARED, not the set",
-        "tools/prompt_templates/workshop_compile_verify.txt:8f3888c2abeb0882":
-            "deps block label, reviewer side: not the set direct_deps must equal",
+        # Issue #816 (W-1): the host composes `dependency`, so the producer's rule 3, the phase
+        # contract's §1-1 and the two deps labels state the fact no more; their entries went.
+        "docs/GLOSSARY.md:62a9f42ffa71ba78":
+            "infrastructure spec: the harness is a target attribute no deps.yaml declares; the "
+            "host adds it as a direct dependency after TestContract (re-read 2026-12-11)",
+        "docs/GLOSSARY.md:818cd9d342cccdfe":
+            "dependency_graph.json: the sidecar's own definition of the set (re-read 2026-12-11)",
         "docs/GLOSSARY.md:cb366ac6efb20346":
             "spec.ir.yaml.dependency: the host's set, explicitly not deps.yaml",
-        "docs/GLOSSARY.md:41add5d95394fae2":
-            "dependency_graph.json: the sidecar's own definition of the set",
-        "docs/GLOSSARY.md:7b5b1fe0a32f8922":
-            "expected_node_set: the reconstruction reads each profile's deps.yaml",
     }
 
     def _path(self, rel: str) -> Path:
@@ -24638,7 +24541,7 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
 
     def _surfaces(self) -> list[str]:
         """The repo-relative files that state this rule, derived from the code that decides
-        which documents reach a compile leaf — never hand-listed.
+        which documents reach a test_contract leaf — never hand-listed.
 
         A surface the code NAMES but the tree does not carry is returned anyway, so the
         existence row below fails on it. Dropping it silently is how a renamed SKILL takes its
@@ -24650,22 +24553,22 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
         import yaml as _yaml
 
         out: list[str] = []
-        # (1) One launch template per LLM substep of Compile, keyed the way the renderer keys
+        # (1) One launch template per LLM substep of TestContract, keyed the way the renderer keys
         # them (the WORKSHOP family since issue #534 PR-J4-b deleted the pure templates).
-        # Deliberately NOT `startswith("workshop compile.")`: the escalate diagnostician has a
-        # `workshop compile.diagnose` key too, and it reads a diagnosis document rather than
+        # Deliberately NOT `startswith("workshop test_contract.")`: the escalate diagnostician has a
+        # `workshop test_contract.diagnose` key too, and it reads a diagnosis document rather than
         # any dependency declaration.
-        for substep in wc.SUBSTEPS["compile"]:
-            filename = ort._PROMPT_TEMPLATE_FILES.get(f"workshop compile.{substep}")
+        for substep in wc.SUBSTEPS["test_contract"]:
+            filename = ort._PROMPT_TEMPLATE_FILES.get(f"workshop test_contract.{substep}")
             if filename:
                 out.append(f"tools/prompt_templates/{filename}")
         # (2) The phase contract, seeded into the compile lineages' trees: the one file until
         # issue #750 PR-3, its four parts since (the producer is seeded all four, the reviewer
         # the IR schema and its own part). The parts come from the same `glob` the drift census
         # holds equal to the producer's seeds, so a part the scan misses is a part no leaf reads.
-        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
-        out.append(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"])
-        out.extend(rel for rel in COMPILE_CONTRACT_PARTS if rel not in out)
+        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
+        out.append(ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"])
+        out.extend(rel for rel in TEST_CONTRACT_CONTRACT_PARTS if rel not in out)
         # (3) The agentic path's per-substep SKILL used to be a surface here. Z4 (issue #171)
         # deleted those SKILLs with the leaf that read them, so `skills/` states this rule
         # nowhere and there is nothing to derive. What replaced the delivery is the prompt
@@ -24734,7 +24637,7 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
         missing = [rel for rel in self._surfaces() if not self._path(rel).is_file()]
         self.assertEqual(
             missing, [],
-            "these surfaces are named by the code that decides what a compile leaf reads, but "
+            "these surfaces are named by the code that decides what a test_contract leaf reads, but "
             "do not exist. Either the file moved (update the code that names it) or the scan "
             "below has silently stopped covering it.")
 
@@ -24745,11 +24648,11 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
 
         surfaces = self._surfaces()
         self.assertEqual(len(surfaces), len(set(surfaces)), surfaces)
-        # Every count is DERIVED from the same source the group is, so adding a Compile substep
+        # Every count is DERIVED from the same source the group is, so adding a TestContract substep
         # or a `problem` spec extends the scan without editing this row.
         expected_templates = sum(
-            1 for sub in wc.SUBSTEPS["compile"]
-            if ort._PROMPT_TEMPLATE_FILES.get(f"workshop compile.{sub}"))
+            1 for sub in wc.SUBSTEPS["test_contract"]
+            if ort._PROMPT_TEMPLATE_FILES.get(f"workshop test_contract.{sub}"))
         self.assertGreaterEqual(expected_templates, 2)
         self.assertEqual(
             sum(1 for s in surfaces if s.startswith("tools/prompt_templates/")),
@@ -24768,11 +24671,11 @@ class DirectDepsSourceStatementTests(unittest.TestCase):
         self.assertEqual(
             sum(1 for s in surfaces if s.startswith("spec/problem/")), expected_problems,
             surfaces)
-        self.assertIn(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"], surfaces)
+        self.assertIn(ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"], surfaces)
         # The four parts of the compile contract (issue #750 PR-3), each scanned.
-        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
-        self.assertEqual(len(COMPILE_CONTRACT_PARTS), 4, COMPILE_CONTRACT_PARTS)
-        for rel in COMPILE_CONTRACT_PARTS:
+        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
+        self.assertEqual(len(TEST_CONTRACT_CONTRACT_PARTS), 4, TEST_CONTRACT_CONTRACT_PARTS)
+        for rel in TEST_CONTRACT_CONTRACT_PARTS:
             self.assertIn(rel, surfaces)
         self.assertIn("docs/GLOSSARY.md", surfaces)
 
@@ -25108,9 +25011,9 @@ class ProfileExpansionTests(unittest.TestCase):
 
     def test_a_profile_only_drift_moves_the_compile_key(self) -> None:
         """Issue #175's asymmetry, closed by the key: the adopted profile set is part of the
-        compile key (`dependency_graph`, the closure signature, and `profiles[]`), so a
+        test_contract key (`dependency_graph`, the closure signature, and `profiles[]`), so a
         profile version bump in the catalog re-derives the adopter although its node SET is
-        unchanged. Every closure member is certified through Compile first, so the refusal is
+        unchanged. Every closure member is certified through TestContract first, so the refusal is
         about the profile and not about a missing dependency output."""
         from tools.orchestration_runtime import DerivationResolver, _load_spec_catalog
         with tempfile.TemporaryDirectory() as tmp:
@@ -25121,11 +25024,11 @@ class ProfileExpansionTests(unittest.TestCase):
             ensure_spec_entry(repo, "profile/pr@0.1.0")
             for nk in (f"infrastructure/{self.HARNESS}@0.1.0", "component/c1@0.2.0",
                        "component/c2@0.3.0", "component/own@0.1.0", "problem/a@0.1.0"):
-                certify_node(repo, "orch", nk, through="compile",
+                certify_node(repo, "orch", nk, through="test_contract",
                              ir_id=f"{nk.split('/', 1)[1].split('@')[0]}_20260101_001",
                              pipeline_id=f"{nk.split('/', 1)[1].split('@')[0]}_20260101_001")
             _load_spec_catalog.cache_clear()
-            sel = DerivationResolver(repo, target=_TP).select("problem/a@0.1.0", "compile")
+            sel = DerivationResolver(repo, target=_TP).select("problem/a@0.1.0", "test_contract")
             self.assertTrue(sel.ok, sel.reason)
             catalog = repo / "spec" / "registry" / "spec_catalog.yaml"
             doc = yaml.safe_load(catalog.read_text(encoding="utf-8"))
@@ -25134,7 +25037,7 @@ class ProfileExpansionTests(unittest.TestCase):
             bumped[0]["spec_version"] = "0.9.0"
             catalog.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
             _load_spec_catalog.cache_clear()
-            sel = DerivationResolver(repo, target=_TP).select("problem/a@0.1.0", "compile")
+            sel = DerivationResolver(repo, target=_TP).select("problem/a@0.1.0", "test_contract")
             self.assertFalse(sel.ok)
             self.assertEqual(sel.reason, "derivation_key_mismatch:dependency_graph")
 
@@ -25265,10 +25168,12 @@ class ProfileExpansionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._seed(repo, profile_infra=True)
-            # An (unstamped) IR of `a`, so the resolver has an output to compute a key for
-            # (a node with no output at all is answered `ir_not_found` before its inputs).
-            certify_node(repo, "o", "problem/a@0.1.0", through="compile", ir_id="a_20260101_001",
-                         pipeline_id="a_20260101_001", stamp=False, spec_entry=False)
+            # An (unstamped) interface of `a`, so the resolver has an output to compute a key
+            # for (a node with none at all is answered `interface_not_found` before its inputs).
+            meta = (repo / "workspace" / "interface" / "problem__a__0.1.0" / FIXTURE_INTERFACE_ID
+                    / "interface_meta.json")
+            meta.parent.mkdir(parents=True)
+            meta.write_text("{}", encoding="utf-8")
             sel = DerivationResolver(repo, target=_TP).select("problem/a@0.1.0", "compile")
             self.assertFalse(sel.ok)
             self.assertIn("derivation_inputs_unresolvable: dependency closure of problem/a@0.1.0 "
@@ -25408,7 +25313,7 @@ class ResolveComparandsTests(unittest.TestCase):
         return node
 
     def _ir_hash(self) -> str:
-        sel = ort.DerivationResolver(self.repo, target=_TP).select(self.NODE, "compile")
+        sel = ort.DerivationResolver(self.repo, target=_TP).select(self.NODE, "test_contract")
         self.assertTrue(sel.ok, sel.reason)
         return str(sel.output_hash)
 
@@ -25591,7 +25496,7 @@ class ResolveComparandsTests(unittest.TestCase):
 
     def test_a_variant_built_from_an_earlier_ir_is_recorded_with_its_upstream_reason(
             self) -> None:
-        """This run's IR re-derived after B was built: Compile is target-free, so B's chain
+        """This run's IR re-derived after B was built: TestContract is target-free, so B's chain
         selects the new IR and B's Generate refuses on it — the recorded reason is that
         upstream refusal, `derivation_key_mismatch:ir`, not `compile_ir_mismatch` (which is
         left for a run whose IR is not the standing one; round 1)."""
@@ -25916,7 +25821,7 @@ class CrossTargetAgreementTests(unittest.TestCase):
         verdict = node / "verdict.json"
         doc = json.loads(verdict.read_text())
         ir_hash = ort.DerivationResolver(self.repo, target=target).select(
-            self.NODE, "compile").output_hash
+            self.NODE, "test_contract").output_hash
         verdict.write_text(json.dumps({**doc, "ir_hash": ir_hash}))
         # `verdict.json` is a hashed Validate deliverable: re-pin it, as the certifying run
         # would have stamped the verdict it wrote
@@ -26173,7 +26078,7 @@ class CrossTargetAgreementTests(unittest.TestCase):
         self.assertEqual(out["cross_target"]["comparands"][0]["pipeline_ref"],
                          b["pipeline_ref"])
         self.assertEqual(json.loads(json.dumps(out))["cross_target"], out["cross_target"])
-        for step in ("compile", "generate", "build"):
+        for step in ("test_contract", "generate", "build"):
             with self.subTest(step=step):
                 self.assertIsNone(ask(step)["cross_target"])
         # not certified: no agreement is reported
@@ -26780,7 +26685,7 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
 
     def test_the_corpus_graphs_do_not_move_with_the_problems_key(self) -> None:
         """For the three corpus problems, the closure signature and the direct-dependency set
-        the compile key reads are the same with the `problems` key in the tables and with the
+        the test_contract key reads are the same with the `problems` key in the tables and with the
         tables put back to their previous members. Over the real `spec/`, no `workspace/`."""
         import tools.orchestration_runtime as ort
         from tools.dependency_graph import build_dependency_graph

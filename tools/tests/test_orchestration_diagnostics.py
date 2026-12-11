@@ -44,7 +44,7 @@ def _open_dangling_window(root: Path, *, with_marker: bool = True,
                 "ts": "2026-06-16T12:36:58.834343Z",
                 "event": "record_launch",
                 "node_key_safe": "component__demo__0.1.0",
-                "step": "compile",
+                "step": "test_contract",
                 "agent_run_id": CHILD_ARID,
             }
         )
@@ -117,7 +117,7 @@ class DetectDanglingTests(unittest.TestCase):
             self.assertIsNotNone(result)
             assert result is not None
             self.assertEqual(result["agent_run_id"], CHILD_ARID)
-            self.assertEqual(result["step"], "compile")
+            self.assertEqual(result["step"], "test_contract")
             self.assertEqual(result["substep"], "verify")
             self.assertEqual(result["launch_recorded_at"], "2026-06-16T12:36:58.834343Z")
             self.assertIsInstance(result["elapsed_seconds"], float)
@@ -187,7 +187,7 @@ class DetectDanglingTests(unittest.TestCase):
                         "ts": "2026-06-16T12:36:58Z",
                         "event": "record_launch",
                         "node_key_safe": "component__demo__0.1.0",
-                        "step": "compile",
+                        "step": "test_contract",
                         "agent_run_id": CHILD_ARID,
                     }
                 )
@@ -902,7 +902,7 @@ class SummarizePureLeafMetasTest(unittest.TestCase):
         self.assertEqual(row["usage_total"]["output_tokens"], 5)
 
     def test_each_compile_part_s_first_launch_is_not_a_repair_turn(self) -> None:
-        """`compile_generate_meta.json` concatenates one loop per part (issue #526): a clean
+        """`test_contract_generate_meta.json` concatenates one loop per part (issue #526): a clean
         core + two parts is three launches and no repair turn; one repaired part is one."""
         def meta(n_rows: int, parts: int) -> dict:
             return {"result": "pass", "attempts": n_rows,
@@ -1364,8 +1364,8 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
     def test_each_phase_reads_its_own_two_files(self) -> None:
         for phase, mine, theirs in (
             ("generate", ("bundle_meta.json", "verdict_meta.json"),
-             ("compile_generate_meta.json", "compile_verify_meta.json")),
-            ("compile", ("compile_generate_meta.json", "compile_verify_meta.json"),
+             ("test_contract_generate_meta.json", "test_contract_verify_meta.json")),
+            ("test_contract", ("test_contract_generate_meta.json", "test_contract_verify_meta.json"),
              ("bundle_meta.json", "verdict_meta.json")),
         ):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
@@ -1388,7 +1388,7 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         (issue #241). The row now reads the verdict from its projection file and carries it as
         `verdict`; a producer row, which has no verdict, carries no such key."""
         cases = (
-            ("compile", "verify", "ir_meta.json", "verification_status", "fail"),
+            ("test_contract", "verify", "ir_meta.json", "verification_status", "fail"),
             ("generate", "verify", "source_meta.json", "verification_status", "fail"),
         )
         for phase, substep, basename, field, decision in cases:
@@ -1437,9 +1437,9 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         for doc, verdict, revocation, by in cases:
             with self.subTest(doc=doc), tempfile.TemporaryDirectory() as tmp:
                 d = Path(tmp) / "artifacts"
-                self._write(d, ("compile_verify_meta.json",))
+                self._write(d, ("test_contract_verify_meta.json",))
                 (d / "ir_meta.json").write_text(json.dumps(doc), encoding="utf-8")
-                row = diag.summarize_pure_leaf_metas(d, "compile")["verify"]
+                row = diag.summarize_pure_leaf_metas(d, "test_contract")["verify"]
                 self.assertEqual(row["verdict"], verdict)
                 self.assertEqual(row["revocation"], revocation)
                 self.assertEqual(row["revoked_by"], by)
@@ -1447,26 +1447,26 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         # live status must not override it.
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "artifacts"
-            self._write(d, ("compile_verify_meta.json",))
+            self._write(d, ("test_contract_verify_meta.json",))
             (d / "ir_meta.json").write_text(json.dumps(
                 {"verification_status": "pass", "prior_verification_status": "fail",
                  "revocation_reason": "stale", "revoked_by_agent_run_id": "stale"}),
                 encoding="utf-8")
-            row = diag.summarize_pure_leaf_metas(d, "compile")["verify"]
+            row = diag.summarize_pure_leaf_metas(d, "test_contract")["verify"]
             self.assertEqual(row["verdict"], "pass")
             self.assertIsNone(row["revocation"])
             self.assertIsNone(row["revoked_by"])
 
     def test_a_pending_compile_projection_reads_pending(self) -> None:
-        """`compile.generate` writes `ir_meta.json` at `pending` before the reviewer runs, so an
-        exhausted `compile.verify` reads `pending` — passed through as the file says, not mapped
+        """`test_contract.generate` writes `ir_meta.json` at `pending` before the reviewer runs, so an
+        exhausted `test_contract.verify` reads `pending` — passed through as the file says, not mapped
         onto `none` (round 1 of issue #241, F2)."""
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "artifacts"
-            self._write(d, ("compile_verify_meta.json",))
+            self._write(d, ("test_contract_verify_meta.json",))
             (d / "ir_meta.json").write_text(json.dumps({"verification_status": "pending"}),
                                             encoding="utf-8")
-            row = diag.summarize_pure_leaf_metas(d, "compile")["verify"]
+            row = diag.summarize_pure_leaf_metas(d, "test_contract")["verify"]
         self.assertEqual(row["verdict"], "pending")
         self.assertIsNone(row["revocation"])
         self.assertIsNone(row["revoked_by"])
@@ -1476,8 +1476,8 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         `none`) rather than inventing a verdict, and a malformed projection reads the same."""
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "artifacts"
-            self._write(d, ("compile_verify_meta.json",))
-            out = diag.summarize_pure_leaf_metas(d, "compile")
+            self._write(d, ("test_contract_verify_meta.json",))
+            out = diag.summarize_pure_leaf_metas(d, "test_contract")
             self.assertIn("verdict", out["verify"])
             self.assertIsNone(out["verify"]["verdict"])
             self.assertIn("revocation", out["verify"])
@@ -1485,24 +1485,24 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
             self.assertIn("revoked_by", out["verify"])
             self.assertIsNone(out["verify"]["revoked_by"])
             (d / "ir_meta.json").write_text("{not json", encoding="utf-8")
-            self.assertIsNone(diag.summarize_pure_leaf_metas(d, "compile")["verify"]["verdict"])
+            self.assertIsNone(diag.summarize_pure_leaf_metas(d, "test_contract")["verify"]["verdict"])
             (d / "ir_meta.json").write_text(json.dumps({"verification_status": ""}),
                                             encoding="utf-8")
-            self.assertIsNone(diag.summarize_pure_leaf_metas(d, "compile")["verify"]["verdict"])
+            self.assertIsNone(diag.summarize_pure_leaf_metas(d, "test_contract")["verify"]["verdict"])
             # A non-string value is not a verdict either: the renderer interpolates the field,
             # and a truthy non-string (`true`, `1`, a list) would print as one.
             for value in (True, 1, ["pass"], {"status": "pass"}):
                 (d / "ir_meta.json").write_text(json.dumps({"verification_status": value}),
                                                 encoding="utf-8")
                 self.assertIsNone(
-                    diag.summarize_pure_leaf_metas(d, "compile")["verify"]["verdict"], value)
+                    diag.summarize_pure_leaf_metas(d, "test_contract")["verify"]["verdict"], value)
         # A projection with no meta beside it does not conjure a row.
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "artifacts"
             d.mkdir()
             (d / "ir_meta.json").write_text(json.dumps({"verification_status": "pass"}),
                                             encoding="utf-8")
-            self.assertEqual(diag.summarize_pure_leaf_metas(d, "compile")["verify"],
+            self.assertEqual(diag.summarize_pure_leaf_metas(d, "test_contract")["verify"],
                              {"found": False})
 
     def test_an_unknown_phase_reports_a_gap_rather_than_raising(self) -> None:
@@ -1511,7 +1511,7 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         every caller labels the row by `found` and reaches its substep rows through `.get`."""
         with tempfile.TemporaryDirectory() as tmp:
             out = diag.summarize_pure_leaf_metas(Path(tmp), "no_such_phase")
-            absent = diag.summarize_pure_leaf_metas(Path(tmp), "compile")
+            absent = diag.summarize_pure_leaf_metas(Path(tmp), "test_contract")
         self.assertEqual(out, {"found": False})
         self.assertFalse(absent["found"])
         self.assertEqual(set(absent) - {"found"}, {"generate", "verify"})
@@ -1555,7 +1555,7 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
 
         Coupled ELEMENT BY ELEMENT AT ITS STATEMENT POSITION rather than by "the name occurs
         somewhere in the file" (`spec2science-enforcement-change` rule 3-a): a basename that appears
-        only inside another row's prose — `compile_generate_meta.json` is named in
+        only inside another row's prose — `test_contract_generate_meta.json` is named in
         `bundle_meta.json`'s own row, as its `compile` twin — must not satisfy the requirement
         for itself. Measured: with that row's own entry deleted the document still holds two
         occurrences of the name and this row is red. So the tree is read as a line whose entry is
@@ -1577,7 +1577,7 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         of its own, that the set of ``(`pure` only)`` rows is exactly the declared set, and that
         a rename in `PURE_LEAF_META_FILES` reddens the document. NOT pinned: everything else in
         the row. Two mutants of the document, both GREEN at round 1 --
-        rewriting `compile_generate_meta.json`'s row path from `workspace/ir/.../<ir_id>/` to
+        rewriting `test_contract_generate_meta.json`'s row path from `workspace/ir/.../<ir_id>/` to
         `workspace/pipelines/.../WRONG/DIR/`, and rewriting every `conductor
         (`_write_leaf_attempt_meta`)` writer cell to `LEAF (the leaf writes it itself)`, which
         inverts the row's own load-bearing sentence about the leaf holding no write authority.
@@ -1611,7 +1611,7 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         # below vacuously... unsatisfiable is the wrong direction, so assert they see the
         # document's OTHER, long-standing entries before requiring these five.
         self.assertIn("ir_meta.json", tree_entries)
-        self.assertTrue(any(c.endswith("/compile_static_meta.json") for c in table_first_cells))
+        self.assertTrue(any(c.endswith("/test_contract_static_meta.json") for c in table_first_cells))
         for name in sorted(expected):
             with self.subTest(record=name):
                 # `assertTrue`, not `assertIn`: the container is every entry in the document's

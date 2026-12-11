@@ -26,7 +26,7 @@ The judgment defined in this document constitutes the basis that forms the relev
 - For each test case, define "applicability, evaluation expression (or evaluation procedure), tolerance" in advance.
 - In an `LLM`-using stage, confirm in the in-stage `verify` that the evaluation expressions and thresholds match `tests`.
 - The `verifier` prioritizes, as far as possible, execution in a context independent of the `generator` (a separate session or a separate agent).
-- When an isolated context cannot be secured due to execution-environment constraints, same-context execution is permitted, and the constraint reason is recorded in the corresponding `<stage>_meta.json` (`ir_meta.json` for `Compile`, `source_meta.json` for `Generate`, `validate_meta.json` for `Validate`).
+- When an isolated context cannot be secured due to execution-environment constraints, same-context execution is permitted, and the constraint reason is recorded in the corresponding `<stage>_meta.json` (`ir_meta.json` for `TestContract`, `source_meta.json` for `Generate`, `validate_meta.json` for `Validate`).
 - Whether failed attempts may be saved follows the `debug_mode` rule in `SPEC.md`.
 - `verdict.json` has both the partial judgments of each item and the overall judgment, and makes the basis traceable.
 - The overall judgment including dependencies is done in `aggregate_verdict.json`, and the judgment expressions of this document are not referenced directly.

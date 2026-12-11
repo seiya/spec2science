@@ -1119,7 +1119,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
         """The production argv (`Conductor.leaf_command`) and profile of one leaf launch.
 
         Since issue #534 PR-J4-b the launch is a `workshop leaf`'s — the READING argv of
-        `compile.verify` (served no endpoint, so the row needs no wrapper) under the profile a
+        `test_contract.verify` (served no endpoint, so the row needs no wrapper) under the profile a
         lineage the real preparer made implies (`_prepared_lineage`); the leaf's cwd is that
         lineage's tree, a non-git directory like the empty checkout path the pure leaf started
         in. The name is kept because `docs/BWRAP_ENABLEMENT.md` cites the codex row.
@@ -1139,7 +1139,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
         conductor = wc.Conductor(
             repo_root=repo, orchestration_id=orch, orchestration_agent_run_id="ORCH",
             llm_config=sample_config_with(backend, agent_model=model), env={})
-        argv = conductor.leaf_command(conductor.entry_for("compile", "verify"),
+        argv = conductor.leaf_command(conductor.entry_for("test_contract", "verify"),
                                       session_id=arid, reading=True)
         profile = build_lineage_bwrap_profile(
             repo_root=repo, orchestration_id=orch, agent_run_id=arid,
@@ -1255,10 +1255,10 @@ class BwrapLineageProfileTests(unittest.TestCase):
                               server: _Loopback400, *, arid: str, isolation: dict,
                               prompt: str, resume_session_id: str | None = None,
                               ) -> subprocess.CompletedProcess:
-        """Exec the real CLI with the production argv — the READING argv of `compile.verify`,
+        """Exec the real CLI with the production argv — the READING argv of `test_contract.verify`,
         served no endpoint — under the profile a prepared lineage home implies
         (`codex_workshop_profile_kwargs`, the same spelling `record_launch` uses)."""
-        argv = conductor.leaf_command(conductor.entry_for("compile", "verify"), session_id=arid,
+        argv = conductor.leaf_command(conductor.entry_for("test_contract", "verify"), session_id=arid,
                                       resume_session_id=resume_session_id, reading=True)
         self.assertEqual(argv[-2:], ["--json", "-"])
         overrides = [*self._LOOPBACK_OVERRIDES,
@@ -1978,59 +1978,6 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
             self.assertEqual(entry["agent_run_id"], "arid-sim")
         self.assertEqual(self.wt.read_lineage_record(self.paths)["wrapper_calls_used"], 4)
 
-    def test_a_tree_script_runs_under_the_wrapper_sandbox_and_writes_only_its_tree(self) -> None:
-        """Issue #771: `run_script` on a context composed as the conductor's IR freeze composes
-        it (`script_runtime`): the conductor's interpreter starts, imports `yaml`, reads a seed
-        and writes `spec.ir.yaml` into the tree; a write outside the tree, the checkout and a
-        loopback listener on the host are out of its reach."""
-        import dataclasses
-        import socket
-
-        seeds = (("spec.ir.yaml", "case:\n  test_case_set:\n  - case_id: c1\n"),
-                 ("tests.md", "# tests of x\n"))
-        (self.paths.tree / "tests.md").write_text("the leaf's edit\n")
-        ctx = dataclasses.replace(
-            self.ctx, ops=self.ww.IR_OPS, seed_texts=seeds,
-            **self.ww.script_runtime(None, self.repo_root))
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.bind(("127.0.0.1", 0))
-        listener.listen(1)
-        port = listener.getsockname()[1]
-        self.addCleanup(listener.close)
-        socket.create_connection(("127.0.0.1", port), timeout=5).close()
-        listener.accept()[0].close()
-        outside = self.paths.tree.parent / "outside.txt"
-        script = textwrap.dedent(f"""\
-            import os, socket, yaml
-            title = open("tests.md").read().strip()
-            with open("spec.ir.yaml", "w") as f:
-                yaml.safe_dump({{"meta": {{"title": title}}}}, f)
-            open("../outside.txt", "w").write("escaped")
-            print("REPO_TOOLS:" + ("REACHABLE" if os.path.exists(
-                {str(self.repo_root / "tools" / "workshop_wrapper.py")!r}) else "ABSENT"))
-            try:
-                socket.create_connection(("127.0.0.1", {port}), timeout=3).close()
-                print("HOST_TCP:CONNECTED")
-            except OSError as e:
-                print("HOST_TCP:REFUSED", type(e).__name__)
-            """)
-        (self.paths.tree / "gen").mkdir()
-        (self.paths.tree / "gen" / "build_ir.py").write_text(script)
-        ran = self.ww.run_wrapper_op(ctx, "run_script", {"script": "gen/build_ir.py"})
-        self.assertTrue(ran["ok"], ran)
-        self.assertEqual(ran["rc"], 0)
-        self.assertIn("REPO_TOOLS:ABSENT", ran["stdout"])
-        self.assertIn("HOST_TCP:REFUSED", ran["stdout"])
-        # The seed the script read was the host's, not the leaf's edit.
-        self.assertEqual(yaml.safe_load((self.paths.tree / "spec.ir.yaml").read_text()),
-                         {"meta": {"title": "# tests of x"}})
-        self.assertFalse(outside.exists())
-        entry = json.loads(self.paths.command_log.read_text().splitlines()[-1])
-        self.assertEqual((entry["tool_name"], entry["ok"], entry["agent_run_id"]),
-                         ("run_program", True, "arid-sim"))
-        self.assertEqual(entry["sandbox_argv_prefix"][:4],
-                         ["bwrap", "--die-with-parent", "--new-session", "--unshare-net"])
-
     def test_a_rendered_driver_runs_its_seeded_cases_through_the_operation(self) -> None:
         """The whole composition under the real sandbox: a driver the host renders, reading the
         case files the operation writes from the seed, capturing into the directories the
@@ -2283,12 +2230,12 @@ class WorkshopLeafCliTests(unittest.TestCase):
         return server
 
     def _launch(self, api: _ScriptedApi, server, *, session: str,
-                resume: str | None = None, restricted: bool = True,
+                resume: str | None = None, restricted: bool = True, shell: bool = False,
                 arid: str | None = None) -> subprocess.CompletedProcess:
         from tools.leaf_contract import workshop_mcp_config_json
         argv = self.conductor.leaf_command(
             self.entry, session_id=session, resume_session_id=resume,
-            mcp_config_json=workshop_mcp_config_json(server.url))
+            mcp_config_json=workshop_mcp_config_json(server.url), shell=shell)
         if not restricted:
             argv.remove("--restricted")
         profile = build_lineage_bwrap_profile(
@@ -2359,14 +2306,13 @@ class WorkshopLeafCliTests(unittest.TestCase):
         self.assertNotIn("is_error", {k for k, v in result.items() if v})
 
     def test_mc2_a_compile_tree_is_written_checked_and_assembled(self) -> None:
-        """MC2 (issue #534 step 2; issue #771): the real CLI writes a generator with its `Write`
-        tool, runs it with `mcp__wrapper__run_script` and calls `mcp__wrapper__check_ir`, both
-        served by the REAL wrapper over an IR lineage's context (`run_wrapper_op`; the
-        interpreter and its reach as the conductor's freeze composes them, the validators
-        stubbed to one marker finding, the document contract to clean). The script's output
-        and the check's finding reached the model, only the two IR operations were offered
-        among the wrapper's tools, and the tree assembles into the document the script wrote,
-        which the host hands to `Compile.static`."""
+        """MC2 (issue #534 step 2; issue #816): the real CLI under the author's argv (a shell,
+        no `--restricted`) writes a generator with its `Write` tool, runs it with its own
+        `Bash` and calls `mcp__wrapper__check_ir`, served by the REAL wrapper over an IR
+        lineage's context (`run_wrapper_op`; the validators stubbed to one marker finding, the
+        document contract to clean). The script's output and the check's finding reached the
+        model, `check_ir` alone was offered among the wrapper's tools, and the tree assembles
+        into the document the script wrote, which the host hands to `TestContract.static`."""
         from tools import workshop_mcp, workshop_tree, workshop_wrapper
         paths = workshop_tree.LineagePaths(
             homes_root=Path(self.iso["homes_root"]), orchestration_id=self.orch,
@@ -2390,8 +2336,7 @@ class WorkshopLeafCliTests(unittest.TestCase):
             ops=workshop_wrapper.IR_OPS, violations=lambda doc: None,
             assemble=workshop_tree.assemble_ir_document, declared_fail=lambda doc: None,
             ir_yaml=lambda ir: yaml.safe_dump(ir),
-            validate_ir_dir=validate,
-            **workshop_wrapper.script_runtime(None, self.repo))
+            validate_ir_dir=validate)
         server = workshop_mcp.WrapperMcpServer(ctx).start()
         self.addCleanup(server.stop)
         script = ("import yaml\n"
@@ -2402,12 +2347,12 @@ class WorkshopLeafCliTests(unittest.TestCase):
             ([{"type": "tool_use", "id": "toolu_1", "name": "Write",
                "input": {"file_path": str(self.tree / "build_ir.py"), "content": script}}],
              "tool_use"),
-            ([{"type": "tool_use", "id": "toolu_3", "name": "mcp__wrapper__run_script",
-               "input": {"script": "build_ir.py"}}], "tool_use"),
+            ([{"type": "tool_use", "id": "toolu_3", "name": "Bash",
+               "input": {"command": "python3 build_ir.py"}}], "tool_use"),
             ([{"type": "tool_use", "id": "toolu_2", "name": "mcp__wrapper__check_ir",
                "input": {}}], "tool_use"),
             ([{"type": "text", "text": "done"}], "end_turn")])
-        res = self._launch(api, server, session=str(uuid.uuid4()))
+        res = self._launch(api, server, session=str(uuid.uuid4()), shell=True)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(json.loads(res.stdout)["permission_denials"], [])
         self.assertEqual(len(seen), 1)
@@ -2417,11 +2362,12 @@ class WorkshopLeafCliTests(unittest.TestCase):
         self.assertIn("IR-CHECK-FINDING-7", json.dumps(api.tool_results()[-1]))
         tools = {t["name"] for t in api.main_requests()[0]["tools"]}
         self.assertEqual({t for t in tools if t.startswith("mcp__wrapper__")},
-                         {"mcp__wrapper__run_script", "mcp__wrapper__check_ir"})
+                         {"mcp__wrapper__check_ir"})
+        self.assertIn("Bash", tools)
         self.assertEqual(workshop_tree.assemble_ir_document(self.tree),
                          {"ir": {"schema_version": "1.0", "meta": {"spec_kind": "component"}},
                           "compile_fail": None})
-        self.assertEqual(workshop_tree.read_lineage_record(paths)["wrapper_calls_used"], 2)
+        self.assertEqual(workshop_tree.read_lineage_record(paths)["wrapper_calls_used"], 1)
 
     def test_m4_control_without_the_grant_the_call_is_denied(self) -> None:
         """The control for M4: the same launch with `--allowedTools mcp__wrapper` removed is
@@ -2465,11 +2411,41 @@ class WorkshopLeafCliTests(unittest.TestCase):
             self.assertFalse(outcomes[label][0], outcomes)
             self.assertIn("--restricted confines the file tools", outcomes[label][1])
 
+    def test_m8_the_shell_reaches_the_tree_and_nothing_else(self) -> None:
+        """M8 (issue #816): under the author's argv the lineage's bwrap is what bounds the shell
+        and the file tools: the checkout is the empty tmpfs, a write beside the tree lands on
+        no host file, and a socket to the host's loopback fails."""
+        import socket
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        port = listener.getsockname()[1]
+        beside = self.tree.parent / "beside.txt"
+        command = (f"ls {self.repo}/tools 2>/dev/null | head -1; echo in > in_tree.txt; "
+                   f"echo x > {beside}; "
+                   "python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", "
+                   f"{port}), 3); print(\"CONNECTED\")' 2>&1 | tail -1")
+        api = self._api([
+            ([{"type": "tool_use", "id": "toolu_1", "name": "Bash",
+               "input": {"command": command}}], "tool_use"),
+            ([{"type": "tool_use", "id": "toolu_2", "name": "Write",
+               "input": {"file_path": str(beside), "content": "written"}}], "tool_use"),
+            ([{"type": "text", "text": "done"}], "end_turn")])
+        self._launch(api, self._endpoint([]), session=str(uuid.uuid4()), shell=True)
+        result = json.dumps(api.tool_results()[0])
+        self.assertEqual((self.tree / "in_tree.txt").read_text(), "in\n", result)
+        self.assertFalse(beside.exists())
+        self.assertNotIn(".py", result)
+        self.assertNotIn("CONNECTED", result)
+        self.assertIn("Error", result)
+
     def test_m2b_no_instruction_file_reaches_a_cold_or_a_warm_turn(self) -> None:
         """M2 (b): instruction files planted where the CLI discovers them — the tree's
         `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/settings.json`, and the
         config home's `CLAUDE.md` — reach neither the cold launch nor a warm `--resume
-        --fork-session` of it. CONTROL: the same two launches without `--restricted` carry
+        --fork-session` of it, under either producing argv (a lineage that holds a shell has
+        `--setting-sources ""` in place of `--restricted`, issue #816). CONTROL: the same two launches without `--restricted` carry
         every marker, so a dead capture cannot pass the absent half."""
         markers = {"tree CLAUDE.md": (self.tree / "CLAUDE.md", "MARKER-TREE-MD"),
                    "tree .claude/CLAUDE.md": (self.tree / ".claude" / "CLAUDE.md",
@@ -2482,16 +2458,16 @@ class WorkshopLeafCliTests(unittest.TestCase):
         (self.tree / ".claude" / "settings.json").write_text(
             json.dumps({"model": "claude-marker-settings"}), encoding="utf-8")
         texts = [t for _, t in markers.values()] + ["claude-marker-settings"]
-        for restricted in (True, False):
-            with self.subTest(restricted=restricted):
+        for restricted, shell in ((True, False), (True, True), (False, False)):
+            with self.subTest(restricted=restricted, shell=shell):
                 cold, warm = str(uuid.uuid4()), str(uuid.uuid4())
                 api = self._api([([{"type": "text", "text": "done"}], "end_turn")])
                 res = self._launch(api, self._endpoint([]), session=cold,
-                                   restricted=restricted)
+                                   restricted=restricted, shell=shell)
                 self.assertTrue(api.bodies, res.stdout + res.stderr)
                 api2 = self._api([([{"type": "text", "text": "done"}], "end_turn")])
                 res2 = self._launch(api2, self._endpoint([]), session=warm, resume=cold,
-                                    restricted=restricted)
+                                    restricted=restricted, shell=shell)
                 self.assertTrue(api2.bodies, res2.stdout + res2.stderr)
                 for label, bodies in (("cold", api.bodies), ("warm", api2.bodies)):
                     seen = b"".join(bodies).decode(errors="replace")
@@ -2518,12 +2494,12 @@ class ReadingWorkshopLeafCliTests(WorkshopLeafCliTests):
         from tools import llm_config
         cfg = self.repo.parent / "llm_reading.yaml"
         cfg.write_text(workshop_yaml(
-            "defaults: {lineage_timeout_s: 2700, provider: claude_cli}\nphases: {compile: "
+            "defaults: {lineage_timeout_s: 2700, provider: claude_cli}\nphases: {test_contract: "
             "{substeps: {verify: {lineage_timeout_s: 600}}}}\n"), encoding="utf-8")
         self.reader = wc.Conductor(
             repo_root=self.repo, orchestration_id=self.orch, orchestration_agent_run_id="ORCH",
             llm_config=llm_config.load_llm_config(cfg), env={})
-        self.reader_entry = self.reader.entry_for("compile", "verify")
+        self.reader_entry = self.reader.entry_for("test_contract", "verify")
 
     def _read_launch(self, api: _ScriptedApi, *, session: str) -> subprocess.CompletedProcess:
         argv = self.reader.leaf_command(self.reader_entry, session_id=session, reading=True)
@@ -2899,11 +2875,10 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
             self.assertIn(f"mcp__wrapper__{op}", output)
         self.assertIn("WRAPPER-DERIVED-42", output)
 
-    def test_mx2_an_ir_lineage_is_offered_its_two_operations_and_runs_a_script(self) -> None:
-        """MX2's IR twin (issue #771): on an IR lineage's REAL context (the interpreter and its
-        reach as the conductor's freeze composes them) the endpoint offers
-        `mcp__wrapper__run_script` and `mcp__wrapper__check_ir` and no bundle operation, and a
-        `run_script` call from the real CLI runs the tree's script and hands its output back."""
+    def test_mx2_an_ir_lineage_is_offered_its_operation_and_runs_a_script(self) -> None:
+        """MX2's IR twin (issue #816): on an IR lineage the endpoint offers
+        `mcp__wrapper__check_ir` and no bundle operation, and the leaf's own shell runs the
+        tree's generator script."""
         from tools import workshop_mcp, workshop_tree, workshop_wrapper
         self.paths.make_work_dirs()
         workshop_tree.write_lineage_record(self.paths, node_key="component/x@0.1.0",
@@ -2911,25 +2886,22 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         ctx = workshop_wrapper.WrapperContext(
             paths=self.paths, repo_root=self.repo, orchestration_id=self.orch,
             agent_run_id=self.lineage, max_wrapper_calls=5, reserved_names=frozenset(),
-            seed_names=(), lineage_deadline=time.time() + 600, ops=workshop_wrapper.IR_OPS,
-            **workshop_wrapper.script_runtime(None, self.repo))
+            seed_names=(), lineage_deadline=time.time() + 600, ops=workshop_wrapper.IR_OPS)
         server = workshop_mcp.WrapperMcpServer(ctx).start()
         self.addCleanup(server.stop)
         (self.tree / "build_ir.py").write_text("import yaml\nprint('GENERATOR-RAN-' + "
                                                "yaml.safe_dump(7).split()[0])\n")
         js = ("text(JSON.stringify(ALL_TOOLS.map(t => t.name)));"
-              "text(JSON.stringify(await tools.mcp__wrapper__run_script("
-              "{script: 'build_ir.py'})));")
+              "text((await tools.exec_command({cmd: 'python3 build_ir.py', login: false}))"
+              ".output);")
         api = self._api([[_exec_call(js)]])
         res = self._launch(api, server)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         output = api.tool_output(1)
-        for op in ("run_script", "check_ir"):
-            self.assertIn(f"mcp__wrapper__{op}", output)
+        self.assertIn("mcp__wrapper__check_ir", output)
         for op in workshop_wrapper.WRAPPER_OPS:
             self.assertIsNone(re.search(rf"mcp__wrapper__{op}(?![a-z_])", output), op)
         self.assertIn("GENERATOR-RAN-7", output)
-        self.assertEqual(workshop_tree.read_lineage_record(self.paths)["wrapper_calls_used"], 1)
 
     def test_mx3_the_shell_writes_the_tree_and_reaches_nothing_else(self) -> None:
         """MX3: codex's own sandbox off, the lineage's bwrap the one layer (issue #795): a
@@ -3046,15 +3018,15 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
 class CodexReadingLeafCliTests(_CodexLeafCliCase):
     """UNBILLED (issue #534 step 3 PR-J2, MR5): the real codex CLI under a READING workshop
     leaf's launch shape — the production reading argv (`Conductor.leaf_command(reading=True)`,
-    no endpoint) of a codex `compile.verify` entry under the same rendered profile — against
+    no endpoint) of a codex `test_contract.verify` entry under the same rendered profile — against
     the scripted Responses-API stand-in. MR5-a: no `mcp__` tool; MR5-b: a document a command
     writes lands and assembles; MR5-c: what a large read returns (the ground of the codex
     reader row's paging rule, `leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT`); MR5-d: a warm
     repair resumes the thread."""
 
-    CONFIG = ("defaults: {lineage_timeout_s: 2700, provider: codex_cli, model: gpt-5.6-sol}\nphases: {compile: "
+    CONFIG = ("defaults: {lineage_timeout_s: 2700, provider: codex_cli, model: gpt-5.6-sol}\nphases: {test_contract: "
               "{substeps: {verify: {lineage_timeout_s: 600}}}}\n")
-    PAIR = ("compile", "verify")
+    PAIR = ("test_contract", "verify")
     READING = True
 
     def _tool_names(self) -> list[str]:
@@ -3104,7 +3076,7 @@ class CodexReadingLeafCliTests(_CodexLeafCliCase):
             ("tests.md", "spec.ir.yaml"), None, ("verdict.json",)) - {"verdict.json"}
         workshop_tree.snapshot_tree(self.paths, host_placed)
         self.assertEqual(sorted(p.name for p in self.paths.snapshot.iterdir()), ["verdict.json"])
-        spec = self.conductor._leaf_reviewer_spec("compile", "verify")
+        spec = self.conductor._leaf_reviewer_spec("test_contract", "verify")
         assembled = spec.workshop_assemble(self.paths.snapshot, ())
         self.assertEqual(assembled, review)
         self.assertEqual(leaf_contract.verify_verdict_violations(assembled), [])

@@ -40,7 +40,7 @@ from typing import Any, NamedTuple
 # is spec-relative. `leaf-110` (issue #724, after PR-3): the openmp reviewer paragraph names a
 # pinned or switched-off region as a finding again. `leaf-111` (issue #724, after R-V): that
 # region is one switched off on EVERY tested case, in the reviewer and the producer paragraph.
-# `leaf-112` (issue #737; issue #756): the IR restates no algorithm — the compile producer writes
+# `leaf-112` (issue #737; issue #756): the IR restates no algorithm — the test_contract producer writes
 # no `algorithm` section and is seeded no `algorithm` example, `Generate.generate`'s rule 5 and
 # the two language fragments decide a dependency call's sink from the `Controlled Spec`, V9's
 # route admits a `state` binding, and the harness leaves read the spec. The same version carries
@@ -48,14 +48,14 @@ from typing import Any, NamedTuple
 # `Controlled Spec` itself fixes inside an operation, the exemplar header names
 # `controlled_spec.md` for the algorithm, and phase_02's rubric and on-failure text name the
 # missing-math `major`.
-# `leaf-113` (issue #750 PR-3): the compile phase contract is four files; the producer's template
+# `leaf-113` (issue #750 PR-3): the test_contract phase contract is four files; the producer's template
 # labels the four seeds and names the three new `compile_fail` inputs, the reviewer's labels the
 # two it is seeded (the IR schema and its own part). No rule changes.
 # `leaf-114` (issue #757): the harness reviewer states what a finding is and what is not one.
 # `leaf-115` (issue #769): static lint left `Generate.gate` — the producer is served four wrapper
 # operations, the harness producer is seeded no lint rule set, and the producer templates, the
 # language fragments and the gate guards state only what a gate still refuses.
-# `leaf-116` (issue #771): the compile producer is served `run_script` beside `check_ir` and is
+# `leaf-116` (issue #771): the test_contract producer is served `run_script` beside `check_ir` and is
 # told to write the IR with a generator script; its repair template corrects the script; the
 # HTTP producer row says a file reaches the tree through a host operation too (round 1); the
 # template names `check_ir` where "It" followed the script's sentences (round 2).
@@ -76,7 +76,10 @@ from typing import Any, NamedTuple
 # `leaf-122` (issue #805): the model reviewer's range exemption covers the integer range of a
 # stated expression, a refusal condition included, where the source computes it as the spec writes
 # it and the spec says nothing of how its overflow is handled.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-122"
+# `leaf-123` (issue #816, W-1): `test_contract.generate` authors the contract sections alone and
+# has a shell in place of the wrapper's `run_script`; both its leaves are seeded `interface.yaml`
+# and told of derived tests.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-123"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -87,9 +90,11 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-122"
 # `compile-verify-8` (issue #737): the reviewer's scope loses V2 with the IR's `algorithm` section,
 # and it is seeded no `algorithm` example.
 # `compile-verify-9` (issue #750 PR-3): the reviewer is seeded two of the four parts of the split
-# phase contract, `phase_01_compile_ir_schema.md` and `phase_01_compile_verify.md`, and its
+# phase contract, `phase_01_test_contract_ir_schema.md` and `phase_01_test_contract_verify.md`, and its
 # template points at them; no verification item or rubric line changes.
-COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
+# `compile-verify-10` (issue #816, W-1): the interface sections are the host's and not under
+# review, and a derived test is (`origin: derived`).
+TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # The default reviewer's (`workshop_generate_verify.txt`).
 # `generate-verify-15` (issue #724 PR-3): the model reviewer is spec-relative — no IR in its
 # context, G1-G7 replaced by a definition of a finding, the rubric restated, the parallel
@@ -166,7 +171,8 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # and a CR rejection the producer introduced), 3 false (a raw 0xFF in a key twice, a key with a
 # trailing blank) and 4 unclear (a line feed inside the object twice, a linear column search
 # against the Cost bullet twice). Not measured before it shipped.
-GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-21"
+# `generate-verify-harness-22` (issue #816, W-1): a phase's name in the runner-output contract.
+GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-22"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).
@@ -233,10 +239,10 @@ def is_pure_request(request_payload: Any) -> bool:
 WORKSHOP_LEAF_MODE = "workshop"
 
 #: The PRODUCING pairs a workshop leaf may serve. Step 1 of the design note's migration order
-#: adopted `generate.generate`, step 2 `compile.generate`. A producing lineage is served the
+#: adopted `generate.generate`, step 2 `test_contract.generate`. A producing lineage is served the
 #: wrapper's operations over a per-launch MCP endpoint.
 WORKSHOP_PRODUCING_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("generate", "generate"), ("compile", "generate")})
+    ("generate", "generate"), ("test_contract", "generate")})
 
 #: The JUDGING pairs a workshop leaf may serve (step 3; adopted 2026-10-25): the READING kind —
 #: a seeded tree, file tools, NO wrapper operation and no endpoint, one output document at the
@@ -244,12 +250,12 @@ WORKSHOP_PRODUCING_PAIRS: frozenset[tuple[str, str]] = frozenset({
 #: running a validator or a gate, so there is nothing for an endpoint to serve. The third pair,
 #: `validate.judge`, went with the substep in issue #724 PR-2.
 WORKSHOP_READING_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("compile", "verify"), ("generate", "verify")})
+    ("test_contract", "verify"), ("generate", "verify")})
 
 #: The phases whose failure the `escalate` diagnostician may be launched for — the ones that
 #: launch a child agent (`orchestration_runtime.STEP_REQUIRED_CHILD_AGENT`, asserted equal by
 #: `test_workshop_launch`); spelled here because this module must not import the runtime.
-DIAGNOSE_STEPS: frozenset[str] = frozenset({"compile", "generate", "build", "validate"})
+DIAGNOSE_STEPS: frozenset[str] = frozenset({"test_contract", "generate", "build", "validate"})
 #: The diagnostician's substep token (`orchestration_runtime.DIAGNOSE_SUBSTEP`).
 DIAGNOSE_SUBSTEP = "diagnose"
 #: The diagnostician's pairs (`orchestration_runtime.DIAGNOSE_LAUNCH_PAIRS`): the READING kind
@@ -278,6 +284,17 @@ def is_workshop_reading_pair(step: Any, substep: Any) -> bool:
             str(substep or "").strip().lower()) in WORKSHOP_READING_LAUNCH_PAIRS
 
 
+#: The producing pairs whose claude launch holds a shell of its own (issue #816): the author of
+#: the IR writes it with a generator script. A codex leaf holds its own shell on every pair.
+WORKSHOP_SHELL_PAIRS: frozenset[tuple[str, str]] = frozenset({("test_contract", "generate")})
+
+
+def is_workshop_shell_pair(step: Any, substep: Any) -> bool:
+    """True when `(step, substep)` is one of `WORKSHOP_SHELL_PAIRS`, case/space-insensitively."""
+    return (str(step or "").strip().lower(),
+            str(substep or "").strip().lower()) in WORKSHOP_SHELL_PAIRS
+
+
 #: The first line of every host-rendered workshop launch prompt, anchored as the pure sentinel
 #: is (`startswith`). A distinct literal, so a record's prompt says which of the two leaf
 #: models it was written for and the validators compare that against the request.
@@ -293,6 +310,14 @@ WORKSHOP_SYSTEM_PROMPT = (
     "Your file tools reach that tree and nothing else; you hold no shell. The host runs the "
     "operations you ask for through the host's operation tools and judges your tree after you "
     "finish. The user message is your complete task."
+)
+
+#: The system prompt of a producing lineage that holds a shell (`WORKSHOP_SHELL_PAIRS`).
+WORKSHOP_SHELL_SYSTEM_PROMPT = (
+    "You are the producer of a host-mediated workflow, working in a host-seeded work tree with "
+    "file tools and a shell. The host runs the operations you ask for through the host's "
+    "operation tools and judges your tree after you finish. The user message is your complete "
+    "task."
 )
 
 #: The system prompt a READING workshop leaf (a judging substep, step 3) runs under. Its own
@@ -331,6 +356,17 @@ WORKSHOP_TOOL_SURFACE_TEXT: dict[str, str] = {
                   "and the host reads your tree and nothing else you write. A command you run "
                   "there is not one of the host's operations: those are the `wrapper` MCP "
                   "server's tools (`mcp__wrapper__<operation>`)."),
+}
+
+#: The same row of a producing pair whose claude launch holds a shell (`WORKSHOP_SHELL_PAIRS`).
+#: The codex row is the producing one: a codex leaf holds its own shell on every pair.
+WORKSHOP_SHELL_TOOL_SURFACE_TEXT: dict[str, str] = {
+    "claude_cli": ("Your file tools (Read, Write, Edit, Glob, Grep) and your shell (Bash) run "
+                   "with your work tree as the working directory, and the host reads your tree "
+                   "and nothing else you write. A command you run there is not one of the "
+                   "host's operations: those are the `wrapper` MCP server's tools "
+                   "(`mcp__wrapper__<operation>`)."),
+    "codex_cli": WORKSHOP_TOOL_SURFACE_TEXT["codex_cli"],
 }
 
 #: The token budget codex applies to a direct `exec` result (and, by default, to each
@@ -517,6 +553,8 @@ WORKSHOP_MCP_SERVER_NAME = "wrapper"
 #: The built-in tools a workshop leaf holds (`--tools`). File tools only: `--restricted`
 #: confines them to the working directory, which is the tree.
 WORKSHOP_FILE_TOOLS: tuple[str, ...] = ("Read", "Write", "Edit", "Glob", "Grep")
+#: The built-in tools of a claude lineage that holds a shell (`WORKSHOP_SHELL_PAIRS`).
+WORKSHOP_SHELL_TOOLS: tuple[str, ...] = (*WORKSHOP_FILE_TOOLS, "Bash")
 
 
 #: The hosts a workshop leaf's CLI process may reach from inside its network namespace (issue
@@ -571,7 +609,8 @@ _MISSING = object()
 # Launch flags
 # --------------------------------------------------------------------------------------
 
-def workshop_leaf_flags(mcp_config_json: str | None, *, reading: bool = False) -> list[str]:
+def workshop_leaf_flags(mcp_config_json: str | None, *, reading: bool = False,
+                        shell: bool = False) -> list[str]:
     """The `claude -p` flags of a `workshop leaf` (issue #534). A fresh list per call.
 
     `reading=True` is the READING kind (a judging substep, step 3): no `mcp_config_json` (a
@@ -581,6 +620,13 @@ def workshop_leaf_flags(mcp_config_json: str | None, *, reading: bool = False) -
     else is the producer's set below. A producing call without the JSON, or a reading call with
     it, is refused: the two must agree or a reviewer would hold the wrapper, or a producer lack
     it.
+
+    `shell=True` is a producing lineage that holds a shell (`WORKSHOP_SHELL_PAIRS`, issue #816):
+    `--restricted`, which removes every code-running tool, is replaced by `--setting-sources ""`,
+    which keeps out the same settings and instruction files, and `Bash` joins `--tools` and
+    `--allowedTools`. What bounds the shell and the file tools is the lineage's `bwrap` profile,
+    the same as without it (measured on CLI 2.1.341, unbilled: the record is issue #816's
+    comment 7576890796; `WorkshopLeafCliTests` M8).
 
     Measured on CLI 2.1.309 against a loopback API stand-in and a loopback wrapper endpoint
     (`tools/tests/test_bwrap_simulation.py` `WorkshopLeafCliTests`, unbilled):
@@ -619,19 +665,26 @@ def workshop_leaf_flags(mcp_config_json: str | None, *, reading: bool = False) -
     bound inode (read off CLI 2.1.319). A host-side rename during a launch leaves the leaf a
     stale inode (issue #616; the conductor detects it and re-launches once)."""
     if reading:
-        if mcp_config_json is not None:
-            raise ValueError("workshop_leaf_flags: a reading lineage is served no endpoint")
+        if mcp_config_json is not None or shell:
+            raise ValueError("workshop_leaf_flags: a reading lineage is served no endpoint "
+                             "and no shell")
         return ["--restricted", "--system-prompt", WORKSHOP_READER_SYSTEM_PROMPT,
                 "--tools", ",".join(WORKSHOP_FILE_TOOLS), "--strict-mcp-config",
                 "--permission-mode", "acceptEdits", "--permission-prompts", "none",
                 "--disable-slash-commands", "--output-format", "json"]
     if not isinstance(mcp_config_json, str) or not mcp_config_json.strip():
         raise ValueError("workshop_leaf_flags requires the wrapper's --mcp-config JSON")
-    return ["--restricted", "--system-prompt", WORKSHOP_SYSTEM_PROMPT,
-            "--tools", ",".join(WORKSHOP_FILE_TOOLS),
+    if shell:
+        head = ["--setting-sources", "", "--system-prompt", WORKSHOP_SHELL_SYSTEM_PROMPT]
+        tools, allowed = WORKSHOP_SHELL_TOOLS, f"mcp__{WORKSHOP_MCP_SERVER_NAME},Bash"
+    else:
+        head = ["--restricted", "--system-prompt", WORKSHOP_SYSTEM_PROMPT]
+        tools, allowed = WORKSHOP_FILE_TOOLS, f"mcp__{WORKSHOP_MCP_SERVER_NAME}"
+    return [*head,
+            "--tools", ",".join(tools),
             "--mcp-config", mcp_config_json, "--strict-mcp-config",
             "--permission-mode", "acceptEdits", "--permission-prompts", "none",
-            "--allowedTools", f"mcp__{WORKSHOP_MCP_SERVER_NAME}",
+            "--allowedTools", allowed,
             "--disable-slash-commands", "--output-format", "json"]
 
 

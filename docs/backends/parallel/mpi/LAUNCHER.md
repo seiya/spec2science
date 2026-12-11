@@ -97,7 +97,7 @@ make test                                                           # the qualit
   (`host_prerequisites.parallel_toolchain_problems`). Asked only of a run that starts the
   binary under the launcher with more than one rank — one that reaches `Validate`, or drives a
   dependency there (`--with-deps`, or the `--resume` of such a run, unless it stops at
-  `Compile`), for a profile whose
+  `TestContract`), for a profile whose
   `execution.ranks` is above 1 — and when `mpirun` resolves: a one-rank run is one process
   whichever installation starts it. A launch that does not complete (too few slots, a user
   the launcher will not run as, a hang) is refused with the head of the launcher's own
@@ -151,7 +151,7 @@ the site that runs it, with the site's wrapper (issue #333).
   site's login is asked for the wrapper at launch for a run that reaches `Build`, and for the
   launcher too when the run reaches `Validate` (`missing_required_site_tools`); a run that stops
   at `Build` meets a missing launcher in its `Build` job's canary instead (below), and `--resume`
-  reuses its certified `Compile` and `Generate`. A batch site's job asks for both where it
+  reuses its certified `TestContract` and `Generate`. A batch site's job asks for both where it
   runs.
 - Slots for `execution.ranks` processes. Open MPI 4.1.2 counts them and refuses more: at a
   `none` site the machine's own cores, at a batch site the allocation's tasks, which the site's

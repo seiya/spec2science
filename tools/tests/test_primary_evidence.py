@@ -10,7 +10,7 @@ What is PINNED here and what is SAMPLED (`spec2science-enforcement-change` §4):
   non-finite, absent file, absent variable, non-integer `roll`, array result, unequal-rank
   operands, non-finite intermediate, forward bind, `at` outside targets, non-numeric input)
   has its own probe, and each is a STRUCTURAL record rather than a raise.
-* The Compile gate's static rank check (issue #440): `_RANK_RULES` is pinned by set identity
+* The TestContract gate's static rank check (issue #440): `_RANK_RULES` is pinned by set identity
   against `FUNCTIONS`, and its agreement with evaluation by parity — over one row per function
   and per name form, the inferred rank is `np.ndim` of the evaluated value, and each refusal
   is the evaluator's own message (`StaticRankTest`). Extents are not inferred.
@@ -46,7 +46,7 @@ import numpy as np
 
 from tools import primary_evidence as pe
 from tools import runner_ir
-from tools.tests.framework_fixture import compile_contract_text
+from tools.tests.framework_fixture import test_contract_contract_text
 from tools.tests.target_fixtures import SAMPLE_ROOT, SCALE_FIXTURE_ROOT
 from tools.tests.yaml_fixtures import load_yaml_fixture
 from tools.verdict_evaluator import PredicateError, evaluate_verdict
@@ -1211,7 +1211,7 @@ class EvaluationTest(unittest.TestCase):
                 self._structural(self._one("final.s + sum(x)"), fragment, coordinates=coords)
 
     def test_malformed_predicate_shape_raises(self) -> None:
-        # The entry's shape, the state_snapshots entry and the target cases are the Compile
+        # The entry's shape, the state_snapshots entry and the target cases are the TestContract
         # gate's (`SchemaGateTest::test_each_violation`); the scope and the
         # parse stay the evaluator's to raise.
         for pred, fragment in (
@@ -1671,7 +1671,7 @@ class SchemaGateTest(unittest.TestCase):
     def test_a_negative_count_is_refused_but_on_a_case_only_xfail_tests_target(self) -> None:
         """Issue #788 §2 (Q3 a-i): a negative coordinate count is an axis of no cell on a case
         only `xfail` tests target (`predicate_schema_context`'s ``refusal_cases``), and refused
-        at Compile on any other (an IR with no `drive` has no gate (c) to refuse it there)."""
+        at TestContract on any other (an IR with no `drive` has no gate (c) to refuse it there)."""
         coords = [{"name": "x", "axis": 0, "count": "inputs.grid.nx", "length": "inputs.grid.L_x",
                    "placement": "cell_center"}]
         ir = _ir([HMIN], coordinates=coords)
@@ -1893,7 +1893,7 @@ class SchemaGateTest(unittest.TestCase):
 
 
 class StaticRankTest(unittest.TestCase):
-    """`expr_rank` is the Compile-time mirror of `_eval_node` / `_call` / `_shape_compatible`
+    """`expr_rank` is the TestContract-time mirror of `_eval_node` / `_call` / `_shape_compatible`
     over RANKS: its table is pinned by set identity against `FUNCTIONS`, and its answers by
     parity with evaluation — the rank it infers is `np.ndim` of the value, and a refusal it
     raises is the evaluator's own message."""
@@ -2029,7 +2029,7 @@ class CasesReadTest(unittest.TestCase):
     per-test reads-every-case rule stand on."""
 
     # Channel IR `problem__shallow_water2d_channel__0.2.5/shallow-water2d-channel_20261029_001`,
-    # predicate [300] (`restricted_order_n032_to_n064_hu_l2`, `case: n256`): the Compile leaf
+    # predicate [300] (`restricted_order_n032_to_n064_hu_l2`, `case: n256`): the TestContract leaf
     # copied one 18-bind block into every restricted predicate; `expr` reaches 4 binds (a32u,
     # a64u, r32u, r64u), and three of the 14 unreached ones read at('…n128…'), which the value
     # never touches (measured with `reached_binds` over `effective_names` at 93be8321; the
@@ -2275,9 +2275,9 @@ class CompileContractCouplingTest(unittest.TestCase):
     `roll` rank cap it states are the constants' values."""
 
     # The grammar block is in the IR schema's part of the compile contract since issue #750
-    # PR-3 split `phase_01_compile.md` into four files.
+    # PR-3 split `phase_01_test_contract.md` into four files.
     _DOC = (Path(__file__).resolve().parents[2]
-            / "docs/workflow/phases/phase_01_compile_ir_schema.md")
+            / "docs/workflow/phases/phase_01_test_contract_ir_schema.md")
 
     def _function_block(self) -> str:
         text = self._DOC.read_text(encoding="utf-8")
@@ -2313,10 +2313,10 @@ class CompileContractCouplingTest(unittest.TestCase):
         """Issue #440, issue #716 F-1b: the schema block's `coordinates:` line defines the
         rank a coordinate takes (its `rank`, by default `state_rank`: the highest rank), and
         the V3 gate list names the static rank check (`expr_rank`); each read on its own
-        line. The schema block's lines are in `phase_01_compile_ir_schema.md` and the V3 gate
-        list in `phase_01_compile_verify.md` since issue #750 PR-3, so the contract's four parts
+        line. The schema block's lines are in `phase_01_test_contract_ir_schema.md` and the V3 gate
+        list in `phase_01_test_contract_verify.md` since issue #750 PR-3, so the contract's four parts
         are read as one text."""
-        lines = compile_contract_text().splitlines()
+        lines = test_contract_contract_text().splitlines()
         coord = [ln for ln in lines if ln.lstrip().startswith("coordinates:")]
         self.assertEqual(len(coord), 1, coord)
         self.assertIn("its `rank` key, an integer that must be the rank of a snapshot variable, "
@@ -3275,7 +3275,7 @@ class Grammar6Test(unittest.TestCase):
         self.assertTrue(any("sampled at different strides" in m for m in v), v)
 
     def test_a_time_axis_needs_a_declared_time_variable(self) -> None:
-        """`history.<v>.t` and `restart_point.t` are refused at Compile when the schema declares
+        """`history.<v>.t` and `restart_point.t` are refused at TestContract when the schema declares
         no `time_variable` (grammar 6 refused `history.t` there; without this the read passed
         the gate and failed at evaluation). `.step` needs none. A restart point is read on a
         node with no `drive` alone, so its half runs with `driven=False` (the infrastructure
@@ -3328,7 +3328,7 @@ class Grammar6Test(unittest.TestCase):
         """The review finding's shape: on the toy loop IR, `maxabs(history.h -
         restart_point.h) le 0` read the same state twice (the host-rendered driver commits a
         restart point from the state a sample or the final capture of its step holds), so it
-        was satisfied whatever the kernel computed and passed the Compile gate. Under
+        was satisfied whatever the kernel computed and passed the TestContract gate. Under
         `predicate_schema_context(ir)` it is refused by the `drive` rule — also when the
         restart-point read sits in a `bind` the `expr` reaches — and with `driven=False` the
         same entry passes (the refusal is that rule's, not another check's). Kills: dropping
@@ -3606,14 +3606,14 @@ _CLOSURE_QUANTITY_TAIL = (", under `quantity: run.n_step`, the name each `pass` 
                           "`loop` node lists in its tests.md `quantities` line")
 
 
-#: The compile phase contract's name in the surface tables below: its four parts
-#: (`phase_01_compile*.md`, issue #750 PR-3) read as one text, so a statement counted once is
+#: The test_contract phase contract's name in the surface tables below: its four parts
+#: (`phase_01_test_contract*.md`, issue #750 PR-3) read as one text, so a statement counted once is
 #: stated once in the contract whichever part holds it.
-_COMPILE_CONTRACT = "docs/workflow/phases/phase_01_compile*.md"
+_COMPILE_CONTRACT = "docs/workflow/phases/phase_01_test_contract*.md"
 
 
 def _surface_text(root: Path, rel: str) -> str:
-    return compile_contract_text() if rel == _COMPILE_CONTRACT else (root / rel).read_text(
+    return test_contract_contract_text() if rel == _COMPILE_CONTRACT else (root / rel).read_text(
         encoding="utf-8")
 
 
@@ -3706,7 +3706,7 @@ class ClosureExemptionTest(unittest.TestCase):
     _CLOSURE_SITES = (
         (_COMPILE_CONTRACT, "(l) THE ZERO-STEP CLOSURE", "; (m)"),
         ("docs/TESTS.md", "A `tests.md` whose node runs a time loop", "\n"),
-        ("tools/prompt_templates/workshop_compile_generate.txt",
+        ("tools/prompt_templates/workshop_test_contract_generate.txt",
          "every `pass` test carries the zero-step closure", "or the deterministic gate"),
     )
 
@@ -3726,7 +3726,7 @@ class ClosureExemptionTest(unittest.TestCase):
 
     #: (surface, opens, closes, the clauses that must stand inside): each statement of the
     #: no-state-term rule names the closure's quantity among what it does NOT send to
-    #: `Compile fail`, and requirement 9's read rule carries the exemption TESTS.md's `history`
+    #: `TestContract fail`, and requirement 9's read rule carries the exemption TESTS.md's `history`
     #: paragraph cites.
     _NOT_SUCH_A_QUANTITY_SITES = (
         (_COMPILE_CONTRACT, "Four things are NOT such a quantity",
@@ -3762,7 +3762,7 @@ class ClosureExemptionTest(unittest.TestCase):
           "Nor does a flag's name: its entry is that flag predicate.")),
         ("docs/TESTS.md", "A `tests.md` whose node runs a time loop", "\n",
          ("every `pass` test also lists the init result's name",)),
-        ("tools/prompt_templates/workshop_compile_generate.txt",
+        ("tools/prompt_templates/workshop_test_contract_generate.txt",
          "every `pass` test carries the zero-step closure", "Four things the gate cannot see",
          ("the result's own name for a result flag predicate",
           "(a logical `out` is no state read: it is judged only by a flag predicate, `expr: "
@@ -3808,7 +3808,7 @@ class ClosureExemptionTest(unittest.TestCase):
                 (_COMPILE_CONTRACT,
                  "some predicate of that test, or on an `xfail` test a flag predicate with `value: "
                  "0` values it (per test"),
-                ("tools/prompt_templates/workshop_compile_generate.txt",
+                ("tools/prompt_templates/workshop_test_contract_generate.txt",
                  "some predicate of that test, or on an `xfail` test a flag predicate with `value: "
                  "0` values it (a read of")):
             with self.subTest(surface=rel, clause=clause):
@@ -3821,7 +3821,7 @@ class ClosureExemptionTest(unittest.TestCase):
                 (_COMPILE_CONTRACT,
                  "its tests.md `expected_outcome:` line (gated)"),
                 ("docs/TESTS.md", "exactly one `expected_outcome` line"),
-                ("tools/prompt_templates/workshop_compile_generate.txt",
+                ("tools/prompt_templates/workshop_test_contract_generate.txt",
                  "copied from the `expected_outcome:` line of the test's definition"),
                 ("skills/spec-input-check/SKILL.md", "**The `expected_outcome` line**")):
             with self.subTest(surface=rel, clause=clause):
@@ -3829,7 +3829,7 @@ class ClosureExemptionTest(unittest.TestCase):
 
     def test_the_closure_is_not_a_quantity_the_statement_rule_refuses(self) -> None:
         """R4-1: phase_01's no-state-term rule and TESTS.md requirement 9 except gate (l)'s
-        closure under `run.n_step`, so a leaf does not declare `Compile fail` over it."""
+        closure under `run.n_step`, so a leaf does not declare `TestContract fail` over it."""
         root = Path(__file__).resolve().parents[2]
         for rel, start, stop, clauses in self._NOT_SUCH_A_QUANTITY_SITES:
             with self.subTest(surface=rel):
@@ -4608,7 +4608,7 @@ class LazyLoaderTest(unittest.TestCase):
         node with no `drive` will reach). Past the gate, `evaluate_primary_predicates` takes
         an entry whose only read is a restart point of a written variable as a state read
         (issue #644 P4b) and evaluates it — the evaluator holds no `drive` rule of its own, so
-        on this driven IR only the Compile gate's `driven` rule refuses the read."""
+        on this driven IR only the TestContract gate's `driven` rule refuses the read."""
         case_a = self.ir["case"]["test_case_set"][0]
         load = lambda: pe.load_case_env(  # noqa: E731
             self.run.root, case_a, pe.snapshot_schema(self.ir), output_format="json")
@@ -5368,7 +5368,7 @@ class DriveViolationsTest(unittest.TestCase):
 
     def test_a_dims_token_names_a_dummy_and_never_a_derived_value(self) -> None:   # (c)
         """§5.1's `dims` are the operation's own: a name no dummy carries is refused beside a
-        `derived` value of that name, so a typo in §5.1 stops at Compile."""
+        `derived` value of that name, so a typo in §5.1 stops at TestContract."""
         ir = _toy()
         next(a for a in self._sig(ir, "toy__step") if a["name"] == "h")["dims"] = ["n_typo"]
         for case in ir["case"]["test_case_set"]:
@@ -7011,7 +7011,7 @@ class ContinuationGateTest(unittest.TestCase):
         """Round 2 (axis A, P17b): three of the five loop IRs of the corpus bind `loop.n_step`
         to a `derived` value (advdiff1d_linear, shallow_water2d, shallow_water2d_rotating;
         round 3 recounted it); the bound reads the base's evaluated one. The channel's is a
-        state `init` writes, which no Compile gate can bound: the driver refuses it."""
+        state `init` writes, which no TestContract gate can bound: the driver refuses it."""
         for step, refused in ((4, True), (2, False)):
             with self.subTest(step=step):
                 ir = _continuation_ir()
@@ -7200,7 +7200,7 @@ class ZeroExtentTest(unittest.TestCase):
         # alone (`[3,0]` left out).
         for token, want in (("0", True), ("00", True), ("10", False), ("1", False),
                             ("n", False), ("nx", False), ("-0", False), ("", False),
-                            # a digit `int()` refuses raised out of the Compile gate (round 1)
+                            # a digit `int()` refuses raised out of the TestContract gate (round 1)
                             ("\u00b2", False)):
             with self.subTest(token=token):
                 self.assertIs(pe.is_zero_token(token), want)

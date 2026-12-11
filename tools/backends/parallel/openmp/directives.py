@@ -41,7 +41,7 @@ _NO_PARALLELISM_VALUES = frozenset({"none", "off", "serial", "sequential", "fals
 
 # Inside `target_lowering_plan.parallelization` (an object, `codegen_bundle`'s envelope), the
 # members that name the execution MODEL. `model` is the one the producer's template names; the other
-# three are the spellings the Compile-authored knob layer used to carry the model under (until R4-a
+# three are the spellings the TestContract-authored knob layer used to carry the model under (until R4-a
 # PR-3, issue #284), kept so a producer reusing them states a claim rather than dodging one. The
 # sibling members are scope / schedule / granularity prose (`apply_to`, `schedule`, `loops`, …) and
 # must not be read as a model, or a correctly serial `{model: none, apply_to: parallelizable_loops}`
@@ -96,7 +96,7 @@ def lowering_plan_declines(plan: Any) -> bool:
     This is the floor's one exemption, and it has to be a DECLARATION. On an OpenMP target the
     target's backend is the default model: a plan with no ``parallelization`` object, with no
     model member, or with a value that is not a string declines nothing, so the floor applies.
-    Until R4-a PR-3 (issue #284) the exemption was the IR's Compile-authored knob layer, which
+    Until R4-a PR-3 (issue #284) the exemption was the IR's TestContract-authored knob layer, which
     the Generate leaf could not edit; the knob layer is now the SAME leaf's plan, so the floor
     reading "no claim" as an exemption let the producer switch its own floor off by omission —
     the round-1 finding this shape closes. What stays is the explicit ``"model": "none"`` for a

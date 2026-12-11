@@ -3,13 +3,13 @@
 What each class pins:
 
 - `PipelineClosureTests` — `pipeline_closure_nodes`: a non-`infrastructure` node's pipeline
-  closure is its target's harness, first, then the Compile sidecar's closure; an
+  closure is its target's harness, first, then the TestContract sidecar's closure; an
   `infrastructure` node's is the sidecar's alone; a sidecar that already lists the harness does
   not list it twice.
 - `WithTargetHarnessTests` — `with_target_harness`: the harness joins a dependency block's
   `direct_deps` and `all_nodes` (only the lists the block has), never twice, never for an
   `infrastructure` node, and not at all without a target.
-- `DerivationKeyTests` — the compile key names no target (no `toolchain_document`, no harness
+- `DerivationKeyTests` — the test_contract key names no target (no `toolchain_document`, no harness
   in its closure, the same key for two targets) and the generate / build keys bind the target's
   harness through the pipeline closure and the generate `harness` member.
 - `LaunchGateDirectSetTests` — the launch gate's direct set gains the target's harness on a
@@ -170,14 +170,17 @@ class DerivationKeyTests(unittest.TestCase):
     def test_the_compile_key_names_no_target(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = certify_node(repo, "o1", _NK, through="compile")
+            refs = certify_node(repo, "o1", _NK, through="test_contract")
             install_target_profile(repo, SECOND_TARGET)
-            first = ort.phase_derivation(repo, node_key=_NK, step="compile",
-                                         spec_ref="spec/component/spec_x", target=FORTRAN_CPU)
-            second = ort.phase_derivation(repo, node_key=_NK, step="compile",
-                                          spec_ref="spec/component/spec_x", target=SECOND_TARGET)
+            first = ort.phase_derivation(repo, node_key=_NK, step="test_contract",
+                                         spec_ref="spec/component/spec_x",
+                                         interface_ref=refs["interface_ref"], target=FORTRAN_CPU)
+            second = ort.phase_derivation(repo, node_key=_NK, step="test_contract",
+                                          spec_ref="spec/component/spec_x",
+                                         interface_ref=refs["interface_ref"], target=SECOND_TARGET)
             self.assertEqual(set(first["derivation_inputs"]),
-                             {"spec", "profiles", "dependency_graph", "dependency_surface"})
+                             {"interface", "spec", "profiles", "dependency_graph",
+                              "dependency_surface"})
             self.assertEqual(first["derivation_key"], second["derivation_key"])
             self.assertTrue(refs["ir_ref"])
 
@@ -199,7 +202,7 @@ class DerivationKeyTests(unittest.TestCase):
     def test_an_uncertified_harness_leaves_the_consumer_unresolvable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = certify_node(repo, "o1", _NK, through="compile")
+            refs = certify_node(repo, "o1", _NK, through="test_contract")
             ensure_spec_entry(repo, f"infrastructure/{_HARNESS_ID}@0.7.0")
             with self.assertRaises(ort.DerivationInputsUnresolvable) as cm:
                 ort.phase_derivation_inputs(repo, node_key=_NK, step="generate",
@@ -239,7 +242,7 @@ class LaunchGateDirectSetTests(unittest.TestCase):
             verified, certified, reason = ort._compute_dep_readiness(
                 repo, "spec/component/spec_x", target=FORTRAN_CPU)
             self.assertIsNone(reason)
-            self.assertFalse(verified["ir_ref_verified"])
+            self.assertFalse(verified["interface_ref_verified"])
             self.assertEqual(certified[0]["spec_id"], _HARNESS_ID)
             details = ort._stale_dependency_details(
                 repo, "spec/component/spec_x", target=FORTRAN_CPU)

@@ -242,7 +242,8 @@ class OracleKeyTest(_OracleFixture):
                 mock.patch("tools.codegen_bundle.harness_capability_manifest_document_for",
                            autospec=True, return_value={}):
             return ort.phase_derivation_inputs(
-                self.repo, node_key=NODE, step=step, spec_ref=SPEC, ir_ref="workspace/i",
+                self.repo, node_key=NODE, step=step, spec_ref=SPEC,
+                interface_ref="workspace/f", ir_ref="workspace/i",
                 source_ref="workspace/s", binary_ref="workspace/b",
                 resolver=self.resolver(target))
 
@@ -285,7 +286,7 @@ class OracleKeyTest(_OracleFixture):
                     self.assertNotEqual(self.member()["builds"], before["builds"])
 
     def test_the_compile_and_generate_keys_do_not_move_with_the_oracle(self) -> None:
-        without = {step: self.inputs(step) for step in ("compile", "generate")}
+        without = {step: self.inputs(step) for step in ("compile", "test_contract", "generate")}
         self.write_oracle()
         for step, inputs in without.items():
             with self.subTest(step=step):
@@ -464,7 +465,7 @@ class OracleVerdictTest(_OracleFixture):
             assert verdict is not None
             self.assertEqual((verdict["reason"], verdict["oracle_of"]),
                              (oracle.REMOTE_SITE, dep))
-            self.assertIsNone(self.verdict(SPEC, [dep], until="Compile"))
+            self.assertIsNone(self.verdict(SPEC, [dep], until="Test_contract"))
         finally:
             shutil.rmtree(targets)
 
@@ -491,7 +492,7 @@ class OracleVerdictTest(_OracleFixture):
     def test_a_malformed_oracle_declaration_is_read_only_by_a_run_that_reaches_build(
             self) -> None:
         self.write_oracle("language: fortran\nbuilds: nonsense\n")
-        for until in ("Compile", "Generate"):
+        for until in ("Test_contract", "Generate"):
             with self.subTest(until=until):
                 self.assertIsNone(self.verdict(until=until))
         for until in ("Build", "Validate"):
@@ -502,12 +503,12 @@ class OracleVerdictTest(_OracleFixture):
                                  ("fail", oracle.DECLARATION_INVALID, SPEC))
 
     def test_a_closure_member_s_malformed_declaration_names_the_member(self) -> None:
-        """Read by every run past Compile (the member is driven to Validate), and the event
+        """Read by every run past TestContract (the member is driven to Validate), and the event
         names the member's directory, not the run's node."""
         dep = "spec/component/dep"
         (self.repo / dep).mkdir(parents=True, exist_ok=True)
         self.write_oracle("language: fortran\nbuilds: nonsense\n", spec=dep)
-        self.assertIsNone(self.verdict(SPEC, [dep], until="Compile"))
+        self.assertIsNone(self.verdict(SPEC, [dep], until="Test_contract"))
         for until in ("Generate", "Validate"):
             with self.subTest(until=until):
                 verdict = self.verdict(SPEC, [dep], until=until)
@@ -1877,7 +1878,7 @@ class OracleEndToEndTest(OracleBuildTest):
 class CorpusOracleTest(unittest.TestCase):
     """The corpus's oracle declarations (issue #680 PR-4), read without the site and without
     building anything. Every declaration loads for its own language and names each case once
-    (the rest of the case plan needs the IR, which `Compile` fixes). The two microphysics
+    (the rest of the case plan needs the IR, which `TestContract` fixes). The two microphysics
     nodes, whose `tests.md` §2 holds its cases as one YAML list, are checked against it: the
     original holds its constants at compile time, so the `alt` build takes exactly the
     `constants: alt` cases, every one a `pass` case, and names the library declared for those

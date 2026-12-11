@@ -5,15 +5,15 @@ version of the transformation that turns them into an output. The LLM half of th
 `LEAF_PROMPT_CONTRACT_VERSION`, whose coupled surface `test_leaf_prompt_contract_drift.py` pins.
 This module pins the REST:
 
-* `COMPILE_INLINED_DOCUMENTS_VERSION` — the documents the compile pair is seeded IN FULL: the
-  four parts of the compile phase contract since issue #750 PR-3 split `phase_01_compile.md`
+* `TEST_CONTRACT_INLINED_DOCUMENTS_VERSION` — the documents the test_contract pair is seeded IN FULL: the
+  four parts of the test_contract phase contract since issue #750 PR-3 split `phase_01_test_contract.md`
   (the producer is seeded all four, the reviewer the IR schema and its own part); before it the
   one file, and the two IR examples until issue #737 (the `impl_defaults` schema was a member
   until R4-a PR-3, issue #284, which deleted it with the IR section). The prompt drift
   test refuses to pin them under `LEAF_PROMPT_CONTRACT_VERSION` because a bump of THAT version
   has two side effects (it stops `_resolve_exemplar_source` offering earlier-version exemplars
   and refuses `--resume` across it); a bump of this one has exactly one effect — every node's
-  Compile re-derives — and re-pinning without a bump is the maintainer saying "this edit did not
+  TestContract re-derives — and re-pinning without a bump is the maintainer saying "this edit did not
   change what a valid IR is". Either way the decision is made ONCE, here, instead of a typo
   fix invalidating the corpus through a per-node hash.
 * `RENDER_VERSION` / `BUILD_VERSION` / `EXECUTE_VERSION` / `VERDICT_VERSION` — the identity of
@@ -80,19 +80,19 @@ def _digest(members: dict[str, str]) -> str:
 
 
 # The compile-inlined documents, by the KEY the compile builders declare them under
-# (`PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]`) and the path each reads
-# (`Conductor._build_leaf_compile_context`).
-COMPILE_INLINED_DOCUMENTS: dict[str, str] = {
-    "phase_contract_document": ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"],
-    # The other three parts of the compile phase contract (issue #750 PR-3).
-    "ir_schema_document": "docs/workflow/phases/phase_01_compile_ir_schema.md",
-    "compile_gates_document": "docs/workflow/phases/phase_01_compile_gates.md",
-    "compile_verify_contract_document": "docs/workflow/phases/phase_01_compile_verify.md",
+# (`PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")]`) and the path each reads
+# (`Conductor._build_leaf_test_contract_context`).
+TEST_CONTRACT_INLINED_DOCUMENTS: dict[str, str] = {
+    "phase_contract_document": ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"],
+    # The other three parts of the test_contract phase contract (issue #750 PR-3).
+    "ir_schema_document": "docs/workflow/phases/phase_01_test_contract_ir_schema.md",
+    "test_contract_gates_document": "docs/workflow/phases/phase_01_test_contract_gates.md",
+    "test_contract_verify_contract_document": "docs/workflow/phases/phase_01_test_contract_verify.md",
 }
 
 
-def compile_documents_tuple() -> dict[str, str]:
-    return {key: _file_digest(rel) for key, rel in COMPILE_INLINED_DOCUMENTS.items()}
+def test_contract_documents_tuple() -> dict[str, str]:
+    return {key: _file_digest(rel) for key, rel in TEST_CONTRACT_INLINED_DOCUMENTS.items()}
 
 
 def registry_attr(capability: str) -> str:
@@ -665,6 +665,16 @@ def calibration_tuple() -> dict[str, str]:
     }
 
 
+def interface_tuple() -> dict[str, str]:
+    """What Compile composes (issue #816, W-1). The published-surface readers it calls also
+    serve the render and are its version's."""
+    return {"tools/interface_contract.py": _file_digest("tools/interface_contract.py")}
+
+
+PINNED_INTERFACE: dict[str, str] = {
+    "interface-1": "5de624dd0bc1582fe77e8b3fc8791a023552f87030a4ac6b1383f9bbd556fe8b",
+}
+
 PINNED_CALIBRATION: dict[str, str] = {
     # calibration-1 (issue #788 §2 PR-2): the contract PR-2 introduced.
     # The digest `calibration-1` shipped with at 8f86af00:
@@ -677,7 +687,10 @@ PINNED_CALIBRATION: dict[str, str] = {
     # `check` requires one there and refuses one elsewhere. A suite that declares none is
     # calibrated as before, and no suite on main 115bd93f declares one: no node declared a
     # suite there, so no calibration it kept is computed differently.
-    "calibration-1": "21275f6a808cdf9b1a869aa2d071d06d493627042bcdc43fc327114e36f8e341",
+    # calibration-1 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "calibration-1@20ab94c0": "21275f6a808cdf9b1a869aa2d071d06d493627042bcdc43fc327114e36f8e341",
+    "calibration-1": "576e56d3623ad59b0c57042647414b06c7869c27f8c3f329f4321717b00332dd",
 }
 
 
@@ -694,18 +707,21 @@ PINNED_SELF_TEST: dict[str, str] = {
     # compared origin/main's and the branch's `parse_dev_cases` at 049e2718 over 21 IRs x 11
     # documents x 4 spec kinds: 924 results, 0 differences; `noun`, added after, defaults to
     # the wording those findings carry).
-    "self-test-1": "d535a55228c6a768fea583d384a17a027105ecb1c510dffbb3b36aee668f73b3",
+    # self-test-1 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "self-test-1@20ab94c0": "d535a55228c6a768fea583d384a17a027105ecb1c510dffbb3b36aee668f73b3",
+    "self-test-1": "3fd9d84a07beda8fc25dbe42dcbaa0f78124acf1e3baf7490ef9ce37dcb465f8",
 }
 
-PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
+PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-1": "5f2a2b23cefa67a97a5c3ca493df8fcb37f870de3c2c65076897fd8b544648e1",
-    # Z6 PR-1 (issue #255): `phase_01_compile.md` now states what a snapshot variable IS (primary
+    # Z6 PR-1 (issue #255): `phase_01_test_contract.md` now states what a snapshot variable IS (primary
     # state, bound in the checks module) and the identifier rule its name must satisfy — a
-    # compile leaf reading it authors a different IR, so the key moves.
+    # test_contract leaf reading it authors a different IR, so the key moves.
     "compile-docs-2": "1c4e903efb34e2ed8699159a0cac0a994573d4d8269cbab61223d93a82d6263a",
-    # Z6 PR-2 (issue #255): `phase_01_compile.md` gains `io_contract.primary_predicates`, the
+    # Z6 PR-2 (issue #255): `phase_01_test_contract.md` gains `io_contract.primary_predicates`, the
     # snapshot schema's `coordinates[]`, a condition's `quantity`, and the V3 fidelity rule over
-    # them — a compile leaf reading it authors the host-evaluated corroborants, so the key moves.
+    # them — a test_contract leaf reading it authors the host-evaluated corroborants, so the key moves.
     # Re-pinned in round 1 before shipping (the version is new on this branch): the grammar
     # block gains the cross-case `at('<case>').inputs` / `.<coordinate>` roots, the operand
     # pairing rule, the arity caps and the coordinate-name rule; V3 gains item (iv).
@@ -725,12 +741,12 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # Re-pinned in round 3 (disclosure): the harness self-test's snapshot variables and its
     # tests.md-prescribed corroborants are carved out of the "primary state only" rule and
     # V3 (iv); "names and cases read" at the condition.
-    # Re-pinned (issue #266 PR-2), and NOT bumped, on this reasoning: `phase_01_compile.md`
+    # Re-pinned (issue #266 PR-2), and NOT bumped, on this reasoning: `phase_01_test_contract.md`
     # gains the `public_api.interfaces` carrier and its V8 pin, both conditional on a §5.1
     # `interfaces` list, and no §5.1 the previous validator accepted carries one (it refused
     # the key outright before PR-1 and refused the prototype until this PR) — so for every IR
     # the previous version could certify, what a valid IR is has not changed. A bump would
-    # re-derive every node's Compile for an instruction none of them reaches.
+    # re-derive every node's TestContract for an instruction none of them reaches.
     # Re-pinned in round 1: the IR example's comment names the `interfaces` key beside the two
     # it listed (same conditional).
     # Re-pinned (issue #269), and NOT bumped, on this reasoning: the ref-vocabulary line stops
@@ -742,7 +758,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # sibling for each of their three nodes (measured 2026-09-22), so no production node
     # re-derives; every other IR in the corpus already reads `.status` (547 of 566 `checks` refs
     # in `workspace/ir`, 2026-09-22) and is unchanged by the instruction. A bump would
-    # re-derive every node's Compile for an instruction they already satisfy.
+    # re-derive every node's TestContract for an instruction they already satisfy.
     # Re-pinned in round 1 (not bumped, same reasoning): the line also states how the status
     # is compared (`eq` against `"pass"|"fail"`, which every certified `.status` predicate
     # already does — 547 of 547, 2026-09-22) and that a per-case slice may hold `na`.
@@ -752,36 +768,36 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # check with `case:` at the case computing it (17 certified predicates do exactly that)
     # instead of "do not target that case", which contradicted the `case:` scope rule.
     "compile-docs-4": "55a12fc15fa5c311c213a4ff6d2f14f47dc45fed931328580c750de4554a28ac",
-    # compile-docs-5 (issue #284, R4-a PR-3): the IR is target-free. `phase_01_compile.md` loses
+    # compile-docs-5 (issue #284, R4-a PR-3): the IR is target-free. `phase_01_test_contract.md` loses
     # the `impl_defaults` section contract, the fixed/knob split, V5-V7 and the harness-in-graph
     # statements; the two IR examples' header comments stop naming an `impl_defaults` section
     # (neither ever carried one); the `impl_defaults` schema leaves the set (deleted with the
-    # section). Every node's Compile re-derives — it does
+    # section). Every node's TestContract re-derives — it does
     # anyway, `DERIVATION_KEY_VERSION = 2`.
     "compile-docs-5": "65569909a396b72ecfbdd2b3ec0a6a9256069c51cdb6aadc02c1ecc61f890d79",
-    # compile-docs-6 (issue #289, R4-b PR-2): `phase_01_compile.md` stops naming a language —
+    # compile-docs-6 (issue #289, R4-b PR-2): `phase_01_test_contract.md` stops naming a language —
     # the bound state is a module-level float64 variable, a §5.1 signature is not source text
     # and Generate renders it to the target language, and the runner-name ASCII rule speaks of
-    # the runner's language. The IR contract it states is unchanged; Compile is target-free.
+    # the runner's language. The IR contract it states is unchanged; TestContract is target-free.
     # Unshipped, so re-pinned in place in round 3 of its review, which found the first version
     # had left five mentions (a snapshot's `real(dp)`, "the Fortran-language backend", the §5.1
     # kind name, the "gfortran backstop", the runner's file name): now none.
     # Re-pinned (issue #289, the R4-b PR-4 preconditions' round 2), without a bump: the
-    # case_id rule's RATIONALE in `phase_01_compile.md` named the Fortran runner's
-    # `select case` / `error stop`, which the target-free Compile leaf read; it now says
+    # case_id rule's RATIONALE in `phase_01_test_contract.md` named the Fortran runner's
+    # `select case` / `error stop`, which the target-free TestContract leaf read; it now says
     # "the host-rendered runner's case dispatch". What a valid IR is did not change (the
     # distinctness, length and character rules are word for word the same).
     # Re-pinned again by R4-b PR-4 (issue #289), without a bump, on the same ground: four
-    # Fortran spellings the target-free Compile leaf read became neutral — the `operations`
+    # Fortran spellings the target-free TestContract leaf read became neutral — the `operations`
     # rule's "subroutine" (now "operation"), V4c-i's "`use`/`call`" (now "the import and the
     # call"), the snapshot-variable rule's `sb_<name> => <name>` (now "binds under the alias
     # `sb_<name>`", the case-insensitivity reason now attributed to a bound target language),
     # and the spec_id rule's "f2008 63-character limit" (now the shortest identifier bound an
     # implemented language backend declares, still 63). No rule's bound or character set moved.
     "compile-docs-6": "853ccc0b0fb4f0a2fdf756fc113f59cfe36f2487c673b75804d289bf436d1c63",
-    # R4-d PR-2 (issue #324): `phase_01_compile.md` states grammar 3's `comparand.` names, the
+    # R4-d PR-2 (issue #324): `phase_01_test_contract.md` states grammar 3's `comparand.` names, the
     # cross-target transcription (a primary predicate only, no condition, outside COVERAGE), its
-    # worked translation and V3 (v) — a compile leaf reading it authors cross-target predicates
+    # worked translation and V3 (v) — a test_contract leaf reading it authors cross-target predicates
     # from a tests.md cross-target judgment, so the key moves.
     # Re-pinned in round 1 (the version is new on this branch): the header and V3 (v) state the
     # compile gate's transcription-set check. Re-pinned in round 3: V3 (v) says a normaliser that
@@ -793,7 +809,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     "compile-docs-8": "d8e3d56132520d638b0a71ff7facf98012381d26f5efe3bba5e9f2febddfdb10",
     # compile-docs-9 (issue #340): the schema block, section 1-1 and V3 (ii) state the rule for
     # a judged quantity no state variable the spec declares enters — the entry transcribes the
-    # tests.md §5 primary-evidence statement, and where none exists Compile fails; a compile
+    # tests.md §5 primary-evidence statement, and where none exists TestContract fails; a compile
     # leaf reading it refuses instead of inventing a corroborant, so the key moves.
     # Re-pinned in place in rounds 1 and 2 of its review (the version is new on this branch):
     # an input guard's xfail_condition and a quantity a declared state variable enters are
@@ -803,12 +819,12 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # 3: "a captured state variable" is defined by exclusion (an echo of an input-fixed value),
     # V3 (ii) says the statement's expression is the judgment's quantity for (i), and §1-1's
     # `last_fail_reason` names `docs/TESTS.md` requirement 9.
-    # Re-pinned for issue #355: §1-1's "How a `Compile fail` is declared" names the terminus,
-    # `fail_closed` in both workflow modes under `compile_declared_fail`, in place of "the
+    # Re-pinned for issue #355: §1-1's "How a `TestContract fail` is declared" names the terminus,
+    # `fail_closed` in both workflow modes under `test_contract_declared_fail`, in place of "the
     # same terminus the agentic declaration reaches". What a valid IR is did not move, so the
     # key does not. Re-pinned again on the same branch (the
     # value above was never shipped): §On-failure behavior stops calling a self-check
-    # invariant violation a `Compile fail` — the producer authors an IR that meets it, the
+    # invariant violation a `TestContract fail` — the producer authors an IR that meets it, the
     # reviewer reports it — and drops the agentic-era "repair_strategy defaults to `reuse`"
     # (the conductor chooses). The rubric already graded those findings; a valid IR is unchanged.
     "compile-docs-9": "b80537c8914db054f3e83e99fc3f53bfe7b0fb0fd360bda543b75310ed166dd4",
@@ -820,14 +836,14 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # does not take ask nothing of the code), §1-1 asks for a route per runtime input, V9 (case
     # input routing: presence, the route forms, the per-case null-member exemption) joins the
     # verify scope and the scope sentence names it, the `evidence_ref` comment and V3 point at
-    # V9, and the `minor` bullet and §On-failure behavior name V9. A compile leaf reading it authors routes a
+    # V9, and the `minor` bullet and §On-failure behavior name V9. A test_contract leaf reading it authors routes a
     # compile-docs-9 leaf did not, so the key moves.
     "compile-docs-10": "582c39877703453db3fa865c2db288f4d40cf02ec4bc64958778396ed4ed1e60",
     # compile-docs-11 (issue #358): the schema block's `profile_selection` comment says the key
     # is present exactly when `profiles` is non-empty — a `profiles: []` node declares none and
     # its `tests.md` gives the name no other meaning — and the `_validate_profile_selection`
     # static-gate note drops "an `infrastructure` harness uses the same name for an unrelated
-    # plumbing aspect". A compile leaf reading it authors no harness `profile_selection`.
+    # plumbing aspect". A test_contract leaf reading it authors no harness `profile_selection`.
     # Re-pinned (issue #386), and NOT bumped, on this reasoning: V3 and the schema block's
     # `checks[].id` comment add a judgment a test applies and reports without gating (a
     # threshold, a per-case status, never `na`) to the coverage rule, exclude one whose
@@ -839,7 +855,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # `l0_cfl_guard_xfail` `pass_when` references it; `advdiff1d_linear` 0.4.3's one such
     # judgment is `informational_only`, so both of its IRs stay valid. The one IR that lacks
     # the check (`shallow_water2d_channel` 0.2.1 `…_20261002_001`) is of a superseded
-    # `spec_version`. A bump would re-derive every node's Compile for a rule they satisfy.
+    # `spec_version`. A bump would re-derive every node's TestContract for a rule they satisfy.
     # Re-pinned in round 1 (same reasoning): V3 drops "(neither more nor less)" over the
     # Diagnostics contract's keys — a `problem` one names none, so read literally it refused
     # the `cfl` id every guard's `verdict.failed_checks includes 'cfl'` needs — and says what
@@ -861,22 +877,22 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # spec on disk is 0.2.2.
     # Re-pinned by issue #396 (same reasoning form): the schema block loses its
     # `min_samples: <int>` line, which no sentence of the document gave a meaning; the snapshot
-    # count is the per-case deliverable gate's. The Compile-static gate loses the key's type
-    # check and gains nothing, so no IR's Compile verdict moves the wrong way: measured
+    # count is the per-case deliverable gate's. The TestContract-static gate loses the key's type
+    # check and gains nothing, so no IR's TestContract verdict moves the wrong way: measured
     # 2026-10-04 over the 271 `spec.ir.yaml` under `workspace/ir`, every one carries the key and
     # the deleted check refused none. What moves is `post_execute`: the 4 IRs declaring a floor
     # above their case count (`tc4_forcing` 0.1.1 `…_20261003_001`/`_002`/`_004`/`_005`, 24 on
     # 12 cases) stop failing a count no runner can meet. A key a stale IR still carries is
-    # ignored, so a bump would re-derive every node's Compile for nothing. (Measured by diffing
-    # `compile_documents_tuple()` against origin/main dd5bbcb8's: the `phase_contract_document`
+    # ignored, so a bump would re-derive every node's TestContract for nothing. (Measured by diffing
+    # `test_contract_documents_tuple()` against origin/main dd5bbcb8's: the `phase_contract_document`
     # row and no other.)
     # Re-pinned by issue #383 (same reasoning form): the cross-target lines of the schema block
     # say the predicate is evaluated by the host's cross-target agreement and never in a run's
     # verdict, where they said it "holds vacuously" with no comparand and that a disagreement
     # "fails the test"; the normaliser line says the comparand's side does not decide the
     # agreement (it said "the verdict"). What a valid IR is does not change: no gate reads those comment lines,
-    # and the --stage compile gate's cross-target rules (`validate_pipeline_semantics`) are
-    # untouched, so a bump would re-derive every node's Compile for nothing.
+    # and the --stage test_contract gate's cross-target rules (`validate_pipeline_semantics`) are
+    # untouched, so a bump would re-derive every node's TestContract for nothing.
     "compile-docs-11": "4414d17503b9d455d3e32bcb4b72b0991b0d884b17bf0a794ce4ec67d28d6a55",
     # The digest `compile-docs-11` shipped with at e6654c17 (before issue #383's re-pin above):
     "compile-docs-11@e6654c17": "bc88a25ad5cfac068f292bd6569e1aeb9632aad355d19600b256dc1c40ba3c60",
@@ -909,7 +925,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # no code implemented and which told the producer nothing it does differently: both role
     # lines keep their instruction (the producer authors the IR from the finding text and
     # returns `last_fail_reason: null`; the reviewer judges on the merits). A bump would
-    # re-derive every node's Compile for an IR authored to the same rules.
+    # re-derive every node's TestContract for an IR authored to the same rules.
     "compile-docs-13": "1a0faa43c123b0b228f67226a23034ba1141a5179e9a6df4105161bda6b0f020",
     # ...and the digest `compile-docs-13` SHIPPED with (origin/main b9a2a615), kept so a later
     # version returning to those bytes collides (`test_no_empty_bump_or_silent_revert`).
@@ -921,9 +937,9 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # `_validate_component_dep_operations_membership` over all 360 IRs under workspace/ir (258
     # of them `verification_status: pass`) at this branch and at origin/main c2b012e9: the two revisions report the
     # identical violation set for every one of them, so no certified IR is newly refused and a
-    # bump would re-derive every node's Compile for an IR the leaves already authored to the
+    # bump would re-derive every node's TestContract for an IR the leaves already authored to the
     # tightened rule. The V8 signatures bullet also stops saying the comparison is "case-folded":
-    # false since the CUDA C++ backend joined the languages Compile renders in (an upper-cased
+    # false since the CUDA C++ backend joined the languages TestContract renders in (an upper-cased
     # argument name passes the Fortran currency alone and fails the pin at c2b012e9 and here),
     # so that sentence corrects a statement and moves no gate. The digest `compile-docs-13`
     # shipped with at c2b012e9:
@@ -975,7 +991,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # errors line names an axis outside the rank and a non-dividing factor (values the gate does
     # not check).
     "compile-docs-16": "2189cbe5f154c9bfe02a6ef295716b020116705173ea5ccc3bf7937dcd6e7c63",
-    # compile-docs-17 (issue #526 PR-1): §1-1 and the schema block state a `Compile fail` as the
+    # compile-docs-17 (issue #526 PR-1): §1-1 and the schema block state a `TestContract fail` as the
     # structured `compile_fail` object (`input` / `where` / `what`), and say that a declaration
     # naming no admissible input is a document violation, repaired and retried like any producer
     # failure. A bump: the producer reads it as the contract of its third exit. Re-pinned in
@@ -984,9 +1000,9 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # lists a `compile_fail` beside a non-null `ir` among the document violations.
     "compile-docs-17": "167765a8988a2442684bcb81217f30cc42aa0d5c17c6139d8743126136b74661",
     # compile-docs-18 (issue #526 PR-2): the substep bullet of phase_01 says the host assembles
-    # `Compile.generate`'s IR from a core call and one call per test. A bump: the producer and
+    # `TestContract.generate`'s IR from a core call and one call per test. A bump: the producer and
     # every part read that document whole. Re-pinned in place (unshipped) by round 1: §1-1's
-    # "How a `Compile fail` is declared" says `input` is one of the inputs the launch prompt
+    # "How a `TestContract fail` is declared" says `input` is one of the inputs the launch prompt
     # lists, never the IR core a per-test call is shown.
     "compile-docs-18": "3eb4c2de23728f6f43459cee80136ed96fcd8ec6f28b927712268eafc5b1dd68",
     # compile-docs-19 (issue #526 follow-up): the substep bullet and §1-1 say a call per GROUP
@@ -999,20 +1015,20 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # they said "every target case", and a codex leaf declared `compile_fail` on that reading.
     # A bump: the producer and every verification part read those sections.
     # Re-pinned (issue #534 step 2 PR-1), and NOT bumped: the substep bullet and "How a
-    # `Compile fail` is declared" name the `workshop leaf` transport of `Compile.generate` (the
+    # `TestContract fail` is declared" name the `workshop leaf` transport of `TestContract.generate` (the
     # IR written in its tree, the declaration as `compile_fail.json`). No rule of the IR a leaf
-    # authors changes, so a bump would re-derive every node's Compile for nothing.
+    # authors changes, so a bump would re-derive every node's TestContract for nothing.
     "compile-docs-20": "38edd6ce85608dbe230211bb6346dcc90229040847bea06e6901de4119b19321",
     # The digest `compile-docs-20` SHIPPED with (origin/main f684c756), kept so a later version
     # returning to those bytes collides (`test_no_empty_bump_or_silent_revert`).
     "compile-docs-20@f684c756": "39978e082a639ad84b4cc444c3c0e5e3bf4a80b43360c16814ad0bd5b1f0079c",
     # compile-docs-21 (issue #534 PR-J4's deferred leaf-read text, landed with `leaf-85`):
-    # `phase_01_compile.md` states the `workshop leaf` both compile substeps run as — the seeds
+    # `phase_01_test_contract.md` states the `workshop leaf` both compile substeps run as — the seeds
     # of each leaf's work tree, `spec.ir.yaml` / `compile_fail.json` / `verdict.json` at the
     # tree root, the host writing `ir_meta.json` — where it stated the deleted pure leaf (the
     # `{ir, compile_fail}` reply, "a pure reply carries no comments", "on the PURE path"), and
     # the two IR examples' headers say the host seeds them into both work trees. A bump taken
-    # with `leaf-85`, which re-derives every Compile anyway, so this one costs no extra
+    # with `leaf-85`, which re-derives every TestContract anyway, so this one costs no extra
     # re-derivation; measured 100149 bytes with `wc -c` in the checkout at the commit
     # that takes it (ceiling 100200, no bump).
     "compile-docs-21": "325557f84cceedb3fd418b08a5588955c8f3c63445541e2d835cdf64f5dc5317",
@@ -1043,18 +1059,18 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # compile-docs-25 (issue #589, PR-1a): the phase contract and both IR examples describe the
     # `drive` block, per-case `initial_state` / `derived`, history and series, and grammar 6.
     "compile-docs-25": "b152166156eb9954af32853b269980720520fc0d7ab94f04be30840844fded17",
-    # compile-docs-26 (issue #589, PR-1b): `phase_01_compile.md` follows the rendered driver and the
+    # compile-docs-26 (issue #589, PR-1b): `phase_01_test_contract.md` follows the rendered driver and the
     # checks module's deletion.
     # Measured against origin/main a55f7390: that row and no other.
     "compile-docs-26": "0ca0000e09f751fb15af5d99d84ce361ee75eee9417db683e85b6798922b8cc0",
-    # compile-docs-27 (issue #589, PR-3): `phase_01_compile.md` states the zero extent of a guard
+    # compile-docs-27 (issue #589, PR-3): `phase_01_test_contract.md` states the zero extent of a guard
     # case, a dims token naming a scalar `derived` value and the one-cell reduction, and
     # `docs/TESTS.md` the extent guards and the host-rendered tendency.
     "compile-docs-27": "e2f6af75c30ef32ce2a57293ef55abe728b2f7613efd528c7bde25980a068390",
-    # compile-docs-28 (issue #610, PR-B1): `phase_01_compile.md` states `drive.distribute`, the
+    # compile-docs-28 (issue #610, PR-B1): `phase_01_test_contract.md` states `drive.distribute`, the
     # `block.<axis>.first` binding, gates (n) and (o) and V3 (iv)'s `distribute:` clause.
     "compile-docs-28": "8a8eb609c64741c4ca74eff37fcbb8d9e19e21ecf5b5aaac587c58c3e5a7d57c",
-    # compile-docs-29 (issue #610, PR-B3): `phase_01_compile.md` states that a dummy bound to an
+    # compile-docs-29 (issue #610, PR-B3): `phase_01_test_contract.md` states that a dummy bound to an
     # axis's `cells` / `extended` input receives the block's count (plus twice the ghost width for
     # `extended`) where the driver hands a block,
     # and that a dummy needing the case's whole count binds `derived` (BINDINGS, V3 (iv)); review
@@ -1062,12 +1078,12 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # extent-dummy exception, and review round 2 scoped the whole-count clause to a node with
     # an axis (the version was unreleased, so its digest moved in place each time).
     "compile-docs-29": "c32a21eb875b67af5aa43881584f4bc033b7f813cd08499fbe2de58539c1e578",
-    # compile-docs-30 (issue #619, the rename to Spec2Science): `phase_01_compile.md`, the seed
+    # compile-docs-30 (issue #619, the rename to Spec2Science): `phase_01_test_contract.md`, the seed
     # both compile leaves read, carries seven issue links, now at `github.com/seiya/spec2science`
     # (no other site). Measured 111222 bytes with `wc -c` in the checkout at the
     # commit that takes it (ceiling 111250, no bump).
     "compile-docs-30": "c0cf513daed0331c6c70d36c14d39476752debe02019679c6bb732935bb93799",
-    # compile-docs-31 (the system tier's Part 1): `phase_01_compile.md` states a `problem`
+    # compile-docs-31 (the system tier's Part 1): `phase_01_test_contract.md` states a `problem`
     # declared under `problems:` as a direct dependency a node calls (its `operations` gated as a
     # component's, V4c-i and V4c-ii) and the three spec-input refusals of a `problems:` entry.
     # Re-pinned in place before it shipped (review round 1, cor-L4): V4c-ii's "Once each
@@ -1077,7 +1093,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # where `profile_declares_problem` is refused and scope "enforced at spec-input" to the rules
     # outside a `profile`.
     "compile-docs-31": "3f4a2c7a6c8b3045a4b0b2edb718e99d654c2cd59b67584af187653c142c8c5d",
-    # compile-docs-32 (issue #632, system tier Part 2 P1): `phase_01_compile.md` states the
+    # compile-docs-32 (issue #632, system tier Part 2 P1): `phase_01_test_contract.md` states the
     # continuation case (`restart: {from, step}` in the `case` block), the driver's restart point,
     # the `series.*` range on a continuation and gates (p) and (r).
     "compile-docs-32": "842a8bd6c4dee12b07f4f9ed804f7b1f702945efbceb73287e2a0349c22a8d66",
@@ -1090,44 +1106,44 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # `problem_dependency_surface_not_step_or_init` / `problem_dependency_init_not_published` in
     # the node-identity list, and V4c-iv (a `problem` member's `operations` equal its §5.1).
     "compile-docs-34": "19eed56f9ffc4d2b301c660ac992d1ed2915cdcad070487c7560ad32328f9369",
-    # compile-docs-35: phase_01_compile.md states the `libraries` list of `dependency_surface.json` (issue #644 P1).
+    # compile-docs-35: phase_01_test_contract.md states the `libraries` list of `dependency_surface.json` (issue #644 P1).
     "compile-docs-35": "76b905c10c8b8591e9c3ef0db49362527085370d17524a623c17ddcc3a33f9cd",
-    # compile-docs-36 (issue #644 P4a): `phase_01_compile.md` names the capture groups where it named capture files.
+    # compile-docs-36 (issue #644 P4a): `phase_01_test_contract.md` names the capture groups where it named capture files.
     "compile-docs-36": "b21bb5f7d526e5e9a23260e5e11f7beb092b6888d99df38e7709871f01568d2d",
     # compile-docs-37 (issue #644 P4b): a stride per sampled variable (`drive.history`), restart points as their own records (`drive.restart_points`), grammar 7.
     "compile-docs-37": "700bc87fbd7537c9efea8c65d19da08b2314f9a71d4bd7072655b3b8ab6dc74d",
     # compile-docs-38 (issue #644 P4b, the harness side): the capture-group case of the harness suites, the evidence entries and `restart_point.*` on an `infrastructure` IR, the `zero_extent` line, and §1 to §4 and §6 of the controlled spec seeded to the harness producer.
     # compile-docs-38 re-pinned in place by issue #643 PR-4, behaviour-preserving (operator
-    # decision 2026-11-18, no bump): `phase_01_compile.md` stops saying the Compile gate refuses a
+    # decision 2026-11-18, no bump): `phase_01_test_contract.md` stops saying the TestContract gate refuses a
     # `tests.md` carrying a `reported:` line (the detector went, VP1-102; `docs/TESTS.md` says the
     # line is retired and not read) and stops listing `ir_meta.json: must be json object` among
-    # the `--stage compile` reports (`_validate_ir_meta_json` went, VP1-53). Both checks were
+    # the `--stage test_contract` reports (`_validate_ir_meta_json` went, VP1-53). Both checks were
     # already gone from the code, so the text now describes the gate that runs: every IR the
-    # previous text certified is still valid, no IR is authored differently, and no Compile
+    # previous text certified is still valid, no IR is authored differently, and no TestContract
     # re-derives. (Measured by diffing the drift members against main cfde9a2e: the
     # `phase_contract_document` member alone.) The digest `compile-docs-38` shipped with at
     # cfde9a2e:
     "compile-docs-38@cfde9a2e": "efb48b2c006df4d8a7a3440ac86a9942a143a2b4eebbb2a066c0fd81b6e905a1",
     # compile-docs-38 re-pinned in place by issue #643 PR-6 (operator decision R1, 2026-11-17):
-    # `phase_01_compile.md` stops saying a `source` key on a snapshot-schema variable is a
-    # `Compile fail` (U36, PE-207: the refusal went; no code reads the key, no committed IR or
-    # fixture carries it). It widens what Compile admits by a key nothing reads, so every IR the
-    # previous version certified is still valid, and a bump would re-derive every node's Compile
-    # for a rule they satisfy. (Measured by diffing `compile_documents_tuple()` against main
+    # `phase_01_test_contract.md` stops saying a `source` key on a snapshot-schema variable is a
+    # `TestContract fail` (U36, PE-207: the refusal went; no code reads the key, no committed IR or
+    # fixture carries it). It widens what TestContract admits by a key nothing reads, so every IR the
+    # previous version certified is still valid, and a bump would re-derive every node's TestContract
+    # for a rule they satisfy. (Measured by diffing `test_contract_documents_tuple()` against main
     # efbf8454's: that row and no other.) The digest `compile-docs-38` shipped with at efbf8454:
     "compile-docs-38@efbf8454": "b11a65b6977d3a7ab8d4886e9b8fb1e9eb9fdf7c2ef7de44a2ed31c14ce05b26",
     # compile-docs-38 re-pinned in place by issue #661 (operator decision O1, 2026-11-18):
-    # `phase_01_compile.md` says the `direct_deps` consistency gate compares each key with its
+    # `phase_01_test_contract.md` says the `direct_deps` consistency gate compares each key with its
     # `@version` and drops "version drift is soft (the Build compile is the backstop)" — no such
     # backstop exists, the build closure is derived from the graph. The rule is stricter, and
     # every IR the previous text certified still satisfies it: over `workspace/ir/` (797 IRs,
     # 1,005 `direct_deps` keys, measured at this commit's parent) 0 keys are not a host key
-    # exactly, so no IR is authored differently and a bump would re-derive every node's Compile
-    # for a rule they already satisfy. (Measured by diffing `compile_documents_tuple()` against
+    # exactly, so no IR is authored differently and a bump would re-derive every node's TestContract
+    # for a rule they already satisfy. (Measured by diffing `test_contract_documents_tuple()` against
     # main 7a9af525's: the `phase_contract_document` row alone.) The digest `compile-docs-38`
     # shipped with at 7a9af525:
     "compile-docs-38@7a9af525": "443705f57de79df0fa9679bc97f4494fe8518ee834ebc24cdff52c4eb25d8433",
-    # compile-docs-38 re-pinned in place by issue #709 F-1b: `phase_01_compile.md`'s `drive`
+    # compile-docs-38 re-pinned in place by issue #709 F-1b: `phase_01_test_contract.md`'s `drive`
     # block says a `shape_expr` token of an array no entry running the case binds, which no
     # entry's rank-0 dummy names, resolves as the case's scalar `derived` value of that name, as
     # gate (c) now resolves it. The rule only admits more, by construction: the `derived` value
@@ -1136,16 +1152,16 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # IRs of `sample/workspace/ir/`, the SCALE Project's `workspace/ir/` and `ir/`, and the
     # pr3_evidence fixtures, `drive_violations` and `evaluate_case_inputs` are equal at main
     # 3a60cdbe and at this change except on the one IR main refused (`dynamics_flux_xyz_3d_cd4`, gate (c)
-    # refusals -> 0). So no certified Compile is invalid, and a bump would re-derive every
-    # node's Compile for a rule each satisfies. The edit widens what a valid IR is, which the
+    # refusals -> 0). So no certified TestContract is invalid, and a bump would re-derive every
+    # node's TestContract for a rule each satisfies. The edit widens what a valid IR is, which the
     # module docstring's in-place criterion does not cover; the re-pin without a bump of
     # compile-docs-38, execute-22 and verdict-20 is the operator's decision (2026-11-21), as
-    # #643 PR-6's widening was. (Measured by diffing `compile_documents_tuple()`
+    # #643 PR-6's widening was. (Measured by diffing `test_contract_documents_tuple()`
     # against main 3a60cdbe's: the `phase_contract_document` row alone.) The digest
     # `compile-docs-38` shipped with at 3a60cdbe:
     "compile-docs-38@3a60cdbe": "7f8365c96cc429ae5dc78a91e0ebcc210d3a1a95ef4e70a4cef5f47bfd18aa03",
     # compile-docs-38 re-pinned in place by issue #716 F-1b (operator decision D2, 2026-11-23):
-    # `phase_01_compile.md` states a coordinate's optional `rank` (the rank of a snapshot
+    # `phase_01_test_contract.md` states a coordinate's optional `rank` (the rank of a snapshot
     # variable, by default the highest rank), `take` (grammar 8), and the lift of a coordinate
     # beside an operand one rank above it. The edit widens what a valid IR is and changes no IR
     # it admitted, with one exception no IR has: a coordinate or bind named `take`, now a
@@ -1155,7 +1171,7 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # under `tools/tests/data/drive_ir/`) of both Projects (every
     # certified pipeline's IR, `workspace/ir/**`, the SCALE Project's `ir/`, and
     # `tools/tests/data/drive_ir/`): the 10,738 files `write_case_inputs` writes are
-    # byte-identical, and the `Compile` gate's violation lists (`drive_violations`,
+    # byte-identical, and the `TestContract` gate's violation lists (`drive_violations`,
     # `validate_primary_predicate_schema` under `predicate_schema_context`) are equal; no IR
     # carries a `rank` key or names `take`. It DEPARTS from the practice for a grammar function:
     # grammars 4 to 7 each bumped this constant (compile-docs-8, -16, -25, -37), since a leaf
@@ -1163,35 +1179,35 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # bumping: a bump buys a re-authoring that may use the new vocabulary, and no certified
     # node's test needs a coordinate below the highest rank or `take` (238 of the 858 IRs hold
     # snapshot variables of two or more ranks, and their coordinates take the highest rank as
-    # before), so it would re-derive every node's Compile for nothing it could use. (Measured by diffing `compile_documents_tuple()` against
+    # before), so it would re-derive every node's TestContract for nothing it could use. (Measured by diffing `test_contract_documents_tuple()` against
     # main a72f9f3c's: the `phase_contract_document` row alone.) The digest `compile-docs-38`
     # shipped with at a72f9f3c:
     "compile-docs-38@a72f9f3c": "71fbf78f86c48463ba74ff2dda37191f087b6bcc35b25f72c81d64320e87cd54",
     # compile-docs-38 re-pinned in place by issue #724 PR-3 (operator decision O1 (a),
     # 2026-11-25): `Generate` now reads `controlled_spec.md` (the producer takes the algorithm
     # from it, the model `Generate.verify` reviewer judges against it), and what changed in
-    # `phase_01_compile.md` (`:4`, `:16`, `:360`'s comment, `:598`'s premise, `:669-670`,
+    # `phase_01_test_contract.md` (`:4`, `:16`, `:360`'s comment, `:598`'s premise, `:669-670`,
     # `:701`, `:713`) and in the 2D example's `:68-70` comment is statements about OTHER phases
-    # and the reasons given for obligations: no obligation on what a `Compile` leaf writes is
+    # and the reasons given for obligations: no obligation on what a `TestContract` leaf writes is
     # added, removed or changed, and no gate moved. Unlike the earlier re-pins, this one cannot
     # claim that no IR is authored differently: `:598`'s premise ("the IR is `Generate`'s sole
-    # algorithm carrier", now "the IR's `algorithm` is what `Compile.verify` and the
+    # algorithm carrier", now "the IR's `algorithm` is what `TestContract.verify` and the
     # deterministic gates read") is what tells a leaf how fully to lower, so a leaf reading the
     # new text may lower less fully than one reading the old within the same obligation. A bump
-    # would re-derive every `Compile` (SCALE: +156 M tokens at recorded rates) for that; what
+    # would re-derive every `TestContract` (SCALE: +156 M tokens at recorded rates) for that; what
     # the `algorithm` section is for now is the follow-up of O2 (issue #724: the section's
     # readers in `Generate` are the default producer's rule 5 and the harness producer and reviewer; no `Generate.gate` check reads it). (Measured by diffing
-    # `compile_documents_tuple()` against main 4b5e9ca1's: the `phase_contract_document` and
+    # `test_contract_documents_tuple()` against main 4b5e9ca1's: the `phase_contract_document` and
     # `ir_algorithm_2d_example_document` rows alone.) The digest `compile-docs-38` shipped
     # with at 4b5e9ca1:
     "compile-docs-38@4b5e9ca1": "47f3c200d4b13ae99ff83b20731d94136bab0b8d09c70004069a7021f4d772af",
     "compile-docs-38": "7c129ffcb7231500410738f137d55daa2ee71a062374aa025e1739203845e873",
     # compile-docs-39 (issue #737): the `algorithm` section, V2, its gates and
-    # `io_contract.inputs` / `outputs` / `semantic_dependency` out of `phase_01_compile.md`; V9's
+    # `io_contract.inputs` / `outputs` / `semantic_dependency` out of `phase_01_test_contract.md`; V9's
     # route admits a `state` binding; the two `algorithm` examples leave the tuple.
     "compile-docs-39": "15458d10664bd145ff884054d274a06e08d4a76f1235935f414d653332ae8de3",
-    # compile-docs-40 (issue #750 PR-3): `phase_01_compile.md` is split into four files — it,
-    # `phase_01_compile_ir_schema.md`, `phase_01_compile_gates.md`, `phase_01_compile_verify.md`
+    # compile-docs-40 (issue #750 PR-3): `phase_01_test_contract.md` is split into four files — it,
+    # `phase_01_test_contract_ir_schema.md`, `phase_01_test_contract_gates.md`, `phase_01_test_contract_verify.md`
     # — and the tuple's one member becomes four. The split is verbatim except cross-references
     # that name the part a moved passage is in, and the authored leads; no rule changes.
     "compile-docs-40": "d3ffd99d713904184f4e1755d608763011df44ecbf7853b9b7b135df0d2d48f5",
@@ -1202,16 +1218,18 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # compile-docs-42 (issue #726 change 2): the IR schema says a `derived` entry with no value
     # at its inputs is evaluated as 1 on a case only `xfail` tests target.
     # compile-docs-42 re-pinned in place by issue #771 (operator decision OQ-5 (a),
-    # 2026-12-05): `phase_01_compile.md` §Overview's tool-surface sentence names the producer's
-    # second operation, `run_script`, beside `check_ir`. No obligation on what a `Compile` leaf
+    # 2026-12-05): `phase_01_test_contract.md` §Overview's tool-surface sentence names the producer's
+    # second operation, `run_script`, beside `check_ir`. No obligation on what a `TestContract` leaf
     # writes is added, removed or changed, and no gate moved: the sentence is seeded to the
     # producer, whose launch prompt names the same two operations, and no reader of a certified
     # result reads it (the reviewer is seeded two other parts). A bump would re-derive every
-    # `Compile` for a statement about the tool surface. (Measured by diffing
-    # `compile_documents_tuple()` against main 4bac82fb's: the `phase_contract_document` row
+    # `TestContract` for a statement about the tool surface. (Measured by diffing
+    # `test_contract_documents_tuple()` against main 4bac82fb's: the `phase_contract_document` row
     # alone.) The digest `compile-docs-42` shipped with at 4bac82fb:
     "compile-docs-42@4bac82fb": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
     "compile-docs-42": "b90ca05469af7cc86bf33ad5ad3f331852263ea1ebd534222c3e46bf5157133c",
+    # compile-docs-43 (issue #816, W-1): the interface sections are the host's; derived tests.
+    "compile-docs-43": "c01275c87fec573ec98283165c131ff7c44796d592221998625cd5c322f1f6aa",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -1714,7 +1732,7 @@ PINNED_RENDER: dict[str, str] = {
     "render-22@cfde9a2e": "bf48dafee8de7bd5f9068f80d7d175d39bed916e5c8a4140d9785b5734abdf8c",
     # render-22 re-pinned in place by issue #643 PR-5, behaviour-preserving:
     # `_interface_header_text` loses its rewrap of the renderer's `ValueError` as
-    # `interface_header_unrenderable` (WC2-70); the §5.1 published-surface pin at Compile refuses
+    # `interface_header_unrenderable` (WC2-70); the §5.1 published-surface pin at TestContract refuses
     # such an IR first, and the header text of every renderable IR is unchanged. (Measured by
     # diffing `render_tuple()` against main ed5b95e2's: that row and no other.) The digest
     # `render-22` shipped with at ed5b95e2:
@@ -1818,7 +1836,7 @@ PINNED_RENDER: dict[str, str] = {
     "render-23@f67159de": "e37f63785972d7c5175aa6e2ccedb6d8d6daed8472bca718c5cc306307f619b0",
     # render-23 re-pinned in place by issue #788 §2 PR-0: the `cuda_cpp` driver allocates an
     # array it zeroes (`zero_arrays`) at an extent floored at 0, as `allocate` gives the Fortran
-    # one, for a case only `xfail` tests target whose extent evaluates below 0, which Compile
+    # one, for a case only `xfail` tests target whose extent evaluates below 0, which TestContract
     # refused before this change. The rendered bytes move only for a driver with such an array:
     # of the 217 `cpp_gpu` runners under the two Projects' `workspace/pipelines/`, the only ones
     # that allocate one (`.assign(`) are the harness runners the leaf writes, which the host
@@ -1831,7 +1849,10 @@ PINNED_RENDER: dict[str, str] = {
     # are unchanged and `_write_runner` hands it the IR it read before, so no rendered byte
     # moves (`render_tuple()` against main 5afbb6c5's: the `_write_runner` row and the new
     # `_runner_text` row and no other).
-    "render-23": "e0fd6577c0030c46899a7c5b1406993b8becf8d9a39142ae416a31e4a6d54e2d",
+    # render-23 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "render-23@20ab94c0": "e0fd6577c0030c46899a7c5b1406993b8becf8d9a39142ae416a31e4a6d54e2d",
+    "render-23": "08091e80597d94ba5ef9d49ad45642e6d85fd67d0f0a6e6ef46fff76b55d95a5",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2181,7 +2202,7 @@ PINNED_BUILD: dict[str, str] = {
     # The digest `build-5` shipped with at 031178f0:
     "build-5@031178f0": "62fbe08dc647337f070e00e53f8ebf67803604ac0bbf3bc2b2ae358aab91bfc1",
     "build-5": "da468f721bcbed1929c591ecb61c0f8d061e6c4c03186dc2cc5670d49fafd6e3",
-    # build-6 (issue #724 PR-3, 2026-11-26): `tools/external_library.py` `facts_text`'s docstring names the Compile and Generate leaves that
+    # build-6 (issue #724 PR-3, 2026-11-26): `tools/external_library.py` `facts_text`'s docstring names the TestContract and Generate leaves that
     # read the block instead of the deleted judge. Comment-only; bumped rather than re-pinned
     # because PR-3 re-derives every row from `Generate` anyway, so the version string costs no run.
     # (`build_tuple()` against main 4b5e9ca1's: the `libraries: tools/external_library.py` row
@@ -2201,7 +2222,10 @@ PINNED_BUILD: dict[str, str] = {
     "build-6@13af67c8": "d9307fba3ab25d590a94655b049a8ec4138dd573d739869415ee68963fb00abc",
     # build-6 re-pinned in place by issue #769 (lint left `Generate.gate`): `orchestration_runtime.wrapper_toolchain_ro_roots`'s docstring stops naming the linter
     # among the programs a wrapper run starts. Docstring only.
-    "build-6": "2c04982d4393654f5cf42210b1759d2eb3beea94927f31154df0e8c86bd64124",
+    # build-6 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "build-6@20ab94c0": "2c04982d4393654f5cf42210b1759d2eb3beea94927f31154df0e8c86bd64124",
+    "build-6": "3c080b5a893c92bd60f14729af9c1732b777a9e7f18b69bb5d10bff5be1b70c0",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2511,7 +2535,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-16 (issue #589, PR-3): `write_case_inputs` admits a zero extent on a case only `xfail`
     # tests target, and a dims token naming a scalar `derived` value.
     # Re-pinned for issue #610 PR-B1, NOT bumped: `primary_evidence.py` (a member) gains gate (n),
-    # which runs at `Compile.static` and in the gate body, never inside `_evaluate_cases`, and
+    # which runs at `TestContract.static` and in the gate body, never inside `_evaluate_cases`, and
     # reads `block.<axis>.first`, which the case evaluator skips. Method (taken at 51ae4f81,
     # re-taken at f205d406): `evaluate_case_inputs` over the same 19 IRs as `render-15`'s, as
     # they stand at 33eaeec8, by a `git archive 33eaeec8` tree, by this tree, and by this tree
@@ -2590,7 +2614,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # `tool_run_quality_checks` and `_run_command` lose argument refusals no caller reaches (the
     # conductor and the wrapper compose every argument), `_require_build_execute` its pre-check,
     # and `tools/primary_evidence.py` the case-file writer's case-id token refusal, which the
-    # Compile gate (`_validate_case_ids`) applies to every IR that reaches Validate. A run's argv,
+    # TestContract gate (`_validate_case_ids`) applies to every IR that reaches Validate. A run's argv,
     # its case files and its record do not move. (Measured by diffing `execute_tuple()` against
     # main 31dfcbf1's: those five rows and no other; review round 1 then corrected two
     # docstrings of `tools/remote_execution.py`.) The digest `execute-22` shipped with at
@@ -2608,11 +2632,11 @@ PINNED_EXECUTE: dict[str, str] = {
     # `execute-22` shipped with at ed5b95e2:
     "execute-22@ed5b95e2": "66ccc17eaea8853193d785e871de1a0d0680135518f123bd5ff0c634d1242e89",
     # execute-22 re-pinned in place by issue #643 PR-6, behaviour-preserving:
-    # `tools/primary_evidence.py` loses the evaluator's re-checks of Compile-gated fields (U34),
+    # `tools/primary_evidence.py` loses the evaluator's re-checks of TestContract-gated fields (U34),
     # its copies of runner_ir's reserved-name and procedure-function sets (U35), the retired
     # `source` key refusal (U36) and `comparand_evidence_sha256` with the `evidence` field it fed
     # (PE-021, no reader); `Conductor._shape_state_agreement` stops passing that field. On every
-    # IR the Compile gate admits, the evaluator's records and the case payloads are identical
+    # IR the TestContract gate admits, the evaluator's records and the case payloads are identical
     # (15,000 mutants, 2,292 gate-clean, against main efbf8454), and a shape with no capture
     # still ends `unevaluable`. (Measured by diffing `execute_tuple()` against main efbf8454's:
     # those two rows and no other.) The digest `execute-22` shipped with at efbf8454:
@@ -2712,7 +2736,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # value where no entry's rank-0 dummy names it. Not bumped: on an IR the previous
     # rule admitted the case payloads are unchanged (the measurement at compile-docs-38's
     # 3a60cdbe entry), so no case file and no run of a certified node moves; an IR only the new
-    # rule admits was refused at Compile before and has no certified output. (Measured by
+    # rule admits was refused at TestContract before and has no certified output. (Measured by
     # diffing `execute_tuple()` against main 3a60cdbe's: that row and no other.) The digest
     # `execute-22` shipped with at 3a60cdbe:
     "execute-22@3a60cdbe": "daf2e8b51c121f33adce87ab6a8d55c112c5592a36d5429962863ede9abab4ea",
@@ -2731,7 +2755,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # (`reached_binds` over the unpruned references), so a bind that enters no value can no
     # longer fail a predicate no source can satisfy. Bumped, not re-pinned: the file is a member
     # of this tuple and the version string costs only the re-run the verdict-22 bump already
-    # owes (`Validate`; no case file moves, `Compile` and `Generate` keys are untouched).
+    # owes (`Validate`; no case file moves, `TestContract` and `Generate` keys are untouched).
     # (`execute_tuple()` against main 7496ad67's: the `tools/primary_evidence.py` row and no other.)
     "execute-23": "dd1c60bff92056d8530dd5eaad8eeaf3bf8888008d3e55eef61d51b2dfe9177a",
     # execute-24 (issue #724 PR-2): `Conductor._execute_inproc` stops naming `validate.judge` in
@@ -2740,7 +2764,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # string costs nothing more. (`execute_tuple()` against main fd4f3619's: the
     # `Conductor._execute_inproc` row and no other.)
     "execute-24": "bead4eb42863decc107ac0d4aaae10c50ccd57de894374445f2d7d6391c7c877",
-    # execute-25 (issue #724 PR-3, 2026-11-26): `tools/external_library.py` `facts_text`'s docstring names the Compile and Generate leaves that
+    # execute-25 (issue #724 PR-3, 2026-11-26): `tools/external_library.py` `facts_text`'s docstring names the TestContract and Generate leaves that
     # read the block instead of the deleted judge. Comment-only; bumped rather than re-pinned
     # because PR-3 re-derives every row from `Generate` anyway, so the version string costs no run.
     # (`execute_tuple()` against main 4b5e9ca1's: the `libraries: tools/external_library.py` and
@@ -2748,7 +2772,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-25 re-pinned in place by issue #726 change 2 (issue #750 PR-5, decision OQ-4 (a)):
     # `tools/primary_evidence.py` `_evaluate_case` gives a `derived` entry with no finite value
     # `REFUSAL_STAND_IN` on a case only `xfail` tests target, where it raised before. Not bumped:
-    # an IR on which it raised could not pass `Compile.static`, so no certified row executes
+    # an IR on which it raised could not pass `TestContract.static`, so no certified row executes
     # differently; `evaluate_case_inputs` is byte-equal on every `spec.ir.yaml` of both States.
     # (`execute_tuple()` against main 5ea8e52a's: the `tools/primary_evidence.py` row and no
     # other.) The digest `execute-25` shipped with at 5ea8e52a:
@@ -2827,7 +2851,10 @@ PINNED_EXECUTE: dict[str, str] = {
     # selects the captured arrays of a rank by their declared rank. It is read when a verdict
     # loads its captures and by no writer of a case file. (`execute_tuple()` against main
     # 0c76f157's: the `tools/primary_evidence.py` row and no other.)
-    "execute-28": "e76d19ec9852a2a30a9aa6d8c22c732d94532eee59e23a6cdc2abf27ef758dae",
+    # execute-28 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "execute-28@20ab94c0": "e76d19ec9852a2a30a9aa6d8c22c732d94532eee59e23a6cdc2abf27ef758dae",
+    "execute-28": "9874b9d257082346d1df82cfb374c3efd529150f5616757722a16eeaf2f68ad1",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -2859,9 +2886,9 @@ PINNED_VERDICT: dict[str, str] = {
     # record replaces `case`), `per_case` / `na_allowed` must be booleans, one dead check gone.
     # Re-pinned in round 3 (disclosure; comment / docstring wording only).
     # Re-pinned (issue #269), behaviour-preserving for this transformation: `_check_ref` gained
-    # the `checks.<id>.status` pin and `CHECK_REF_LEAF`; it runs at `--stage compile` only
+    # the `checks.<id>.status` pin and `CHECK_REF_LEAF`; it runs at `--stage test_contract` only
     # (its one production caller is `validate_predicate_schema` <- `_validate_test_predicates`
-    # <- the compile stage), and `evaluate_verdict` / `evaluate_predicate` / the `primary_evidence` module
+    # <- the test_contract stage), and `evaluate_verdict` / `evaluate_predicate` / the `primary_evidence` module
     # are byte-identical, so every run's `verdict.json` is unchanged. (The digest was taken
     # after the refusal's return statement was parenthesised for ruff ISC004 — the pin hashes
     # bytes, so a lint-only edit moves it; the first digest of this re-pin never landed.)
@@ -2869,11 +2896,11 @@ PINNED_VERDICT: dict[str, str] = {
     # instead of validating its stripped spelling (compile-stage only; the evaluator is
     # unchanged).
     # Re-pinned in round 1 (second): `_check_status_condition` pins a `checks` condition's op to
-    # `eq` and its value to `CHECK_STATUS_VALUES` at --stage compile; evaluator unchanged.
+    # `eq` and its value to `CHECK_STATUS_VALUES` at --stage test_contract; evaluator unchanged.
     # Re-pinned in round 2: the `verdict` arm gets the `checks` arm's tail pin and its two
     # fields' op / value pins; a per-case value map is judged leaf by leaf; `na_allowed` on a
     # status ref is refused; the ordered-op numeric rule stands down on a status ref. All at
-    # --stage compile; evaluator unchanged.
+    # --stage test_contract; evaluator unchanged.
     # Re-pinned in round 3: `verdict.failed_checks eq <list of declared ids>` admitted again
     # (origin/main admitted it; round 2 over-refused); comment wording. Evaluator unchanged.
     "verdict-3": "04832862db97fa774546f4689271e6d0e42b09e6f764e95d5adf6c236bcd7897",
@@ -2934,7 +2961,7 @@ PINNED_VERDICT: dict[str, str] = {
     # `own_verdict` and `comparands_absent` are gone — and the tuple loses the comparand
     # selection, the binding and the `aggregate_verdict.json#cross_target` author, which no
     # certified artifact carries any more (the agreement is evaluated on demand).
-    # Re-pinned by issue #440 (not bumped): the Compile gate ranks every primary predicate
+    # Re-pinned by issue #440 (not bumped): the TestContract gate ranks every primary predicate
     # statically (`expr_rank`, `_rank_violation`, `_predicate_rank_violation` added,
     # `validate_primary_predicate_schema` calls them, docstrings state it). A `--stage
     # compile`-only edit: `evaluate_primary_predicates`, `_eval_node`, `_call`,
@@ -2953,7 +2980,7 @@ PINNED_VERDICT: dict[str, str] = {
     # Re-pinned by issue #483 (not bumped): the primary schema gate refuses a predicate whose
     # state reads all sit inside a term constant by form (`effective_names`,
     # `_ConstantByFormPruner`, `_is_literal_zero` added; `validate_primary_predicate_schema`
-    # calls them; docstrings state it). A `--stage compile`-only edit: the source of
+    # calls them; docstrings state it). A `--stage test_contract`-only edit: the source of
     # `evaluate_primary_predicates`, `_eval_node`, `_call`, `_shape_compatible` and `_scalar`
     # is byte-identical to 146861b1's, and `predicate_reads_state` differs in its docstring
     # only, so no record's value moves. Measured by diffing `verdict_tuple()` against
@@ -2975,7 +3002,7 @@ PINNED_VERDICT: dict[str, str] = {
     # Re-pinned by issue #532 (not bumped): the primary schema gate resolves an own-case
     # `inputs.<path>` in the cases the predicate's scope evaluates it in (X under `case: X`)
     # rather than in every target case, as `_predicate_rank_violation` already ranked it. A
-    # `--stage compile`-only edit: `evaluate_primary_predicates` and the evaluator it calls are
+    # `--stage test_contract`-only edit: `evaluate_primary_predicates` and the evaluator it calls are
     # untouched, so no record's value moves. The shipped digest stays pinned.
     "verdict-10": "612e17b631d6b1e514a2dbda306a3b98557b5b592b59ca2a794d4d544025d3c0",
     # Issue #567: `cases_read` lists the cases a predicate VALUES — references from
@@ -3064,7 +3091,7 @@ PINNED_VERDICT: dict[str, str] = {
     # The digest `verdict-20` shipped with at 66d77304:
     "verdict-20@66d77304": "e6af2b212c11122f0ded2ed18dbefaf47671484f01b2a73081f8722180a24013",
     # verdict-20 re-pinned in place by issue #643 PR-1, behaviour-preserving: the member
-    # `tools/primary_evidence.py` loses the case-file writer's case-id token refusal (the Compile
+    # `tools/primary_evidence.py` loses the case-file writer's case-id token refusal (the TestContract
     # gate applies the same rule to every IR that reaches Validate); no verdict moves. (Measured
     # by diffing `verdict_tuple()` against main 31dfcbf1's: that row and no other.) The digest
     # `verdict-20` shipped with at 31dfcbf1:
@@ -3173,7 +3200,7 @@ PINNED_VERDICT: dict[str, str] = {
     "verdict-24@f67159de": "f559d27e709d5149311143958127bb74bb079d82afb42f380cab5a96f7a48b31",
     # verdict-24 re-pinned in place by issue #788 §2 PR-0, for the change its execute-27 entry
     # describes. The evaluator's only new reading is `coordinate_arrays` taking a count below 0
-    # as 0 cells on a case only `xfail` tests target, where it refused; the Compile gate
+    # as 0 cells on a case only `xfail` tests target, where it refused; the TestContract gate
     # refused such a count on every IR before this change (the same measurement), so no
     # certified IR's record moves.
     # Measured: over the 1011 IRs of `sample/workspace/ir/`, the SCALE Project's
@@ -3194,7 +3221,10 @@ PINNED_VERDICT: dict[str, str] = {
     # 0c76f157's evaluator against this one: none of the 78,218 records differs (2 runs raise
     # the same message at both). (`verdict_tuple()` against main 0c76f157's: the
     # `tools/primary_evidence.py` row and no other.)
-    "verdict-25": "fa46594ef2add22bb7d46cedd24d31597dbbe1e0d61a68c696e2d67cd067b4a9",
+    # verdict-25 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "verdict-25@20ab94c0": "fa46594ef2add22bb7d46cedd24d31597dbbe1e0d61a68c696e2d67cd067b4a9",
+    "verdict-25": "2af1fe255bbda8c3dd365473087498b42e0c4d5482ccb53f3c740b33e13c910e",
 }
 
 
@@ -3207,8 +3237,8 @@ class _DriftCase:
 
 def _cases() -> list[_DriftCase]:
     return [
-        _DriftCase("COMPILE_INLINED_DOCUMENTS_VERSION", d.COMPILE_INLINED_DOCUMENTS_VERSION,
-                   compile_documents_tuple, PINNED_COMPILE_DOCUMENTS),
+        _DriftCase("TEST_CONTRACT_INLINED_DOCUMENTS_VERSION", d.TEST_CONTRACT_INLINED_DOCUMENTS_VERSION,
+                   test_contract_documents_tuple, PINNED_TEST_CONTRACT_DOCUMENTS),
         _DriftCase("RENDER_VERSION", d.RENDER_VERSION, render_tuple, PINNED_RENDER),
         _DriftCase("BUILD_VERSION", d.BUILD_VERSION, build_tuple, PINNED_BUILD),
         _DriftCase("EXECUTE_VERSION", d.EXECUTE_VERSION, execute_tuple, PINNED_EXECUTE),
@@ -3217,6 +3247,7 @@ def _cases() -> list[_DriftCase]:
                    PINNED_SELF_TEST),
         _DriftCase("CALIBRATION_VERSION", f"calibration-{CALIBRATION_VERSION}",
                    calibration_tuple, PINNED_CALIBRATION),
+        _DriftCase("INTERFACE_VERSION", d.INTERFACE_VERSION, interface_tuple, PINNED_INTERFACE),
     ]
 
 
@@ -3251,22 +3282,22 @@ class TransformationDriftTests(unittest.TestCase):
                                  f"{case.name}: two pinned versions share a digest")
 
     def test_the_compile_documents_are_the_ones_the_builder_inlines(self) -> None:
-        """The census half for the compile pair: the documents pinned here (the four parts of the
-        compile phase contract since issue #750 PR-3) are exactly
-        the static keys of the compile producer's context that the prompt drift test does NOT
+        """The census half for the test_contract pair: the documents pinned here (the four parts of the
+        test_contract phase contract since issue #750 PR-3) are exactly
+        the static keys of the test_contract producer's context that the prompt drift test does NOT
         pin, and each is read from the path this table names (a renamed file would otherwise
         keep an old pin green over a document nobody inlines any more)."""
-        declared = set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")])
-        self.assertTrue(set(COMPILE_INLINED_DOCUMENTS) <= declared)
-        builder = inspect.getsource(wc.Conductor._build_leaf_compile_context)
-        for key, rel in COMPILE_INLINED_DOCUMENTS.items():
+        declared = set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")])
+        self.assertTrue(set(TEST_CONTRACT_INLINED_DOCUMENTS) <= declared)
+        builder = inspect.getsource(wc.Conductor._build_leaf_test_contract_context)
+        for key, rel in TEST_CONTRACT_INLINED_DOCUMENTS.items():
             with self.subTest(key=key):
                 self.assertTrue((_REPO / rel).is_file(), rel)
                 self.assertIn(f'"{key}"', builder)
                 # The phase document is read through the runtime's table; the other three
                 # parts by their literal path.
                 self.assertIn(rel if key != "phase_contract_document"
-                              else 'WORKFLOW_PHASE_DOC_BY_STEP["compile"]', builder)
+                              else 'WORKFLOW_PHASE_DOC_BY_STEP["test_contract"]', builder)
 
     @staticmethod
     def _builder_documents(name: str) -> set[str]:
@@ -3293,19 +3324,19 @@ class TransformationDriftTests(unittest.TestCase):
         return found
 
     def test_the_parts_on_disk_are_the_documents_the_producer_is_seeded(self) -> None:
-        """Issue #750 PR-3: the coverage row of `COMPILE_CONTRACT_PARTS`'s `glob`. Every
-        `phase_01_compile*.md` on disk is a document the producer's builder seeds and this
+        """Issue #750 PR-3: the coverage row of `TEST_CONTRACT_CONTRACT_PARTS`'s `glob`. Every
+        `phase_01_test_contract*.md` on disk is a document the producer's builder seeds and this
         module's digest covers, and the two the reviewer's builder seeds are among them. A fifth
         part added under `docs/` that no leaf is seeded and no digest covers is red here; so is
         a part the producer stops being seeded."""
-        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
-        parts = set(COMPILE_CONTRACT_PARTS)
+        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
+        parts = set(TEST_CONTRACT_CONTRACT_PARTS)
         self.assertEqual(len(parts), 4, parts)
-        self.assertEqual(parts, set(COMPILE_INLINED_DOCUMENTS.values()))
-        self.assertEqual(parts, self._builder_documents("_build_leaf_compile_context"))
-        reviewer = self._builder_documents("_build_leaf_compile_verify_context")
-        self.assertEqual(reviewer, {"docs/workflow/phases/phase_01_compile_ir_schema.md",
-                                    "docs/workflow/phases/phase_01_compile_verify.md"})
+        self.assertEqual(parts, set(TEST_CONTRACT_INLINED_DOCUMENTS.values()))
+        self.assertEqual(parts, self._builder_documents("_build_leaf_test_contract_context"))
+        reviewer = self._builder_documents("_build_leaf_test_contract_verify_context")
+        self.assertEqual(reviewer, {"docs/workflow/phases/phase_01_test_contract_ir_schema.md",
+                                    "docs/workflow/phases/phase_01_test_contract_verify.md"})
         self.assertLessEqual(reviewer, parts)
 
 
@@ -3316,7 +3347,7 @@ class TransformationDriftTests(unittest.TestCase):
 #: upstream phase whose OUTPUT HASH is; `contract`: a static document or slice pinned by
 #: `test_leaf_prompt_contract_drift._contract_tuple` under `LEAF_PROMPT_CONTRACT_VERSION`, and
 #: under a phase's reader constant when that phase's reader reads it;
-#: `compile-docs`: pinned above under `COMPILE_INLINED_DOCUMENTS_VERSION`; `derived`: a
+#: `compile-docs`: pinned above under `TEST_CONTRACT_INLINED_DOCUMENTS_VERSION`; `derived`: a
 #: host-computed value that is a function of `input` members and the transformation version
 #: (not hashed on its own); `same-phase`: an artifact an EARLIER substep of the same phase
 #: produced, which the phase's reviewer reads — not a key input of that phase (the
@@ -3327,9 +3358,10 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     "tests_document": "input",
     "deps_document": "input",
     "profile_spec_document": "input",
+    "interface_document": "input",             # the compile output hash (`upstream.interface`)
     "dependency_graph_document": "input",      # the derived closure signature is hashed
-    "dependency_surface_document": "derived",  # the IR `public_api` `Compile.static` pins to the §5.1 hashed
-    "ir_document": "input",                    # the compile output hash
+    "dependency_surface_document": "derived",  # each dependency's `public_api`, under `dep_interfaces`
+    "ir_document": "input",                    # the test_contract output hash
     "bundle_document": "same-phase",           # the producer's bundle (the reviewer's subject)
     "harness_capabilities": "input",           # `harness.manifest`
     "target_profile": "input",                 # the target profile's hash (`target.profile`)
@@ -3337,10 +3369,10 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     # The eight keys `validate.judge` alone declared (`io_contract_document`, the run's six
     # documents and `raw_evidence_excerpt_document`) went with it in issue #724 PR-2.
     "phase_contract_document": "compile-docs",
-    # The other three parts of the compile phase contract (issue #750 PR-3).
+    # The other three parts of the test_contract phase contract (issue #750 PR-3).
     "ir_schema_document": "compile-docs",
-    "compile_gates_document": "compile-docs",
-    "compile_verify_contract_document": "compile-docs",
+    "test_contract_gates_document": "compile-docs",
+    "test_contract_verify_contract_document": "compile-docs",
     "severity_rubric_document": "contract",
     "runner_output_contract_document": "contract",
     "gate_guards_document": "contract",
@@ -3419,7 +3451,7 @@ class InlinedDocumentCensusTests(unittest.TestCase):
 
     def test_the_compile_docs_rows_are_the_pinned_table(self) -> None:
         self.assertEqual({k for k, v in INLINED_DOCUMENT_CLASS.items() if v == "compile-docs"},
-                         set(COMPILE_INLINED_DOCUMENTS))
+                         set(TEST_CONTRACT_INLINED_DOCUMENTS))
 
 
 if __name__ == "__main__":

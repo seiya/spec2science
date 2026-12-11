@@ -179,7 +179,7 @@ asks the registry nothing.
   the gates:
   - The launch gate `tools/target_profile.py:target_profile_violations` (its toolchain half is
     `toolchain_servable_reasons`; until R4-a PR-3, issue #284, the question was asked of the
-    IR at `Compile.static`) requires a language to declare every capability `Generate` reads of
+    IR at `TestContract.static`) requires a language to declare every capability `Generate` reads of
     it for any node kind — `bundle_facts`, `syntax_promotions`, `prompt_fragments`,
     `source_reading`, `signatures`, `control_file` (`LANGUAGE_CAPABILITIES_EVERY_NODE`, issue
     #289; `control_file` since R4-b PR-4, with the build system's half) — and, for a
@@ -225,7 +225,7 @@ asks the registry nothing.
     language's backend** (issue #289, R4-b PR-3): the model-source, runner-output
     and dependency-use gates through `source_reading`; the §5.1 signature gates through
     `signatures` — at `Generate.static` in the pipeline's target language, and at the
-    target-free `Compile.static` in EVERY language that declares it; the dependency facts a
+    target-free `TestContract.static` in EVERY language that declares it; the dependency facts a
     consumer is shown through the consumer language's `signatures`, which also states how they
     are SHOWN (the call-site guidance, since the R4-b PR-4 preconditions); the file names the gates and
     `phase_required_outputs` read through `bundle_facts`. A language that does not declare the
@@ -240,8 +240,8 @@ asks the registry nothing.
     that language's backend**, whichever neutral gate decides the finding (issue #289, the R4-b
     PR-4 preconditions): the component-surface remedies by `source_reading`, the dependency-operation
     guidance by `signatures`, the exemplar's gate-drift caveat and the neutral templates'
-    language-shaped clauses by `prompt_fragments`. A target-free remedy (Compile's) names no
-    language's statements. R4-b PR-4 cleared the leftovers a `cuda_cpp` leaf would read (the Compile
+    language-shaped clauses by `prompt_fragments`. A target-free remedy (TestContract's) names no
+    language's statements. R4-b PR-4 cleared the leftovers a `cuda_cpp` leaf would read (the TestContract
     phase contract's statement spellings, the `harness` template's import keyword); the two residues of that
     change are `TODO.md`'s "Residues of the `cuda_cpp` physics change (R4-b PR-6)" entry.
   - **A language may omit `runner_render` alone.** The registry allows it, and a language that

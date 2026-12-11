@@ -654,7 +654,7 @@ class DistributedDriverPlanTests(unittest.TestCase):
                              .read_text())
         self.assertEqual(r.distribute_grids(mpi), _GRIDS + ((1, 1),))
         # `(ranks, 1)` when no grid is imposed, the singleton when no count is either (the
-        # Compile dry render's document), each grid once, in that order.
+        # TestContract dry render's document), each grid once, in that order.
         self.assertEqual(r.distribute_grids({"execution": {"ranks": 3}}), ((3, 1), (1, 1)))
         self.assertEqual(r.distribute_grids({"execution": {"threads_per_rank": 1}}), ((1, 1),))
         self.assertEqual(r.distribute_grids({"execution": {

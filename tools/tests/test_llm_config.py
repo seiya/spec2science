@@ -68,8 +68,8 @@ _DEFAULTS = "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
 #: either). Spelled out here rather than filled in by `llm_samples.workshop_yaml`, because the
 #: bound rules are this file's subject: a row about them writes its entry itself.
 _BOUNDED_ENTRY: dict[tuple[str, str], str] = {
-    ("compile", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 2700}",
-    ("compile", "verify"): "{lineage_timeout_s: 2700}",
+    ("test_contract", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 2700}",
+    ("test_contract", "verify"): "{lineage_timeout_s: 2700}",
     ("generate", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 2700}",
     ("generate", "verify"): "{lineage_timeout_s: 2700}",
 }
@@ -88,7 +88,7 @@ def _doc(defaults: str = _DEFAULTS, entries: dict[tuple[str, str], str] | None =
     assert set(entries) <= set(_BOUNDED_ENTRY), set(entries) - set(_BOUNDED_ENTRY)
     assert set(phase_fields) <= lc.LLM_LEAF_PHASES, set(phase_fields)
     lines = [defaults.rstrip("\n"), "phases:"]
-    for phase in ("compile", "generate"):
+    for phase in ("test_contract", "generate"):
         lines.append(f"  {phase}:")
         lines.extend("    " + line for line in phase_fields.get(phase, "").splitlines())
         lines.append("    substeps:")
@@ -202,8 +202,8 @@ class SampleConfigTests(unittest.TestCase):
         that WRITE, and `generate.generate` was seen at 7 attempts against a
         `MAX_ATTEMPTS_PER_PHASE` of 3 — where crossing the cap fails the phase rather than
         costing one more attempt. So the writing leaves are the last to economise on any model,
-        and `compile.verify` is the safe one: smallest, re-ran in 3 of 93 nodes, reads an IR the
-        deterministic `compile.static` gate already proved clean, and re-read downstream by two
+        and `test_contract.verify` is the safe one: smallest, re-ran in 3 of 93 nodes, reads an IR the
+        deterministic `test_contract.static` gate already proved clean, and re-read downstream by two
         other leaves. `validate.judge` (deleted in issue #724 PR-2) was NOT economised despite
         never being re-run once in 69 nodes, because nothing followed it to catch what it
         missed."""
@@ -214,7 +214,7 @@ class SampleConfigTests(unittest.TestCase):
             for (phase, substep), entry in cfg.entries.items():
                 where = f"{name} {phase}.{substep}"
                 self.assertEqual(entry.effort, top.effort, msg=where)
-                if (phase, substep) == ("compile", "verify"):
+                if (phase, substep) == ("test_contract", "verify"):
                     self.assertNotEqual(entry.model, top.model,
                                         msg=f"{where} is the leaf meant to be economised")
                     continue
@@ -389,7 +389,7 @@ class ResolutionTests(_Tmp):
             entries={("generate", "verify"):
                      "model: substep-model\nlineage_timeout_s: 2700"},
             phase_fields={"generate": "model: phase-model"})))
-        self.assertEqual(cfg.entry_for("compile", "verify").model, "default-model")
+        self.assertEqual(cfg.entry_for("test_contract", "verify").model, "default-model")
         self.assertEqual(cfg.entry_for("generate", "generate").model, "phase-model")
         self.assertEqual(cfg.entry_for("generate", "verify").model, "substep-model")
 
@@ -455,7 +455,7 @@ class ResolutionTests(_Tmp):
             "  max_output_tokens: 32000\n",
             entries={("generate", "verify"):
                      "{provider: codex_cli, model: gpt-5.6-sol, lineage_timeout_s: 2700}"})))
-        self.assertEqual(cfg.entry_for("compile", "verify").max_output_tokens, 32000)
+        self.assertEqual(cfg.entry_for("test_contract", "verify").max_output_tokens, 32000)
         # Dropped where it cannot apply, so nothing downstream reads a budget that is ignored.
         self.assertIsNone(cfg.entry_for("generate", "verify").max_output_tokens)
 
@@ -701,7 +701,7 @@ class CapabilityTests(_Tmp):
 
     def test_every_declared_provider_validates_for_the_compile_leaves(self) -> None:
         """Issue #168's completion criterion: whichever provider this repository declares can be
-        put on either compile leaf and the configuration loads. `no vendor lock-in` is the
+        put on either test_contract leaf and the configuration loads. `no vendor lock-in` is the
         premise (`AGENTS.md` §Development premises), so the subject is every member of
         `PROVIDER_CAPABILITIES`, not the two the operator's machine happens to run."""
         blocks = {
@@ -714,9 +714,9 @@ class CapabilityTests(_Tmp):
                                     ("verify", "lineage_timeout_s: 2700")):
                 cfg = lc.load_llm_config(self.write(_doc(
                     "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n",
-                    entries={("compile", substep): block + bounds})))
+                    entries={("test_contract", substep): block + bounds})))
                 cfg.validate_runnable()
-                self.assertEqual(cfg.entry_for("compile", substep).provider, provider)
+                self.assertEqual(cfg.entry_for("test_contract", substep).provider, provider)
 
 
 class RuleTests(_Tmp):
@@ -777,7 +777,7 @@ class RuleTests(_Tmp):
                 self.assert_rule("llm_config_workshop_bound_missing", body)
         written_elsewhere = (
             base + "phases:\n"
-            "  compile:\n    substeps:\n"
+            "  test_contract:\n    substeps:\n"
             "      generate: {max_wrapper_calls: 30, lineage_timeout_s: 2700}\n"
             "      verify: {lineage_timeout_s: 2700}\n"
             "  generate:\n    substeps:\n")
@@ -899,10 +899,10 @@ class RuleTests(_Tmp):
         cfg = lc.load_llm_config(self.write(_doc(
             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  effort: max\n",
             entries={("generate", "generate"): self._CODEX_ENTRY,
-                     ("compile", "generate"): self._CODEX_ENTRY + "\neffort: high"})))
+                     ("test_contract", "generate"): self._CODEX_ENTRY + "\neffort: high"})))
         self.assertEqual(cfg.entry_for("generate", "generate").effort, "")
-        self.assertEqual(cfg.entry_for("compile", "generate").effort, "high")
-        self.assertEqual(cfg.entry_for("compile", "verify").effort, "max")
+        self.assertEqual(cfg.entry_for("test_contract", "generate").effort, "high")
+        self.assertEqual(cfg.entry_for("test_contract", "verify").effort, "max")
 
     def test_invalid_field_unknown_capability_name(self) -> None:
         self.assert_rule("llm_config_invalid_field",
@@ -1049,8 +1049,8 @@ class RuleTests(_Tmp):
         it — written with other fields, or not written at all. A phase-level bound is refused
         as not substep-scoped, so no level between them can carry one down either."""
         cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("compile", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 60}",
-            ("compile", "verify"): "{lineage_timeout_s: 60}",
+            ("test_contract", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 60}",
+            ("test_contract", "verify"): "{lineage_timeout_s: 60}",
             ("generate", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 60}",
             ("generate", "verify"): "{lineage_timeout_s: 60}"})))
         self.assertEqual(cfg.defaults.lineage_timeout_s, 2700.0)
@@ -1151,11 +1151,11 @@ class WorkshopEntryTests(_Tmp):
         is one leaf model, so nothing selects or reports one."""
         self.assertEqual(lc.WORKSHOP_LEAF_SUBSTEPS, lc.LLM_LEAF_SUBSTEPS)
         cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("compile", "generate"): "{max_wrapper_calls: 11, lineage_timeout_s: 101}",
-            ("compile", "verify"): "{lineage_timeout_s: 102}",
+            ("test_contract", "generate"): "{max_wrapper_calls: 11, lineage_timeout_s: 101}",
+            ("test_contract", "verify"): "{lineage_timeout_s: 102}",
             ("generate", "generate"): "{max_wrapper_calls: 13, lineage_timeout_s: 103}",
             ("generate", "verify"): "{lineage_timeout_s: 104}"})))
-        expected = {("compile", "generate"): (11, 101.0), ("compile", "verify"): (None, 102.0),
+        expected = {("test_contract", "generate"): (11, 101.0), ("test_contract", "verify"): (None, 102.0),
                     ("generate", "generate"): (13, 103.0), ("generate", "verify"): (None, 104.0)}
         self.assertEqual(set(expected), set(lc.LLM_LEAF_SUBSTEPS))
         for key, (calls, timeout) in expected.items():
@@ -1213,10 +1213,10 @@ class WorkshopEntryTests(_Tmp):
             ("defaults.max_wrapper_calls", _doc(_DEFAULTS + "  max_wrapper_calls: 3\n")),
             ("phases.generate.lineage_timeout_s",
              _doc(phase_fields={"generate": "lineage_timeout_s: 30"})),
-            ("phases.compile.max_wrapper_calls",
-             _doc(phase_fields={"compile": "max_wrapper_calls: 3"})),
-            ("phases.compile.lineage_timeout_s",
-             _doc(phase_fields={"compile": "lineage_timeout_s: 30"})),
+            ("phases.test_contract.max_wrapper_calls",
+             _doc(phase_fields={"test_contract": "max_wrapper_calls: 3"})),
+            ("phases.test_contract.lineage_timeout_s",
+             _doc(phase_fields={"test_contract": "lineage_timeout_s: 30"})),
         ):
             with self.subTest(where=where):
                 err = self.assert_rule("llm_config_workshop_field_not_substep_scoped", body)
@@ -1224,7 +1224,7 @@ class WorkshopEntryTests(_Tmp):
 
     def test_a_codex_workshop_entry_loads(self) -> None:
         """Issue #534 step 2 PR-2: `codex_cli` declares `workshop`, on both producing substeps."""
-        for phase in ("generate", "compile"):
+        for phase in ("generate", "test_contract"):
             with self.subTest(phase=phase):
                 cfg = lc.load_llm_config(self.write(_doc(entries={
                     (phase, "generate"): f"{{provider: codex_cli, model: gpt-x, {self.BOUNDS}}}"})))
@@ -1265,7 +1265,7 @@ class WorkshopEntryTests(_Tmp):
                 self.assertIn(f"{phase}.{substep}", str(err))
                 self.assertEqual(err.where, f"phases.{phase}.substeps.{substep}")
         # ...and the complete document the rows above remove from loads.
-        lc.load_llm_config(self.write(_doc(phase_fields={"compile": "model: phase-model"})))
+        lc.load_llm_config(self.write(_doc(phase_fields={"test_contract": "model: phase-model"})))
 
     def test_a_judging_workshop_entry_is_served_no_wrapper_call_budget(self) -> None:
         """A reading lineage is served no operation, so `max_wrapper_calls` there bounds
@@ -1312,7 +1312,7 @@ class WorkshopEntryTests(_Tmp):
             self.assertIn("'workshop'", str(err))
         for (phase, substep), body in (
             (("generate", "generate"), f"{{capabilities: [warm_resume], {self.BOUNDS}}}"),
-            (("compile", "verify"), f"{{capabilities: [warm_resume], {self.READING}}}"),
+            (("test_contract", "verify"), f"{{capabilities: [warm_resume], {self.READING}}}"),
         ):
             with self.subTest(pair=f"{phase}.{substep}"):
                 err = self.assert_rule("llm_config_capability_insufficient_for_substep",
@@ -1428,7 +1428,7 @@ class DefaultsOverrideTests(unittest.TestCase):
             self.assertEqual(cfg.entry_for("generate", "verify").model, "opus")
             self.assertEqual(cfg.defaults.model, "sonnet")
             # ...and a leaf that declared nothing DOES follow the default.
-            self.assertEqual(cfg.entry_for("compile", "verify").model, "sonnet")
+            self.assertEqual(cfg.entry_for("test_contract", "verify").model, "sonnet")
 
     def test_a_phase_level_pin_equal_to_the_default_survives_too(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1438,7 +1438,7 @@ class DefaultsOverrideTests(unittest.TestCase):
                 phase_fields={"generate": "command: wrap"}), encoding="utf-8")
             cfg = lc.apply_defaults_overrides(lc.load_llm_config(path), command="other")
             self.assertEqual(cfg.entry_for("generate", "generate").command, "wrap")
-            self.assertEqual(cfg.entry_for("compile", "verify").command, "other")
+            self.assertEqual(cfg.entry_for("test_contract", "verify").command, "other")
 
     def test_declared_names_only_what_a_level_below_defaults_wrote(self) -> None:
         """Since issue #534 PR-J4-b every substep entry writes its own bounds, so those are
@@ -1452,7 +1452,7 @@ class DefaultsOverrideTests(unittest.TestCase):
             cfg = lc.load_llm_config(path)
             self.assertEqual(cfg.entry_for("generate", "verify").declared,
                              frozenset({"model", "lineage_timeout_s"}))
-            self.assertEqual(cfg.entry_for("compile", "verify").declared,
+            self.assertEqual(cfg.entry_for("test_contract", "verify").declared,
                              frozenset({"lineage_timeout_s"}))
 
     def test_overrides_leave_a_per_substep_model_alone(self) -> None:
@@ -1463,7 +1463,7 @@ class DefaultsOverrideTests(unittest.TestCase):
                 encoding="utf-8")
             cfg = lc.apply_defaults_overrides(lc.load_llm_config(path), model="run-wide")
             self.assertEqual(cfg.entry_for("generate", "verify").model, "verify-model")
-            self.assertEqual(cfg.entry_for("compile", "verify").model, "run-wide")
+            self.assertEqual(cfg.entry_for("test_contract", "verify").model, "run-wide")
 
     def test_the_override_unpins_the_model_it_replaces(self) -> None:
         """A run-wide override is an ALIAS, whose contract is that it leaves the model
@@ -1496,7 +1496,7 @@ class DefaultsOverrideTests(unittest.TestCase):
             pinned = cfg.entry_for("generate", "verify")
             self.assertEqual(pinned.model, "haiku")
             self.assertTrue(pinned.model_declared)
-            other = cfg.entry_for("compile", "verify")
+            other = cfg.entry_for("test_contract", "verify")
             self.assertEqual(other.model, "sonnet")
             self.assertFalse(other.model_declared)
 
@@ -1522,7 +1522,7 @@ class MirrorTableDriftTests(unittest.TestCase):
         self.assertNotIn("build", lc.LLM_LEAF_PHASES)
         # `validate` left with its last LLM leaf (`judge`, issue #724 PR-2).
         self.assertNotIn("validate", lc.LLM_LEAF_PHASES)
-        self.assertEqual(lc.LLM_LEAF_PHASES, frozenset({"compile", "generate"}))
+        self.assertEqual(lc.LLM_LEAF_PHASES, frozenset({"test_contract", "generate"}))
 
     def test_llm_leaf_substeps_all_have_a_pure_path_in_the_conductor(self) -> None:
         """Runs `Conductor._leaf_substep` itself (on a stub whose node-shape predicate
@@ -1531,7 +1531,7 @@ class MirrorTableDriftTests(unittest.TestCase):
         no second transport for one that does not.
 
         The shape half is exercised by `..._on_a_shapeless_node` below: with a shape present
-        this row cannot tell a pair that is admitted BECAUSE it is a compile pair from one
+        this row cannot tell a pair that is admitted BECAUSE it is a test_contract pair from one
         admitted because the node's shape happened to allow it."""
 
         class _Stub:
@@ -1558,8 +1558,8 @@ class MirrorTableDriftTests(unittest.TestCase):
 
     def test_the_conductor_pure_path_on_a_shapeless_node(self) -> None:
         """The same predicate with the node-shape half absent (`_bundle_shape` -> None). Only
-        the two COMPILE pairs stay admissible there — the Compile contract does
-        not depend on the node kind, and no IR exists at `compile.generate` time to read a shape
+        the two COMPILE pairs stay admissible there — the TestContract contract does
+        not depend on the node kind, and no IR exists at `test_contract.generate` time to read a shape
         from — so this row is what separates the pair test from the shape test in
         `_leaf_substep`'s body. Without it, replacing the shape-free arm with the generate
         arm's shape condition stays green. No in-tree node answers None since issue #169; this
@@ -1582,7 +1582,7 @@ class MirrorTableDriftTests(unittest.TestCase):
             (phase, substep) for (phase, substep) in lc.LLM_LEAF_SUBSTEPS
             if stub._leaf_substep(None, phase, substep)
         }
-        self.assertEqual(derived, {("compile", "generate"), ("compile", "verify")})
+        self.assertEqual(derived, {("test_contract", "generate"), ("test_contract", "verify")})
 
     def test_the_harness_shape_admits_the_generate_pairs_too(self) -> None:
         """Issue #169: the second shape. A node whose `_bundle_shape` is `harness` reaches the
@@ -1618,8 +1618,8 @@ class MirrorTableDriftTests(unittest.TestCase):
         self.assertEqual(len(lc.LLM_LEAF_SUBSTEPS), 4)
         self.assertEqual(
             sorted(lc.LLM_LEAF_SUBSTEPS),
-            [("compile", "generate"), ("compile", "verify"),
-             ("generate", "generate"), ("generate", "verify")])
+            [("generate", "generate"), ("generate", "verify"),
+             ("test_contract", "generate"), ("test_contract", "verify")])
 
     def test_backend_tokens_cover_the_legacy_supported_backends(self) -> None:
         self.assertEqual(set(lc.PROVIDER_BACKEND_TOKENS.values()), set(ort.SUPPORTED_BACKENDS))

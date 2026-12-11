@@ -78,8 +78,8 @@ over the cases a cross-target predicate targets; `_shape_state_agreement` answer
 
 | gate | refused | the party the message names | code |
 |---|---|---|---|
-| `Compile.static`, gate (n) | a `drive.distribute` block that is absent or malformed; an array whose layout does not derive from its `dims`; an axis input no rank-0 integer dummy binds; a ghost-laid `out` / `inout`; a rank-0 real / integer `out` of a one-call `step` on a node with axes; a record of a ghost-laid dummy | the IR: the Compile leaf's | `tools/primary_evidence.py` (`drive_violations`) |
-| `Compile.static`, gate (o) | a `drive.distribute` that differs from the `tests.md` line, member by member; a missing, doubled or malformed line | the line where the line is malformed or absent (the operator's), else the IR | `tools/validate_pipeline_semantics._distribute_line_violations` |
+| `TestContract.static`, gate (n) | a `drive.distribute` block that is absent or malformed; an array whose layout does not derive from its `dims`; an axis input no rank-0 integer dummy binds; a ghost-laid `out` / `inout`; a rank-0 real / integer `out` of a one-call `step` on a node with axes; a record of a ghost-laid dummy | the IR: the TestContract leaf's | `tools/primary_evidence.py` (`drive_violations`) |
+| `TestContract.static`, gate (o) | a `drive.distribute` that differs from the `tests.md` line, member by member; a missing, doubled or malformed line | the line where the line is malformed or absent (the operator's), else the IR | `tools/validate_pipeline_semantics._distribute_line_violations` |
 | `Generate.gate` static check, the presence floor (`component` / `problem` only) | a model source that reaches the library directly: a `use` of `mpi` / `mpi_f08`, an `include` of `mpif.h`, a call of or reference to a name that starts with `mpi_`; on a `component`, a model source that names any harness operation | the model source | `tools/backends/parallel/mpi/directives.py` |
 | same | a plan whose `state_residency` is not `distributed` (a `problem` is not asked for a halo-exchange call: [issue #716](https://github.com/seiya/spec2science/issues/716) F-1, decision O7) | the bundle | same |
 | `Generate.gate` static check, the source-isolation gate | a physics `use` of the harness module without `only:`, or naming a harness name other than the distributed-state operations for a physics source (`__partition` is the driver's) | the model source | `tools/validate_pipeline_semantics._validate_model_source_isolation`, with the renderer's `physics_harness_uses` |
@@ -95,7 +95,7 @@ A plan that declines MPI exempts nothing: the driver distributes from the IR wha
   that axis whole on every rank; one that omits an axis's `extended` (or `ghost`) leaves an array
   laid along that ghost-extended count unsplit, and the kernel sees that whole extent beside a
   local count on the other members. No gate reads the line against the spec's placement
-  (`docs/TESTS.md`); `Compile.verify` V3 (iv) and `skills/spec-input-check` do.
+  (`docs/TESTS.md`); `TestContract.verify` V3 (iv) and `skills/spec-input-check` do.
 - **The global count reaches a kernel only through a `derived` entry.** Every rank-0 integer
   dummy bound directly to an axis's `cells` (resp. `extended`) input receives the block's count
   (resp. plus twice the ghost width), two dummies bound to one input alike; a dummy bound to a
@@ -145,9 +145,9 @@ A plan that declines MPI exempts nothing: the driver distributes from the IR wha
   `min_block` is the smallest extent its own guard admits; a case whose halo is wider than that is
   the `tests.md`'s to keep off blocks smaller than its halo, since no constant `min_block` can
   follow a halo width that is a case input.
-- **A scalar `out` of a one-call `step`** on a node with axes is refused at `Compile.static`: a
+- **A scalar `out` of a one-call `step`** on a node with axes is refused at `TestContract.static`: a
   block-local scalar has no global meaning the driver can gather.
-- **A `record` of a `ghost`-laid dummy** is refused at `Compile.static`: only `cell` and `face`
+- **A `record` of a `ghost`-laid dummy** is refused at `TestContract.static`: only `cell` and `face`
   layouts are gathered.
 - **A sequence-association mis-shape** (a global extent declared over a block) is a run failure or
   a shape disagreement, not a bounds diagnostic.

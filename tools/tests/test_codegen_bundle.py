@@ -2709,12 +2709,11 @@ class PurePublishedSurfacePinTests(unittest.TestCase):
         self.assertEqual(r[0], "bundle_published_surface_mismatch")
         self.assertIn("bx__capture_real", r[1])
 
-    def test_l1c_spec_kinds_equal_the_ir_producer_s(self) -> None:
-        # The set is DEFINED once in the code and the two readers must agree: a kind the IR
-        # producer authors no `public_api` for has no pinned surface to compare against.
-        from tools.workflow_conductor import Conductor
-        self.assertEqual(cb.L1C_PUBLISHED_SURFACE_SPEC_KINDS,
-                         Conductor._LEAF_IR_PUBLIC_API_KINDS)
+    def test_l1c_spec_kinds_equal_the_validators(self) -> None:
+        # The two readers of which kinds publish an exact surface must agree.
+        from tools.validate_pipeline_semantics import _EXACT_PUBLISHED_SURFACE_KINDS
+        self.assertEqual(set(cb.L1C_PUBLISHED_SURFACE_SPEC_KINDS),
+                         set(_EXACT_PUBLISHED_SURFACE_KINDS))
 
     def test_a_problem_node_is_pinned_too(self) -> None:
         # Issue #589 D3: a problem's published operations are its IR's, `__init` and `__step`

@@ -30,7 +30,7 @@ is the authorship question — while the dispatch asked `capability_module`, whi
 package half. For a record carrying `runner_render` in `core_provides` WITH a module (a state
 the registry explicitly permits, and the shape the live language backend already has for `control_file`) the
 guard said "renderable" and the dispatch raised `BackendNotExtracted` — inside
-`_validate_compile_stage_impl`, where an uncaught raise discards every violation the sibling
+`_validate_test_contract_stage_impl`, where an uncaught raise discards every violation the sibling
 gates collected, which is exactly what the gate's own comment promises cannot happen.
 """
 
@@ -54,10 +54,10 @@ class RenderError(RuntimeError):
 
     ``identity=True`` marks the subset whose offending value is the node's IDENTITY (spec_id / a
     derived symbol's length, or >1 infra dep) rather than authored IR *content*. Re-authoring the
-    IR cannot repair an identity defect, so the compile.static mirror (``ir_content_violations``)
+    IR cannot repair an identity defect, so the test_contract.static mirror (``ir_content_violations``)
     excludes it — it belongs to spec-input validation (`tools/spec_input_gates.py`), NOT a
-    compile.generate warm-resume retry. Every other RenderError (``identity=False``) is
-    Compile-authored content the compile gate hoists so a defect routes to compile.generate
+    test_contract.generate warm-resume retry. Every other RenderError (``identity=False``) is
+    TestContract-authored content the compile gate hoists so a defect routes to test_contract.generate
     instead of killing the workflow at conductor render time."""
 
     def __init__(self, message: str, *, identity: bool = False) -> None:
@@ -174,10 +174,10 @@ def ir_content_violations(
     language: Any, ir: dict[str, Any], spec_id: str, harness_spec_id: str, *,
     harness_provides: Collection[str],
 ) -> list[str]:
-    """The Compile-authored render preconditions, as violation messages (``[]`` when the IR
+    """The TestContract-authored render preconditions, as violation messages (``[]`` when the IR
     renders, or when the only defect is a node-identity one — see `RenderError.identity`).
 
-    The compile.static gate calls this so an IR defect routes back to compile.generate instead of
+    The test_contract.static gate calls this so an IR defect routes back to test_contract.generate instead of
     surfacing only as a conductor-time fail_closed that kills the run.
     """
     return _module(language).ir_content_violations(

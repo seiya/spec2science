@@ -53,7 +53,7 @@ def _tests_md(spec_id: str) -> str:
 
 
 def sentinels() -> dict:
-    """The inputs `tests.md` §2 declares for the case, as a Compile leaf writes them: what the
+    """The inputs `tests.md` §2 declares for the case, as a TestContract leaf writes them: what the
     self-test reads (`inputs.initial`) and the stacks the host compares with
     (`inputs.expected`), each the base plus the committed step of its record."""
     initial = {
@@ -96,7 +96,7 @@ def predicates(spec_id: str) -> list[str]:
 
 def ir(spec_id: str) -> dict:
     """The part of the node's IR the readers take: the schema, the evidence entries, the two
-    cases and the case's predicates, as the Compile contract has a leaf write them."""
+    cases and the case's predicates, as the TestContract contract has a leaf write them."""
     return {
         "case": {"test_case_set": [
             {"case_id": CASE, "inputs": sentinels()},
@@ -158,7 +158,7 @@ class _Harness:
 
 
 def _stage(h: _Harness, out: Path, files: dict[str, bytes], source: str) -> None:
-    """Compile `source` alone in a fresh directory holding `files` and the harness's headers
+    """TestContract `source` alone in a fresh directory holding `files` and the harness's headers
     (through the object cache), and copy the object and any module file it wrote to `out`."""
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
@@ -693,9 +693,9 @@ class FortranCpuNetcdfCaptureGroupTests(_CaptureGroupRows, unittest.TestCase):
         # the conductor's quality_check.json.)
         self.assertEqual(got, [])
 
-    def test_the_fanout_predicate_passes_the_compile_stage_gates(self) -> None:
+    def test_the_fanout_predicate_passes_the_test_contract_stage_gates(self) -> None:
         """As `CaptureGroupDocumentTests` holds the capture-group case's: a gate that came to
-        refuse the fanout case's predicate would stop the harness's Compile."""
+        refuse the fanout case's predicate would stop the harness's TestContract."""
         doc = ir(self.h.spec_id)
         contract = doc["io_contract"]
         contract["tests"].append({"test_id": OTHER, "target_cases": [OTHER],
@@ -755,11 +755,11 @@ class CaptureGroupDocumentTests(unittest.TestCase):
                 self.assertEqual(mine, reference)
                 self.assertEqual(my_padding, padding if "fortran" in spec_id else [])
 
-    def test_the_documents_predicates_pass_the_compile_stage_gates(self) -> None:
-        """The seven expressions of each `tests.md`, with the evidence entries the Compile
+    def test_the_documents_predicates_pass_the_test_contract_stage_gates(self) -> None:
+        """The seven expressions of each `tests.md`, with the evidence entries the TestContract
         contract ties to their reads, draw nothing from the predicate schema gate, the
         quantity gate, the infrastructure half of the drive gate or the case evaluation: a
-        gate that came to refuse one would stop every harness Compile, which `tests.md`
+        gate that came to refuse one would stop every harness TestContract, which `tests.md`
         gives a leaf no way around. Kills: dropping an evidence entry from `ir()` (the gate
         refuses the reads of that group, the second half below)."""
         for spec_id in HARNESSES:

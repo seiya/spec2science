@@ -1,6 +1,6 @@
 """Deterministic workflow conductor.
 
-Drives the Compile -> Generate -> Build -> Validate phase/substep loop in plain
+Drives the Compile -> TestContract -> Generate -> Build -> Validate phase/substep loop in plain
 Python, calling the orchestration_runtime.py bookkeeping subcommands directly and
 spawning each substep BODY as an isolated leaf LLM (``claude -p`` / ``codex exec``).
 
@@ -53,6 +53,8 @@ import yaml
 
 from tools import capture_store, usage_reset
 from tools.backends import registry as backend_registry
+from tools.derivation import TARGET_FREE_STEPS
+from tools.interface_contract import INTERFACE_SECTIONS, load_interface, merge_ir
 from tools.execution_sites import Site
 from tools.framework_root import FRAMEWORK_ROOT, framework_tool
 from tools.host_execution import KERNEL_TRACE_ARTIFACT
@@ -166,20 +168,23 @@ def _read_yaml(path: Path) -> dict[str, Any] | None:
 
 # --- phase / substep structure -------------------------------------------------
 
-PHASE_ORDER: tuple[str, ...] = ("compile", "generate", "build", "validate")
+PHASE_ORDER: tuple[str, ...] = ("compile", "test_contract", "generate", "build", "validate")
 
-# Ordered substeps per phase. Build is a single "step" agent (no substeps),
+# Ordered substeps per phase. Compile and Build are each a single "step" agent (no substeps),
 # represented as [None] so the loop body is uniform.
 SUBSTEPS: dict[str, tuple[str | None, ...]] = {
-    # compile.static is a deterministic in-process substep run by the conductor AFTER
-    # compile.generate produces spec.ir.yaml/ir_meta.json and BEFORE compile.verify:
-    #   - static (Conductor._compile_static_inproc): runs
-    #     validate_pipeline_semantics --stage compile; the verify
-    #     leaf no longer invokes them, so compile.verify is a semantic pass holding no gate
+    # compile is deterministic and in-process (Conductor._compile_inproc): the host composes
+    # `interface.yaml` from the spec (issue #816, W-1).
+    "compile": (None,),
+    # test_contract.static is a deterministic in-process substep run by the conductor AFTER
+    # test_contract.generate produces spec.ir.yaml/ir_meta.json and BEFORE test_contract.verify:
+    #   - static (Conductor._test_contract_static_inproc): runs
+    #     validate_pipeline_semantics --stage test_contract; the verify
+    #     leaf no longer invokes them, so test_contract.verify is a semantic pass holding no gate
     #     (the spec-cross-reference invariants V1/V3/V5) reached only on a deterministically-clean
-    #     IR. A finding routes back to compile.generate via a warm-resume reopen
-    #     (COMPILE_STATIC_FAILURE_ROUTING). Mirrors the static checker of generate.gate.
-    "compile": ("generate", "static", "verify"),
+    #     IR. A finding routes back to test_contract.generate via a warm-resume reopen
+    #     (TEST_CONTRACT_STATIC_FAILURE_ROUTING). Mirrors the static checker of generate.gate.
+    "test_contract": ("generate", "static", "verify"),
     # generate.gate is a single deterministic in-process substep run by the conductor AFTER
     # generate.generate produces source/<id>/src/ and BEFORE generate.verify. It UNIONS the
     # two source checkers into ONE verdict (gate_meta.json), so a source with defects in
@@ -232,9 +237,9 @@ PRIVATE_VERIFY_RECORD = "private_verify.json"
 #: The longest `failure_excerpt` a `private_verify.json` keeps (its tail).
 _PRIVATE_VERIFY_EXCERPT_MAX_CHARS = 2000
 
-# Build is the only phase whose step_result executor is the (child) step agent;
+# Compile and Build are the phases whose step_result executor is the (child) step agent;
 # the substep-aware phases record the orchestration agent as executor.
-SUBSTEP_AWARE_PHASES: frozenset[str] = frozenset({"compile", "generate", "validate"})
+SUBSTEP_AWARE_PHASES: frozenset[str] = frozenset({"test_contract", "generate", "validate"})
 
 # Output basenames excluded from a producer substep's "all deliverables written"
 # check: audit/process logs whose presence/placement is not a deliverable contract
@@ -361,15 +366,15 @@ def _gate_categories_canonical(categories: list[str]) -> list[str]:
     unknown = [c for c in seen if c not in _GATE_CATEGORY_CANON_ORDER]
     return known + unknown
 
-# Compile static-gate (compile.static) failure_category -> (retry_target_phase, repair_strategy).
-# The deterministic --stage compile gate runs AFTER
-# compile.generate and BEFORE compile.verify; a structural IR violation re-runs
-# compile.generate with a warm resume (reuse), exactly like a generate.gate finding, so the
+# TestContract static-gate (test_contract.static) failure_category -> (retry_target_phase, repair_strategy).
+# The deterministic --stage test_contract gate runs AFTER
+# test_contract.generate and BEFORE test_contract.verify; a structural IR violation re-runs
+# test_contract.generate with a warm resume (reuse), exactly like a generate.gate finding, so the
 # same leaf fixes its own IR with context intact. Like the generate gate this is a SAME-PHASE reopen
-# handled specially by conduct(). Compile is the first phase, so the target is necessarily the
+# handled specially by conduct(). TestContract is the first phase, so the target is necessarily the
 # current phase.
-COMPILE_STATIC_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
-    "compile_static_violation": ("compile", "reuse"),
+TEST_CONTRACT_STATIC_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
+    "test_contract_static_violation": ("test_contract", "reuse"),
 }
 
 # Bound on the validate.execute `failure_excerpt`, which is rendered verbatim into the slim
@@ -548,7 +553,7 @@ def _cross_target_disagreement_report(cross: Mapping[str, Any]) -> list[str]:
 # (trial_meta.json#failure_excerpt), instead of a blind cold restart that discards the reason
 # the run failed. `_execute_inproc` records the category; an execute failure with NO trial_meta
 # (a runner runtime error, whose cause is in stderr rather than a gate report) keeps the cold
-# restart. The C2 counter / Compile-reopen backstop runs first and is unaffected.
+# restart. The C2 counter / TestContract-reopen backstop runs first and is unaffected.
 VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "post_execute_violation": ("generate", "reuse"),
     "snapshot_deliverable_gap": ("generate", "reuse"),
@@ -599,7 +604,7 @@ VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # `oracle_disagreement` (issue #680, operator decision O5) is a run whose own tests pass and
 # whose state disagrees with its node's oracle. The host cannot tell which side is wrong — the
 # adapter, the spec or the generated code — and no leaf is shown the oracle, so a warm repair has
-# nothing to converge on, and two of them would reopen Compile through C2 over a comparison no
+# nothing to converge on, and two of them would reopen TestContract through C2 over a comparison no
 # regeneration of the IR addresses. Nothing is revoked; the operator triages and resumes
 # (`docs/workflow/phases/phase_04_validate.md` §4-1).
 VALIDATE_EXECUTE_FAILURE_TERMINAL: frozenset[str] = frozenset(
@@ -619,7 +624,7 @@ VALIDATE_EXECUTE_REASON_PREFIX = "validate_execute_"
 # conductor from the IR (`host_render.render_runner`), which commits the per-case
 # `final` record for every `case.test_case_set[].case_id`. A missing per-case snapshot
 # file is therefore decided entirely by the IR + the renderer — regenerating the model cannot
-# add one — so it is attributed to the IR and reopens Compile, instead of burning a Generate
+# add one — so it is attributed to the IR and reopens TestContract, instead of burning a Generate
 # attempt that provably cannot converge (the C1/C2 "regenerating one side can't fix the other"
 # pattern). `post_execute_violation` and `quality_check_mismatch` stay on the Generate route even
 # on an M3c node: the renderer captures every declared variable for every case straight from
@@ -629,7 +634,7 @@ VALIDATE_EXECUTE_REASON_PREFIX = "validate_execute_"
 # deleted the all-zero gate: it reaches the predicates, and a test that demands a value fails there.
 # A continuation that did not count in the run's own shape (its start check failed, or the merge
 # refused captures the first pass wrote in its name) is this category too, and is the model's doing rather than the
-# IR's; it still reopens Compile here, which costs a leaf but certifies nothing.
+# IR's; it still reopens TestContract here, which costs a leaf but certifies nothing.
 HOST_RENDERED_RUNNER_UNREPAIRABLE: frozenset[str] = frozenset({"snapshot_deliverable_gap"})
 
 # --- Z2 pure-leaf CodegenBundle producer routing (M-C) -------------------------
@@ -720,36 +725,36 @@ GENERATE_VERDICT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 }
 
 # --- Z1 pure-leaf IR-document routing (issue #168) -----------------------------
-# The pure `compile.generate` producer returns exactly one IR document
+# The pure `test_contract.generate` producer returns exactly one IR document
 # (`{"ir": <object|null>, "compile_fail": null | {input, where, what}}`); the host validates its
 # SHAPE
 # (transport parse, `_leaf_ir_document_violations`) and repairs a violation in a bounded
 # in-conversation warm-resume loop (MAX_BUNDLE_REPAIR_TURNS). The document's MEANING is not
-# judged in that loop — `Compile.static` is the single semantic gate and already routes its own
-# `compile_static_violation` back to (compile, reuse). Only when the shape budget is exhausted
+# judged in that loop — `TestContract.static` is the single semantic gate and already routes its own
+# `test_contract_static_violation` back to (compile, reuse). Only when the shape budget is exhausted
 # does the substep fail with the terminal category recorded in
-# `compile_generate_meta.json#failure_category`; run_phase then routes it here. Every category is
-# a defect in the model's returned document, so the route is a fresh (compile, generate) attempt
+# `test_contract_generate_meta.json#failure_category`; run_phase then routes it here. Every category is
+# a defect in the model's returned document, so the route is a fresh (test_contract, generate) attempt
 # with a warm reuse repair. The route reason is `<prefix><category>`, so `_read_repair_findings`
-# threads `compile_generate_meta.json#failure_excerpt` through the repair.
-COMPILE_DOCUMENT_REASON_PREFIX = "compile_document_"
-COMPILE_IR_DOCUMENT_VIOLATION = "ir_document_violation"
-COMPILE_DOCUMENT_FAILURE_CATEGORIES: tuple[str, ...] = (
+# threads `test_contract_generate_meta.json#failure_excerpt` through the repair.
+TEST_CONTRACT_DOCUMENT_REASON_PREFIX = "test_contract_document_"
+TEST_CONTRACT_IR_DOCUMENT_VIOLATION = "ir_document_violation"
+TEST_CONTRACT_DOCUMENT_FAILURE_CATEGORIES: tuple[str, ...] = (
     "pure_response_unparseable",
     "pure_response_truncated",
-    COMPILE_IR_DOCUMENT_VIOLATION,
+    TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
     # A `workshop leaf`'s tree with neither `spec.ir.yaml` nor `compile_fail.json` (issue #534
     # step 2): its own next turn repairs it like any other IR document defect.
     "workshop_tree_empty",
 )
-COMPILE_DOCUMENT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
-    category: ("compile", "reuse") for category in COMPILE_DOCUMENT_FAILURE_CATEGORIES
+TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
+    category: ("test_contract", "reuse") for category in TEST_CONTRACT_DOCUMENT_FAILURE_CATEGORIES
 }
 
 # The producer's THIRD exit, deliberately absent from the routing table above: a schema-valid
 # document whose `compile_fail` is an object naming one of the inputs the host inlined (with a
-# null `ir`) is the leaf DECLARING that the Compile phase cannot be completed from the inputs it
-# was given (`phase_01_compile.md` §Compile fail — schema insufficiency / missing input). Such a
+# null `ir`) is the leaf DECLARING that the TestContract phase cannot be completed from the inputs it
+# was given (`phase_01_test_contract.md` §TestContract fail — schema insufficiency / missing input). Such a
 # declaration is neither a pass nor a repairable document defect, so it must not be routed to a
 # retry: `classify_failure` recognizes the token, declines the table, and stops the phase
 # `fail_closed` in both workflow modes with the token as the reason (issue #355), which is what
@@ -760,11 +765,11 @@ COMPILE_DOCUMENT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # leaf found too large to author is not a defect of the spec. Only the shape is checked: a
 # give-up written under an admissible input's name still reaches this exit.
 # Until #355 it fell through to the verify-severity gate (dev fail_closed, prod escalate), to
-# match the agentic leaf's own `Compile fail` declaration; that leaf went in Z4 (issue #171),
+# match the agentic leaf's own `TestContract fail` declaration; that leaf went in Z4 (issue #171),
 # and the prod escalation could hand the declaration back to the leaf as repair findings.
-COMPILE_DECLARED_FAIL = "compile_declared_fail"
+TEST_CONTRACT_DECLARED_FAIL = "test_contract_declared_fail"
 
-# The pure `compile.verify` reviewer returns the same verify-verdict document the pure
+# The pure `test_contract.verify` reviewer returns the same verify-verdict document the pure
 # `generate.verify` reviewer does; the host validates it and repairs a SCHEMA violation in the
 # same bounded warm-resume loop. A schema-VALID verdict (pass OR fail) is the reviewer's answer
 # and is never repaired — a `fail` verdict projects onto `ir_meta.json` and routes through the
@@ -772,16 +777,16 @@ COMPILE_DECLARED_FAIL = "compile_declared_fail"
 # the reason `GENERATE_VERDICT_FAILURE_ROUTING` states at length (the reviewer cannot repair the
 # producer, and a phase reopen hands its repair to substep index 0), the route is a COLD compile
 # restart rather than a reuse.
-COMPILE_VERDICT_REASON_PREFIX = "compile_verdict_"
-COMPILE_VERDICT_FAILURE_CATEGORIES: tuple[str, ...] = (
+TEST_CONTRACT_VERDICT_REASON_PREFIX = "test_contract_verdict_"
+TEST_CONTRACT_VERDICT_FAILURE_CATEGORIES: tuple[str, ...] = (
     "pure_response_unparseable",
     "pure_response_truncated",
     GENERATE_VERDICT_SCHEMA_VIOLATION,
     # A codex reading lineage whose cut-read repairs ran out (issue #547).
     WORKSHOP_CUT_READ,
 )
-COMPILE_VERDICT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
-    category: ("compile", "restart") for category in COMPILE_VERDICT_FAILURE_CATEGORIES
+TEST_CONTRACT_VERDICT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
+    category: ("test_contract", "restart") for category in TEST_CONTRACT_VERDICT_FAILURE_CATEGORIES
 }
 
 
@@ -841,7 +846,7 @@ MAX_ATTEMPTS_PER_PHASE = 3
 
 # C2 backstop: after this many consecutive execute (no-verdict) failures on a node, a
 # Generate restart is deemed unable to fix the (IR-rooted) structural mismatch, so the
-# defect is reattributed to the IR and Compile is reopened instead of looping Generate.
+# defect is reattributed to the IR and TestContract is reopened instead of looping Generate.
 # Kept < MAX_ATTEMPTS_PER_PHASE so the escalation fires within the attempt budget.
 C2_EXECUTE_FAIL_ESCALATION_THRESHOLD = 2
 
@@ -935,17 +940,17 @@ def classify_gate_failure(categories: list[str] | None) -> RouteDecision:
                          reason=reason)
 
 
-def classify_compile_static_failure(failure_category: str | None) -> RouteDecision:
-    # The one writer (`_compile_static_inproc`) records the literal `compile_static_violation`
+def classify_test_contract_static_failure(failure_category: str | None) -> RouteDecision:
+    # The one writer (`_test_contract_static_inproc`) records the literal `test_contract_static_violation`
     # with every `fail`, so a missing category is a host defect, not a leaf's: the measured
     # case is a `pass` meta the freshness gate of `determine_substep_status` reads as stale.
     # Breakage it reports: without it the lookup below fails on `None` with no name.
     if not failure_category:
-        raise RuntimeError("compile_static_fail_no_category: compile.static failed and its "
+        raise RuntimeError("test_contract_static_fail_no_category: test_contract.static failed and its "
                            "meta names no failure_category (a stale `pass` meta?)")
-    target, strategy = COMPILE_STATIC_FAILURE_ROUTING[failure_category]
+    target, strategy = TEST_CONTRACT_STATIC_FAILURE_ROUTING[failure_category]
     return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
-                         reason=f"compile_static_{failure_category}")
+                         reason=f"test_contract_static_{failure_category}")
 
 
 # Reason returned for a `Validate.post_judge` failure whose OWN meta records no failure category
@@ -1025,11 +1030,11 @@ def classify_validate_gate_failure(substep: str, meta: dict[str, Any] | None) ->
 def classify_verify_severity(issue_severity: str | None, workflow_mode: str) -> RouteDecision:
     """verify severity gate. A verify finding is NOT tolerated — it routes by severity:
     - minor          => warm (reuse) SAME-PHASE repair: re-run the phase's producer substep
-                        (compile.generate / generate.generate) resuming its session, with the
+                        (test_contract.generate / generate.generate) resuming its session, with the
                         finding injected (slim), to fix the exact issue inheriting its context.
     - major|critical => dev: fail_closed (fast operator feedback); prod: escalate (the
                         diagnostician decides reuse/restart/reopen/fail_closed).
-    The compile.generate producer's `Compile fail` declaration never reaches this gate:
+    The test_contract.generate producer's `TestContract fail` declaration never reaches this gate:
     `classify_failure` terminalizes it `fail_closed` first (issue #355)."""
     sev = (issue_severity or "none").lower()
     if sev in ("none", ""):
@@ -1052,7 +1057,7 @@ _MIN_ARTIFACT_BUDGET = 400
 # context, and `_bounded_context_json` spends its budget greedily in order, so leading is what wins
 # them the large slices.
 _PHASE_PRIMARY_ARTIFACTS: dict[str, tuple[str, ...]] = {
-    "compile": ("ir_meta.json",),
+    "test_contract": ("ir_meta.json",),
     # gate_meta.json leads so a `gate_unknown_category:` escalate reasons over the union verdict
     # first; source_meta.json (the verify verdict) is not authored until the gate has passed.
     "generate": ("gate_meta.json", "source_meta.json"),
@@ -1331,7 +1336,7 @@ def _diagnosis_document(node_key: str, phase: str, failed_arids: list[str],
 # conductor can regenerate). `build` / `validate` are deterministic phases the conductor cannot
 # re-run in place to fix a defect, so an out-of-contract target -> None -> fail_closed rather
 # than a wasted reopen. Matches the enum the diagnose templates state.
-_DIAGNOSTICIAN_TARGET_PHASES: frozenset[str] = frozenset({"compile", "generate"})
+_DIAGNOSTICIAN_TARGET_PHASES: frozenset[str] = frozenset({"test_contract", "generate"})
 
 
 #: The reason prefix of a `fail_closed` the escalate diagnostician's directive asks for
@@ -1478,12 +1483,14 @@ class NodeRefs:
     ir_id: str
     pipeline_id: str
     #: The target the node's pipeline is built for (issue #284): the store coordinate between
-    #: the node and its pipeline ids. Compile output (`ir_ref`) does not carry it.
+    #: the node and its pipeline ids. TestContract output (`ir_ref`) does not carry it.
     target_id: str
     source_id: str | None = None
     binary_id: str | None = None
     run_id: str | None = None
     source_binary_id: str | None = None
+    #: The Compile output (`interface_ref`), target-free as the IR is.
+    interface_id: str | None = None
 
     @property
     def safe(self) -> str:
@@ -1492,6 +1499,10 @@ class NodeRefs:
     @property
     def spec_id(self) -> str:
         return spec_id_of(self.node_key)
+
+    @property
+    def interface_ref(self) -> str:
+        return f"workspace/interface/{self.safe}/{self.interface_id}"
 
     @property
     def ir_ref(self) -> str:
@@ -1590,7 +1601,7 @@ def build_launch_request(
     """
     spec = refs.spec_path
     role = child_agent_role(step)
-    # Build, Validate.execute and Generate.gate run in-process (no leaf), so they carry no
+    # Compile, Build, Validate.execute and Generate.gate run in-process (no leaf), so they carry no
     # leaf prompt — only the bookkeeping the capability/phase_state need.
     from tools.orchestration_runtime import DIAGNOSE_SUBSTEP
     # The escalate diagnostician. It belongs to a phase (`step` names the phase that failed,
@@ -1610,10 +1621,10 @@ def build_launch_request(
     # validator, which is where the omission showed up.)
     deterministic = not diagnose and (
         (host_measure and step == "generate" and substep == "generate")
-        or step == "build"
+        or step in ("compile", "build")
         or (step == "validate" and substep in SUBSTEPS["validate"])
         or (step == "generate" and substep == "gate")
-        or (step == "compile" and substep == "static"))
+        or (step == "test_contract" and substep == "static"))
     rep = {
         "issue_severity": "none",
         "repair_strategy": "none",
@@ -1654,13 +1665,20 @@ def build_launch_request(
     # had no reader, issue #643).
     if step == "compile":
         req["dependency_ref"] = f"{spec}/deps.yaml"
+        req["interface_ref"] = refs.interface_ref
+        req["allowed_output_paths"] = [
+            f"{refs.interface_ref}/interface.yaml",
+            f"{refs.interface_ref}/interface_meta.json",
+        ]
+    elif step == "test_contract":
+        req["dependency_ref"] = f"{spec}/deps.yaml"
         if substep == "static":
             # Deterministic in-process compile gate: the conductor authors
-            # compile_static_meta.json (the only freshness-gated deliverable) from
-            # validate_pipeline_semantics --stage compile.
+            # test_contract_static_meta.json (the only freshness-gated deliverable) from
+            # validate_pipeline_semantics --stage test_contract.
             # No leaf, no must-read (deterministic), no IR authoring.
             req["allowed_output_paths"] = [
-                f"{refs.ir_ref}/compile_static_meta.json",
+                f"{refs.ir_ref}/test_contract_static_meta.json",
             ]
     elif step == "generate":
         req["source_id"] = refs.source_id
@@ -1780,12 +1798,12 @@ def build_launch_request(
     if resolved_dependencies and not deterministic and step == "generate":
         req["resolved_dependencies"] = list(resolved_dependencies)
     # L2: the component-dep published-surface catalog (op names, plus each dep IR's `public_api`
-    # ABI since issue #486), injected ONLY into the compile.generate leaf so it transcribes real
+    # ABI since issue #486), injected ONLY into the test_contract.generate leaf so it transcribes real
     # dependency op names into its dep operations and reads the prototypes its spec delegates to.
     # Rendered through the same `<dependency_facts>` placeholder (compile branch of
-    # `_build_dependency_facts`). compile.verify reads the same snapshot as the
+    # `_build_dependency_facts`). test_contract.verify reads the same snapshot as the
     # `dependency_surface.json` file itself (`dependency_surface_document`), not through this.
-    if dependency_surface and step == "compile" and substep == "generate":
+    if dependency_surface and step == "test_contract" and substep == "generate":
         req["dependency_surface"] = list(dependency_surface)
     # R5: a conductor-resolved certified sibling exemplar, injected ONLY for the sole authoring
     # leaf (generate.generate). Prior art to raise first-attempt pass rate; the `<exemplar>`
@@ -3406,7 +3424,7 @@ _LEAF_INFRA_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # matched first, so `stream disconnected: Too Many Requests` stays `llm_rate_limit` and only
     # an otherwise-unnamed transport failure lands here.
     #
-    # A real incident this exists for: a `compile.verify` leaf left exactly one line —
+    # A real incident this exists for: a `test_contract.verify` leaf left exactly one line —
     # `API Error: Connection closed mid-response. The response above may be incomplete.` — which
     # matched nothing above, fail-closed the whole run, and cost 6.8 hours until a human
     # `--resume`d. The tag makes it retryable (_RETRYABLE_LEAF_INFRA_TAGS).
@@ -3467,7 +3485,7 @@ _LEAF_INFRA_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 #     three of them — a 6-hour silent block in place of the 99-minute one the cap exists to stop.
 #     Fail_closed costs the operator one `--resume` instead, which re-runs the phase — bounded
 #     work, and one billed producer leaf. (Until issue #176 that resume was substep-granular
-#     for a `verify` death in Compile/Generate on an unmoved repo revision.)
+#     for a `verify` death in TestContract/Generate on an unmoved repo revision.)
 #   - an UNCLASSIFIABLE nonzero exit (crash, OOM, hook denial) is deterministic: retrying it just
 #     hides the same failure behind 3x the wall-clock.
 _RETRYABLE_LEAF_INFRA_TAGS = frozenset({
@@ -3915,9 +3933,9 @@ def _runner_host_authored_m3c(refs: NodeRefs) -> bool:
     GENERATE reaches the pure loops only on a bundle shape (`_leaf_substep` asks
     `_bundle_shape`, which answers `m3c` or `harness`). The `m3c` specs bind this constant, and
     on that shape the host renders the runner — so for them it is the node's truth; the
-    `harness` specs bind `Conductor._node_runner_host_authored`, the node's own answer. COMPILE carries no shape condition at all, deliberately: the Compile contract
-    does not depend on the node kind, and at `compile.generate` time there is no IR to read a
-    shape from. So an `infrastructure` node's Compile does reach these loops and IS stamped
+    `harness` specs bind `Conductor._node_runner_host_authored`, the node's own answer. COMPILE carries no shape condition at all, deliberately: the TestContract contract
+    does not depend on the node kind, and at `test_contract.generate` time there is no IR to read a
+    shape from. So an `infrastructure` node's TestContract does reach these loops and IS stamped
     `runner_host_authored=True` for a node whose runner the host does not author.
 
     That is unchanged from before this was a function — both loops wrote the same literal — and
@@ -4186,6 +4204,7 @@ class Conductor:
         resume_session_id: str | None = None,
         mcp_config_json: str | None = None,
         reading: bool = False,
+        shell: bool = False,
     ) -> list[str]:
         """Headless command to run one substep body as an isolated leaf agent.
         Honors the entry's custom `command` (wrapper + flags) so the conductor launches the
@@ -4220,7 +4239,9 @@ class Conductor:
         wrapper's endpoint as `mcp_config_json` (`leaf_contract.workshop_leaf_flags`,
         `leaf_contract.codex_workshop_overrides`); a READING launch (a judging substep, or the
         diagnostician) is served no endpoint, so it takes none and the reading flag set. Both
-        callers derive `reading` and the endpoint from the same predicate.
+        callers derive `reading` and the endpoint from the same predicate. `shell` says that the
+        pair is one whose claude launch holds a shell (`leaf_contract.WORKSHOP_SHELL_PAIRS`); a
+        codex leaf holds its own on every pair.
         """
         entry = entry if entry is not None else self.entry_for(None, None)
         base = _provider_command_base(entry)
@@ -4228,7 +4249,8 @@ class Conductor:
             # `-p` runs non-interactively, and `workshop_leaf_flags` below is the whole of the
             # leaf's surface beyond the model selection: the file tools its kind is served, the
             # wrapper endpoint of a producing launch, no customizations (`--safe-mode` is NOT
-            # among them — it would disable the endpoint), no settings file (`--restricted`).
+            # among them — it would disable the endpoint), no settings file (`--restricted`, or
+            # `--setting-sources ""` on a lineage that holds a shell).
             flags: list[str] = []
             # `--model` ONLY for a model the configuration FILE names. An operator who wrote
             # `model: haiku` for a substep means that leaf to run haiku, and recording it while
@@ -4250,7 +4272,7 @@ class Conductor:
             if session_id:
                 flags += ["--session-id", session_id]
             from tools.leaf_contract import workshop_leaf_flags
-            flags += workshop_leaf_flags(mcp_config_json, reading=reading)
+            flags += workshop_leaf_flags(mcp_config_json, reading=reading, shell=shell)
             return [*base, *flags, "-p"]
         # codex_cli: the other provider (`llm_config.SUPPORTED_PROVIDERS`).
         # JSONL is mandatory: thread.started is the sole authoritative Codex
@@ -4397,6 +4419,7 @@ class Conductor:
         mcp_config_json: str | None = None,
         cancel_event: threading.Event | None = None,
         reading: bool = False,
+        shell: bool = False,
     ) -> ProcResult:
         """Launch one leaf and return its captured result.
 
@@ -4414,8 +4437,8 @@ class Conductor:
         is still the per-process bound the design note keeps, and its `0` means "no cap", so
         then the remaining lineage time alone. An explicit bound is an integer >= 1 — a lineage
         with no time left is not launched at all — clamped to `LEAF_TIMEOUT_MAX_SECONDS`.
-        `mcp_config_json` is the workshop leaf's wrapper endpoint and `reading` its kind
-        (`leaf_command`): a reading lineage passes no endpoint.
+        `mcp_config_json` is the workshop leaf's wrapper endpoint, `reading` its kind and `shell`
+        whether a claude one holds a shell (`leaf_command`): a reading lineage passes no endpoint.
 
         `timeout_context` only labels the `leaf_timeout` event with the node/step/substep the
         leaf belongs to (`spawn_leaf` itself has no access to them). It never changes what is
@@ -4436,7 +4459,7 @@ class Conductor:
         timeout_name = timeout_name or LEAF_TIMEOUT_ENV_BOUND_NAME
         argv = self.leaf_command(
             entry, session_id=session_id, resume_session_id=resume_session_id,
-            mcp_config_json=mcp_config_json, reading=reading)
+            mcp_config_json=mcp_config_json, reading=reading, shell=shell)
         # Wrap the leaf in the bwrap sandbox that record-launch already built (no checkout
         # in it at all — an empty tmpfs at repo_root, issue #227 — and only the leaf's own
         # scratch roots under it writable).
@@ -5460,7 +5483,7 @@ class Conductor:
 
         Since Z4 (issue #171) that is one field: the TOOLS the leaf was launched with. The
         `--setting-sources` layer choice and the `.mcp.json` server set went with the agentic
-        leaf — a workshop leaf takes `--restricted` (no settings file; issue #453),
+        leaf — a workshop leaf takes `--restricted` or `--setting-sources ""` (no settings file),
         `--strict-mcp-config`, `--disable-slash-commands` and its kind's `--tools` allowlist.
         The constants are not recorded per launch: they are `workshop_leaf_flags`', whose
         goldens in the suite are the record, and `repo_revision` names the set.
@@ -5506,10 +5529,11 @@ class Conductor:
         # per-child output schema here before), so the id is for the argv alone.
         # The KIND of a workshop launch is its request's pair (a judging pair reads; issue #534
         # step 3), never the entry, which names no pair.
-        from tools.leaf_contract import is_workshop_reading_pair
-        reading = is_workshop_reading_pair(request.get("step"), request.get("substep"))
+        from tools.leaf_contract import is_workshop_reading_pair, is_workshop_shell_pair
+        pair = (request.get("step"), request.get("substep"))
         argv = self.leaf_command(entry, session_id=child_arid, mcp_config_json=mcp_config_json,
-                                 reading=reading)
+                                 reading=is_workshop_reading_pair(*pair),
+                                 shell=is_workshop_shell_pair(*pair))
         surface: dict[str, Any] = {}
         if "--tools" in argv:
             surface["claude_tools"] = _variadic_values(argv, "--tools")
@@ -5590,62 +5614,48 @@ class Conductor:
         return facts
 
     def _write_dependency_graph(self, refs: NodeRefs) -> dict[str, str] | None:
-        """Author `<ir_ref>/dependency_graph.json` host-side at Compile phase start.
+        """Author `<interface_ref>/dependency_graph.json` host-side at Compile phase start.
 
         The derived dependency graph — `all_nodes` (each with `topo_level`) and
         `transitive_deps` (each with `via`) — is a pure function of `deps.yaml` +
         `spec_catalog.yaml` (`tools.dependency_graph.build_dependency_graph`), so
-        the conductor authors it deterministically instead of trusting the
-        compile.generate LLM (which could mutate topo_level, drop a transitive
-        edge, or diverge the closure from deps.yaml). Sister of `_write_lineage`
-        / `_write_makefile` — a host-author precedent. The IR retains only the
-        low-mutation directly-read `direct_deps` (with the semantic `operations`);
-        the sidecar carries NO `operations`. The sidecar lives under `<ir_ref>/`
-        (a leaf-non-writable managed path, like `compile_static_meta.json`), so it
-        is authored host-side, not by any compile leaf.
+        the conductor authors it deterministically. `interface.yaml` holds the
+        `direct_deps` (with their `operations`); the sidecar carries NO
+        `operations`. TestContract copies it into `<ir_ref>/`
+        (`_copy_interface_sidecars`), where the later phases read it.
 
         Returns the builder's `{reason, detail}` error dict on failure (deps.yaml
         / catalog structurally broken — fail-closed, NO partial sidecar written),
-        else None. Called only for the compile phase (the only phase whose
-        producer is the IR)."""
+        else None. Called only for the compile phase."""
         from tools.dependency_graph import build_dependency_graph
         graph, err = build_dependency_graph(
             self.repo_root, target_spec_ref=refs.spec_path,
             target_node_key=refs.node_key)
         if err is not None:
             return err
-        path = self.repo_root / refs.ir_ref / "dependency_graph.json"
+        path = self.repo_root / refs.interface_ref / "dependency_graph.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return None
 
-    def _write_dependency_surface(self, refs: NodeRefs) -> list[dict[str, Any]]:
-        """Author `<ir_ref>/dependency_surface.json` host-side at Compile start: for each direct
-        dependency a consumer calls (a `component` or a `problem`), its published operation NAME
-        surface (`published_operations` + a `source`
-        tag), resolved from the dep's certified IR public_api (the L1 pin), and — for a resolved
-        dependency — that IR's `module_parameters` / `interfaces` / `signatures` verbatim under
+    def _write_dependency_surface(self, refs: NodeRefs) -> None:
+        """Author `<interface_ref>/dependency_surface.json` host-side at Compile start: for each
+        direct dependency a consumer calls (a `component` or a `problem`), its published operation
+        NAME surface (`published_operations` + a `source`
+        tag), resolved from the dep's certified interface, and — for a resolved
+        dependency — that interface's `module_parameters` / `interfaces` / `signatures` verbatim under
         `public_api` (issue #486), which the producer is shown and the reviewer reads in the file.
 
-        The consumer IR does not exist yet at compile start, so the direct-dep set is read from the
-        just-authored `dependency_graph.json` (a pure function of deps.yaml + spec_catalog.yaml),
-        NOT from a not-yet-existing consumer IR. Two consumers read this ONE snapshot: the
-        compile.generate leaf is SHOWN the catalog (so it transcribes real op names into its
-        public_api + dep operations), and the deterministic L3 membership gate
-        (`_validate_component_dep_operations_membership`) checks the authored dep operations against
-        the SAME file — pinning prompt and gate to one snapshot, TOCTOU-free across a mid-phase dep
-        re-cert. Sibling of `_write_dependency_graph`; the sidecar lives under `<ir_ref>/` (a
-        leaf-non-writable managed path). Overwritten each compile attempt, so it never stales.
-
-        Returns the resolved surface list (also written) so run_phase can thread it into the
-        compile.generate launch payload without re-reading. The graph is the one
-        `_write_dependency_graph` wrote just before (or the phase already failed closed), and the
-        node's library declarations were decided by the driver before any phase, so neither read
-        is guarded: an error here escapes `run_phase` as a host error. An unresolvable dep yields
-        an `unresolved` entry. Called only for the compile phase (whose producer is the IR)."""
+        The direct-dep set is read from the just-authored `dependency_graph.json`. The
+        test_contract.generate leaf is SHOWN this catalog and the test_contract.verify reviewer
+        reads the file: one snapshot, copied into `<ir_ref>/` by `_copy_interface_sidecars`. The
+        graph is the one `_write_dependency_graph` wrote just before (or the phase already failed
+        closed), and the node's library declarations were decided by the driver before any phase,
+        so neither read is guarded: an error here escapes `run_phase` as a host error. An
+        unresolvable dep yields an `unresolved` entry. Called only for the compile phase."""
         from tools.orchestration_runtime import _resolve_component_dep_surface
-        graph_path = self.repo_root / refs.ir_ref / "dependency_graph.json"
+        graph_path = self.repo_root / refs.interface_ref / "dependency_graph.json"
         graph = json.loads(graph_path.read_text(encoding="utf-8"))
         surface = _resolve_component_dep_surface(self.repo_root, refs.node_key, graph)
         doc: dict[str, Any] = {
@@ -5661,11 +5671,21 @@ class Conductor:
         if declared:
             doc["libraries"] = [{"library_id": d.library_id, "modules": list(d.modules),
                                  "procedures": list(d.procedures)} for d in declared]
-        path = self.repo_root / refs.ir_ref / "dependency_surface.json"
+        path = self.repo_root / refs.interface_ref / "dependency_surface.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        return surface
+
+    def _copy_interface_sidecars(self, refs: NodeRefs) -> list[dict[str, Any]]:
+        """Copy Compile's two sidecars into `<ir_ref>/` at TestContract start, where every later
+        reader looks for them, and return the dependency surface's entries for the
+        test_contract.generate launch."""
+        ir_dir = self.repo_root / refs.ir_ref
+        ir_dir.mkdir(parents=True, exist_ok=True)
+        for name in ("dependency_graph.json", "dependency_surface.json"):
+            shutil.copyfile(self.repo_root / refs.interface_ref / name, ir_dir / name)
+        surface = json.loads((ir_dir / "dependency_surface.json").read_text(encoding="utf-8"))
+        return list(surface["dependencies"])
 
     def _read_toolchain(self, refs: NodeRefs) -> dict[str, str]:
         """The target's toolchain fields every host-side author shares: `language`,
@@ -5726,7 +5746,7 @@ class Conductor:
 
     def _leaf_language(self, phase: str) -> str:
         """The language a pure launch of `phase` composes its template for: the target's, on
-        the phase that renders language rules (`generate`). Compile is target-free (issue #284)
+        the phase that renders language rules (`generate`). TestContract is target-free (issue #284)
         and Validate runs no leaf but its diagnostician, so neither is told one."""
         return str(self.target.toolchain["language"]) if phase == "generate" else ""
 
@@ -5857,7 +5877,7 @@ class Conductor:
         """`_bundle_shape` for the phase that has one, None otherwise.
 
         Only GENERATE produces a bundle. Asking the shape of a `compile` substep would read an
-        IR that `compile.generate` has not authored yet, and a `validate` one would read it for
+        IR that `test_contract.generate` has not authored yet, and a `validate` one would read it for
         an answer no `validate` spec consults — so the question is not asked at all there."""
         return self._bundle_shape(refs) if phase == "generate" else None
 
@@ -5919,23 +5939,23 @@ class Conductor:
         live fall-through, is the `harness` shape (bundle v1.1.0's `runner` role). The remaining
         None answers — a toolchain the neutral core writes no control file for, a language with
         no bundle backend — do not reach a run either (spec-input rejects the dep count and the
-        compile.static toolchain gate rejects the backend), so this is a FAIL-SAFE for a
+        test_contract.static toolchain gate rejects the backend), so this is a FAIL-SAFE for a
         hand-crafted IR rather than a live branch.
 
-        The two COMPILE pairs (Z1, issue #168) carry NO shape condition, deliberately: the Compile
-        contract does not depend on the node kind, and at `compile.generate` time no IR exists, so
+        The two COMPILE pairs (Z1, issue #168) carry NO shape condition, deliberately: the TestContract
+        contract does not depend on the node kind, and at `test_contract.generate` time no IR exists, so
         `_conductor_authors_makefile` / `_conductor_authors_runner` (both of which READ the IR)
-        cannot be evaluated. An `infrastructure` node's Compile therefore goes pure too — the
+        cannot be evaluated. An `infrastructure` node's TestContract therefore goes pure too — the
         Generate-side carve-out (#169) is a separate question.
 
-        Four LLM substeps go pure: `(compile, generate)` (the IR producer, Z1) and
-        `(compile, verify)` (the IR reviewer, Z1); `(generate, generate)` (the CodegenBundle
+        Four LLM substeps go pure: `(test_contract, generate)` (the IR producer, Z1) and
+        `(test_contract, verify)` (the IR reviewer, Z1); `(generate, generate)` (the CodegenBundle
         producer, M-C) and `(generate, verify)` (the verdict reviewer, M-D) on a node with a
         bundle shape. The fifth, `(validate, judge)` (the semantic reviewer, Z3), went with the
         substep in issue #724 PR-2. Each pair is dispatched to its own loop in `run_substep`.
-        Deterministic substeps (compile.static, generate.gate) are never pure —
+        Deterministic substeps (test_contract.static, generate.gate) are never pure —
         they run in-process regardless."""
-        if (phase, substep) in (("compile", "generate"), ("compile", "verify")):
+        if (phase, substep) in (("test_contract", "generate"), ("test_contract", "verify")):
             return True
         if (phase, substep) not in (("generate", "generate"), ("generate", "verify")):
             return False
@@ -5948,7 +5968,7 @@ class Conductor:
         `<harness>_model.f90` Build stages/links (`_certified_model_source`, the harness's
         SELECTED certified Generate output under its derivation key) and the IR
         `public_api.signatures` that source was certified against (`_certified_ir_dir`, its
-        selected certified Compile output) — runs the signature pin (`assert_harness_pin`),
+        selected certified TestContract output) — runs the signature pin (`assert_harness_pin`),
         then renders the runner from the IR alone (`render_runner`). The two selections are
         one generation by construction: the source's generate key binds the selected IR's
         output hash, so the IR the pin reads is byte-identical to the IR the source was
@@ -6017,8 +6037,7 @@ class Conductor:
         harness_ir = _read_yaml(harness_ir_dir / "spec.ir.yaml") or {}
         pub = harness_ir.get("public_api") if isinstance(harness_ir, dict) else None
         harness_signatures: Any = pub.get("signatures") if isinstance(pub, dict) else None
-        # "Usable" mirrors both assert_harness_pin's ir_iface build AND the validator's
-        # non-empty-field rule (_validate_ir_signatures_against_section51): at least one entry
+        # "Usable" mirrors assert_harness_pin's ir_iface build: at least one entry
         # with a NON-BLANK str `symbol` and a NON-EMPTY mapping `signature` (the language-neutral
         # structured form — Objective B; a blank/absent field is malformed under that contract, not
         # a real signature). A missing / empty / all-malformed list is an incomplete certified
@@ -6065,7 +6084,7 @@ class Conductor:
         node for the run's target (`orchestration_runtime.pipeline_closure_nodes`).
 
         That is the target's harness (issue #284 — the harness is the target's, and the
-        target-free Compile's graph no longer carries it), then the closure sidecar's
+        target-free TestContract's graph no longer carries it), then the closure sidecar's
         `all_nodes` (the conductor-authored derived graph; see `_write_dependency_graph`) minus
         the node itself, ordered by `topo_level` ascending (deepest deps, which provide modules
         the shallower ones `use`, compile first). Reading the sidecar's `all_nodes` directly
@@ -6171,7 +6190,7 @@ class Conductor:
         """A dependency block (the IR's `dependency`, or the closure sidecar) as this node's
         pipeline sees it for the run's target: the target's harness added as a direct
         dependency (`orchestration_runtime.with_target_harness`, issue #284). The one call every
-        conductor reader of a node's post-Compile dependency SET goes through — `lineage.json`,
+        conductor reader of a node's post-TestContract dependency SET goes through — `lineage.json`,
         `binary_meta.dependency_check`, the pre-spawn DAG readiness check
         (`_judge_pre_spawn_dag_block`), the derived `aggregate_verdict`.
         The launch gate resolved the target's harness before any phase."""
@@ -6294,7 +6313,7 @@ class Conductor:
         calling interface, the cases and the I/O contract (issue #724 change 1). History: a pure-5
         interim carve-out once inlined controlled_spec.md here; it was removed at pure-10, when
         the IR was made the sole algorithm carrier behind the lowering rule and the
-        `Compile.static` local-op lowering presence floor. #724 measured that an IR-only
+        `TestContract.static` local-op lowering presence floor. #724 measured that an IR-only
         producer and an IR-relative review let a guard-ordering defect through and rejected most
         correct sources, and reversed the removal; the IR's `algorithm` section, the rule and the
         floor then left with issue #737.
@@ -6347,7 +6366,7 @@ class Conductor:
         producer's template rule calls OBLIGATIONS; the lowering decisions over it (parallel
         scope, layout, fusion, tiling, vectorization) are the producer's own, written into the
         bundle's `target_lowering_plan` (issue #284 — until R4-a PR-3 the IR's `impl_defaults`
-        carried them as a Compile-authored knob layer, and this rendered the two together). The
+        carried them as a TestContract-authored knob layer, and this rendered the two together). The
         profile's hash is in the generate key (`phase_derivation_inputs`), so a profile edit
         re-derives."""
         return json.dumps(self.target.doc, indent=2, ensure_ascii=False)
@@ -6604,7 +6623,7 @@ class Conductor:
         """Render the node's published-surface header from its IR `public_api` into `src/`, for a
         language that declares `interface_header` (issue #289, R4-b PR-4). Host-authored like the
         build control file: the leaf declares no part of the surface, it defines it. A surface the language
-        cannot lower raises, as a host precondition — the §5.1 pin at Compile already refused such
+        cannot lower raises, as a host precondition — the §5.1 check at Compile already refused such
         an IR in every language that declares `signatures`, so reaching here with one is a host
         fault."""
         header = self._interface_header_text(refs)
@@ -6695,12 +6714,12 @@ class Conductor:
         path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     # --- Z1 pure-function IR producer / reviewer (issue #168) -----------------
-    # The pure `compile.generate` producer returns one IR document and the pure `compile.verify`
+    # The pure `test_contract.generate` producer returns one IR document and the pure `test_contract.verify`
     # reviewer returns one verify verdict; the host inlines the closed context, validates the
     # document's SHAPE, and writes `spec.ir.yaml` / `ir_meta.json` itself after the child window
-    # closes. The MEANING of the IR is judged by the existing deterministic `Compile.static` gate
+    # closes. The MEANING of the IR is judged by the existing deterministic `TestContract.static` gate
     # (which already routes its own violations back to `(compile, reuse)`), so nothing here
-    # re-runs `--stage compile`.
+    # re-runs `--stage test_contract`.
 
     # The sentinel's WORDING is not pinned, deliberately: the test that observes it compares
     # against this constant rather than transcribing it, so a reworded sentence is not a
@@ -6799,7 +6818,7 @@ class Conductor:
         sidecar pinned — the same fact resolved twice, by two rules.
 
         A profile the catalog does not resolve, or whose `controlled_spec.md` is missing, never
-        reaches here: the Compile derivation hashes each adopted profile's spec files at phase
+        reaches here: the TestContract derivation hashes each adopted profile's spec files at phase
         start and fails the phase closed first. Any read error here (a file that exists and does
         not decode) propagates, and the caller turns it into `pure_context_assembly_failed`. The
         sentinel keeps the value a NON-EMPTY string, which the launch validator requires of
@@ -6834,8 +6853,8 @@ class Conductor:
                                     "does not resolve it to a controlled spec)"))
         return "\n\n".join(sections)
 
-    def _build_leaf_compile_context(self, refs: NodeRefs) -> dict[str, str]:
-        """Assemble the closed context a pure `compile.generate` producer sees, each value a plain
+    def _build_leaf_test_contract_context(self, refs: NodeRefs) -> dict[str, str]:
+        """Assemble the closed context a pure `test_contract.generate` producer sees, each value a plain
         string the renderer data-fences.
 
         EVERY read here RAISES on a missing or undecodable file — the three NODE artifacts
@@ -6846,7 +6865,7 @@ class Conductor:
         document, a repository document and a host-derived sidecar are all things a producer
         retry cannot repair.
 
-        Nothing here names a target (issue #284): Compile is target-free, so the admissible-
+        Nothing here names a target (issue #284): TestContract is target-free, so the admissible-
         toolchain document and the `impl_defaults` knob-name schema this context carried until
         R4-a PR-3 are gone with the IR section they governed. The host-rendered driver calls the
         published operations from the IR's `drive` block, and the phase contract states that block
@@ -6874,19 +6893,22 @@ class Conductor:
             "dependency_graph_document": self._leaf_repo_document(
                 f"{refs.ir_ref}/dependency_graph.json", "dependency_graph"),
             "profile_spec_document": self._leaf_profile_spec_document(refs),
+            # The sections of the IR the host composed, which the author's own build on.
+            "interface_document": self._leaf_node_document(
+                f"{refs.interface_ref}/interface.yaml", "interface"),
             # The phase contract is four files (issue #750 PR-3): the producer is seeded all four.
             "phase_contract_document": self._leaf_framework_document(
-                WORKFLOW_PHASE_DOC_BY_STEP["compile"], "phase_contract"),
+                WORKFLOW_PHASE_DOC_BY_STEP["test_contract"], "phase_contract"),
             "ir_schema_document": self._leaf_framework_document(
-                "docs/workflow/phases/phase_01_compile_ir_schema.md", "ir_schema"),
-            "compile_gates_document": self._leaf_framework_document(
-                "docs/workflow/phases/phase_01_compile_gates.md", "compile_gates"),
-            "compile_verify_contract_document": self._leaf_framework_document(
-                "docs/workflow/phases/phase_01_compile_verify.md", "compile_verify_contract"),
+                "docs/workflow/phases/phase_01_test_contract_ir_schema.md", "ir_schema"),
+            "test_contract_gates_document": self._leaf_framework_document(
+                "docs/workflow/phases/phase_01_test_contract_gates.md", "test_contract_gates"),
+            "test_contract_verify_contract_document": self._leaf_framework_document(
+                "docs/workflow/phases/phase_01_test_contract_verify.md", "test_contract_verify_contract"),
         }
 
-    def _build_leaf_compile_verify_context(self, refs: NodeRefs) -> dict[str, str]:
-        """Assemble the closed context a pure `compile.verify` reviewer sees.
+    def _build_leaf_test_contract_verify_context(self, refs: NodeRefs) -> dict[str, str]:
+        """Assemble the closed context a pure `test_contract.verify` reviewer sees.
 
         It reads the IR under review and the host-resolved published surface — operation names and
         each dependency's `public_api` ABI (which the
@@ -6903,6 +6925,8 @@ class Conductor:
                 f"{refs.spec_path}/tests.md", "tests"),
             "deps_document": self._leaf_node_document(
                 f"{refs.spec_path}/deps.yaml", "deps"),
+            "interface_document": self._leaf_node_document(
+                f"{refs.interface_ref}/interface.yaml", "interface"),
             "ir_document": self._leaf_node_document(
                 f"{refs.ir_ref}/spec.ir.yaml", "ir"),
             "dependency_surface_document": self._leaf_node_document(
@@ -6911,17 +6935,19 @@ class Conductor:
             # reviewer's own part. Not the producer's part and not the gates', which ran
             # before this leaf was launched.
             "ir_schema_document": self._leaf_framework_document(
-                "docs/workflow/phases/phase_01_compile_ir_schema.md", "ir_schema"),
-            "compile_verify_contract_document": self._leaf_framework_document(
-                "docs/workflow/phases/phase_01_compile_verify.md", "compile_verify_contract"),
+                "docs/workflow/phases/phase_01_test_contract_ir_schema.md", "ir_schema"),
+            "test_contract_verify_contract_document": self._leaf_framework_document(
+                "docs/workflow/phases/phase_01_test_contract_verify.md", "test_contract_verify_contract"),
         }
 
-    #: The IR sections every node's document must carry, and the one more a node that publishes
-    #: a surface must carry. This is a SHAPE floor for the bounded document repair, NOT the
-    #: schema: `Compile.static` is the single semantic gate and owns every field inside them.
-    _LEAF_IR_REQUIRED_SECTIONS: tuple[str, ...] = (
-        "schema_version", "meta", "case", "io_contract", "dependency")
-    #: Top-level sections an IR must NOT carry, each with the reason the refusal states.
+    #: The sections every node's document must carry. This is a SHAPE floor for the bounded
+    #: document repair, NOT the schema: `TestContract.static` is the single semantic gate and
+    #: owns every field inside them.
+    _LEAF_IR_REQUIRED_SECTIONS: tuple[str, ...] = ("schema_version", "case", "io_contract")
+    #: Top-level sections a producer's document must NOT carry, each with the reason the refusal
+    #: states. The host composes `meta`, `dependency` and `public_api` from the spec
+    #: (`interface_contract.INTERFACE_SECTIONS`, issue #816) and merges them in, so an authored
+    #: one would be dropped in silence.
     #: `impl_defaults` held the target (toolchain, hardware class, parallel model) and the
     #: lowering knobs until R4-a PR-3 (issue #284). `algorithm` restated the `Controlled Spec`'s
     #: algorithm until issue #737; `Generate` reads it from `controlled_spec.md`, and no gate or
@@ -6936,29 +6962,28 @@ class Conductor:
             "target profile, and the lowering choices are made at Generate"),
         "algorithm": (
             "the IR restates no algorithm — the next phase reads it from the controlled spec"),
+        **{section: "the host composes this section from the spec (`interface.yaml`)"
+           for section in INTERFACE_SECTIONS},
     }
-    _LEAF_IR_PUBLIC_API_KINDS: frozenset[str] = frozenset(
-        {"problem", "component", "infrastructure"})
 
-    def _leaf_ir_document_violations(self, refs: NodeRefs,
+    def _leaf_ir_document_violations(self, _refs: NodeRefs,
                                      doc: Any) -> tuple[str, str] | None:
         """Validate the SHAPE of a producer's IR document. Returns None when clean, else
         `(failure_category, findings_text)` for the bounded repair / the per-attempt record.
 
         Deliberately shallow. The document's meaning — every section's schema, the dependency
         cross-check, the published-surface pin, the per-test predicate set — is judged by the
-        deterministic `Compile.static` gate that runs immediately after this substep, and its
-        `compile_static_violation` already reopens `(compile, reuse)` with the gate's own excerpt.
+        deterministic `TestContract.static` gate that runs immediately after this substep, and its
+        `test_contract_static_violation` already reopens `(test_contract, reuse)` with the gate's own excerpt.
         Repeating any of it here would be a second gate with a second opinion.
 
         What IS checked is what the host cannot recover from: the two-key envelope, the
         declaration's type, the presence of the top-level sections (so a document missing half the
-        IR is one cheap warm repair turn rather than a phase reopen), and that the object survives
-        the host's own serialize/parse round trip. The node's kind is taken from `refs`, never from
-        the document's own `meta.spec_kind`: a leaf that chose its own key requirement would be
-        choosing which floor it is held to."""
+        IR is one cheap warm repair turn rather than a phase reopen), that no section the host
+        writes is in it, and that the object survives the host's own serialize/parse round
+        trip."""
         if not isinstance(doc, dict):
-            return (COMPILE_IR_DOCUMENT_VIOLATION, "the reply is not a JSON object")
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION, "the reply is not a JSON object")
         extra = sorted(set(doc) - {"ir", "compile_fail"})
         missing = sorted({"ir", "compile_fail"} - set(doc))
         if extra or missing:
@@ -6967,7 +6992,7 @@ class Conductor:
                 clauses.append(f"missing top-level key(s): {', '.join(missing)}")
             if extra:
                 clauses.append(f"unexpected top-level key(s): {', '.join(extra)}")
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     ("the document must carry EXACTLY the keys `ir` and `compile_fail`; "
                      + "; ".join(clauses)))
         declaration = doc.get("compile_fail")
@@ -6976,106 +7001,38 @@ class Conductor:
             # there is no IR, so a reply that also carries one has given both answers, and taking
             # either would discard what the leaf meant by the other.
             if doc.get("ir") is not None:
-                return (COMPILE_IR_DOCUMENT_VIOLATION,
+                return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                         ("the document carries both an `ir` and a `compile_fail`, and they are "
                          "two different answers: return the IR with `compile_fail` null, or "
                          "declare with `ir` null"))
             return self._compile_fail_violation(declaration)
         ir = doc.get("ir")
         if not isinstance(ir, dict):
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     ("`ir` must be a JSON object holding the IR's top-level sections; got "
                      f"{type(ir).__name__}"))
-        kind = refs.node_key.partition("@")[0].partition("/")[0].strip()
-        required = list(self._LEAF_IR_REQUIRED_SECTIONS)
-        if kind in self._LEAF_IR_PUBLIC_API_KINDS:
-            required.append("public_api")
-        absent = [k for k in required if k not in ir]
+        absent = [k for k in self._LEAF_IR_REQUIRED_SECTIONS if k not in ir]
         if absent:
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
-                    (f"`ir` is missing the required top-level section(s): {', '.join(absent)} "
-                     f"(this node's kind is {kind!r})"))
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
+                    f"`ir` is missing the required top-level section(s): {', '.join(absent)}")
         forbidden = [k for k in self._LEAF_IR_FORBIDDEN_SECTIONS if k in ir]
         if forbidden:
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     "; ".join(
-                        f"`ir` carries the top-level section `{k}`, which an IR no longer has: "
+                        f"`ir` carries the top-level section `{k}`, which is not yours to write: "
                         f"{self._LEAF_IR_FORBIDDEN_SECTIONS[k]}. Remove the section."
                         for k in forbidden))
-        # The document's SELF-DECLARED kind must equal the node's real one. `meta.spec_kind` is
-        # not a description the later gates ignore: `--stage compile`'s published-surface gate
-        # (`_validate_published_surface`) resolves the kind from THIS field and returns without
-        # checking anything when it is not one of the kinds that publish a surface — so a
-        # `component` document declaring `problem` is a `component` whose entire §5 / §5.1
-        # transcription goes unchecked, and the next phase's own resolver (which reads the
-        # node_key instead) then fail-closes with a finding it routes to a substep that cannot
-        # edit the IR. The key requirement above is decided from `refs` for exactly this reason;
-        # deciding it there and leaving the VALUE leaf-chosen closes half a door.
-        declared_kind = ((ir.get("meta") or {}).get("spec_kind")
-                         if isinstance(ir.get("meta"), dict) else None)
-        if str(declared_kind or "").strip() != kind:
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
-                    (f"`ir.meta.spec_kind` must be this node's own kind {kind!r}; got "
-                     f"{declared_kind!r}. It selects which deterministic gates apply, so a "
-                     f"value other than the node's own turns those gates off rather than "
-                     f"describing the node."))
-        # The node's key, the same way: `Compile.static` reads the IR's own
-        # `dependency.node_key` as the node whose closure it checks
-        # (`_validate_compile_dependency_consistency`, and `_dependency_expected_node_keys`
-        # where the sidecar's `all_nodes` is absent), so a key the leaf chose, or omitted,
-        # would choose what that gate compares. The dependency section must carry this node's
-        # key; `meta` may omit it, and must not disagree. (The two gates that once also selected
-        # on it, the multi-dimensional state contract and the local-operation lowering floor,
-        # left with the IR's `algorithm` section, issue #737.)
-        dep_key = (ir.get("dependency") or {}).get("node_key") \
-            if isinstance(ir.get("dependency"), dict) else None
-        meta_key = (ir.get("meta") or {}).get("node_key") \
-            if isinstance(ir.get("meta"), dict) else None
-        if dep_key != refs.node_key or (meta_key is not None and meta_key != refs.node_key):
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
-                    (f"`ir.dependency.node_key` (and `ir.meta.node_key`, when present) must be "
-                     f"this node's own key {refs.node_key!r}, verbatim; got "
-                     f"dependency.node_key={dep_key!r}, meta.node_key={meta_key!r}. It selects "
-                     f"which deterministic gates apply, so another value turns gates off "
-                     f"rather than describing the node."))
-        # `meta.source_refs` names the documents every later gate reads the node's tests and
-        # contract through (`Compile.static`'s per-test coverage reads `tests.md` from
-        # `source_refs.tests`), so it is the host's fact, not the leaf's: a ref naming another
-        # file — a cut-down copy in a workshop leaf's tree, another node's `tests.md` — would
-        # have the gates judge the IR against a test set the leaf chose. Each ref present must
-        # be the node's own spec document, spelled as the phase contract's schema spells it. An
-        # absent `tests` or `controlled_spec` ref is `Compile.static`'s finding; nothing reads
-        # `deps` today, so its absence is no one's.
-        own_refs = {name: f"{refs.spec_path}/{name}{suffix}"
-                    for name, suffix in (("controlled_spec", ".md"), ("tests", ".md"),
-                                         ("deps", ".yaml"))}
-        meta = ir.get("meta")
-        source_refs = meta.get("source_refs") if isinstance(meta, dict) else None
-        if source_refs is not None:
-            if not isinstance(source_refs, dict):
-                return (COMPILE_IR_DOCUMENT_VIOLATION,
-                        (f"`ir.meta.source_refs` must be a mapping of {sorted(own_refs)} to this "
-                         f"node's spec documents; got {type(source_refs).__name__}"))
-            wrong = {name: source_refs[name] for name, want in own_refs.items()
-                     if name in source_refs and source_refs[name] != want}
-            if wrong:
-                return (COMPILE_IR_DOCUMENT_VIOLATION,
-                        ("`ir.meta.source_refs` must name this node's own spec documents, "
-                         "exactly: " + ", ".join(f"`{n}: {own_refs[n]}`" for n in sorted(wrong))
-                         + f"; got {wrong!r}. Every later gate reads the node's tests and "
-                         "contract through these refs, so a ref to any other file — a copy, "
-                         "another node's — is refused."))
         # The host serializes `ir` itself, so a value the serializer cannot express — or one that
         # does not survive the round trip — must fail here as a repairable document defect rather
         # than at the host write, where it would be mis-routed as a transport fail_closed.
         try:
             round_tripped = yaml.safe_load(self._leaf_ir_yaml(ir))
         except Exception as exc:  # noqa: BLE001 — any serializer/parser refusal is the finding
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     ("`ir` cannot be serialized as the IR document the host writes "
                      f"({type(exc).__name__}: {exc}); re-emit it using plain JSON values only"))
         if round_tripped != ir:
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     ("`ir` does not survive the host's serialize/parse round trip unchanged; "
                      "re-emit it using plain JSON values only (no value whose text form re-reads "
                      "as a different type)"))
@@ -7084,13 +7041,13 @@ class Conductor:
     @staticmethod
     def _compile_fail_inputs() -> tuple[str, ...]:
         """The names a `compile_fail` declaration may give as its `input`: the documents the host
-        seeds for `compile.generate` (`PURE_CONTEXT_REQUIRED_KEYS`'s keys, `_document` dropped)
+        seeds for `test_contract.generate` (`PURE_CONTEXT_REQUIRED_KEYS`'s keys, `_document` dropped)
         plus `published_operations`, the `<dependency_facts>` catalog the renderer appends. The
         list is defined here and nowhere else; the template's enumeration is coupled to it by
         `test_leaf_compile`. (The `verification` part of issue #526, whose admissible set
         was narrower, went with the part split in issue #534 PR-J4-b.)"""
         from tools.orchestration_runtime import PURE_CONTEXT_REQUIRED_KEYS
-        keys = PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]
+        keys = PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")]
         return tuple(k.removesuffix("_document") for k in keys) + ("published_operations",)
 
     @classmethod
@@ -7117,24 +7074,24 @@ class Conductor:
             "under an input's name — a declaration tells the operator the named input is "
             "defective, and sends them to repair it. There is no third answer")
         if not isinstance(value, dict):
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     f"{finding}; got {type(value).__name__}")
         if set(value) != {"input", "where", "what"}:
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     f"{finding}; got the key(s) {', '.join(sorted(map(str, value))) or 'none'}")
         if value.get("input") not in admissible:
-            return (COMPILE_IR_DOCUMENT_VIOLATION,
+            return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     f"{finding}; got `input` {value.get('input')!r}")
         for key in ("where", "what"):
             text = value.get(key)
             if not (isinstance(text, str) and text.strip()):
-                return (COMPILE_IR_DOCUMENT_VIOLATION,
+                return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                         f"{finding}; `{key}` is empty or not a string")
         return None
 
     @staticmethod
     def _leaf_ir_declared_fail(doc: dict[str, Any]) -> str | None:
-        """The producer's own `Compile fail` declaration as the one-line reason the host records
+        """The producer's own `TestContract fail` declaration as the one-line reason the host records
         (`<input> <where>: <what>`), or None. Read only from an already shape-validated
         document, so the type is settled."""
         declaration = doc.get("compile_fail")
@@ -7150,10 +7107,17 @@ class Conductor:
         that was checked is the thing that lands."""
         return yaml.safe_dump(ir, sort_keys=False, allow_unicode=True, width=120)
 
+    def _merged_ir_yaml(self, refs: NodeRefs) -> Callable[[dict[str, Any]], str]:
+        """A producer's `ir` object -> the IR's text: the node's interface merged in. Shared by
+        the write and by `check_ir`, so the IR the operation checks is the one that lands."""
+        interface = load_interface(self.repo_root / refs.interface_ref / "interface.yaml")
+        return lambda ir: self._leaf_ir_yaml(merge_ir(interface, ir))
+
     def _write_leaf_ir_artifacts(self, refs: NodeRefs, doc: dict[str, Any], *,
                                  attempts: int) -> None:
         """Write an accepted IR document's artifacts host-side, AFTER the producer's child window
-        closes: `<ir_ref>/spec.ir.yaml` (the serialized `ir` object) and `<ir_ref>/ir_meta.json`
+        closes: `<ir_ref>/spec.ir.yaml` (the node's interface merged with the `ir` object,
+        `interface_contract.merge_ir`) and `<ir_ref>/ir_meta.json`
         (the stage meta the contract fixes). The host holds every path and runs unconfined, so
         these writes are not leaf-attributed.
 
@@ -7163,13 +7127,14 @@ class Conductor:
         looked. The reviewer re-authors this file with its verdict (`_write_verify_ir_meta`)."""
         ir_dir = self.repo_root / refs.ir_ref
         ir_dir.mkdir(parents=True, exist_ok=True)
-        (ir_dir / "spec.ir.yaml").write_text(self._leaf_ir_yaml(doc["ir"]), encoding="utf-8")
+        (ir_dir / "spec.ir.yaml").write_text(
+            self._merged_ir_yaml(refs)(doc["ir"]), encoding="utf-8")
         self._write_ir_meta(refs, verification_status="pending", last_fail_reason=None,
                             issue_severity=None, attempts=attempts)
 
     def _write_declared_compile_fail(self, refs: NodeRefs, reason: str, *,
                                      attempts: int) -> None:
-        """Project a producer's `Compile fail` declaration onto `ir_meta.json`, and write NO
+        """Project a producer's `TestContract fail` declaration onto `ir_meta.json`, and write NO
         `spec.ir.yaml`: the leaf said the phase cannot be completed, so there is no IR.
 
         No stale IR can be left looking fresh here, and the reason is the LOOP rather than the
@@ -7223,7 +7188,7 @@ class Conductor:
 
     def _write_verify_ir_meta(self, refs: NodeRefs, verdict: dict[str, Any], *,
                               attempts: int) -> None:
-        """Project a schema-valid `compile.verify` verdict onto `ir_meta.json` host-side, AFTER
+        """Project a schema-valid `test_contract.verify` verdict onto `ir_meta.json` host-side, AFTER
         the reviewer's child window closes. The twin of `_write_verify_source_meta`; `attempt_count`
         is the REVIEWER's attempt count, exactly as it is there. `last_fail_reason` is the
         verdict's reason followed by every `findings[].summary` (`verify_repair_text`; null on
@@ -7240,10 +7205,10 @@ class Conductor:
                                  failure_category: str | None, failure_excerpt: str | None,
                                  attempts: int, per_attempt: list[dict[str, Any]],
                                  leaf_mode: str = "workshop") -> None:
-        """Author `<ir_ref>/<basename>` — the per-attempt record of a pure compile substep.
+        """Author `<ir_ref>/<basename>` — the per-attempt record of a pure test_contract substep.
         Byte for byte the key set `_write_bundle_meta` / `_write_verdict_meta` author, so
         `orchestration_diagnostics._summarize_one_pure_meta` reads it unchanged. It lives beside
-        `compile_static_meta.json` and is named after its substep the same way. (`validate.judge`
+        `test_contract_static_meta.json` and is named after its substep the same way. (`validate.judge`
         passed its run-node dir as a `parent` until issue #724 PR-2 deleted it.)"""
         from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
         meta: dict[str, Any] = {
@@ -7264,13 +7229,13 @@ class Conductor:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    def _write_compile_generate_meta(self, refs: NodeRefs, **kwargs: Any) -> None:
-        """The pure `compile.generate` producer's per-attempt record (`bundle_meta.json`'s twin)."""
-        self._write_leaf_attempt_meta(refs, "compile_generate_meta.json", **kwargs)
+    def _write_test_contract_generate_meta(self, refs: NodeRefs, **kwargs: Any) -> None:
+        """The pure `test_contract.generate` producer's per-attempt record (`bundle_meta.json`'s twin)."""
+        self._write_leaf_attempt_meta(refs, "test_contract_generate_meta.json", **kwargs)
 
-    def _write_compile_verify_meta(self, refs: NodeRefs, **kwargs: Any) -> None:
-        """The pure `compile.verify` reviewer's per-attempt record (`verdict_meta.json`'s twin)."""
-        self._write_leaf_attempt_meta(refs, "compile_verify_meta.json", **kwargs)
+    def _write_test_contract_verify_meta(self, refs: NodeRefs, **kwargs: Any) -> None:
+        """The pure `test_contract.verify` reviewer's per-attempt record (`verdict_meta.json`'s twin)."""
+        self._write_leaf_attempt_meta(refs, "test_contract_verify_meta.json", **kwargs)
 
     def _node_runner_host_authored(self, refs: NodeRefs) -> bool:
         """The `runner_host_authored` stamp read off the NODE.
@@ -7300,7 +7265,7 @@ class Conductor:
         violations: Callable[[NodeRefs, dict[str, Any]], tuple[str, str] | None]
         #: (refs, accepted document) -> write the phase's artifacts, AFTER the window closes.
         write_artifacts: Callable[..., None]
-        #: The per-attempt terminal record (`bundle_meta.json` / `compile_generate_meta.json`).
+        #: The per-attempt terminal record (`bundle_meta.json` / `test_contract_generate_meta.json`).
         write_meta: Callable[..., None]
         #: The category a document that parses but cannot be UTF-8-encoded is reported under.
         schema_category: str
@@ -7368,7 +7333,7 @@ class Conductor:
         build_context: Callable[[NodeRefs], dict[str, str]]
         #: (refs, verdict) -> project the verdict onto the phase's stage meta.
         write_project_meta: Callable[..., None]
-        #: The per-attempt terminal record (`verdict_meta.json` / `compile_verify_meta.json`).
+        #: The per-attempt terminal record (`verdict_meta.json` / `test_contract_verify_meta.json`).
         write_meta: Callable[..., None]
         repair_reason: str
         attempt_failed_event: str
@@ -7419,34 +7384,34 @@ class Conductor:
 
         `shape` is the node's CodegenBundle shape (`_bundle_shape`) and is consulted only for
         `generate`, where the two shapes differ in what the leaf is shown and what it authors.
-        The compile spec is the whole IR's: a workshop `compile.generate` leaf authors the WHOLE
+        The compile spec is the whole IR's: a workshop `test_contract.generate` leaf authors the WHOLE
         IR in its tree (issue #534 step 2; the pure core/part split of issue #526 went in
         PR-J4-b)."""
         from tools import workshop_tree
         from tools.self_test import DEV_CASES_NAME
-        if phase == "compile":
+        if phase == "test_contract":
             return self._LeafProducerSpec(
-                build_context=self._build_leaf_compile_context,
+                build_context=self._build_leaf_test_contract_context,
                 violations=self._leaf_ir_document_violations,
                 write_artifacts=self._write_leaf_ir_artifacts,
-                write_meta=self._write_compile_generate_meta,
-                schema_category=COMPILE_IR_DOCUMENT_VIOLATION,
+                write_meta=self._write_test_contract_generate_meta,
+                schema_category=TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                 unencodable_findings=(
                     "the document contains characters that cannot be encoded as UTF-8 (e.g. an "
                     "unpaired surrogate); re-emit it with valid text"),
                 repair_reason="pure_ir_document_repair",
                 attempt_failed_event="pure_ir_document_attempt_failed",
                 accept_noun="IR",
-                host_write_failed_reason="pure_compile_host_write_failed",
+                host_write_failed_reason="pure_test_contract_host_write_failed",
                 wants_exemplar=False,
                 runner_host_authored=_runner_host_authored_m3c,
                 declared_fail=self._leaf_ir_declared_fail,
                 write_declared_fail=self._write_declared_compile_fail,
-                declared_fail_category=COMPILE_DECLARED_FAIL,
-                declared_fail_event="pure_compile_fail_declared",
+                declared_fail_category=TEST_CONTRACT_DECLARED_FAIL,
+                declared_fail_event="pure_test_contract_fail_declared",
                 workshop_outputs=(workshop_tree.IR_DOCUMENT_NAME,
                                   workshop_tree.COMPILE_FAIL_NAME),
-                workshop_document_seeds=self._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"],
+                workshop_document_seeds=self._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"],
                 workshop_assemble=workshop_tree.assemble_ir_document,
                 workshop_freeze_context=self._freeze_ir_check_context,
             )
@@ -7681,7 +7646,7 @@ class Conductor:
     # an agent editing a host-seeded work tree under its own lineage home, reaching its
     # substep's wrapper operations over a per-launch MCP endpoint — and the host snapshots the
     # tree into the same document contract the pure producer returns: the CodegenBundle of
-    # `generate.generate` (step 1), the `{ir, compile_fail}` document of `compile.generate`
+    # `generate.generate` (step 1), the `{ir, compile_fail}` document of `test_contract.generate`
     # (step 2). The phase half (the context, the document checks, the writers, the per-attempt
     # meta) is the pure producer's spec, unchanged, plus its workshop fields; this loop replaces
     # only "parse one reply" with "assemble the snapshot".
@@ -7702,16 +7667,17 @@ class Conductor:
             "runner_output_contract_document": "runner_output_contract.md",
             "gate_guards_document": "gate_guards.md",
         }),
-        "compile": MappingProxyType({
+        "test_contract": MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
             "tests_document": "tests.md",
             "deps_document": "deps.yaml",
             "dependency_graph_document": "dependency_graph.json",
             "profile_spec_document": "profile_spec.yaml",
-            "phase_contract_document": "phase_01_compile.md",
-            "ir_schema_document": "phase_01_compile_ir_schema.md",
-            "compile_gates_document": "phase_01_compile_gates.md",
-            "compile_verify_contract_document": "phase_01_compile_verify.md",
+            "interface_document": "interface.yaml",
+            "phase_contract_document": "phase_01_test_contract.md",
+            "ir_schema_document": "phase_01_test_contract_ir_schema.md",
+            "test_contract_gates_document": "phase_01_test_contract_gates.md",
+            "test_contract_verify_contract_document": "phase_01_test_contract_verify.md",
         }),
     }
     #: The host-composed orientation the pure template splices in, seeded as files.
@@ -8044,6 +8010,7 @@ class Conductor:
         from tools.leaf_contract import (
             _MISSING,
             ResultEnvelope,
+            is_workshop_shell_pair,
             parse_result_envelope,
             workshop_mcp_config_json,
         )
@@ -8134,7 +8101,8 @@ class Conductor:
                                  "substep": substep or "", "agent_run_id": child_arid,
                                  "leaf_mode": "workshop"},
                 timeout_seconds=timeout_seconds, timeout_name=timeout_name,
-                mcp_config_json=mcp_config_json, cancel_event=cancel, reading=reading)
+                mcp_config_json=mcp_config_json, cancel_event=cancel, reading=reading,
+                shell=is_workshop_shell_pair(phase, substep))
             self._persist_leaf_output(child_arid, proc)
         finally:
             if routes is not None:
@@ -8402,8 +8370,8 @@ class Conductor:
         """Run a PRODUCER substep as a `workshop leaf` (issue #534): the pure producer's outer
         contract — the same `spec`, `SubstepOutcome`, failure categories and routing,
         finalize-then-write order, per-attempt meta (`bundle_meta.json` /
-        `compile_generate_meta.json`), and the declared-fail third exit where the spec has one
-        — with the leaf editing a lineage's tree. `dependency_surface` is the compile producer's
+        `test_contract_generate_meta.json`), and the declared-fail third exit where the spec has one
+        — with the leaf editing a lineage's tree. `dependency_surface` is the test_contract producer's
         published-operation catalog, rendered into the tree's `DEPENDENCIES.md`.
 
         A LINEAGE is one CLI session and its tree; it starts at a cold launch (lineage id = that
@@ -9085,14 +9053,15 @@ class Conductor:
     #: and the bundle's own files (`_WORKSHOP_BUNDLE_REVIEW_MANIFEST`). A `.json` name is
     #: seeded one value per line (`_indented_json_seed`, `_workshop_reviewer_fields`).
     _WORKSHOP_REVIEWER_DOCUMENT_SEEDS: ClassVar[dict[tuple[str, str, str], Mapping[str, str]]] = {
-        ("compile", "verify", ""): MappingProxyType({
+        ("test_contract", "verify", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
             "tests_document": "tests.md",
             "deps_document": "deps.yaml",
+            "interface_document": "interface.yaml",
             "ir_document": "spec.ir.yaml",
             "dependency_surface_document": "dependency_surface.json",
-            "ir_schema_document": "phase_01_compile_ir_schema.md",
-            "compile_verify_contract_document": "phase_01_compile_verify.md",
+            "ir_schema_document": "phase_01_test_contract_ir_schema.md",
+            "test_contract_verify_contract_document": "phase_01_test_contract_verify.md",
         }),
         ("generate", "verify", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
@@ -9158,24 +9127,24 @@ class Conductor:
         `verify` (`validate.judge`, deleted in issue #724 PR-2). `shape` is the node's
         CodegenBundle shape and is consulted only for `generate.verify`, where what the reviewer
         is shown alongside the bundle differs between the two shapes."""
-        if phase == "compile":
+        if phase == "test_contract":
             return self._LeafReviewerSpec(
-                build_context=self._build_leaf_compile_verify_context,
+                build_context=self._build_leaf_test_contract_verify_context,
                 write_project_meta=self._write_verify_ir_meta,
-                write_meta=self._write_compile_verify_meta,
+                write_meta=self._write_test_contract_verify_meta,
                 repair_reason="pure_ir_verdict_repair",
                 attempt_failed_event="pure_ir_verdict_attempt_failed",
-                summary_prefix="pure_compile_verify",
-                host_write_failed_reason="pure_compile_verify_host_write_failed",
+                summary_prefix="pure_test_contract_verify",
+                host_write_failed_reason="pure_test_contract_verify_host_write_failed",
                 runner_host_authored=_runner_host_authored_m3c,
                 violations=self._verify_verdict_violations,
                 schema_category=GENERATE_VERDICT_SCHEMA_VIOLATION,
                 status_of=lambda doc: doc["verification_status"],
                 reply_of=self._verify_verdict_reply,
-                summary_of=self._verify_verdict_summary("pure_compile_verify"),
+                summary_of=self._verify_verdict_summary("pure_test_contract_verify"),
                 document_name="verify verdict",
                 **self._workshop_reviewer_fields(
-                    "compile", "verify", "", GENERATE_VERDICT_SCHEMA_VIOLATION),
+                    "test_contract", "verify", "", GENERATE_VERDICT_SCHEMA_VIOLATION),
             )
         if phase == "generate" and shape == "harness":
             return self._LeafReviewerSpec(
@@ -9963,7 +9932,7 @@ class Conductor:
             return ()
         # strip() so the case_id identity is the SAME across the runner argv (--cases) and the
         # expected per-case capture deliverable path. A non-string or blank id is dropped, as
-        # the Compile gate `_validate_case_ids` skips it; every other id has crossed that gate,
+        # the TestContract gate `_validate_case_ids` skips it; every other id has crossed that gate,
         # which refuses a token that could leave the run's capture directory.
         return tuple(sorted(
             tok for c in tcs
@@ -10038,7 +10007,7 @@ class Conductor:
         `tools/tests/test_workflow_conductor.py` had 8 failures on `origin/main` at `e64b50a`
         (`VerifyMetaSchemaWarmResumeTests` and the two
         `test_retried_judge_cannot_certify_the_dead_attempts_semantic_review`, re-hosted onto
-        `compile.verify` as `test_retried_verify_cannot_certify_the_dead_attempts_verdict` in
+        `test_contract.verify` as `test_retried_verify_cannot_certify_the_dead_attempts_verdict` in
         issue #724 PR-2) whose stubs write their metas in-process inside one tick, and they pass
         here.
 
@@ -10174,13 +10143,17 @@ class Conductor:
                 return False
             return all((self.repo_root / p).stat().st_mtime >= min_mtime for p in present)
 
-        if phase == "compile" and substep == "static":
-            # Deterministic compile gate: the conductor-authored compile_static_meta records the
-            # --stage compile verdict. A violation is
-            # status=fail with rc 0, so the substep fails here and classify_compile_static_failure
-            # routes back to compile.generate (warm resume), not transport fail_closed.
-            # compile_static_meta.json is the only freshness-gated deliverable.
-            meta = _read_json(self.repo_root / refs.ir_ref / "compile_static_meta.json") or {}
+        if phase == "compile":
+            meta = _read_json(self.repo_root / refs.interface_ref / "interface_meta.json") or {}
+            status = "pass" if (meta.get("verification_status") == "pass"
+                                and _fresh_deliverables_written(allowed_output_paths)) else "fail"
+        elif phase == "test_contract" and substep == "static":
+            # Deterministic compile gate: the conductor-authored test_contract_static_meta records the
+            # --stage test_contract verdict. A violation is
+            # status=fail with rc 0, so the substep fails here and classify_test_contract_static_failure
+            # routes back to test_contract.generate (warm resume), not transport fail_closed.
+            # test_contract_static_meta.json is the only freshness-gated deliverable.
+            meta = _read_json(self.repo_root / refs.ir_ref / "test_contract_static_meta.json") or {}
             status = "pass" if (meta.get("status") == "pass"
                                 and _fresh_deliverables_written(allowed_output_paths)) else "fail"
         elif phase == "validate" and substep == "private_verify":
@@ -10345,10 +10318,10 @@ class Conductor:
         from tools.orchestration_runtime import DIAGNOSE_SUBSTEP
         if substep == DIAGNOSE_SUBSTEP:
             return False
-        return (phase == "build"
+        return (phase in ("compile", "build")
                 or (phase == "validate" and substep in SUBSTEPS["validate"])
                 or (phase == "generate" and substep == "gate")
-                or (phase == "compile" and substep == "static"))
+                or (phase == "test_contract" and substep == "static"))
 
     def _resolve_exe_name(self, refs: NodeRefs) -> str:
         """The canonical execution binary basename: `<spec_id>_runner`.
@@ -10395,7 +10368,9 @@ class Conductor:
         compile error is still rc 0 and routed via binary_meta.failure_category).
         A nonzero rc means a conductor-side/build-runtime failure -> transport fail_closed."""
         try:
-            if phase == "build":
+            if phase == "compile":
+                out = self._compile_inproc(refs)
+            elif phase == "build":
                 out = self._build_inproc(refs, child_arid)
             elif phase == "validate" and substep == "post_judge":
                 out = self._post_judge_inproc(refs, child_arid)
@@ -10405,8 +10380,8 @@ class Conductor:
                 out = self._private_verify_inproc(refs, child_arid)
             elif phase == "generate" and substep == "gate":
                 out = self._gate_inproc(refs, child_arid)
-            elif phase == "compile" and substep == "static":
-                out = self._compile_static_inproc(refs, child_arid)
+            elif phase == "test_contract" and substep == "static":
+                out = self._test_contract_static_inproc(refs, child_arid)
             else:
                 raise RuntimeError(f"no deterministic body for {phase}.{substep}")
         except Exception as exc:  # noqa: BLE001 - surfaced as transport failure
@@ -10784,7 +10759,7 @@ class Conductor:
         }
 
     #: The host's `<ir_ref>` sidecars a `check_ir` call's scratch IR directory holds beside the
-    #: leaf's IR: what the `Compile.static` validators read there besides the IR and its meta.
+    #: leaf's IR: what the `TestContract.static` validators read there besides the IR and its meta.
     _IR_CHECK_SIDECARS: ClassVar[tuple[str, ...]] = (
         "dependency_graph.json", "dependency_surface.json")
 
@@ -10793,22 +10768,20 @@ class Conductor:
                                  closure_file_names: tuple[str, ...], max_wrapper_calls: int,
                                  lineage_deadline: float,
                                  seed_texts: Mapping[str, str] | None = None) -> Any:
-        """The `workshop_wrapper.WrapperContext` of one launch of a `compile.generate` lineage
-        (issue #534 step 2), computed in the main thread: its two operations (`IR_OPS`).
-        `run_script` (issue #771) runs a tree script with the conductor's own interpreter under
-        the wrapper's sandbox (`workshop_wrapper.script_runtime`). `check_ir` is bound
+        """The `workshop_wrapper.WrapperContext` of one launch of a `test_contract.generate` lineage
+        (issue #534 step 2), computed in the main thread: its one operation, `check_ir` (`IR_OPS`), bound
         to what the host's own path runs on the snapshot — the IR assembly, the producer's
-        document contract (`_leaf_ir_document_violations`), the declaration reader, the IR
-        serializer `_write_leaf_ir_artifacts` writes with, the `<ir_ref>` sidecars as they
-        stand now, and the `Compile.static`
-        validators (`validate_pipeline_semantics.validate_compile_ir_dir`). An absent sidecar
+        document contract (`_leaf_ir_document_violations`), the declaration reader, the merge
+        and serializer `_write_leaf_ir_artifacts` writes with, the `<ir_ref>` sidecars as they
+        stand now, and the `TestContract.static`
+        validators (`validate_pipeline_semantics.validate_test_contract_ir_dir`). An absent sidecar
         is not copied, so the validators report it as the gate would. `closure_file_names` is
         unused (a compile lineage stages no closure)."""
         from functools import partial
 
-        from tools.validate_pipeline_semantics import validate_compile_ir_dir
+        from tools.validate_pipeline_semantics import validate_test_contract_ir_dir
         from tools.workshop_tree import assemble_ir_document
-        from tools.workshop_wrapper import IR_OPS, WrapperContext, script_runtime
+        from tools.workshop_wrapper import IR_OPS, WrapperContext
 
         ir_dir = self.repo_root / refs.ir_ref
         sidecars: list[tuple[str, str]] = []
@@ -10827,12 +10800,11 @@ class Conductor:
             lineage_deadline=lineage_deadline,
             ops=IR_OPS,
             violations=partial(self._leaf_ir_document_violations, refs),
-            **script_runtime(self.env, self.repo_root),
             assemble=assemble_ir_document,
             declared_fail=self._leaf_ir_declared_fail,
-            ir_yaml=self._leaf_ir_yaml,
+            ir_yaml=self._merged_ir_yaml(refs),
             sidecar_texts=tuple(sidecars),
-            validate_ir_dir=validate_compile_ir_dir,
+            validate_ir_dir=validate_test_contract_ir_dir,
             seed_texts=tuple(sorted((seed_texts or {}).items())),
         )
 
@@ -11768,7 +11740,7 @@ class Conductor:
         finally:
             # The controls' trees, builds and runs are scratch: the record keeps each one's
             # outcome and the command log its commands. Removed here because a calibration
-            # asked after Compile, or by `tools/calibrate_suite.py`, runs under an id no
+            # asked after TestContract, or by `tools/calibrate_suite.py`, runs under an id no
             # agent run records, so the terminal cleanup of `workspace/tmp/<arid>` never
             # reaches it (Codex, #788 §2 PR-3 round 2).
             shutil.rmtree(root, ignore_errors=True)
@@ -11816,7 +11788,7 @@ class Conductor:
                                         child_arid: str) -> tuple[str, str] | None:
         """`(failure_category, detail)` when this node's private suite cannot be scored here —
         it runs unconfined, does not load or check, or does not calibrate — else None (a node
-        that declares none included). Asked right after Compile on a run that reaches Validate,
+        that declares none included). Asked right after TestContract on a run that reaches Validate,
         so a broken suite stops the run before Generate is billed (#788 §2); the calibration is
         kept, and `private_verify` reads it back."""
         from tools import private_suite
@@ -12568,21 +12540,55 @@ class Conductor:
             "skipped_reason": None,
         }
 
-    def _compile_static_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
-        """Deterministic Compile.static: run the purely-static IR gates the verify leaf used to
+    def _compile_inproc(self, refs: NodeRefs) -> dict[str, Any]:
+        """Deterministic Compile: compose `interface.yaml` from the spec
+        (`interface_contract.compose_interface`) and record the outcome in
+        `interface_meta.json`. A spec that states no readable interface is a content failure
+        (rc 0), which `classify_failure` fails closed: it is the operator's to repair."""
+        from tools.interface_contract import (
+            InterfaceError,
+            compose_interface,
+            interface_text,
+        )
+
+        out_dir = self.repo_root / refs.interface_ref
+        graph = json.loads((out_dir / "dependency_graph.json").read_text(encoding="utf-8"))
+        reason: str | None = None
+        try:
+            interface = compose_interface(self.repo_root, node_key=refs.node_key,
+                                          spec_path=refs.spec_path, graph=graph)
+        except InterfaceError as exc:
+            reason = str(exc)
+        else:
+            (out_dir / "interface.yaml").write_text(interface_text(interface), encoding="utf-8")
+        status = "pass" if reason is None else "fail"
+        meta = {
+            "interface_id": refs.interface_id,
+            "node_key": refs.node_key,
+            "attempt_count": 1,
+            "status": status,
+            "verification_status": status,
+            "last_fail_reason": reason,
+        }
+        (out_dir / "interface_meta.json").write_text(
+            json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return {"returncode": 0, "stdout": "", "stderr": reason or ""}
+
+    def _test_contract_static_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
+        """Deterministic TestContract.static: run the purely-static IR gates the verify leaf used to
         own (so verify is now a semantic pass holding no gate — the spec-cross-reference invariants
         V1/V3/V5 — reached only on a deterministically-clean IR). Runs, in the same idiom as the
-        post_build gate in _build_inproc, validate_pipeline_semantics --stage compile. (The
+        post_build gate in _build_inproc, validate_pipeline_semantics --stage test_contract. (The
         whole-workspace scan `validate_workspace_root.py` that ran first went with issue #746: no
         leaf write reaches what it read.) Well-formedness of spec.ir.yaml is the
-        --stage compile validator's own first finding (`invalid yaml` / `must be mapping`), so it
+        --stage test_contract validator's own first finding (`invalid yaml` / `must be mapping`), so it
         needs no separate well-formedness gate ahead of it (issue #180); ir_meta.json is
         host-written and the stage does not read it (issue #643). A
         violation is a CONTENT failure (status=fail + failure_category, rc 0) routed by
-        classify_compile_static_failure back to compile.generate via a warm-resume reopen; only
+        classify_test_contract_static_failure back to test_contract.generate via a warm-resume reopen; only
         an unexpected error surfaces as a transport fail_closed (caught in
-        _run_deterministic_substep). The --stage compile validator is read-only on the IR and the
-        only artifact written is compile_static_meta.json under the substep's own write_root
+        _run_deterministic_substep). The --stage test_contract validator is read-only on the IR and the
+        only artifact written is test_contract_static_meta.json under the substep's own write_root
         (refs.ir_ref), so it needs no host write-exemption (authorized by containment).
         """
         status = "pass"
@@ -12591,23 +12597,23 @@ class Conductor:
         stderr = ""
 
         ir_ref = refs.ir_ref
-        # --stage compile: well-formedness + structural IR invariants.
+        # --stage test_contract: well-formedness + structural IR invariants.
         proc = subprocess.run(
-            ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "compile",
+            ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "test_contract",
              "--ir-ref", ir_ref],
             cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
         # NO terminal-exit-code branch here either, for a second reason on top of the
-        # post_build one. `--stage compile` reads §5.1 and the IR through the regex-only
+        # post_build one. `--stage test_contract` reads §5.1 and the IR through the regex-only
         # signature helpers, never the structure front end — so rc 3 does not arrive. And a
-        # stale or drifted IR is exactly what a warm Compile retry is for: at Compile the IR
+        # stale or drifted IR is exactly what a warm TestContract retry is for: at TestContract the IR
         # IS the artifact under repair.
         if proc.returncode != 0:
             status = "fail"
-            failure_category = "compile_static_violation"
+            failure_category = "test_contract_static_violation"
             failure_excerpt = "\n".join((proc.stdout + proc.stderr).splitlines()[-50:])
-            stderr = "[compile compile_stage gate fail]\n" + proc.stdout + proc.stderr
+            stderr = "[compile test_contract_stage gate fail]\n" + proc.stdout + proc.stderr
 
-        compile_static_meta: dict[str, Any] = {
+        test_contract_static_meta: dict[str, Any] = {
             "ir_id": refs.ir_id,
             "node_key": refs.node_key,
             "attempt_count": 1,
@@ -12616,14 +12622,14 @@ class Conductor:
             "failure_category": failure_category,
             "failure_excerpt": failure_excerpt,
         }
-        meta_path = self.repo_root / ir_ref / "compile_static_meta.json"
+        meta_path = self.repo_root / ir_ref / "test_contract_static_meta.json"
         meta_path.parent.mkdir(parents=True, exist_ok=True)
         meta_path.write_text(
-            json.dumps(compile_static_meta, indent=2, ensure_ascii=False) + "\n",
+            json.dumps(test_contract_static_meta, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8")
 
-        # Content failure returns rc 0 so run_phase routes it via classify_compile_static_failure
-        # -> compile.generate (warm resume). determine_substep_status reads the meta status.
+        # Content failure returns rc 0 so run_phase routes it via classify_test_contract_static_failure
+        # -> test_contract.generate (warm resume). determine_substep_status reads the meta status.
         return {"returncode": 0, "stdout": "", "stderr": stderr}
 
     # -- deterministic Validate.execute (run + quality_check + evidence promote) --
@@ -13281,7 +13287,7 @@ class Conductor:
         # The case files, rewritten at EVERY execute (issue #589 D2): a repaired attempt rewrites
         # the IR in place and a writer fix must reach a reused IR. Each file is replaced through a
         # temporary name of its own and the directory is never removed, since one IR directory
-        # serves every target's pipeline and they run in parallel. Compile.static evaluated every
+        # serves every target's pipeline and they run in parallel. TestContract.static evaluated every
         # case, so a refusal here is the host's inconsistency, not the kernel's: it raises to the
         # deterministic substep's transport `fail_closed`.
         from tools.primary_evidence import (
@@ -13962,7 +13968,7 @@ class Conductor:
              "--pipeline-root", refs.pipeline_ref, "--run-id", refs.run_id or ""],
             cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
         # An IR whose tests or predicates the host cannot evaluate at all (`_shape_verdict` None
-        # on the reference, which Compile forbids) is no defect of the run: it fails every
+        # on the reference, which TestContract forbids) is no defect of the run: it fails every
         # comparison above, and step 5 authors the `structural_violation` verdict that routes
         # it to the diagnostician, not to a Generate repair that cannot fix an IR.
         ir_unevaluable = gate.returncode in (0, 1) and self._ir_unevaluable(
@@ -14274,10 +14280,10 @@ class Conductor:
         ``io_contract.predicates`` over the promoted captures under the run node directory
         (issue #582; `tools/primary_evidence.py` reads each case's initial and final
         captures, which `_promote_run_evidence` has already placed there); it writes nothing.
-        A missing / malformed test or predicate (which the Compile-stage gate forbids) is
+        A missing / malformed test or predicate (which the TestContract-stage gate forbids) is
         evaluated as a ``structural_violation``
         verdict; classify_failure's execute branch then routes it to the escalate diagnostician
-        (prod) / fail_closed (dev) — the diagnostician can reopen Compile for the IR defect —
+        (prod) / fail_closed (dev) — the diagnostician can reopen TestContract for the IR defect —
         rather than crashing execute."""
         from tools.primary_evidence import evaluate_primary_predicates
         from tools.verdict_evaluator import evaluate_verdict, PredicateError
@@ -14291,7 +14297,7 @@ class Conductor:
         try:
             if not isinstance(tests, list) or not tests:
                 raise PredicateError(
-                    "io_contract.tests missing/empty (Compile must author it)")
+                    "io_contract.tests missing/empty (TestContract must author it)")
             records = evaluate_primary_predicates(
                 ir, self.repo_root / refs.run_node_dir(),
                 output_format=self.target.output_format)
@@ -14334,7 +14340,7 @@ class Conductor:
           `_run_leaf_reviewer_substep`, each of which owns its own spawn/validate/repair/
           finalize/write loop. The leaf holds no write authority: the host writes every
           artifact from the snapshot of its tree.
-        * A DETERMINISTIC substep (Build, Compile.static, Generate.gate, Validate.execute /
+        * A DETERMINISTIC substep (Build, TestContract.static, Generate.gate, Validate.execute /
           post_judge) runs in-process below. It still takes an agent_run_id, a
           recorded launch and a finalize-child, so the integrity validators read it as an
           ordinary substep agent run; what it does not take is a leaf, a sandbox, or a retry —
@@ -14369,8 +14375,8 @@ class Conductor:
                     refs, phase, substep, resolved_dependencies,
                     self._leaf_reviewer_spec(phase, substep, self._shape_for_spec(refs, phase)))
             # The producer: the leaf edits a host-seeded work tree (issue #534); a
-            # `compile.generate` leaf authors the WHOLE IR in its tree (step 2).
-            # `dependency_surface` is threaded through for the compile producer, whose
+            # `test_contract.generate` leaf authors the WHOLE IR in its tree (step 2).
+            # `dependency_surface` is threaded through for the test_contract producer, whose
             # `<dependency_facts>` block is the published-operation catalog it must transcribe
             # verbatim; `build_launch_request` attaches it to that substep only.
             return self._run_workshop_producer_substep(
@@ -14842,6 +14848,7 @@ class Conductor:
         derivation = phase_derivation(
             self.repo_root, node_key=refs.node_key, step=phase,
             spec_ref=refs.spec_path,
+            interface_ref=refs.interface_ref,
             ir_ref=refs.ir_ref,
             source_ref=refs.source_dir() if refs.source_id else None,
             binary_ref=(refs.binary_dir(refs.source_binary_id or refs.binary_id)
@@ -14907,14 +14914,19 @@ class Conductor:
         `pipeline_id` included — and the reservation records follow (`reserve_root`; the
         reservation is where this run WRITES, and `_revocable_stage_meta_path` resolves a
         revocation through it)."""
+        interface_id = cert.get("interface_id")
+        if interface_id and str(interface_id) != refs.interface_id:
+            refs.interface_id = str(interface_id)
+            self.reserve_root(refs.node_key, "compile", refs.interface_id,
+                              self.orchestration_agent_run_id)
         ir_id = cert.get("ir_id") or (str(cert["ir_ref"]).rsplit("/", 1)[-1]
                                       if cert.get("ir_ref") else None)
         if ir_id and str(ir_id) != refs.ir_id:
             refs.ir_id = str(ir_id)
-            self.reserve_root(refs.node_key, "compile", refs.ir_id,
+            self.reserve_root(refs.node_key, "test_contract", refs.ir_id,
                               self.orchestration_agent_run_id)
         pipeline_ref = cert.get("pipeline_ref")
-        if phase != "compile" and pipeline_ref:
+        if phase not in TARGET_FREE_STEPS and pipeline_ref:
             pipeline_id = str(pipeline_ref).rstrip("/").rsplit("/", 1)[-1]
             if pipeline_id != refs.pipeline_id:
                 refs.pipeline_id = pipeline_id
@@ -14925,10 +14937,10 @@ class Conductor:
         # twins of the source (and binary) — the selection re-pointed to them so the refs are
         # one chain — and an earlier phase's adoption, taken from the pipeline the source was
         # selected in, is superseded by them (correctness round 2).
-        order = ("compile", "generate", "build", "validate").index(phase)
-        if order >= 1 and cert.get("source_id"):
+        order = PHASE_ORDER.index(phase)
+        if order >= PHASE_ORDER.index("generate") and cert.get("source_id"):
             refs.source_id = str(cert["source_id"])
-        if order >= 2 and cert.get("binary_id"):
+        if order >= PHASE_ORDER.index("build") and cert.get("binary_id"):
             refs.binary_id = str(cert["binary_id"])
             refs.source_binary_id = str(cert["binary_id"])
         if phase == "validate" and cert.get("run_id"):
@@ -14937,14 +14949,15 @@ class Conductor:
     @staticmethod
     def _attempt_id(refs: NodeRefs, phase: str) -> str:
         """The id this run's attempt of `phase` used, in the form the runtime's `certified_by`
-        takes (`_certified_by_ref`: a path for compile, an id otherwise), so the two compare."""
-        return {"compile": refs.ir_ref, "generate": refs.source_id,
+        takes (`_certified_by_ref`: a path for a target-free phase, an id otherwise), so the two
+        compare."""
+        return {"compile": refs.interface_ref, "test_contract": refs.ir_ref, "generate": refs.source_id,
                 "build": refs.binary_id, "validate": refs.run_id}[phase] or ""
 
     @staticmethod
     def _certified_by_label(phase: str, cert: dict[str, Any]) -> str:
         """The one id that identifies what a skipped phase adopted, for the run log."""
-        key = {"compile": "ir_ref", "generate": "source_id",
+        key = {"compile": "interface_ref", "test_contract": "ir_ref", "generate": "source_id",
                "build": "binary_id", "validate": "run_id"}[phase]
         return str(cert.get(key) or "")
 
@@ -14956,6 +14969,9 @@ class Conductor:
         ir_ref = cert.get("ir_ref")
         pipe = cert.get("pipeline_ref")
         if phase == "compile":
+            interface_ref = cert.get("interface_ref")
+            return f"{interface_ref}/interface_meta.json" if interface_ref else None
+        if phase == "test_contract":
             return f"{ir_ref}/ir_meta.json" if ir_ref else None
         if not pipe:
             return None
@@ -15044,11 +15060,19 @@ class Conductor:
         drivers could read alike (issue #250 PR-3)."""
         date = _today()
         if phase == "compile":
+            if not self._claim_artifact_dir(self.repo_root / refs.interface_ref):
+                safe, slug = node_key_safe(refs.node_key), _slug_of(refs.spec_id)
+                seq = self._mint_dir(
+                    self.repo_root / "workspace" / "interface" / safe, f"{slug}_{date}")
+                refs.interface_id = f"{slug}_{date}_{seq}"
+                self.reserve_root(refs.node_key, "compile", refs.interface_id,
+                                  self.orchestration_agent_run_id)
+        elif phase == "test_contract":
             if not self._claim_artifact_dir(self.repo_root / refs.ir_ref):
                 safe, slug = node_key_safe(refs.node_key), _slug_of(refs.spec_id)
                 seq = self._mint_dir(self.repo_root / "workspace" / "ir" / safe, f"{slug}_{date}")
                 refs.ir_id = f"{slug}_{date}_{seq}"
-                self.reserve_root(refs.node_key, "compile", refs.ir_id,
+                self.reserve_root(refs.node_key, "test_contract", refs.ir_id,
                                   self.orchestration_agent_run_id)
         elif phase == "generate":
             if not self._claim_artifact_dir(self.repo_root / refs.source_dir()):
@@ -15089,7 +15113,7 @@ class Conductor:
         by the route reason the HOST classified — after an escalation, the reason that
         escalated, not the diagnostician's directive (issue #353):
           `gate_*`           -> source/gate_meta.json#failure_excerpt (unioned checker findings)
-          `compile_static_*` -> ir/compile_static_meta.json#failure_excerpt
+          `test_contract_static_*` -> ir/test_contract_static_meta.json#failure_excerpt
           `verify_*`         -> the phase's verify meta #last_fail_reason
                                 (compile -> ir/ir_meta.json, generate -> source/source_meta.json)
           `validate_execute_<category>` (category in VALIDATE_EXECUTE_FAILURE_ROUTING)
@@ -15101,14 +15125,14 @@ class Conductor:
         Read at the conduct reopen point where `refs` still names the FAILED artifact (rotation
         to the fresh id happens later, inside run_phase -> _ensure_fresh_producer_id). Returns
         None when unavailable so the repair simply falls back to the full prompt.
-        `compile_declared_fail` matches no clause, by intent: a producer's declaration is not a
+        `test_contract_declared_fail` matches no clause, by intent: a producer's declaration is not a
         finding to correct, and it terminalizes before any repair (issue #355)."""
         r = (reason or "")
         field = "failure_excerpt"
-        # compile_static_ is checked before gate_ for clarity; the two share no prefix, so order
+        # test_contract_static_ is checked before gate_ for clarity; the two share no prefix, so order
         # is not load-bearing.
-        if r.startswith("compile_static_"):
-            meta_path = self.repo_root / refs.ir_ref / "compile_static_meta.json"
+        if r.startswith("test_contract_static_"):
+            meta_path = self.repo_root / refs.ir_ref / "test_contract_static_meta.json"
         elif r.startswith("gate_"):
             # The Generate.gate union verdict: gate_meta.json#failure_excerpt already composes
             # the per-checker sections ([syntax]/[static]) in canonical order.
@@ -15116,16 +15140,16 @@ class Conductor:
         elif r.startswith(GENERATE_BUNDLE_REASON_PREFIX):
             # Z2 pure producer: the exhausted bundle repair's terminal category/excerpt.
             meta_path = self.repo_root / refs.source_dir() / "bundle_meta.json"
-        elif r.startswith(COMPILE_DOCUMENT_REASON_PREFIX):
+        elif r.startswith(TEST_CONTRACT_DOCUMENT_REASON_PREFIX):
             # Z1 pure IR producer: the exhausted document repair's terminal category/excerpt.
             # Read at the conduct reopen point, where `refs.ir_ref` still names the FAILED
             # directory (the rotation to a fresh ir_id happens later, inside run_phase).
-            meta_path = self.repo_root / refs.ir_ref / "compile_generate_meta.json"
+            meta_path = self.repo_root / refs.ir_ref / "test_contract_generate_meta.json"
         elif r.startswith("verify_"):
             # The verify substep records its reason followed by every finding's summary in the
             # phase's meta `last_fail_reason` (folded at projection by `verify_repair_text`).
             field = "last_fail_reason"
-            meta_path = (self.repo_root / refs.ir_ref / "ir_meta.json" if phase == "compile"
+            meta_path = (self.repo_root / refs.ir_ref / "ir_meta.json" if phase == "test_contract"
                          else self.repo_root / refs.source_dir() / "source_meta.json")
         elif (r.startswith(VALIDATE_EXECUTE_REASON_PREFIX)
               and r[len(VALIDATE_EXECUTE_REASON_PREFIX):]
@@ -15668,7 +15692,7 @@ class Conductor:
         # Author/refresh the pipeline lineage.json host-side BEFORE the substeps run:
         # generate.gate's static (post_generate) checker requires it, and the sandboxed leaf cannot
         # write it (pipeline-root file; see _write_lineage). Pipeline phases only —
-        # compile writes under workspace/ir/, not the pipeline root.
+        # the target-free phases write outside the pipeline root.
         dep_facts: tuple[dict[str, str], ...] = ()
         dep_surface: tuple[dict[str, Any], ...] = ()
         if phase in ("generate", "build", "validate"):
@@ -15704,14 +15728,12 @@ class Conductor:
                           detail=str(exc)[:200])
                 return PhaseOutcome(phase, "fail", decision=RouteDecision(
                     "fail_closed", reason="generate_runner_render_failed"))
-        # Author the dependency-graph sidecar host-side at Compile start (before any
-        # substep's record-launch baseline): the derived closure/topo graph is a pure
-        # function of deps.yaml + spec_catalog.yaml, so the conductor writes
-        # <ir_ref>/dependency_graph.json deterministically and the compile.generate leaf
-        # authors only direct_deps. Mirrors the lineage/Makefile host-author blocks above.
+        # Author the dependency-graph sidecar host-side at Compile start: the derived
+        # closure/topo graph is a pure function of deps.yaml + spec_catalog.yaml. Mirrors the
+        # lineage/Makefile host-author blocks above.
         # cycle / unresolvable / version-conflict / catalog-corrupt are deps.yaml/catalog
-        # structural breaks, not content the LLM can fix — fail_closed (same contract as
-        # run_workflow._resolve_dependency_closure), NOT a compile.generate content retry.
+        # structural breaks, not content a leaf can fix — fail_closed (same contract as
+        # run_workflow._resolve_dependency_closure).
         if phase == "compile":
             err = self._write_dependency_graph(refs)
             if err is not None:
@@ -15720,11 +15742,11 @@ class Conductor:
                 return PhaseOutcome(phase, "fail", decision=RouteDecision(
                     "fail_closed",
                     reason=f"compile_dependency_graph_{err['reason']}"))
-            # Author the component-dep published-surface sidecar (L2) from the graph just written,
-            # and thread it into the compile.generate launch so the leaf is SHOWN the real op-name
-            # catalog. A resolution gap yields `unresolved` entries; the L3 gate is inert where
-            # the surface is unresolved.
-            dep_surface = tuple(self._write_dependency_surface(refs))
+            self._write_dependency_surface(refs)
+        if phase == "test_contract":
+            # Threaded into the test_contract.generate launch so the leaf is SHOWN the real
+            # op-name catalog.
+            dep_surface = tuple(self._copy_interface_sidecars(refs))
 
         # The DERIVATION this attempt runs under (issue #250): the phase's contract inputs
         # as they are NOW, and the key over them. Computed once, at phase start, BEFORE any
@@ -15766,7 +15788,7 @@ class Conductor:
             # Surface substep activity on the host stdout event stream so an
             # operator sees per-substep progress (the phase-level emits alone
             # leave a long gap during multi-substep phases like generate). The
-            # build phase has no substep (SUBSTEPS["build"] == (None,)); use
+            # compile and build phases have no substep (SUBSTEPS[...] == (None,)); use
             # the agent_role label "step" so the line still reads cleanly.
             # The event carries no `attempt`: `phase_start.attempt` is the
             # phase's attempt counter, and a substep's position is named by
@@ -15791,7 +15813,7 @@ class Conductor:
         if phase in SUBSTEP_AWARE_PHASES:
             executor = self.orchestration_agent_run_id
             substep_arids = [oc.agent_run_id for oc in outcomes]
-        else:  # build: the single step child is the executor
+        else:  # compile / build: the single step child is the executor
             executor = outcomes[0].agent_run_id
             substep_arids = []
         failed = [oc.agent_run_id for oc in outcomes if oc.status != "pass"]
@@ -15842,7 +15864,7 @@ class Conductor:
             # reason_detail[:200] — and the clip is computed from the PREFIX rather than fixed at
             # 110, which measured as the binding limit while 25 of the 200 characters went
             # unused. A `pure_context_assembly_failed` names the repository file the operator
-            # has to restore, and a fixed clip cut the FILENAME off every compile node in this
+            # has to restore, and a fixed clip cut the FILENAME off every test_contract node in this
             # tree (the spec path alone is longer than the remainder), leaving a directory
             # prefix and a remedy nobody can follow.
             #
@@ -16260,6 +16282,11 @@ class Conductor:
     def classify_failure(self, refs: NodeRefs, phase: str,
                          outcomes: list[SubstepOutcome]) -> RouteDecision:
         """Map a failed phase to a routing decision (M3 wires the full tables)."""
+        if phase == "compile":
+            meta = _read_json(
+                self.repo_root / refs.interface_ref / "interface_meta.json") or {}
+            return RouteDecision("fail_closed", reason="compile_interface_violation: "
+                                 f"{meta.get('last_fail_reason')}")
         if phase == "build":
             meta = _read_json(self.repo_root / refs.binary_dir() / "binary_meta.json") or {}
             return classify_build_failure(meta.get("failure_category"))
@@ -16307,21 +16334,21 @@ class Conductor:
                 meta = _read_json(self.repo_root / refs.source_dir() / "gate_meta.json") or {}
                 cats = meta.get("failure_categories")
                 return classify_gate_failure(cats if isinstance(cats, list) else [])
-        if phase == "compile" and outcomes and outcomes[-1].status != "pass":
-            # Mirror of the generate branch: SUBSTEPS["compile"] == ("generate","static","verify")
+        if phase == "test_contract" and outcomes and outcomes[-1].status != "pass":
+            # Mirror of the generate branch: SUBSTEPS["test_contract"] == ("generate","static","verify")
             # and run_phase breaks on first failure, so the failed substep is index len-1. A
-            # compile.static failure routes via its deterministic table (warm resume to
-            # compile.generate); a schema-valid compile.verify `fail` verdict falls through to
-            # the verify-severity gate below, and the compile.generate producer's own
+            # test_contract.static failure routes via its deterministic table (warm resume to
+            # test_contract.generate); a schema-valid test_contract.verify `fail` verdict falls through to
+            # the verify-severity gate below, and the test_contract.generate producer's own
             # declaration terminalizes here and never reaches it (issue #355).
-            failed_substep = SUBSTEPS["compile"][len(outcomes) - 1]
-            if failed_substep == "generate" and self._leaf_substep(refs, "compile", "generate"):
+            failed_substep = SUBSTEPS["test_contract"][len(outcomes) - 1]
+            if failed_substep == "generate" and self._leaf_substep(refs, "test_contract", "generate"):
                 # Z1 pure IR producer. Two failure shapes reach here:
-                #   (a) an exhausted DOCUMENT repair budget: compile_generate_meta.json carries a
-                #       routed category, and a fresh (compile, generate) attempt with a warm reuse
+                #   (a) an exhausted DOCUMENT repair budget: test_contract_generate_meta.json carries a
+                #       routed category, and a fresh (test_contract, generate) attempt with a warm reuse
                 #       repair (its excerpt threaded via _read_repair_findings) can fix it.
-                #   (b) the producer's own `Compile fail` DECLARATION: the category is
-                #       COMPILE_DECLARED_FAIL, deliberately absent from the routing table. It
+                #   (b) the producer's own `TestContract fail` DECLARATION: the category is
+                #       TEST_CONTRACT_DECLARED_FAIL, deliberately absent from the routing table. It
                 #       terminalizes `fail_closed` in BOTH modes with the token as its reason,
                 #       and the severity gate is not consulted: the `issue_severity` in
                 #       ir_meta.json is the operator's record, not a routing input, and
@@ -16331,36 +16358,36 @@ class Conductor:
                 #       against the launch contract's "not retried".
                 # A transport/unknown category has no route -> cold restart.
                 meta = _read_json(
-                    self.repo_root / refs.ir_ref / "compile_generate_meta.json") or {}
+                    self.repo_root / refs.ir_ref / "test_contract_generate_meta.json") or {}
                 category = str(meta.get("failure_category") or "")
-                route = COMPILE_DOCUMENT_FAILURE_ROUTING.get(category)
+                route = TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING.get(category)
                 if route:
                     target, strategy = route
                     return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
-                                         reason=f"{COMPILE_DOCUMENT_REASON_PREFIX}{category}")
-                if category == COMPILE_DECLARED_FAIL:
-                    return RouteDecision("fail_closed", reason=COMPILE_DECLARED_FAIL)
-                if category != COMPILE_DECLARED_FAIL:
-                    return RouteDecision("retry", target_phase="compile",
+                                         reason=f"{TEST_CONTRACT_DOCUMENT_REASON_PREFIX}{category}")
+                if category == TEST_CONTRACT_DECLARED_FAIL:
+                    return RouteDecision("fail_closed", reason=TEST_CONTRACT_DECLARED_FAIL)
+                if category != TEST_CONTRACT_DECLARED_FAIL:
+                    return RouteDecision("retry", target_phase="test_contract",
                                          repair_strategy="restart",
-                                         reason="compile_document_fail")
-            if failed_substep == "verify" and self._leaf_substep(refs, "compile", "verify"):
+                                         reason="test_contract_document_fail")
+            if failed_substep == "verify" and self._leaf_substep(refs, "test_contract", "verify"):
                 # Z1 pure IR reviewer. Same two shapes as the generate reviewer (M-D): a
                 # schema-EXHAUSTED verdict routes on its category (a cold compile restart —
                 # the reviewer cannot repair the producer), while a schema-VALID `fail` verdict
                 # has no routed category and falls through to the verify-severity gate, which
                 # reads the `issue_severity` the host projected onto ir_meta.json.
                 vmeta = _read_json(
-                    self.repo_root / refs.ir_ref / "compile_verify_meta.json") or {}
+                    self.repo_root / refs.ir_ref / "test_contract_verify_meta.json") or {}
                 category = str(vmeta.get("failure_category") or "")
-                route = COMPILE_VERDICT_FAILURE_ROUTING.get(category)
+                route = TEST_CONTRACT_VERDICT_FAILURE_ROUTING.get(category)
                 if route:
                     target, strategy = route
                     return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
-                                         reason=f"{COMPILE_VERDICT_REASON_PREFIX}{category}")
+                                         reason=f"{TEST_CONTRACT_VERDICT_REASON_PREFIX}{category}")
             if failed_substep == "static":
-                meta = _read_json(self.repo_root / refs.ir_ref / "compile_static_meta.json") or {}
-                return classify_compile_static_failure(meta.get("failure_category"))
+                meta = _read_json(self.repo_root / refs.ir_ref / "test_contract_static_meta.json") or {}
+                return classify_test_contract_static_failure(meta.get("failure_category"))
         if phase == "validate" and outcomes:
             # SUBSTEPS["validate"] == ("execute", "private_verify", "post_judge") and run_phase
             # breaks on first failure, so the failed substep is index len-1.
@@ -16387,7 +16414,7 @@ class Conductor:
                     # A predicate failure is a DIFFERENT class than a no-verdict runner failure,
                     # so it breaks any run of consecutive no-verdict failures — reset the C2
                     # counter so it counts only CONSECUTIVE no-verdict execute failures (else a
-                    # physics fail sandwiched between two runner failures would trip the Compile
+                    # physics fail sandwiched between two runner failures would trip the TestContract
                     # reopen one attempt early).
                     if hasattr(self, "_validate_execute_fail_count"):
                         self._validate_execute_fail_count[refs.node_key] = 0
@@ -16426,11 +16453,11 @@ class Conductor:
                 # natural shape; the IR is the wrong side). Count execute (no-verdict)
                 # failures per node; once a Generate restart has already failed to fix one
                 # (threshold 2, still within MAX_ATTEMPTS_PER_PHASE=3), attribute the
-                # defect to the IR and reopen Compile instead of looping Generate.
+                # defect to the IR and reopen TestContract instead of looping Generate.
                 #
-                # The counter resets BOTH (a) when escalating to Compile here and (b) when
+                # The counter resets BOTH (a) when escalating to TestContract here and (b) when
                 # validate advances (conduct, on validate pass). (a) is essential: the
-                # Compile reopen regenerates the IR (and downstream source), so the next
+                # TestContract reopen regenerates the IR (and downstream source), so the next
                 # execute failure is against FRESH artifacts and must get its own
                 # Generate-retry-first cycle rather than immediately re-escalating because
                 # a stale count is still >= 2.
@@ -16440,7 +16467,7 @@ class Conductor:
                 # anything counts or escalates. A machine problem (no front end, a device none of
                 # whose kernels ran) or a host-authored file is not evidence that the IR is
                 # the wrong side of an IR-rooted mismatch, so counting it toward C2 would let two
-                # of them reopen Compile — rebuilding the IR and everything downstream over a
+                # of them reopen TestContract — rebuilding the IR and everything downstream over a
                 # condition no regeneration touches. It is not repairable by any leaf either, so
                 # neither the warm table below nor a cold restart applies: fail closed and let
                 # the operator fix the machine (or the producer) and `--resume`.
@@ -16455,7 +16482,7 @@ class Conductor:
                 count = self._validate_execute_fail_count.get(refs.node_key, 0) + 1
                 if count >= C2_EXECUTE_FAIL_ESCALATION_THRESHOLD:
                     self._validate_execute_fail_count[refs.node_key] = 0
-                    return RouteDecision("reopen", target_phase="compile",
+                    return RouteDecision("reopen", target_phase="test_contract",
                                          reason="validate_execute_fail_ir")
                 self._validate_execute_fail_count[refs.node_key] = count
                 # B1: below the C2 threshold, split the no-verdict failure by the category
@@ -16470,14 +16497,14 @@ class Conductor:
                 if route:
                     # On an M3c node the runner is host-rendered, so a category the table sends to
                     # Generate may be structurally unrepairable there; attribute it to the IR and
-                    # reopen Compile (the `_ir` reason suffix, as the C2 backstop uses). The suffix
+                    # reopen TestContract (the `_ir` reason suffix, as the C2 backstop uses). The suffix
                     # also keeps it out of the reuse set that `_read_repair_findings` and the dev
                     # B2 resume directive key on, so neither threads findings into a Generate
                     # repair that could not apply them.
                     if (str(category) in HOST_RENDERED_RUNNER_UNREPAIRABLE
                             and self._conductor_authors_runner(refs)):
                         # Reset the C2 counter for the same reason the threshold branch above
-                        # does: this Compile reopen regenerates the IR and everything downstream,
+                        # does: this TestContract reopen regenerates the IR and everything downstream,
                         # so the next execute failure is against FRESH artifacts and must get its
                         # own Generate-retry-first cycle. Without the reset the stale count (1)
                         # would push the very next failure — typically a leaf-repairable value
@@ -16485,7 +16512,7 @@ class Conductor:
                         # findings-less C2 reopen, skipping the warm repair this table exists for.
                         self._validate_execute_fail_count[refs.node_key] = 0
                         return RouteDecision(
-                            "reopen", target_phase="compile",
+                            "reopen", target_phase="test_contract",
                             reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}_ir")
                     target, strategy = route
                     return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
@@ -16501,7 +16528,7 @@ class Conductor:
         # compile / generate: verify severity gate. A failed phase with no
         # recorded severity (e.g. the producing substep itself failed) is
         # unclassifiable -> escalate to the diagnostician rather than guessing.
-        meta_path = (refs.ir_ref + "/ir_meta.json") if phase == "compile" else (refs.source_dir() + "/source_meta.json")
+        meta_path = (refs.ir_ref + "/ir_meta.json") if phase == "test_contract" else (refs.source_dir() + "/source_meta.json")
         meta = _read_json(self.repo_root / meta_path) or {}
         sev = meta.get("last_fail_severity") or meta.get("issue_severity")
         if not sev or sev == "none":
@@ -16526,7 +16553,7 @@ class Conductor:
         run's artifact), in which case the repair falls back to the full prompt.
         """
         seeded: dict[str, dict[str, str]] = {}
-        for phase in ("compile", "generate"):
+        for phase in ("test_contract", "generate"):
             if phase not in phases:
                 continue
             cert = self.check_phase_certified(refs.node_key, phase)
@@ -16607,14 +16634,14 @@ class Conductor:
         reopen an upstream (already-passed) phase, fail_closed, or escalate. The
         per-phase attempt budget bounds the reopen loop.
 
-        The node's Compile runs under a TARGET-FREE claim (issue #374). The driver's spec
+        The node's Compile and TestContract run under one TARGET-FREE claim (issue #374). The driver's spec
         claim is per target (`_spec_claim_key`), because each target writes its own pipeline
         tree; but the IR is target-free, so two targets of one spec run at once both found no
         certified IR, both derived one, and the chain of whichever certified first then stood
         on an IR that was no longer the standing one — a billed Generate, Build and Validate
         thrown away, learned only at `set-status`. Holding `("compile", node_key)` from
-        Compile's certification check until Compile passes (or the run ends) makes the second
-        target wait, and its check then finds the first target's IR certified, skips Compile
+        Compile's certification check until TestContract passes (or the run ends) makes the second
+        target wait, and its check then finds the first target's IR certified, skips TestContract
         and adopts it (`run_phase` -> `_adopt_certified_refs`). Generate onwards still runs
         per target in parallel."""
         try:
@@ -16645,18 +16672,18 @@ class Conductor:
         """Why the IR this chain stands on is no longer the standing one, asked just before
         `set-status pass` — else None, and `set-status` vouches as before.
 
-        The compile claim serializes Compile, not what happens after it. Another run of the
+        The compile claim serializes TestContract, not what happens after it. Another run of the
         node (another target, or a resume of this target's other orchestration) can, while
-        this chain is past its Compile, REVOKE the shared IR — an execute or verify finding that
-        routes to Compile, prod's re-deriving reopen included — and, by a re-derivation that
+        this chain is past its TestContract, REVOKE the shared IR — an execute or verify finding that
+        routes to TestContract, prod's re-deriving reopen included — and, by a re-derivation that
         lands, certify a newer one. Which answer this chain gets depends on timing. A
         revocation landing before this chain's Validate started stops the next phase start as
         `derivation_inputs_unresolvable`: every pipeline phase's derivation reads the IR's
         certified hash before it builds a key (`phase_derivation_inputs`). One landing later
-        reaches here: Compile answers `revoked` while no newer IR is certified, and once one
+        reaches here: TestContract answers `revoked` while no newer IR is certified, and once one
         is (or after a `--rederive compile`, which revokes nothing) the selection reads this
         chain's Generate as `derivation_key_mismatch:ir`. A revocation this run decided never
-        reaches here: dev terminalizes on it, and prod re-derives Compile before going on.
+        reaches here: dev terminalizes on it, and prod re-derives TestContract before going on.
         The completion vouch refuses what does reach here correctly, but as a `RuntimeError`
         the driver reports as `conductor_error`. Named here instead (`ir_superseded`), with its
         remedy: `--resume` re-derives what the chain lost. Of the pipeline phases only Generate
@@ -16664,18 +16691,18 @@ class Conductor:
         but follows Generate's, and Build's key carries no IR."""
         if "generate" not in phases:
             return None
-        compile_cert = self.check_phase_certified(refs.node_key, "compile", record=False)
+        compile_cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
         if not compile_cert.get("certified") and compile_cert.get("reason") == "revoked":
             # Remedy first and the bare ir_id, not the ir_ref: `reason_detail` is capped at
             # 200, and a real ir_ref alone runs past 150 — the `_<seq>` telling the two IRs
             # apart was what the cap cut (round 2).
-            return (f"--resume re-derives from Compile; IR {refs.ir_id} was revoked by "
+            return (f"--resume re-derives from TestContract; IR {refs.ir_id} was revoked by "
                     "another run of this node")
         cert = self.check_phase_certified(refs.node_key, "generate", record=False)
         if cert.get("certified") or cert.get("reason") != "derivation_key_mismatch:ir":
             return None
         return (f"--resume re-derives Generate onwards on the standing IR; IR {refs.ir_id} "
-                "was superseded by another run's Compile")
+                "was superseded by another run's TestContract")
 
     def _cross_target_stop(self, refs: NodeRefs,
                            phases: Sequence[str]) -> tuple[str, str] | None:
@@ -16761,9 +16788,10 @@ class Conductor:
             phase = phases[idx]
             self.emit("phase_start", node_key=refs.node_key, phase=phase,
                       attempt=attempts[phase] + 1)
-            if phase == "compile":
+            if phase in TARGET_FREE_STEPS:
                 # Before the certification check `run_phase` opens with: the check is what
-                # the second target must ask only after the first one's Compile has landed.
+                # the second target must ask only after the first one's phases have landed.
+                # Taken at Compile; a reopen of TestContract takes it again.
                 # Before the clock, too: a wait for another driver is not this phase's time.
                 self._hold_compile_claim(refs.node_key)
             phase_started = time.monotonic()
@@ -16797,7 +16825,7 @@ class Conductor:
                           result=outcome.status,
                           elapsed_seconds=round(time.monotonic() - phase_started, 2))
             if outcome.status == "pass":
-                if phase == "compile":
+                if phase == "test_contract":
                     # The IR this chain stands on is certified: the other targets may adopt it.
                     self._release_compile_claim()
                     # The node's private suite, checked and calibrated against that IR now,
@@ -16931,10 +16959,10 @@ class Conductor:
                 return "fail_closed"
 
             # Same-phase producer reopen: re-run the SAME phase's producer substep
-            # (compile.generate / generate.generate) to fix a finding, instead of terminalizing.
+            # (test_contract.generate / generate.generate) to fix a finding, instead of terminalizing.
             # This is the canonical recovery for any decision that targets the current phase with
             # a concrete repair_strategy — the deterministic gates (generate.gate,
-            # compile.static) and verify-minor (all `reuse` -> warm), AND the escalate
+            # test_contract.static) and verify-minor (all `reuse` -> warm), AND the escalate
             # diagnostician when it judges the right level is "this phase's own producer"
             # (`reuse` -> warm / `restart` -> cold, e.g. a major IR defect regenerated from
             # scratch). The producer id is rotated on re-run (_ensure_fresh_producer_id), avoiding
@@ -16944,7 +16972,7 @@ class Conductor:
             # rollback guard (target_idx < idx) does not fire — this is a within-phase reopen,
             # which dev keeps (F1 confines dev fail-fast to cross-phase rollbacks).
             if (target_idx == idx and target == phase
-                    and phase in ("compile", "generate")
+                    and phase in ("test_contract", "generate")
                     and decision.action in ("retry", "reopen")
                     and decision.repair_strategy in ("reuse", "restart")):
                 # Every failed outcome `run_phase` returns with a retry / reopen decision lists
@@ -16952,7 +16980,7 @@ class Conductor:
                 # `fail_closed`, which returned above).
                 trigger = outcome.failed_substeps[-1]
                 # Read the findings excerpt BEFORE the revocation/rotation while refs still names
-                # the failed artifact (its {gate,compile_static}_meta.json failure_excerpt, or the
+                # the failed artifact (its {gate,test_contract_static}_meta.json failure_excerpt, or the
                 # verify meta last_fail_reason), selected by the host's route reason — the reason
                 # that escalated when the diagnostician routed, never its directive's free text.
                 # None for a host reason with no findings source -> the repair falls back to the
@@ -17022,6 +17050,7 @@ class Conductor:
 
 PHASE_VALIDATION_STAGE: dict[str, str] = {
     "compile": "compile",
+    "test_contract": "test_contract",
     "generate": "post_generate",
     "build": "post_build",
     "validate": "pre_judge",
@@ -17057,6 +17086,10 @@ def phase_required_outputs(refs: NodeRefs, phase: str, exe_name: str | None = No
     `oracle_builds` (build only): the ids of the node's oracle builds (issue #680), whose
     binaries `bin_oracle/<id>/<exe>` are deliverables, as the launch lists them."""
     if phase == "compile":
+        return [f"{refs.interface_ref}/{name}" for name in (
+            "interface.yaml", "dependency_graph.json", "dependency_surface.json",
+            "interface_meta.json")]
+    if phase == "test_contract":
         return [f"{refs.ir_ref}/spec.ir.yaml", f"{refs.ir_ref}/ir_meta.json"]
     if phase == "generate":
         src = refs.source_dir()
@@ -17132,7 +17165,7 @@ class SubstepOutcome:
     infra_error: tuple[str, str] | None = None
     # How many times run_substep launched this substep, counting the surviving/last attempt
     # (1 = no retry). >1 means a transient LLM-infrastructure failure was retried in place or a
-    # repair turn ran — or, for `compile.generate`, that the substep made one launch per part
+    # repair turn ran — or, for `test_contract.generate`, that the substep made one launch per part
     # (issue #526); the dead attempts are tombstoned and not carried here.
     attempts: int = 1
 
@@ -17287,14 +17320,14 @@ def resolve_node(repo_root: Path, spec_ref: str) -> tuple[str, str]:
     latter is normalized to its parent directory before the catalog lookup.
 
     Raises ``ValueError`` when the catalog resolves the ref to a ``profile``: a profile is
-    resolved as data at Compile and is not a node any phase runs (issue #175).
+    resolved as data at TestContract and is not a node any phase runs (issue #175).
     """
     ref = Path(spec_ref.strip().rstrip("/"))
     spec_dir = ref.parent if ref.name in _SPEC_REF_FILE_NAMES else ref
     spec_id = spec_dir.name
     # M3d spec-input gates: bound both node-IDENTITY preconditions before any phase runs.
     # (1) spec_id length. A spec_id over `spec_input_gates.max_spec_id_len()` is a
-    # node-IDENTITY defect (the compile.static hoist excludes it because a re-author cannot
+    # node-IDENTITY defect (the test_contract.static hoist excludes it because a re-author cannot
     # shorten a spec_id) that would otherwise fail-close at conductor render time on a
     # harness-backed node — a workflow-kill. This is the canonical capture point (see
     # spec_input_gates.spec_id_length_violation). Deliberately spec-input (pre-IR), so it is
@@ -17315,7 +17348,7 @@ def resolve_node(repo_root: Path, spec_ref: str) -> tuple[str, str]:
             version = entry["spec_version"]
             spec_path = str(Path(entry["controlled_spec_path"]).parent)
             # (3) A `profile` is not a certifiable node (issue #175). It is a compile-time
-            # component-selection policy the host resolves at Compile
+            # component-selection policy the host resolves at TestContract
             # (`orchestration_runtime.expand_profile_dependencies`), so it has no code to
             # generate, no runner to build and no verdict to reach. The kind is read from the
             # CATALOG — never from the spec's own `deps.yaml`, which carries no schema for it —
@@ -17326,7 +17359,7 @@ def resolve_node(repo_root: Path, spec_ref: str) -> tuple[str, str]:
             if str(kind).strip() == "profile":
                 raise ValueError(
                     f"spec-input rejected: spec_kind_not_certifiable: {spec_id} is a `profile`, "
-                    f"a compile-time component-selection policy the host resolves at Compile "
+                    f"a compile-time component-selection policy the host resolves at TestContract "
                     f"(issue #175), not a certified code node. It generates no code and no "
                     f"closure schedules it. Run the node that ADOPTS it instead "
                     f"(from spec_ref {spec_ref})")
@@ -17369,7 +17402,7 @@ def resolve_node(repo_root: Path, spec_ref: str) -> tuple[str, str]:
 def resume_node_refs(conductor: "Conductor", node_key: str, spec_path: str) -> NodeRefs:
     """Reconstruct NodeRefs from the RESUMED ORCHESTRATION's own records (NOT the
     global-latest workspace dirs, which could belong to a different/newer run).
-    ir_id/pipeline_id come from this orchestration's reservations; source/binary/run come
+    interface_id/ir_id/pipeline_id come from this orchestration's reservations; source/binary/run come
     from `<pipeline_ref>/lineage.json`, which the host writes at the start of every pipeline
     phase (after the producer id is rotated) and which therefore names the ids this
     orchestration last worked on. Fresh ids are allocated for a producing phase that never
@@ -17382,9 +17415,10 @@ def resume_node_refs(conductor: "Conductor", node_key: str, spec_path: str) -> N
     orch_dir = (conductor.repo_root / "workspace" / "orchestrations"
                 / conductor.orchestration_id)
     res_dir = orch_dir / "reservations" / safe
-    ir_id = (_read_json(res_dir / "compile.json") or {}).get("reserved_ir_id")
+    interface_id = (_read_json(res_dir / "compile.json") or {}).get("reserved_ir_id")
+    ir_id = (_read_json(res_dir / "test_contract.json") or {}).get("reserved_ir_id")
     pipeline_id = (_read_json(res_dir / "generate.json") or {}).get("reserved_ir_id")
-    if not ir_id or not pipeline_id:
+    if not interface_id or not ir_id or not pipeline_id:
         # A resume re-resolves the node_key from the CURRENT catalog, so a spec_version bump
         # since the orchestration started makes it look for reservations under a node_key that
         # orchestration never held. That is not a corrupt run — the respec invalidated it — but
@@ -17397,7 +17431,7 @@ def resume_node_refs(conductor: "Conductor", node_key: str, spec_path: str) -> N
             hint = (f"; this orchestration reserved {held} — if the spec_version was bumped, its "
                     f"node_key changed and the orchestration cannot be resumed: start a new run")
         raise ValueError(
-            f"conductor resume: missing ir/pipeline reservation for {node_key} in "
+            f"conductor resume: missing interface/ir/pipeline reservation for {node_key} in "
             f"{conductor.orchestration_id}{hint}")
 
     # The pipeline is the one this run's target reserved: a reservation recorded for another
@@ -17427,13 +17461,13 @@ def resume_node_refs(conductor: "Conductor", node_key: str, spec_path: str) -> N
         node_key=node_key, spec_path=spec_path,
         ir_id=ir_id, pipeline_id=pipeline_id, target_id=conductor.target.target_id,
         source_id=source_id, binary_id=binary_id, run_id=run_id,
-        source_binary_id=binary_id,
+        source_binary_id=binary_id, interface_id=interface_id,
     )
 
 
 def prepare_node(conductor: "Conductor", node_key: str, spec_path: str) -> NodeRefs:
-    """Allocate canonical ids (ir/pipeline/source/binary/run) and reserve the
-    ir_id + pipeline_id roots before the Compile phase runs.
+    """Allocate canonical ids (interface/ir/pipeline/source/binary/run) and reserve the
+    interface_id + ir_id + pipeline_id roots before the Compile phase runs.
 
     A COLD run over a node that is already certified ADOPTS the standing artifacts instead
     of minting new ids: the SELECTED certified IR under the derivation key recomputed now
@@ -17444,10 +17478,13 @@ def prepare_node(conductor: "Conductor", node_key: str, spec_path: str) -> NodeR
     would still certify — the selection is over the whole root since issue #250 PR-2 — but
     every phase would then be adopting across reservations). A revoked, unstamped or
     key-mismatching IR is not adopted, so a re-derivation gets a fresh id and never
-    overwrites the artifact it replaces. `--rederive compile` (`conductor.rederive`) forces
+    overwrites the artifact it replaces. `--rederive test_contract` (`conductor.rederive`) forces
     the fresh id too: the standing IR stays eligible, and the new attempt is selected once it
-    passes."""
-    from tools.orchestration_runtime import _certified_ir_candidate
+    passes. The interface is adopted or minted the same way, under `--rederive compile`."""
+    from tools.orchestration_runtime import (
+        _certified_interface_candidate,
+        _certified_ir_candidate,
+    )
 
     safe = node_key_safe(node_key)
     slug = _slug_of(spec_id_of(node_key))
@@ -17456,7 +17493,13 @@ def prepare_node(conductor: "Conductor", node_key: str, spec_path: str) -> NodeR
     # The pipelines of THIS target (issue #284): the IR is target-free and adopted as before,
     # while a pipeline built from it for another target is not this run's to adopt.
     pipe_root = conductor.repo_root / pipelines_dir(safe, target_id)
-    ir_id = (None if "compile" in conductor.rederive
+    interface_id = (
+        None if "compile" in conductor.rederive
+        else _certified_interface_candidate(conductor.repo_root, node_key, spec_ref=spec_path))
+    if not interface_id:
+        interface_root = conductor.repo_root / "workspace" / "interface" / safe
+        interface_id = f"{slug}_{date}_{conductor._mint_dir(interface_root, f'{slug}_{date}')}"
+    ir_id = (None if "test_contract" in conductor.rederive
              else _certified_ir_candidate(conductor.repo_root, node_key, spec_ref=spec_path))
     pipeline_id = None
     if ir_id:
@@ -17480,7 +17523,7 @@ def prepare_node(conductor: "Conductor", node_key: str, spec_path: str) -> NodeR
     if pipeline_id is None:
         # Either the IR was minted, or it is certified but no pipeline was ever built from it
         # (a run stopped at `--until-phase compile`). Keep the adopted IR and mint the
-        # pipeline: Compile stays skippable and Generate runs, which is exactly the state.
+        # pipeline: TestContract stays skippable and Generate runs, which is exactly the state.
         pipeline_id = f"{slug}_{date}_{conductor._mint_dir(pipe_root, f'{slug}_{date}')}"
     lineage = _read_json(pipe_root / str(pipeline_id) / "lineage.json") or {}
 
@@ -17495,9 +17538,11 @@ def prepare_node(conductor: "Conductor", node_key: str, spec_path: str) -> NodeR
         binary_id=_adopted("binary_id", f"bin_{date}_001"),
         run_id=_adopted("run_id", f"run_{date}_001"),
         source_binary_id=_adopted("binary_id", f"bin_{date}_001"),
+        interface_id=interface_id,
     )
     by = conductor.orchestration_agent_run_id
-    conductor.reserve_root(node_key, "compile", ir_id, by)
+    conductor.reserve_root(node_key, "compile", interface_id, by)
+    conductor.reserve_root(node_key, "test_contract", ir_id, by)
     conductor.reserve_root(node_key, "generate", pipeline_id, by)
     return refs
 

@@ -147,15 +147,15 @@ PROVIDER_BACKEND_TOKENS: Mapping[str, str] = {
 # path for those two pairs, and since Z4 there is nothing to fall through to, so the conductor
 # fails that closed at run time (`node_has_no_bundle_shape`) — which config validation cannot
 # see, because it cannot see a node. The two COMPILE pairs (Z1, issue #168) carry no shape
-# condition: the Compile contract does not depend on the node kind, and at `compile.generate`
+# condition: the TestContract contract does not depend on the node kind, and at `test_contract.generate`
 # time no IR exists to read a shape from. `validate.judge` (Z3, issue #169) was the fifth, and
 # went with the substep in issue #724 PR-2: `validate` has no LLM leaf an entry assigns.
 #
 # This table used to have a twin, `PURE_CAPABLE_SUBSTEPS`, naming the subset that had been
 # migrated. The two became equal at issue #169 and Z4 removed the distinction they expressed.
 LLM_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
-    ("compile", "generate"),
-    ("compile", "verify"),
+    ("test_contract", "generate"),
+    ("test_contract", "verify"),
     ("generate", "generate"),
     ("generate", "verify"),
 })
@@ -178,9 +178,9 @@ LLM_LEAF_PHASES: frozenset[str] = frozenset(p for p, _ in LLM_LEAF_SUBSTEPS)
 # `LLM_LEAF_SUBSTEPS` (`test_llm_config`): there is no `leaf:` field selecting the model since
 # issue #534 PR-J4-b, and a written one is refused `llm_config_unknown_key`.
 WORKSHOP_PRODUCING_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
-    ("generate", "generate"), ("compile", "generate")})
+    ("generate", "generate"), ("test_contract", "generate")})
 WORKSHOP_READING_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
-    ("compile", "verify"), ("generate", "verify")})
+    ("test_contract", "verify"), ("generate", "verify")})
 WORKSHOP_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = (
     WORKSHOP_PRODUCING_SUBSTEPS | WORKSHOP_READING_SUBSTEPS)
 

@@ -402,7 +402,7 @@ class CalibrateTests(_Calibrating):
             for path, text in run["ir_files"].items():
                 self.assertNotIn(str(SECRET), text, path)
         # The controls' scratch is gone: no agent run records the id a calibration runs under
-        # when it is asked after Compile or by `tools/calibrate_suite.py`, so nothing else
+        # when it is asked after TestContract or by `tools/calibrate_suite.py`, so nothing else
         # removes it. The record stays.
         self.assertFalse((self.repo / "workspace" / "tmp" / "a1").exists())
         self.assertTrue(kept.is_file())

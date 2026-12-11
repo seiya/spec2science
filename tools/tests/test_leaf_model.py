@@ -176,22 +176,22 @@ class EveryLlmLaunchIsAWorkshopLeafTests(unittest.TestCase):
 
     def test_both_producers_carry_the_dependency_surface_into_the_workshop_loop(
             self) -> None:
-        """Issue #534 step 2: `compile.generate` and `generate.generate` reach the workshop
-        loop carrying the dependency surface (`compile.generate`'s `<dependency_facts>` is
+        """Issue #534 step 2: `test_contract.generate` and `generate.generate` reach the workshop
+        loop carrying the dependency surface (`test_contract.generate`'s `<dependency_facts>` is
         built from it); a judging pair beside them takes the reviewer loop."""
         cfg = self.repo / "llm_ws.yaml"
         cfg.write_text(llm_samples.workshop_yaml(
             "defaults: {lineage_timeout_s: 2700, provider: claude_cli, model: opus}\n"
             "phases:\n"
-            "  compile: {substeps: {generate: {max_wrapper_calls: 3, "
+            "  test_contract: {substeps: {generate: {max_wrapper_calls: 3, "
             "lineage_timeout_s: 60}}}\n"
             "  generate: {substeps: {generate: {max_wrapper_calls: 3, "
             "lineage_timeout_s: 60}}}\n"), encoding="utf-8")
         surface = ({"node_key": "component/d@0.1.0", "published_operations": ["d__x"]},)
         for phase, substep, expect in (
-                ("compile", "generate", ("workshop", "compile", "generate", surface)),
+                ("test_contract", "generate", ("workshop", "test_contract", "generate", surface)),
                 ("generate", "generate", ("workshop", "generate", "generate", surface)),
-                ("compile", "verify", ("reviewer", "compile", "verify"))):
+                ("test_contract", "verify", ("reviewer", "test_contract", "verify"))):
             c = _DispatchProbe(repo_root=self.repo, orchestration_id="o",
                                orchestration_agent_run_id="orch", env={},
                                llm_config=lc.load_llm_config(cfg))
@@ -474,7 +474,7 @@ class CodexLeafHasNoHookLayerTests(unittest.TestCase):
             for pair, kwargs in ((("generate", "generate"),
                                   {"mcp_config_json": workshop_mcp_config_json(
                                       "http://127.0.0.1:5/mcp")}),
-                                 (("compile", "verify"), {"reading": True})):
+                                 (("test_contract", "verify"), {"reading": True})):
                 entry = c.entry_for(*pair)
                 argvs.append(c.leaf_command(entry, session_id="child-1", **kwargs))
                 argvs.append(c.leaf_command(entry, session_id="child-1",
@@ -1008,7 +1008,7 @@ class NoInlinedDocumentDescribesADeletedTransportTests(unittest.TestCase):
                 repo_root=repo, orchestration_id="o", orchestration_agent_run_id="orch",
                 env={"SPEC2SCIENCE_TEST_KEY": "sk-test"}, llm_config=_config_on("claude_cli", repo))
             derived = self._inlined_documents()
-            for builder in (c._build_leaf_compile_context, c._build_leaf_compile_verify_context):
+            for builder in (c._build_leaf_test_contract_context, c._build_leaf_test_contract_verify_context):
                 ctx = builder(refs)
                 inlined_text = "\n".join(str(v) for v in ctx.values())
                 for rel in derived:
@@ -1353,7 +1353,7 @@ class InprocBodiesCallTheServerWithoutATokenTests(unittest.TestCase):
         "_build_inproc",            # compile_project
         "_build_oracle",            # compile_project     (the oracle's builds, issue #680)
         "_compare_with_oracle",     # run_program         (the oracle's runs, issue #680)
-        "_gate_syntax_check",       # run_syntax_check    (generate.gate, compile.static)
+        "_gate_syntax_check",       # run_syntax_check    (generate.gate, test_contract.static)
         "_sub_check",               # run_syntax_check    (attribution re-runs, model-alone probe)
         "_execute_inproc",          # run_program + run_quality_checks
         "_private_suite_score",     # compile_project + run_program (issue #788 §2)

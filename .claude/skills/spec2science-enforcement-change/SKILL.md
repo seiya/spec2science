@@ -174,7 +174,7 @@ to **one unbilled observation**).
   at least two layers — the one that ACCEPTS it and the one that PRODUCES it — and a run on the
   accepting side alone answers a different question. Issue #235's plan verified "a string is a
   scalar to the snapshot shape gate" with one call (`_infer_json_shape("flat") == []`, true) and
-  shipped a leaf-read remedy telling the compile leaf to route an enumerated input as a string
+  shipped a leaf-read remedy telling the test_contract leaf to route an enumerated input as a string
   scalar — which no runner can emit (the snapshot getters return numbers). The fix reintroduced
   the class it fixed: a compile-side contract naming a capability with no producer. **Before
   writing a remedy or a contract sentence, name the layer that PRODUCES the thing and run
@@ -396,7 +396,7 @@ check is red in both directions). The eleven traps, each of which cost a round (
   `validate_pipeline_semantics`'s `--stage` set to the validator's argparse `choices` at both of
   its restatements — and each restatement says the set TWICE: as the alternation
   `'stage': 'a|b|c'`, and as a prose qualifier naming which stage takes `ir_ref`
-  (`(compile stage)`). The check read the alternation only, so setting BOTH qualifiers to
+  (`(test_contract stage)`). The check read the alternation only, so setting BOTH qualifiers to
   `(plan stage)` — `plan` being the non-existent stage whose appearance in that help was the
   finding the check was written for — left the file green. **The fix is not a wider regex: it is
   to find the CODE that answers the second form too** (there, driving each declared stage and
@@ -652,15 +652,15 @@ recipes are in `references/input-surfaces.md`:
   Not what a gate reads to judge — what a gate reads to decide whether to judge at all. A gate that
   resolves the artifact's kind, its language, its declared model, or the presence of a contract
   section FROM THE ARTIFACT, and returns early when the value is one it does not cover, hands the
-  leaf the off switch. Issue #168: `_validate_published_surface` takes `spec_kind` from the IR's
-  own `meta`, and a `component` IR self-declaring `problem` passes the whole deterministic compile
+  leaf the off switch. Issue #168: `_validate_published_surface` (deleted in issue #816 with the authored section) took `spec_kind` from the IR's
+  own `meta`, and a `component` IR self-declaring `problem` passed the whole deterministic compile
   gate with rc 0 — measured on a real certified IR — dropping every published-surface pin. **The
   same field, twice more**: `_validate_toolchain_backend_supported` (deleted with the IR's toolchain in R4-a PR-3, issue #284) read it to decide whether a
   node was exempt from half its own check, and the phase contract warns that whichever of three
   places a multi-dimensional state contract appears in FIRST is the one the gate validates — so an
   empty mapping in the highest-priority place makes it validate nothing. This tree has also
   CLOSED one instance already, and it is the shape to copy:
-  `docs/workflow/phases/phase_01_compile_gates.md` records that the `spec_kind` deciding the
+  `docs/workflow/phases/phase_01_test_contract_gates.md` records that the `spec_kind` deciding the
   `infrastructure` dependency-count exemption "is read from `spec_catalog.yaml`, not from the
   self-declared `deps.yaml` field". **Rule: resolve the fact from the HOST'S OWN identity for
   the node — the `node_key`, the launch request, the reservation — never from the document under
@@ -693,7 +693,7 @@ recipes are in `references/input-surfaces.md`:
   mutation sweep mutates code, the census enumerates code, a blank-slate reviewer reads code, and
   all three were green on it; see `spec2science-review-loop`'s "what does a LEAF see" clause.
   **The MIRROR is the same surface and reads as an unrelated task: changing what a leaf is TOLD
-  without changing what it is GIVEN.** Issue #175 corrected the agentic compile producer's
+  without changing what it is GIVEN.** Issue #175 corrected the agentic test_contract producer's
   `SKILL` to say the direct dependency set is read from `<ir_ref>/dependency_graph.json` — and
   left `build_launch_request`'s must-read set as it stood, so the one leaf that reads exactly its
   required set had no source anywhere in it for the fact its own canonical procedure named, and
@@ -925,7 +925,7 @@ that could not converge in principle).
   build,validate`), and run the remedy on a byte-identical reproduction before writing it.**
   The same holds for any prose saying "X re-derives Y": it is true only when X's output changes.
   Across a dependency edge the condition is narrower since issue #574: under one `spec_version`, a
-  consumer's Compile and Generate move only when the dependency's published surface moves, whatever
+  consumer's TestContract and Generate move only when the dependency's published surface moves, whatever
   its output did.
   `references/failure-routing.md` §"A remedy that re-derives one phase"
 - **A remedy that makes a refusal go away by editing ANOTHER check's input weakens that check,

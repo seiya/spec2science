@@ -68,7 +68,7 @@ class TranscriptResolutionTests(unittest.TestCase):
                         CODEX_RID: _workshop("codex_cli"), HTTP_RID: _workshop("anthropic_api")}
         log = []
         for i, rid in enumerate(self.records):
-            log.append({"event": "child_launched", "agent_run_id": rid, "step": "compile",
+            log.append({"event": "child_launched", "agent_run_id": rid, "step": "test_contract",
                         "ts": f"2026-10-30T00:0{i}:00.000000Z"})
             log.append({"event": "record_agent_run_terminal", "agent_run_id": rid,
                         "ts": f"2026-10-30T00:0{i}:30.000000Z"})

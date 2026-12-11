@@ -718,7 +718,7 @@ class RenderErrorMatrixTest(unittest.TestCase):
 
     def test_snapshot_variable_must_be_a_bindable_identifier(self) -> None:
         # A snapshot variable IS a variable of the driver, `st_<name>`, so a name Fortran cannot
-        # declare is refused at render / compile.static rather than left to fail the syntax gate
+        # declare is refused at render / test_contract.static rather than left to fail the syntax gate
         # on a file no leaf can edit.
         for bad in ("field-ghost", "1field", "field ghost", "field.ghost"):
             with self.subTest(bad=bad):
@@ -801,7 +801,7 @@ class RenderErrorMatrixTest(unittest.TestCase):
 
     def test_leading_dash_case_id_fails_closed(self) -> None:
         # A case id also reaches the runner's argv (`--cases <spec> <case_id>...`), where
-        # a leading `-` reads as an option. Rejected at Compile so the run does not get
+        # a leading `-` reads as an option. Rejected at TestContract so the run does not get
         # several phases further and fail at the build-runtime argument rule instead.
         for name in ("-c1", "--cases", "-"):
             with self.subTest(name=name):
@@ -862,8 +862,8 @@ def _long_name_mut(ir: dict) -> None:
 
 # (label, mutate, spec_id, is_identity): each mutation of _boundary_ir makes render_runner raise.
 # `is_identity` = the RenderError is a node-identity defect (`identity=True`) a re-author cannot
-# repair, which `ir_content_violations` excludes; otherwise it is Compile-authored content that
-# must surface at compile.static. This table is the classification contract.
+# repair, which `ir_content_violations` excludes; otherwise it is TestContract-authored content that
+# must surface at test_contract.static. This table is the classification contract.
 _RENDER_FAILCLOSE_CASES = [
     ("rank_over_4", lambda ir: ir["io_contract"]["raw_requirements"]["required_evidence"][0]
      ["schema"]["variables"][0].__setitem__("shape_expr", "[2,2,2,2,2]"), BOUNDARY_SID, False),
@@ -882,7 +882,7 @@ _RENDER_FAILCLOSE_CASES = [
     ("non_t_time_variable", lambda ir: ir["io_contract"]["raw_requirements"]
      ["required_evidence"][0]["schema"].__setitem__("time_variable", "tau"), BOUNDARY_SID, False),
     # These two USED to be render-only backstops; the render-based mirror now hoists them
-    # (they are Compile-authored names, not node identity) — the R1-F1 gap fix.
+    # (they are TestContract-authored names, not node identity) — the R1-F1 gap fix.
     ("control_char_in_name", lambda ir: ir["case"]["test_case_set"][0].__setitem__(
         "case_id", "l0\nx"), BOUNDARY_SID, False),
     ("over_100_col_line", _long_name_mut, BOUNDARY_SID, False),
@@ -894,7 +894,7 @@ _RENDER_FAILCLOSE_CASES = [
 
 
 class IrContentViolationsTest(unittest.TestCase):
-    """``ir_content_violations`` is the compile.static mirror of ``render_runner``: it INVOKES
+    """``ir_content_violations`` is the test_contract.static mirror of ``render_runner``: it INVOKES
     the renderer with the same ``(ir, spec_id, harness_spec_id)`` the conductor uses and reports
     its ``RenderError`` unless the error is ``identity=True``. So the mirror is exact by
     construction — no hand-maintained precondition list to drift. These tests pin the
@@ -1048,7 +1048,7 @@ class DerivedNameLengthTest(unittest.TestCase):
         with self.assertRaises(RenderError) as ctx:
             render_runner(ir, BOUNDARY_SID, long_harness, target=_TARGET_PROFILE.doc,
                 harness_provides=provides_for(long_harness))
-        # `identity=True`: a harness id is node identity, so the compile.static mirror excludes
+        # `identity=True`: a harness id is node identity, so the test_contract.static mirror excludes
         # it rather than routing it to a re-author that cannot change it.
         self.assertTrue(ctx.exception.identity)
         self.assertIn(str(bundle.IDENTIFIER_MAX), str(ctx.exception))
@@ -2063,7 +2063,7 @@ class DistributedHarnessBoundTest(unittest.TestCase):
     def test_the_distributed_form_is_in_the_compile_mirror(self) -> None:
         """Issue #610: the distributed form renders, so `ir_content_violations` reports nothing for
         a clean IR, and reports the render's own refusal of `drive.distribute` (gate (n)'s
-        backstop) as an IR content defect, which a Compile re-author can repair. Until PR-B2 the
+        backstop) as an IR content defect, which a TestContract re-author can repair. Until PR-B2 the
         form was refused here as a node-identity defect, which the mirror excluded."""
         self.assertEqual(ir_content_violations(_distributed_ir(), DIST_SID, DIST_HARNESS,
             harness_provides=provides_for(DIST_HARNESS)), [])
@@ -2080,8 +2080,8 @@ class DistributedHarnessBoundTest(unittest.TestCase):
 
 class DistributedFormRefusalTest(unittest.TestCase):
     """The distributed form's own refusals (issue #610): the render backstop of gate (n), which
-    every IR a render reaches has passed. Each is an IR content defect, so the Compile dry render
-    reports it (`ir_content_violations`) for a Compile re-author."""
+    every IR a render reaches has passed. Each is an IR content defect, so the TestContract dry render
+    reports it (`ir_content_violations`) for a TestContract re-author."""
 
     def _render(self, ir: dict, sid: str) -> str:
         return render_runner(ir, sid, DIST_HARNESS, target=_MPI_TARGET_DOC,

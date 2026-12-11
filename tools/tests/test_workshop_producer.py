@@ -816,10 +816,10 @@ class SeedTests(_Base):
 # --- the templates ---------------------------------------------------------------------
 
 _TEMPLATES = ("workshop_generate_generate.txt", "workshop_generate_generate_harness.txt",
-              "workshop_bundle_repair.txt", "workshop_compile_generate.txt",
+              "workshop_bundle_repair.txt", "workshop_test_contract_generate.txt",
               "workshop_ir_repair.txt",
               # Step 3: the reading kind's templates (the judging substeps).
-              "workshop_compile_verify.txt", "workshop_generate_verify.txt",
+              "workshop_test_contract_verify.txt", "workshop_generate_verify.txt",
               "workshop_generate_verify_harness.txt", "workshop_verdict_repair.txt",
               # PR-J4-a: the diagnostician's reading template (`workshop-9` onward).
               "workshop_escalate_diagnose.txt")
@@ -1347,7 +1347,7 @@ class TemplateTests(unittest.TestCase):
 
     def test_no_document_is_inlined(self) -> None:
         for phase, names in (("generate", _TEMPLATES[:2]),
-                             ("compile", ("workshop_compile_generate.txt",))):
+                             ("test_contract", ("workshop_test_contract_generate.txt",))):
             documents = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE[phase]) | {
                 "runner_document", "dependency_facts", "exemplar"}
             for name in names:
@@ -1370,12 +1370,11 @@ class TemplateTests(unittest.TestCase):
             self.assertTrue(f"`{name}`" in text or f"`{name}`" in harness, name)
         for op in ("derive", "compile", "syntax_check", "run", "self_test"):
             self.assertIn(f"`{op}`", text)
-        compile_text = (_DIR / "workshop_compile_generate.txt").read_text()
+        compile_text = (_DIR / "workshop_test_contract_generate.txt").read_text()
         compile_placed = set(
-            wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"].values()) | {
+            wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"].values()) | {
             wc.Conductor._WORKSHOP_DEPENDENCIES_SEED, wc.Conductor._WORKSHOP_CONTRACT_SEED,
-            workshop_tree.IR_DOCUMENT_NAME, workshop_tree.COMPILE_FAIL_NAME, "check_ir",
-            "run_script"}
+            workshop_tree.IR_DOCUMENT_NAME, workshop_tree.COMPILE_FAIL_NAME, "check_ir"}
         for name in sorted(compile_placed):
             self.assertIn(f"`{name}`", compile_text, name)
         self.assertNotIn("`derive`", compile_text)
@@ -1428,7 +1427,7 @@ class DriverPromptTests(unittest.TestCase):
     TARGETS = ("fortran_cpu", "cpp_gpu")
     PAIRS = (("generate", "generate", ""), ("generate", "generate", "harness"),
              ("generate", "verify", ""), ("generate", "verify", "harness"),
-             ("compile", "generate", ""), ("compile", "verify", ""))
+             ("test_contract", "generate", ""), ("test_contract", "verify", ""))
 
     #: The words of the deleted checks module. `_checks` as a token suffix: `<spec_id>_checks`,
     #: `x_checks`, and so on, however the prefix is spelled.
@@ -1491,7 +1490,7 @@ class DriverPromptTests(unittest.TestCase):
         the spec documents: `tests.md` of 14 unconverted nodes still names the retired module until
         PR-3 converts them."""
         from tools.backends import registry as backend_registry
-        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
+        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
         from tools.workshop_mcp import TOOL_DEFINITIONS
         root = Path(wc.__file__).resolve().parents[1]
         phase_02 = (root / ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"]).read_text(encoding="utf-8")
@@ -1500,8 +1499,8 @@ class DriverPromptTests(unittest.TestCase):
                 encoding="utf-8"),
             "the severity rubric": wc._generate_verify_severity_rubric_section(phase_02),
             # Its four parts (issue #750 PR-3), every one a seed of the producer's tree.
-            **{f"the compile phase contract ({Path(rel).name})":
-               (root / rel).read_text(encoding="utf-8") for rel in COMPILE_CONTRACT_PARTS},
+            **{f"the test_contract phase contract ({Path(rel).name})":
+               (root / rel).read_text(encoding="utf-8") for rel in TEST_CONTRACT_CONTRACT_PARTS},
             "the operations": json.dumps(TOOL_DEFINITIONS),
         }
         for name, text in shared.items():
@@ -1707,7 +1706,7 @@ class AuditTests(unittest.TestCase):
         row = _summarize_one_pure_meta(meta)
         self.assertEqual((row["model_turns"], row["items_completed"]), (None, 53))
         lines: list[str] = []
-        _render_pure_leaf_row("compile", row, lines)
+        _render_pure_leaf_row("test_contract", row, lines)
         text = "\n".join(lines)
         self.assertIn("wrapper calls 3, items completed 53", text)
         self.assertNotIn("model turns", text)
@@ -2172,14 +2171,14 @@ class CodexWorkshopLoopTests(OuterReopenTests):
         self.assertFalse(check(self.c, claude, "01a1-thread"))
 
 
-# --- `compile.generate` (issue #534 step 2) -----------------------------------------------
+# --- `test_contract.generate` (issue #534 step 2) -----------------------------------------------
 
 def _compile_config(repo: Path) -> lc.LlmConfig:
     path = repo / "llm_workshop_compile.yaml"
     path.write_text(
         llm_samples.workshop_yaml(
             "defaults: {lineage_timeout_s: 2700, provider: claude_cli, model: opus}\n"
-            "phases: {compile: {substeps: {generate: {provider: claude_cli, model: opus, "
+            "phases: {test_contract: {substeps: {generate: {provider: claude_cli, model: opus, "
             "max_wrapper_calls: 30, lineage_timeout_s: 2700}}}}\n"),
         encoding="utf-8")
     return lc.load_llm_config(path)
@@ -2211,12 +2210,12 @@ def _writes_long_declaration(c, tree, kwargs):
 
 
 _SURFACE = ({"node_key": "component/dep@0.1.0",
-             "published_operations": ["dep__apply"], "source": "ir_public_api",
+             "published_operations": ["dep__apply"], "source": "interface",
              "public_api": {}},)
 
 
 class WorkshopCompileProducerTests(unittest.TestCase):
-    """The loop on a `compile.generate` workshop entry: the leaf authors the WHOLE IR in its
+    """The loop on a `test_contract.generate` workshop entry: the leaf authors the WHOLE IR in its
     tree (`spec.ir.yaml`, or `compile_fail.json` instead), and the host takes it through the
     IR document checks, writers, routing and declared-fail exit. The wrapper's
     context is the REAL `_freeze_ir_check_context` (no subprocess), the endpoint the fake."""
@@ -2236,7 +2235,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.c.leaf_actions = [_writes_ir()]
 
     def run_substep(self, repair=None) -> wc.SubstepOutcome:
-        return self.c.run_substep(self.refs, "compile", "generate", repair=repair,
+        return self.c.run_substep(self.refs, "test_contract", "generate", repair=repair,
                                   dependency_surface=_SURFACE)
 
     def requests(self) -> list[dict]:
@@ -2250,16 +2249,17 @@ class WorkshopCompileProducerTests(unittest.TestCase):
 
     def meta(self) -> dict:
         return json.loads((self.repo / self.refs.ir_ref
-                           / "compile_generate_meta.json").read_text())
+                           / "test_contract_generate_meta.json").read_text())
 
     def test_a_tree_holding_the_whole_ir_passes_and_is_written(
             self) -> None:
-        from tools.tests.test_leaf_compile import _assembled_ir
+        from tools.interface_contract import merge_ir
+        from tools.tests.test_leaf_compile import _assembled_ir, _interface
         outcome = self.run_substep()
         self.assertEqual(outcome.status, "pass", outcome)
         ir_dir = self.repo / self.refs.ir_ref
         self.assertEqual((ir_dir / "spec.ir.yaml").read_text(),
-                         wc.Conductor._leaf_ir_yaml(_assembled_ir()))
+                         wc.Conductor._leaf_ir_yaml(merge_ir(_interface(), _assembled_ir())))
         self.assertEqual(json.loads((ir_dir / "ir_meta.json").read_text())
                          ["verification_status"], "pending")
         meta = self.meta()
@@ -2289,38 +2289,38 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         ort._validate_launch_request_payload(payload)
         prompt = ort.render_launch_prompt_text(payload)
         self.assertTrue(prompt.startswith(leaf_contract.WORKSHOP_PROMPT_SENTINEL))
-        self.assertIn("`compile.generate` producer", prompt.splitlines()[0])
-        self.assertIn(leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT["claude_cli"], prompt)
+        self.assertIn("`test_contract.generate` producer", prompt.splitlines()[0])
+        self.assertIn(leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT["claude_cli"], prompt)
         self.assertIn("`check_ir`", prompt)
 
     def test_the_compile_producer_prompt_renders_for_every_declared_provider(self) -> None:
         """Issue #771: one template text for every provider. The cold launch prompt holds each
-        provider's tool-surface row and names both IR operations; the cold `ir_repair` prompt
-        holds the row and `run_script`."""
+        provider's tool-surface row and names the IR operation; the cold `ir_repair` prompt
+        holds the row."""
         from tools import llm_config
-        self.assertEqual(set(leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT),
+        self.assertEqual(set(leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT),
                          set(llm_config.SUPPORTED_PROVIDERS))
         self.run_substep()
         (request,) = self.requests()
-        for provider, row in leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT.items():
+        for provider, row in leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT.items():
             with self.subTest(provider=provider):
                 payload = ort.prepare_launch_request_payload(
                     dict(request, workshop_provider=provider))
                 prompt = ort.render_launch_prompt_text(payload)
                 self.assertIn(row, prompt)
-                for op in ("run_script", "check_ir"):
-                    self.assertIn(f"`{op}`", prompt)
+                self.assertIn("`check_ir`", prompt)
                 repair = ort.render_launch_prompt_text(dict(
-                    payload, repair_findings="compile_static_violation: x", warm_resume=False))
-                self.assertIn("repair turn for `compile.generate`", repair)
+                    payload, repair_findings="test_contract_static_violation: x", warm_resume=False))
+                self.assertIn("repair turn for `test_contract.generate`", repair)
                 self.assertIn(row, repair)
-                self.assertIn("running it again with `run_script`", repair)
+                self.assertIn("running it again", repair)
+                self.assertNotIn("run_script", prompt + repair)
 
     def test_the_tree_holds_the_compile_documents_and_the_published_catalog(self) -> None:
         self.run_substep()
         tree = self.paths("child-1").tree
         names = {p.name for p in tree.iterdir()}
-        expected = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"].values())
+        expected = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"].values())
         self.assertTrue(expected <= names, expected - names)
         self.assertEqual((tree / "tests.md").read_text(),
                          (self.repo / self.refs.spec_path / "tests.md").read_text())
@@ -2341,8 +2341,8 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertFalse((self.paths("child-1").tree / "node_model.h").exists())
 
     def test_every_pure_context_key_of_the_compile_producer_has_a_tree_name(self) -> None:
-        self.assertEqual(set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]),
-                         set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"]))
+        self.assertEqual(set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")]),
+                         set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"]))
 
     def test_the_wrapper_context_serves_the_ir_operations_over_the_host_s_sidecars(
             self) -> None:
@@ -2357,94 +2357,11 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy):
             self.run_substep()
         (ctx,) = frozen
-        self.assertEqual(ctx.ops, ("run_script", "check_ir"))
+        self.assertEqual(ctx.ops, ("check_ir",))
         self.assertEqual({n for n, _ in ctx.sidecar_texts},
                          {"dependency_graph.json", "dependency_surface.json"})
         self.assertIn(workshop_tree.IR_DOCUMENT_NAME, ctx.reserved_names)
         self.assertIn(workshop_tree.COMPILE_FAIL_NAME, ctx.reserved_names)
-
-    def test_the_ir_context_freezes_the_conductor_s_interpreter_and_its_reach(self) -> None:
-        """Issue #771: `run_script` runs the conductor's own interpreter, the directory its
-        `yaml` was imported from is on `PYTHONPATH`, and that directory is reached inside the
-        sandbox: under a system bind or one of the context's install roots."""
-        import sys
-
-        import yaml as _yaml
-
-        from tools.orchestration_runtime import _runtime_ro_bind_paths
-        frozen: list = []
-        real = wc.Conductor._freeze_ir_check_context
-
-        def spy(conductor, refs, paths, **kw):
-            ctx = real(conductor, refs, paths, **kw)
-            frozen.append(ctx)
-            return ctx
-
-        from tools import orchestration_runtime
-        from tools.workshop_wrapper import wrapper_base_env
-        roots_calls: list = []
-        real_roots = orchestration_runtime.wrapper_toolchain_ro_roots
-
-        def roots_spy(executables, repo_root=None):
-            roots_calls.append((list(executables), repo_root))
-            return real_roots(executables, repo_root)
-
-        self.c.env = {"PATH": "/opt/conductor-771/bin:/usr/bin:/bin"}
-        with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy), \
-                mock.patch.object(orchestration_runtime, "wrapper_toolchain_ro_roots", roots_spy):
-            self.run_substep()
-        (ctx,) = frozen
-        self.assertEqual(ctx.script_argv_prefix, (sys.executable,))
-        # The interpreter's roots are found against the checkout, so a virtualenv inside it
-        # is bound as its own directory rather than as the whole (refused) checkout.
-        self.assertEqual(roots_calls, [([sys.executable], self.c.repo_root)])
-        env = dict(ctx.base_env)
-        # `PATH` is the conductor's environment's: neither this process's nor the fallback.
-        self.assertEqual(env["PATH"], "/opt/conductor-771/bin:/usr/bin:/bin")
-        site = Path(_yaml.__file__).resolve().parent.parent
-        self.assertEqual(env["PYTHONPATH"], str(site))
-        self.assertEqual((env["HOME"], env["TMPDIR"]), ("/tmp", "/tmp"))
-        covered = [Path(p) for p in (*_runtime_ro_bind_paths(), *ctx.toolchain_ro_roots)]
-        self.assertTrue(any(site == c or site.is_relative_to(c) for c in covered), covered)
-
-    def test_a_yaml_outside_every_bind_is_bound_as_an_install_root(self) -> None:
-        """The user-site branch (issue #771, finding 3): a `yaml` package whose directory no
-        system bind and no interpreter root covers is added to the install roots."""
-        import sys
-
-        from tools import workshop_wrapper
-        site = self.repo.parent / (self.repo.name + "_usersite")
-        (site / "yaml").mkdir(parents=True)
-        self.addCleanup(lambda: __import__("shutil").rmtree(site, ignore_errors=True))
-        with mock.patch.object(workshop_wrapper.yaml, "__file__",
-                               str(site / "yaml" / "__init__.py")):
-            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
-        self.assertIn(str(site.resolve()), fields["toolchain_ro_roots"])
-        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(site.resolve()))
-        # A `yaml` a system bind already covers adds no root (inside a checkout an extra root
-        # would be refused by the sandbox renderer, failing every `run_script`).
-        system_site = Path("/usr/lib/python3/dist-packages")
-        with mock.patch.object(workshop_wrapper.yaml, "__file__",
-                               str(system_site / "yaml" / "__init__.py")):
-            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
-        self.assertNotIn(str(system_site), fields["toolchain_ro_roots"])
-        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(system_site))
-        # Nor does a `yaml` inside the interpreter's own root: a conductor in a virtualenv
-        # kept in the checkout binds `.venv` alone, and the renderer would refuse its
-        # `site-packages` as a second root inside the checkout.
-        venv = self.repo / ".venv"
-        (venv / "bin").mkdir(parents=True)
-        python = venv / "bin" / "python3"
-        python.write_text("#!/bin/sh\n")
-        python.chmod(0o755)
-        venv_site = venv / "lib" / "python3" / "site-packages"
-        (venv_site / "yaml").mkdir(parents=True)
-        with mock.patch.object(sys, "executable", str(python)), \
-                mock.patch.object(workshop_wrapper.yaml, "__file__",
-                                  str(venv_site / "yaml" / "__init__.py")):
-            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
-        self.assertEqual(fields["toolchain_ro_roots"], (str(venv.resolve()),))
-        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(venv_site.resolve()))
 
     def test_a_declaration_is_the_third_exit_and_ends_the_lineage(self) -> None:
         self.c.leaf_actions = [_writes_declaration]
@@ -2457,16 +2374,16 @@ class WorkshopCompileProducerTests(unittest.TestCase):
                          ("fail", "tests §1: declares no test"))
         meta = self.meta()
         self.assertEqual((meta["failure_category"], meta["leaf_mode"]),
-                         (wc.COMPILE_DECLARED_FAIL, "workshop"))
+                         (wc.TEST_CONTRACT_DECLARED_FAIL, "workshop"))
         self.assertEqual(meta["per_attempt"][0]["ended_by"], "declared_fail")
         self.assertEqual(workshop_tree.read_lineage_record(self.paths("child-1"))["ended_by"],
                          "declared_fail")
         self.assertEqual(len(self.requests()), 1, "a declaration was repaired")
         finals = [c[1]["--agent-run-json"] for c in self.c.calls if c[0] == "finalize-child"]
         self.assertEqual(finals[-1]["result_summary"],
-                         f"workshop_compile_fail: {wc.COMPILE_DECLARED_FAIL}: "
+                         f"workshop_test_contract_fail: {wc.TEST_CONTRACT_DECLARED_FAIL}: "
                          "tests §1: declares no test")
-        self.assertNotIn(wc.COMPILE_DECLARED_FAIL, wc.COMPILE_DOCUMENT_FAILURE_ROUTING)
+        self.assertNotIn(wc.TEST_CONTRACT_DECLARED_FAIL, wc.TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING)
 
     def test_the_summary_keeps_300_characters_of_a_long_declaration(self) -> None:
         self.c.leaf_actions = [_writes_long_declaration]
@@ -2475,7 +2392,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertGreater(len(reason), 300)
         finals = [c[1]["--agent-run-json"] for c in self.c.calls if c[0] == "finalize-child"]
         self.assertEqual(finals[-1]["result_summary"],
-                         f"workshop_compile_fail: {wc.COMPILE_DECLARED_FAIL}: {reason[:300]}")
+                         f"workshop_test_contract_fail: {wc.TEST_CONTRACT_DECLARED_FAIL}: {reason[:300]}")
 
     def test_a_declaration_beside_an_ir_is_repaired_warm_with_the_ir_repair_turn(self) -> None:
         def both(c, tree, kwargs):
@@ -2495,7 +2412,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         prompt = ort.render_launch_prompt_text(ort.prepare_launch_request_payload(dict(second)))
         self.assertIn("The IR the host read from your work tree", prompt)
         self.assertEqual(self.meta()["per_attempt"][0]["failure_category"],
-                         wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                         wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
 
     def test_an_empty_tree_is_workshop_tree_empty_routed_to_a_compile_reuse(self) -> None:
         self.c.leaf_actions = [_writes_nothing]
@@ -2503,8 +2420,8 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertEqual(outcome.status, "fail")
         meta = self.meta()
         self.assertEqual(meta["failure_category"], workshop_tree.WORKSHOP_TREE_EMPTY)
-        self.assertEqual(wc.COMPILE_DOCUMENT_FAILURE_ROUTING[meta["failure_category"]],
-                         ("compile", "reuse"))
+        self.assertEqual(wc.TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING[meta["failure_category"]],
+                         ("test_contract", "reuse"))
         self.assertEqual(len(meta["per_attempt"]), 1 + leaf_contract.MAX_BUNDLE_REPAIR_TURNS)
 
     def test_a_non_mapping_ir_is_a_finding_not_a_raise(self) -> None:
@@ -2514,38 +2431,18 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.c.leaf_actions = [scalar, _writes_ir()]
         self.assertEqual(self.run_substep().status, "pass")
         self.assertEqual(self.meta()["per_attempt"][0]["failure_category"],
-                         wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                         wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
 
     def test_the_document_contract_judges_the_tree_s_ir(self) -> None:
         from tools.tests.test_leaf_compile import _assembled_ir
         wrong = _assembled_ir()
-        wrong["meta"]["spec_kind"] = "problem"
+        wrong["meta"] = {"spec_kind": "problem"}
         self.c.leaf_actions = [_writes_ir(wrong), _writes_ir()]
         self.assertEqual(self.run_substep().status, "pass")
-        self.assertIn("ir.meta.spec_kind",
+        self.assertIn("`meta`",
                       self.meta()["per_attempt"][0]["failure_excerpt"])
 
-    def test_an_ir_judged_against_a_tests_copy_in_the_tree_is_refused(self) -> None:
-        """Round 1 (issue #534 step 2): the leaf writes a cut-down `tests.md` into its tree and
-        points `meta.source_refs.tests` at it. The ref is the host's fact, so the document
-        contract refuses it, the repair turn names the node's own path, and nothing of the
-        copy reaches the written IR."""
-        from tools.tests.test_leaf_compile import _assembled_ir
-
-        def decoy(c, tree, kwargs):
-            (tree / "mytests.md").write_text("## 1. Tests\n", encoding="utf-8")
-            ir = _assembled_ir()
-            ir["meta"]["source_refs"] = {"tests": str(tree / "mytests.md")}
-            _writes_ir(ir)(c, tree, kwargs)
-
-        self.c.leaf_actions = [decoy, _writes_ir()]
-        self.assertEqual(self.run_substep().status, "pass")
-        first = self.meta()["per_attempt"][0]
-        self.assertEqual(first["failure_category"], wc.COMPILE_IR_DOCUMENT_VIOLATION)
-        self.assertIn(f"{self.refs.spec_path}/tests.md", first["failure_excerpt"])
-        self.assertNotIn("mytests.md", (self.repo / self.refs.ir_ref / "spec.ir.yaml").read_text())
-
-    def test_a_compile_static_reopen_continues_the_open_lineage_warm(self) -> None:
+    def test_a_test_contract_static_reopen_continues_the_open_lineage_warm(self) -> None:
         self.assertEqual(self.run_substep().status, "pass")
         evidence = self.c.__dict__.setdefault("evidence", {})
         self.c.leaf_actions = [_writes_ir()]
@@ -2555,7 +2452,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
             outcome = self.run_substep(repair={
                 "repair_strategy": "reuse", "repair_target_agent_run_id": "child-1",
                 "repair_findings": "zero_rhs_invariance carries per_case_status",
-                "issue_severity": "major", "repair_reason": "compile_static_violation"})
+                "issue_severity": "major", "repair_reason": "test_contract_static_violation"})
         self.assertEqual(outcome.status, "pass", outcome)
         request = self.requests()[-1]
         self.assertEqual((request["workshop_lineage_id"], request["warm_resume"]),
@@ -2571,19 +2468,19 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertEqual(outcome.infra_error[0], "workshop_wrapper_not_stopped")
         finals = [c[1]["--agent-run-json"] for c in self.c.calls if c[0] == "finalize-child"]
         self.assertEqual(finals[0]["result_summary"],
-                         "workshop_compile_fail: workshop_wrapper_not_stopped")
+                         "workshop_test_contract_fail: workshop_wrapper_not_stopped")
 
     def test_a_seed_named_after_an_output_file_is_refused(self) -> None:
-        spec = self.c._leaf_producer_spec("compile")
+        spec = self.c._leaf_producer_spec("test_contract")
         bad = spec._replace(workshop_document_seeds={
             **spec.workshop_document_seeds, "tests_document": workshop_tree.IR_DOCUMENT_NAME})
         with self.assertRaises(RuntimeError) as ctx:
-            self.c._workshop_seeds(self.refs, self.c._build_leaf_compile_context(self.refs),
+            self.c._workshop_seeds(self.refs, self.c._build_leaf_test_contract_context(self.refs),
                                    {}, bad)
         self.assertIn("named after an output file", str(ctx.exception))
 
     def test_compile_generate_dispatches_to_the_workshop_producer(self) -> None:
-        """Dispatch: `compile.generate` runs the workshop producer loop with its tool surface.
+        """Dispatch: `test_contract.generate` runs the workshop producer loop with its tool surface.
         (Its pure half — a pure entry running the part split — went with the part split in
         issue #534 PR-J4-b.)"""
         with mock.patch.object(wc.Conductor, "_run_workshop_producer_substep",

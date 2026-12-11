@@ -71,7 +71,7 @@ UNIT_SHAREABLE_ROLES: frozenset[str] = frozenset({"helper", "internal_module"})
 #: The role whose file carries the unit's executable entry. It is the ONE role that may
 #: declare no modules (v1.1.0): an executable entry is not something another file `use`s.
 ENTRY_BEARING_ROLE = "runner"
-# Compile order derives from the role alone — no `use`-statement analysis of generated code.
+# TestContract order derives from the role alone — no `use`-statement analysis of generated code.
 # The model comes first: it compiles alone against the dependency closure (the model-alone
 # probe, issue #389), so a private file is never something it `use`s — a private file serves
 # the runner file and may `use` the model (its kinds, its types), which is why every private role
@@ -1651,10 +1651,9 @@ def published_operations_from_ir(ir: Mapping[str, Any]) -> list[str] | None:
 BUNDLE_SHAPES: tuple[str, ...] = ("m3c", "harness")
 
 #: The `spec_kind`s whose IR carries a `public_api.published_operations` pin the L1c layer holds
-#: a bundle's `operation` entrypoints to. Kept equal to the kinds the pure IR producer authors a
-#: `public_api` for (`workflow_conductor._LEAF_IR_PUBLIC_API_KINDS`); a kind absent here has no
-#: pinned surface to compare against, so the layer stays inert for it rather than fail-closing on
-#: an IR that was never asked for the section.
+#: a bundle's `operation` entrypoints to. Kept equal to
+#: `validate_pipeline_semantics._EXACT_PUBLISHED_SURFACE_KINDS`; a kind absent here has no
+#: pinned surface to compare against, so the layer stays inert for it.
 L1C_PUBLISHED_SURFACE_SPEC_KINDS: frozenset[str] = frozenset(
     {"problem", "component", "infrastructure"})
 

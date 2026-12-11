@@ -1656,7 +1656,7 @@ json.dump(out, sys.stdout)
 class FortranWrapTest(unittest.TestCase):
     """A continuation whose remainder holds no blank before the width (TODO item, found by issue
     #613's review round 3): `_wrap` found its own indent's blank, cut nothing and never returned,
-    so the render — and `Compile.static`'s dry render in the conductor's process — hung, its
+    so the render — and `TestContract.static`'s dry render in the conductor's process — hung, its
     memory growing. Run in a child under a timeout and an address-space cap, so a regression
     fails the row rather than hanging the suite or exhausting the runner's memory."""
 
@@ -3119,7 +3119,7 @@ class ProcedureGateTest(unittest.TestCase):
     def test_a_state_listed_as_a_record_takes_no_initial_state(self) -> None:
         ir = procedure_ir()
         ir["case"]["test_case_set"][0]["initial_state"]["n_calls"] = 0.0
-        # Compile's gate (f) refuses it (the evaluator's copy went in issue #643)
+        # TestContract's gate (f) refuses it (the evaluator's copy went in issue #643)
         self.assertTrue(any(m.startswith("(f) case 'c': initial_state.n_calls") and "call record"
                             in m for m in pe.drive_violations(ir, kind="component")))
 
@@ -3870,7 +3870,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                         self.assertEqual(got[name], reference[name], name)
 
     def test_the_fixture_irs_pass_gates_n_and_o_and_the_harness_pin(self) -> None:
-        """Each fixture IR is one `Compile.static` admits (gates (a)-(n), and gate (o) against its
+        """Each fixture IR is one `TestContract.static` admits (gates (a)-(n), and gate (o) against its
         `tests.md` line), and the fixture harness publishes what the renderer pins against the
         real `harness_fortran_cpu_mpi@0.4.0` §5.1 (plan B §8 (k))."""
         from tools.validate_pipeline_semantics import _distribute_line_violations

@@ -114,7 +114,7 @@ class ProfileCombinationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             install_target_profile(tmp, HYBRID)
             self._catalog(Path(tmp))
-            for phase in ("compile", "validate"):
+            for phase in ("test_contract", "validate"):
                 with self.subTest(phase=phase):
                     self.assertEqual(
                         [v for v in tp.target_profile_violations(
@@ -226,7 +226,7 @@ class ProfileCombinationTests(unittest.TestCase):
         combined = profile_with(gpu, parallel={"backend": "mpi+cuda"},
                                 execution={"threads_per_rank": 1})
         found = [v for v in tp.target_profile_violations(SAMPLE_ROOT, combined,
-                                                         until_phase="compile")
+                                                         until_phase="test_contract")
                  if "compiler wrapper runs" in v]
         self.assertEqual(len(found), 1, found)
 

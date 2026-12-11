@@ -265,7 +265,7 @@ def _capture_ops(plan: runner_ir.DriverPlan) -> list[str]:
 
 def _check_identifier_lengths(spec_id: str, harness_spec_id: str) -> None:
     # These are node-IDENTITY defects (a re-author cannot shorten the spec_id / harness id),
-    # so they are `identity=True`: the compile.static mirror excludes them (spec-input concern).
+    # so they are `identity=True`: the test_contract.static mirror excludes them (spec-input concern).
     if len(spec_id) > MAX_SPEC_ID_LEN:
         raise RenderError(
             f"spec_id {spec_id!r} is {len(spec_id)} chars (>{MAX_SPEC_ID_LEN}); "
@@ -290,15 +290,15 @@ def _check_identifier_lengths(spec_id: str, harness_spec_id: str) -> None:
 
 def ir_content_violations(ir: dict[str, Any], spec_id: str, harness_spec_id: str, *,
                           harness_provides: Collection[str]) -> list[str]:
-    """The Compile-authored render preconditions of an M3c physics node's host-rendered runner,
+    """The TestContract-authored render preconditions of an M3c physics node's host-rendered runner,
     as a list of human-readable messages (``[]`` when the IR renders, or when the only defect is
     a node-identity one this deliberately excludes — see below).
 
-    The ``compile.static`` gate (``validate_pipeline_semantics._validate_harness_render_pre
-    conditions``) calls this so a defect in an M3c node's IR routes back to ``compile.generate``
+    The ``test_contract.static`` gate (``validate_pipeline_semantics._validate_harness_render_pre
+    conditions``) calls this so a defect in an M3c node's IR routes back to ``test_contract.generate``
     (a cheap warm re-author) instead of surfacing only as ``render_runner``'s Generate-time
     fail_closed — which, running inside the conductor's host render, kills the whole workflow
-    rather than retrying (the E2E #3 ``time_variable`` failure class: a Compile-authored value ×
+    rather than retrying (the E2E #3 ``time_variable`` failure class: a TestContract-authored value ×
     a renderer fail-close at an unrecoverable position).
 
     It is an EXACT mirror by construction: it invokes ``render_runner`` itself (a pure,
@@ -312,7 +312,7 @@ def ir_content_violations(ir: dict[str, Any], spec_id: str, harness_spec_id: str
     It EXCLUDES only ``RenderError``s flagged ``identity=True`` — the node-identity defects a
     re-author cannot repair (``_check_identifier_lengths``: spec_id/derived-name length; and >1
     infra dep, itself unreachable: since R4-a PR-3, issue #284, an IR declares no infra dep and
-    the harness is the target's). Those belong to spec-input validation, NOT a compile.generate retry; they
+    the harness is the target's). Those belong to spec-input validation, NOT a test_contract.generate retry; they
     remain ``render_runner`` fail-closes as a backstop (see the module docstring)."""
     try:
         render_runner(ir, spec_id, harness_spec_id, target=_DRY_RUN_TARGET,
@@ -323,10 +323,10 @@ def ir_content_violations(ir: dict[str, Any], spec_id: str, harness_spec_id: str
         # `render_runner`'s contract is "bad IR -> RenderError", but a truthy non-iterable IR
         # field (e.g. `test_case_set: 5`, where `_dget(...) or []` yields `5` and `for f in 5`
         # raises TypeError) can still escape as a bare exception. Running INSIDE the compile
-        # validator, an uncaught exception would abort `_validate_compile_stage_impl` and discard
+        # validator, an uncaught exception would abort `_validate_test_contract_stage_impl` and discard
         # every violation the sibling gates already collected, replacing the actionable list with
         # a renderer-internals traceback. Convert it to a violation instead: the IR is unrenderable
-        # either way, so it routes to compile.generate with an intelligible message.
+        # either way, so it routes to test_contract.generate with an intelligible message.
         return [f"IR is not renderable ({type(exc).__name__}: {exc})"]
     return []
 
@@ -347,7 +347,7 @@ def render_runner(ir: dict[str, Any], spec_id: str, harness_spec_id: str,
     included).
     """
     # `spec_id`/`harness_spec_id` empty and IR-not-a-mapping are node-identity/caller defects,
-    # not authored content — flag identity so the compile.static mirror excludes them.
+    # not authored content — flag identity so the test_contract.static mirror excludes them.
     if not isinstance(ir, dict):
         raise RenderError("IR is not a mapping", identity=True)
     spec_id = (spec_id or "").strip()
@@ -365,9 +365,9 @@ def render_runner(ir: dict[str, Any], spec_id: str, harness_spec_id: str,
             "exactly one harness (the runner glue is rendered against a single plumbing "
             "surface)", identity=True)
 
-    # Everything from here down is Compile-authored IR *content*: any RenderError it raises is
+    # Everything from here down is TestContract-authored IR *content*: any RenderError it raises is
     # `identity=False`, so `ir_content_violations` (which invokes this function) surfaces it at
-    # compile.static and routes the defect to compile.generate instead of this workflow-killing
+    # test_contract.static and routes the defect to test_contract.generate instead of this workflow-killing
     # render. No mirroring to maintain — the gate runs THIS code.
     schema_vars, time_var = _snapshot_schema(ir)
     runner_ir.require_time_variable_t(time_var)
@@ -1801,14 +1801,13 @@ def assert_harness_pin(
 
     # Certified IR signatures, keyed by symbol. Each entry's `signature` is the language-neutral
     # structured form (Objective B); the Fortran backend renders it back to the stanza currency the
-    # pin compares in (the same rendering `_validate_ir_signatures_against_section51` uses).
+    # pin compares in.
     from tools.backends.language.fortran.signatures import SignatureParseError, render_symbol_to_fortran
 
     ir_iface: dict[str, str] = {}
     for entry in (harness_signatures if isinstance(harness_signatures, list) else []):
-        # A usable entry has a NON-BLANK str symbol and a non-empty mapping signature that renders —
-        # the same rule the IR validator (`_validate_ir_signatures_against_section51`) pins, so a
-        # blank/unrenderable entry (which that validator rejects) is skipped here rather than seeding
+        # A usable entry has a NON-BLANK str symbol and a non-empty mapping signature that renders;
+        # a blank/unrenderable entry is skipped here rather than seeding
         # a bogus `""` key that would later masquerade as per-symbol interface drift.
         if not (isinstance(entry, dict) and isinstance(entry.get("symbol"), str)
                 and entry["symbol"].strip() and isinstance(entry.get("signature"), dict)

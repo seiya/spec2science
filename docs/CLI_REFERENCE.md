@@ -17,7 +17,7 @@ Choose the path for obtaining CLI argument information based on the target subco
 - Frequent subcommands of `tools/orchestration_runtime.py` (the 10 Tier-A listed above): this document is canonical (complex payload schema, per-phase required-argument switching — `--help` alone is insufficient).
 - Rare subcommands of `tools/orchestration_runtime.py` (`init` / `preflight` / `check-phase-certified` / `revoke-artifact` / `reset-phase`), and `tools/run_workflow.py` / `tools/validate_pipeline_semantics.py` / `tools/audit_orchestration.py`: `<tool> [<sub>] --help` is canonical. [docs/CLI_REFERENCE_RARE.md](CLI_REFERENCE_RARE.md) retains only an overview of the rare subcommands.
 - `tools/prune_workflow_homes.py`: `--help` is canonical for the arguments, and `docs/RUNBOOK.md` §"The operator-private root" is canonical for WHEN to run it and what deleting a home costs. Operator-only, never invoked by the workflow.
-- `tools/judge_replay.py`: `--help` and its module docstring are canonical for the arguments and the `replay_result.jsonl` rows. Operator-only, never invoked by the workflow: the instrument of the judge A/B of [issue #534](https://github.com/seiya/spec2science/issues/534) step 3, which replays one recorded `compile.verify` / `generate.verify` launch (or, since PR-J4-a, an escalate diagnose launch) as a reading `workshop leaf` in its own `replay_<ts>_<hex>` orchestration (`docs/WORKSPACE_LAYOUT.md`). A recorded `validate.judge` launch is refused (`judge_replay_pair_not_admitted`): that substep was deleted by [issue #724](https://github.com/seiya/spec2science/issues/724). A recorded launch replays only while its context keys are the current ones; one whose keys moved is refused (`judge_replay_context_keys_moved`), so a replay comparing across such a change needs a new recorded launch.
+- `tools/judge_replay.py`: `--help` and its module docstring are canonical for the arguments and the `replay_result.jsonl` rows. Operator-only, never invoked by the workflow: the instrument of the judge A/B of [issue #534](https://github.com/seiya/spec2science/issues/534) step 3, which replays one recorded `test_contract.verify` / `generate.verify` launch (or, since PR-J4-a, an escalate diagnose launch) as a reading `workshop leaf` in its own `replay_<ts>_<hex>` orchestration (`docs/WORKSPACE_LAYOUT.md`). A recorded `validate.judge` launch is refused (`judge_replay_pair_not_admitted`): that substep was deleted by [issue #724](https://github.com/seiya/spec2science/issues/724). A recorded launch replays only while its context keys are the current ones; one whose keys moved is refused (`judge_replay_context_keys_moved`), so a replay comparing across such a change needs a new recorded launch.
 - `tools/calibrate_suite.py`: `--help` and its module docstring are canonical for the arguments, the refusals and the exit status. Its `--repo-root` names the Project root and defaults to the working directory. Operator-only, never invoked by the workflow: it calibrates a node's private verification suite for one target ([issue #788](https://github.com/seiya/spec2science/issues/788) §2) — each control's bundle (with the suite's driver in place of its runner on a node whose runner the leaf writes) built against the closure a Generate of the node binds now and scored on the suite's cases, confined — and keeps the record under `workspace/private_suites/` (`docs/WORKSPACE_LAYOUT.md` §Private-suite calibrations). A target whose runs are not confined here (a remote site, a device class) is refused before the suite is read.
 - `tools/run_configuration.py`: `--help` and its module docstring are canonical for the arguments, the refusals and the exit status, and `docs/RUNBOOK.md` §3-2 for the operator's procedure. Its `--repo-root`, and `tools/judge_replay.py`'s, names the Project root and defaults to the working directory. Operator-only, never invoked by the workflow: it runs a person-written configuration (a certified case with overrides of its numeric `inputs`) on a node's certified binary, optionally as a continuation of an earlier run of the tool ([issue #632](https://github.com/seiya/spec2science/issues/632)); the run is not a certification.
 - `tools/primary_evidence.py` and `tools/site_smoke.py`: `--help` is canonical for the arguments. `primary_evidence` reads the target profile of `--run`, and of each `--comparand` run under a pipeline tree, from the Project that holds that run: the directory above its `workspace/pipelines` segment. For a run outside a pipeline tree `--repo-root PROJECT_ROOT` names that Project; it has no default, and `--target` with such a run and no `--repo-root` is refused. `site_smoke`'s `--repo-root` names the Project whose `sites.yaml` it reads, default the working directory.
@@ -101,16 +101,16 @@ Call it **before launching the leaf**: it runs the live preflight and builds the
 |---|---|---|
 | `agent_role` | yes | `step` or `substep`: the one the `step` demands — `build` => `step`, every other core phase => `substep`. The conductor writes it from the runtime's table (`workflow_conductor.child_agent_role`); record-launch does not re-check it ([issue #643](https://github.com/seiya/spec2science/issues/643)) |
 | `node_key` | yes | `<spec_kind>/<spec_id>@<spec_version>` |
-| `step` | yes | `compile` / `generate` / `build` / `validate` (core 5-phase). Tune / Promote are optional flows with a separate entrypoint |
-| `substep` | yes for a substep agent | Compile: `generate` / `static` / `verify` (`static` is conductor-run deterministic). Generate: `generate` / `gate` / `verify` (`gate` is conductor-run deterministic — it unions the syntax / static checks). Validate: `execute` / `private_verify` / `post_judge` (all three conductor-run deterministic). |
+| `step` | yes | `compile` / `test_contract` / `generate` / `build` / `validate` (core 6-phase). Tune / Promote are optional flows with a separate entrypoint |
+| `substep` | yes for a substep agent | TestContract: `generate` / `static` / `verify` (`static` is conductor-run deterministic). Generate: `generate` / `gate` / `verify` (`gate` is conductor-run deterministic — it unions the syntax / static checks). Validate: `execute` / `private_verify` / `post_judge` (all three conductor-run deterministic). |
 | `orchestration_id` | yes | |
 | `agent_run_id` | yes | matches child_agent_run_id |
 | `parent_agent_run_id` | yes | |
 | `agent_model` | yes | the model that runs the child agent. At launch only the **unpinned alias** is known (e.g. `opus`) — never a pinned version, which would go stale — so the launch request carries the alias. The **exact version** that actually ran (e.g. `claude-opus-5[1m]`) is resolved post-run by the conductor from the leaf's own `--output-format json` CLI result envelope — never from the `~/.claude` transcript, which is outside the workflow's access boundary — and recorded onto its `agent_runs.jsonl` row; `record-agent-run` only `setdefault`s the launch-request alias, so the resolved version wins when present (see below). |
 | `workflow_mode` | yes | `dev` / `prod` |
-| `ir_ref` | yes | `workspace/ir/<node_key_safe>/<ir_id>` (required in all phases including the Compile phase) |
-| `pipeline_ref` | yes | `workspace/pipelines/<node_key_safe>/<target_id>/<pipeline_id>` (required even in the Compile phase. If not yet generated, reserve it first with `reserve-phase-root --step generate`) |
-| `dependency_ref` | yes | Compile: `spec/.../deps.yaml`, from Generate onward: the phase root in workspace |
+| `ir_ref` | yes | `workspace/ir/<node_key_safe>/<ir_id>` (required in all phases including the TestContract phase) |
+| `pipeline_ref` | yes | `workspace/pipelines/<node_key_safe>/<target_id>/<pipeline_id>` (required even in the TestContract phase. If not yet generated, reserve it first with `reserve-phase-root --step generate`) |
+| `dependency_ref` | yes | TestContract: `spec/.../deps.yaml`, from Generate onward: the phase root in workspace |
 | `skill_name` | no — must be EMPTY | no leaf reads a `SKILL` since Z4 ([issue #171](https://github.com/seiya/spec2science/issues/171)); record-launch blanks it on a leaf launch. The `skills/workflow-<step>[-<substep>]/` directories a CORE phase would name are gone; what remains under `skills/` is the operator flows — the two audits, the spec input check, the timing audit, and the reserved `promote` / `tune` procedures, which an operator reads and no leaf is handed |
 | `skill_ref` | no — must be EMPTY | same |
 | `allowed_output_paths` or `required_outputs` or `output_refs` | one required for step/substep | the list of write-permitted paths |
@@ -280,7 +280,7 @@ A pre-existing `step_result.json` means this (node, phase) is on a LATER ATTEMPT
 
 ## reserve-phase-root
 
-Reserve an `ir_id` or `pipeline_id`. It does not create the actual directory (the conductor creates it inside the recorded phase that produces it). Before the Compile phase launch, both `--step compile` (ir_id reservation) and `--step generate` (pipeline_id reservation) are needed.
+Reserve an `ir_id` or `pipeline_id`. It does not create the actual directory (the conductor creates it inside the recorded phase that produces it). Before the TestContract phase launch, both `--step compile` (ir_id reservation) and `--step generate` (pipeline_id reservation) are needed.
 
 | arg | required | description |
 |---|---|---|
@@ -303,7 +303,7 @@ The pre-phase gate. Checks execution-platform availability and dependency readin
 | `--repo-root` | yes | |
 | `--orchestration-id` | yes | |
 | `--node-key` | yes | |
-| `--step` | yes | `compile` / `generate` / `build` / `validate` (core 5-phase) |
+| `--step` | yes | `compile` / `test_contract` / `generate` / `build` / `validate` (core 6-phase) |
 | `--backend` | no | default `claude` |
 
 Return value: `{"status": "pass"|"fail_closed", "next_action": "...", ...}`.
@@ -314,9 +314,9 @@ Below are the canonical keys of the dependency readiness that `workflow-launch-c
 
 | key | step | content |
 |---|---|---|
-| `dependency_readiness.direct_dependency_compile_readiness` | `compile` | whether each immediate dependency node's Compile has a certified output under its derivation key recomputed now (`docs/ORCHESTRATION.md` §13a) |
-| `dependency_readiness.direct_dependency_execution_readiness` | `generate` / `build` / `validate` | whether each immediate dependency node's Compile, Build and Validate each have one |
-| `dependency_readiness.detail.ir_ref_verified` | `compile` onward | the dependency's Compile selection |
+| `dependency_readiness.direct_dependency_compile_readiness` | `compile` | whether each immediate dependency node's TestContract has a certified output under its derivation key recomputed now (`docs/ORCHESTRATION.md` §13a) |
+| `dependency_readiness.direct_dependency_execution_readiness` | `generate` / `build` / `validate` | whether each immediate dependency node's TestContract, Build and Validate each have one |
+| `dependency_readiness.detail.interface_ref_verified` | `compile` onward | the dependency's TestContract selection |
 | `dependency_readiness.detail.pipeline_ref_verified` | `generate` onward | the dependency's Build selection (whose key binds its own closure's certified sources — the closure-binding comparison of the former §13b) |
 | `dependency_readiness.detail.aggregate_verdict_verified` | `validate` | the dependency's Validate selection |
 
@@ -331,7 +331,7 @@ When the live recompute answers other than `true`, `workflow-launch-check` retur
 - existing unset → initialize by the initial-value rules above.
 - leaf node (computed is trivial-true — under a target, an `infrastructure` node with nothing declared), or an existing record that is a leaf's (`certified_deps == []`, e.g. a `spec_ref` since repointed to a non-leaf) → overwrite with the recompute (idempotent).
 - CLI-verified non-leaf record → preserve the existing value (a flag raised by `mark-dependency-readiness` is not lost on a preflight re-run).
-- Every readiness drift scenario — spec_ref replacement / deps.yaml edit / spec_catalog.yaml drift / a dependency artifact revoked after the mark / a dependency whose own inputs moved so that its output no longer stands under its key — is refused at the gate by the live recompute, whatever the record says. A dependency RE-DERIVED to a different output after the mark is not a readiness refusal: its new output stands under its own key, so it is ready; what moves is the CONSUMER's key (`dependency_surface` at Compile and `closure[].surface` at Generate when its published surface changed, `closure[].source` at Generate and Build when its source did), which `check-phase-certified` refuses (`derivation_key_mismatch:<that input>`) so the consumer re-derives — the two gates divide the work, and neither reads the record.
+- Every readiness drift scenario — spec_ref replacement / deps.yaml edit / spec_catalog.yaml drift / a dependency artifact revoked after the mark / a dependency whose own inputs moved so that its output no longer stands under its key — is refused at the gate by the live recompute, whatever the record says. A dependency RE-DERIVED to a different output after the mark is not a readiness refusal: its new output stands under its own key, so it is ready; what moves is the CONSUMER's key (`dependency_surface` at TestContract and `closure[].surface` at Generate when its published surface changed, `closure[].source` at Generate and Build when its source did), which `check-phase-certified` refuses (`derivation_key_mismatch:<that input>`) so the consumer re-derives — the two gates divide the work, and neither reads the record.
 
 ---
 
@@ -373,8 +373,8 @@ If no version matches the constraint, it is fail-closed. A range like `>=0.1.0 <
 
 | stage | condition |
 |---|---|
-| `ir_ref` | the dependency's Compile has an ELIGIBLE output: an `ir_meta.json` under `workspace/ir/<kind>__<id>__<version>/*/` recording `verification_status == "pass"`, not revoked, whose `artifact_hashes` re-compute and whose stamped `derivation_key` equals the compile key recomputed now over the dependency's own inputs (its spec files, its closure, its members' published surface, …) |
-| `pipeline_ref` | the dependency's Build has one FOR THE ORCHESTRATION'S TARGET (`invocation.target`, issue #284): a `binary_meta.json` under `workspace/pipelines/<kind>__<id>__<version>/<target_id>/*/binary/*/` eligible under the build key recomputed now — which binds the dependency's SELECTED Generate output (itself eligible under the generate key, which binds the selected Compile output) and the selected sources of its own closure, so a dependency-of-the-dependency re-derived to different source refuses this stage (the closure-binding comparison of the former §13b) |
+| `ir_ref` | the dependency's TestContract has an ELIGIBLE output: an `ir_meta.json` under `workspace/ir/<kind>__<id>__<version>/*/` recording `verification_status == "pass"`, not revoked, whose `artifact_hashes` re-compute and whose stamped `derivation_key` equals the test_contract key recomputed now over the dependency's own inputs (its spec files, its closure, its members' published surface, …) |
+| `pipeline_ref` | the dependency's Build has one FOR THE ORCHESTRATION'S TARGET (`invocation.target`, issue #284): a `binary_meta.json` under `workspace/pipelines/<kind>__<id>__<version>/<target_id>/*/binary/*/` eligible under the build key recomputed now — which binds the dependency's SELECTED Generate output (itself eligible under the generate key, which binds the selected TestContract output) and the selected sources of its own closure, so a dependency-of-the-dependency re-derived to different source refuses this stage (the closure-binding comparison of the former §13b) |
 | `aggregate_verdict` | the dependency's Validate has one: a `validate_meta.json` under `.../runs/*/<kind>__<id>__<version>/` eligible under the validate key recomputed now, which binds the selected Build output. A verdict written for a binary other than the selected one carries another key and is not it (the former `trial_meta.source_binary_id` binding) |
 
 The three stages are one chain: a selection at each stage binds the selection above it by output hash, so no stage can be satisfied by a different generation than the stage before (the former same-pipeline binding of Codex rounds 11 and 24, now a property of the key rather than of a directory).
@@ -382,8 +382,8 @@ The three stages are one chain: a selection at each stage binds the selection ab
 Among several eligible outputs of one key the `selection policy` (`tools/derivation.py`, v1) chooses the latest: outputs are ordered by the **`(date, seq)` parsed from the canonical id suffix (`<slug>_<YYYYMMDD>_<seq3>`)** of the pipeline directory and then of the stage directory (not mtime, not raw path lex, not slug). A directory without a canonical suffix (e.g. a stray `zzz/`, a short form like `dep_a_001`, a version-mixed form like `dep_a_0.1.0_002`) is **not a candidate** (Codex round 23 F2 / round 31 F2: align the reader's and writer's grammar in lock-step and prevent a gate bypass by a non-canonical name). Two eligible outputs with the same `(date, seq)` are ordered by their meta path as a final tie-breaker (both are certified outputs of the same derivation; the choice is deterministic, never fail-closed).
 
 Derivation rules:
-- `direct_dependency_compile_readiness = detail.ir_ref_verified`
-- `direct_dependency_execution_readiness = detail.ir_ref_verified AND detail.pipeline_ref_verified AND detail.aggregate_verdict_verified`
+- `direct_dependency_compile_readiness = detail.interface_ref_verified`
+- `direct_dependency_execution_readiness = detail.interface_ref_verified AND detail.pipeline_ref_verified AND detail.aggregate_verdict_verified`
 
 The write is serialized by an fcntl `LOCK_EX` on `orchestration_meta.json.lock`. `event=mark_dependency_readiness` with `verified` / `detail` is recorded in `phase_state_log.jsonl`.
 

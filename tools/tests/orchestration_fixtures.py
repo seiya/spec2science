@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-_PHASE_ORDER = ("compile", "generate", "build", "validate")
+_PHASE_ORDER = ("compile", "test_contract", "generate", "build", "validate")
 
 
 def netns_socket_dir() -> str:
@@ -216,7 +216,7 @@ def record_orchestration_target(repo_root: Path, orchestration_id: str,
 
 def write_dependency_graph_sidecar(repo_root: Path, node_key: str, ir_ref: str,
                                    *, spec_ref: str | None = None) -> dict[str, Any]:
-    """Author `<ir_ref>/dependency_graph.json` the way the conductor does at Compile start
+    """Author `<ir_ref>/dependency_graph.json` the way the conductor does at TestContract start
     (`Conductor._write_dependency_graph`: the real builder over deps.yaml + the catalog), so
     the closure the generate / build keys read is the one the registry derives. Raises when
     the closure does not build — a fixture whose dependencies are not in the catalog yet."""
@@ -236,23 +236,28 @@ def write_dependency_graph_sidecar(repo_root: Path, node_key: str, ir_ref: str,
 
 def stamp_derivation(
     repo_root: Path, node_key: str, step: str, meta_ref: str, *,
-    spec_ref: str | None = None, ir_ref: str | None = None,
+    spec_ref: str | None = None, interface_ref: str | None = None,
+    ir_ref: str | None = None,
     source_ref: str | None = None, binary_ref: str | None = None,
     target: Any = None,
 ) -> dict[str, Any]:
     """Stamp the derivation record and `output_hash` of ONE phase into its certifying meta at
     `meta_ref` (repo-relative), computed the way the stamp computes them: the key over
     `phase_derivation`'s inputs NOW (for `target`, the checked-in profile by default), the
-    output hash over the meta's own `artifact_hashes`. Returns the stamped document."""
+    output hash over the meta's own `artifact_hashes`. A `test_contract` stamp with no
+    `interface_ref` is keyed on the node's certified interface (`certified_interface_ref`).
+    Returns the stamped document."""
     from tools.derivation import output_hash
     from tools.orchestration_runtime import DerivationResolver, phase_derivation
     from tools.tests.target_fixtures import fixture_target
 
     if spec_ref is None:
         spec_ref = DerivationResolver(repo_root).spec_ref(node_key) or spec_ref_of(node_key)
+    if step == "test_contract" and interface_ref is None:
+        interface_ref = certified_interface_ref(repo_root, node_key, spec_ref=spec_ref)
     record = phase_derivation(
         repo_root, node_key=node_key, step=step,
-        spec_ref=spec_ref, ir_ref=ir_ref,
+        spec_ref=spec_ref, interface_ref=interface_ref, ir_ref=ir_ref,
         source_ref=source_ref, binary_ref=binary_ref,
         target=fixture_target(repo_root, target))
     path = repo_root / meta_ref
@@ -263,6 +268,38 @@ def stamp_derivation(
     doc["output_hash"] = output_hash(doc["artifact_hashes"], stage_dir=meta_ref.rsplit("/", 1)[0])
     _write_json(path, doc)
     return doc
+
+
+#: The id `certified_interface_ref` writes an interface under.
+FIXTURE_INTERFACE_ID = "interface_20260101_001"
+
+
+def certified_interface_ref(repo_root: Path, node_key: str, *, spec_ref: str | None = None,
+                            interface_text: str | None = None) -> str:
+    """The node's certified Compile output, written and stamped here when no certified one
+    stands under the key recomputed now (or when `interface_text` gives the body to write)."""
+    from tools.orchestration_runtime import DerivationResolver
+
+    if interface_text is None:
+        sel = DerivationResolver(
+            repo_root, spec_refs={node_key: spec_ref} if spec_ref else None,
+        ).select(node_key, "compile")
+        if sel.ok:
+            return sel.interface_ref
+    ref = f"workspace/interface/{node_safe(node_key)}/{FIXTURE_INTERFACE_ID}"
+    path = repo_root / ref / "interface.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(interface_text if interface_text is not None else f"node_key: {node_key}\n",
+                    encoding="utf-8")
+    _write_json(repo_root / ref / "interface_meta.json", {
+        "interface_id": FIXTURE_INTERFACE_ID, "node_key": node_key, "attempt_count": 1,
+        "verification_status": "pass", "last_fail_reason": None,
+        "debug_mode": False, "context_isolated": True,
+        "artifact_hashes": {f"{ref}/interface.yaml": _sha256(path)},
+    })
+    stamp_derivation(repo_root, node_key, "compile", f"{ref}/interface_meta.json",
+                     spec_ref=spec_ref)
+    return ref
 
 
 def accept_any_certified_ir() -> mock._patch:
@@ -348,6 +385,7 @@ def certify_node(
     spec_entry: bool = True,
     model_text: str | None = None,
     ir_text: str | None = None,
+    interface_text: str | None = None,
     exe_bytes: bytes | None = None,
     target: Any = None,
 ) -> dict[str, str]:
@@ -373,7 +411,7 @@ def certify_node(
         ensure_spec_entry(repo_root, node_key)
     install_target_profile(repo_root, target)
     record_orchestration_target(repo_root, orchestration_id, target)
-    if stamp and idx >= 1 and node_key.split("/", 1)[0] != "infrastructure":
+    if stamp and idx >= 2 and node_key.split("/", 1)[0] != "infrastructure":
         # Since R4-a PR-3 (issue #284) the target's harness is a member of every pipeline
         # closure of a non-infrastructure node: the generate and build keys bind its certified
         # outputs, and readiness asks for it like any direct dependency. So a certified
@@ -390,12 +428,21 @@ def certify_node(
     ir_ref = f"workspace/ir/{safe}/{ir_id}"
 
     if reserve:
-        for step, reserved in (("compile", ir_id), ("generate", pipeline_id)):
+        for step, reserved in (("compile", FIXTURE_INTERFACE_ID), ("test_contract", ir_id), ("generate", pipeline_id)):
             _write_json(orch_root / "reservations" / safe / f"{step}.json", {
                 "node_key": node_key, "step": step, "reserved_ir_id": reserved,
                 "reserved_by_agent_run_id": "orch_run_001", "status": "reserved",
                 **({"target_id": target.target_id} if step == "generate" else {}),
             })
+
+    interface: dict[str, str] = {}
+    if stamp:
+        interface_ref = certified_interface_ref(repo_root, node_key,
+                                                interface_text=interface_text)
+        interface = {"interface_ref": interface_ref,
+                     "interface_meta": f"{interface_ref}/interface_meta.json"}
+    if idx == 0:
+        return {"safe": safe, **interface}
 
     ir_dir.mkdir(parents=True, exist_ok=True)
     spec_ir = ir_dir / "spec.ir.yaml"
@@ -408,11 +455,11 @@ def certify_node(
         "artifact_hashes": {f"{ir_ref}/spec.ir.yaml": _sha256(spec_ir)},
     })
     refs = {"safe": safe, "ir_id": ir_id, "ir_ref": ir_ref,
-            "ir_meta": f"{ir_ref}/ir_meta.json"}
+            "ir_meta": f"{ir_ref}/ir_meta.json", **interface}
     if stamp:
         write_dependency_graph_sidecar(repo_root, node_key, ir_ref)
-    _stamp("compile", refs["ir_meta"])
-    if idx == 0:
+    _stamp("test_contract", refs["ir_meta"], interface_ref=interface.get("interface_ref"))
+    if idx == 1:
         return refs
 
     src_dir = pipe_dir / "source" / source_id / "src"
@@ -431,14 +478,14 @@ def certify_node(
     _write_json(pipe_dir / "lineage.json", {
         "node_key": node_key, "ir_ref": ir_ref, "pipeline_id": pipeline_id,
         "source_id": source_id,
-        "binary_id": binary_id if idx >= 2 else None,
-        "run_id": run_id if idx >= 3 else None,
+        "binary_id": binary_id if idx >= 3 else None,
+        "run_id": run_id if idx >= 4 else None,
     })
     refs |= {"pipeline_id": pipeline_id, "pipeline_ref": pipe_ref, "source_id": source_id,
              "source_meta": f"{pipe_ref}/source/{source_id}/source_meta.json",
              "model_ref": model_ref}
     _stamp("generate", refs["source_meta"], ir_ref=ir_ref)
-    if idx == 1:
+    if idx == 2:
         return refs
 
     bin_dir = pipe_dir / "binary" / binary_id / "bin"
@@ -460,7 +507,7 @@ def certify_node(
              "exe_ref": exe_ref}
     _stamp("build", refs["binary_meta"], ir_ref=ir_ref,
            source_ref=f"{pipe_ref}/source/{source_id}")
-    if idx == 2:
+    if idx == 3:
         return refs
 
     run_node = pipe_dir / "runs" / run_id / safe

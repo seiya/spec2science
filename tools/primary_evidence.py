@@ -8,7 +8,7 @@ format, `tools/capture_store.py`), over the
 case's declared inputs, and over grid coordinates the host derives from those inputs — evaluated
 HERE, by the host, with the generated code contributing nothing to the value but the
 captured arrays themselves (`initial.t` / `final.t` is the driver's own clock; an expression that needs the case's end time reads the
-declared `inputs.time.t_end`). The LLM writes the expression at Compile; no LLM holds the
+declared `inputs.time.t_end`). The LLM writes the expression at TestContract; no LLM holds the
 number. These predicates alone decide a test (issue #582, `tools/verdict_evaluator.py`).
 
 **What a predicate may count as a state read** (grammar 6, issue #589) is derived from the IR's
@@ -39,7 +39,7 @@ The host also EVALUATES each case's inputs (`evaluate_case_inputs` / `write_case
 #589 D2): the state extents from the bound dummies' `dims`, every `initial_state` entry and every
 `derived` entry, with the predicate grammar, into the case file the host-rendered driver reads.
 
-The IR shape (`docs/workflow/phases/phase_01_compile.md` §`spec.ir.yaml` schema)::
+The IR shape (`docs/workflow/phases/phase_01_test_contract.md` §`spec.ir.yaml` schema)::
 
     io_contract:
       raw_requirements:
@@ -148,7 +148,7 @@ raises `PrimaryEvidenceError`, which `evaluate_primary_predicates` records on th
 converts every arithmetic exception Python or numpy can raise on admitted operands into that
 error, so no evaluation escapes the per-predicate record.
 
-The Compile gate infers RANKS statically (`expr_rank`, issue #440) from the declared
+The TestContract gate infers RANKS statically (`expr_rank`, issue #440) from the declared
 `shape_expr`s, each coordinate's rank and each case's inputs, so an operand pair of unequal
 rank, a `roll` with the wrong shift count or a non-scalar shift, a `transpose` / `flip` /
 `coarsen` / `take` of a scalar or with a non-scalar axis, factor or index, a `transpose` given
@@ -833,8 +833,8 @@ def predicate_reads_state(expr_refs: list[NameRef], bind_refs: dict[str, list[Na
     literal zero, an exponent of literal zero, a side subtracted from itself or added to its
     own negation), so
     `sum(final.h) * 0` is refused there (issue #483). Dependence in any
-    other way, and whether the expression is the test's own quantity, is `Compile.verify`
-    V3's judgment (`phase_01_compile.md`); the gate over `quantity` names
+    other way, and whether the expression is the test's own quantity, is `TestContract.verify`
+    V3's judgment (`phase_01_test_contract.md`); the gate over `quantity` names
     (`quantity_violations`) closes omission, not vacuity."""
     refs = list(expr_refs)
     for name in reached_binds(expr_refs, bind_refs):
@@ -899,7 +899,7 @@ def _predicate_refs(pred: dict[str, Any]) -> tuple[list[NameRef], dict[str, list
 
 def is_cross_target_predicate(pred: Any) -> bool:
     """Whether one `predicates[]` entry is a cross-target predicate. A malformed
-    entry (not a mapping, an expression outside the grammar) answers False here: the Compile
+    entry (not a mapping, an expression outside the grammar) answers False here: the TestContract
     gate refuses it, and `evaluate_primary_predicates` raises on it."""
     if not isinstance(pred, dict):
         return False
@@ -1033,7 +1033,7 @@ class CaseEnv(NamedTuple):
 
 def _shape_dims(shape_expr: Any) -> list[str]:
     """The dimension tokens of a `shape_expr` (`[]` for `scalar`). The full grammar is
-    `spec/schema/ir/shape_expr.schema.json`, gated at Compile; this reads the accepted forms."""
+    `spec/schema/ir/shape_expr.schema.json`, gated at TestContract; this reads the accepted forms."""
     token = str(shape_expr or "").strip()
     if token.lower() == "scalar":
         return []
@@ -1070,7 +1070,7 @@ def is_zero_token(token: str) -> bool:
 
 def zero_extent_variables(schema: dict[str, Any]) -> frozenset[str]:
     """The schema variables declared with a zero extent (issue #644 O15): a `shape_expr` token
-    that `is_zero_token`. The one predicate of the Compile gate that holds them to the
+    that `is_zero_token`. The one predicate of the TestContract gate that holds them to the
     `tests.md` `zero_extent:` line and of both readers of a record (`_load_capture`, the
     post-execute shape check)."""
     out: set[str] = set()
@@ -1949,11 +1949,11 @@ def evaluate_binds(bind: Any, env: CaseEnv, at_envs: dict[str, CaseEnv],
     With ``reached`` (`reached_binds` of the predicate's unpruned references), an entry
     outside it is not evaluated: it enters no value, so an evaluation error in it would fail a
     predicate that no source can satisfy (issue #725). Its parse, names and rank are still the
-    Compile gate's. None evaluates every entry."""
+    TestContract gate's. None evaluates every entry."""
     out: dict[str, Any] = {}
     if bind is None:
         return out
-    # The mapping, its names and their shadowing are the Compile gate's
+    # The mapping, its names and their shadowing are the TestContract gate's
     # (`validate_primary_predicate_schema`).
     for name, text in bind.items():
         if reached is not None and str(name) not in reached:
@@ -2099,7 +2099,7 @@ def evaluate_primary_predicates(ir: dict[str, Any], run_dir: Path, *,
     comparison was false) / ``structural`` (the
     expression, or a bind it reaches, could not be evaluated: `PrimaryEvidenceError`; a bind
     it does not reach is not evaluated, issue #725) / ``no_comparand``. An empty
-    list when the IR declares no primary predicate. ``ir`` is one the Compile gate certified
+    list when the IR declares no primary predicate. ``ir`` is one the TestContract gate certified
     (`validate_primary_predicate_schema`): the entries' shape,
     their thresholds, the `state_snapshots` entry and the reads-state rule are the gate's and
     are not re-checked here; an `expr` that does not parse or an inadmissible scope raises
@@ -2461,7 +2461,7 @@ def validate_primary_predicate_schema(
     driven: bool = False,
     refusal_cases: frozenset[str] = frozenset(),
 ) -> list[str]:
-    """The Compile-stage gate over `io_contract.predicates` (present-or-absent; the per-test
+    """The TestContract-stage gate over `io_contract.predicates` (present-or-absent; the per-test
     rules over quantities and the one-call scalar pairing are `quantity_violations` and
     `scalar_pairing_violations`). Returns violation strings (empty == valid).
 
@@ -2924,7 +2924,7 @@ def quantity_violations(tests: Any, predicates: Any,
     (issue #383), so its `quantity` standing for a listed judgment would pass that judgment on
     every run, and the set of tests that carry one is pinned separately against `tests.md`
     (`CROSS_TARGET_JUDGMENT_PHRASE`). Names only: whether an expression measures that judgment
-    is `Compile.verify` V3's. A malformed entry is the schema gates' to report.
+    is `TestContract.verify` V3's. A malformed entry is the schema gates' to report.
 
     With ``state_names`` (a `StateReads`, or a set of names counted at both capture points),
     every target case of a test must be valued by some predicate of the test
@@ -4202,7 +4202,7 @@ def evaluate_case_inputs(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
     object holds `inputs.<path>` for every input the block references, `derived.<name>` for
     every derived entry and `<var>` for every `initial_state` entry. For an IR with none:
     every numeric `inputs.*` leaf. Raises `PrimaryEvidenceError` naming the case and the entry.
-    `Compile.static` calls it as a gate (and writes nothing).
+    `TestContract.static` calls it as a gate (and writes nothing).
 
     On a node whose `drive` declares `loop` every object also holds the host-owned
     `restart.step` = 0 (issue #632), which the driver reads; a continuation case keeps an entry
@@ -4250,7 +4250,7 @@ def write_case_inputs(ir: dict[str, Any], ir_dir: Path) -> list[Path]:
 
 def _write_case_files(payloads: dict[str, dict[str, Any]], out_dir: Path) -> list[Path]:
     """`write_case_inputs`' writer: one file per case id, each through a temporary name of its
-    own and `os.replace`, in case order. The ids are the IR's, which the Compile gate
+    own and `os.replace`, in case order. The ids are the IR's, which the TestContract gate
     (`_validate_case_ids`) holds to the case-id token rule."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -4470,7 +4470,7 @@ def predicate_schema_context(ir: dict[str, Any]) -> dict[str, Any]:
     """The grammar 6 keyword arguments of `validate_primary_predicate_schema` for ``ir``:
     `reads` (`state_reads`; the pre-drive rule when the `drive` block is malformed, which
     `drive_violations` refuses on its own), `case_inputs` (`evaluate_case_inputs`, None when it
-    raises — `Compile.static` reports that itself through `drive_violations` (c) — and a
+    raises — `TestContract.static` reports that itself through `drive_violations` (c) — and a
     `derived.*` read is then judged against the names the case declares),
     `series_names`, `history_declared`, `history_strides` (`drive.history`; None with no
     `drive` or a malformed one), `restart_point_names` (when a `restart_points` entry is
@@ -4561,7 +4561,7 @@ def scalar_pairing_violations(ir: dict[str, Any]) -> list[str]:
     `reported_read_violations` refused, is refused (review round 1, R1-4). It is SYNTACTIC, like
     every gate here: it sees that the array is read, not that it weighs in, so `final.s` beside
     `final.s + 1e-300 * sum(final.F)` is admitted — no gate parses thresholds or coefficients,
-    and whether the pair's array term carries weight is `Compile.verify` V3's judgment (review
+    and whether the pair's array term carries weight is `TestContract.verify` V3's judgment (review
     round 2, R2-4). An IR with no `drive`, or a malformed one (`drive_violations` reports it),
     gives none here."""
     if not _has_drive(ir):
@@ -5091,7 +5091,7 @@ def _distribute_violations(ir: dict[str, Any], model: DriveModel,
 
 
 def drive_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
-    """The Compile gate over `drive` (issue #589, SHAPE §6 gates (a)-(l); issue #610 gate
+    """The TestContract gate over `drive` (issue #589, SHAPE §6 gates (a)-(l); issue #610 gate
     (n)); ``kind`` is the node's `spec_kind` as the catalog answers it (never the IR's own
     `meta.spec_kind`), one of `component`, `infrastructure`, `problem`: the caller runs this on
     no other kind, which `_validate_catalog_spec_kind` refuses. Gates (m) and (o) read `tests.md` and are the validator's. An `infrastructure` IR carries no `drive`; a

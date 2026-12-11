@@ -112,13 +112,13 @@ RAW_EVIDENCE_ARTIFACTS = {
 }
 # Where a runtime value goes when an IR reaches for a raw-evidence artifact the
 # workflow does not produce. Defined here and RESTATED verbatim by
-# phase_01_compile_verify.md (V3, the `required_evidence[].artifact` bullet) so a warm retry converges on the
+# phase_01_test_contract_verify.md (V3, the `required_evidence[].artifact` bullet) so a warm retry converges on the
 # same routing the contract states; the document does not cite this constant, so
 # `test_execution_trace_is_refused_at_compile_and_contract_states_the_remedy` is
 # what holds the two spellings together. Stated in the form the PRODUCER supports, not
 # only the form this validator accepts: since issue #589 the host-rendered driver passes
 # each operation its `drive` bindings and captures the states bound to the operation's
-# `out` / `inout` dummies (Compile, whose leaf reads this remedy, is target-free, so it names
+# `out` / `inout` dummies (TestContract, whose leaf reads this remedy, is target-free, so it names
 # no language's spelling — issue #289), so the artifact carries no string, and there is no
 # per-run slot apart from the snapshot variables.
 RAW_EVIDENCE_ROUTING_REMEDY = (
@@ -750,7 +750,7 @@ def _validate_raw_evidence(
                     # entry (`_author_snapshot_schema`); no leaf writes it (issue #643, D7: a
                     # raise, not a silent skip of the per-record shape checks below). This
                     # reader admits an alias spelling of the `artifact` (`raw/state_snapshots`)
-                    # that `_author_snapshot_schema` does not match, but Compile.static refuses
+                    # that `_author_snapshot_schema` does not match, but TestContract.static refuses
                     # an IR whose only `state_snapshots` entry is spelled that way (measured
                     # 2026-11-18 on three certified IRs rewritten to the alias: 3, 3 and 13
                     # violations), so no certified IR reaches here. The raise exits rc 1 and
@@ -1314,19 +1314,19 @@ def _validate_generate_outputs(
     return model_files, dep_spec_ids, _language
 
 
-def _compile_render_targets(repo_root: Path) -> list[tuple[str, str, str, frozenset[str]]]:
+def _test_contract_render_targets(repo_root: Path) -> list[tuple[str, str, str, frozenset[str]]]:
     """``(target_id, language, harness_spec_id, harness_provides)`` of every declared target
     profile whose
     toolchain the host renders an M3c runner for — the targets a COMPILE-stage render
     precondition is asked against (issue #284, R4-a PR-3).
 
-    Compile is target-free: one IR serves every target, so "the IR renders" means it renders for
+    TestContract is target-free: one IR serves every target, so "the IR renders" means it renders for
     each target a run could be launched for, not for one run's. A profile that does not load, or
     whose harness the catalog does not resolve, or whose hardware class the registry does not
     implement (the loader refused that until issue #289 moved the question to the registry), is
     skipped rather than reported: the launch gate
     (``target_profile.resolve_run_target``) refuses a run for it, so no Generate can reach its
-    render, and a repository defect must not be routed to ``compile.generate`` as an IR defect.
+    render, and a repository defect must not be routed to ``test_contract.generate`` as an IR defect.
     Sorted by target id, so a node's violations are deterministic."""
     from tools.target_profile import (
         TargetProfileError,
@@ -1484,7 +1484,7 @@ def _validate_model_source_isolation(
         return
     harness_uses: dict[str, frozenset[str]] = {}
     # A refusal becomes a violation and NEVER an exception: this runs inside
-    # `_validate_compile_stage_impl`, where an uncaught raise discards every violation the sibling
+    # `_validate_test_contract_stage_impl`, where an uncaught raise discards every violation the sibling
     # gates have already collected and replaces an actionable list with a traceback.
     #
     # REACHABLE, and it took three review rounds to stop claiming otherwise. `language` comes
@@ -1494,7 +1494,7 @@ def _validate_model_source_isolation(
     # capability. Those two cannot be made identical: the registry must not import a backend at
     # declaration time (see its module docstring), so nothing can check a declaration against the
     # tree until something loads it. So the gap is HANDLED rather than declared impossible: a
-    # declaration that outruns its package lands here as a violation routed to compile.generate,
+    # declaration that outruns its package lands here as a violation routed to test_contract.generate,
     # never as an exception. A backend package that fails to IMPORT is a host fault, not a node
     # defect, and is converted for the same reason.
     try:
@@ -1665,10 +1665,10 @@ def _validate_component_generated_surface(
     the generated model source must publish EXACTLY the ``<spec_id>__`` public subroutine set the
     IR's ``public_api.published_operations`` names — no more, no less.
 
-    This closes the generation half of the L1 name pin. Compile pins the published op NAMES into
-    the component IR (``_validate_published_surface``); this gate proves the generated ``.f90``
+    This closes the generation half of the L1 name pin. Compile composes the published op NAMES of
+    the component's IR from its §5; this gate proves the generated ``.f90``
     realizes exactly those names, so a component's published surface cannot drift between the IR a
-    consumer's Compile is shown (via the sidecar) and the source Build links. A mismatch routes
+    consumer's TestContract is shown (via the sidecar) and the source Build links. A mismatch routes
     back to ``Generate.generate``.
 
     Inert (skip) when the IR carries NO ``public_api`` (a legacy pre-L1 certified IR — nothing to
@@ -1699,8 +1699,7 @@ def _validate_component_generated_surface(
     # not checked for a `problem`); (b) the spec-input rule admits only a member whose §5.1
     # publishes exactly `<member>__step`, or `<member>__step` and `<member>__init`
     # (`spec_input_gates.problem_dependency_surface_violation`); (c) the composite's IR
-    # `operations` for the member equals that §5.1 set
-    # (`_validate_problem_dep_operations_equal_member_surface`); (d) the language's placement
+    # `operations` for the member is that set (the host composes it, `interface_contract`); (d) the language's placement
     # gate (`validate_member_init_placement`) confines the member's `__init` to the composite's
     # `__init`. No gate ties the composite's other CALLS to its `operations` list: the call gate
     # accepts any `<member>__*` call. An extra procedure the member's generated source defines
@@ -1895,7 +1894,7 @@ def _read_dependency_graph_sidecar(repo_root: Path, ir_ref: str | None) -> dict[
 
     The derived dependency graph — ``all_nodes`` (each with ``topo_level``) and
     ``transitive_deps`` (each with ``via``) — is host-authored here by
-    ``workflow_conductor._write_dependency_graph`` at Compile phase start; it no
+    ``workflow_conductor._write_dependency_graph`` at TestContract phase start; it no
     longer lives in ``spec.ir.yaml.dependency`` (which keeps only the LLM-authored
     ``node_key`` + ``direct_deps``). Returns the parsed dict, or ``None`` when
     ``ir_ref`` is unusable, the sidecar is absent, or it is malformed. Callers that
@@ -1915,7 +1914,7 @@ def _read_dependency_graph_sidecar(repo_root: Path, ir_ref: str | None) -> dict[
 def _dependency_doc_path(repo_root: Path, dep_path: Path, ir_ref: str | None) -> Path | None:
     """Resolve the dependency document from a dependency_ref.
 
-    Compile contract: dependency_ref is a spec/.../deps.yaml *file*.
+    TestContract contract: dependency_ref is a spec/.../deps.yaml *file*.
     Generate+ contract (ORCHESTRATION.md §"Conventions for `ir_ref` / `pipeline_ref` / `dependency_ref`"): dependency_ref is the IR/pipeline
     phase-root *directory*; the dependency block lives in <ir>/spec.ir.yaml.
     Legacy fixtures also pointed dependency_ref straight at spec.ir.yaml (a file).
@@ -2063,7 +2062,7 @@ def _language_module(
     except Exception as exc:  # noqa: BLE001
         # A declared capability whose package cannot be loaded — a registry / package
         # disagreement, or a package that fails to import — is a HOST fault, and it must land as
-        # a violation rather than escape: `_validate_compile_stage_impl` and the post_generate
+        # a violation rather than escape: `_validate_test_contract_stage_impl` and the post_generate
         # stage have no handler, so an escaping exception replaces every violation the sibling
         # gates already collected with a traceback (the same conversion the isolation gate's seam
         # caller makes).
@@ -2318,7 +2317,7 @@ def _read_yaml(path: Path) -> Any:
     #     silently rewritten.
     #   - RecursionError (a pathologically nested document) is not a YAMLError either.
     #
-    # PARSED ONCE PER TEXT. One `validate_compile_ir_dir` reads the same `spec.ir.yaml` about 16
+    # PARSED ONCE PER TEXT. One `validate_test_contract_ir_dir` reads the same `spec.ir.yaml` about 16
     # times, one gate after another, and the pure-Python loader is the cost: measured 2026-11-11 on
     # the 20263-line `shallow_water2d_channel` evidence IR, 1.4-1.8 s a parse, most of a ~27 s
     # validation. The cache is keyed on the digest of the WHOLE text, never the path, so an edited
@@ -2405,7 +2404,7 @@ def _is_readable_file(path: Path) -> bool:
 
     `Path.is_file()` is not total: it swallows only ENOENT / ENOTDIR / EBADF / ELOOP, so a ref that
     names an over-long path (ENAMETOOLONG) or one under an unsearchable directory (EACCES) RAISES
-    out of the probe itself. Every ref in `meta.source_refs` is authored by the compile leaf, and
+    out of the probe itself. Every ref in `meta.source_refs` is authored by the test_contract leaf, and
     the conductor turns a non-zero exit of this validator into the leaf's repair findings — so an
     escaping OSError would reach it as a traceback naming no IR field. Any such path is simply "not
     a readable file", which the callers already report as an unresolvable ref.
@@ -2665,9 +2664,9 @@ def _zero_extent_line_violations(tests_path: Path | None, ir: dict) -> list[str]
     `tests.md` with no such variable carries no line; at most one line. Both readers of a
     record admit an empty value of such a variable (and, beside it, only the state of a
     host-rendered driver's zero-extent guard case), so without the identity
-    the Compile leaf could declare a zero extent the human did not, and the self-test's
+    the TestContract leaf could declare a zero extent the human did not, and the self-test's
     capture of that variable would be judged by nothing. A ``tests_path`` of None is not this
-    gate's finding (`_validate_ir_source_refs_tests`)."""
+    gate's finding."""
     from tools.primary_evidence import snapshot_schema, zero_extent_variables
 
     if tests_path is None:
@@ -2699,7 +2698,7 @@ def _zero_extent_line_violations(tests_path: Path | None, ir: dict) -> list[str]
 
 def _history_line_violations(tests_path: Path, ir: dict) -> list[str]:
     """Gate (m) (issue #589; issue #644 P4b): the `tests.md` `history:` and `restart_points:`
-    lines against `drive`, an identity both ways, so the Compile leaf chooses no stride and
+    lines against `drive`, an identity both ways, so the TestContract leaf chooses no stride and
     drops no variable. A node whose `drive` declares `loop` carries
 
     * one `history:` line per stride input (`TEST_HISTORY_LINE`), each a variable list and a
@@ -2944,9 +2943,9 @@ def _restart_required_violations(tests_path: Path | None, ir: dict, *,
         stated = any(TEST_RESTART_LINE.match(raw.strip()) for raw in text.splitlines())
     where = ("the IR declares none of the continuation cases its tests.md `restart:` line "
              "states: transcribe each as a case carrying `restart: {from: <base case_id>, "
-             "step: <K>}` (docs/workflow/phases/phase_01_compile_ir_schema.md gate (p))") if stated else (
+             "step: <K>}` (docs/workflow/phases/phase_01_test_contract_ir_schema.md gate (p))") if stated else (
              "its tests.md carries no `restart:` line, so the spec states none: the spec's "
-             "tests.md must add the line and the test that judges it before Compile can "
+             "tests.md must add the line and the test that judges it before TestContract can "
              "transcribe them")
     return [("(q) a problem whose drive declares loop carries at least one continuation case "
              f"(the restart-equivalence test docs/TESTS.md requires); {where}")]
@@ -3063,7 +3062,7 @@ def _distribute_line_violations(tests_path: Path | None, ir: dict, *,
     by suffix or by name) and its `min_block` (1 when absent on either side); `none` against
     `axes: []`. A malformed or absent `drive.distribute` is `drive_violations`' (gate (n)) to
     report, and this gate then compares nothing; a ``tests_path`` of None is not this gate's
-    finding (`_validate_ir_source_refs_tests` reports a missing ref). Reads no target profile and
+    finding. Reads no target profile and
     evaluates no case."""
     from tools.primary_evidence import PrimaryEvidenceError, drive_block
 
@@ -3147,7 +3146,7 @@ def _extract_controlled_spec_section(text: str, section_num: str) -> str | None:
     a block plainly present. This function is one level up and had the same defect for the same
     reason: a fenced line that happens to look like a numbered heading — `## 6. legacy note` as a
     YAML comment — ended §5 mid-fence, with the identical symptom, the identical message, and the
-    identical unrepairability, because `compile.generate` cannot edit `controlled_spec.md` and every
+    identical unrepairability, because `test_contract.generate` cannot edit `controlled_spec.md` and every
     retry is byte-identical. Fixing only the inner scan fixed only the inner half.
 
     A REAL following heading must still terminate the section, so the repair is fence STATE, not
@@ -3192,7 +3191,7 @@ def _parse_public_api_from_controlled_spec(
     compatibility' — the authoritative "the published operation_ids are exactly: ..."
     contract). An infrastructure node's whole purpose is to publish a reusable surface
     that consuming physics nodes link against, so this parser feeds the deterministic
-    ``--stage compile`` gate that pins the IR's ``public_api`` to §5.
+    ``--stage test_contract`` gate that pins the IR's ``public_api`` to §5.
 
     Returns ``(operation_ids, type_ids)``. Every ``<spec_id>__X`` identifier appearing inside
     a backtick span in §5 is a published symbol; it is classified as a TYPE (not an operation)
@@ -3202,7 +3201,7 @@ def _parse_public_api_from_controlled_spec(
     ``type(<id>__X)`` all resolve to a type, and everything else to an operation. The phrase
     "derived type" (not bare "type") is required precisely so an op whose lead-in merely
     contains the substring "type" — "prototype", "typedef", "return type", a "type-generic"
-    parenthetical leaking from the previous op — is NOT misread as a type (a false Compile
+    parenthetical leaking from the previous op — is NOT misread as a type (a false TestContract
     rejection the LLM could not repair, since the drift would be in the spec prose). Matching
     the identifier ANYWHERE in the span (not the whole token) means an op written with its
     signature — ```<id>__op(args)``` — is still captured, so a §5 authored in the §3 signature
@@ -3213,7 +3212,7 @@ def _parse_public_api_from_controlled_spec(
     classifies BOTH as types — but only over pure list separators (``,`` / ``and`` / ``or`` /
     ``/`` / whitespace), never across intervening prose, so a following op in the same sentence
     is not swept in. A published type introduced WITHOUT "derived type" / ``type(...)`` degrades
-    to op-classified — a fail-closed set mismatch (a visible Compile fail), never a silent
+    to op-classified — a fail-closed set mismatch (a visible TestContract fail), never a silent
     accept."""
     try:
         text = controlled_spec_path.read_text(encoding="utf-8", errors="ignore")
@@ -3260,7 +3259,7 @@ def _parse_public_api_from_controlled_spec(
 # --- R1/M3c-α: canonical interface block (§5.1) consumption ---
 #
 # §5.1 gives the exact published surface as a fenced, language-neutral structured block. Two
-# deterministic gates consume it: the ``--stage compile`` gate cross-checks its symbol set against
+# deterministic gates consume it: the ``--stage test_contract`` gate cross-checks its symbol set against
 # §5 and pins the IR to it, and the ``Generate.static`` gate pins the generated model source
 # against each signature. Both compare after a language backend renders the neutral form into
 # its own interface stanzas and normalizes away every non-semantic difference, so a signature
@@ -3306,7 +3305,7 @@ def _extract_subsection_51(section5_body: str) -> str | None:
         # its own line inside the fence — indented or not, since `.strip()` removes the indent —
         # truncated the subsection mid-fence, so `_FENCED_BLOCK_RE` found no complete block and both
         # gates reported "§5.1 canonical interface block (a fenced code block) is missing" about a
-        # block plainly present. `compile.generate` cannot edit `controlled_spec.md`, so every retry
+        # block plainly present. `test_contract.generate` cannot edit `controlled_spec.md`, so every retry
         # failed identically and the node was uncertifiable until an operator deleted the comment.
         # This branch makes §5.1 REQUIRED on every component, which newly multiplies that authoring
         # surface — zero occurrences in the corpus today is why it was never hit.
@@ -3347,7 +3346,7 @@ def _section51_module_parameters(controlled_spec_path: Path, signatures: Any) ->
     part of the published ABI a consuming node sees. Returns the well-formed entries (both ``name``
     and ``value`` present); a missing subsection / fence / non-YAML block yields ``[]`` (fail-closed
     at the calling gate, which flags a §5.1 that cannot be parsed). Used both to render the
-    target-language declaration lines for the Generate.static source pin and to pin the IR's
+    target-language declaration lines for the Generate.static source pin and to compose the IR's
     ``public_api.module_parameters`` at Compile. ``signatures`` is a language backend's
     `signatures` module; the structured form it loads is language-neutral."""
     body, err = _section51_fence_body(controlled_spec_path)
@@ -3615,7 +3614,7 @@ def _required_raw_evidence(
     # canonical source") forbids imposing a fixed minimal set uniformly, so
     # state_snapshots is required when the IR declares it. The vocabulary an entry may name is RAW_EVIDENCE_ALIASES
     # (tools/raw_evidence_excerpt.py); a token outside it normalizes to None
-    # and is skipped here because Compile.static has already refused it.
+    # and is skipped here because TestContract.static has already refused it.
     required: set[str] = set()
     raw_requirements = _raw_requirements_for_execution(repo_root, execution)
     if not isinstance(raw_requirements, dict):
@@ -3892,8 +3891,7 @@ def _called_dep_key(node_key: Any) -> tuple[str, str, str] | None:
 
     The kind and the spec_id are read as `_normalize_node_key_token` reads them — the token
     stripped, each part stripped — and the canonical node_key is `_versioned_node_key_token`'s,
-    the form in which `_validate_compile_dependency_consistency` decides whether the entry IS
-    the host's direct dependency (issue #661: `@version` included). Until the
+    the form the host composes the entry in (`@version` included). Until the
     system tier's review round 1 the operations gates and `_component_dep_spec_ids` tested the
     prefix on the raw or stripped token instead, so `"problem /m@0.1.0"` (or `"component /…"`)
     passed the consistency gate as the member and was read by none of the gates that ask what
@@ -3999,7 +3997,7 @@ def _with_pipeline_harness(
 ) -> dict[str, Any]:
     """``dep_data`` as the pipeline at ``pipeline_dir`` sees it: the harness of the pipeline's
     target added as a direct dependency and a closure node
-    (``orchestration_runtime.with_target_harness``, issue #284). The target-free Compile wrote a
+    (``orchestration_runtime.with_target_harness``, issue #284). The target-free TestContract wrote a
     graph without it; the conductor's pre_judge DAG check and derived aggregate add it the same
     way, so the DAG-completeness gate asks about the harness exactly as it did when ``deps.yaml``
     declared it. A pipeline whose target does not resolve is left as it is — it is refused by
@@ -4471,7 +4469,8 @@ def _validate_tests_verdict_summary_consistency(
     *,
     require_verdict: bool,
 ) -> None:
-    """tests.md test ids == verdict.json#per_test, and summary.json counts == that verdict.
+    """The test ids of tests.md and of the IR's derived tests == verdict.json#per_test, and
+    summary.json counts == that verdict.
 
     `require_verdict` is the stage's `require_orchestration`: at `post_execute` the conductor has
     NOT authored verdict.json yet (it clears any stale one at the top of execute and writes the
@@ -4481,9 +4480,7 @@ def _validate_tests_verdict_summary_consistency(
     sees only the run under judgment).
     """
     tests_path = _tests_path_for_execution(repo_root, execution)
-    # The ref is LLM-authored: it may name a directory, an over-long path, or an unreadable one.
-    # `_validate_ir_source_refs_tests` reports such a ref as the violation it is; this gate must not
-    # read (or probe) it in a way that raises before the leaf gets that finding.
+    # A ref that reads as no file is not this gate's finding.
     if tests_path is None or not _is_readable_file(tests_path):
         return
 
@@ -4558,12 +4555,14 @@ def _validate_tests_verdict_summary_consistency(
     if invalid_entries:
         return
 
-    expected_ids = set(test_ids)
+    # `tests.md` resolved, so the IR document did.
+    ir = _ir_document_for_execution(repo_root, execution)
+    expected_ids = set(test_ids) | set(_derived_tests(ir))
     actual_ids = set(status_by_test.keys())
     missing = sorted(expected_ids - actual_ids)
     extra = sorted(actual_ids - expected_ids)
     if missing:
-        violations.append(f"{verdict_path}:per_test missing test_id entries from tests.md ({missing})")
+        violations.append(f"{verdict_path}:per_test missing test_id entries ({missing})")
     if extra:
         violations.append(f"{verdict_path}:per_test has unknown test_id entries ({extra})")
     if missing or extra:
@@ -5070,37 +5069,37 @@ def _try_load_optional_plan_yaml(ir_dir: Path, name: str, violations: list[str])
         violations.append(f"{path}: must be mapping at top level")
 
 
-def validate_compile_stage(
+def validate_test_contract_stage(
     repo_root: Path,
     workspace_root: str,
     ir_ref: str,
 ) -> list[str]:
-    return _validate_compile_stage_impl(repo_root, workspace_root, ir_ref)
+    return _validate_test_contract_stage_impl(repo_root, workspace_root, ir_ref)
 
 
-def _validate_compile_stage_impl(
+def _validate_test_contract_stage_impl(
     repo_root: Path,
     workspace_root: str,
     ir_ref: str,
 ) -> list[str]:
-    return _validate_compile_ir_dir_impl(repo_root, _resolve_cli_path(repo_root, ir_ref))
+    return _validate_test_contract_ir_dir_impl(repo_root, _resolve_cli_path(repo_root, ir_ref))
 
 
-def validate_compile_ir_dir(repo_root: Path, ir_dir: Path) -> list[str]:
-    """The `Compile.static` validators over an IR directory the caller names: the body
-    `validate_compile_stage` runs after resolving `--ir-ref`, called directly.
+def validate_test_contract_ir_dir(repo_root: Path, ir_dir: Path) -> list[str]:
+    """The `TestContract.static` validators over an IR directory the caller names: the body
+    `validate_test_contract_stage` runs after resolving `--ir-ref`, called directly.
 
-    Its caller is a `compile.generate` `workshop leaf`'s `check_ir` (issue #534 step 2), which
+    Its caller is a `test_contract.generate` `workshop leaf`'s `check_ir` (issue #534 step 2), which
     holds a host-normalized copy of the leaf's IR in a scratch directory under its lineage home
     and wants the findings the gate would give, as feedback. The gate itself still runs through
-    `validate_compile_stage` on `<ir_ref>`. The validators read `tests.md` and the controlled
+    `validate_test_contract_stage` on `<ir_ref>`. The validators read `tests.md` and the controlled
     spec through the IR's `meta.source_refs`, which this function does NOT confine: its caller
     passes only an IR whose refs the producer's contract (`Conductor.
     _leaf_ir_document_violations`) has pinned to the node's own spec documents."""
-    return _validate_compile_ir_dir_impl(repo_root, Path(ir_dir))
+    return _validate_test_contract_ir_dir_impl(repo_root, Path(ir_dir))
 
 
-def _validate_compile_ir_dir_impl(repo_root: Path, ir_dir: Path) -> list[str]:
+def _validate_test_contract_ir_dir_impl(repo_root: Path, ir_dir: Path) -> list[str]:
     violations: list[str] = []
     derived_path = ir_dir / "spec.ir.yaml"
     if not derived_path.exists():
@@ -5110,15 +5109,9 @@ def _validate_compile_ir_dir_impl(repo_root: Path, ir_dir: Path) -> list[str]:
     # The `algorithm` section and its two gates left the IR (issue #737).
 
     _try_load_optional_plan_yaml(ir_dir, "spec.ir.yaml", violations)
-    _validate_ir_source_refs_tests(repo_root, ir_dir, violations)
-    _validate_compile_dependency_consistency(repo_root, ir_dir, violations)
     _validate_profile_selection(repo_root, ir_dir, violations)
-    _validate_component_dep_operations(repo_root, ir_dir, violations)
-    _validate_component_dep_operations_membership(repo_root, ir_dir, violations)
-    _validate_problem_dep_operations_equal_member_surface(repo_root, ir_dir, violations)
     _validate_tests_and_predicates(repo_root, ir_dir, violations)
     _validate_case_ids(ir_dir, violations)
-    _validate_published_surface(repo_root, ir_dir, violations)
     _validate_harness_render_preconditions(repo_root, ir_dir, violations)
 
     return violations
@@ -5134,7 +5127,7 @@ def _validate_case_ids(ir_dir: Path, violations: list[str]) -> None:
     a case_id like ``../../evil`` makes the (honest, cleanly-compiling) runner write OUTSIDE the
     run directory. The M3c renderer's ``_case_ids`` gate bounds only the literals IT embeds, so it
     covers host-rendered nodes; a non-M3c leaf-authored runner has no such gate. This spec-input
-    gate closes the gap uniformly at Compile — a violation routes to ``compile.generate``, and the
+    gate closes the gap uniformly at TestContract — a violation routes to ``test_contract.generate``, and the
     id must match the same ``[A-Za-z0-9._][A-Za-z0-9._-]*`` (no ``..``) grammar the
     renderer pins."""
     from tools.spec_input_gates import CASE_ID_TOKEN_RE
@@ -5172,237 +5165,6 @@ def _validate_case_ids(ir_dir: Path, violations: list[str]) -> None:
             "an option; anything else makes the run write outside its directory)")
 
 
-def _validate_component_dep_operations(
-    repo_root: Path, ir_dir: Path, violations: list[str]
-) -> None:
-    """Deterministic compile gate: every ``component/`` and ``problem/`` direct dependency
-    (``_CALLED_DEP_KIND_PREFIXES``) must author a NON-EMPTY ``operations`` list (each entry a
-    non-empty string).
-
-    The failure this pins is a closure fail_closed with no repairable signal. The
-    generate-side gate (the language's ``validate_dependency_operations``) requires the model of
-    a node with such a dep to import ``<dep>_model`` and call a ``<dep>__*`` operation
-    (by its name, or through an import rename the language binding reads) UNCONDITIONALLY, while
-    the host injects that dependency's published call-site interfaces
-    (``_resolve_dependency_facts``) keyed off the IR's ``operations`` list. When Compile
-    authors ``operations: []`` (an authoring wobble — the 7/19 run authored the real op
-    names, 7/21 authored ``[]``), the injected ``<dependency_facts>`` name no ops, yet the
-    leaf must still emit the calls — so a pure closed-context leaf invents symbol names /
-    argument orders that ``Generate.syntax`` rejects every retry until the budget is
-    exhausted. Pinning non-emptiness at Compile catches the wobble at IR-authoring time and
-    routes (via ``classify_compile_static_failure`` -> ``COMPILE_STATIC_FAILURE_ROUTING``)
-    back to ``compile.generate`` for a warm re-author. The host also carries a resume-safe
-    fallback (``_resolve_dependency_facts`` surfaces all ``<dep>__`` subroutines when
-    ``operations`` is empty) so an already-certified wobbly IR still converges; this gate is
-    the forward-looking pin that stops the wobble from being certified in the first place.
-
-    Only ``component/`` and ``problem/`` deps are gated: an ``infrastructure`` (harness) dep
-    correctly authors ``operations: []`` (the physics leaf never calls the harness API — the
-    host-rendered runner is the sole caller). A ``problem`` dep is a member a composing
-    ``problem`` calls (the system tier, Part 1), so it lists its operations as a component
-    does. No-op on a missing / unparseable IR (already flagged upstream) or a node with no
-    such dependency."""
-    derived_path = ir_dir / "spec.ir.yaml"
-    if not derived_path.exists():
-        return
-    try:
-        ir = _read_yaml(derived_path)
-    except (json.JSONDecodeError, yaml.YAMLError):
-        return
-    if not isinstance(ir, dict):
-        return
-    dep = ir.get("dependency")
-    direct_deps = dep.get("direct_deps") if isinstance(dep, dict) else None
-    if not isinstance(direct_deps, list):
-        return
-    for entry in direct_deps:
-        # Resolve the node_key whether the entry is a bare string or a dict. Walk
-        # `direct_deps` directly (NOT `_component_dep_spec_ids`, which drops the entry
-        # shape we must inspect here — bare string vs. dict, and the `operations` field).
-        if isinstance(entry, str):
-            node_key = entry.strip()
-            ops = None
-            ops_present = False
-        elif isinstance(entry, dict):
-            nk = entry.get("node_key")
-            node_key = nk.strip() if isinstance(nk, str) else ""
-            ops = entry.get("operations")
-            ops_present = "operations" in entry
-        else:
-            continue
-        if _called_dep_key(node_key) is None:
-            continue
-        # EVERY entry must be a non-empty string — a single malformed entry (a non-string or
-        # blank) is enough to fail, not merely "no valid entry exists". A mixed list like
-        # `["dep__op", 3, ""]` is certified-malformed IR: the dependency-facts resolver
-        # silently drops the invalid entries, so certifying them hides an authoring error the
-        # (unambiguous, structural) gate should catch here.
-        ops_is_list = isinstance(ops, list)
-        invalid_ops = (
-            [o for o in ops if not (isinstance(o, str) and o.strip())]
-            if ops_is_list else []
-        )
-        if ops_is_list and ops and not invalid_ops:
-            continue  # non-empty list, every entry a non-empty string
-        if isinstance(entry, str):
-            detail = "is declared as a bare string (no `operations` field)"
-        elif not ops_present:
-            detail = "is missing its `operations` field"
-        elif not ops_is_list:
-            detail = f"has a non-list `operations` ({type(ops).__name__})"
-        elif not ops:
-            detail = "has an empty `operations: []`"
-        elif len(invalid_ops) == len(ops):
-            detail = "has an `operations` list with no valid (non-empty string) entries"
-        else:
-            detail = (
-                f"has `operations` entries that are not non-empty strings ({invalid_ops!r}); "
-                "every entry must name a `<dep_spec_id>__*` operation"
-            )
-        # Compile is target-free (issue #284), so this remedy names no language's statements:
-        # the generate gate's requirement is stated as what it is, not as a spelling of it
-        # (issue #289, R4-b PR-4; it said `use <dep>_model` + `call <dep>__*` until then).
-        violations.append(
-            f"{derived_path}: dependency {node_key!r} {detail}; a `component` or `problem` "
-            "dependency must author a non-empty `operations` list naming the "
-            "`<dep_spec_id>__*` operations this node calls. The generate gate requires "
-            "the model to import `<dep>_model` and invoke `<dep>__*`, and the host injects those "
-            "call-site interfaces from `operations`; an empty list starves the injected "
-            "<dependency_facts> while the calls are still required, so the leaf cannot "
-            "converge (its retry budget exhausts)"
-        )
-
-
-def _validate_component_dep_operations_membership(
-    repo_root: Path, ir_dir: Path, violations: list[str]
-) -> None:
-    """L3 deterministic compile gate: every ``component/`` and ``problem/`` direct dependency's
-    declared ``operations`` (when NON-EMPTY and all-valid — the empty / malformed shapes are
-    ``_validate_component_dep_operations``'s province) must be a SUBSET of that dependency's
-    published operation names, as resolved host-side into the ``dependency_surface.json``
-    sidecar the conductor authors at compile-phase start.
-
-    This determinizes the old V4c-ii "operations ⊆ published" check that phase_01 left to the
-    LLM as 'not deterministically checkable'. Once L1 pins each component's public op names into
-    its certified IR, the published surface IS a deterministic input (the sidecar), so a
-    fabricated dep operation name (the 2026-07-23 ``__apply`` drift) is an unambiguous structural
-    failure. The violation message embeds the FULL certified catalog + its source tag for the
-    dep, because the warm-resume slim repair prompt carries only findings — the leaf must see the
-    real names here to converge.
-
-    Inert (skip) when: the sidecar file is absent (a legacy tree / a non-conductor-driven
-    compile), a dep has NO sidecar entry (a key that is not one of the graph's direct
-    dependencies, which ``_validate_compile_dependency_consistency`` — run first — has already
-    refused, since the sidecar holds an entry for every called direct dependency of the graph;
-    or a host that could not resolve the surface at all, where
-    ``orchestration_runtime._resolve_component_dep_surface`` writes no entry), or its
-    entry's ``source`` is
-    ``unresolved`` (the surface could not be resolved — never manufacture a violation from a
-    resolution gap). A sidecar that is unreadable, or an entry whose ``published_operations`` is
-    the wrong shape, is fail-closed. The skip→fail-closed asymmetry is a deliberate rollout
-    affordance; its removal after fleet re-auth is tracked in
-    ``docs/design/deterministic_followups.md``. No-op on a missing/unparseable IR or a node
-    with no ``component`` or ``problem`` dependency."""
-    derived_path = ir_dir / "spec.ir.yaml"
-    if not derived_path.exists():
-        return
-    try:
-        ir = _read_yaml(derived_path)
-    except (json.JSONDecodeError, yaml.YAMLError):
-        return
-    if not isinstance(ir, dict):
-        return
-    dep = ir.get("dependency")
-    direct_deps = dep.get("direct_deps") if isinstance(dep, dict) else None
-    if not isinstance(direct_deps, list):
-        return
-
-    sidecar_path = ir_dir / "dependency_surface.json"
-    if not sidecar_path.is_file():
-        return  # inert: no sidecar authored (legacy tree / not a conductor-driven compile)
-    try:
-        sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
-    except Exception:
-        violations.append(
-            f"{derived_path}: dependency_surface.json sidecar is unreadable or malformed")
-        return
-    surface_by_key: dict[str, dict] = {}
-    entries = sidecar.get("dependencies") if isinstance(sidecar, dict) else None
-    if isinstance(entries, list):
-        for e in entries:
-            if isinstance(e, dict) and isinstance(e.get("node_key"), str):
-                surface_by_key[e["node_key"].strip()] = e
-
-    for entry in direct_deps:
-        if not isinstance(entry, dict):
-            continue
-        nk = entry.get("node_key")
-        node_key = nk.strip() if isinstance(nk, str) else ""
-        called = _called_dep_key(node_key)
-        if called is None:
-            continue
-        ops = entry.get("operations")
-        # Only a non-empty, all-valid operations list is membership-checked here; the empty /
-        # malformed shapes are _validate_component_dep_operations' province (double-reporting
-        # them here would only add noise).
-        if not isinstance(ops, list) or not ops:
-            continue
-        declared = [o.strip() for o in ops if isinstance(o, str) and o.strip()]
-        if len(declared) != len(ops):
-            continue  # malformed entry — handled by _validate_component_dep_operations
-
-        # Lookup by the CANONICAL versioned key (`_called_dep_key`, `_versioned_node_key_token`):
-        # the sidecar is keyed by the graph's resolved node_keys, one entry per called direct
-        # dependency (`orchestration_runtime._resolve_component_dep_surface`), and the
-        # consistency gate, which runs first, compares `direct_deps` keys in the same form
-        # (issue #661). So a key with no entry here is one that gate has already refused — a
-        # drifted or missing `@version` included — and the stage fails on that finding. The
-        # other way to have no entry is the host's own: a surface it could not resolve at all is
-        # written with no entries (the `except` of `_resolve_component_dep_surface`).
-        surface = surface_by_key.get(called[2])
-        if not isinstance(surface, dict):
-            continue  # inert: refused by the consistency gate, or the host resolved no surface
-        source_tag = str(surface.get("source") or "").strip()
-        if source_tag == "unresolved":
-            continue  # inert: surface could not be resolved — not a violation
-        published_raw = surface.get("published_operations")
-        if not isinstance(published_raw, list):
-            violations.append(
-                f"{derived_path}: dependency_surface.json entry for {node_key!r} is malformed "
-                "(published_operations is not a list)")
-            continue
-        published = {
-            p.strip() for p in published_raw if isinstance(p, str) and p.strip()
-        }
-        if not published:
-            # A resolved-but-EMPTY published surface (a degenerate component whose IR publishes
-            # nothing — the certified-source fallback went with issue #284) cannot meaningfully
-            # bound a subset — checking against it would reject EVERY authored op, a
-            # non-convergent loop. Treat it like `unresolved` (inert), matching the
-            # compile.generate renderer (`_build_dependency_surface_facts`), which sends the leaf
-            # to the dependency's §5 for an empty surface; a genuinely wrong call is still caught
-            # downstream at Generate.
-            continue
-        # EXACT, not under a language's case rule: this gate runs target-free (`Compile.static`),
-        # so no language is in scope, and the neutral layer takes the answer EVERY declared
-        # language would give — a name is accepted only if each would resolve it, which in a
-        # case-sensitive one means the published spelling. A case-variant is therefore refused
-        # here, as an IR the leaf repairs by copying the spelling, rather than passing to a link
-        # failure on the target that resolves names exactly.
-        unknown = [d for d in declared if d not in published]
-        if unknown:
-            catalog = ", ".join(sorted(published)) or "(none)"
-            violations.append(
-                f"{derived_path}: dependency {node_key!r} declares operation(s) "
-                f"{unknown} that are NOT in its published surface. The published operations of "
-                f"{node_key} are exactly: [{catalog}] (source: {source_tag or 'unknown'}). "
-                "Author dependency.direct_deps[].operations using ONLY names from that "
-                "published set (copy the operation_id verbatim); a fabricated name starves the "
-                "injected <dependency_facts> and the pure leaf cannot converge (its retry "
-                "budget exhausts)"
-            )
-
-
 def _member_procedure_names(repo_root: Path, member_id: str) -> tuple[set[str] | None, str]:
     """The §5.1 procedure names of the catalogued `problem` `member_id`, read from its OWN spec
     file by `spec_input_gates.problem_procedure_names` (the one reader the member rules share),
@@ -5420,71 +5182,10 @@ def _member_procedure_names(repo_root: Path, member_id: str) -> tuple[set[str] |
     return names, (f"{member_ref} {detail}" if names is None else "")
 
 
-def _validate_problem_dep_operations_equal_member_surface(
-    repo_root: Path, ir_dir: Path, violations: list[str]
-) -> None:
-    """Compile gate (the system tier, Part 2): a ``problem/`` direct dependency's
-    ``operations`` list EQUALS the member's §5.1 procedure set, read from the member's own spec
-    file (`_member_procedure_names`), compared as sets of exact strings.
-
-    Why equality and not the subset the membership gate checks for a `component`: a member
-    `problem` publishes `__step`, or `__step` and `__init` (the spec-input rule), and the
-    composite calls each (`docs/CONTROLLED_SPEC.md`: the member's `__init` from the composite's
-    `__init`, its `__step` from the composite's `__step`). The host injects a dependency's
-    call-site interfaces from `operations`, so a list that leaves `__init` out would hand the
-    Generate leaf no interface for a call it must make.
-
-    NOT the dependency-surface sidecar, whose membership gate is inert when the sidecar is
-    absent, has no entry, is `unresolved`, or publishes nothing: a member whose §5.1 cannot be
-    read, or that the catalog does not resolve, is a violation here. An entry whose
-    `operations` is missing, empty or malformed is `_validate_component_dep_operations`'
-    finding and is not reported twice. No-op on a missing / unparseable IR."""
-    derived_path = ir_dir / "spec.ir.yaml"
-    if not derived_path.exists():
-        return
-    try:
-        ir = _read_yaml(derived_path)
-    except (json.JSONDecodeError, yaml.YAMLError):
-        return
-    if not isinstance(ir, dict):
-        return
-    dep = ir.get("dependency")
-    direct_deps = dep.get("direct_deps") if isinstance(dep, dict) else None
-    if not isinstance(direct_deps, list):
-        return
-    for entry in direct_deps:
-        node_key = entry if isinstance(entry, str) else (
-            entry.get("node_key") if isinstance(entry, dict) else None)
-        called = _called_dep_key(node_key)
-        if called is None or called[0] != "problem":
-            continue
-        ops = entry.get("operations") if isinstance(entry, dict) else None
-        if not isinstance(ops, list) or not ops or not all(
-                isinstance(o, str) and o.strip() for o in ops):
-            continue  # `_validate_component_dep_operations` reports this shape
-        declared = {o.strip() for o in ops}
-        published, detail = _member_procedure_names(repo_root, called[1])
-        if published is None:
-            violations.append(
-                f"{derived_path}: dependency {called[2]!r} is a `problem` member whose §5.1 "
-                f"procedure set cannot be read: the member {detail}. A member's `operations` "
-                f"must equal that set, so it cannot be checked (fail-closed)")
-            continue
-        if declared != published:
-            violations.append(
-                f"{derived_path}: dependency {called[2]!r} declares `operations` "
-                f"{sorted(declared)}, and a `problem` member's `operations` must equal the "
-                f"procedure set of its §5.1, which is exactly {sorted(published)}. Author "
-                f"dependency.direct_deps[].operations as that set (copy each name verbatim): "
-                f"the composite calls the member's `__init` from its own `__init` and the "
-                f"member's `__step` from its own `__step`, and the host injects the call-site "
-                f"interface of each name listed here")
-
-
 def _validate_harness_render_preconditions(
     repo_root: Path, ir_dir: Path, violations: list[str]
 ) -> None:
-    """R1/M3c-β deterministic compile gate: pre-empt every Compile-authored render
+    """R1/M3c-β deterministic compile gate: pre-empt every TestContract-authored render
     precondition of an M3c physics node's host-rendered runner.
 
     A harness-backed (M3c) node's ``<spec_id>_runner.f90`` is rendered host-side by the
@@ -5494,16 +5195,16 @@ def _validate_harness_render_preconditions(
     unparseable ``shape_expr`` or rank>4) makes ``render_runner`` raise ``RenderError``. That render
     runs *inside the conductor* before the Generate substeps, so its fail_closed kills the whole
     workflow rather than retrying — the E2E #3 failure class (orch ``…dcf0533e``): a
-    Compile-authored value caught at an unrecoverable position.
+    TestContract-authored value caught at an unrecoverable position.
 
-    This gate mirrors those preconditions at Compile (cheap, pre-Generate) by delegating to
+    This gate mirrors those preconditions at TestContract (cheap, pre-Generate) by delegating to
     ``host_render.ir_content_violations``, which INVOKES the backend's renderer itself with the
     same ``(ir, spec_id, harness_spec_id)`` the conductor's ``_write_runner`` uses — an exact
-    mirror by construction, so a defect routes back to ``compile.generate`` (warm re-author)
+    mirror by construction, so a defect routes back to ``test_contract.generate`` (warm re-author)
     instead. The renderer keeps every assertion as a defense-in-depth backstop.
 
-    The Compile is target-free (issue #284, R4-a PR-3), so the question is asked once per
-    declared target whose toolchain the host renders a runner for (``_compile_render_targets``),
+    The TestContract is target-free (issue #284, R4-a PR-3), so the question is asked once per
+    declared target whose toolchain the host renders a runner for (``_test_contract_render_targets``),
     each with that target's language and harness — the ``(language, harness_spec_id)`` the
     conductor's ``_write_runner`` passes for a run of that target. A message found for one target
     only names the target; one found for every target is reported once. Until PR-3 the language
@@ -5549,7 +5250,7 @@ def _validate_harness_render_preconditions(
     if not spec_id:
         ms = meta.get("spec_id")
         spec_id = ms.strip() if isinstance(ms, str) and ms.strip() else "node"
-    targets = _compile_render_targets(repo_root)
+    targets = _test_contract_render_targets(repo_root)
     per_message: dict[str, list[str]] = {}
     for target_id, language, harness_sid, harness_provides in targets:
         # REACHABLE, for the reason spelled out in `_validate_model_source_isolation`: the
@@ -5583,58 +5284,6 @@ def _validate_harness_render_preconditions(
         violations.append(f"{derived_path}: {msg}{scope}")
 
 
-def _validate_public_api_name_surface(
-    derived_path: Path,
-    spec_ops: set[str],
-    spec_types: set[str],
-    public_api: dict,
-    violations: list[str],
-) -> None:
-    """Set-equality of the IR ``public_api`` NAME surface against the controlled_spec §5 name
-    lists: ``public_api.published_operations[].operation_id`` == ``spec_ops`` and
-    ``public_api.published_types`` == ``spec_types``. Appends one violation per missing / extra
-    name.
-
-    ONE caller now: ``_validate_published_surface``, which runs it for every kind in
-    ``_EXACT_PUBLISHED_SURFACE_KINDS`` and then pins the §5.1 signatures / module_parameters for
-    the same node. It was extracted when there were two gates — an infrastructure one that pinned
-    §5.1 and a component one that pinned NAMES ONLY — and issue #153 PR-2 merged them, which is
-    also what removed the reason a component's pin stopped at the names. Kept as its own function
-    because the NAME surface is the half whose messages are language-neutral (they name §5, not any
-    backend), while the §5.1 half needs a language backend to render the comparison."""
-    ops_raw = public_api.get("published_operations")
-    ir_ops = {
-        entry["operation_id"].strip()
-        for entry in (ops_raw if isinstance(ops_raw, list) else [])
-        if isinstance(entry, dict)
-        and isinstance(entry.get("operation_id"), str)
-        and entry["operation_id"].strip()
-    }
-    for missing in sorted(spec_ops - ir_ops):
-        violations.append(
-            f"{derived_path}:public_api.published_operations omits controlled_spec §5 "
-            f"operation_id '{missing}'")
-    for extra in sorted(ir_ops - spec_ops):
-        violations.append(
-            f"{derived_path}:public_api.published_operations declares operation_id '{extra}' "
-            "absent from controlled_spec §5")
-
-    types_raw = public_api.get("published_types")
-    ir_types = {
-        token.strip()
-        for token in (types_raw if isinstance(types_raw, list) else [])
-        if isinstance(token, str) and token.strip()
-    }
-    for missing in sorted(spec_types - ir_types):
-        violations.append(
-            f"{derived_path}:public_api.published_types omits controlled_spec §5 "
-            f"derived type '{missing}'")
-    for extra in sorted(ir_types - spec_types):
-        violations.append(
-            f"{derived_path}:public_api.published_types declares type '{extra}' "
-            "absent from controlled_spec §5")
-
-
 #: Every `spec_kind` the registry admits. `_EXACT_PUBLISHED_SURFACE_KINDS` below is the subset
 #: that publishes an exact surface; this is the WHOLE set, and it exists so an unrecognised
 #: spelling can be REFUSED rather than silently skipping the surface gate a node needs.
@@ -5645,7 +5294,7 @@ def _validate_public_api_name_surface(
 #: unrecognised spelling rather than exempted from the surface gate.
 _CANONICAL_SPEC_KINDS = ("component", "infrastructure", "problem")
 
-#: The `spec_kind`s whose controlled_spec publishes an EXACT surface that `Compile.static` pins:
+#: The `spec_kind`s whose controlled_spec publishes an EXACT surface that `TestContract.static` pins:
 #: §5 published NAMES and §5.1 canonical signatures + module parameters. Every other kind's
 #: interface stays derived post-hoc from the certified source.
 #:
@@ -5674,48 +5323,9 @@ _SECTION5_FORM_HINT: dict[str, str] = {
 }
 
 
-def _catalog_controlled_spec_path(repo_root: Path, kind: str, spec_id: str) -> str | None:
-    """The registry's ``controlled_spec_path`` for ``(kind, spec_id)``, or ``None``.
-
-    ``None`` means "the registry cannot answer" — absent, unreadable, unparseable, or carrying no
-    matching entry — and is deliberately NOT a violation here: the caller pairs this with a
-    containment check that does not depend on the registry, so a tree without one still refuses a
-    leaf-authored document. Returning ``None`` on a parse failure rather than raising keeps a
-    malformed registry from turning every surface gate into a crash; the registry has its own
-    validation elsewhere.
-
-    Read from ``spec/registry/spec_catalog.yaml``, which is operator-authored and which no leaf
-    can write: since Z4 (issue #171) a leaf has no repository write authority at all — the host
-    writes every artifact from the document the leaf returns — so a `compile.generate` leaf
-    cannot make this answer agree with a document it wrote."""
-    catalog = repo_root / "spec" / "registry" / "spec_catalog.yaml"
-    if not _is_readable_file(catalog):
-        return None
-    try:
-        doc = yaml.safe_load(catalog.read_text(encoding="utf-8", errors="ignore"))
-    except Exception:
-        return None
-    if not isinstance(doc, dict):
-        return None
-    entries = doc.get("specs")
-    if not isinstance(entries, list):
-        return None
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        if str(entry.get("spec_kind") or "").strip() != kind:
-            continue
-        if str(entry.get("spec_id") or "").strip() != spec_id:
-            continue
-        path = entry.get("controlled_spec_path")
-        if isinstance(path, str) and path.strip():
-            return path.strip()
-    return None
-
-
 #: Where a node's `spec_kind` is read from (issue #589): the operator-authored registry, by
 #: `spec_id` alone — its own key, as `run_workflow.py` reads the kind at launch. Never the IR's
-#: `meta.spec_kind`, which the `compile.generate` leaf writes and which decides whether a
+#: `meta.spec_kind`, which the `test_contract.generate` leaf writes and which decides whether a
 #: node is held to `drive` and to the exact published surface.
 SPEC_CATALOG_REF = "spec/registry/spec_catalog.yaml"
 
@@ -5762,11 +5372,9 @@ def _ir_catalog_spec_kind(repo_root: Path, ir: dict) -> str | None:
 def _validate_catalog_spec_kind(
     repo_root: Path, ir_dir: Path, violations: list[str]
 ) -> None:
-    """`Compile.static` (issue #589): the node's kind is the catalog's, so an IR the registry
+    """`TestContract.static` (issue #589): the node's kind is the catalog's, so an IR the registry
     cannot answer for is REFUSED — the gates the kind switches (`drive`, the exact published
-    surface) would otherwise have nothing to key on — and an IR whose `meta.spec_kind`
-    disagrees with the registry is refused too (the leaf's label never decides a gate, and a
-    disagreeing one would mislead every reader that still prints it). No-op on a missing /
+    surface) would otherwise have nothing to key on. No-op on a missing /
     unparseable IR (flagged upstream)."""
     derived_path = ir_dir / "spec.ir.yaml"
     if not derived_path.exists():
@@ -5796,584 +5404,78 @@ def _validate_catalog_spec_kind(
             f"{derived_path}:meta.spec_id '{spec_id}': the spec catalog records spec_kind "
             f"'{kind}', which no phase runs on ({', '.join(_CANONICAL_SPEC_KINDS)} do)")
         return
-    ir_kind = str(meta.get("spec_kind") or "").strip()
-    if ir_kind != kind:
-        violations.append(
-            f"{derived_path}:meta.spec_kind '{ir_kind}' disagrees with the spec catalog, which "
-            f"records spec_kind '{kind}' for '{spec_id}' — the catalog's kind is the node's; "
-            f"write meta.spec_kind: {kind}")
 
 
-def _validate_published_surface(
-    repo_root: Path, ir_dir: Path, violations: list[str]
-) -> None:
-    """Deterministic public-API gate for every `spec_kind` that publishes an EXACT surface
-    (`_EXACT_PUBLISHED_SURFACE_KINDS`): the IR's `public_api` must enumerate exactly the
-    controlled_spec §5 published NAMES, and its `signatures` / `module_parameters` must equal the
-    §5.1 canonical interface block.
+def published_surface_violations(cs_path: Path, *, kind: str, spec_id: str) -> list[str]:
+    """Why the `controlled_spec.md` at `cs_path` does not state the published surface of the
+    `kind` node `spec_id`, or `[]`. Compile composes the interface from it only when it does
+    (`interface_contract.compose_interface`), so every finding here is the operator's to repair.
 
-    Why the surface is pinned at all. An `infrastructure` node (the R1 runner harness) exists to
-    publish a reusable operation surface that consuming physics runners link against; if Compile→IR
-    drops a published operation no single test exercises as its primary op, Generate never publishes
-    it and the runner reimplements it locally, defeating the harness. A `component` publishes an
-    operation its consumers CALL, so the same argument applies to its names — and, since issue #153
-    PR-2, to its argument ABI: an ABI derived post-hoc from the generated source is whatever the
-    generation produced, so re-generating one `spec_version` republishes a different interface and
-    strands every consumer certified against the old one. Pinning at Compile is cheap and
-    pre-Generate, instead of leaving the drift for a ~17-min `Generate.verify` leaf to catch
-    nondeterministically, or for a downstream node's Build to hit as a type mismatch.
-
-    What is checked, in order, all fail-closed rather than silently no-op:
-
-    - the node's kind, read from `spec/registry/spec_catalog.yaml` by `meta.spec_id`
-      (`_ir_catalog_spec_kind`, issue #589; never `meta.spec_kind`, which
-      `_validate_catalog_spec_kind` holds equal to it) — a kind outside the set is a no-op,
-      because its interface is legitimately derived post-hoc; no answer is that gate's refusal.
-    - (no language question: the IR is target-free since R4-a PR-3, issue #284. The §5.1-vs-IR
-      comparison below is between two language-NEUTRAL documents, rendered through the §5.1
-      helpers' backend only as a canonical form for both sides. Whether the TARGET's language has
-      a signature backend is asked where a target exists — `_validate_generated_signatures`, at
-      `Generate.static`, over the pipeline's target, and the launch gate before that. Until
-      PR-3 this gate asked it of `impl_defaults.toolchain.language`.)
-    - `meta.spec_id`, `meta.source_refs.controlled_spec`, and that the §5 parse yields at least one
-      operation.
-    - `public_api` present, its NAME surface == §5 (`_validate_public_api_name_surface`).
-    - §5.1 fences exactly the §5 surface, and the IR's `signatures` / `module_parameters` == §5.1.
-      The IR is the authority `Generate.generate` follows for the calling interface
-      (phase_02 §2-1, issue #724), so it must carry §5.1's signatures and values exactly. The bodies are
-      pinned against the GENERATED source separately, by `_validate_generated_signatures`
-      at `Generate.gate`.
-
-    A violation routes (via `classify_compile_static_failure`) back to `compile.generate` to
-    re-author the IR's `public_api`. No-op on a missing / unparseable IR (flagged upstream)."""
-    derived_path = ir_dir / "spec.ir.yaml"
-    if not derived_path.exists():
-        return  # missing IR already flagged upstream
-    try:
-        ir = _read_yaml(derived_path)
-    except yaml.YAMLError:
-        return  # malformed IR already flagged upstream
-    if not isinstance(ir, dict):
-        return
-
-    meta = ir.get("meta") if isinstance(ir.get("meta"), dict) else {}
-    # THE KIND IS THE CATALOG'S (issue #589), read by `meta.spec_id` alone. `meta.spec_kind` is
-    # authored by the `compile.generate` leaf, and the kind decides whether this gate runs at
-    # all: an unrecognised spelling of it used to be a total no-op (MEASURED: `Component` took
-    # an IR with a wrong operation name and no `signatures` from 4 violations to 0), and the
-    # spelling check that closed that left a leaf free to write another CANONICAL kind. When
-    # the registry cannot answer, or the IR's label disagrees with it,
-    # `_validate_catalog_spec_kind` refuses the IR in the same stage; this gate has no kind to
-    # pin against and stops here, never falling back to the leaf's label.
-    kind = _ir_catalog_spec_kind(repo_root, ir)
-    if kind is None:
-        return
-    if kind not in _EXACT_PUBLISHED_SURFACE_KINDS:
-        return  # every other kind's interface is derived post-hoc, by design
-
-    spec_id = meta.get("spec_id")
-    if not isinstance(spec_id, str) or not spec_id.strip():
-        violations.append(
-            f"{derived_path}:meta.spec_id missing "
-            f"(required to pin a {kind} node's public_api to controlled_spec §5)")
-        return
-    spec_id = spec_id.strip()
-
-    source_refs = meta.get("source_refs") if isinstance(meta.get("source_refs"), dict) else {}
-    cs_ref = source_refs.get("controlled_spec")
-    if not isinstance(cs_ref, str) or not cs_ref.strip():
-        violations.append(
-            f"{derived_path}:meta.source_refs.controlled_spec missing "
-            f"(cannot pin {kind} public_api to §5)")
-        return
-    cs_path = Path(cs_ref.strip())
-    if not cs_path.is_absolute():
-        cs_path = repo_root / cs_path
-    if not _is_readable_file(cs_path):
-        violations.append(
-            f"{derived_path}:controlled_spec ({cs_ref}) unresolvable "
-            f"(cannot pin {kind} public_api to §5)")
-        return
-
-    # WHOSE DOCUMENT IS THIS. Everything below compares the IR against `cs_path`, and until issue
-    # #153 round 5 the only thing asked of that path was that it be readable — while `meta.
-    # source_refs.controlled_spec` is authored by the `compile.generate` LEAF and `<ir_ref>/` is
-    # where everything that leaf produces lands. (It was that leaf's declared write root until
-    # PR-2 of issue #171; the host writes the tree now, from the document the leaf returns, which
-    # moves nothing here: the CONTENT is still the leaf's.) So the leaf
-    # could write its own §5/§5.1 beside the IR, name it here, and the ABI pin became a comparison
-    # of the leaf's document with the leaf's IR. MEASURED: an IR publishing a one-argument
-    # operation against a spec pinning four takes 1 violation with the real ref and 0 with a decoy.
-    # `Generate.static` re-reads the SAME leaf-chosen ref, so the generated source was pinned to the
-    # decoy too, and `dependency_surface.json` then republished the decoy's names to consumers —
-    # a leaf reaches `compile.generate` AND `generate.generate` done without transcribing §5.1 at
-    # all, which is the whole of what issue #153 cause A exists to prevent.
-    #
-    # IDENTITY. The operator-authored registry knows this `(spec_kind, spec_id)` (it answered the
-    # kind above), and the ref must resolve to exactly the file it names. Every certified IR in the
-    # tree already carries that path verbatim, so this refuses nothing that exists today. (A
-    # CONTAINMENT refusal of a ref inside the IR directory stood before it until issue #643: the
-    # identity check refuses that decoy too, and the registry always answers by this point.)
-    try:
-        cs_resolved = cs_path.resolve()
-    except OSError:  # pragma: no cover - a path the filesystem refuses to resolve
-        cs_resolved = cs_path
-    expected = _catalog_controlled_spec_path(repo_root, kind, spec_id)
-    if expected is None:
-        # The registry answered the kind (above), so a miss here is an entry with no
-        # `controlled_spec_path`: the identity half cannot be asked, and is not skipped.
-        violations.append(
-            f"{derived_path}:the spec catalog's entry for {kind} `{spec_id}` records no "
-            "controlled_spec_path — the public_api pin reads the registry's document, and "
-            "cannot be asked which one that is")
-        return
-    if expected is not None:
-        try:
-            expected_resolved = (repo_root / expected).resolve()
-        except OSError:  # pragma: no cover
-            expected_resolved = repo_root / expected
-        if cs_resolved != expected_resolved:
-            violations.append(
-                f"{derived_path}:meta.source_refs.controlled_spec ({cs_ref}) is not the "
-                f"controlled_spec the registry records for {kind} `{spec_id}` ({expected}) — the "
-                "public_api pin reads the registry's document, so a ref naming any other file is "
-                "refused rather than followed")
-            return
-
+    - §5 publishes at least one operation (`_parse_public_api_from_controlled_spec`).
+    - §5.1 fences exactly the §5 surface, so the prose list and the structured signatures cannot
+      drift, and renders in EVERY language a node could be generated in
+      (`_signature_languages`): the interface is target-free (issue #284). A
+      finding a later language repeats word for word is reported once."""
     spec_ops, spec_types = _parse_public_api_from_controlled_spec(cs_path, spec_id)
     if not spec_ops:
-        violations.append(
-            f"{derived_path}:controlled_spec ({cs_ref}) §5 parsed 0 published operation_ids "
-            f"({_SECTION5_FORM_HINT[kind]} — cannot pin {kind} public_api)")
-        return
-
-    public_api = ir.get("public_api")
-    if not isinstance(public_api, dict):
-        violations.append(
-            f"{derived_path}:public_api missing — a {kind} node must enumerate its complete "
-            "controlled_spec §5 published surface (public_api.published_operations and "
-            "public_api.published_types) and its §5.1 signatures / module_parameters")
-        return
-
-    _validate_public_api_name_surface(
-        derived_path, spec_ops, spec_types, public_api, violations)
-
-    # §5.1 canonical interface block: cross-check its signature set against §5's name lists so the
-    # two halves of the spec (prose surface + machine-readable signatures) cannot drift, and pin the
-    # IR's public_api.signatures AND public_api.module_parameters == §5.1, because the IR is the
-    # authority the Generate.generate leaf follows for the interface it publishes (phase_02 §2-1).
-    #
-    # Both sides are language-NEUTRAL documents, compared through a language backend's rendering
-    # as a canonical form. Compile is target-free (issue #284), so the comparison is made in the
-    # currency of EVERY language this repository can render signatures in
-    # (`_compile_signature_languages`, issue #289 R4-b PR-3): an IR that drifts from §5.1 in a way
-    # one language's rendering happens to erase is still refused by the others. A finding a later
-    # language repeats word for word is reported once.
-    languages = _compile_signature_languages()
+        return [f"{cs_path}: §5 parsed 0 published operation_ids ({_SECTION5_FORM_HINT[kind]})"]
+    violations: list[str] = []
+    languages = _signature_languages()
     if not languages:
-        violations.append(
-            f"{derived_path}:controlled_spec ({cs_ref}) §5.1 cannot be pinned — no language "
-            "backend declares the 'signatures' capability, so there is no language to render the "
-            f"{kind} node's canonical interface in (tools/backends/registry.py)")
-        return
-    reported_by_earlier_language: set[str] = set()
+        return [(f"{cs_path}: §5.1 cannot be read — no language backend declares the "
+                 "'signatures' capability (tools/backends/registry.py)")]
     for language in languages:
-        language_violations: list[str] = []
-        # Through `_language_module`, so a declared package that cannot be loaded lands as a
-        # violation rather than an exception that discards the sibling gates' findings.
-        signatures = _language_module(language, "signatures", derived_path, language_violations)
-        bundle = (_language_module(language, "bundle_facts", derived_path, language_violations)
-                  if signatures is not None else None)
-        if signatures is not None and bundle is not None:
-            _pin_public_api_against_section51(
-                derived_path, kind, cs_ref, cs_path, spec_ops, spec_types, public_api,
-                language_violations, signatures=signatures,
-                identifier_key=bundle.identifier_key)
-        violations.extend(
-            v for v in language_violations if v not in reported_by_earlier_language)
-        reported_by_earlier_language.update(language_violations)
+        found: list[str] = []
+        # Through `_language_module`, so a declared package that cannot be loaded is a finding.
+        signatures = _language_module(language, "signatures", cs_path, found)
+        if signatures is not None:
+            _section51_surface_violations(cs_path, spec_ops, spec_types, found,
+                                          signatures=signatures)
+        violations.extend(v for v in found if v not in violations)
+    return violations
 
 
-def _compile_signature_languages() -> list[str]:
-    """Every language this repository can render §5.1 signatures in (declares `signatures`),
-    sorted — the currencies the target-free Compile-stage §5.1 pin is made in.
-
-    Asked of the REGISTRY, not of the declared target profiles: Compile is target-free (issue
-    #284), and the pin is a statement about two language-neutral documents, so it holds in every
-    currency a node could later be generated in, whichever targets a checkout happens to
-    declare."""
-    return [language for language in backend_registry.implemented_backend_ids("language")
-            if backend_registry.provides("language", language, "signatures")]
-
-
-def _pin_public_api_against_section51(
-    derived_path: Path,
-    kind: str,
-    cs_ref: str,
-    cs_path: Path,
-    spec_ops: set[str],
-    spec_types: set[str],
-    public_api: dict[str, Any],
-    violations: list[str],
-    *,
-    signatures: Any,
-    identifier_key: Callable[[str], str],
+def _section51_surface_violations(
+    cs_path: Path, spec_ops: set[str], spec_types: set[str], violations: list[str],
+    *, signatures: Any,
 ) -> None:
-    """The §5.1 half of `_validate_published_surface`, in ONE language's currency
-    (``signatures``, that language's `signatures` module; ``identifier_key``, its case rule)."""
-    op_stanzas, type_stanzas, proto_stanzas, iface_err = (
+    """The §5 ↔ §5.1 cross-check of `published_surface_violations`, in one language's rendering
+    (``signatures``, that language's `signatures` module)."""
+    op_stanzas, type_stanzas, _prototypes, error = (
         _parse_canonical_interface_from_controlled_spec(cs_path, signatures))
-    if iface_err:
-        violations.append(
-            f"{derived_path}:controlled_spec ({cs_ref}) §5.1 {iface_err} — the canonical "
-            "interface block must fence exactly the §5 published surface")
+    if error:
+        violations.append(f"{cs_path}: §5.1 {error} — the canonical interface block must fence "
+                          "exactly the §5 published surface")
         return
-    # The §5 ↔ §5.1 cross-check reads procedures and types only. A prototype (§5.1
-    # `interfaces`) is not an operation a consumer calls and is not listed in §5 by design —
-    # a prose copy there would be a second statement of the same list with no reader.
+    # Procedures and types only. A prototype (§5.1 `interfaces`) is not an operation a consumer
+    # calls and is not listed in §5 by design.
     iface_ops = set(op_stanzas)
     iface_types = set(type_stanzas)
     for missing in sorted(spec_ops - iface_ops):
         violations.append(
-            f"{derived_path}:controlled_spec §5.1 omits a signature for §5 operation_id "
-            f"'{missing}'")
+            f"{cs_path}: §5.1 omits a signature for §5 operation_id '{missing}'")
     for extra in sorted(iface_ops - spec_ops):
         violations.append(
-            f"{derived_path}:controlled_spec §5.1 declares a procedure signature '{extra}' "
-            "absent from the §5 operation list")
+            f"{cs_path}: §5.1 declares a procedure signature '{extra}' absent from the §5 "
+            "operation list")
     for missing in sorted(spec_types - iface_types):
         violations.append(
-            f"{derived_path}:controlled_spec §5.1 omits a definition for §5 derived type "
-            f"'{missing}'")
+            f"{cs_path}: §5.1 omits a definition for §5 derived type '{missing}'")
     for extra in sorted(iface_types - spec_types):
         violations.append(
-            f"{derived_path}:controlled_spec §5.1 defines a derived type '{extra}' absent from "
-            "the §5 derived-type list")
-
-    _validate_ir_signatures_against_section51(
-        derived_path, kind, public_api, op_stanzas, type_stanzas, violations,
-        iface_stanzas=proto_stanzas, signatures=signatures)
-    _validate_ir_module_parameters_against_section51(
-        derived_path, kind, public_api, cs_path, violations, signatures=signatures,
-        identifier_key=identifier_key)
+            f"{cs_path}: §5.1 defines a derived type '{extra}' absent from the §5 derived-type "
+            "list")
 
 
-def _validate_ir_signatures_against_section51(
-    derived_path: Path,
-    kind: str,
-    public_api: dict[str, Any],
-    op_stanzas: dict[str, list[str]],
-    type_stanzas: dict[str, list[str]],
-    violations: list[str],
-    *,
-    iface_stanzas: dict[str, list[str]] | None = None,
-    signatures: Any,
-) -> None:
-    """Pin the IR's ``public_api.signatures`` == the controlled_spec §5.1 canonical interface
-    block. Each entry is ``{symbol, signature}`` (``symbol`` names the published op/type;
-    ``signature`` is its language-neutral structured signature — Objective B). Validation: every
-    entry is a mapping with a non-empty string ``symbol`` + a mapping ``signature``; the Fortran
-    backend renders each ``signature`` to EXACTLY ONE stanza whose own header name equals the
-    declared ``symbol`` (a lying ``symbol`` or a struct that renders to no/many stanzas is
-    fail-closed); no symbol is declared twice; the symbol set equals §5.1's; and each symbol's
-    normalized stanza LIST equals §5.1's (ordered — a derived type's component layout is part of the
-    §5 compatibility contract, so a component reorder must NOT be accepted). A drift here becomes a
-    drift in the model the Generate leaf transcribes, so it is a Compile fail to Compile.generate.
+def _signature_languages() -> list[str]:
+    """Every language this repository can render §5.1 signatures in (declares `signatures`),
+    sorted — the renderings the target-free Compile reads §5.1 in.
 
-    ``iface_stanzas`` (issue #266) is §5.1's ``interfaces`` section — the named prototypes a
-    procedure-typed argument references — and its IR carrier is ``public_api.interfaces``
-    (each ``{name, signature}``, the entry itself). The two are pinned the same way: the name
-    set equal, each prototype's atom SET equal (a prototype has no body, so nothing is
-    order-dependent past the header line, which is itself an atom). A legacy IR that carries
-    no ``interfaces`` key passes only when §5.1 declares no prototype — additive on today's
-    corpus, where no §5.1 declares one — and an IR carrying the key when §5.1 has no section
-    is a drift too. Every refusal names the remedy the leaf can act on: transcribe the
-    ``interfaces`` list into ``public_api.interfaces`` verbatim."""
-    SignatureParseError = signatures.SignatureParseError
-    render_symbol = signatures.render_symbol
-    _render_prototype = signatures.render_interface
-    _split_stanzas = signatures.parse_interface_stanzas
-    _atom_list = signatures.stanza_line_list
-    _atom_set = signatures.stanza_line_set
-
-    spec51: dict[str, tuple[str, ...]] = {}
-    for name, lines in {**op_stanzas, **type_stanzas}.items():
-        spec51[name] = _atom_list(lines)
-
-    sigs_raw = public_api.get("signatures")
-    if not isinstance(sigs_raw, list) or not sigs_raw:
-        violations.append(
-            f"{derived_path}:public_api.signatures missing — a {kind} node must "
-            "transcribe every controlled_spec §5.1 signature (each {symbol, signature}) so the "
-            "Generate leaf can publish them verbatim")
-        return
-
-    ir_stanzas: dict[str, tuple[str, ...]] = {}
-    for idx, entry in enumerate(sigs_raw):
-        if not isinstance(entry, dict):
-            violations.append(
-                f"{derived_path}:public_api.signatures[{idx}] is not a mapping "
-                "(expected {symbol, signature})")
-            continue
-        symbol = entry.get("symbol")
-        signature = entry.get("signature")
-        if not isinstance(symbol, str) or not symbol.strip():
-            violations.append(
-                f"{derived_path}:public_api.signatures[{idx}] missing a non-empty 'symbol'")
-            continue
-        symbol = symbol.strip()
-        if not isinstance(signature, dict) or not signature:
-            violations.append(
-                f"{derived_path}:public_api.signatures['{symbol}'] missing a mapping 'signature' "
-                "(a language-neutral structured signature)")
-            continue
-        try:
-            interface = render_symbol(signature)
-        except SignatureParseError as exc:
-            violations.append(
-                f"{derived_path}:public_api.signatures['{symbol}'] signature is not renderable: {exc}")
-            continue
-        e_ops, e_types, _e_ifaces, e_errors = _split_stanzas(interface)
-        for err in e_errors:
-            violations.append(f"{derived_path}:public_api.signatures['{symbol}'] {err}")
-        # The single-symbol renderer above emits a procedure or a type, never an interface
-        # block, so the prototype dict is empty by construction and is not read.
-        parsed = {**e_ops, **e_types}
-        if len(parsed) != 1:
-            violations.append(
-                f"{derived_path}:public_api.signatures['{symbol}'].signature must render to exactly "
-                f"one signature stanza (found {len(parsed)})")
-            continue
-        (parsed_name, parsed_lines), = parsed.items()
-        if parsed_name != symbol:
-            violations.append(
-                f"{derived_path}:public_api.signatures['{symbol}'].signature declares a different "
-                f"symbol '{parsed_name}'")
-            continue
-        if symbol in ir_stanzas:
-            violations.append(
-                f"{derived_path}:public_api.signatures declares symbol '{symbol}' more than once")
-            continue
-        ir_stanzas[symbol] = _atom_list(parsed_lines)
-
-    for missing in sorted(set(spec51) - set(ir_stanzas)):
-        violations.append(
-            f"{derived_path}:public_api.signatures omits controlled_spec §5.1 signature "
-            f"'{missing}'")
-    for extra in sorted(set(ir_stanzas) - set(spec51)):
-        violations.append(
-            f"{derived_path}:public_api.signatures declares a signature '{extra}' absent from "
-            "controlled_spec §5.1")
-    for name in sorted(set(spec51) & set(ir_stanzas)):
-        # A derived type's component ORDER is part of the §5 compatibility contract, so it is
-        # compared as an ordered list; a procedure's dummy-declaration order is Fortran-immaterial
-        # (the header line already pins call order) and is compared as a set.
-        if name in type_stanzas:
-            match = ir_stanzas[name] == spec51[name]
-        else:
-            match = frozenset(ir_stanzas[name]) == frozenset(spec51[name])
-        if not match:
-            violations.append(
-                f"{derived_path}:public_api.signatures['{name}'] does not match controlled_spec "
-                "§5.1 (argument name/type/rank/intent/result or component-layout/order drift)")
-
-    # --- the prototypes (§5.1 `interfaces` == IR `public_api.interfaces`) ---------------------
-    spec_protos: dict[str, frozenset[str]] = {
-        name: _atom_set(lines) for name, lines in (iface_stanzas or {}).items()}
-    remedy = ("transcribe controlled_spec §5.1's `interfaces` list into `public_api.interfaces` "
-              "verbatim, one `{name, signature}` entry per prototype, the `signature` being the "
-              "§5.1 entry itself in its neutral form")
-    protos_raw = public_api.get("interfaces")
-    if protos_raw is None:
-        if spec_protos:
-            violations.append(
-                f"{derived_path}:public_api.interfaces missing — controlled_spec §5.1 declares "
-                f"the prototype(s) {sorted(spec_protos)}; {remedy}")
-        return
-    if not isinstance(protos_raw, list):
-        violations.append(
-            f"{derived_path}:public_api.interfaces must be a list of {{name, signature}} "
-            f"entries (got {type(protos_raw).__name__}); {remedy}")
-        return
-    ir_protos: dict[str, frozenset[str]] = {}
-    for idx, entry in enumerate(protos_raw):
-        if not isinstance(entry, dict):
-            violations.append(
-                f"{derived_path}:public_api.interfaces[{idx}] is not a mapping "
-                f"(expected {{name, signature}}); {remedy}")
-            continue
-        name = entry.get("name")
-        signature = entry.get("signature")
-        if not isinstance(name, str) or not name.strip():
-            violations.append(
-                f"{derived_path}:public_api.interfaces[{idx}] missing a non-empty 'name'; {remedy}")
-            continue
-        name = name.strip()
-        if not isinstance(signature, dict) or not signature:
-            violations.append(
-                f"{derived_path}:public_api.interfaces['{name}'] missing a mapping 'signature' "
-                f"(the prototype in its neutral form); {remedy}")
-            continue
-        try:
-            block = _render_prototype(signature)
-        except SignatureParseError as exc:
-            violations.append(
-                f"{derived_path}:public_api.interfaces['{name}'] signature is not renderable: "
-                f"{exc}; {remedy}")
-            continue
-        _p_ops, _p_types, p_ifaces, p_errors = _split_stanzas(block)
-        for err in p_errors:
-            violations.append(f"{derived_path}:public_api.interfaces['{name}'] {err}")
-        if len(p_ifaces) != 1:
-            violations.append(
-                f"{derived_path}:public_api.interfaces['{name}'].signature must render to "
-                f"exactly one prototype (found {len(p_ifaces)}); {remedy}")
-            continue
-        (parsed_name, parsed_lines), = p_ifaces.items()
-        if parsed_name != name:
-            violations.append(
-                f"{derived_path}:public_api.interfaces['{name}'].signature declares a different "
-                f"prototype name '{parsed_name}'; {remedy}")
-            continue
-        if name in ir_protos:
-            violations.append(
-                f"{derived_path}:public_api.interfaces declares prototype '{name}' more than once")
-            continue
-        ir_protos[name] = _atom_set(parsed_lines)
-    for missing in sorted(set(spec_protos) - set(ir_protos)):
-        violations.append(
-            f"{derived_path}:public_api.interfaces omits controlled_spec §5.1 prototype "
-            f"'{missing}'; {remedy}")
-    for extra in sorted(set(ir_protos) - set(spec_protos)):
-        violations.append(
-            f"{derived_path}:public_api.interfaces declares a prototype '{extra}' absent from "
-            f"controlled_spec §5.1's `interfaces` (delete it, or add it to §5.1 and reference "
-            "it from an argument)")
-    for name in sorted(set(spec_protos) & set(ir_protos)):
-        if ir_protos[name] != spec_protos[name]:
-            violations.append(
-                f"{derived_path}:public_api.interfaces['{name}'] does not match controlled_spec "
-                f"§5.1's prototype (argument name/type/rank/intent/result drift); {remedy}")
-
-
-def _validate_ir_module_parameters_against_section51(
-    derived_path: Path,
-    kind: str,
-    public_api: dict[str, Any],
-    cs_path: Path,
-    violations: list[str],
-    *,
-    signatures: Any,
-    identifier_key: Callable[[str], str],
-) -> None:
-    """Pin the IR's ``public_api.module_parameters`` == the controlled_spec §5.1 module-level
-    parameters (``dp = float64`` / ``case_id_len = 64``), by name AND value. These are part of the
-    published ABI, and the Generate.static gate value-pins them against the GENERATED source; the
-    IR is the authority the Generate.generate leaf follows for the interface (phase_02 §2-1, issue
-    #724), so it must carry the values exactly. A drop / extra / value drift here becomes a
-    drift (or a fail-closed Generate.static miss) in the generated model, so it is a Compile fail to
-    Compile.generate.
-
-    Validation (fail-closed): each §5.1 entry is ``{name, base?, value}``. A §5.1 name is matched
-    to an IR name under the language's case rule (``identifier_key``, its
-    `bundle_facts.identifier_key`): in a case-insensitive language ``dp``/``DP`` are one
-    parameter, in a case-sensitive one they are two and ``DP`` against ``dp`` is a drift. A
-    DUPLICATE is refused case-insensitively in every language — the rule every declared language
-    agrees on, since a case-insensitive one cannot declare both: a §5.1 (or an IR) that declares
-    the same module-parameter name twice, even case-only, is itself a violation (it cannot be
-    pinned coherently, and the un-deduped Generate.static source pin would demand contradictory
-    declarations). If §5.1 declares zero module parameters, an absent IR
-    ``module_parameters`` key passes; otherwise it is a violation.
-    A present-but-non-list key fail-closes (mirrors ``load_structured_signatures``' present-but-null
-    rule). Each IR entry must be a well-formed module parameter (``_validate_module_parameter``);
-    a duplicate name, an omitted §5.1 name, an extra name, or a value drift is a violation. Values
-    compare whitespace-and-case-insensitively (all whitespace removed, then case-folded — matching
-    the Generate.static source pin), so YAML int ``64`` == string ``"64"`` and the neutral kind
-    token ``float64`` == ``FLOAT64`` (both §5.1 and IR carry the neutral value); ``base`` is not
-    compared (the validator constrains it to integer/absent and the renderer fixes it)."""
-    SignatureParseError = signatures.SignatureParseError
-    _validate_module_parameter = signatures.validate_module_parameter
-
-    def _norm(value: Any) -> str:
-        # Case-fold (a VALUE is a neutral token or a number, not an identifier of any language, so
-        # the neutral `float64` == `FLOAT64` whatever the target) and remove ALL whitespace,
-        # matching the Generate.static source pin (`stanza_atoms` strips every space). Applied to BOTH sides of the compare below (the IR value and the raw §5.1
-        # value). The fold cannot make two DIFFERENT ABI values compare equal: the IR side is
-        # validated by `_require_neutral_parameter_value` (via `_validate_module_parameter`) to be a
-        # number or a `float64`/`float32` token — no internal whitespace, expression, or character
-        # literal whose folded value would be ambiguous — so a §5.1 value that folds to match it must
-        # be that same neutral value; a §5.1 value that is NOT neutral (a stray character literal,
-        # `float 64`) either differs after folding (→ a value-drift violation) or is caught first by
-        # the render-check (`_parse_canonical_interface_from_controlled_spec`) that also renders §5.1.
-        return "".join(str(value).split()).lower()
-
-    def _dupe_key(name: str) -> str:
-        # Dedupe on the case-folded name in EVERY language (the docstring's strictest rule), so a
-        # case-only "duplicate" (§5.1 declaring both `dp` and `DP` with diverging values) cannot
-        # slip a contradictory declaration past this gate into an unsatisfiable Generate.static
-        # pin, and a case-sensitive target's IR cannot carry `dp` and `DP` as two parameters.
-        return name.strip().casefold()
-
-    def _norm_name(name: str) -> str:
-        # The §5.1↔IR MATCH key: the language's own case rule.
-        return identifier_key(name.strip())
-
-    # The §5.1 name->value map (keyed by the language's key). A §5.1 that declares a module
-    # parameter twice (case-insensitively) never reaches here: both callers render §5.1 first
-    # (`_parse_canonical_interface_from_controlled_spec`), whose one name space refuses the
-    # duplicate (`collides with`) and returns. (This function refused it a second time until
-    # issue #643.)
-    spec_params: dict[str, Any] = {
-        _norm_name(mp["name"]): mp["value"]
-        for mp in _section51_module_parameters(cs_path, signatures)
-    }
-
-    if "module_parameters" not in public_api:
-        if spec_params:
-            violations.append(
-                f"{derived_path}:public_api.module_parameters missing — a {kind} node must "
-                "transcribe every controlled_spec §5.1 module-level parameter (each {name, base?, "
-                "value}); the IR is the interface authority the Generate.generate leaf follows, so "
-                "it must carry the pinned values")
-        return
-
-    mps_raw = public_api.get("module_parameters")
-    if not isinstance(mps_raw, list):
-        violations.append(
-            f"{derived_path}:public_api.module_parameters must be a list (got "
-            f"{type(mps_raw).__name__}); a present-but-null key must fail closed")
-        return
-
-    ir_params: dict[str, Any] = {}
-    ir_seen: set[str] = set()
-    for idx, entry in enumerate(mps_raw):
-        try:
-            _validate_module_parameter(entry, f"public_api.module_parameters[{idx}]")
-        except SignatureParseError as exc:
-            violations.append(f"{derived_path}:{exc}")
-            continue
-        if _dupe_key(entry["name"]) in ir_seen:
-            violations.append(
-                f"{derived_path}:public_api.module_parameters declares parameter "
-                f"'{_dupe_key(entry['name'])}' more than once (case-insensitively)")
-            continue
-        ir_seen.add(_dupe_key(entry["name"]))
-        ir_params[_norm_name(entry["name"])] = entry["value"]
-
-    for missing in sorted(set(spec_params) - set(ir_params)):
-        violations.append(
-            f"{derived_path}:public_api.module_parameters omits controlled_spec §5.1 module "
-            f"parameter '{missing}'")
-    for extra in sorted(set(ir_params) - set(spec_params)):
-        violations.append(
-            f"{derived_path}:public_api.module_parameters declares parameter '{extra}' absent from "
-            "controlled_spec §5.1")
-    for name in sorted(set(spec_params) & set(ir_params)):
-        if _norm(ir_params[name]) != _norm(spec_params[name]):
-            violations.append(
-                f"{derived_path}:public_api.module_parameters['{name}'] value "
-                f"'{ir_params[name]}' does not match controlled_spec §5.1 value "
-                f"'{spec_params[name]}'")
+    Asked of the REGISTRY, not of the declared target profiles: Compile is target-free (issue
+    #284), so a §5.1 must render in every language a node could later be generated in, whichever
+    targets a checkout happens to declare."""
+    return [language for language in backend_registry.implemented_backend_ids("language")
+            if backend_registry.provides("language", language, "signatures")]
 
 
 #: `main`'s exit code when a language backend's source front end is unavailable (`registry.
@@ -6470,8 +5572,8 @@ def _validate_generated_signatures(
     comments stripped, whitespace-insensitive, and names compared as that language compares
     them).
 
-    The Compile-stage ``_validate_published_surface`` pins the published *names* and pins the IR's
-    ``signatures`` / ``module_parameters`` == §5.1. This gate pins the *generated source*: each
+    Compile composes the IR's published *names*, ``signatures`` and ``module_parameters`` from §5 /
+    §5.1. This gate pins the *generated source*: each
     argument name, order, type, rank, ``intent``, and ``result`` name §5.1 declares must appear in
     the generated model. Together the two make §5.1 ≡ IR ≡ SOURCE, which is what stops one
     ``spec_version`` from republishing a different ABI.
@@ -6487,7 +5589,7 @@ def _validate_generated_signatures(
     spec_catalog.yaml`, by the node_key's spec_id; issue #589 — it read the IR's `meta.spec_kind`
     before) for the no-op decision, and the asymmetry is deliberate: when the node_key says the kind publishes an exact surface but the
     IR / §5.1 cannot be resolved, that is fail-closed rather than a silent skip — Compile has already
-    certified the IR + §5.1 exist, so their absence at Generate is a regression that must not let a
+    read the §5.1 and the IR carries it, so their absence at Generate is a regression that must not let a
     drifted model pass unchecked."""
     kind_by_key = str(execution.node_key).split("/", 1)[0].strip()
     pinned_by_key = kind_by_key in _EXACT_PUBLISHED_SURFACE_KINDS
@@ -6496,7 +5598,7 @@ def _validate_generated_signatures(
         if pinned_by_key:
             violations.append(
                 f"{execution.pipeline_dir}: {kind_by_key} node's published signatures cannot be "
-                f"pinned at Generate.static ({reason}) — Compile certified them, so this is "
+                f"pinned at Generate.static ({reason}) — TestContract certified them, so this is "
                 "fail-closed")
 
     ir_dir = _ir_dir_for_execution(repo_root, execution)
@@ -6517,7 +5619,7 @@ def _validate_generated_signatures(
         return
     meta = ir.get("meta") if isinstance(ir.get("meta"), dict) else {}
     # The no-op decision reads the CATALOG's kind (issue #589), by the spec_id the conductor's
-    # node_key carries — never the IR's leaf-authored `meta.spec_kind`, which `Compile.static`
+    # node_key carries — never the IR's leaf-authored `meta.spec_kind`, which `TestContract.static`
     # now holds equal to it. A registry that cannot answer, or answers a kind the node_key
     # contradicts, is fail-closed for a pinned node_key rather than a silent skip.
     # The spec_id is the node_key's; a node_key naming none (no `/` — the one shape in which
@@ -6541,7 +5643,7 @@ def _validate_generated_signatures(
             f"(expected one of {list(_EXACT_PUBLISHED_SURFACE_KINDS)})")
         return
     # Past this point the IR confirms a surface-publishing node, so a missing/unresolvable
-    # controlled_spec is fail-closed here too (Compile certified it resolves).
+    # controlled_spec is fail-closed here too (TestContract certified it resolves).
     source_refs = meta.get("source_refs") if isinstance(meta.get("source_refs"), dict) else {}
     cs_ref = source_refs.get("controlled_spec")
     if not isinstance(cs_ref, str) or not cs_ref.strip():
@@ -6597,8 +5699,45 @@ def _validate_generated_signatures(
     )
 
 
+def _derived_tests(ir: dict) -> dict[str, dict]:
+    """The `io_contract.tests` entries of origin `derived` (issue #816), by test id."""
+    io = ir.get("io_contract")
+    tests = io.get("tests") if isinstance(io, dict) else None
+    return {t["test_id"].strip(): t for t in (tests if isinstance(tests, list) else [])
+            if isinstance(t, dict) and isinstance(t.get("test_id"), str)
+            and t.get("origin") == "derived"}
+
+
+def _authored_view(ir: dict) -> dict:
+    """``ir`` without its derived tests, their predicates and the cases only they target: what
+    the gates that compare the IR with `tests.md` read (issue #816)."""
+    derived = _derived_tests(ir)
+    if not derived:
+        return ir
+    io = ir["io_contract"]
+    tests = [t for t in io["tests"] if not (isinstance(t, dict) and t.get("origin") == "derived")]
+
+    def cases_of(entries: Iterable[Any]) -> set[str]:
+        return {str(c) for t in entries if isinstance(t, dict)
+                and isinstance(t.get("target_cases"), list) for c in t["target_cases"]}
+
+    only_derived = cases_of(derived.values()) - cases_of(tests)
+    predicates = io.get("predicates")
+    out = {**ir, "io_contract": {**io, "tests": tests}}
+    if isinstance(predicates, list):
+        out["io_contract"]["predicates"] = [
+            p for p in predicates
+            if not (isinstance(p, dict) and str(p.get("test_id")).strip() in derived)]
+    case = ir.get("case")
+    if isinstance(case, dict) and isinstance(case.get("test_case_set"), list):
+        out["case"] = {**case, "test_case_set": [
+            c for c in case["test_case_set"]
+            if not (isinstance(c, dict) and str(c.get("case_id")).strip() in only_derived)]}
+    return out
+
+
 #: The IR keys issue #582 retired, each with what replaced it, refused by name so a leaf that
-#: reaches for one is redirected at Compile rather than leaving a test judged by nothing.
+#: reaches for one is redirected at TestContract rather than leaving a test judged by nothing.
 _RETIRED_IO_CONTRACT_KEYS = {
     "test_predicates": "io_contract.tests and io_contract.predicates",
     "primary_predicates": "io_contract.predicates",
@@ -6610,9 +5749,9 @@ _RETIRED_IO_CONTRACT_KEYS = {
 def _validate_tests_and_predicates(
     repo_root: Path, ir_dir: Path, violations: list[str]
 ) -> None:
-    """The Compile gate over what judges a test (issue #582): ``io_contract.tests`` and the
+    """The TestContract gate over what judges a test (issue #582): ``io_contract.tests`` and the
     host-evaluated ``io_contract.predicates`` that ``Validate.execute`` folds into ``verdict.json``
-    in-process, so a judgment is correct by construction at Compile.
+    in-process, so a judgment is correct by construction at TestContract.
 
     - A retired key (``_RETIRED_IO_CONTRACT_KEYS``) is refused by name.
     - ``tests``: ``verdict_evaluator.validate_tests_schema``, against the canonical test-id set.
@@ -6632,7 +5771,7 @@ def _validate_tests_and_predicates(
       (``primary_evidence.quantity_violations``, which also requires every target case's state
       to be valued by some predicate of the test). The leaf copies the line, so the comparison is
       against the spec rather than against anything the leaf wrote for itself. No gate parses a
-      threshold; whether an expression measures the judgment is ``Compile.verify`` V3's.
+      threshold; whether an expression measures the judgment is ``TestContract.verify`` V3's.
     - Gate (m): the ``history:`` line against ``drive`` (``_history_line_violations``). (A
       ``reported:`` line, a form issue #589 retired, is not read.)
     - Cross-target transcription (issue #324): a cross-target predicate is no judgment of the
@@ -6642,10 +5781,10 @@ def _validate_tests_and_predicates(
 
     The canonical test-id set is the ``tests.md`` set via ``meta.source_refs.tests``; a resolvable
     file yielding ZERO test ids is itself a violation, never a silent fallback. Only when the ref
-    does not resolve (``_validate_ir_source_refs_tests`` fails Compile on that) does the schema
+    does not resolve does the schema
     check fall back to the ids of ``tests`` itself.
 
-    A violation routes (via ``classify_compile_static_failure``) back to ``compile.generate``."""
+    A violation routes (via ``classify_test_contract_static_failure``) back to ``test_contract.generate``."""
     from tools.primary_evidence import (
         PrimaryEvidenceError,
         _has_drive,
@@ -6711,6 +5850,15 @@ def _validate_tests_and_predicates(
             if isinstance(t, dict) and isinstance(t.get("test_id"), str) and t["test_id"].strip()
         ]
 
+    derived = _derived_tests(ir)
+    for tid in sorted(set(derived) & set(test_ids)) if readable else []:
+        violations.append(f"{derived_path}:io_contract.tests entry '{tid}': origin derived on a "
+                          "test_id of tests.md: a test of tests.md carries no origin")
+    for tid, entry in sorted(derived.items()):
+        if not isinstance(entry.get("clause"), str) or not entry["clause"].strip():
+            violations.append(f"{derived_path}:io_contract.tests entry '{tid}': a derived test "
+                              "names in `clause` the clause of the specification it rests on")
+    test_ids = [*test_ids, *(t for t in derived if t not in test_ids)]
     for msg in validate_tests_schema(tests, case_ids=case_ids, test_ids=test_ids):
         violations.append(f"{derived_path}:{msg}")
 
@@ -6724,7 +5872,7 @@ def _validate_tests_and_predicates(
     if not _has_drive(ir):
         # `drive_violations` evaluates the cases of a `drive` IR ((c)); one with none (an
         # infrastructure node) is evaluated here, so every IR's case inputs are checked as the
-        # Validate.execute writer will read them. Nothing is written at Compile.
+        # Validate.execute writer will read them. Nothing is written at TestContract.
         try:
             evaluate_case_inputs(ir)
         except PrimaryEvidenceError as exc:
@@ -6802,7 +5950,8 @@ def _validate_tests_and_predicates(
                     f"({outcomes[tid]!r})")
 
     # Gate (m): the `history:` line against `drive`.
-    for msg in _history_line_violations(tests_path, ir):
+    authored = _authored_view(ir)
+    for msg in _history_line_violations(tests_path, authored):
         violations.append(f"{derived_path}:{msg}")
     # Gate (s): the `zero_extent:` line against the snapshot schema (issue #644 O16).
     for msg in _zero_extent_line_violations(tests_path, ir):
@@ -6811,10 +5960,10 @@ def _validate_tests_and_predicates(
     for msg in _distribute_line_violations(tests_path, ir, kind=kind):
         violations.append(f"{derived_path}:{msg}")
     # Gate (r): the `restart:` line against the continuation cases (issue #632).
-    for msg in _restart_line_violations(tests_path, ir):
+    for msg in _restart_line_violations(tests_path, authored):
         violations.append(f"{derived_path}:{msg}")
     # Gate (q): a time-marching problem carries a continuation case (issue #632 P2).
-    for msg in _restart_required_violations(tests_path, ir, kind=kind):
+    for msg in _restart_required_violations(tests_path, authored, kind=kind):
         violations.append(f"{derived_path}:{msg}")
 
     # Cross-target transcription (issue #324): a node whose IR has no cross-target predicate is
@@ -6833,7 +5982,7 @@ def _validate_tests_and_predicates(
                 f"cross-target judgment to test '{tid}' ('{CROSS_TARGET_JUDGMENT_PHRASE}') "
                 "and no cross-target predicate of that test transcribes it: add one entry "
                 f"with test_id '{tid}' per variable the judgment names, comparing "
-                "final.<var> with comparand.final.<var> (phase_01_compile_verify.md V3 (v))")
+                "final.<var> with comparand.final.<var> (phase_01_test_contract_verify.md V3 (v))")
         for tid in sorted(crossed - judged):
             violations.append(
                 f"{derived_path}:io_contract.predicates: a cross-target predicate "
@@ -6842,165 +5991,13 @@ def _validate_tests_and_predicates(
 
 
 
-def _validate_ir_source_refs_tests(
-    repo_root: Path, ir_dir: Path, violations: list[str]
-) -> None:
-    """`meta.source_refs.tests` must resolve to an existing tests.md.
-
-    Two pins reach tests.md through this ref and each returns SILENTLY when it does not resolve:
-    `_validate_tests_verdict_summary_consistency`, and the tests.md branch of
-    `_validate_tests_and_predicates`. An IR that mistypes the ref — or that keeps a ref to a spec
-    directory a later rename moved — therefore certifies clean with both dark. The ref is LLM-authored, so it is pinned here rather than assumed, mirroring the
-    infrastructure `meta.source_refs.controlled_spec` check.
-    """
-    derived_path = ir_dir / "spec.ir.yaml"
-    if not derived_path.is_file():
-        return  # absence is already reported by the caller
-    try:
-        document = _read_yaml(derived_path)
-    except (json.JSONDecodeError, yaml.YAMLError):
-        return  # malformed IR is already reported by the contract-file gates
-    if not isinstance(document, dict):
-        return
-
-    meta = _ir_section(document, "meta") or {}
-    source_refs = meta.get("source_refs")
-    tests_ref = source_refs.get("tests") if isinstance(source_refs, dict) else None
-    if not isinstance(tests_ref, str) or not tests_ref.strip():
-        violations.append(
-            f"{derived_path}:meta.source_refs.tests missing "
-            "(the only route to tests.md; without it the test-evidence and verdict pins are silent)"
-        )
-        return
-
-    tests_path = _tests_path_from_ir_document(repo_root, document)
-    if tests_path is None or not _is_readable_file(tests_path):
-        violations.append(
-            f"{derived_path}:meta.source_refs.tests ({tests_ref.strip()}) unresolvable "
-            "(no such file; the test-evidence and verdict pins would be silent)"
-        )
-
-
-def _validate_compile_dependency_consistency(
-    repo_root: Path, ir_dir: Path, violations: list[str]
-) -> None:
-    """Deterministic V4 closure gate: the IR's LLM-authored ``dependency.direct_deps`` must
-    agree with the conductor-authored sidecar ``dependency_graph.json`` (which encodes
-    ``deps.yaml`` + ``spec_catalog.yaml`` and is correct-by-construction; see
-    ``workflow_conductor._write_dependency_graph``). ``direct_deps`` is the ONLY graph-shaped
-    field still authored by the compile.generate LLM, so this is the remaining deterministic
-    check on it — the derived ``all_nodes`` / ``transitive_deps`` moved host-side and no longer
-    need V4a/V4b/topo LLM verification.
-
-    A violation is a content failure routed (via ``classify_compile_static_failure``) back to
-    ``compile.generate`` for a warm reopen (the LLM re-authors ``direct_deps`` to match
-    ``deps.yaml``). Checks: sidecar present + parseable; ``all_nodes`` well-formed with the self
-    node present and every ``transitive_deps`` node in ``all_nodes``; and the set of IR
-    ``direct_deps`` keys equals the host directly-required set
-    ``{all_nodes} − {self} − {transitive}``, each key read as ``_versioned_node_key_token``
-    reads it — ``@version`` included, the form the dependency-surface sidecar is keyed by, so a
-    key this gate accepts is one ``_validate_component_dep_operations_membership`` finds (issue
-    #661: a drifted or missing version used to pass here and turn that gate inert, and no Build
-    backstop exists — the build closure is derived from the graph, not from the IR). The IR's
-    own ``dependency.node_key`` is compared by ``(kind, spec_id)`` only: its readers take the
-    kind and the id and nothing decides by its version, so a check on it would defend
-    nothing."""
-    sidecar_path = ir_dir / "dependency_graph.json"
-    if not sidecar_path.is_file():
-        violations.append(
-            f"{sidecar_path}: dependency_graph.json sidecar is missing (conductor-authored "
-            "at Compile phase start)")
-        return
-    try:
-        graph = _read_json(sidecar_path)
-    except (json.JSONDecodeError, OSError):
-        violations.append(f"{sidecar_path}: dependency_graph.json is not valid JSON")
-        return
-    if not isinstance(graph, dict):
-        violations.append(f"{sidecar_path}: dependency_graph.json must be a JSON object")
-        return
-
-    graph_self = str(graph.get("node_key") or "")
-    self_token = _versioned_node_key_token(graph_self)
-    all_nodes = graph.get("all_nodes")
-    if not isinstance(all_nodes, list) or not all_nodes:
-        violations.append(f"{sidecar_path}: all_nodes must be a non-empty list")
-        return
-    all_tokens: set[str] = set()
-    for entry in all_nodes:
-        nk = entry.get("node_key") if isinstance(entry, dict) else None
-        if not (isinstance(nk, str) and nk.strip()):
-            violations.append(f"{sidecar_path}: all_nodes entry missing node_key")
-            return
-        level = entry.get("topo_level")
-        if not isinstance(level, int) or isinstance(level, bool) or level < 0:
-            violations.append(
-                f"{sidecar_path}: all_nodes[{nk!r}] topo_level must be a non-negative int")
-            return
-        all_tokens.add(_versioned_node_key_token(nk))
-    if not self_token or self_token not in all_tokens:
-        violations.append(
-            f"{sidecar_path}: node_key {graph.get('node_key')!r} not present in all_nodes")
-        return
-
-    transitive = graph.get("transitive_deps")
-    transitive = transitive if isinstance(transitive, list) else []
-    trans_tokens: set[str] = set()
-    for entry in transitive:
-        nk = entry.get("node_key") if isinstance(entry, dict) else entry
-        if not (isinstance(nk, str) and nk.strip()):
-            violations.append(f"{sidecar_path}: transitive_deps entry missing node_key")
-            return
-        tok = _versioned_node_key_token(nk)
-        if tok not in all_tokens:
-            violations.append(
-                f"{sidecar_path}: transitive_deps node {nk!r} not present in all_nodes")
-            return
-        trans_tokens.add(tok)
-
-    host_direct = all_tokens - {self_token} - trans_tokens
-
-    ir_path = ir_dir / "spec.ir.yaml"
-    ir: Any = None
-    if ir_path.is_file():
-        try:
-            ir = _read_yaml(ir_path)
-        except (yaml.YAMLError, OSError):
-            ir = None
-    dep = ir.get("dependency") if isinstance(ir, dict) else None
-    dep = dep if isinstance(dep, dict) else {}
-    ir_self = dep.get("node_key")
-    if isinstance(ir_self, str) and ir_self.strip():
-        if _normalize_node_key_token(ir_self) != _normalize_node_key_token(graph_self):
-            violations.append(
-                f"{ir_dir / 'spec.ir.yaml'}: dependency.node_key {ir_self!r} disagrees with "
-                f"dependency_graph.json node_key {graph.get('node_key')!r}")
-            return
-    ir_direct = dep.get("direct_deps")
-    ir_direct = ir_direct if isinstance(ir_direct, list) else []
-    ir_direct_tokens: set[str] = set()
-    for entry in ir_direct:
-        nk = entry.get("node_key") if isinstance(entry, dict) else entry
-        if isinstance(nk, str) and nk.strip():
-            ir_direct_tokens.add(_versioned_node_key_token(nk))
-
-    if ir_direct_tokens != host_direct:
-        missing = sorted(host_direct - ir_direct_tokens)
-        extra = sorted(ir_direct_tokens - host_direct)
-        violations.append(
-            f"{ir_dir / 'spec.ir.yaml'}: dependency.direct_deps disagrees with the "
-            f"deterministic dependency closure (deps.yaml via dependency_graph.json); "
-            f"missing direct deps {missing}; unexpected direct deps {extra} — copy each "
-            f"node_key from dependency_graph.json exactly, @version included")
-
-
 def _validate_profile_selection(
     repo_root: Path, ir_dir: Path, violations: list[str]
 ) -> None:
     """Every case's ``inputs.profile_selection`` POINTS AT an adopted profile the host resolved.
 
     Issue #175: a ``profile`` is a compile-time component-selection policy the host resolves at
-    Compile, not a certified node. What it selects is already in the sidecar's ``all_nodes``
+    TestContract, not a certified node. What it selects is already in the sidecar's ``all_nodes``
     (and pinned against the IR by V4); what remains for the IR to carry is the POINTER — which
     policy each case was authored under — so the record says which selection produced the code.
     The host owns the value: the leaf transcribes it from the ``dependency_graph.json`` the
@@ -7020,27 +6017,24 @@ def _validate_profile_selection(
     as no finding, and the spec-relative ``Generate.verify`` finds a missing input only where it
     makes a returned value wrong), so
     a second reader of the schema's "absent" buys no certification. A sidecar
-    with NO ``profiles`` key predates this builder: refused, with "re-run Compile" as the
+    with NO ``profiles`` key predates this builder: refused, with "re-run TestContract" as the
     remedy, rather than skipped.
 
-    A violation is a content failure routed by ``classify_compile_static_failure`` to a
-    ``compile.generate`` warm reopen, the same route V4 takes — the leaf can repair it by
+    A violation is a content failure routed by ``classify_test_contract_static_failure`` to a
+    ``test_contract.generate`` warm reopen, the same route V4 takes — the leaf can repair it by
     transcribing the sidecar."""
     sidecar_path = ir_dir / "dependency_graph.json"
     if not sidecar_path.is_file():
-        return  # `_validate_compile_dependency_consistency` owns the missing-sidecar report
-    try:
-        graph = _read_json(sidecar_path)
-    except (json.JSONDecodeError, OSError):
-        return  # likewise for an unparseable one
-    if not isinstance(graph, dict):
+        violations.append(f"{sidecar_path}: dependency_graph.json sidecar is missing "
+                          "(conductor-authored at Compile)")
         return
+    graph = _read_json(sidecar_path)
     profiles = graph.get("profiles")
     if profiles is None:
         violations.append(
             f"{sidecar_path}: dependency_graph.json carries no `profiles` key; it was written "
             "by a builder that predates the host-side profile resolution (issue #175), so "
-            "whether this node adopts a profile cannot be decided. Re-run Compile to "
+            "whether this node adopts a profile cannot be decided. Re-run TestContract to "
             "re-author the sidecar.")
         return
     if not isinstance(profiles, list):
@@ -7514,7 +6508,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--stage",
         choices=(
-            "compile",
+            "test_contract",
             "post_generate",
             "post_build",
             "post_execute",
@@ -7533,7 +6527,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ir-ref",
         default=None,
-        help="Workspace-relative IR directory (required for --stage compile).",
+        help="Workspace-relative IR directory (required for --stage test_contract).",
     )
     parser.add_argument(
         "--source-id",
@@ -7589,14 +6583,14 @@ def _main_dispatch(args: argparse.Namespace, repo_root: Path) -> int:
     # path instead of an opaque traceback. Orchestration gates rely on the
     # structured output to extract violations and surface a repairable failure.
     try:
-        if args.stage == "compile":
+        if args.stage == "test_contract":
             if not args.ir_ref or not str(args.ir_ref).strip():
                 print(
                     "pipeline semantic validation: FAIL\n"
-                    "- --stage compile requires non-empty --ir-ref"
+                    "- --stage test_contract requires non-empty --ir-ref"
                 )
                 return 1
-            violations = validate_compile_stage(
+            violations = validate_test_contract_stage(
                 repo_root, args.workspace_root, str(args.ir_ref).strip()
             )
         elif args.stage in ("post_generate", "post_build"):

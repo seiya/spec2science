@@ -949,7 +949,8 @@ class LeafFacingTests(_Fixture):
                                llm_config=sample_config_with("claude"), env={},
                                target_profile=FORTRAN_CPU)
         refs = wc.NodeRefs(target_id=FORTRAN_CPU.target_id, node_key="component/spec_x@0.1.0",
-                           spec_path="spec/component/spec_x", ir_id="x_1", pipeline_id="x_1")
+                           spec_path="spec/component/spec_x", ir_id="x_1", pipeline_id="x_1",
+                           interface_id="x_1")
         spec_ns = SimpleNamespace(workshop_seeds_host_sources=False, workshop_seed_expanders={},
                                   workshop_document_seeds={}, workshop_outputs=())
         return c, refs, spec_ns
@@ -959,11 +960,11 @@ class LeafFacingTests(_Fixture):
         for declared in (("vend", "foo"), ()):
             with self.subTest(declared=declared):
                 c, refs, _spec = self._conductor(declared)
-                (self.repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
-                (self.repo / refs.ir_ref / "dependency_graph.json").write_text("{}")
+                (self.repo / refs.interface_ref).mkdir(parents=True, exist_ok=True)
+                (self.repo / refs.interface_ref / "dependency_graph.json").write_text("{}")
                 with mock.patch.object(ort, "_resolve_component_dep_surface", return_value=[]):
                     c._write_dependency_surface(refs)
-                doc = json.loads((self.repo / refs.ir_ref / "dependency_surface.json").read_text())
+                doc = json.loads((self.repo / refs.interface_ref / "dependency_surface.json").read_text())
                 if declared:
                     self.assertEqual(doc["libraries"], [
                         {"library_id": "vend", "modules": ["vend"], "procedures": []},
@@ -1095,10 +1096,11 @@ class KeyMemberTests(_Fixture):
                                autospec=True, return_value={}):
                 return ort.phase_derivation_inputs(
                     self.repo, node_key="component/n@0.1.0", step=step,
-                    spec_ref="spec/component/n", ir_ref="workspace/i", resolver=resolver)
+                    spec_ref="spec/component/n", interface_ref="workspace/f",
+                    ir_ref="workspace/i", resolver=resolver)
 
         want = xl.declared_identity([xl.load_declaration(self.repo, "foo")])
-        for step in ("compile", "generate"):
+        for step in ("compile", "test_contract", "generate"):
             with self.subTest(step=step):
                 self.assertEqual(inputs(step, ("foo",))["libraries"], want)
                 self.assertNotIn("libraries", inputs(step, ()))
@@ -1221,7 +1223,7 @@ class LibraryVerdictTests(_Fixture):
         from tools import run_workflow
         with mock.patch.object(run_workflow, "_resolve_dependency_closure", return_value=(
                 [], {"reason": "library_declaration_invalid", "detail": "d"})):
-            for until in ("Compile", "Validate"):
+            for until in ("Test_contract", "Validate"):
                 with self.subTest(until=until):
                     verdict = run_workflow._library_verdict(
                         self.repo, "spec/component/n", FORTRAN_CPU, until)
@@ -1254,7 +1256,7 @@ class LibraryVerdictTests(_Fixture):
     def test_a_usable_library_and_a_compile_only_run_say_nothing(self) -> None:
         self.assertIsNone(self._verdict())
         write_sites(self.repo, self.dirs, libraries="      vend:\n")
-        self.assertIsNone(self._verdict("Compile"))
+        self.assertIsNone(self._verdict("Test_contract"))
 
     def test_a_library_the_site_does_not_list_is_unavailable(self) -> None:
         write_sites(self.repo, self.dirs, libraries="      vend:\n")

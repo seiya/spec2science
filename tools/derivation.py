@@ -13,7 +13,7 @@ records the key on every launch (`agent_runs.jsonl`) and on every terminal step_
 What the key is over, and what it is deliberately NOT over (the plan on issue #250 records
 each decision):
 
-* ONE phase is ONE derivation (`compile` / `generate` / `build` / `validate`); the finer
+* ONE phase is ONE derivation (`compile` / `test_contract` / `generate` / `build` / `validate`); the finer
   A1 stages (assemble, execute, verdict) are folded into the phase that runs them.
 * The `inputs` mapping holds HASHES and identifiers only, never a document body, so it can
   be stamped beside the key and diffed against a later recomputation ("why is this stale":
@@ -33,7 +33,7 @@ each decision):
   harness, the target profile itself — is an input and is hashed as one. The manifest is
   derived from the profile (issue #690), so a profile edit that changes it moves it with the
   profile hash, and a profile edit re-derives every Generate, Build and Validate built for
-  that target. Compile hashes nothing target-derived
+  that target. TestContract hashes nothing target-derived
   (issue #284, R4-a PR-3).
 
 A phase's prompt contract enters through the version tuple by its READER's half: a producer's
@@ -56,31 +56,34 @@ from typing import Any, NamedTuple
 
 #: The version of the key construction rule itself (`derivation_key`'s payload shape and the
 #: per-phase input sets the runtime resolves). Bump when the RULE changes; every key changes.
-#: v2 (issue #284, R4-a PR-3): the compile key lost `toolchain_document` and its graph lost the
-#: harness (target-free Compile); the generate / build `closure[]` became the PIPELINE closure
+#: v2 (issue #284, R4-a PR-3): the test_contract key lost `toolchain_document` and its graph lost the
+#: harness (target-free TestContract); the generate / build `closure[]` became the PIPELINE closure
 #: (the sidecar's plus the target's harness) and the generate `harness` became the target's.
-#: v3 (issue #574): the compile key lost `closure[]`; the generate `closure[]` carries each member's
+#: v3 (issue #574): the test_contract key lost `closure[]`; the generate `closure[]` carries each member's
 #: published surface and no output hash; `dependency_surface` is the canonical §5.1 form; the
 #: tuples carry per-phase reader contracts and no `"pure"` token.
 #: Not bumped by issue #788 §1 PR-3, which gave every generate `closure[]` entry the member's
 #: certified generate output hash (`source`) beside its surface: the version is a member of
-#: EVERY step's key, so a bump would re-derive each Compile too (a producer leaf per node), and
+#: EVERY step's key, so a bump would re-derive each TestContract too (a producer leaf per node), and
 #: the generate keys move without it — the closure entries changed shape and the generate
 #: transformation gained the self-test contract.
-DERIVATION_KEY_VERSION = 3
+#: v4 (issue #816, W-1): `compile` is the host-composed interface and `test_contract` is what
+#: `compile` was, keyed by the interface's output hash beside the inputs `compile` had.
+DERIVATION_KEY_VERSION = 4
 
 #: The version of the eligible-output selection policy (`select_eligible`). v1 = the latest
 #: attempt among the eligible outputs of one key. A performance-aware policy is the `Tune`
 #: flow's exit and takes the next number; the outputs it chooses among are the same set.
 SELECTION_POLICY_VERSION = 1
 
-#: The version of the documents the compile pair is seeded whole: the four files of the compile
-#: phase contract since `compile-docs-40` (issue #750 PR-3, which split `phase_01_compile.md`
-#: into it, `phase_01_compile_ir_schema.md`, `phase_01_compile_gates.md` and
-#: `phase_01_compile_verify.md`; the producer is seeded all four, the reviewer the schema and its
+#: The version of the documents the test_contract pair is seeded whole: the four files of the compile
+#: phase contract since `compile-docs-40` (issue #750 PR-3, which split `phase_01_test_contract.md`
+#: into it, `phase_01_test_contract_ir_schema.md`, `phase_01_test_contract_gates.md` and
+#: `phase_01_test_contract_verify.md`; the producer is seeded all four, the reviewer the schema and its
 #: own part; `compile-docs-41`, issue #754, says where V9 Presence finds a state's pre-call
 #: content and a case's operation declared; `compile-docs-42`, issue #726, says an undefined
-#: `derived` value on a case only `xfail` tests target is evaluated as 1). Before that the one file — "inlined" into the pure prompt until issue #534
+#: `derived` value on a case only `xfail` tests target is evaluated as 1; `compile-docs-43`,
+#: issue #816, says the interface sections are the host's and admits derived tests). Before that the one file — "inlined" into the pure prompt until issue #534
 #: PR-J4-b, a seed file of the workshop leaf's tree since; the two IR `algorithm` examples were
 #: members until `compile-docs-39`, issue #737, which deleted them with the IR section, and the
 #: `impl_defaults` schema was the fourth until R4-a PR-3, issue #284, which deleted it with that
@@ -89,20 +92,26 @@ SELECTION_POLICY_VERSION = 1
 #: have (it stops `_resolve_exemplar_source` offering earlier-version exemplars — the reason the
 #: prompt drift test refuses to pin these documents; a `--resume` across it is no longer refused,
 #: issue #643); a bump HERE costs exactly one re-derivation of every
-#: node's Compile, and nothing downstream whose IR comes out byte-identical.
-COMPILE_INLINED_DOCUMENTS_VERSION = "compile-docs-42"
+#: node's TestContract, and nothing downstream whose IR comes out byte-identical.
+TEST_CONTRACT_INLINED_DOCUMENTS_VERSION = "compile-docs-43"
 
 #: The versions of the DETERMINISTIC transformations. Each is the identity of the implementing
 #: code, pinned by `tools/tests/test_derivation_transformation_drift.py` as a digest of the
 #: functions / files that implement it; an edit there fails that test until a maintainer
 #: either re-pins (behaviour-preserving) or bumps the constant (every key of that phase moves).
+INTERFACE_VERSION = "interface-1"  # `tools/interface_contract.py`: the interface Compile composes
 RENDER_VERSION = "render-23"     # host-rendered runner + build control file (Generate)
 BUILD_VERSION = "build-6"        # build-runtime library `compile_project` + the in-process build
 EXECUTE_VERSION = "execute-28"   # `run_program` / `run_quality_checks` + the in-process execute + private_verify
 VERDICT_VERSION = "verdict-25"   # `tools/verdict_evaluator.py` + `tools/primary_evidence.py` + the derived-artifact author
 
 #: The phases that ARE derivations, in pipeline order.
-DERIVATION_STEPS: tuple[str, ...] = ("compile", "generate", "build", "validate")
+DERIVATION_STEPS: tuple[str, ...] = (
+    "compile", "test_contract", "generate", "build", "validate")
+
+#: The phases whose output serves every target (issue #284): keyed without a target and stored
+#: outside every target's tree.
+TARGET_FREE_STEPS: frozenset[str] = frozenset({"compile", "test_contract"})
 
 
 def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, ...]:
@@ -123,12 +132,14 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
     time for the runtime's own import order), so a test that patches a constant sees its patch.
     """
     from tools.leaf_contract import (
-        COMPILE_VERIFY_CONTRACT_VERSION,
         GENERATE_VERIFY_CONTRACT_VERSION,
         GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
+        TEST_CONTRACT_VERIFY_CONTRACT_VERSION,
     )
     if step == "compile":
-        return (COMPILE_VERIFY_CONTRACT_VERSION, COMPILE_INLINED_DOCUMENTS_VERSION)
+        return (INTERFACE_VERSION,)
+    if step == "test_contract":
+        return (TEST_CONTRACT_VERIFY_CONTRACT_VERSION, TEST_CONTRACT_INLINED_DOCUMENTS_VERSION)
     if step == "generate":
         if not (isinstance(node_key, str) and node_key.strip()):
             raise ValueError("transformation_tuple: the generate tuple is per reviewer shape "

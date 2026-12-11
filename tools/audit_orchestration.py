@@ -177,7 +177,7 @@ def collect_agent_run_summary(
     and a `step` (the conductor's own `orchestration` row) is not an attempt at anything
     and is left out.
 
-    One substep makes several launches BY DESIGN: `compile.generate` is an IR core and one
+    One substep makes several launches BY DESIGN: `test_contract.generate` is an IR core and one
     `verification` part per group of tests (issue #526), so its rows are keyed by part too — a
     clean run over P parts is 1 + P rows and no redo. A row's part is the `pure_part` its launch request
     (`<root>/launches/<agent_run_id>.request.json`) carries, which the conductor stamps on every
@@ -485,12 +485,12 @@ def _pure_source_dirs_of(
     `found` filter drops it and the diagnosis stays "no pure-leaf meta located".
 
     The returned `pipeline_refs` come from `reservations/<node_key_safe>/generate.json`
-    (`#reserved_ir_id` and `#target_id`), which `prepare_node` writes before Compile runs. They
+    (`#reserved_ir_id` and `#target_id`), which `prepare_node` writes before TestContract runs. They
     are returned so the caller can tell an EMPTY result apart: no pipeline reservation at all
     (the node was never prepared) versus a reserved pipeline no generate leaf has been launched
-    into (`Generate` has not run — the normal state of a run stopped at Compile, e.g.
-    `run_workflow.py <spec> Compile`, and of a `--with-deps` dependency node when the TARGET
-    stops at Compile: `dep_until_phase` follows the target, so a `generate`/`validate` target
+    into (`Generate` has not run — the normal state of a run stopped at TestContract, e.g.
+    `run_workflow.py <spec> TestContract`, and of a `--with-deps` dependency node when the TARGET
+    stops at TestContract: `dep_until_phase` follows the target, so a `generate`/`validate` target
     drives its deps all the way to Validate and those do launch). Those two states must not share
     a diagnosis. A reservation that names no target was written before R4-a PR-2, whose pipelines
     sat directly under `workspace/pipelines/<node_key_safe>/`. A node directory with no
@@ -536,13 +536,13 @@ def _pure_ir_dirs_of(
     repo_root: Path, orchestration_id: str
 ) -> list[str]:
     """Every repo-relative IR directory this orchestration launched a PURE or WORKSHOP `compile`
-    leaf into, in sorted order (a `workshop leaf` serves `compile.generate` since issue #534
-    step 2, and records the same `compile_generate_meta.json`).
+    leaf into, in sorted order (a `workshop leaf` serves `test_contract.generate` since issue #534
+    step 2, and records the same `test_contract_generate_meta.json`).
 
     Discovery reads this orchestration's own persisted launch requests
     (`launches/<arid>.request.json`) and keeps the `ir_ref` of every row whose `step` is
     `compile` and whose `leaf_mode` is `pure` or `workshop`. That is deliberately NOT a
-    reservation: `reservations/<node>/compile.json#reserved_ir_id` is OVERWRITTEN by
+    reservation: `reservations/<node>/test_contract.json#reserved_ir_id` is OVERWRITTEN by
     `_ensure_fresh_producer_id` on every rotation, so it names only the LIVE ir directory and
     would drop every repaired or restarted attempt, in the one place the A/B numbers are the
     point.
@@ -557,7 +557,7 @@ def _pure_ir_dirs_of(
         return dirs
     for path in sorted(launches.glob("*.request.json")):
         row = _load_json_if_dict(path) or {}
-        if row.get("step") != "compile":
+        if row.get("step") != "test_contract":
             continue
         if row.get("leaf_mode") not in ("pure", "workshop"):
             continue
@@ -573,7 +573,7 @@ def _pure_leaf_keys_that_ran(repo_root: Path, orchestration_id: str) -> frozense
     """The `llm_leaf_map` keys of the pure leaves this orchestration ACTUALLY LAUNCHED, read
     from its own persisted launch requests.
 
-    Attribution has to follow what ran, not what was configured. A run stopped at `Compile`
+    Attribution has to follow what ran, not what was configured. A run stopped at `TestContract`
     launches no `generate` leaf at all, so folding the whole configured map into the attributed
     surface labels a compile-only measurement with a provider that never executed and — when
     that provider differs from the probed one — suppresses the CLI version of the provider that
@@ -616,8 +616,8 @@ def collect_pure_leaf_ab_summary(
     (`preflight.json#agent_version` — already persisted, so no new file is written;
     it is `claude --version` on a claude run and `codex --version` on a codex run,
     so `backend` is carried with it) alongside per-node pure-leaf metrics read from
-    `bundle_meta.json` / `verdict_meta.json` (generate) and `compile_generate_meta.json` /
-    `compile_verify_meta.json` (compile). `available` is true when a pure node of EITHER phase was
+    `bundle_meta.json` / `verdict_meta.json` (generate) and `test_contract_generate_meta.json` /
+    `test_contract_verify_meta.json` (compile). `available` is true when a pure node of EITHER phase was
     located,
     so a legacy (agentic) run reports `available=False` with the executor still
     surfaced; `reason` then says why, distinguishing "this run wrote no pure meta"
@@ -693,12 +693,12 @@ def collect_pure_leaf_ab_summary(
             # dict rather than mutating the returned one, so the ownership is a
             # visible fact of this expression, not an implicit callee obligation.
             nodes.append({**summary, "source_dir": source_dir})
-    # The Z1 compile pair (issue #168), discovered from the launch requests rather than from a
+    # The Z1 test_contract pair (issue #168), discovered from the launch requests rather than from a
     # reservation, and labelled by its own directory key so the two phases never share one.
     compile_nodes: list[dict[str, Any]] = []
     ir_dirs = _pure_ir_dirs_of(repo_root, orchestration_id)
     for ir_dir in ir_dirs:
-        summary = summarize_pure_leaf_metas(repo_root / ir_dir, "compile")
+        summary = summarize_pure_leaf_metas(repo_root / ir_dir, "test_contract")
         if summary.get("found"):
             compile_nodes.append({**summary, "ir_ref": ir_dir})
     # The Z3 judge's rows (`pure_validate_nodes`) went with `validate.judge` in issue #724
@@ -714,7 +714,7 @@ def collect_pure_leaf_ab_summary(
         # default backend's CLI version.
         "pure_leaf_provider_differs": pure_leaf_provider_differs,
         "pure_nodes": nodes,
-        "pure_compile_nodes": compile_nodes,
+        "pure_test_contract_nodes": compile_nodes,
     }
     if not nodes and not compile_nodes:
         if not pipeline_refs:
@@ -1132,7 +1132,7 @@ def _render_pure_leaf_ab(summary: dict[str, Any] | None, lines: list[str]) -> No
                      f"(from `orchestration_meta.json#invocation.llm_leaf_map`; no CLI version "
                      f"is recorded for it)")
     nodes = summary.get("pure_nodes") or []
-    compile_nodes = summary.get("pure_compile_nodes") or []
+    compile_nodes = summary.get("pure_test_contract_nodes") or []
     if not summary.get("available") or not (nodes or compile_nodes):
         reason = summary.get("reason")
         hint = reason or "no `bundle_meta.json` / `verdict_meta.json` written"
@@ -1141,9 +1141,9 @@ def _render_pure_leaf_ab(summary: dict[str, Any] | None, lines: list[str]) -> No
         return
     lines.append("")
     for node in compile_nodes:
-        # The row keys name the SUBSTEP, so a compile node's rows read `generate` / `verify`
+        # The row keys name the SUBSTEP, so a test_contract node's rows read `generate` / `verify`
         # exactly as a generate node's do; the heading names the phase and the directory.
-        lines.append(f"### compile `{node.get('ir_ref')}`")
+        lines.append(f"### test_contract `{node.get('ir_ref')}`")
         _render_pure_leaf_row("generate", node.get("generate") or {}, lines)
         _render_pure_leaf_row("verify", node.get("verify") or {}, lines)
         lines.append("")

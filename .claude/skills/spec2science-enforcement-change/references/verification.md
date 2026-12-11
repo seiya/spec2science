@@ -26,7 +26,7 @@ python3 -m pytest tools/tests/ -q -p no:randomly
   its own gate. `tools/tests/test_workflow_conductor.py` was **8 failed / 761 passed on
   `origin/main`** for exactly that reason (`VerifyMetaSchemaWarmResumeTests` and both copies of
   `test_retried_judge_cannot_certify_the_dead_attempts_semantic_review` — re-hosted on
-  `compile.verify` as `test_retried_verify_cannot_certify_the_dead_attempts_verdict` by issue
+  `test_contract.verify` as `test_retried_verify_cannot_certify_the_dead_attempts_verdict` by issue
   #724 —, whose stubs write their
   metas in-process), and it went to 770 passed on the branch. Nobody noticed for two rounds: I
   argued the cause from one incident's artifacts and from a timing measurement, a reviewer showed
@@ -429,7 +429,7 @@ non-empty means a hunk was mis-assigned, and it says so immediately rather than 
 ## Doc size ceilings
 
 Docs that enter a leaf's context have ceiling tests — but only the ones in the `_CEILINGS` table
-below, which includes the four files of the compile phase contract (`phase_01_compile*.md`,
+below, which includes the four files of the test_contract phase contract (`phase_01_compile*.md`,
 issue #750 PR-3) and none of the other phase docs. **Check membership
 first**: editing a doc that is not in the table and running the command measures nothing.
 

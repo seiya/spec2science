@@ -75,7 +75,7 @@ symbol (a module parameter) or the language default (`float` for `real`, `int` f
   (`signatures.DEVICE_CALLABLE_SPEC_KINDS`): a `problem` is called by the host-rendered driver, or by a composing `problem`'s `__step` in host code, and an
   `infrastructure` node's operations are host I/O. The node kind is the host's own identity for
   the node (its `node_key`) when the header is rendered, and the certified IR's `meta.spec_kind` at
-  the pin, which Compile holds to the node's own kind. Whether a consumer calls the operation from
+  the pin, which TestContract holds to the node's own kind. Whether a consumer calls the operation from
   a kernel, from a host loop, or lets device link-time optimization inline it is the consumer's
   lowering choice, not part of this binding.
 - A module parameter `n = float64` lowers to `using n = double;` (`float32` to `float`); an
@@ -93,9 +93,9 @@ symbol (a module parameter) or the language default (`float` for `real`, `int` f
   values; the literal-or-symbol question above decides only the specifier) and a string's `len` (a `std::string` carries its own length).
 - **No lowering, refused (`SignatureParseError`):** a `logical` with a kind, a kind naming an
   integer-valued module parameter, and a name that is a C++ keyword or a CUDA execution-space
-  specifier. The target-free Compile
+  specifier. The target-free TestContract
   gate renders every §5.1 in every language that declares `signatures`, so a §5.1 using one of
-  these fails Compile.
+  these fails TestContract.
 - **`spec2science::View<T, R>`** is the array view every rendered header defines, once per
   translation unit (`header.VIEW_DEFINITION`; its layout is `GENERATE_RULES.md` §Legality and gate guards).
 

@@ -59,7 +59,7 @@
     "docs/workflow/WORKFLOW_CORE.md": {
       "fortran": 2
     },
-    "docs/workflow/phases/phase_01_compile_ir_schema.md": {
+    "docs/workflow/phases/phase_01_test_contract_ir_schema.md": {
       "fortran-subroutine": 1
     },
     "docs/workflow/phases/phase_02_generate.md": {
@@ -107,8 +107,8 @@
       "fortran-subroutine": 6
     },
     "tools/validate_pipeline_semantics.py": {
-      "fortran": 8,
-      "fortran-subroutine": 3,
+      "fortran": 6,
+      "fortran-subroutine": 2,
       "fortran-suffix": 2,
       "make-control-file": 2,
       "parallel-directive": 1
@@ -119,7 +119,7 @@
       "fortran-implicit-none": 1,
       "fortran-kind": 1,
       "fortran-suffix": 12,
-      "make-control-file": 51,
+      "make-control-file": 50,
       "make-variable": 9
     }
   }

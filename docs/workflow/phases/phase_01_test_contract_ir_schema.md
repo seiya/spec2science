@@ -1,15 +1,15 @@
-# Phase 1: Compile — the `spec.ir.yaml` schema
+# Phase 1: TestContract — the `spec.ir.yaml` schema
 
-The IR schema of the `Compile` phase contract (`phase_01_compile.md` §The parts of this contract). It is seeded to both `Compile` leaves. The producer's obligations are `phase_01_compile.md` §1-1, the reviewer's checks `phase_01_compile_verify.md`, and the deterministic gates `phase_01_compile_gates.md`; where this schema names V1-V9, those are the verification items of `phase_01_compile_verify.md`, and the ones that are gates (V4c-i, V4c-ii, V4c-iv, V8) are stated in `phase_01_compile_gates.md`. A `spec` document that cites `docs/workflow/phases/phase_01_compile.md` for a grammar function, a gate letter or a block of the schema cites what this file states: the contract was one file when it was written.
+The IR schema of the `TestContract` phase contract (`phase_01_test_contract.md` §The parts of this contract). It is seeded to both `TestContract` leaves. The producer's obligations are `phase_01_test_contract.md` §1-1, the reviewer's checks `phase_01_test_contract_verify.md`, and the deterministic gates `phase_01_test_contract_gates.md`; where this schema names V1-V9, those are the verification items of `phase_01_test_contract_verify.md`, whose deterministic neighbours are stated in `phase_01_test_contract_gates.md`. A `spec` document that cites `docs/workflow/phases/phase_01_test_contract.md` for a grammar function, a gate letter or a block of the schema cites what this file states: the contract was one file when it was written.
 
 ## `spec.ir.yaml` schema
 
-`spec.ir.yaml` is a YAML mapping artifact, and requires holding the following top-level keys.
+`spec.ir.yaml` is a YAML mapping artifact, and requires holding the following top-level keys. `TestContract.generate` writes `schema_version`, `case`, `io_contract` and `drive`; `meta`, `dependency` and `public_api` are the node's `interface.yaml`, which `Compile` composes (`phase_01_compile.md`) and the host merges in.
 
 ```yaml
 schema_version: "1.0"
 
-meta:
+meta:   # HOST-composed (interface.yaml)
   node_key: "<spec_kind>/<spec_id>@<spec_version>"
   spec_kind: "<problem|component|infrastructure>"   # never `profile`: no IR is authored for one
   spec_id: "<spec_id>"
@@ -39,12 +39,12 @@ case:
         # When it is empty this gate does not read the field at all, and no case declares one: a
         # node that adopts no profile (`profiles: []`, every harness) carries no
         # `profile_selection`, and its `tests.md` gives the name no other meaning. This comment is
-        # the one statement of it; the Compile.generate rule (7) and the GLOSSARY cite it.
+        # the one statement of it; the TestContract.generate rule (7) and the GLOSSARY cite it.
         test_profile_id: "<test_profile_id>"
         test_profile_version: "<version>"
       initial_state:   # HOST DATA (issue #589): the content each state variable holds before
         # the first call, which the host evaluates per case (`primary_evidence.evaluate_case_inputs`;
-        # `Compile.static` refuses a non-finite value or a shape mismatch). Exactly one entry per
+        # `TestContract.static` refuses a non-finite value or a shape mismatch). Exactly one entry per
         # schema variable in EVERY case, except a variable `drive.init` writes, a logical state and a
         # `calls` or `record` state of a procedure binding (each starts at 0, the driver's; an entry for
         # one is refused); no key outside the schema.
@@ -107,6 +107,10 @@ io_contract:
       expected_outcome: "pass"             # pass | xfail: its tests.md `expected_outcome:` line (gated); certified if every predicate holds
       target_cases: ["<case_id>", ...]     # non-empty, case.test_case_set case_ids; the cases this test's judgment reads, and every case it reads
       quantities: ["<name>", ...]          # non-empty, distinct (`[a-z][a-z0-9_.]*`): EXACTLY the names of the `quantities:` line of the test's tests.md definition (gated)
+      # A test added from a guard of the specification carries `origin: derived` and `clause: "<document and clause>"` beside these keys, under a
+      # test_id tests.md does not declare. The set equality with tests.md is over the other entries; a case only derived tests target is absent from tests.md.
+  guard_coverage: ["<one line per guard, operation and guarded argument>", ...]   # optional, with derived tests: the degenerate values considered, and for each the test that exercises it or the reason no case can
+  spec_findings: ["<a clause that leaves an input's outcome undefined>", ...]   # optional
   predicates:
     # Z6 (issue #255), issues #582 and #589: the HOST-EVALUATED judgment of each test, and all of it. A
     # predicate is an arithmetic expression over the driver's captures — `initial.<var>` (before the first
@@ -141,13 +145,13 @@ io_contract:
     # reading `final.<a>` of an array state the same operation writes in each of those cases: a predicate never
     # pairs itself (`final.s + 1e-300 * sum(final.F)` alone is refused). The gate is syntactic: it closes that
     # sole-predicate spelling only, and whether the pair's array term carries weight (`final.s` beside
-    # `final.s + 1e-300 * sum(final.F)` passes it) is Compile.verify V3's judgment.
+    # `final.s + 1e-300 * sum(final.F)` passes it) is TestContract.verify V3's judgment.
     # A judged quantity no captured state variable enters — one tests.md defines over the case inputs, the
     # constants and the time alone (a CFL number over a prescribed speed, a step count the inputs fix) — has no
     # faithful state-reading transcription. For such a quantity tests.md §5 STATES the definition with its state
     # term (`docs/TESTS.md` requirement 9): an expression over the captured state and
     # the declared inputs, with the state fact it rests on. The entry transcribes that statement. Where tests.md states none, the phase cannot be completed from its inputs:
-    # `Compile.generate` declares a `Compile fail` (`phase_01_compile.md` §1-1) whose `compile_fail` names `tests`, §5 and the
+    # `TestContract.generate` declares a `TestContract fail` (`phase_01_test_contract.md` §1-1) whose `compile_fail` names `tests`, §5 and the
     # quantity, and a term the leaf supplies in its place — a bound of its own, or a state read whose
     # only role is to pass the rule above — is not a transcription. "A captured state variable" in this rule is
     # a read the reads-state rule above counts. Four things are NOT such a quantity. A quantity a captured
@@ -177,7 +181,7 @@ io_contract:
       expr: "abs(M1 - M0) / max(abs(M0), 1e-14)"   # must evaluate to a finite SCALAR; the normaliser is the one tests.md defines
       op: "le"                             # eq | ne | le | ge | lt | gt
       value: 1.0e-10                       # a FINITE number, OR {per_case: {<case_id>: v}} with per_case: true
-  # predicate grammar (closed; `tools/primary_evidence.py` GRAMMAR_VERSION 8 — gated at --stage compile
+  # predicate grammar (closed; `tools/primary_evidence.py` GRAMMAR_VERSION 8 — gated at --stage test_contract
   # by parse, name resolution and operand ranks; what the gate cannot see — the captured arrays' extents, a division by zero —
   # is an evaluation error at Validate.execute, recorded on that predicate, never a crash):
   #   operators   + - * / ** and unary -; numeric constants; `pi`, `e`; a tree at most 64 levels deep
@@ -269,7 +273,7 @@ io_contract:
   #   no-state quantity     bind/expr: the tests.md §5 primary-evidence statement (`docs/TESTS.md` requirement 9) written term for term — its input term over
   #                         `inputs.<path>` / `derived.<name>`, the time step as the statement fixes it (the `derived` or input value `drive.loop.dt` binds), and ONLY
   #                         the state term the statement names; op and value are the judgment's (`gt` on an xfail guard). With no
-  #                         statement there is nothing to write here: that is a `Compile fail` (the schema block above)
+  #                         statement there is nothing to write here: that is a `TestContract fail` (the schema block above)
   #   translation pair      case: "<shifted>"  expr: "norm2(final.h - roll(at('<base>').final.h, inputs.initial.shift_x_fraction * inputs.grid.nx, 0)) / norm2(final.h)"
   #   cross-target agreement  quantity: "cross_target_state_agreement"  per_case: true  (one entry per variable the judgment names, over its test's target cases)
   #                         expr: "maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u), 1.0)"  op: le  value: 1.0e-12
@@ -289,45 +293,41 @@ io_contract:
   #   transformed case), reading the others through at('<case_id>').
 
 dependency:
-  # LLM-authored: ONLY node_key + direct_deps (the host's directly-required set + semantic `operations`).
-  # Do NOT author all_nodes / transitive_deps — the conductor derives them (sidecar, below).
+  # HOST-composed (interface.yaml): the directly-required set of the sidecar below, each with the
+  # operations its controlled_spec §5 publishes.
   node_key: "<spec_kind>/<spec_id>@<spec_version>"
   direct_deps:
     - node_key: "<spec_kind>/<spec_id>@<spec_version>"
       kind: "<component|problem>"   # never `profile` (not a node) and never `infrastructure`: the
                                      #   runner harness is the target's, not a dependency of the node
-      operations: ["<operation_id>", ...]   # `component/` or `problem/` dep: non-empty (each called `<dep_spec_id>__*` op),
-                                             #   pinned by gate _validate_component_dep_operations (V4c-i).
+      operations: ["<operation_id>", ...]   # every operation the dep publishes; what this node calls is a subset
 
 public_api:
-  # This FULL shape (signatures + module_parameters; plus `interfaces`, each `{name, signature}`,
-  # when §5.1 declares named procedure prototypes — see the authoring bullet, `phase_01_compile.md` §1-1) is required on EVERY
-  # node: `infrastructure`, `component` (since issue #153) and `problem` (since issue #589, which
-  # publishes `<spec_id>__step` and optionally `<spec_id>__init`) (V8).
-  # The COMPLETE published surface controlled_spec §5 declares ("operation_ids are exactly: ...") —
-  # every operation incl. helper emitters/writers no test exercises directly — so Generate
-  # publishes all of them and the runner CALLS them, not reimplements. The --stage compile gate
-  # (_validate_published_surface) pins these sets == §5 (V8).
+  # HOST-composed (interface.yaml) from controlled_spec §5 / §5.1, on every node: the COMPLETE
+  # published surface — every operation, helper emitters/writers no test exercises included — so
+  # Generate publishes all of them and the runner CALLS them.
   published_operations:
-    - operation_id: "<spec_id>__<name>"   # every §5 operation_id (set equality with §5)
-      exercised_by: ["<test_id>", ...]    # optional: tests exercising it ([] for a helper)
-  published_types: ["<spec_id>__<type>", ...]   # every §5 published derived type (set equality)
-  module_parameters:                      # copy each §5.1 module_parameters entry, value included (V8)
-    - {name: dp, base: integer, value: float64}         # {name, value} (base: integer optional); gate
-    - {name: case_id_len, base: integer, value: 64}     # pins == §5.1 by value (the producer's authority)
-  signatures:                             # copy §5.1 structured signatures, one {symbol, signature} each
-    - symbol: "<spec_id>__<name>"         # every §5.1 op AND type (set equality with §5.1)
+    - operation_id: "<spec_id>__<name>"   # every §5 operation_id
+  published_types: ["<spec_id>__<type>", ...]   # every §5 published derived type
+  module_parameters:                      # each §5.1 module_parameters entry
+    - {name: dp, base: integer, value: float64}         # {name, value} (base: integer optional)
+    - {name: case_id_len, base: integer, value: 64}
+  interfaces:                             # only when §5.1 declares named procedure prototypes
+    - name: "<prototype>"
+      signature: {...}                    # the §5.1 `interfaces` entry itself
+  signatures:                             # each §5.1 op AND type, one {symbol, signature}
+    - symbol: "<spec_id>__<name>"
       signature:                          # structured MAPPING, NOT source text: a procedure
         kind: subroutine                  #   {kind, name, args, result?} or a type {name, components};
         name: "<spec_id>__<name>"         #   entity {name, rank?, intent?, spec:{type, kind?, len?,
         args:                             #   name?, alloc?}}. Generate renders it to the target language
-          - {name: a, intent: in, spec: {type: real, kind: dp}}   #  (phase_02 §2-1); the gate
-          - {name: b, intent: in, spec: {type: string, len: case_id_len}}   # pins == §5.1 (V8).
+          - {name: a, intent: in, spec: {type: real, kind: dp}}   #  (phase_02 §2-1).
+          - {name: b, intent: in, spec: {type: string, len: case_id_len}}
 
 drive:
   # REQUIRED on a `problem` / `component` node, REFUSED on an `infrastructure` one (issue #589). The kind
   # is the one spec/registry/spec_catalog.yaml records for `meta.spec_id`: an IR the catalog cannot answer
-  # for, or whose `meta.spec_kind` disagrees with it, is refused. `drive` is the contract the host-rendered
+  # for is refused. `drive` is the contract the host-rendered
   # DRIVER of one case is rendered to: every schema variable is a
   # state the driver allocates to the extents its bound dummies' §5.1
   # `dims` give (an array no entry running the case binds: its `shape_expr`, each token resolved through
@@ -402,7 +402,7 @@ drive:
   #   series), or `init` writes (`initial.<v>`); it must read some in EVERY case its scope evaluates, and every
   #   target case of a test must be valued by a read that is kernel state in THAT case, or on an
   #   `xfail` test by a flag predicate with `value: 0`.
-  # GATES (Compile.static, primary_evidence.drive_violations; each a `Compile fail`): (a) a `problem`
+  # GATES (TestContract.static, primary_evidence.drive_violations; each a `TestContract fail`): (a) a `problem`
   #   publishes `<spec_id>__step` and every `step` entry names it; (b) the intent rules above, and the
   #   procedure binding as stated above; (c) each array
   #   dummy's `dims` (a dims-less one: its state's `shape_expr`) EVALUATE PER CASE under the entry's bindings
@@ -461,9 +461,9 @@ drive:
 ```
 
 ### `<ir_ref>/dependency_graph.json` sidecar (conductor-authored)
-The conductor writes this at Compile phase start (`workflow_conductor._write_dependency_graph`)
-from `deps.yaml` + `spec_catalog.yaml` — a leaf-non-writable managed path (like
-`compile_static_meta.json`; no `operations`):
+The conductor writes this at Compile (`workflow_conductor._write_dependency_graph`), copies it into
+`<ir_ref>` at TestContract phase start, and derives it from `deps.yaml` + `spec_catalog.yaml` — a leaf-non-writable managed path (like
+`test_contract_static_meta.json`; no `operations`):
 ```yaml
 { "node_key": "<kind>/<id>@<v>",
   "all_nodes":       [{"node_key": "...", "topo_level": <int>}, ...],   # incl. self; topo_level = height
@@ -473,14 +473,14 @@ from `deps.yaml` + `spec_catalog.yaml` — a leaf-non-writable managed path (lik
                        "components": [{"component_id": "...", "version_constraint": "..."}]}, ...],
   "generated_by": "conductor" }
 ```
-The host directly-required set is `{all_nodes} − {self} − {transitive_deps}`; the `--stage compile`
-gate cross-checks it against the IR's `direct_deps`.
+The host directly-required set, which is the IR's `direct_deps`, is
+`{all_nodes} − {self} − {transitive_deps}`.
 
 `profiles[]` records the `profile` this node ADOPTS. The profile is never in `all_nodes` — the host
 resolves it, it is not a certified node (issue #175) — while every `component` it SELECTS is, as an
 ordinary member of the directly-required set. `components[].version_constraint` is the profile's
 own declaration; the version each resolved to is in `all_nodes` alone. The key is always present
-(`[]` when none is adopted); its ABSENCE means a pre-#175 sidecar and is a `Compile fail`.
+(`[]` when none is adopted); its ABSENCE means a pre-#175 sidecar and is a `TestContract fail`.
 
 ### `shape_expr` allowed forms
-`spec/schema/ir/shape_expr.schema.json` is the canonical source. Limited to the 3 forms `scalar` (case-insensitive) / `[d1, d2, ...]` / `(d1, d2, ...)`. Function-call notation such as `vector(N)` / `matrix(M,N)` / `tensor` is forbidden and is a `Compile fail`. Each dimension token `d_i` is itself limited to an **unsigned integer literal or an identifier**: arithmetic (`[nx + 2*ng]`, `[n-1]`), decimals (`[3.0]`), and signs (`[-3]`) are all a `Compile fail`. For a computed extent, introduce a named dimension symbol (`nx_total`) and write that name as the token.
+`spec/schema/ir/shape_expr.schema.json` is the canonical source. Limited to the 3 forms `scalar` (case-insensitive) / `[d1, d2, ...]` / `(d1, d2, ...)`. Function-call notation such as `vector(N)` / `matrix(M,N)` / `tensor` is forbidden and is a `TestContract fail`. Each dimension token `d_i` is itself limited to an **unsigned integer literal or an identifier**: arithmetic (`[nx + 2*ng]`, `[n-1]`), decimals (`[3.0]`), and signs (`[-3]`) are all a `TestContract fail`. For a computed extent, introduce a named dimension symbol (`nx_total`) and write that name as the token.

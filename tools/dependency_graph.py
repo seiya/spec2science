@@ -8,8 +8,8 @@ path) — for a target node from ``<spec_ref>/deps.yaml`` resolved against
 registry: the SAME closure ``tools/run_workflow.py --with-deps`` resolves.
 
 The conductor authors ``<ir_ref>/dependency_graph.json`` from this builder at
-Compile phase start (see ``workflow_conductor._write_dependency_graph``) instead
-of trusting the LLM's ``compile.generate`` output for the derived graph, which
+TestContract phase start (see ``workflow_conductor._write_dependency_graph``) instead
+of trusting the LLM's ``test_contract.generate`` output for the derived graph, which
 could mutate ``topo_level``, drop a ``transitive`` edge, or diverge the closure
 from ``deps.yaml``. The IR keeps only the low-mutation directly-read
 ``direct_deps`` (with the semantic ``operations``); the derived structure is
@@ -150,7 +150,7 @@ def build_dependency_graph(
             }
             return
         # Issue #284 (R4-a PR-3): the harness is the TARGET's, and this graph is the target-free
-        # Compile's, so an `infrastructure` entry is never an edge. The spec-input gate refuses
+        # TestContract's, so an `infrastructure` entry is never an edge. The spec-input gate refuses
         # the declaration before any phase runs (`spec_input_gates.infra_dep_declared_violation`);
         # this refuses it again rather than letting a graph built past that gate carry one
         # target's harness into a target-free key.

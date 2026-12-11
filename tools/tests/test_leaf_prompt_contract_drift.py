@@ -37,17 +37,17 @@ document slice needs the same argument made for it — that the host pastes it i
 and that the leaf's decision depends on it — not this precedent alone.
 
 DELIBERATELY NOT PINNED, and this is a REFUSAL rather than an omission: the documents the Z1
-compile pair inlines IN FULL (`docs/workflow/phases/phase_01_compile.md`, which issue #750 PR-3
+test_contract pair inlines IN FULL (`docs/workflow/phases/phase_01_test_contract.md`, which issue #750 PR-3
 split into four parts — the producer is seeded all four, the reviewer
-`phase_01_compile_ir_schema.md` and `phase_01_compile_verify.md`; they are pinned under
-`COMPILE_INLINED_DOCUMENTS_VERSION` by `test_derivation_transformation_drift.py`; the two
+`phase_01_test_contract_ir_schema.md` and `phase_01_test_contract_verify.md`; they are pinned under
+`TEST_CONTRACT_INLINED_DOCUMENTS_VERSION` by `test_derivation_transformation_drift.py`; the two
 `docs/examples/spec_ir_algorithm*` files were members until issue #737 deleted them with the IR
 `algorithm` section, and `spec/schema/ir/impl_defaults.schema.json` the fourth until R4-a PR-3,
 issue #284, deleted it with the `impl_defaults` section). They meet
 the "host pastes it into the leaf's prompt" half of the bar above and fail the "stable" half:
-`phase_01_compile.md` has taken 61 commits over 30 distinct days all-time, 43 of them over 16
+`phase_01_test_contract.md` has taken 61 commits over 30 distinct days all-time, 43 of them over 16
 days in the seven weeks to 2026-09-07 — measured at `04a7b75` with
-`git log --oneline -- docs/workflow/phases/phase_01_compile.md | wc -l` and the same log with
+`git log --oneline -- docs/workflow/phases/phase_01_test_contract.md | wc -l` and the same log with
 `--date=short --format=%ad | sort -u | wc -l`, the second run again with
 `--since=2026-07-19 --until=2026-09-08`. (An earlier version of this sentence said 59 commits
 over 12 days. That figure was carried in from the planning session rather than re-measured here,
@@ -60,10 +60,10 @@ also refused a `--resume` across it, in the launch-record audit.) Editing a phas
 then break the generate side's exemplar selection. Those documents are treated as the leaf's INPUT DATA — the same
 category as `controlled_spec.md` and `tests.md`, which are inlined and unpinned for the same
 reason — not as its contract. The known cost is stated rather than argued away: an edit to the
-phase document DOES change what a compile leaf is told, and this pin will not see it.
+phase document DOES change what a test_contract leaf is told, and this pin will not see it.
 
 The narrower alternative was raised and declined at PR time: `#### Severity of a finding` (in
-`phase_01_compile.md` then, in `phase_01_compile_verify.md` since issue #750 PR-3) sits under the same anchors `_generate_verify_severity_rubric_section`
+`phase_01_test_contract.md` then, in `phase_01_test_contract_verify.md` since issue #750 PR-3) sits under the same anchors `_generate_verify_severity_rubric_section`
 matches in `phase_02_generate.md`, so that ONE subsection could be sliced and hashed the way the
 generate rubric is (issue #143's precedent — the reviewer's `issue_severity` decides routing).
 The operator chose the whole-document, unhashed disposition for PR-1 (issue #168). If a review
@@ -113,8 +113,8 @@ from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
 #: tuple with the directory, so a template added without joining the pin is a red row.
 _TEMPLATE_FILES = (
     "workshop_bundle_repair.txt",
-    "workshop_compile_generate.txt",
-    "workshop_compile_verify.txt",
+    "workshop_test_contract_generate.txt",
+    "workshop_test_contract_verify.txt",
     "workshop_escalate_diagnose.txt",
     "workshop_generate_generate.txt",
     "workshop_generate_generate_harness.txt",
@@ -336,10 +336,10 @@ PINNED: dict[str, str] = {
     # were all correct — and the construct occurs in the corpus today, so a generator writes it
     # unprompted. The six specs already said so; a leaf does not read specs.
     "pure-31": "404fed5ddc0077954b8b38e5294a7fd3a56d22064f87430824b2ad4db27dc37f",
-    # pure-32 (issue #168, Z1): the pure transport gained TWO templates — `pure_compile_generate`
-    # (the IR producer: one JSON document `{ir, last_fail_reason}`) and `pure_compile_verify`
+    # pure-32 (issue #168, Z1): the pure transport gained TWO templates — `pure_test_contract_generate`
+    # (the IR producer: one JSON document `{ir, last_fail_reason}`) and `pure_test_contract_verify`
     # (the IR reviewer, returning the same verdict document the generate reviewer returns) — so
-    # `compile.generate` and `compile.verify` now run as pure leaves instead of agentic CLI
+    # `test_contract.generate` and `test_contract.verify` now run as pure leaves instead of agentic CLI
     # sessions. Nothing in the four previously pinned members moved; the digest changes because
     # `_TEMPLATE_FILES` grew by two. The usual two side effects apply and are not new: exemplars
     # certified at pure-31 or earlier stop being offered, and an orchestration whose `generate`
@@ -359,7 +359,7 @@ PINNED: dict[str, str] = {
     # and this template — so a sentence meant to bound the reviewer instead made the document's
     # own disagreement load-bearing, and the NARROWEST reading drops V2. Measured by the round-5
     # security axis: stripping every `algorithm.steps[].description` from a real certified IR
-    # still PASSES `--stage compile`, so V2 at `compile.verify` is the only thing between a
+    # still PASSES `--stage test_contract`, so V2 at `test_contract.verify` is the only thing between a
     # de-mathed IR and a `Generate` leaf that cannot read `controlled_spec.md`. The template now
     # refuses every narrower reading BY NAME, including its own sentence.
     "pure-34": "6625f0468c2ac988c31d3cfab38d1a1565933f213d9d7427bb4024cb29a9dd79",
@@ -471,14 +471,14 @@ PINNED: dict[str, str] = {
     # string moved with it — it still said 1.0.0, so the two producer templates were telling
     # their leaves two versions of one contract.
     "pure-37": "5ad32d360a1522cae8abedab657d9e15977d9dca357bb029f210b48f7ea88c9f",
-    # issue #175: compile.generate rule 3 now sources `direct_deps` from the graph
+    # issue #175: test_contract.generate rule 3 now sources `direct_deps` from the graph
     # document (a `profile` entry in deps.yaml is not a node), rule 9 pins
     # `profile_selection`, and the profile-document heading says the selected component
     # set is already resolved.
     "pure-38": "3d0d113a217a555a254a9dfaea45053209c2b5d12933fbf8ecc012addf62417d",
     # issue #175 Part B: the generate pair loses every `profile` clause that named a
     # `profile` NODE (the cardinality ladder rung, the module-parameter and `public_api`
-    # carve-outs, the OpenMP floor's exemption) — a `profile` is host-resolved at Compile
+    # carve-outs, the OpenMP floor's exemption) — a `profile` is host-resolved at TestContract
     # and can be neither a dependency node nor an optimization-unit member. Two rules are
     # UNCHANGED from `pure-38` and must not be read out of this entry as deletions. (Unchanged
     # ON THE PINNED SURFACE, which is what this entry can speak for: the prose statements of the
@@ -526,7 +526,7 @@ PINNED: dict[str, str] = {
     # still naming a transport this branch removed, and the one three hand-sweeps missed because
     # each grepped a different spelling. The citation is deleted, so the leaf's prompt changed by
     # one clause and the version moves with it. Nothing else in the pinned surface moved — the
-    # other round-3 document edits are outside it (`phase_01_compile.md` is excluded by design,
+    # other round-3 document edits are outside it (`phase_01_test_contract.md` is excluded by design,
     # and the `phase_02_generate.md` lines are outside the severity-rubric slice).
     "pure-43": "3d863920debf1e3e1767e1a6a952c88a64e80ff6e5450b20a9192307094a79f5",
     # issue #255 (Z6 PR-1): snapshot capture moves off the generated checks getters. The checks
@@ -542,18 +542,18 @@ PINNED: dict[str, str] = {
     # template no longer says "getter", and the producer template says the compile gate holds
     # `algorithm.state_variables` ⊆ snapshot variables.
     "pure-44": "dbe78f6f396e964c4dc9fb48d95efe95ad692e4ce25c494af55d793cadb1e78a",
-    # issue #255 (Z6 PR-2): the `compile.generate` template's rule (7) tells the producer to author
+    # issue #255 (Z6 PR-2): the `test_contract.generate` template's rule (7) tells the producer to author
     # `io_contract.primary_predicates` — the host-evaluated corroborant of each test, in the closed
-    # grammar the inlined phase contract states — and the `compile.verify` template names the
+    # grammar the inlined phase contract states — and the `test_contract.verify` template names the
     # grammar/name-resolution gate as already run and states what fidelity the reviewer judges on a
     # primary predicate. Nothing else on the pinned surface moved (the phase contract's own text is
     # `compile-docs-3`, pinned by `test_derivation_transformation_drift.py`).
     "pure-45": "1e41a376718bc738503681648eb08f3849f543c54448f4e5e64b356295555c76",
-    # issue #255 (Z6 PR-3): the `compile.generate` template's rule (7) says every secondary
+    # issue #255 (Z6 PR-3): the `test_contract.generate` template's rule (7) says every secondary
     # condition carries a `quantity` and the coverage gate refuses an uncovered one, that a
     # run-wide metric and its end-state primary share a name, and how a harness self-test's
     # corroborants are written (no `initial/`, the declared sentinels as list inputs); the
-    # `compile.verify` template's fidelity item gains the window / vacuity clauses; the
+    # `test_contract.verify` template's fidelity item gains the window / vacuity clauses; the
     # `validate.judge` template's checklist (a)/(b) reads `basis.primary[]` as the host's
     # corroboration record and says a value difference is not a finding; the `harness` producer
     # template's rule (5) says the sentinels a case emits are its declared inputs. (The phase
@@ -576,16 +576,16 @@ PINNED: dict[str, str] = {
     # `spec.type: procedure` argument and the `public_api.interfaces` prototypes lower (a dummy
     # procedure with no intent; one abstract-interface block of prototypes, each carrying the two
     # scope statements, none defined) and rule (1) names C002 for a prototype body; the `harness`
-    # producer's rule (1) carries the same rule in its shorter form; the `compile.generate`
+    # producer's rule (1) carries the same rule in its shorter form; the `test_contract.generate`
     # template's rule (8) says the prototypes are transcribed into `public_api.interfaces` and
     # pinned. Every other pinned surface is unchanged.
     # Re-pinned in round 1: the harness rule (1) states the ORDER of the two scope statements
     # (the compiler refuses the implicit-typing statement before the host-association one).
     "pure-48": "0f9715ba7082b9f4f58407c80595138c0d8e6e0e07e45598512c3d526c230ba0",
-    # pure-49 (issue #284, R4-a PR-3): the IR is target-free. `compile.generate` authors no
+    # pure-49 (issue #284, R4-a PR-3): the IR is target-free. `test_contract.generate` authors no
     # `impl_defaults` (output contract, rule (3) — the graph and `direct_deps` hold no harness —
     # and the knob / toolchain rules deleted, the rest renumbered) and is shown neither the
-    # `impl_defaults` schema nor the admissible-toolchain document; `compile.verify` loses the
+    # `impl_defaults` schema nor the admissible-toolchain document; `test_contract.verify` loses the
     # toolchain-admissibility check. The `generate.generate` rule (7) and the `harness`
     # producer's rule (10) become TARGET LOWERING: the profile binds, and the producer declares
     # its parallelization in `target_lowering_plan.parallelization.model` (the OpenMP floor reads
@@ -609,7 +609,7 @@ PINNED: dict[str, str] = {
     # pure-50 (issue #289, R4-b PR-2): the generate templates' Fortran rules move into language
     # fragments the host composes by the request's `pure_language` (composed for `fortran` the
     # two templates are byte-identical to pure-49's), and the checks-module contract splits
-    # into a language-neutral §1-§4 and a language binding: Compile is shown the neutral
+    # into a language-neutral §1-§4 and a language binding: TestContract is shown the neutral
     # sections only, the `generate.verify` reviewer the neutral sections followed by the
     # binding's (its template's label says so), and the `harness` producer's gate guards are
     # the binding's §5. The runner-output contract's Fortran descriptor rules move to a binding
@@ -686,7 +686,7 @@ PINNED: dict[str, str] = {
     # effects apply to every language: `_resolve_exemplar_source` stops offering pure-50
     # exemplars, a `generate` run under pure-50 cannot be `--resume`d across it, and — the
     # version being a member of the compile, generate and validate transformation tuples
-    # (`tools/derivation.py` `transformation_tuple`) — every node's Compile, Generate and
+    # (`tools/derivation.py` `transformation_tuple`) — every node's TestContract, Generate and
     # Validate keys move, the Fortran nodes' included.
     "pure-51": "7c422cfc53f5a8477c7fca0e56b215828d9d1e0ff04cc5bc07cc24c717317deb",
     # pure-52 (issue #307 PR-3): the `cuda_cpp` fragments say what the device-trace gate cannot
@@ -731,16 +731,16 @@ PINNED: dict[str, str] = {
     # harness renders (its ABI comment is part of what the producer reads) is new with it.
     "pure-53": "cd73094b849774ec8b44fc1614568c6db05cd5f1a50963251fc859b6c9cd45b9",
     # pure-54 (issue #346): G2/H2 name the RUNTIME case inputs and ask that the code follow the
-    # route the IR gives each one (Compile V9), and the Generate severity rubric's `major`
+    # route the IR gives each one (TestContract V9), and the Generate severity rubric's `major`
     # example becomes "a runtime case input the IR routes nowhere"; the PROVENANCE inputs
     # (`profile_selection`, `test_profile_id`, `test_profile_version`) leave the code-side
     # obligation. This REVERSES the pure-39 stance above (operator decision, 2026-09-30) on three
     # grounds: the certified profile bundle that read the two keys proved possibility, not
     # obligation; #346 measured the cost of the obligation — two providers, three reviews, two
     # verdicts on one IR shape, two terminal CPU runs; and the pointer is pinned
-    # deterministically at Compile (`_validate_profile_selection`, when the sidecar's `profiles`
+    # deterministically at TestContract (`_validate_profile_selection`, when the sidecar's `profiles`
     # is non-empty) and the test-profile pair is recorded by the host (issue #346 PR-2).
-    # The compile producer gains rule (8) (author a route per runtime input) and the compile
+    # The test_contract producer gains rule (8) (author a route per runtime input) and the compile
     # reviewer's backstop count becomes three. G3/H3 count a runtime input whose value differs
     # across cases as a case-dependent difference; a null member (`boundary: {kind: none}`) asks
     # the code for nothing unless the IR gives that aspect content for the case; G2/H2 carry
@@ -748,9 +748,9 @@ PINNED: dict[str, str] = {
     # value the node's algorithm takes, whether or not a predicate also reads it (review round 2
     # replaced a JUDGMENT key class that over-refused the harness round-trip sentinels).
     "pure-54": "f6e4a87d9d32c61de34f9bb5620364dff922cb7c3fb8743152a99099a36bf37f",
-    # pure-55 (issue #358): the compile producer's rule (7) no longer licenses a `tests.md`
+    # pure-55 (issue #358): the test_contract producer's rule (7) no longer licenses a `tests.md`
     # meaning of `profile_selection` under `profiles: []` — no case of such a node declares the
-    # field (the phase contract's schema block states it once). A compile leaf reading it
+    # field (the phase contract's schema block states it once). A test_contract leaf reading it
     # authors no `profile_selection` on a harness where a pure-54 leaf did (seven shapes of the key
     # across the 27 harness IRs with `verification_status: pass` in the primary checkout's
     # `workspace/ir/`, counted at 88a7953b), which is why the key moves.
@@ -977,13 +977,13 @@ PINNED: dict[str, str] = {
     "pure-74": "9ccb55b18ffcb6cc85e0eb2f69727a597508defc420fb72cdc332cf0a71e8047",
     # pure-75 (issue #486): the consumer's dependency surface now carries each component
     # dependency's `public_api` `signatures` / `interfaces` / `module_parameters`. The
-    # `pure_compile_verify.txt` heading of `<dependency_surface_document>` says so and points the
+    # `pure_test_contract_verify.txt` heading of `<dependency_surface_document>` says so and points the
     # reviewer at the phase contract's V4c-iii (a local procedure passed to a procedure-typed
     # argument states its arguments by the listed prototype), and `pure_compile_generate.txt`
     # rule (4) says the catalog carries the ABI. Measured by diffing this tuple against
     # origin/main e96ce253's: those two templates moved and no other member. No gate changed, so
-    # no IR is newly refused. Witness: issue #486 (codex `compile.generate` declared
-    # `Compile fail` in 3 of 8 rolls on `problem/shallow_water2d_channel@0.2.3` for the
+    # no IR is newly refused. Witness: issue #486 (codex `test_contract.generate` declared
+    # `TestContract fail` in 3 of 8 rolls on `problem/shallow_water2d_channel@0.2.3` for the
     # prototype it was never shown). Re-pinned in round 3 before shipping: the reviewer's
     # scope sentence counts four items with no deterministic backstop (V4c-iii added).
     "pure-75": "0864c29cc21a8ec3b5ee7f9edee58498adbc477dc3d19769252ae2d413060b66",
@@ -1045,7 +1045,7 @@ PINNED: dict[str, str] = {
     # producer's launch paragraph is scoped to component / problem nodes and compares captured
     # state only where the IR's cross-target predicates do.
     "pure-80": "22eaae8f1d9f3fe821ebd80a34b9c66d8feefd6c19f8126d436b7ff590120b53",
-    # pure-81 (issue #526 PR-1): the `compile.generate` producer's envelope is `{ir,
+    # pure-81 (issue #526 PR-1): the `test_contract.generate` producer's envelope is `{ir,
     # compile_fail}`. A declaration is an object naming the input at fault (one of the inlined
     # documents, or the published-operations catalog), its section and what is wrong there; a
     # declaration naming no such input is a document violation and comes back as a repair turn,
@@ -1054,7 +1054,7 @@ PINNED: dict[str, str] = {
     # round 1: a `compile_fail` beside a non-null `ir` is refused too, and the template says so;
     # the enumeration says its names follow the order of the inlined documents.
     "pure-81": "a88a0ac34ec5541ddd430d7fb633dd2bc6dceb24aee3bb24f8c543dd9f6c5c1b",
-    # pure-82 (issue #526 PR-2): `compile.generate` runs as the IR CORE plus one `verification`
+    # pure-82 (issue #526 PR-2): `test_contract.generate` runs as the IR CORE plus one `verification`
     # part per test the tests document declares, and the host assembles the IR. Members moved:
     # `pure_compile_generate.txt` (the output contract leaves the three per-test lists out of
     # `io_contract`; rule (5) is the diagnostics contract and the instruction to declare every
@@ -1068,7 +1068,7 @@ PINNED: dict[str, str] = {
     "pure-82": "9977b4093fff55fbb7e818acb18cb9aaaabeb0a3ef0d45c3b4708b75315b3be0",
     # pure-83 (issue #526 follow-up): a `verification` part authors a GROUP of consecutive
     # tests, bounded by `_VERIFICATION_PART_BUDGET_BYTES` of their tests.md definitions, and is
-    # shown the sections of `phase_01_compile.md` that `_VERIFICATION_PHASE_CONTRACT_HEADINGS`
+    # shown the sections of `phase_01_test_contract.md` that `_VERIFICATION_PHASE_CONTRACT_HEADINGS`
     # names instead of the whole document — the closing runs measured every part re-sending
     # 65-100k input tokens, and a fresh codex session reused nothing beyond the CLI's own prefix
     # (685 of 697 fresh codex launches that month). Members moved:
@@ -1101,7 +1101,7 @@ PINNED: dict[str, str] = {
     # tables, the cut-read scope paragraph, the schema-repair scope paragraph and the document
     # fence, the verdict-repair slot tables, the codex reading helper and the HTTP file-tool
     # declarations in; the four `compile_verification_*` members
-    # out with the part split they pinned (the workshop `compile.generate` leaf is seeded the
+    # out with the part split they pinned (the workshop `test_contract.generate` leaf is seeded the
     # whole phase contract document, whose text neither pin hashed).
     "pure-84": "5968beec76c7f51167626f671926df56e49c6fddc7af161fa785c5580cab8f91",
     # leaf-85 (the first bump after issue #534 PR-J4-b; the deferred leaf-read text of its
@@ -1128,7 +1128,7 @@ PINNED: dict[str, str] = {
     # shape-valid value is zeros of the declared extents, never an empty array.
     "leaf-88": "9f5c0041fe0b3e74229d0c267744fb2c780083440b9e89d79fd6206fa11811b6",
     # leaf-89 (issue #589, PR-1a): the compile templates author `drive`, `initial_state` and
-    # `derived`, and the compile producer no longer receives the checks-module contract.
+    # `derived`, and the test_contract producer no longer receives the checks-module contract.
     "leaf-89": "23c0d873b195ef3d0b64fbeb24156a2ebe417e3b104a0c1b5bd0c83240baed2e",
     # leaf-90 (issue #589, PR-2): the runner-output contract gains §6, the case file, and §5 points
     # at it; the harness producer template says a case reads it through the published operations,
@@ -1145,7 +1145,7 @@ PINNED: dict[str, str] = {
     "leaf-91": "e0a0d4dc0837e80a4bbb4e9f652c930a4983790b47a545ff44a276989ac2f63f",
     # leaf-92 (issue #602): the judge template states the zero-extent row. Moved: that template alone.
     "leaf-92": "1e48fd1c71971b7fd7c7c3b77e2c85a480862cbc07964f92dfcf65987336f371",
-    # leaf-93 (issue #610, PR-B1): the compile producer template names `drive.distribute`, which
+    # leaf-93 (issue #610, PR-B1): the test_contract producer template names `drive.distribute`, which
     # transcribes the tests document's `distribute:` line. Moved: that template alone.
     "leaf-93": "4b6083a6d08bdf8f6e6f9cccff6c961d11ea5995c74fa531f675023a503b5767",
     # leaf-94 (issue #610, PR-B2): the `mpi` producer and reviewer fragments state the
@@ -1165,7 +1165,7 @@ PINNED: dict[str, str] = {
     # leaf-96 (the system tier's Part 1, a `problem` that composes `problem`s): the compile
     # producer template's rule (3) names a `problems:` member as a direct dependency, the compile
     # reviewer template's surface heading names `component` or `problem`, and the
-    # `compile.generate` dependency-surface catalog names both kinds and drops the clause that a
+    # `test_contract.generate` dependency-surface catalog names both kinds and drops the clause that a
     # `problem` node omits `public_api`. New member: `dependency_surface_render` (advisory),
     # which renders that catalog. Re-pinned in place before it shipped (review round 2 of the
     # same PR, cor-L2): the Fortran producer fragment's dependency-USE gate clause names "a
@@ -1205,7 +1205,7 @@ PINNED: dict[str, str] = {
     # leaf-103 (issue #643 PR-3): `DEPENDENCIES.md` loses the signature-drift WARNING (OR1-89,
     # the canary that compared a dependency IR's signature pin with its certified source).
     "leaf-103": "93a44709f0cda2557be538346c28a2a0363522e137522bb1e9b51db713dcad9e",
-    # leaf-104 (issue #643 PR-6): `workshop_compile_generate.txt` stops telling the Compile
+    # leaf-104 (issue #643 PR-6): `workshop_test_contract_generate.txt` stops telling the TestContract
     # producer a `source` key on a snapshot-schema variable is refused (U36, PE-207: the refusal
     # went).
     # leaf-104 re-pinned in place by issue #700 PR-1: the whole tuple gains the two lead files a
@@ -1244,12 +1244,12 @@ PINNED: dict[str, str] = {
     # leaf-111 (issue #724, after R-V): that region is one switched off on EVERY tested case, in
     # the openmp reviewer and producer paragraphs; a clause true on one tested case is not it.
     "leaf-111": "5b9690f7af4c9d3df24c8586e93cd4628cd5ea2375ff3d710cac074a423b2eee",
-    # leaf-112 (issue #737; issue #756): the IR restates no algorithm — the compile producer
+    # leaf-112 (issue #737; issue #756): the IR restates no algorithm — the test_contract producer
     # writes no `algorithm` section and is seeded no `algorithm` example; `Generate.generate`'s
     # rule 5 and the two language fragments decide a dependency call's sink from the
     # `Controlled Spec`; V9's route admits a `state` binding; the harness leaves read the spec.
     "leaf-112": "b42c52376708ed06d27fa0185096829e081da41947b604048f29a605597303c4",
-    # leaf-113 (issue #750 PR-3): the compile phase contract is four files; the producer's
+    # leaf-113 (issue #750 PR-3): the test_contract phase contract is four files; the producer's
     # template labels the four seeds and names their three new `compile_fail` inputs, the
     # reviewer's labels the two it is seeded (the IR schema and its own part). No rule changes.
     "leaf-113": "962988b4d2e897532f36404c069f2fbd569cd6dd4544c48d11956e79b331a22e",
@@ -1258,7 +1258,7 @@ PINNED: dict[str, str] = {
     # leaf-115 (issue #769): static lint left `Generate.gate` — four wrapper operations, no lint
     # rule set seed, producer text states only what a gate still refuses.
     "leaf-115": "668104496bc92fa93a6d578102ea486d3f752bbddd2a0bd3ea580f1dcfdda515",
-    # leaf-116 (issue #771): the compile producer is served `run_script` beside `check_ir` and
+    # leaf-116 (issue #771): the test_contract producer is served `run_script` beside `check_ir` and
     # told to write the IR with a generator script; its repair template corrects the script;
     # the HTTP producer row says a file reaches the tree through a host operation too; the
     # template names `check_ir` where "It" now followed the script's sentences.
@@ -1291,6 +1291,10 @@ PINNED: dict[str, str] = {
     # shipped with at 61b1391c:
     "leaf-122@61b1391c": "066cfabae616c97b70f89e9ecbb0993139404fafd4f5face045e033b25ec0116",
     "leaf-122": "29644f14dd5dbbc5a9bf19d13ae77472e9cacfed5ff7b3bf3d9258779add4a67",
+    # leaf-123 (issue #816, W-1): `test_contract.generate` authors the contract sections alone and
+    # has a shell in place of `run_script`; both its leaves are seeded `interface.yaml` and told
+    # of derived tests.
+    "leaf-123": "dd22bd54da68f6c13ddc13d8fbe1b14699bc22ff1aa7748357b4f3286bcf5d77",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1307,18 +1311,21 @@ PINNED_READER: dict[str, str] = {
     # compile-verify-5 (the system tier's Part 1): the reviewer template's surface heading names
     # the dependencies a node calls, `component` or `problem`. Moved: that template alone.
     "compile-verify-5": "2654c5b6a2cc5023c2bc42d4ac7d2e6322628d9ce3340b0b78e29d313f732d89",
-    # compile-verify-6: compile.verify is told the dependency surface's `libraries` list (issue #644 P1).
+    # compile-verify-6: test_contract.verify is told the dependency surface's `libraries` list (issue #644 P1).
     "compile-verify-6": "c00dc2185d9f3563fe7759b740fd972c1487c3b15744c2a3b8833d444ccc75b6",
     # compile-verify-7 (issue #644 P4b): a stride per sampled variable (`drive.history`), restart points as their own records (`drive.restart_points`), grammar 7.
     "compile-verify-7": "347b7ce0c2980232253b29eea414f39820d28c6c0da203b28b82c30e607c3307",
     # compile-verify-8 (issue #737): the two `algorithm` example seeds out of the reviewer's
     # tree, "Four" -> "Three" items without a deterministic backstop.
     "compile-verify-8": "f694a896432b4060b0d70b49ebb3fd86e9a3e98cade0b5a64141fdf62d0b4bf0",
-    # compile-verify-9 (issue #750 PR-3): `workshop_compile_verify.txt` points at the two parts of
-    # the split phase contract the reviewer is seeded, `phase_01_compile_verify.md` and
-    # `phase_01_compile_ir_schema.md`, and says the gates' checks are in a part it is not seeded.
+    # compile-verify-9 (issue #750 PR-3): `workshop_test_contract_verify.txt` points at the two parts of
+    # the split phase contract the reviewer is seeded, `phase_01_test_contract_verify.md` and
+    # `phase_01_test_contract_ir_schema.md`, and says the gates' checks are in a part it is not seeded.
     "compile-verify-9@61b1391c": "821d47d73a75adb229ac867418ca7f320ea521b74dac709fd3a4c4805292c9f5",
     "compile-verify-9": "273d0da0321325cd71e058ccaefd1776287dcb87184097f0a362e498a862ff41",
+    # compile-verify-10 (issue #816, W-1): the interface sections are the host's, and a derived
+    # test is under review.
+    "compile-verify-10": "5fb2decd14e1bd3d3523c5c30b88260b65eecb3ab2c1ca95ac7f51c416642b8d",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
@@ -1455,6 +1462,8 @@ PINNED_READER: dict[str, str] = {
     # element count is no stated-refusal finding.
     "harness:generate-verify-harness-21@61b1391c": "8caed7104022cdd9e0a2273cdcfdf0abc573ccc61570f8f12347afe6b6208763",
     "harness:generate-verify-harness-21": "1de16de0d8f53f7976faa7092b1781b436f00f12189e9314cfaeb8bc5091c513",
+    # generate-verify-harness-22 (issue #816, W-1): a phase's name in the runner-output contract.
+    "harness:generate-verify-harness-22": "519b508ef08d8d946d8964ef519e77a3f1ae22ef5f676c7af24acb8e8340bb4d",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",
@@ -1476,7 +1485,7 @@ PINNED_READER: dict[str, str] = {
     # The `validate-judge-*` entries are history since issue #724 PR-2 deleted `validate.judge`
     # and its constant: no reader set names them, and they stay for the uniqueness check.
 }
-_READER_CONSTANTS = {"compile": "COMPILE_VERIFY_CONTRACT_VERSION",
+_READER_CONSTANTS = {"test_contract": "TEST_CONTRACT_VERIFY_CONTRACT_VERSION",
                      "generate": "GENERATE_VERIFY_CONTRACT_VERSION",
                      "generate.harness": "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION"}
 
@@ -1512,10 +1521,13 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # The two system prompts a workshop leaf runs under (`--system-prompt` on claude),
         # by kind.
         "system_prompts": {"producing": leaf_contract.WORKSHOP_SYSTEM_PROMPT,
+                           "producing_shell": leaf_contract.WORKSHOP_SHELL_SYSTEM_PROMPT,
                            "reading": leaf_contract.WORKSHOP_READER_SYSTEM_PROMPT},
         # The `<tool_surface>` rows, per provider and kind: the one sentence of a launch prompt
         # that differs by transport.
         "tool_surface_text": {"producing": leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT,
+                              "producing_shell":
+                                  leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT,
                               "reading": leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT},
         # A cut-read repair turn's `<repair_scope>` paragraph and the verdict repair's
         # instruction-slot tables: reading-leaf contract text that lives in the runtime.
@@ -1547,7 +1559,7 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # issue #724 PR-2.)
         #
         # This is the one document treated as a leaf CONTRACT rather than as leaf INPUT DATA
-        # (the disposition `phase_01_compile.md` and `controlled_spec.md` take above), and the
+        # (the disposition `phase_01_test_contract.md` and `controlled_spec.md` take above), and the
         # churn measurement is why: 11 commits over 8 distinct days all-time, 3 since
         # 2026-07-19 — measured at `ed36c77` with
         # `git log --oneline -- docs/workflow/RUNNER_OUTPUT_CONTRACT.md | wc -l`, the same log
@@ -1607,7 +1619,7 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
                        for detailed in (True, False)]
             for language in _prompt_languages()
         },
-        # The fixed text of the `compile.generate` dependency-surface catalog (the system tier's
+        # The fixed text of the `test_contract.generate` dependency-surface catalog (the system tier's
         # Part 1): the producer reads it in its `DEPENDENCIES.md` seed, rendered by
         # `_build_dependency_surface_facts` over a payload whose every varying field is this
         # tuple's constant, one entry per form the renderer has (resolved with names and an ABI
@@ -1628,15 +1640,15 @@ def _external_library_facts_render() -> str:
 
 
 def _dependency_surface_payload() -> dict[str, object]:
-    """A `compile.generate` payload driving each entry form `_build_dependency_surface_facts` has."""
-    return {"step": "compile", "substep": "generate", "dependency_surface": [
+    """A `test_contract.generate` payload driving each entry form `_build_dependency_surface_facts` has."""
+    return {"step": "test_contract", "substep": "generate", "dependency_surface": [
         {"node_key": "component/dep@0.1.0", "published_operations": ["dep__op"],
-         "source": "ir_public_api", "public_api": {
+         "source": "interface", "public_api": {
              "module_parameters": [{"name": "dp", "value": "float64"}],
              "signatures": [{"symbol": "dep__op", "signature": {
                  "kind": "subroutine", "name": "dep__op", "args": []}}]}},
         {"node_key": "problem/member@0.1.0", "published_operations": [],
-         "source": "ir_public_api", "public_api": {}},
+         "source": "interface", "public_api": {}},
         {"node_key": "component/gone@0.1.0", "published_operations": [], "source": "unresolved"},
     ]}
 
@@ -1690,7 +1702,7 @@ _EVERY_GENERATE_READER: frozenset[str] = frozenset({
     "external_library_facts_render",
 })
 READER_MEMBERS: dict[str, frozenset[str]] = {
-    "compile": _EVERY_READER | {"templates/workshop_compile_verify.txt"},
+    "test_contract": _EVERY_READER | {"templates/workshop_test_contract_verify.txt"},
     "generate": _EVERY_READER | _EVERY_GENERATE_READER | {
         "templates/workshop_generate_verify.txt",
     },
@@ -1705,13 +1717,15 @@ READER_MEMBERS: dict[str, frozenset[str]] = {
 }
 ADVISORY_MEMBERS: frozenset[str] = frozenset({
     "templates/workshop_bundle_repair.txt",
-    "templates/workshop_compile_generate.txt",
+    "templates/workshop_test_contract_generate.txt",
     "templates/workshop_escalate_diagnose.txt",
     "templates/workshop_generate_generate.txt",
     "templates/workshop_generate_generate_harness.txt",
     "templates/workshop_ir_repair.txt",
     "system_prompts/producing",
+    "system_prompts/producing_shell",
     "tool_surface_text/producing",
+    "tool_surface_text/producing_shell",
     "gate_guards_section",
     "exemplar_gate_drift_note",
     "dependency_surface_render",
@@ -1867,7 +1881,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
         """Done-when 3 at the pin: the whole digest moves, so a `leaf-N` is owed, and no reader
         digest does, so no certification is lost. A reader's own template is the control."""
         readers = {reader: _reader_digest(reader) for reader in READER_MEMBERS}
-        for relative in ("workshop_compile_generate.txt", "workshop_generate_generate.txt",
+        for relative in ("workshop_test_contract_generate.txt", "workshop_generate_generate.txt",
                          "workshop_escalate_diagnose.txt", "workshop_bundle_repair.txt",
                          "workshop_ir_repair.txt",
                          "backends/language/fortran/generate_generate.txt",
@@ -1885,7 +1899,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
             self.assertEqual(readers, {phase: _reader_digest(phase) for phase in readers})
         # Each reviewer's own text moves its reader alone (issue #750 O20).
         for relative, reader in (
-                ("workshop_compile_verify.txt", "compile"),
+                ("workshop_test_contract_verify.txt", "test_contract"),
                 ("workshop_generate_verify.txt", "generate"),
                 ("backends/language/fortran/generate_verify.txt", "generate"),
                 ("parallel_combination/generate_verify.txt", "generate"),

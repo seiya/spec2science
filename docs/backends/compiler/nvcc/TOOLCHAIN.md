@@ -17,7 +17,7 @@ The CUDA compiler driver serves two roles on a target whose `toolchain.language`
 
 The probe lists `nvcc` once, under the compiler role (`required_host_executables` in
 `tools/host_prerequisites.py`), so its absence is refused at launch rather than at
-`Generate.gate`, after `Compile` and `Generate.generate` have been billed. The probe checks
+`Generate.gate`, after `TestContract` and `Generate.generate` have been billed. The probe checks
 presence only; no `nvcc` version is refused at launch (the version range the static lint carried
 went with it in issue #769).
 

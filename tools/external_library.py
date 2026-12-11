@@ -175,7 +175,7 @@ def load_declaration(repo_root: str | Path, library_id: str) -> LibraryDeclarati
 
 def declaration_violation(repo_root: str | Path, library_ids: Iterable[str]) -> str | None:
     """Spec-input bound: every library a deps.yaml names is declared under `spec/libraries/`
-    with the closed shape. A node-identity defect no Compile re-author can repair."""
+    with the closed shape. A node-identity defect no TestContract re-author can repair."""
     for library_id in library_ids:
         try:
             load_declaration(repo_root, library_id)
@@ -505,7 +505,7 @@ def symbol_check(target: Any, objects: Sequence[Path], resolved: Sequence[Resolv
 def facts_text(declarations: Sequence[LibraryDeclaration]) -> str:
     """The `## External libraries` block of a leaf's `DEPENDENCIES.md`: each library the node's
     own deps.yaml declares, with the modules and external procedures a source of the node may
-    reach; `""` for none. The words are a reader's input (every workshop leaf of `Compile` and
+    reach; `""` for none. The words are a reader's input (every workshop leaf of `TestContract` and
     `Generate` reads them), pinned by `tools/tests/test_leaf_prompt_contract_drift.py`."""
     if not declarations:
         return ""

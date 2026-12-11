@@ -1009,7 +1009,7 @@ class WrapperCallCompositionTests(_LineageCase):
         self.assertFalse((self.paths.tree / "case_inputs").exists())
 
     def test_a_seeded_ir_the_host_cannot_evaluate_fails_and_starts_nothing(self) -> None:
-        """A host fault (the IR came through `Compile.static`, which evaluated every case): the
+        """A host fault (the IR came through `TestContract.static`, which evaluated every case): the
         call fails as a `wrapper_error`. Each row breaks the seed a different way, and nothing
         starts."""
         import yaml
@@ -1702,10 +1702,10 @@ class IrAssemblyTests(_IrLineageCase):
 
     def test_the_category_is_the_conductor_s(self) -> None:
         import tools.workflow_conductor as wc
-        self.assertEqual(wt.IR_DOCUMENT_VIOLATION, wc.COMPILE_IR_DOCUMENT_VIOLATION)
-        self.assertIn(wt.WORKSHOP_TREE_EMPTY, wc.COMPILE_DOCUMENT_FAILURE_CATEGORIES)
-        self.assertEqual(wc.COMPILE_DOCUMENT_FAILURE_ROUTING[wt.WORKSHOP_TREE_EMPTY],
-                         ("compile", "reuse"))
+        self.assertEqual(wt.IR_DOCUMENT_VIOLATION, wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
+        self.assertIn(wt.WORKSHOP_TREE_EMPTY, wc.TEST_CONTRACT_DOCUMENT_FAILURE_CATEGORIES)
+        self.assertEqual(wc.TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING[wt.WORKSHOP_TREE_EMPTY],
+                         ("test_contract", "reuse"))
 
     def test_the_snapshot_keeps_the_outputs_and_drops_the_seeds(self) -> None:
         self.write(wt.IR_DOCUMENT_NAME, "meta: {}\n")
@@ -1818,99 +1818,3 @@ class WrapperCheckIrTests(_IrLineageCase):
                          ww.CATEGORY_WRAPPER_ERROR)
 
 
-class WrapperRunScriptTests(_IrLineageCase):
-    """`run_script` (issue #771) with the build-runtime entry point replaced by a recorder:
-    what it hands the library. The real run under bwrap is `test_bwrap_simulation`'s."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.calls: list[dict] = []
-
-    def recorder(self, result=None):
-        def record(args):
-            # What the script would find in its tree when it starts.
-            self.calls.append(dict(args) | {"_tests_md": (
-                Path(args["project_dir"]) / "tests.md").read_text(encoding="utf-8")})
-            if args.get("on_spawn"):
-                args["on_spawn"](4242)
-            return result or {"ok": True, "return_code": 0, "stdout": "built\n", "stderr": ""}
-        return record
-
-    def context(self, **over) -> ww.WrapperContext:
-        fields = dict(
-            script_argv_prefix=("/opt/py/bin/python3",),
-            base_env=(("HOME", "/tmp"), ("PATH", "/usr/bin"), ("PYTHONPATH", "/opt/site")),
-            seed_texts=tuple(sorted(_IR_SEEDS.items())))
-        fields.update(over)
-        return _ir_context(self.paths, self.reserved, [], **fields)
-
-    def call(self, ctx, arguments, result=None, on_spawn=None):
-        from unittest import mock
-
-        with mock.patch("tools.build_runtime.tool_run_program", self.recorder(result)):
-            return ww.run_wrapper_op(ctx, "run_script", arguments, on_spawn=on_spawn)
-
-    def test_run_script_composes_the_interpreter_the_script_and_the_tree(self) -> None:
-        spawned: list[int] = []
-        out = self.call(self.context(), {"script": "gen/build.py"}, on_spawn=spawned.append)
-        self.assertTrue(out["ok"], out)
-        # The process group reaches the host, which kills a script still running when the
-        # lineage ends.
-        self.assertEqual(spawned, [4242])
-        call = self.calls[0]
-        self.assertEqual(call["command"], ["/opt/py/bin/python3", "gen/build.py"])
-        self.assertEqual(call["project_dir"], str(self.paths.tree))
-        self.assertEqual(call["env"], {"HOME": "/tmp", "PATH": "/usr/bin",
-                                       "PYTHONPATH": "/opt/site"})
-        self.assertEqual(call["command_log_path"], str(self.paths.command_log))
-        self.assertEqual((call["orchestration_id"], call["agent_run_id"]),
-                         ("orch_1", "arid-ir"))
-        self.assertEqual(call["capture_limit"], ww.DEFAULT_CAPTURE_LIMIT)
-        prefix = call["sandbox_argv_prefix"]
-        self.assertEqual([prefix[i + 1] for i, a in enumerate(prefix) if a == "--bind"],
-                         [str(self.paths.tree.resolve())])
-        self.assertEqual(prefix[prefix.index("--chdir") + 1], str(self.paths.tree.resolve()))
-        i = prefix.index("PYTHONPATH")
-        self.assertEqual((prefix[i - 1], prefix[i + 1]), ("--setenv", "/opt/site"))
-        self.assertEqual(wt.read_lineage_record(self.paths)["wrapper_calls_used"], 1)
-        # Each stream is cut at the context's capture limit, not the library's default.
-        self.call(self.context(capture_limit=37), {"script": "b.py"})
-        self.assertEqual(self.calls[-1]["capture_limit"], 37)
-
-    def test_run_script_is_bounded_by_its_timeout_and_the_lineage_s_remaining_time(self) -> None:
-        self.call(self.context(script_timeout_sec=7), {"script": "b.py"})
-        self.assertEqual(self.calls[-1]["timeout_sec"], 7)
-        self.call(self.context(lineage_deadline=time.time() + 3600), {"script": "b.py"})
-        self.assertEqual(self.calls[-1]["timeout_sec"], 600)
-        self.call(self.context(lineage_deadline=time.time() + 30), {"script": "b.py"})
-        self.assertLessEqual(self.calls[-1]["timeout_sec"], 30)
-        self.assertGreaterEqual(self.calls[-1]["timeout_sec"], 25)
-
-    def test_run_script_returns_the_command_feedback(self) -> None:
-        self.assertEqual(self.call(self.context(), {"script": "b.py"}),
-                         {"ok": True, "rc": 0, "stdout": "built\n", "stderr": ""})
-        failed = self.call(self.context(), {"script": "b.py"},
-                           {"ok": False, "return_code": 1, "stdout": "x" * 3,
-                            "stderr": "Traceback ...<omitted 9 chars>... Error"})
-        self.assertEqual(failed, {"ok": False, "rc": 1, "stdout": "xxx",
-                                  "stderr": "Traceback ...<omitted 9 chars>... Error",
-                                  "truncated": True})
-        timed_out = self.call(self.context(), {"script": "b.py"},
-                              {"ok": False, "return_code": None, "stdout": "", "stderr": "",
-                               "error": "timeout: exceeded 600 sec"})
-        self.assertEqual(timed_out["error"], "timeout: exceeded 600 sec")
-        self.assertFalse(timed_out["ok"])
-        missing = ww.run_wrapper_op(self.context(), "run_script", {})
-        self.assertEqual(missing["category"], ww.CATEGORY_WRAPPER_ERROR)
-
-    def test_the_seeds_are_the_host_s_before_the_script_runs(self) -> None:
-        self.write("tests.md", "the leaf's edit\n")
-        self.call(self.context(), {"script": "b.py"})
-        self.assertEqual(self.calls[0]["_tests_md"], _IR_SEEDS["tests.md"])
-
-    def test_a_bundle_lineage_is_not_served_run_script(self) -> None:
-        bundle_ctx = _context(self.paths, self.reserved, max_wrapper_calls=1)
-        result = ww.run_wrapper_op(bundle_ctx, "run_script", {"script": "b.py"})
-        self.assertEqual(result["category"], ww.CATEGORY_BAD_ARGUMENTS)
-        self.assertNotIn("ended", result)
-        self.assertEqual(wt.read_lineage_record(self.paths)["wrapper_calls_used"], 0)

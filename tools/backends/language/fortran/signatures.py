@@ -62,7 +62,7 @@ from tools.structured_signatures import validate_symbol as _validate_symbol
 # --- §5.1 canonical interface block: stanza parsing + comparison atoms ---------------------------
 #
 # §5.1 gives the exact published surface as a fenced Fortran interface block. Two deterministic
-# gates consume it: the ``--stage compile`` gate cross-checks its symbol set against §5, and the
+# gates consume it: the ``--stage test_contract`` gate cross-checks its symbol set against §5, and the
 # ``Generate.static`` gate pins the generated model source against each signature. Both erase every
 # non-semantic difference — inline comments, ``&`` continuations, case, and whitespace — so a
 # signature authored one way in §5.1 and formatted another way in the generated source still

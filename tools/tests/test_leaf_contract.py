@@ -57,6 +57,20 @@ class WorkshopLeafFlagsTest(unittest.TestCase):
              "--allowedTools", "mcp__wrapper",
              "--disable-slash-commands", "--output-format", "json"])
 
+    def test_the_shell_flag_set_golden(self):
+        """Issue #816: a claude lineage that holds a shell (measured, comment 7576890796)."""
+        self.assertEqual(
+            pl.workshop_leaf_flags(self.MCP, shell=True),
+            ["--setting-sources", "", "--system-prompt", pl.WORKSHOP_SHELL_SYSTEM_PROMPT,
+             "--tools", "Read,Write,Edit,Glob,Grep,Bash",
+             "--mcp-config", self.MCP, "--strict-mcp-config",
+             "--permission-mode", "acceptEdits", "--permission-prompts", "none",
+             "--allowedTools", "mcp__wrapper,Bash",
+             "--disable-slash-commands", "--output-format", "json"])
+        with self.assertRaises(ValueError):
+            pl.workshop_leaf_flags(None, reading=True, shell=True)
+        self.assertEqual(pl.WORKSHOP_SHELL_PAIRS, {("test_contract", "generate")})
+
     def test_it_drops_what_disables_mcp_and_every_tool(self):
         flags = pl.workshop_leaf_flags(self.MCP)
         self.assertNotIn("--safe-mode", flags)
@@ -95,16 +109,17 @@ class WorkshopLeafFlagsTest(unittest.TestCase):
         self.assertFalse(pl.PURE_PROMPT_SENTINEL.startswith(pl.WORKSHOP_PROMPT_SENTINEL))
 
     def test_the_option_set_of_both_argvs(self):
-        """The options of the two claude workshop argvs, producing and reading (issue #534
+        """The options of the claude workshop argvs, producing (with and without a shell) and reading (issue #534
         PR-J4-b, MJ2). Until issue #643 this set was also the preflight's `--help` census
         (`CLAUDE_WORKSHOP_REQUIRED_OPTIONS`); that probe went, and a CLI missing one of these
         options now refuses the argv at launch (`leaf_transport_error`). The row still pins
         which options the reading argv carries, which `test_flag_set_golden` does not."""
         emitted = {flag for argv in (pl.workshop_leaf_flags("{}"),
+                                     pl.workshop_leaf_flags("{}", shell=True),
                                      pl.workshop_leaf_flags(None, reading=True))
                    for flag in argv if flag.startswith("--")}
         self.assertEqual(emitted, {
-            "--restricted", "--system-prompt", "--tools", "--mcp-config", "--strict-mcp-config",
+            "--restricted", "--setting-sources", "--system-prompt", "--tools", "--mcp-config", "--strict-mcp-config",
             "--permission-mode", "--permission-prompts", "--allowedTools",
             "--disable-slash-commands", "--output-format"})
 
@@ -430,7 +445,9 @@ class ClaudeArgvCarriesTheWholeFlagSetTest(unittest.TestCase):
             for pair, kwargs, flags in (
                     (("generate", "generate"), {"mcp_config_json": mcp},
                      pl.workshop_leaf_flags(mcp)),
-                    (("compile", "verify"), {"reading": True},
+                    (("test_contract", "generate"), {"mcp_config_json": mcp, "shell": True},
+                     pl.workshop_leaf_flags(mcp, shell=True)),
+                    (("test_contract", "verify"), {"reading": True},
                      pl.workshop_leaf_flags(None, reading=True))):
                 entry = c.entry_for(*pair)
                 self.assertEqual(entry.provider, "claude_cli")
@@ -471,8 +488,8 @@ class CodexResumeArgvCertificationTest(unittest.TestCase):
                     ("producing", lambda r: _producing_config(r), ("generate", "generate"),
                      {"mcp_config_json": leaf_contract.workshop_mcp_config_json(
                          "http://127.0.0.1:5/mcp")}),
-                    ("reading", lambda r: _reading_config(r, "compile", "verify"),
-                     ("compile", "verify"), {"reading": True})):
+                    ("reading", lambda r: _reading_config(r, "test_contract", "verify"),
+                     ("test_contract", "verify"), {"reading": True})):
                 with self.subTest(workshop=kind):
                     c = wc.Conductor(repo_root=Path(tmp), orchestration_id="o",
                                      orchestration_agent_run_id="orch", env={},
