@@ -3874,9 +3874,7 @@ class ConductRoutingTest(unittest.TestCase):
                 {"review_meta.json": {"last_fail_reason": self._FOLD_353}})
             self.assertEqual(c.conduct(refs, "source_review"), "pass")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
-            # The valid `fail` revokes the source it rejected, whatever the directive reopens.
-            self.assertEqual([r["--step"] for r in revokes], ["generate", "test_contract"])
-            self.assertEqual(revokes[1]["--last-fail-reason"], self._FOLD_353)
+            self.assertEqual([r["--step"] for r in revokes], ["test_contract"])
             self.assertEqual(revokes[0]["--last-fail-reason"], self._FOLD_353)
             self.assertEqual(revokes[0]["--reason"], "the IR under-specifies the halo")
             launches = self._producer_launches(c, "test_contract")
@@ -3918,32 +3916,9 @@ class ConductRoutingTest(unittest.TestCase):
             self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
             self.assertEqual([r["--step"] for r in revokes],
-                             ["generate", "test_contract"] * (wc.MAX_ATTEMPTS_PER_PHASE + 1))
+                             ["test_contract"] * (wc.MAX_ATTEMPTS_PER_PHASE + 1))
             self.assertEqual(revokes[-1]["--last-fail-reason"], self._FOLD_353)
             self.assertEqual(revokes[-1]["--reason"], "the IR under-specifies the halo")
-
-    def test_a_valid_fail_that_ends_the_run_revokes_the_source_it_rejected(self) -> None:
-        """Issue #816: the source a reviewer rejected does not stay certified, or the
-        operator's `--resume` puts the same bytes to a second reviewer. The stop itself — its
-        reason code and detail — is what it was when the review was a substep of Generate."""
-        for mode, host, directive, detail in (
-                ("dev", wc.classify_verify_severity("major", "dev"), None, "dev_verify_major"),
-                ("dev", wc.classify_verify_severity("critical", "dev"), None,
-                 "dev_verify_critical"),
-                ("prod", wc.classify_verify_severity("major", "prod"),
-                 wc.RouteDecision("fail_closed", reason="diagnose_x"), "diagnose_x")):
-            with self.subTest(mode=mode, detail=detail), tempfile.TemporaryDirectory() as tmp:
-                c, refs = self._escalating_conductor(
-                    tmp, mode, "source_review", "verify", host, directive,
-                    {"review_meta.json": {"last_fail_reason": self._FOLD_353,
-                                          "issue_severity": "major"}})
-                self.assertEqual(c.conduct(refs, "source_review"), "fail_closed")
-                (revoke,) = [cap for s, cap in c.calls if s == "revoke-artifact"]
-                self.assertEqual((revoke["--step"], revoke["--last-fail-reason"]),
-                                 ("generate", self._FOLD_353))
-                ss = [cap for s, cap in c.calls if s == "set-status"][-1]
-                self.assertEqual((ss["--reason-code"], ss["--reason-detail"]),
-                                 ("conductor_phase_fail_closed", detail))
 
     def test_a_failed_review_with_no_valid_verdict_revokes_nothing(self) -> None:
         """A malformed verdict runs the review again over the same source; its exhaustion, and
@@ -8456,7 +8431,7 @@ class DiagnosticianTest(unittest.TestCase):
             "`target_phase` (" + ", ".join(f'"{p}"' for p in accepted) + ", or JSON null)",
             "outside " + " / ".join(f"`{p}`" for p in accepted) + " / null discards",
             "Only " + " and ".join(f"`{p}`" for p in accepted) + " are actionable",
-            "the order " + " -> ".join(accepted) + " -> build -> validate than",
+            "the order " + " -> ".join(wc.PHASE_ORDER[wc.PHASE_ORDER.index(accepted[0]):]) + " than",
             "must name " + " or ".join(f"`{p}`" for p in accepted) + ". ",
         ):
             with self.subTest(sentence=sentence):

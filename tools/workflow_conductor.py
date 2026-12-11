@@ -8445,8 +8445,8 @@ class Conductor:
             usable = bool(target_arid) and target_arid != "none"
             if seed is not None:
                 last_excerpt = seed.encode("utf-8", "backslashreplace").decode("utf-8")
-                if usable:
-                    repair_target = target_arid
+                # `none` (the output under repair is another run's) sends the findings too.
+                repair_target = target_arid or "none"
             mode = "cold"
             record = (_read_launch_request_payload(
                 self.repo_root, self.orchestration_id, agent_run_id=target_arid)
@@ -8502,12 +8502,7 @@ class Conductor:
                     mode = "cold_reuse"
             self.emit("workshop_reopen", node_key=refs.node_key, substep=substep or "",
                       target=target_arid, mode=mode,
-                      # What the FIRST launch carries: findings ride a repair payload, and a
-                      # reopen naming no usable target (`none`) builds none, so its findings
-                      # are not carried, and the event must not say they are (the pure
-                      # loop's `pure_reopen_cold` row pinned this until issue #534 PR-J4-b).
-                      findings_carried=(last_excerpt is not None
-                                        and repair_target is not None))
+                      findings_carried=last_excerpt is not None)
         # A fresh attempt whose key moved by the dependencies' implementations alone starts from
         # the earlier output rather than from an empty tree (issue #788 §1 PR-3): its first
         # attempt is the host's re-measurement of it (`_host_remeasure_turn`), and a failing
@@ -9022,9 +9017,20 @@ class Conductor:
         no new schema. `last_fail_reason` carries the verdict's reason followed by every
         `findings[].summary` (`verify_repair_text`; null on pass), which `_read_repair_findings`
         threads into the producer repair on a `fail` route. Never called on a schema-exhausted
-        attempt (proof-of-work: no valid verdict => no meta)."""
+        attempt (proof-of-work: no valid verdict => no meta).
+
+        A `fail` is recorded on the source it rejects too, first: the source is then not
+        certified whatever follows (an ended run, a killed one), and the next run generates it
+        again rather than putting the same bytes to a second reviewer."""
         from tools.leaf_contract import verify_repair_text
 
+        if verdict["verification_status"] == "fail":
+            source_meta = self.repo_root / refs.source_dir() / "source_meta.json"
+            rejected = json.loads(source_meta.read_text(encoding="utf-8"))
+            rejected.update(verification_status="fail",
+                            last_fail_reason=verify_repair_text(verdict))
+            source_meta.write_text(
+                json.dumps(rejected, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         review_dir = self.repo_root / str(refs.review_ref)
         review_dir.mkdir(parents=True, exist_ok=True)
         (review_dir / "source_review.json").write_text(
@@ -15165,8 +15171,7 @@ class Conductor:
         escalated, not the diagnostician's directive (issue #353):
           `gate_*`           -> source/gate_meta.json#failure_excerpt (unioned checker findings)
           `test_contract_static_*` -> ir/test_contract_static_meta.json#failure_excerpt
-          `verify_*` / `dev_verify_*`
-                             -> the phase's verify meta #last_fail_reason (test_contract ->
+          `verify_*`         -> the phase's verify meta #last_fail_reason (test_contract ->
                                 ir/ir_meta.json, source_review -> review/review_meta.json)
           `validate_execute_<category>` (category in VALIDATE_EXECUTE_FAILURE_ROUTING)
                              -> runs/<run_id>/trial_meta.json#failure_excerpt
@@ -15197,7 +15202,7 @@ class Conductor:
             # Read at the conduct reopen point, where `refs.ir_ref` still names the FAILED
             # directory (the rotation to a fresh ir_id happens later, inside run_phase).
             meta_path = self.repo_root / refs.ir_ref / "test_contract_generate_meta.json"
-        elif r.startswith(("verify_", "dev_verify_")):
+        elif r.startswith("verify_"):
             # The verify substep records its reason followed by every finding's summary in the
             # phase's meta `last_fail_reason` (folded at projection by `verify_repair_text`).
             field = "last_fail_reason"
@@ -16613,7 +16618,7 @@ class Conductor:
         Only `compile` and `generate` are seeded: they are the phases with a producer a warm
         repair can reuse. The repair target is the attempt that authored the revoked artifact
         when this orchestration ran it, and `none` when it did not (a cold re-run over another
-        run's artifact), in which case the repair falls back to the full prompt.
+        run's artifact), in which case the repair is a cold launch carrying the findings.
         """
         seeded: dict[str, dict[str, str]] = {}
         for phase in ("test_contract", "generate"):
@@ -16934,23 +16939,6 @@ class Conductor:
                 # it graded untrustworthy. The directive decides the ROUTE only: every findings
                 # read below still keys on `findings_reason`, the host reason that escalated.
                 decision = self.escalate(refs, phase, outcome)
-            if (phase == "source_review" and decision.target_phase != "generate"
-                    and (findings_reason or "").startswith(("verify_", "dev_verify_"))):
-                # A schema-valid `fail` verdict whose route is not the repair of the source
-                # (which revokes it below): the run ends, or reopens above `generate`. The
-                # source it rejected must not stay certified, or the operator's `--resume`
-                # skips `generate` and puts the same bytes to a second reviewer.
-                severity = decision.severity or (_read_json(
-                    self.repo_root / str(refs.review_ref) / "review_meta.json")
-                    or {}).get("issue_severity")
-                if self._revoke_and_reset_or_terminalize(
-                        refs, "generate", outcome.failed_substeps[-1],
-                        decision.reason or findings_reason,
-                        findings=self._read_repair_findings(refs, findings_reason, phase),
-                        severity=severity, repair_strategy=decision.repair_strategy,
-                        fallback_code="conductor_phase_fail_closed",
-                        fallback_detail=decision.reason or findings_reason):
-                    return "fail_closed"
             if decision.action == "fail_closed":
                 reason = decision.reason or ""
                 # Map to a reason code the operator's RUNBOOK routes by; the specific routing

@@ -1301,6 +1301,8 @@ PINNED: dict[str, str] = {
     # The digest at 6518d36b:
     "leaf-123@6518d36b": "34fe8235fb7b19dbd6daecbf97bab3328a2520b5e910a5959dc5f9a7c3c3d5b6",
     "leaf-123": "ca17490718a9c68d1a3741d9dc4f70a104b19a135135c9dc51a5fec40d4f58b4",
+    # leaf-124 (issue #816, W-2a): the diagnostician's phase order names `source_review`.
+    "leaf-124": "2f8de87e173463064691202bb75b46d334fb0ef49a7dee80041e2242f1af0003",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

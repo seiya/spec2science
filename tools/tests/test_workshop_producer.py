@@ -723,17 +723,17 @@ class OuterReopenTests(_Base):
         self.assertEqual(first["repair_findings"], "lint: unused x")
         self.assertEqual((event["mode"], event["findings_carried"]), ("cold", True))
 
-    def test_a_reopen_naming_the_none_target_carries_nothing_and_says_so(self) -> None:
-        """`"none"` is the payload-absent spelling: no launch is recorded under it, and
-        `_validate_launch_request_payload` refuses a reuse repair naming it. So the reopen is
-        a plain launch, and its event says the findings did not ride."""
+    def test_a_reopen_naming_the_none_target_is_cold_and_carries_the_findings(self) -> None:
+        """`"none"` names no attempt of this orchestration (the output under repair is another
+        run's), so no launch record is read and nothing is resumed; the findings ride."""
         with mock.patch.object(ort, "_read_launch_request_payload") as read:
             event = self._reopen_event("none", "lint: unused x")
         read.assert_not_called()
         first = self.requests()[0]
-        self.assertNotIn("repair_findings", first)
-        self.assertNotEqual(first.get("repair_strategy"), "reuse")
-        self.assertEqual((event["target"], event["findings_carried"]), ("none", False))
+        self.assertFalse(first.get("warm_resume"))
+        self.assertEqual(first["repair_findings"], "lint: unused x")
+        self.assertEqual((event["target"], event["mode"], event["findings_carried"]),
+                         ("none", "cold", True))
 
     def test_a_reopen_without_findings_is_a_plain_launch(self) -> None:
         event = self._reopen_event("ar_prior", None)

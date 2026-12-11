@@ -81,7 +81,8 @@ from typing import Any, NamedTuple
 # sections alone and
 # has a shell in place of the wrapper's `run_script`; both its leaves are seeded `interface.yaml`
 # and told of derived tests.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-123"
+# `leaf-124` (issue #816, W-2a): the diagnostician's phase order names `source_review`.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-124"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

@@ -38,10 +38,10 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(found), 1, (pattern, found))
         return found[0]
 
-    def _run(self, until: str, **script: object) -> tuple[int, list[str], str]:
+    def _run(self, until: str, *args: str, **script: object) -> tuple[int, list[str], str]:
         """The run's return code, the leaves launched for the component, and its output."""
         done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", until, "--target", "fortran_cpu",
-                             "--with-deps", script=script)
+                             "--with-deps", *args, script=script)
         return done.returncode, [line.split()[3] for line in done.stdout.splitlines()
                                  if line.startswith(f"[fake leaf] {NODE_KEY} ")], done.stdout
 
@@ -129,20 +129,36 @@ class FakeLeafTests(unittest.TestCase):
                          ("revoked", "pass"))
         self.assertIn("1. the sign of the v term is reversed", first["last_fail_reason"])
 
-    def test_a_major_finding_ends_the_run_and_revokes_the_source(self) -> None:
+    def test_a_major_finding_ends_the_run_and_fails_the_source(self) -> None:
         code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("major")]})
         self.assertNotEqual(code, 0)
         self.assertEqual(leaves[-1], "source_review.verify")
         self.assertIn("dev_verify_major", out)
         (source,) = self._metas("source/*/source_meta.json")
-        self.assertEqual(source["verification_status"], "revoked")
+        self.assertEqual(source["verification_status"], "fail")
         self.assertIn("1. the sign of the v term is reversed", source["last_fail_reason"])
         self.assertEqual(self._metas("binary/*/binary_meta.json"), [])
-        # The next run generates the source again; nothing puts the rejected one to a second
+        # A resume generates the source again; nothing puts the rejected one to a second
         # reviewer.
-        code, leaves, out = self._run("build")
+        code, leaves, out = self._run("build", "--resume")
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+
+    def test_a_finding_about_an_earlier_run_s_source_reaches_the_producer(self) -> None:
+        """The review stands on a source another orchestration generated, so the repair has no
+        producer session to continue; the findings ride a cold launch."""
+        code, _, out = self._run("generate")
+        self.assertEqual(code, 0, out[-8000:])
+        code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("minor")]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["source_review.verify", "generate.generate",
+                                  "source_review.verify"])
+        repairs = [request for path in (self.project / "workspace").glob(
+            "orchestrations/*/launches/*.request.json")
+            if (request := json.loads(path.read_text(encoding="utf-8"))).get("repair_findings")]
+        self.assertEqual([(r["node_key"], r["step"], r["substep"]) for r in repairs],
+                         [(NODE_KEY, "generate", "generate")])
+        self.assertIn("1. the sign of the v term is reversed", repairs[0]["repair_findings"])
 
     def test_a_malformed_verdict_reviews_the_same_source_again(self) -> None:
         from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS

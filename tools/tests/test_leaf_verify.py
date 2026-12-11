@@ -80,6 +80,8 @@ def _verify_node(repo: Path) -> wc.NodeRefs:
     src = repo / refs.source_dir()
     src.mkdir(parents=True, exist_ok=True)
     (src / "codegen_bundle.json").write_text(json.dumps(_valid_bundle()), encoding="utf-8")
+    (src / "source_meta.json").write_text(json.dumps(
+        {"verification_status": "pass", "last_fail_reason": None}), encoding="utf-8")
     (repo / refs.spec_path).mkdir(parents=True, exist_ok=True)
     (repo / refs.spec_path / "controlled_spec.md").write_text(
         "# §5.1 interface\nconserves mass.\n", encoding="utf-8")
@@ -1428,6 +1430,10 @@ class PureVerifyRoutingTests(unittest.TestCase):
                                                        reason="flux sign"), attempts=1)
             c._write_verdict_meta(refs, result="pass", failure_category=None,
                                   failure_excerpt=None, attempts=1, per_attempt=[])
+            # The rejected source is not certified, whatever the route does next.
+            source = json.loads((repo / refs.source_dir() / "source_meta.json").read_text())
+            self.assertEqual(source["verification_status"], "fail")
+            self.assertIn("flux sign", source["last_fail_reason"])
             dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             # Fell through to the verify-severity gate (NOT a verdict route).
             self.assertFalse((dec.reason or "").startswith("source_review_verdict_"))
