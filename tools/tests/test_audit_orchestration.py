@@ -795,6 +795,7 @@ class PureLeafABSummaryTest(unittest.TestCase):
     # Under the fixture target (issue #284); the reservation names it (`_reserve`).
     PIPE = f"workspace/pipelines/{SAFE}/{_TARGET_ID}/{PIPELINE_ID}"
     SRC = f"workspace/pipelines/{SAFE}/{_TARGET_ID}/{PIPELINE_ID}/source/src_20260716_001"
+    REVIEW = f"{PIPE}/review/rev_20260101_001"
 
     def _reserve(self, repo: Path, *, target_id: object = _TARGET_ID) -> None:
         """Write the pipeline reservation `prepare_node` writes before TestContract runs.
@@ -829,6 +830,7 @@ class PureLeafABSummaryTest(unittest.TestCase):
         (launches / f"{arid}.request.json").write_text(json.dumps({
             "step": step, "substep": substep, "leaf_mode": leaf_mode, "source_id": source_id,
             "pipeline_ref": self.PIPE if pipeline_ref is None else pipeline_ref,
+            **({"review_ref": self.REVIEW} if step == "source_review" else {}),
         }), encoding="utf-8")
 
     def _lay_out(self, repo: Path, *, executor="pure", with_metas=True) -> None:
@@ -860,7 +862,11 @@ class PureLeafABSummaryTest(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            (src / "verdict_meta.json").write_text(
+            self._launch_source(repo, self.SRC.rsplit("/", 1)[-1],
+                                step="source_review", substep="verify")
+            review = repo / self.REVIEW
+            review.mkdir(parents=True, exist_ok=True)
+            (review / "verdict_meta.json").write_text(
                 json.dumps(
                     {
                         "result": "pass",
@@ -890,7 +896,9 @@ class PureLeafABSummaryTest(unittest.TestCase):
         node = out["pure_nodes"][0]
         self.assertEqual(node["source_dir"], self.SRC)  # repo-relative
         self.assertEqual(node["generate"]["usage_total"]["total_tokens"], 1300)
-        self.assertEqual(node["verify"]["result"], "pass")
+        (review,) = out["pure_source_review_nodes"]
+        self.assertEqual(review["review_ref"], self.REVIEW)
+        self.assertEqual(review["verify"]["result"], "pass")
 
     def test_legacy_run_reports_unavailable_but_keeps_executor(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -926,7 +934,7 @@ class PureLeafABSummaryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._lay_out(repo)
-            (repo / self.SRC / "source_meta.json").write_text(json.dumps({
+            (repo / self.REVIEW / "review_meta.json").write_text(json.dumps({
                 "verification_status": "revoked", "prior_verification_status": "pass",
                 "revocation_reason": "validate_execute_post_execute_violation",
                 "revoked_by_agent_run_id": "0df29820-other-run",
@@ -1101,7 +1109,7 @@ class PureLeafABSummaryTest(unittest.TestCase):
                 "test_contract.generate": {"backend": "claude", "model": "opus"},
                 "test_contract.verify": {"backend": "claude", "model": "sonnet"},
                 "generate.generate": {"backend": "codex", "model": "gpt-5.6-sol"},
-                "generate.verify": {"backend": "codex", "model": "gpt-5.6-terra"},
+                "source_review.verify": {"backend": "codex", "model": "gpt-5.6-terra"},
             }}}
             (root / "orchestration_meta.json").write_text(json.dumps(meta), encoding="utf-8")
             self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A)
@@ -1467,8 +1475,10 @@ class PureLeafABSummaryTest(unittest.TestCase):
                                             "cache_creation_input_tokens": 4, "total_tokens": 10},
                             "models": ["m-a", "m-a", "m-a"],
                         },
-                        "verify": {"found": False},
                     }
+                ],
+                "pure_source_review_nodes": [
+                    {"review_ref": "p/review/r1", "verify": {"found": False}},
                 ],
             },
             lines,
@@ -1502,7 +1512,7 @@ class PureLeafProvenanceUnderAMixedConfigTests(unittest.TestCase):
         across that difference names an executable that did not produce the metrics."""
         summary = self._summary({
             "generate.generate": {"backend": "claude", "command": "", "model": "opus"},
-            "generate.verify": {"backend": "claude", "command": "/opt/wrap/claude",
+            "source_review.verify": {"backend": "claude", "command": "/opt/wrap/claude",
                                 "model": "opus"},
         })
         self.assertTrue(summary["pure_leaf_provider_differs"])
@@ -1516,7 +1526,7 @@ class PureLeafProvenanceUnderAMixedConfigTests(unittest.TestCase):
             summary = self._summary({
                 "generate.generate": {"backend": "claude", "command": command,
                                       "model": "opus"},
-                "generate.verify": {"backend": "claude", "command": command, "model": "opus"},
+                "source_review.verify": {"backend": "claude", "command": command, "model": "opus"},
             })
             self.assertFalse(summary["pure_leaf_provider_differs"], msg=repr(command))
             self.assertIn("2.1.9", self._render(summary), msg=repr(command))
@@ -1524,7 +1534,7 @@ class PureLeafProvenanceUnderAMixedConfigTests(unittest.TestCase):
     def test_the_same_command_still_reports_the_version(self) -> None:
         summary = self._summary({
             "generate.generate": {"backend": "claude", "command": "", "model": "opus"},
-            "generate.verify": {"backend": "claude", "command": "", "model": "opus"},
+            "source_review.verify": {"backend": "claude", "command": "", "model": "opus"},
         })
         self.assertFalse(summary["pure_leaf_provider_differs"])
         self.assertIn("2.1.9", self._render(summary))

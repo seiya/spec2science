@@ -141,8 +141,8 @@ def _normalize_rel_posix(path_token: str) -> str:
 
 TERMINAL_STATUSES = {"pass", "fail", "blocked", "timeout", "cancel"}
 # Phases that run via substep agents (the orchestration agent aggregates and is the
-# step_result executor). Build is the only no-substep phase (step agent is the executor).
-SUBSTEP_AWARE_STEPS = frozenset({"test_contract", "generate", "validate"})
+# step_result executor). Compile and Build run none (step agent is the executor).
+SUBSTEP_AWARE_STEPS = frozenset({"test_contract", "generate", "source_review", "validate"})
 # Idempotency target of `set-status`. A status once in this set rejects both a same-value and an
 # other-terminal transition, except for the permitted promotion (fail -> fail_closed). Appending the
 # failure narrative is done in failure_analysis.json.
@@ -1009,20 +1009,21 @@ def _closure_signature(
 #: The certifying phase each phase binds to, in the node's own chain.
 _UPSTREAM_STEP: dict[str, str | None] = {
     "compile": None, "test_contract": "compile", "generate": "test_contract",
-    "build": "generate", "validate": "build"}
+    "source_review": "generate", "build": "source_review", "validate": "build"}
 
 #: The refusal reason when a phase has NO output at all (no stage directory carries its
 #: certifying meta), per phase.
 _NO_OUTPUT_REASON: dict[str, str] = {
     "compile": "interface_not_found", "test_contract": "ir_not_found", "generate": "source_not_found",
-    "build": "binary_not_found", "validate": "verdict_not_found"}
+    "source_review": "review_not_found", "build": "binary_not_found", "validate": "verdict_not_found"}
 
 
 class DerivationSelection:
     """The answer of `DerivationResolver.select` for ONE `(node_key, step)`: whether a
     certified output stands under the key recomputed now, which one, and — cumulatively —
     the ids of every upstream phase's selected output (`interface_ref` for all, `ir_ref` from
-    test_contract, `pipeline_ref` / `source_id` from generate, `binary_id` from build, `run_id` from validate).
+    test_contract, `pipeline_ref` / `source_id` from generate, `review_ref` from source_review,
+    `binary_id` from build, `run_id` from validate).
 
     `reason` is `None` when `ok`, else the FIRST clause that refused, spelled like the
     predicate's other reasons: an upstream's reason when the chain stops above this phase,
@@ -1038,7 +1039,7 @@ class DerivationSelection:
     __slots__ = ("binary_id", "derivation_inputs", "derivation_key", "interface_id",
                  "interface_ref", "ir_id", "ir_ref", "last_fail_reason", "meta_path",
                  "node_key", "ok", "output_hash", "pipeline_ref", "reason",
-                 "revocation_repair_strategy",
+                 "review_ref", "revocation_repair_strategy",
                  "revocation_severity", "revoked", "run_id", "source_id", "step")
 
     def __init__(self, node_key: str, step: str) -> None:
@@ -1056,6 +1057,7 @@ class DerivationSelection:
         self.ir_id: str | None = None
         self.pipeline_ref: str | None = None
         self.source_id: str | None = None
+        self.review_ref: str | None = None
         self.binary_id: str | None = None
         self.run_id: str | None = None
         self.revoked = False
@@ -1065,7 +1067,7 @@ class DerivationSelection:
 
     def inherit(self, upstream: DerivationSelection) -> None:
         for name in ("interface_ref", "interface_id", "ir_ref", "ir_id", "pipeline_ref",
-                     "source_id", "binary_id", "run_id"):
+                     "source_id", "review_ref", "binary_id", "run_id"):
             setattr(self, name, getattr(upstream, name))
 
     def stage_dir(self) -> Path | None:
@@ -1078,7 +1080,7 @@ class DerivationSelection:
             "reason": self.reason, "interface_ref": self.interface_ref,
             "interface_id": self.interface_id, "ir_ref": self.ir_ref, "ir_id": self.ir_id,
             "pipeline_ref": self.pipeline_ref, "source_id": self.source_id,
-            "binary_id": self.binary_id, "run_id": self.run_id,
+            "review_ref": self.review_ref, "binary_id": self.binary_id, "run_id": self.run_id,
             "derivation_key": self.derivation_key, "output_hash": self.output_hash,
             "revoked": self.revoked, "last_fail_reason": self.last_fail_reason,
             "revocation_severity": self.revocation_severity,
@@ -1131,7 +1133,7 @@ def _stage_meta_candidates(
                 if rkey is not None and meta.is_file():
                     out.append(((pkey, rkey), meta))
             continue
-        sub = pipe / ("source" if step == "generate" else "binary")
+        sub = pipe / {"generate": "source", "source_review": "review", "build": "binary"}[step]
         for d in (sub.iterdir() if sub.is_dir() else ()):
             skey = _freshness_key_from_id(d.name)
             if skey is not None and (d / meta_name).is_file():
@@ -1143,7 +1145,10 @@ def _selection_refs_from_meta(sel: DerivationSelection, meta_path: Path, repo_ro
     """Fill the ids of the SELECTED output into `sel` from where its meta lives:
     `workspace/interface/<safe>/<interface_id>/interface_meta.json`,
     `workspace/ir/<safe>/<ir_id>/ir_meta.json`, `<pipeline>/source/<source_id>/...`,
-    `<pipeline>/binary/<binary_id>/...`, `<pipeline>/runs/<run_id>/<safe>/...`."""
+    `<pipeline>/review/<review_id>/...`, `<pipeline>/binary/<binary_id>/...`,
+    `<pipeline>/runs/<run_id>/<safe>/...`. A review sets its own ref alone, never the pipeline's
+    (`review_ref` is a whole path): it is evidence about the source's bytes, and the one
+    selected may lie in another pipeline than the source (issue #816)."""
     rel = _normalize_rel_posix(str(meta_path.parent.relative_to(repo_root)))
     if sel.step == "compile":
         sel.interface_ref = rel
@@ -1152,6 +1157,9 @@ def _selection_refs_from_meta(sel: DerivationSelection, meta_path: Path, repo_ro
     if sel.step == "test_contract":
         sel.ir_ref = rel
         sel.ir_id = meta_path.parent.name
+        return
+    if sel.step == "source_review":
+        sel.review_ref = rel
         return
     if sel.step == "validate":
         pipe_dir = meta_path.parent.parent.parent.parent
@@ -1309,6 +1317,8 @@ class DerivationResolver:
         # revocation resolving to a meta that does not exist (correctness round 1, F1).
         # With them, a `--rederive` whose attempts reproduce their outputs into a fresh
         # pipeline leaves Build and Validate certified, as 13a says (correctness round 2).
+        # A review needs no twin: it is selected by its key alone from any pipeline of the
+        # target, and it re-points nothing (issue #816).
         twins: dict[Path, dict[str, str]] = {}
         if step_token in ("build", "validate") and sel.pipeline_ref:
             home = self.repo_root / sel.pipeline_ref
@@ -1347,7 +1357,7 @@ class DerivationResolver:
             inputs = phase_derivation_inputs(
                 self.repo_root, node_key=node_key, step=step_token, spec_ref=spec_ref,
                 interface_ref=sel.interface_ref, ir_ref=sel.ir_ref, source_ref=source_ref,
-                binary_ref=binary_ref, resolver=self)
+                review_ref=sel.review_ref, binary_ref=binary_ref, resolver=self)
         except DerivationInputsUnresolvable as exc:
             sel.reason = str(exc)
             return
@@ -1866,8 +1876,8 @@ def _phase_certification(
 
     `detail` always carries `reason` (the FIRST clause that refused, `None` on success), the
     refs of the SELECTED outputs that did resolve (`ir_ref` / `pipeline_ref` / `source_id`
-    / `binary_id` / `run_id`, each `None` when the chain stopped before it), the key the
-    phase was asked under, and `revoked` / `last_fail_reason` / `revocation_severity` /
+    / `review_ref` / `binary_id` / `run_id`, each `None` when the chain stopped before it), the key
+    the phase was asked under, and `revoked` / `last_fail_reason` / `revocation_severity` /
     `revocation_repair_strategy` read from the deepest meta the chain reached — the
     conductor seeds a repair from those.
 
@@ -2139,8 +2149,7 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             then is gone with the IR's `impl_defaults` (issue #284).
 #   generate  ir — this node's certified test_contract output hash (`spec.ir.yaml`: the case set,
 #               the algorithm, the contracts);
-#             spec.{controlled_spec,tests} — the reviewer reads the spec, the producer the
-#               tests;
+#             spec.{controlled_spec,tests} — the producer is shown both;
 #             target — `{target_id, profile}`: the target the source is generated for and the
 #               hash of its profile, which the producer is shown (issue #284);
 #             harness — the ONE harness the producer negotiates against — the target's
@@ -2165,6 +2174,16 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             transformation version: the host-rendered runner and control file
 #             (`RENDER_VERSION`), and the bundle shape (the node kind and the target's
 #             toolchain).
+#   source_review
+#             source — this node's certified generate output hash, the bytes under review;
+#             bundle — the hash of the `codegen_bundle.json` beside it, whose manifest the
+#               reviewer is seeded (`bundle_manifest.yaml`) and which is no deliverable of
+#               generate, so the output hash does not cover it;
+#             ir — the test_contract output hash; spec.{controlled_spec,tests}; target — as
+#               for generate: the documents the reviewer is seeded;
+#             closure[] — each pipeline closure node's `{node_key, surface}`, and `libraries`,
+#               as for generate: what the reviewer's `DEPENDENCIES.md` states. No `source`:
+#               the reviewer is shown no dependency's implementation.
 #   build     source — this node's certified generate output hash (model, checks or runner,
 #               the control file, all host- or leaf-authored deliverables of Generate);
 #             closure[] — the certified generate output hash of every pipeline closure node
@@ -2180,6 +2199,8 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               its own stamp carries (issue #345, `_comparand_candidate_key`).
 #   validate  binary — this node's certified build output hash;
 #             ir — the test_contract output hash (the case set and the predicates);
+#             source_review — the certified source_review output hash: a source is not
+#               validated without a passing review of it;
 #             spec.tests — the `--stage pre_judge` gate `post_judge` runs reads `tests.md`
 #               (`_validate_tests_verdict_summary_consistency`);
 #             run_policy — the execution policy `_execute_inproc` imposes: `{target_id,
@@ -2199,9 +2220,10 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             `comparand[]` member): the cross-target comparison is `cross_target_agreement`,
 #             evaluated on demand beside this key, never stored in it.
 #
-# Generate, Build and Validate are `node_key × target` facts (issue #284): their outputs live
+# Generate, Source_review, Build and Validate are `node_key × target` facts (issue #284): their
+# outputs live
 # under `workspace/pipelines/<safe>/<target_id>/`, every closure member is selected for the
-# same target (`DerivationResolver.target`), and the target's id is in each of the three
+# same target (`DerivationResolver.target`), and the target's id is in each of their
 # keys. Compile and TestContract are target-free in their stores AND their keys (R4-a PR-3): one
 # of each serves every target.
 #
@@ -3006,6 +3028,7 @@ def phase_derivation_inputs(
     source_ref: str | None = None,
     binary_ref: str | None = None,
     interface_ref: str | None = None,
+    review_ref: str | None = None,
     resolver: DerivationResolver | None = None,
     target: TargetProfile | None = None,
 ) -> dict[str, Any]:
@@ -3013,10 +3036,13 @@ def phase_derivation_inputs(
     `tools.derivation.derivation_key` hashes and `_stamp_certification` records as
     `derivation_inputs`. The section comment above lists each phase's members.
 
-    `spec_ref` is the node's spec directory; `interface_ref` / `ir_ref` / `source_ref` / `binary_ref` name this
+    `spec_ref` is the node's spec directory; `interface_ref` / `ir_ref` / `source_ref` /
+    `review_ref` / `binary_ref` name this
     node's OWN upstream artifacts (the reserved or adopted ones) whose certified output hashes
-    the phase binds to — `test_contract` needs the interface, `generate` needs the IR, `build` the IR (for its closure and
-    toolchain) and the source, `validate` the IR and the binary. A missing required ref, an
+    the phase binds to — `test_contract` needs the interface, `generate` needs the IR,
+    `source_review` the IR and the source, `build` the IR (for its
+    closure and toolchain) and the source, `validate` the IR, the review and the binary. A missing
+    required ref, an
     upstream that is not certified, a dependency with no certified output and an unreadable
     spec file all raise `DerivationInputsUnresolvable`. `resolver` is the evaluation's
     memo of dependency selections (`DerivationResolver`); one is created for `target` when
@@ -3116,6 +3142,35 @@ def phase_derivation_inputs(
             generate_inputs["libraries"] = own_libraries
         return generate_inputs
 
+    if step_token == "source_review":
+        spec = need("spec_ref", spec_ref)
+        source = need("source_ref", source_ref)
+        bundle = repo_root / source / "codegen_bundle.json"
+        try:
+            bundle_hash = _sha256_hex(bundle.read_bytes())
+        except OSError as exc:
+            raise DerivationInputsUnresolvable(
+                f"derivation_inputs_unresolvable: source_review derivation of {node_key}: "
+                f"{bundle} is unreadable ({exc})") from exc
+        review_inputs: dict[str, Any] = {
+            "source": _certified_output_hash(
+                repo_root, repo_root / source / "source_meta.json",
+                what=f"{node_key} generate"),
+            "bundle": bundle_hash,
+            "ir": ir_hash,
+            "spec": {
+                "controlled_spec": _spec_file_hash(repo_root, spec, "controlled_spec.md"),
+                "tests": _spec_file_hash(repo_root, spec, "tests.md"),
+            },
+            "target": {"target_id": target.target_id, "profile": target.sha256},
+            "closure": [{"node_key": nk, "surface": _published_surface(repo_root, nk, resolver)}
+                        for nk in closure_nodes],
+        }
+        own_libraries = _own_library_declarations(repo_root, node_key, spec)
+        if own_libraries is not None:
+            review_inputs["libraries"] = own_libraries
+        return review_inputs
+
     if step_token == "build":
         source = need("source_ref", source_ref)
         build_inputs: dict[str, Any] = {
@@ -3145,11 +3200,15 @@ def phase_derivation_inputs(
         return build_inputs
 
     spec = need("spec_ref", spec_ref)
+    review = need("review_ref", review_ref)
     binary = need("binary_ref", binary_ref)
     inputs: dict[str, Any] = {
         "binary": _certified_output_hash(
             repo_root, repo_root / binary / "binary_meta.json", what=f"{node_key} build"),
         "ir": ir_hash,
+        "source_review": _certified_output_hash(
+            repo_root, repo_root / review / "review_meta.json",
+            what=f"{node_key} source_review"),
         "spec": {"tests": _spec_file_hash(repo_root, spec, "tests.md")},
         # The execution policy `_execute_inproc` imposes: the target it runs for (the launch
         # shape it hands `run_program` is composed from the profile, `tools/host_execution.py`,
@@ -3369,7 +3428,7 @@ def _revocable_stage_meta_path(
 ) -> Path | None:
     """The stage meta a re-derivation of `(node_key, step)` must revoke, resolved from THIS
     orchestration's records — the compile reservation for the ir_id, and
-    `<pipeline_ref>/lineage.json` for the source_id / binary_id / run_id.
+    `<pipeline_ref>/lineage.json` for the source_id / review_ref / binary_id / run_id.
 
     Resolved from the records rather than by re-selecting the latest artifact: a retry is a
     statement about the artifact this run produced, and the latest one under the root may
@@ -3405,10 +3464,14 @@ def _revocable_stage_meta_path(
     lineage = _read_json_or_none(pipe_dir / "lineage.json")
     if not isinstance(lineage, dict):
         return None
-    key = {"generate": "source_id", "build": "binary_id", "validate": "run_id"}[step_token]
+    key = {"generate": "source_id", "source_review": "review_ref", "build": "binary_id",
+           "validate": "run_id"}[step_token]
     stage_id = lineage.get(key)
     if not (isinstance(stage_id, str) and stage_id.strip()):
         return None
+    if step_token == "source_review":
+        # A whole ref: the review a run adopted may lie in another pipeline.
+        return repo_root / _normalize_rel_posix(stage_id) / meta_filename
     if step_token == "validate":
         # `runs/<run_id>/<node_safe>/validate_meta.json`: the run's node dir, the same place
         # `_phase_certified` reads the verdict and `phase_required_outputs` declares the meta.
@@ -3486,7 +3549,7 @@ def _revoke_stage_meta(
 def _certified_by_ref(step: str, detail: dict[str, Any]) -> str:
     """The one id that identifies what a skipped phase adopted, per phase."""
     key = {"compile": "interface_ref", "test_contract": "ir_ref", "generate": "source_id",
-           "build": "binary_id", "validate": "run_id"}[step]
+           "source_review": "review_ref", "build": "binary_id", "validate": "run_id"}[step]
     return str(detail.get(key) or "")
 
 
@@ -3569,6 +3632,7 @@ def check_phase_certified(
         "ir_id": detail.get("ir_id"),
         "pipeline_ref": detail.get("pipeline_ref"),
         "source_id": detail.get("source_id"),
+        "review_ref": detail.get("review_ref"),
         "binary_id": detail.get("binary_id"),
         "run_id": detail.get("run_id"),
         "derivation_key": detail.get("derivation_key"),
@@ -4637,6 +4701,7 @@ WORKFLOW_PHASE_DOC_BY_STEP: dict[str, str] = {
     "compile": "docs/workflow/phases/phase_01_compile.md",
     "test_contract": "docs/workflow/phases/phase_01_test_contract.md",
     "generate": "docs/workflow/phases/phase_02_generate.md",
+    "source_review": "docs/workflow/phases/phase_02_source_review.md",
     "build": "docs/workflow/phases/phase_03_build.md",
     "validate": "docs/workflow/phases/phase_04_validate.md",
 }
@@ -5402,6 +5467,7 @@ STEP_REQUIRED_CHILD_AGENT: dict[str, str] = {
     "compile": "step",
     "test_contract": "substep",
     "generate": "substep",
+    "source_review": "substep",
     "build": "step",
     "validate": "substep",
 }
@@ -5498,6 +5564,7 @@ STEP_KEYS_FOR_NODE_STATE: tuple[str, ...] = (
     "compile",
     "test_contract",
     "generate",
+    "source_review",
     "build",
     "validate",
 )
@@ -8211,11 +8278,12 @@ _PROMPT_TEMPLATE_FILES = {
     # output contract verbatim, each document a seed file of its tree, and one output document
     # at the tree root. One repair turn for them.
     "workshop test_contract.verify": "workshop_test_contract_verify.txt",
-    "workshop generate.verify": "workshop_generate_verify.txt",
-    "workshop generate.verify.harness": "workshop_generate_verify_harness.txt",
+    "workshop source_review.verify": "workshop_source_review_verify.txt",
+    "workshop source_review.verify.harness": "workshop_source_review_verify_harness.txt",
     "workshop verdict repair": "workshop_verdict_repair.txt",
     # The escalate diagnostician as a READING workshop leaf (issue #534 PR-J4-a): one template,
-    # four (step, substep) keys, because the pair is what the renderer looks up and the prompt
+    # one (step, substep) key per escalatable phase, because the pair is what the renderer looks up
+    # and the prompt
     # does not vary with the failed phase (the phase is a field of the diagnosis document, seeded
     # as `diagnosis.json`). One output document (`directive.json`), one launch, no repair turn.
     **{f"workshop {step}.{substep}": "workshop_escalate_diagnose.txt"
@@ -8619,7 +8687,7 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
     ("generate", "generate"): ("harness_capabilities", "target_profile",
                                "ir_document", "controlled_spec_document",
                                "tests_document", "runner_document"),
-    ("generate", "verify"): ("controlled_spec_document", "tests_document",
+    ("source_review", "verify"): ("controlled_spec_document", "tests_document",
                              "target_profile", "severity_rubric_document",
                              "bundle_document"),
     # The escalate diagnostician, one pair per escalatable phase. Its whole closed context is
@@ -8658,10 +8726,11 @@ PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE: dict[tuple[str, str, str], tuple[str, ...]]
                                           "gate_guards_document"),
     # Its reviewer: the default generate reviewer's documents and the runner-output contract (a
     # harness bundle carries the executable entry itself).
-    ("generate", "verify", "harness"): ("controlled_spec_document", "tests_document",
-                                        "ir_document", "target_profile",
-                                        "runner_output_contract_document",
-                                        "severity_rubric_document", "bundle_document"),
+    ("source_review", "verify", "harness"): ("controlled_spec_document", "tests_document",
+                                             "ir_document", "target_profile",
+                                             "runner_output_contract_document",
+                                             "severity_rubric_document",
+                                             "bundle_document"),
 }
 
 
@@ -8942,7 +9011,7 @@ def _render_leaf_launch_prompt(request_payload: dict[str, Any]) -> str:
 # its document says. A first attempt at one persona-neutral sentence was measured to make two
 # reviewer routes WORSE than saying nothing, which is why this is a slot.
 PURE_VERDICT_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("generate", "verify"), ("test_contract", "verify"),
+    ("source_review", "verify"), ("test_contract", "verify"),
 })
 
 #: The `<repair_scope>` text. States the invariant in BOTH directions, because either side of it
@@ -10242,7 +10311,8 @@ def _validate_orchestration_completion_for_pass(
 _STEP_META_FILENAME = STAGE_META_FILENAME_BY_STEP
 
 STEP_REQUIRED_VALIDATION_STAGES: dict[str, frozenset[str]] = {
-    # Compile has none: its document is the host's, and no validator stage checks it.
+    # Compile and SourceReview have none: no validator stage checks the host's interface document
+    # or the reviewer's verdict.
     "test_contract": frozenset({"test_contract"}),
     # Generate accepts only `post_generate` (the validator stage that
     # checks generation outputs). `post_build` is Build's
@@ -10456,7 +10526,11 @@ def _validate_step_result_payload(
         substep_record = run_records[substep_run_id]
         launch_req = _read_launch_request_payload(
             repo_root, orchestration_id, agent_run_id=substep_run_id)
-        if isinstance(launch_req, dict) and _leaf_contract_is_host_rendered_request(launch_req):
+        # So is a Generate whose first attempt is the host's re-measurement: no leaf at all, and
+        # the host writes the sources from the earlier bundle.
+        if isinstance(launch_req, dict) and (
+                _leaf_contract_is_host_rendered_request(launch_req)
+                or launch_req.get("remeasured_from")):
             phase_is_pure = True
             continue
         output_refs = substep_record.get("output_refs")
@@ -14550,7 +14624,8 @@ def main(argv: list[str] | None = None) -> int:
         help=_NODE_KEY_HELP,
     )
     launch_check_parser.add_argument("--step", required=True,
-                                     help="Workflow step name: compile, test_contract, generate, build, validate, etc.")
+                                     help="Workflow step name: compile, test_contract, generate, "
+                                          "source_review, build, validate, etc.")
     launch_check_parser.add_argument("--backend", default="claude",
                                      choices=sorted(SUPPORTED_BACKENDS))
 

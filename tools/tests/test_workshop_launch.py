@@ -535,8 +535,8 @@ class WorkshopRecordLaunchTests(_Env):
         with self.assertRaises(ValueError) as ctx:
             ort._validate_launch_request_payload(req)
         self.assertIn("leaf_mode=workshop is only valid for (build, diagnose), "
-                      "(generate, diagnose), (generate, generate), (generate, verify), "
-                      "(test_contract, diagnose), (test_contract, generate), (test_contract, verify), "
+                      "(generate, diagnose), (generate, generate), "
+                      "(source_review, diagnose), (source_review, verify), (test_contract, diagnose), (test_contract, generate), (test_contract, verify), "
                       "(validate, diagnose);", str(ctx.exception))
 
     def test_a_workshop_diagnose_request_is_a_reading_launch(self) -> None:
@@ -676,7 +676,7 @@ class LeafCommandTests(unittest.TestCase):
         PR-J4-b the second half was a PURE entry given one)."""
         with self.assertRaises(ValueError):
             wc.Conductor.leaf_command(self.c, self.entry, session_id="s")
-        reader = self.c.entry_for("generate", "verify")
+        reader = self.c.entry_for("source_review", "verify")
         with self.assertRaises(ValueError):
             wc.Conductor.leaf_command(self.c, reader, session_id="s", mcp_config_json=self.mcp,
                                       reading=True)
@@ -689,8 +689,8 @@ class LeafCommandTests(unittest.TestCase):
                          [{"server": "wrapper", "url": "http://127.0.0.1:4242/mcp"}])
         self.assertEqual(surface["claude_tools"], ["Read,Write,Edit,Glob,Grep"])
         reader = wc.Conductor._launch_setting_surface(
-            self.c, "child", {"step": "generate", "substep": "verify"},
-            self.c.entry_for("generate", "verify"))
+            self.c, "child", {"step": "source_review", "substep": "verify"},
+            self.c.entry_for("source_review", "verify"))
         self.assertNotIn("claude_mcp_config", reader)
 
     def test_a_command_prefix_carrying_its_own_mcp_config_is_recorded_as_before(self) -> None:
@@ -706,9 +706,9 @@ class LeafCommandTests(unittest.TestCase):
         c = _PureFakeConductor(repo_root=self.repo, orchestration_id="o",
                                orchestration_agent_run_id="orch", env={},
                                llm_config=lc.load_llm_config(cfg))
-        entry = c.entry_for("generate", "verify")
+        entry = c.entry_for("source_review", "verify")
         self.assertEqual(wc.Conductor._launch_setting_surface(
-            c, "child", {"step": "generate", "substep": "verify"}, entry),
+            c, "child", {"step": "source_review", "substep": "verify"}, entry),
             {"claude_tools": [",".join(leaf_contract.WORKSHOP_FILE_TOOLS)]})
 
     def test_record_launch_passes_the_lineage_only_when_given(self) -> None:
@@ -749,7 +749,7 @@ class SpawnTimeoutTests(unittest.TestCase):
             c.emit = lambda name, **f: events.append((name, f))  # type: ignore[assignment]
             c._sandboxed_argv = lambda argv, *a: argv  # type: ignore[assignment]
             c.leaf_command = lambda *a, **k: ["sleep", "60"]  # type: ignore[assignment]
-            entry = c.entry_for("generate", "verify")
+            entry = c.entry_for("source_review", "verify")
             with mock.patch.dict(os.environ, {"SPEC2SCIENCE_LEAF_TIMEOUT_SECONDS": "3600"}):
                 result = wc.Conductor.spawn_leaf(
                     c, "", {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, entry,
@@ -780,7 +780,7 @@ class SpawnTimeoutTests(unittest.TestCase):
             t0 = time.monotonic()
             result = wc.Conductor.spawn_leaf(
                 c, "", {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-                c.entry_for("generate", "verify"), child_arid="child", cancel_event=cancel)
+                c.entry_for("source_review", "verify"), child_arid="child", cancel_event=cancel)
             self.assertLess(time.monotonic() - t0, 30)
             self.assertNotEqual(result.returncode, 0)
             self.assertTrue(result.stderr.endswith(wc.LEAF_CANCELLED_MARKER), result.stderr)
@@ -792,7 +792,7 @@ class SpawnTimeoutTests(unittest.TestCase):
             c = self._claude_conductor(Path(tmp), ["sh", "-c", "echo out; exit 3"])
             result = wc.Conductor.spawn_leaf(
                 c, "", {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-                c.entry_for("generate", "verify"), child_arid="child",
+                c.entry_for("source_review", "verify"), child_arid="child",
                 cancel_event=threading.Event())
             self.assertEqual((result.returncode, result.stdout.strip()), (3, "out"))
             self.assertNotIn(wc.LEAF_CANCELLED_MARKER, result.stderr)
@@ -835,7 +835,7 @@ class SpawnTimeoutTests(unittest.TestCase):
             t0 = time.monotonic()
             result = wc.Conductor.spawn_leaf(
                 c, "", {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-                c.entry_for("generate", "verify"), child_arid="child", cancel_event=cancel)
+                c.entry_for("source_review", "verify"), child_arid="child", cancel_event=cancel)
             self.assertLess(time.monotonic() - t0, 30)
             self.assertIn('\\"ended\\": true', result.stdout)
             self.assertTrue(result.stderr.endswith(wc.LEAF_CANCELLED_MARKER), result.stderr)
@@ -851,7 +851,7 @@ class SpawnTimeoutTests(unittest.TestCase):
             threading.Timer(0.5, cancel.set).start()
             result = wc.Conductor.spawn_leaf(
                 c, "", {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-                c.entry_for("generate", "verify"), child_arid="child", cancel_event=cancel)
+                c.entry_for("source_review", "verify"), child_arid="child", cancel_event=cancel)
             self.assertEqual(result.returncode, 1)
             self.assertEqual(result.stdout.strip(), "ANSWERED")  # the trap ran and exited 0
             self.assertTrue(result.stderr.endswith(wc.LEAF_CANCELLED_MARKER))
@@ -864,7 +864,7 @@ class SpawnTimeoutTests(unittest.TestCase):
             c = self._claude_conductor(Path(tmp), ["sleep", "60"])
             result = wc.Conductor.spawn_leaf(
                 c, "", {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-                c.entry_for("generate", "verify"), child_arid="child",
+                c.entry_for("source_review", "verify"), child_arid="child",
                 timeout_seconds=1, timeout_name="lineage_timeout_s",
                 cancel_event=threading.Event())
             self.assertIn("leaf exceeded lineage_timeout_s=1", result.stderr)
@@ -883,7 +883,7 @@ class SpawnTimeoutTests(unittest.TestCase):
 
             with mock.patch.object(wc, "_wait_for_leaf_exit", spy):
                 wc.Conductor.spawn_leaf(c, "", {"PATH": os.environ.get("PATH", "")},
-                                        c.entry_for("generate", "verify"), child_arid="child",
+                                        c.entry_for("source_review", "verify"), child_arid="child",
                                         timeout_seconds=10 ** 12)
             self.assertLessEqual(seen[0], wc.LEAF_TIMEOUT_MAX_SECONDS)
 
@@ -959,13 +959,14 @@ class WorkshopLaunchRecordTests(unittest.TestCase):
             repo = Path(tmp)
             launches = repo / "workspace" / "orchestrations" / "o" / "launches"
             launches.mkdir(parents=True)
-            for arid, mode, substep in (("a", "workshop", "generate"), ("b", "pure", "verify"),
-                                        ("c", "agentic", "judge")):
+            for arid, mode, step, substep in (
+                    ("a", "workshop", "generate", "generate"),
+                    ("b", "pure", "source_review", "verify"),
+                    ("c", "agentic", "validate", "judge")):
                 (launches / f"{arid}.request.json").write_text(json.dumps(
-                    {"leaf_mode": mode, "step": "validate" if arid == "c" else "generate",
-                     "substep": substep}), encoding="utf-8")
+                    {"leaf_mode": mode, "step": step, "substep": substep}), encoding="utf-8")
             self.assertEqual(ao._pure_leaf_keys_that_ran(repo, "o"),
-                             frozenset({"generate.generate", "generate.verify"}))
+                             frozenset({"generate.generate", "source_review.verify"}))
 
 class WorkshopSpawnArgvTests(unittest.TestCase):
     """`spawn_leaf` launches the workshop argv: the endpoint it is handed reaches `leaf_command`."""

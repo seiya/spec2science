@@ -1116,7 +1116,7 @@ def _validate_problem_model_dependency_dataflow(
     approximation attempted here either false-rejected physically-correct code (a dependency result
     reaching intent(out) through a call chain) or failed open (a required source merely co-passed to
     an unrelated call, or fed to a call whose write is later overwritten). No gate holds it. Since
-    issue #724 PR-3 the ``Generate.verify`` reviewer reads ``controlled_spec.md`` and not the IR,
+    issue #724 PR-3 the ``SourceReview.verify`` reviewer reads ``controlled_spec.md`` and not the IR,
     so it holds an unreached input only where it leaves a returned value wrong against the spec;
     the runtime (``Validate``) holds it on the tested cases. Check 1 below (a
     dependency RESULT reaching intent(out)) is assignment-only, sound, and kept.
@@ -1173,7 +1173,7 @@ def _validate_problem_model_dependency_dataflow(
     operation's per-argument intents from its published interface, and reaching-definitions
     over statement order. `TODO.md` carried that pass in the entry for the `required_sources`
     reachability check, which issue #737 retired with the list it read, so this note is (c)'s
-    only record. That reachability has no holder as such: the spec-relative `Generate.verify`
+    only record. That reachability has no holder as such: the spec-relative `SourceReview.verify`
     review and the runtime hold only a returned value it leaves wrong. The gfortran debug dump is not that pass's input: measured
     2026-08-12, `-fdump-fortran-original` differs between gfortran 12.4.0 and 14.2.0 on 27 of
     319 analysable files overall, the `code:` section included, while its `procedure name =` /
@@ -1187,7 +1187,7 @@ def _validate_problem_model_dependency_dataflow(
     (`if (.false.) then / y = scratch / end if`, measured 0 violations at the same commit), and
     every spelling that names the dead procedure — `if (.false.) call dead()`, and `p => dead`
     for a pointer never called. Each needs control flow, the same flow-sensitive pass as
-    (c); meanwhile the spec-relative `Generate.verify` review and the runtime hold them only
+    (c); meanwhile the spec-relative `SourceReview.verify` review and the runtime hold them only
     where they leave a returned value wrong.
 
     Residue (c) above is the one with a named instance: the

@@ -55,7 +55,8 @@ from tools.leaf_contract import (
 _NODE = "problem/shallow_water2d@0.3.0"
 _NODE_SAFE = "problem__shallow_water2d__0.3.0"
 #: How the documents spell a phase whose token this file holds.
-_PHASE_LABEL = {"test_contract": "TestContract", "generate": "Generate"}
+_PHASE_LABEL = {"test_contract": "TestContract", "generate": "Generate",
+                "source_review": "SourceReview"}
 _IR_REF = f"workspace/ir/{_NODE_SAFE}/shallow-water2d_20260415_001"
 _PIPE_REF = f"workspace/pipelines/{_NODE_SAFE}/{TARGET_ID}/shallow-water2d_20260415_001"
 _DEP_REF = f"{_IR_REF}/spec.ir.yaml"
@@ -127,7 +128,7 @@ def _pure_context_for(step: str, substep: str) -> dict[str, str]:
         ("test_contract", "generate"): _pure_test_contract_context,
         ("test_contract", "verify"): _pure_test_contract_verify_context,
         ("generate", "generate"): _pure_generate_context,
-        ("generate", "verify"): _pure_verify_context,
+        ("source_review", "verify"): _pure_verify_context,
     }[(step, substep)]()
 
 
@@ -156,6 +157,7 @@ def _pure_verify_context() -> dict[str, str]:
 
 def _pure_request(substep: str = "generate", **overrides) -> dict[str, object]:
     ctx = _pure_generate_context() if substep == "generate" else _pure_verify_context()
+    step = "source_review" if substep == "verify" else "generate"
     req: dict[str, object] = {
         "leaf_mode": "pure",
         # The target language the generate templates are composed for (issue #289).
@@ -166,9 +168,9 @@ def _pure_request(substep: str = "generate", **overrides) -> dict[str, object]:
         # record-launch refuses a role that disagrees with `STEP_REQUIRED_CHILD_AGENT`. The
         # step below is a default a caller overrides, so a fixed "substep" was correct only
         # while no caller passed `step="build"` — the diagnose pairs do.
-        "agent_role": wc.child_agent_role(str(overrides.get("step", "generate"))),
+        "agent_role": wc.child_agent_role(str(overrides.get("step", step))),
         "node_key": _NODE,
-        "step": "generate",
+        "step": step,
         "substep": substep,
         "orchestration_id": "orch_001",
         "agent_run_id": "ar_pure_child_001",
@@ -404,15 +406,17 @@ class PurePayloadValidationTests(unittest.TestCase):
         transport does not cannot be launched; the reverse renders a template against a layer
         that would refuse it.
 
-        Every declared shape is a `generate` pair's: `test_contract.generate`'s `verification` part
+        Every declared shape is a `generate` or a `source_review` pair's: `test_contract.generate`'s
+        `verification` part
         (issue #526), the one shape without a bundle, went with the part split in issue #534
         PR-J4-b, so no other step declares one."""
         import tools.codegen_bundle as cb
         by_step: dict[str, set[str]] = {}
         for step, _substep, shape in ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE:
             by_step.setdefault(step, set()).add(shape)
-        self.assertEqual(set(by_step), {"generate"})
-        self.assertEqual(by_step["generate"], set(cb.BUNDLE_SHAPES) - {"m3c"})
+        self.assertEqual(set(by_step), {"generate", "source_review"})
+        for step in sorted(by_step):
+            self.assertEqual(by_step[step], set(cb.BUNDLE_SHAPES) - {"m3c"}, step)
         self.assertEqual(ort.PURE_LAUNCH_SHAPES, frozenset(set().union(*by_step.values())))
 
     def test_every_shape_triple_has_a_template(self) -> None:
@@ -520,7 +524,7 @@ class PurePayloadValidationTests(unittest.TestCase):
         # handler) rather than through the pure-specific helper, which is the layer a launch
         # actually traverses. (Issue #142's fifth key, the checks contract, went with issue #589;
         # its row's subject is every required key.)
-        for key in ort.PURE_CONTEXT_REQUIRED_KEYS[("generate", "verify")]:
+        for key in ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")]:
             with self.subTest(key=key):
                 req = _workshop_request("verify")
                 ctx = dict(req["pure_context"])  # type: ignore[arg-type]
@@ -854,7 +858,7 @@ class PureRenderTests(unittest.TestCase):
         prompt = ort.prepare_launch_request_payload(
             _workshop_request("verify"))["launch_prompt_full"]
         self.assertIn(
-            "**Severity rubric (`docs/workflow/phases/phase_02_generate.md` §2-2, seeded):",
+            "**Severity rubric (`docs/workflow/phases/phase_02_source_review.md` §2-2, seeded):",
             prompt)
         self.assertIn("the value names the repair the finding calls for, never the weight of "
                       "its consequence", prompt)
@@ -887,7 +891,7 @@ class PureRenderTests(unittest.TestCase):
     # sentence that PRECEDES the pointer on the same line and is byte-identical in the wording
     # this issue refuses (`spec2science-enforcement-change` rule 3-a, trap 1), and the `step`s whose
     # rubric that line must reach. The rubric is defined once PER PHASE — `compile` in phase_01
-    # §1-2 (issue #148), `generate` in phase_02 §2-2 (issue #143); these sites carry a pointer
+    # §1-2 (issue #148), `source_review` in phase_02 §2-2 (issue #143); these sites carry a pointer
     # only, so what is coupled is that a reader who meets the routing can reach the rule for
     # choosing the value. A statement that does not scope itself to one phase must reach BOTH:
     # the conductor's routing is phase-independent, so a reader of the routing does not know
@@ -898,18 +902,19 @@ class PureRenderTests(unittest.TestCase):
     # because what makes a sentence a statement of the routing is not readable from the text.
     _RUBRIC_POINTER_SURFACES = (
         ("docs/workflow/WORKFLOW_CORE.md", "A `minor` finding is never left unaddressed",
-         ("test_contract", "generate")),
+         ("test_contract", "source_review")),
         ("docs/GLOSSARY.md", "The 3 values `minor` / `major` / `critical` are used.",
-         ("test_contract", "generate")),
+         ("test_contract", "source_review")),
         ("docs/ORCHESTRATION.md", "The conductor routes a verify finding by `issue_severity`",
-         ("test_contract", "generate")),
+         ("test_contract", "source_review")),
     )
     # Where each phase's rubric lives. The DOCUMENT is `_RUBRIC_DOC_BY_STEP` below (derived from
-    # the code's own step -> phase-doc map for `generate`, `spec2science-enforcement-change` rule
+    # the code's own step -> phase-doc map for `source_review`, `spec2science-enforcement-change`
+    # rule
     # 3-a; the compile reviewer's part by name since issue #750 PR-3); only the section number is
     # spelled here, having no representation in the code, and
     # `test_each_rubric_section_number_is_a_heading_of_its_phase_doc` holds it to the heading.
-    _RUBRIC_SECTION_BY_STEP = {"test_contract": "§1-2", "generate": "§2-2"}
+    _RUBRIC_SECTION_BY_STEP = {"test_contract": "§1-2", "source_review": "§2-2"}
     # The document each phase's rubric (and its verify substep section) is in. `generate`'s is
     # the code's own step -> phase-doc map, as above. `compile`'s is the reviewer's part of the
     # four-file compile contract since issue #750 PR-3 split `phase_01_compile.md`: §1-2 and its
@@ -918,7 +923,7 @@ class PureRenderTests(unittest.TestCase):
     # file the producer is seeded.
     _RUBRIC_DOC_BY_STEP: ClassVar[dict[str, str]] = {
         "test_contract": "docs/workflow/phases/phase_01_test_contract_verify.md",
-        "generate": ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"],
+        "source_review": ort.WORKFLOW_PHASE_DOC_BY_STEP["source_review"],
     }
     # phase_01 §1-2's rubric, pinned by DIGEST — a review gate, not a pattern.
     #
@@ -947,7 +952,7 @@ class PureRenderTests(unittest.TestCase):
     # `c27007d` in this file. Its only remaining guard was the pure-prompt drift digest, whose
     # remedy line says "bump `LEAF_PROMPT_CONTRACT_VERSION`" — which is exactly what a
     # maintainer making an intentional documentation edit does, a trap
-    # `_generate_verify_severity_rubric_section`'s own docstring warns about in those words.
+    # `_source_review_severity_rubric_section`'s own docstring warns about in those words.
     #
     # DISCLOSED, because it is a grade demotion and not an equivalence: a digest is a REVIEW
     # GATE, not a machine guarantee. The failure prints the new digest, and pasting it back is
@@ -1025,7 +1030,9 @@ class PureRenderTests(unittest.TestCase):
         #     contract (a section of the main file, which the reviewer is not seeded). READ
         #     against 1-9: every bullet, both tie-breaks and the phase_02 §2-2 pointer are
         #     byte-identical; no value moved.
-        "test_contract": "972539253c7bd7fe358343232573549a14b3b330c2622c56ef1def994a2bbcd7",
+        #   - issue #816 W-2a, test_contract: the lead names the source review's document and
+        #     substep by their new names. READ against 1-9: no value moved.
+        "test_contract": "19a79a878e2c8908852b27afe6f244bd575918f13a6264e2f4bc894317c182e2",
         #   - issue #589 PR-1b, generate only: the `major` case "`spec.ir.yaml` contradicts the
         #     checks-module contract" and the bullet about a claim the contract overrules go with
         #     the module. READ: the axis, the tie-breaks and the pointer are byte-identical, the
@@ -1066,7 +1073,7 @@ class PureRenderTests(unittest.TestCase):
         #     math, an IR defect); `minor`'s "a missing or added result-changing operation" is
         #     a code defect against stated math, not missing math. The bullet's last sentence
         #     names "the contradiction or the missing math". (2), (4)-(7) unchanged.
-        "generate": "737dbc07f3b84860ce20503a9d0e8ece6eccc191b6e3c5a8f1eced0ea4596b1f",
+        "source_review": "737dbc07f3b84860ce20503a9d0e8ece6eccc191b6e3c5a8f1eced0ea4596b1f",
     }
 
     def test_each_rubric_section_number_is_a_heading_of_its_phase_doc(self) -> None:
@@ -1131,9 +1138,9 @@ class PureRenderTests(unittest.TestCase):
         # and `assertTrue(steps, …)` pinned only non-emptiness.
         self.assertEqual(
             {(rel, steps) for rel, _s, steps in self._RUBRIC_POINTER_SURFACES},
-            {("docs/workflow/WORKFLOW_CORE.md", ("test_contract", "generate")),
-             ("docs/GLOSSARY.md", ("test_contract", "generate")),
-             ("docs/ORCHESTRATION.md", ("test_contract", "generate")),
+            {("docs/workflow/WORKFLOW_CORE.md", ("test_contract", "source_review")),
+             ("docs/GLOSSARY.md", ("test_contract", "source_review")),
+             ("docs/ORCHESTRATION.md", ("test_contract", "source_review")),
              },
             "a surface was dropped, or the phases its routing line must reach were narrowed. "
             "Every statement of the routing must reach BOTH rubrics, because a reader of the "
@@ -1223,8 +1230,8 @@ class PureRenderTests(unittest.TestCase):
     # left the suite green, so a renamed context key would leave three contracts — one of them
     # read by the AGENTIC verify leaf — describing a document that no longer arrives.
     _PROVENANCE_SURFACES = (
-        ("docs/workflow/phases/phase_02_generate.md", "\n## Generate-executor",
-         "\n## I/O contract"),
+        ("docs/workflow/phases/phase_02_source_review.md", "\n## substep details",
+         "\n## On-failure behavior"),
         ("docs/workflow/LAUNCH_PROMPT_REFERENCE.md",
          "\n#### Launch-request context documents and fragments", "\n#### Additional contract on"),
         ("docs/AGENT_SKILLS.md", "\n## Requirements", "\n## Responsibility-decision flow"),
@@ -1240,7 +1247,7 @@ class PureRenderTests(unittest.TestCase):
         three documents together. Each reader is bounded to its section and both bounds are
         self-tested. SAMPLED: nothing about what the sentences SAY about those documents.
         """
-        keys = ort.PURE_CONTEXT_REQUIRED_KEYS[("generate", "verify")]
+        keys = ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")]
         named = tuple(k for k in ("severity_rubric_document",) if k in keys)
         self.assertEqual(len(named), 1,
                          "the host-sliced document must still be a declared context key, or "
@@ -1277,7 +1284,7 @@ class PureRenderTests(unittest.TestCase):
         """
         repo_root = Path(ort.__file__).resolve().parents[1]
         doc = (repo_root / "docs" / "workflow" / "phases"
-               / "phase_02_generate.md").read_text(encoding="utf-8")
+               / "phase_02_source_review.md").read_text(encoding="utf-8")
         marker = "**Editing note.**"
         self.assertEqual(doc.count(marker), 1,
                          "§2-2 must carry exactly one editing note; without it an editor "
@@ -1294,7 +1301,7 @@ class PureRenderTests(unittest.TestCase):
                          "the editing note must be ONE paragraph — this check reads the "
                          "paragraph that follows the marker, so anything after a blank line is "
                          "invisible to it and to the reader who stops at the first paragraph")
-        rubric = wc._generate_verify_severity_rubric_section(doc)
+        rubric = wc._source_review_severity_rubric_section(doc)
         self.assertNotIn(marker, rubric,
                          "the editing note is INSIDE the slice, so the reviewer is being handed "
                          "instructions written for a document editor")
@@ -1304,11 +1311,11 @@ class PureRenderTests(unittest.TestCase):
                       "\"last revised\" while telling the editor the OPPOSITE — that subsections "
                       "may be appended freely — so the phrase is pinned, not the token")
         sources = {
-            "_generate_verify_severity_rubric_section": "workflow_conductor.py",
+            "_source_review_severity_rubric_section": "workflow_conductor.py",
             "pure_context_assembly_failed": "workflow_conductor.py",
             "LEAF_PROMPT_CONTRACT_VERSION": "leaf_contract.py",
-            "GENERATE_VERIFY_CONTRACT_VERSION": "leaf_contract.py",
-            "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION": "leaf_contract.py",
+            "SOURCE_REVIEW_CONTRACT_VERSION": "leaf_contract.py",
+            "SOURCE_REVIEW_HARNESS_CONTRACT_VERSION": "leaf_contract.py",
         }
         for name, module in sources.items():
             self.assertIn(name, note,
@@ -1360,7 +1367,7 @@ class PureRenderTests(unittest.TestCase):
                 fh.write(json.dumps({
                     "agent_run_id": arid, "agent_role": "substep",
                     "node_key": "problem/shallow_water2d@0.3.0",
-                    "step": "generate", "substep": "verify", "status": "fail",
+                    "step": "source_review", "substep": "verify", "status": "fail",
                     "started_at": "2026-09-03T00:00:00Z",
                     "finished_at": "2026-09-03T00:01:00Z",
                 }) + "\n")
@@ -1389,7 +1396,7 @@ class PureRenderTests(unittest.TestCase):
 
         Both rubrics are the LAST subsection of their verify substep section, so one slicer cuts
         either. The slicer is named and messaged for phase_02
-        (`wc._generate_verify_severity_rubric_section`) because only that slice is a pure-leaf
+        (`wc._source_review_severity_rubric_section`) because only that slice is a pure-leaf
         INPUT — `TestContract.verify` is seeded the whole of its part of the compile contract,
         `phase_01_test_contract_verify.md` (issue #750 PR-3; `phase_01_test_contract.md` whole before it),
         so nothing is sliced for it in production, and renaming the slicer would reach the phase_02 §2-2 editing note
@@ -1400,7 +1407,7 @@ class PureRenderTests(unittest.TestCase):
         rel = cls._RUBRIC_DOC_BY_STEP[step]
         text = (repo_root / rel).read_text(encoding="utf-8")
         try:
-            return wc._generate_verify_severity_rubric_section(text)
+            return wc._source_review_severity_rubric_section(text)
         except ValueError as exc:
             section = cls._RUBRIC_SECTION_BY_STEP[step]
             raise AssertionError(
@@ -1409,7 +1416,7 @@ class PureRenderTests(unittest.TestCase):
                 f"`## On-failure behavior` — and a subsection appended AFTER it is what breaks "
                 f"this. Move the new subsection above the rubric, or the rubric to the end of "
                 f"{section}. Verbatim from the shared slicer, whose wording is phase_02's "
-                f"because only that slice is a pure-leaf input — read `phase_02_generate.md` as "
+                f"because only that slice is a pure-leaf input — read `phase_02_source_review.md` as "
                 f"{rel} and `\u00a72-2` as {section} in it: {exc}"
             ) from exc
 
@@ -1429,6 +1436,7 @@ class PureRenderTests(unittest.TestCase):
     # transport, and its one allowlisted routing line went with it.
     _SEVERITY_ASSIGNMENT_SURFACES = (
         ("docs/workflow/phases/phase_02_generate.md", None, None),
+        ("docs/workflow/phases/phase_02_source_review.md", None, None),
         ("docs/workflow/phases/phase_01_test_contract.md", None, None),
         ("docs/workflow/phases/phase_01_test_contract_ir_schema.md", None, None),
         ("docs/workflow/phases/phase_01_test_contract_gates.md", None, None),
@@ -1447,15 +1455,15 @@ class PureRenderTests(unittest.TestCase):
         # Issue #534 step 3: the reading kind's templates, which carry the reviewers' rules —
         # the severity rubric's consumers among them.
         ("tools/prompt_templates/workshop_test_contract_verify.txt", None, None),
-        ("tools/prompt_templates/workshop_generate_verify.txt", None, None),
-        ("tools/prompt_templates/workshop_generate_verify_harness.txt", None, None),
+        ("tools/prompt_templates/workshop_source_review_verify.txt", None, None),
+        ("tools/prompt_templates/workshop_source_review_verify_harness.txt", None, None),
         ("tools/prompt_templates/workshop_verdict_repair.txt", None, None),
         # Issue #289 (R4-b PR-2): the generate templates' language rules moved into fragment
         # files the host composes into them, so each fragment file is a leaf-read template
         # surface of its own — a severity spelled in one reaches the leaf exactly as one spelled
         # in the template did.
         ("tools/prompt_templates/backends/language/fortran/generate_generate.txt", None, None),
-        ("tools/prompt_templates/backends/language/fortran/generate_verify.txt", None, None),
+        ("tools/prompt_templates/backends/language/fortran/source_review_verify.txt", None, None),
         ("tools/prompt_templates/backends/language/fortran/generate_generate_harness.txt",
          None, None),
         # Issue #289 (R4-b PR-2): the gate guards (the `harness` producer's seed, in the language's
@@ -1471,23 +1479,23 @@ class PureRenderTests(unittest.TestCase):
         ("docs/backends/language/cuda_cpp/RUNNER_OUTPUT.md", None, None),
         ("tools/prompt_templates/backends/language/cuda_cpp/generate_generate_harness.txt",
          None, None),
-        ("tools/prompt_templates/backends/language/cuda_cpp/generate_verify_harness.txt",
+        ("tools/prompt_templates/backends/language/cuda_cpp/source_review_verify_harness.txt",
          None, None),
         # Issue #289 (R4-b PR-6): the physics fragment files of the second language, which a
         # `cuda_cpp` component / problem node's producer and reviewer are handed.
         ("tools/prompt_templates/backends/language/cuda_cpp/generate_generate.txt", None, None),
-        ("tools/prompt_templates/backends/language/cuda_cpp/generate_verify.txt", None, None),
+        ("tools/prompt_templates/backends/language/cuda_cpp/source_review_verify.txt", None, None),
         # Issue #316 (R4-c PR-2): the parallel model's fragment files, composed after the
         # language's into the physics producer's and reviewer's templates.
         ("tools/prompt_templates/backends/parallel/openmp/generate_generate.txt", None, None),
-        ("tools/prompt_templates/backends/parallel/openmp/generate_verify.txt", None, None),
+        ("tools/prompt_templates/backends/parallel/openmp/source_review_verify.txt", None, None),
         # Issue #316 (R4-c PR-4): the MPI model's, composed the same way.
         ("tools/prompt_templates/backends/parallel/mpi/generate_generate.txt", None, None),
-        ("tools/prompt_templates/backends/parallel/mpi/generate_verify.txt", None, None),
+        ("tools/prompt_templates/backends/parallel/mpi/source_review_verify.txt", None, None),
         # Issue #700: the lead a combination's members' fragments are composed under.
         ("tools/prompt_templates/parallel_combination/generate_generate.txt", None, None),
-        ("tools/prompt_templates/parallel_combination/generate_verify.txt", None, None),
-        ("tools/prompt_templates/backends/language/fortran/generate_verify_harness.txt",
+        ("tools/prompt_templates/parallel_combination/source_review_verify.txt", None, None),
+        ("tools/prompt_templates/backends/language/fortran/source_review_verify_harness.txt",
          None, None),
         # Round 5 found the tuple short of its own docstring twice over.
         # `RUNNER_OUTPUT_CONTRACT.md` is force-read by every non-M3c `generate` leaf, and
@@ -1615,8 +1623,10 @@ class PureRenderTests(unittest.TestCase):
         # `phase_01_test_contract_ir_schema.md`, the parts the split moved them to. READ: file names
         # only; nothing assigned.
         # Re-keyed for issue #816 (W-1): the phase is `TestContract`. READ: nothing assigned.
+        # (W-2a): the review is `SourceReview`, whose `fail` revoked the source, and the line says
+        # how the resume then runs per grade. READ: still routing; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #827244eb8b95"),
+         " #5c0c46ce4de2"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
@@ -1634,8 +1644,9 @@ class PureRenderTests(unittest.TestCase):
         # harness reviewer is seeded the IR) where it named `ir_inconsistency`, which is
         # deleted. READ: it routes a value the rubric chose; nothing assigned.
         # Re-keyed for issue #816, which renamed the phase (`Compile` is `TestContract` there).
+        # (W-2a): the review is `SourceReview.verify`. READ: same.
         ("docs/RUNBOOK.md: - Cross-phase `TestContract` re-derivation of an already-`ce"
-         " #43e11d19217b"),
+         " #8bf80d859935"),
         # Issue #724 PR-3 (2026-11-26): the §3 attribution table's `Generate` verification row
         # says which phase a `major` names (the spec when `controlled_spec.md` and `tests.md`
         # contradict, `TestContract` when the harness reviewer names the IR). READ: it attributes a
@@ -1644,8 +1655,9 @@ class PureRenderTests(unittest.TestCase):
         # IR's surface, cases or predicates for "the IR" (#756), and again (round 3) when its
         # `Spec` route took a spec that states nowhere an operation's defining math. READ:
         # still attributes a value the rubric chose to its repair phase; nothing assigned.
-        ("docs/RUNBOOK.md: | Generate verification fail (the source disagrees with what"
-         " #d33486dc3ee9"),
+        # Re-keyed for issue #816 (W-2a): the row is `SourceReview`'s. READ: same.
+        ("docs/RUNBOOK.md: | SourceReview fail (the source disagrees with what the spec"
+         " #a59d7f4abb1b"),
         # Issue #724 PR-3 (2026-11-26): phase_01's paragraph on what reopens `Compile` replaced
         # its `Validate.judge` sentence, and ends naming the harness reviewer's `major` that
         # names the IR as reaching `Compile` the same way in `prod`. READ: it routes; nothing
@@ -1653,7 +1665,7 @@ class PureRenderTests(unittest.TestCase):
         # Re-keyed for issue #816 (W-1), as every entry whose line names the phase: `Compile` is
         # `TestContract` in it. READ each line: the routes are the ones above; nothing assigned.
         ("docs/workflow/phases/phase_01_test_contract.md: `Validate.execute` reopens `TestContract` by itself only on "
-         " #6783f7005b18"),
+         " #a28f2868167a"),
         # Issue #455: phase_02's on-failure bullet states the route of an `ir_inconsistency`
         # finding — `dev_verify_major` in `dev`, `verify_severity_major` and a directive in
         # `prod` — where it used to say "the orchestration agent decides". It points at
@@ -1667,8 +1679,17 @@ class PureRenderTests(unittest.TestCase):
         # reviewer's `major` also names a `controlled_spec.md` that states nowhere an
         # operation's defining math, repaired by the operator the same way. READ: it routes;
         # nothing assigned.
-        ("docs/workflow/phases/phase_02_generate.md: - A `Generate.verify` `major` names an "
-         "input (§Severity of a #56e2b86f8c35"),
+        # Issue #816 (W-2a): the review is its own phase, whose document states each value's
+        # route on failure, and that a valid `fail` revokes the source. READ: the four lines
+        # route; nothing assigned.
+        ("docs/workflow/phases/phase_02_source_review.md: - A `SourceReview.verify` `major` "
+         "names an input (§Severity  #5e82a5d2101d"),
+        ("docs/workflow/phases/phase_02_source_review.md: - A valid `fail` verdict of "
+         "any severity also revokes the so #6deba11789f9"),
+        ("docs/workflow/phases/phase_02_source_review.md: - `critical`: `dev` terminalizes "
+         "(`dev_verify_critical`); `p #913286f6038a"),
+        ("docs/workflow/phases/phase_02_source_review.md: - `minor`: `Generate` runs again, "
+         "with the verdict's finding #0fb47c69f8d1"),
         # The two verifier `SKILL`s' routing lines stood here until Z4 (issue #171). Both files
         # are deleted with the agentic leaf: no leaf reads a `SKILL`, so the lines are not
         # on a leaf-read surface any more and there is nothing left to allowlist.
@@ -1712,13 +1733,13 @@ class PureRenderTests(unittest.TestCase):
         # Re-taken for issue #756: the harness review is code-vs-spec, so the sentence says
         # "NOT code-vs-spec". READ: the same pointer to the rubric's `major` bullet, nothing
         # assigned.
-        "tools/prompt_templates/workshop_generate_verify_harness.txt: One kind of finding is NOT "
+        "tools/prompt_templates/workshop_source_review_verify_harness.txt: One kind of finding is NOT "
         "code-vs-spec and is still yours t #eecc5160ba9b",
         ("tools/prompt_templates/workshop_test_contract_verify.txt: Output contract (verify verdict): "
          "return one JSON object wit #44453a0a4418"),
-        ("tools/prompt_templates/workshop_generate_verify.txt: Output contract (verify verdict): "
+        ("tools/prompt_templates/workshop_source_review_verify.txt: Output contract (verify verdict): "
          "return one JSON object wit #44453a0a4418"),
-        ("tools/prompt_templates/workshop_generate_verify_harness.txt: Output contract (verify "
+        ("tools/prompt_templates/workshop_source_review_verify_harness.txt: Output contract (verify "
          "verdict): return one JSON object wit #44453a0a4418"),
     )
 
@@ -1901,7 +1922,7 @@ class PureRenderTests(unittest.TestCase):
         # the rubric". A leaf handed the `critical` bullet beside a V2 checklist item grades its
         # V2 finding `critical` and terminalizes a run the producer repairs in one turn.
         rubric_span_by_rel: dict[str, range] = {}
-        for step in ("test_contract", "generate"):
+        for step in ("test_contract", "source_review"):
             rel = self._RUBRIC_DOC_BY_STEP[step]
             lines = self._rubric_slice(repo_root, step).splitlines()
             self.assertTrue(any(self._SEVERITY_LITERAL_RE.search(ln) for ln in lines),
@@ -2175,8 +2196,8 @@ class PureRenderTests(unittest.TestCase):
             ctx = _pure_context_for(step, substep)
             for shape in self._RENDER_WORKSHOP_SHAPES:
                 kw = dict(self._RENDER_COMMON, pure_leaf=True, runner_host_authored=True,
-                          pure_language=("fortran" if step == "generate" else ""),
-                          pure_parallel=("openmp" if step == "generate" else ""),
+                          pure_language=("fortran" if step in ("generate", "source_review") else ""),
+                          pure_parallel=("openmp" if step in ("generate", "source_review") else ""),
                           pure_context=ctx, workshop_lineage_id="ar_lineage",
                           workshop_provider="claude_cli",
                           resolved_dependencies=(getattr(
@@ -2825,7 +2846,7 @@ class PureRenderTests(unittest.TestCase):
                 if not label.endswith("/workshop-cold"):
                     continue
                 step, substep = label.split("/")[0].split(".")
-                shape = "m3c" if step == "generate" else None
+                shape = "m3c" if step in ("generate", "source_review") else None
                 spec = (c._leaf_producer_spec(step, shape) if substep == "generate"
                         else c._leaf_reviewer_spec(step, substep, shape))
                 with self.subTest(label=label):
@@ -2958,7 +2979,7 @@ class PureRenderTests(unittest.TestCase):
         # only the subtest count moved, 32 to 30. That is round 4's regression reachable in one
         # line again, so the coverage is asserted rather than spelled.
         self.assertEqual(set(self._RUBRIC_DIGEST_BY_STEP),
-                         {"test_contract", "generate"},
+                         {"test_contract", "source_review"},
                          "`_RUBRIC_DIGEST_BY_STEP` must carry exactly the two phases that have "
                          "a severity rubric. A key removed here removes that phase's only "
                          "content pin and nothing else goes red; a key added here is never "
@@ -2977,7 +2998,7 @@ class PureRenderTests(unittest.TestCase):
                               f"weight-of-consequence axis, which routes the run differently.")
         lead = next((ln for ln in slices["test_contract"].splitlines() if axis in ln), "")
         self.assertTrue(lead, "phase_01's axis sentence is not on a line of its own slice")
-        for token in ("phase_02_generate.md", "§2-2"):
+        for token in ("phase_02_source_review.md", "§2-2"):
             self.assertIn(token, lead,
                           f"phase_01 §1-2's lead paragraph does not name {token}. It must "
                           f"reach phase_02's rubric on the SAME line as the axis, because that "
@@ -2988,10 +3009,10 @@ class PureRenderTests(unittest.TestCase):
         # `tools/tests/test_leaf_prompt_contract_drift.py`, which hashes its slice because it is
         # a pure-leaf input; phase_01 is force-read whole and had no counterpart, which is
         # exactly the asymmetry every surviving mutant of rounds 1-3 lived in.
-        artifact = {"test_contract": "`spec.ir.yaml`", "generate": "the sources under review"}
-        producer = {"test_contract": "`TestContract.generate`", "generate": "`Generate.generate`"}
-        other = {"test_contract": "phase_02_generate.md §2-2",
-                 "generate": "phase_01_test_contract_verify.md §1-2"}
+        artifact = {"test_contract": "`spec.ir.yaml`", "source_review": "the sources under review"}
+        producer = {"test_contract": "`TestContract.generate`", "source_review": "`Generate.generate`"}
+        other = {"test_contract": "phase_02_source_review.md §2-2",
+                 "source_review": "phase_01_test_contract_verify.md §1-2"}
         for step, doc in slices.items():
             with self.subTest(step=step, check="digest"):
                 digest = hashlib.sha256(doc.encode("utf-8")).hexdigest()
@@ -3282,7 +3303,7 @@ class PureRenderTests(unittest.TestCase):
         for language, parallel in (("fortran", "openmp"), ("fortran", "mpi"),
                                    ("cuda_cpp", "cuda")):
             with self.subTest(language=language, parallel=parallel):
-                verify = composed("workshop generate.verify", language, parallel)
+                verify = composed("workshop source_review.verify", language, parallel)
                 generate = composed("workshop generate.generate", language, parallel)
                 self.assertIn(
                     "The bundle's `target_lowering_plan` is the producer's note on how it "
@@ -3461,7 +3482,7 @@ class PureRecordLaunchTests(unittest.TestCase):
                 shutil.rmtree(self.homes, ignore_errors=True)
                 dep_ref = ("spec/problem/dynamics/shallow_water/shallow_water2d/"
                            "deps.yaml" if step == "test_contract"
-                           else _DEP_REF if step == "generate" else _PIPE_REF)
+                           else _DEP_REF if step in ("generate", "source_review") else _PIPE_REF)
                 # A Build request names the source generation it builds, and record-launch
                 # refuses one whose `source_meta.json` is not on disk — a Build diagnostician
                 # runs only after Generate passed, so the artifact exists in production.
@@ -3495,7 +3516,7 @@ class PureValidatePipelineTests(unittest.TestCase):
         # two modules' copies of the sentinels, and the record audit that read them, went in
         # issue #643.)
         tpl_dir = Path(__file__).resolve().parent.parent / "prompt_templates"
-        for fname in ("workshop_generate_generate.txt", "workshop_generate_verify.txt",
+        for fname in ("workshop_generate_generate.txt", "workshop_source_review_verify.txt",
                       "workshop_bundle_repair.txt"):
             line0 = (tpl_dir / fname).read_text(encoding="utf-8").splitlines()[0]
             self.assertTrue(line0.startswith(WORKSHOP_PROMPT_SENTINEL), (fname, line0))
@@ -3547,7 +3568,7 @@ class PureRepairScopeSentenceTests(unittest.TestCase):
         without it."""
         self.assertEqual(
             ort.PURE_VERDICT_PAIRS,
-            frozenset({("generate", "verify"), ("test_contract", "verify")}))
+            frozenset({("source_review", "verify"), ("test_contract", "verify")}))
         for step, substep in sorted(ort.PURE_VERDICT_PAIRS):
             with self.subTest(pair=f"{step}.{substep}"):
                 self.assertIn(ort.PURE_REPAIR_SCOPE_PARAGRAPH, self._render(step, substep))
@@ -3557,7 +3578,7 @@ class PureRepairScopeSentenceTests(unittest.TestCase):
         the evidence; a `pass` that carries a finding is repaired by BECOMING a `fail`. A
         paragraph that forbade either edit would send the leaf to the dishonest repair instead —
         which is what the previous version did, in both directions."""
-        text = self._render("generate", "verify")
+        text = self._render("source_review", "verify")
         self.assertIn(self._PERMITS_BOTH, text)
         self.assertIn(self._SUPPLY_DIRECTION, text)
         self.assertIn(self._FLIP_DIRECTION, text)
@@ -3575,8 +3596,8 @@ class PureRepairScopeSentenceTests(unittest.TestCase):
         template still resolves — a silent omission, not a visible failure. Normalized like
         `_leaf_launch_template_name`, which reads the same two fields. Only host constants reach
         them today; this keeps the two readers from disagreeing if that stops being true."""
-        for step, substep in (("Generate", "Verify"), (" generate", "verify "),
-                              ("GENERATE", "verify")):
+        for step, substep in (("Source_review", "Verify"), (" source_review", "verify "),
+                              ("SOURCE_REVIEW", "verify")):
             with self.subTest(pair=f"{step}.{substep}"):
                 self.assertIn(ort.PURE_REPAIR_SCOPE_PARAGRAPH, self._render(step, substep))
 
@@ -3602,7 +3623,7 @@ class PureRepairScopeSentenceTests(unittest.TestCase):
     def test_the_paragraph_is_outside_the_untrusted_fence(self) -> None:
         """A host instruction inside the data fence is one the leaf is told to ignore."""
         from tools.leaf_contract import PURE_DOC_FENCE_BEGIN, PURE_DOC_FENCE_END
-        text = self._render("generate", "verify")
+        text = self._render("source_review", "verify")
         before = text[:text.index(self._FORBIDS_DROPPING)]
         self.assertEqual(before.count(PURE_DOC_FENCE_BEGIN), before.count(PURE_DOC_FENCE_END))
 
@@ -3618,7 +3639,7 @@ class LanguageFragmentCompositionTests(unittest.TestCase):
     Every failure of that composition is a NAMED refusal — the alternative is a prompt that
     silently omits the rules the gates hold the leaf to, or carries another language's."""
 
-    _KEYS = ("workshop generate.generate", "workshop generate.verify")
+    _KEYS = ("workshop generate.generate", "workshop source_review.verify")
 
     def test_a_composed_template_carries_no_marker_and_every_marker_is_defined(self) -> None:
         for key in self._KEYS:
@@ -3646,7 +3667,7 @@ class LanguageFragmentCompositionTests(unittest.TestCase):
         self.assertIn('`language` ("cuda_cpp")',
                       composed_pure_template("workshop generate.generate", cuda))
         self.assertIn("`<spec_id>_runner.cu` and the headers",
-                      composed_pure_template("workshop generate.verify", cuda))
+                      composed_pure_template("workshop source_review.verify", cuda))
 
     def test_composition_refuses_every_way_it_can_fail(self) -> None:
         template = "a {{language:rule}} b"
@@ -3698,14 +3719,14 @@ class ParallelFragmentCompositionTests(unittest.TestCase):
 
     #: The physics producer's (issue #534 step 1) and reviewer's (step 3) workshop templates.
     #: (Their pure twins, composed from the same fragments, went in issue #534 PR-J4-b.)
-    _KEYS = ("workshop generate.generate", "workshop generate.verify")
+    _KEYS = ("workshop generate.generate", "workshop source_review.verify")
     #: The opening words of the OpenMP paragraph in each template (the fragment's text): the
     #: producer's floor, and (issue #724 PR-3, decision O3 (a)) the reviewer's statement of
     #: what makes a returned value wrong on that backend. (It does not restate the whole-case
     #: default: on `mpi+openmp` that is false beside the `mpi` paragraph; round 1.)
     _OPENMP_FLOOR = {
         "workshop generate.generate": "For a `cpu` target whose `parallel.backend` is `openmp`",
-        "workshop generate.verify": "On this backend the model's own loops may run on several "
+        "workshop source_review.verify": "On this backend the model's own loops may run on several "
                                     "threads",
     }
 
@@ -3713,7 +3734,7 @@ class ParallelFragmentCompositionTests(unittest.TestCase):
     #: reviewer's rewritten with issue #724 PR-3).
     _MPI_FLOOR = {
         "workshop generate.generate": "For a `cpu` target whose `parallel.backend` is `mpi`",
-        "workshop generate.verify": "On this target the host-rendered driver distributes each "
+        "workshop source_review.verify": "On this target the host-rendered driver distributes each "
                                     "case",
     }
 
@@ -3747,7 +3768,7 @@ class ParallelFragmentCompositionTests(unittest.TestCase):
             raw = ort._load_launch_prompt_templates()[key]
             self.assertEqual(ort._PARALLEL_FRAGMENT_RE.findall(raw), [name])
             self.assertIn(f"{{{{language:{name}}}}}{{{{parallel:{name}}}}}", raw)
-        key, name = "workshop generate.verify", "review_target_scope"
+        key, name = "workshop source_review.verify", "review_target_scope"
         with self.subTest(template=key):
             raw = ort._load_launch_prompt_templates()[key]
             self.assertEqual(ort._PARALLEL_FRAGMENT_RE.findall(raw), [name])
@@ -3810,7 +3831,7 @@ class ParallelFragmentCompositionTests(unittest.TestCase):
                   *(f"G{n} —" for n in range(1, 8)), *(f"G{n} -" for n in range(1, 8)))
         for language, parallel in (("fortran", "none"), ("fortran", "openmp"), ("fortran", "mpi"),
                                    ("fortran", "mpi+openmp"), ("cuda_cpp", "cuda")):
-            composed = self._compose("workshop generate.verify", language, parallel)
+            composed = self._compose("workshop source_review.verify", language, parallel)
             for token in absent:
                 with self.subTest(language=language, parallel=parallel, token=token):
                     self.assertNotIn(token, composed)

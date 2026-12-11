@@ -16,8 +16,8 @@ target the default is `!$omp parallel do` on the parallelizable loops, declared 
 - **A default, not a rule.** Beyond the presence floor (§2), which loops carry a directive, the
   schedule / chunk / collapse, and every other lowering choice are the producer's, stated in its
   plan. No check holds the source to the plan or to this default: the plan is the producer's
-  record, and `Generate.verify` finds a parallel construct only where it makes a returned value
-  wrong, such as a data race (`docs/workflow/phases/phase_02_generate.md` §2-2).
+  record, and `SourceReview.verify` finds a parallel construct only where it makes a returned value
+  wrong, such as a data race (`docs/workflow/phases/phase_02_source_review.md` §2-2).
 - **Never force a directive onto a loop that is not parallelizable** (a carried dependence, a
   reduction that cannot be expressed correctly). Declare `"model": "none"` and say why in the
   plan. No check holds that declaration to the loops: a `none` over plainly parallelizable loops
@@ -76,7 +76,7 @@ following hold. The pieces are this backend's `parallel_directives`
 
 The floor is a PRESENCE floor. A directive on some loops only, a schedule other than the plan's,
 an incorrect parallelization, and the honesty of a declared `none` all pass it. An incorrect
-parallelization — a data race — is a `Generate.verify` finding, told in the `openmp` reviewer
+parallelization — a data race — is a `SourceReview.verify` finding, told in the `openmp` reviewer
 fragment, and the thread-count comparisons of §4 read for it; the coverage of the plan's loops,
 the schedule and the honesty of a `none` are held by no check, here or where the floor does not
 run (an `infrastructure` node, a source out of its reach (§2), a plan that declines). The floor
@@ -97,7 +97,7 @@ for a region that runs at more than one thread in some run: `OMP_THREAD_LIMIT` c
 `num_threads(k)` clause at each run's width, but a region pinned to one thread
 (`num_threads(1)`, `omp_set_num_threads(1)`) or switched off by an `if(...)` clause false on
 every case the tests run is serial in every run, and nothing deterministic observes the width a
-region ran at — the producer is told not to, and the model `Generate.verify` reviewer's paragraph
+region ran at — the producer is told not to, and the model `SourceReview.verify` reviewer's paragraph
 for this backend makes it a finding although it makes no returned value wrong (issue #724,
 `generate-verify-16`). An `if(...)` clause true on at least one tested case is not that region:
 the region runs at each run's width on that case, and every run is compared on every case

@@ -8,6 +8,7 @@ from typing import Any
 STAGE_META_FILENAME_BY_STEP: dict[str, str] = {
     "test_contract": "ir_meta.json",
     "generate": "source_meta.json",
+    "source_review": "review_meta.json",
 }
 
 # The stage meta a phase's CERTIFICATION is stamped into and read back from
@@ -20,11 +21,12 @@ CERTIFYING_META_FILENAME_BY_STEP: dict[str, str] = {
     "compile": "interface_meta.json",
     "test_contract": "ir_meta.json",
     "generate": "source_meta.json",
+    "source_review": "review_meta.json",
     "build": "binary_meta.json",
     # Validate certifies a meta too since issue #250 (PR-1): `validate_meta.json`, the
     # host-authored run-node record `_author_derived_validate_artifacts` writes, carries the
-    # byte-pin of the run's deliverables and the derivation key like the other three, so the
-    # five phases have one certification shape and `revoke-artifact --step validate` reaches
+    # byte-pin of the run's deliverables and the derivation key like the other phases', so the
+    # phases have one certification shape and `revoke-artifact --step validate` reaches
     # an artifact instead of answering `step_certifies_no_meta`.
     "validate": "validate_meta.json",
 }
@@ -41,6 +43,7 @@ STAGE_META_COMMON_REQUIRED_KEYS: tuple[str, ...] = (
 STAGE_META_EXTRA_REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
     "test_contract": (),
     "generate": (),
+    "source_review": (),
 }
 
 
@@ -55,7 +58,7 @@ def missing_required_meta_keys(meta_data: dict[str, Any], *, step_token: str) ->
 
 
 def stage_meta_type_violations(meta_data: dict[str, Any], *, step_token: str) -> list[str]:
-    """Canonical VALUE-TYPE contract for a stage meta payload (ir_meta / source_meta).
+    """Canonical VALUE-TYPE contract for a stage meta payload (ir_meta / source_meta / review_meta).
 
     Returns bare violation clauses (no path/filename prefix) in canonical key order, so
     each caller can format them in its own idiom: the runtime raises

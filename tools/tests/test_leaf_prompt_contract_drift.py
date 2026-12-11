@@ -25,13 +25,13 @@ fragment files composed into them, the two workshop system prompts (the `--syste
 strings), the leaf-read tables that sit in code (the `<tool_surface>` rows, the cut-read
 and schema-repair scope paragraphs, the repair prompt's document fence, the verdict-repair slots, the codex reading helper),
 and — since issue #143 — the `#### Severity of a finding` slice of
-`docs/workflow/phases/phase_02_generate.md`, which the reviewer is seeded verbatim. (The checks-ABI
+`docs/workflow/phases/phase_02_source_review.md`, which the reviewer is seeded verbatim. (The checks-ABI
 constants and the §1-4 slice of the checks-module contract were members until issue #589 deleted
 the module.) That slice is a DOCUMENT, which the bar above
 would normally exclude; it qualifies because the section stopped being a document the leaf
 reads and became a document the host pastes into the leaf's prompt, which is the same category as
 the template bytes. It is hashed as its SLICE, so the rest of its file stays outside the pin:
-editing a G1-G7 checklist item costs no bump. Every member
+editing the rest of that document costs no bump. Every member
 is a STABLE, behavior-defining input (not a churny one); do NOT grow it beyond that bar. A third
 document slice needs the same argument made for it — that the host pastes it into a leaf prompt
 and that the leaf's decision depends on it — not this precedent alone.
@@ -63,9 +63,10 @@ reason — not as its contract. The known cost is stated rather than argued away
 phase document DOES change what a test_contract leaf is told, and this pin will not see it.
 
 The narrower alternative was raised and declined at PR time: `#### Severity of a finding` (in
-`phase_01_test_contract.md` then, in `phase_01_test_contract_verify.md` since issue #750 PR-3) sits under the same anchors `_generate_verify_severity_rubric_section`
-matches in `phase_02_generate.md`, so that ONE subsection could be sliced and hashed the way the
-generate rubric is (issue #143's precedent — the reviewer's `issue_severity` decides routing).
+`phase_01_test_contract.md` then, in `phase_01_test_contract_verify.md` since issue #750 PR-3) sits
+under the same anchors `_source_review_severity_rubric_section`
+matches in `phase_02_source_review.md`, so that ONE subsection could be sliced and hashed the way the
+source_review rubric is (issue #143's precedent — the reviewer's `issue_severity` decides routing).
 The operator chose the whole-document, unhashed disposition for PR-1 (issue #168). If a review
 round reverses that, the reversal costs exactly one version bump.
 
@@ -118,8 +119,8 @@ _TEMPLATE_FILES = (
     "workshop_escalate_diagnose.txt",
     "workshop_generate_generate.txt",
     "workshop_generate_generate_harness.txt",
-    "workshop_generate_verify.txt",
-    "workshop_generate_verify_harness.txt",
+    "workshop_source_review_verify.txt",
+    "workshop_source_review_verify_harness.txt",
     "workshop_ir_repair.txt",
     "workshop_verdict_repair.txt",
 )
@@ -1295,6 +1296,9 @@ PINNED: dict[str, str] = {
     # has a shell in place of `run_script`; both its leaves are seeded `interface.yaml` and told
     # of derived tests.
     "leaf-123": "34fe8235fb7b19dbd6daecbf97bab3328a2520b5e910a5959dc5f9a7c3c3d5b6",
+    # leaf-124 (issue #816, W-2a): the reviewer's substep and its document are named by their new
+    # names (`source_review.verify`, `phase_02_source_review.md`), and the diagnostician's phase order names `source_review`.
+    "leaf-124": "2f8de87e173463064691202bb75b46d334fb0ef49a7dee80041e2242f1af0003",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1439,7 +1443,13 @@ PINNED_READER: dict[str, str] = {
     # digest it shipped with, last live at 1eb9a1c3:
     "generate-verify-18@1eb9a1c3": "e7e33401d5102ee1235a24014cd785bfb19a130aec1d4f69c4bbc1baf687a665",
     "generate-verify-18@61b1391c": "d48796cf460b39db79336b66f6efa7e171b17f3501691f73383ba456b8d71cf3",
-    "generate-verify-18": "c480f332db4398542257525e2fe707a84408a93e64be82d946c7321c5551f238",
+    # generate-verify-18 re-pinned in place by issue #816 (W-2a): the reviewer's substep and its
+    # document are
+    # named by their new names (`source_review.verify`, `phase_02_source_review.md`); what it is told
+    # to do is the same.
+    # The digest at 6518d36b:
+    "generate-verify-18@6518d36b": "c480f332db4398542257525e2fe707a84408a93e64be82d946c7321c5551f238",
+    "generate-verify-18": "8800549feb402746d1eab834aad65e9db1199f2e16ae19dbeadca0372f29f0ac",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
@@ -1463,7 +1473,13 @@ PINNED_READER: dict[str, str] = {
     "harness:generate-verify-harness-21@61b1391c": "8caed7104022cdd9e0a2273cdcfdf0abc573ccc61570f8f12347afe6b6208763",
     "harness:generate-verify-harness-21": "1de16de0d8f53f7976faa7092b1781b436f00f12189e9314cfaeb8bc5091c513",
     # generate-verify-harness-22 (issue #816, W-1): a phase's name in the runner-output contract.
-    "harness:generate-verify-harness-22": "519b508ef08d8d946d8964ef519e77a3f1ae22ef5f676c7af24acb8e8340bb4d",
+    # harness:generate-verify-harness-22 re-pinned in place by issue #816 (W-2a): the reviewer's
+    # substep and its document are
+    # named by their new names (`source_review.verify`, `phase_02_source_review.md`); what it is told
+    # to do is the same.
+    # The digest at 6518d36b:
+    "harness:generate-verify-harness-22@6518d36b": "519b508ef08d8d946d8964ef519e77a3f1ae22ef5f676c7af24acb8e8340bb4d",
+    "harness:generate-verify-harness-22": "be97ca00b219cf22f0e3e82aa4af49f94cbdd2a274fc1239f4e3974ddf00bb09",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",
@@ -1486,14 +1502,14 @@ PINNED_READER: dict[str, str] = {
     # and its constant: no reader set names them, and they stay for the uniqueness check.
 }
 _READER_CONSTANTS = {"test_contract": "TEST_CONTRACT_VERIFY_CONTRACT_VERSION",
-                     "generate": "GENERATE_VERIFY_CONTRACT_VERSION",
-                     "generate.harness": "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION"}
+                     "source_review": "SOURCE_REVIEW_CONTRACT_VERSION",
+                     "source_review.harness": "SOURCE_REVIEW_HARNESS_CONTRACT_VERSION"}
 
 
 def _pin_key(reader: str, version: str) -> str:
     """`reader`'s `version` as a `PINNED_READER` key: the harness reviewer's constant started at
     the default one's value (issue #750 O20), so its entries carry a `harness:` prefix."""
-    return f"harness:{version}" if reader == "generate.harness" else version
+    return f"harness:{version}" if reader == "source_review.harness" else version
 
 
 def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
@@ -1542,15 +1558,16 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # The codex reading helper, a seed every codex reading tree carries and the leaf runs.
         "codex_read_helper": [leaf_contract.CODEX_READ_HELPER_NAME,
                               leaf_contract.CODEX_READ_HELPER_TEXT],
-        # The severity-rubric SLICE of phase_02_generate.md (issue #143): since `pure-25` the `#### Severity of a finding` subsection is
+        # The severity-rubric SLICE of phase_02_source_review.md (issue #143): since `pure-25` the
+        # `#### Severity of a finding` subsection is
         # inlined verbatim into the reviewer's prompt and is the sole rule for the
         # `issue_severity` a verdict carries, so it is a leaf INPUT, not a document the leaf
         # reads. Hashing the slice keeps G1-G7 and the phase's retry policy out of the tuple —
         # editing a checklist item is not a spurious bump — and makes
-        # `_generate_verify_severity_rubric_section`'s own anchors part of the contract.
-        "generate_verify_severity_rubric_section": wc._generate_verify_severity_rubric_section(
+        # `_source_review_severity_rubric_section`'s own anchors part of the contract.
+        "source_review_severity_rubric_section": wc._source_review_severity_rubric_section(
             (Path(wc.__file__).resolve().parents[1]
-             / "docs" / "workflow" / "phases" / "phase_02_generate.md").read_text(
+             / "docs" / "workflow" / "phases" / "phase_02_source_review.md").read_text(
                 encoding="utf-8")),
         # The WHOLE of the runner-output contract, because since `pure-37` the `harness` bundle
         # shape's two `generate` prompts inline all of it (issue #169): a leaf that AUTHORS the
@@ -1667,7 +1684,7 @@ def _dependency_facts_payload(language: str, detailed: bool) -> dict[str, object
             {"name": "y", "type": "real"},
             {"name": "f", "type": "procedure", "procedure_interface": "dep_rhs"},
         ]
-    return {"step": "generate", "substep": "verify", "resolved_dependencies": [{
+    return {"step": "source_review", "substep": "verify", "resolved_dependencies": [{
         "node_key": "component/dep@0.1.0", "interface_language": language,
         "declared_operations_unresolved": ["dep__gone"],
         "published_operations": [operation],
@@ -1692,24 +1709,24 @@ _EVERY_READER: frozenset[str] = frozenset({
     "verdict_repair_slots",
     "codex_read_helper",
 })
-_FRAGMENT_READER = {"generate_verify.txt": "generate",
-                    "generate_verify_harness.txt": "generate.harness"}
-# What both `Generate.verify` reviewers read: the severity rubric (both context builders) and the
+_FRAGMENT_READER = {"source_review_verify.txt": "source_review",
+                    "source_review_verify_harness.txt": "source_review.harness"}
+# What both `SourceReview.verify` reviewers read: the severity rubric (both context builders) and the
 # `DEPENDENCIES.md` seed (`_run_leaf_reviewer_substep`, every reviewer).
-_EVERY_GENERATE_READER: frozenset[str] = frozenset({
-    "generate_verify_severity_rubric_section",
+_EVERY_SOURCE_REVIEWER: frozenset[str] = frozenset({
+    "source_review_severity_rubric_section",
     "dependency_facts_render",
     "external_library_facts_render",
 })
 READER_MEMBERS: dict[str, frozenset[str]] = {
     "test_contract": _EVERY_READER | {"templates/workshop_test_contract_verify.txt"},
-    "generate": _EVERY_READER | _EVERY_GENERATE_READER | {
-        "templates/workshop_generate_verify.txt",
+    "source_review": _EVERY_READER | _EVERY_SOURCE_REVIEWER | {
+        "templates/workshop_source_review_verify.txt",
     },
     # The runner-output contract and its two per-language slices are seeded to the harness
-    # reviewer alone (`PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("generate", "verify", "harness")]`).
-    "generate.harness": _EVERY_READER | _EVERY_GENERATE_READER | {
-        "templates/workshop_generate_verify_harness.txt",
+    # reviewer alone (`PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("source_review", "verify", "harness")]`).
+    "source_review.harness": _EVERY_READER | _EVERY_SOURCE_REVIEWER | {
+        "templates/workshop_source_review_verify_harness.txt",
         "runner_output_contract_document",
         "runner_output_binding_document",
         "capture_layout_document",
@@ -1811,7 +1828,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
             "the cut-read or schema-repair scope paragraph, the document fence, the "
             "verdict-repair slots, the codex reading helper, the language backends' gate-guard section, "
             "runner-output binding or exemplar note, or an inlined document slice — "
-            "phase_02_generate.md's severity rubric, "
+            "phase_02_source_review.md's severity rubric, "
             "the whole of RUNNER_OUTPUT_CONTRACT.md, or the fixed text of "
             "DEPENDENCIES.md).\n"
             "A member only a producer reads needs this bump alone, and it moves no derivation key. "
@@ -1862,9 +1879,9 @@ class PurePromptContractDriftTests(unittest.TestCase):
             with self.subTest(step=step, substep=substep):
                 self.assertIn(f"templates/workshop_{step}_{substep}.txt", READER_MEMBERS[step])
         # the harness reviewer's template, read off the runtime's template table (issue #750 O20)
-        harness = ort._PROMPT_TEMPLATE_FILES["workshop generate.verify.harness"]
+        harness = ort._PROMPT_TEMPLATE_FILES["workshop source_review.verify.harness"]
         self.assertEqual({r for r, names in READER_MEMBERS.items()
-                          if f"templates/{harness}" in names}, {"generate.harness"})
+                          if f"templates/{harness}" in names}, {"source_review.harness"})
         for step, substep in leaf_contract.WORKSHOP_PRODUCING_PAIRS:
             with self.subTest(step=step, substep=substep):
                 self.assertIn(f"templates/workshop_{step}_{substep}.txt", ADVISORY_MEMBERS)
@@ -1900,11 +1917,11 @@ class PurePromptContractDriftTests(unittest.TestCase):
         # Each reviewer's own text moves its reader alone (issue #750 O20).
         for relative, reader in (
                 ("workshop_test_contract_verify.txt", "test_contract"),
-                ("workshop_generate_verify.txt", "generate"),
-                ("backends/language/fortran/generate_verify.txt", "generate"),
-                ("parallel_combination/generate_verify.txt", "generate"),
-                ("workshop_generate_verify_harness.txt", "generate.harness"),
-                ("backends/language/fortran/generate_verify_harness.txt", "generate.harness")):
+                ("workshop_source_review_verify.txt", "source_review"),
+                ("backends/language/fortran/source_review_verify.txt", "source_review"),
+                ("parallel_combination/source_review_verify.txt", "source_review"),
+                ("workshop_source_review_verify_harness.txt", "source_review.harness"),
+                ("backends/language/fortran/source_review_verify_harness.txt", "source_review.harness")):
             with self.subTest(relative), tempfile.TemporaryDirectory() as tmp:
                 edited = self._edited_templates(tmp, relative)
                 self.assertEqual(
@@ -1923,11 +1940,11 @@ class PurePromptContractDriftTests(unittest.TestCase):
                              {p for p in readers if readers[p] != _reader_digest(p, edited)})
         with mock.patch.object(leaf_contract, "PURE_DOC_FENCE_BEGIN", "<<other>>"):
             self.assertEqual(moved(), set(readers))
-        with mock.patch.object(wc, "_generate_verify_severity_rubric_section",
+        with mock.patch.object(wc, "_source_review_severity_rubric_section",
                                return_value="other"):
-            self.assertEqual(moved(), {"generate", "generate.harness"})
+            self.assertEqual(moved(), {"source_review", "source_review.harness"})
         with mock.patch.object(ort, "_published_operations_lines", return_value=["other"]):
-            self.assertEqual(moved(), {"generate", "generate.harness"})
+            self.assertEqual(moved(), {"source_review", "source_review.harness"})
 
     def test_the_dependency_facts_member_renders_the_fixed_text_it_pins(self) -> None:
         """The member is what it claims only if its payloads drive each branch of the renderer:
@@ -2000,7 +2017,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
                     _patched(str(next((tpl_dir / "backends").rglob("*.txt"))
                                  .relative_to(tpl_dir))))),
                 ("document slice", mock.patch.object(
-                    wc, "_generate_verify_severity_rubric_section", lambda text: "changed")),
+                    wc, "_source_review_severity_rubric_section", lambda text: "changed")),
                 ("reader tool-surface row", mock.patch.dict(
                     leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT, {"claude_cli": "changed"})),
                 ("producer tool-surface row", mock.patch.dict(

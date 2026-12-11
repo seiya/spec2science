@@ -1644,7 +1644,7 @@ def _validate_generate_outputs_for_generation(
     # Issue #22: a presence floor for the target-lowering rule — an OpenMP-on-CPU Fortran target
     # whose bundle's lowering plan names OpenMP, with counted `do` loops and zero `!$omp`
     # directives. Nothing deterministic holds what is above that floor (which loops, which
-    # schedule): the plan is a record, and since issue #724 PR-3 Generate.verify reviews the
+    # schedule): the plan is a record, and since issue #724 PR-3 SourceReview.verify reviews the
     # source against the Controlled Spec, not the plan; Validate's thread and rank comparisons
     # hold what the loops compute.
     _validate_parallel_presence_floor(
@@ -1784,7 +1784,7 @@ def _validate_parallel_presence_floor(
     This is a PRESENCE FLOOR only: it never inspects WHICH loops carry a directive, whether the
     schedule matches the plan, or whether the parallelization is correct. A present-but-partial
     reflection of the plan, and the honesty of a plan that declines, are held by nothing since
-    issue #724 PR-3 (the plan is a record; ``Generate.verify`` reviews the source against the
+    issue #724 PR-3 (the plan is a record; ``SourceReview.verify`` reviews the source against the
     Controlled Spec); a parallelization that makes a returned value wrong is that review's
     finding and the thread and rank comparisons of ``Validate``'s. Only the unambiguous case — the target's model
     has a floor, the plan does not say otherwise, the source has loops to parallelize, and there
@@ -4358,7 +4358,7 @@ def _validate_device_kernel_execution(
       to the host) or every launch failing on the model's own account (an invalid launch
       configuration). The `Generate.gate` presence floor does not hold them: it asks only that a
       kernel exist, and since issue #724 PR-3 no rule before the run holds the first (the
-      spec-relative `Generate.verify` finds a host loop only where it makes a returned value
+      spec-relative `SourceReview.verify` finds a host loop only where it makes a returned value
       wrong); nothing holds the second. The remedy names `--rederive generate` for them;
     * some defined kernels have no row: an ordinary violation, a content failure routed back to
       Generate — the model defines a kernel the cases do not launch.
@@ -5582,7 +5582,7 @@ def _validate_generated_signatures(
     `component` joined `infrastructure` here in issue #153 PR-2. Before that a component's ABI was
     derived post-hoc from whatever the generation produced, and the boundary component's six
     certified sources carried six different argument lists — two of them from the SAME IR — which is
-    how a certified consumer came to be linked against an interface that had moved. `Generate.verify`
+    how a certified consumer came to be linked against an interface that had moved. `SourceReview.verify`
     plus a Build link error was the only backstop, and it caught this one at a downstream node's
     syntax probe rather than at the producer.
 
@@ -6014,7 +6014,7 @@ def _validate_profile_selection(
     (issue #358: the harness `tests.md` files no longer give the name a meaning of their own),
     and a stray key is still not refused: a leaf that authors one gains nothing toward its
     verdict (V9 asks no route of a provenance input, the harness reviewer's H2 grades its absence
-    as no finding, and the spec-relative ``Generate.verify`` finds a missing input only where it
+    as no finding, and the spec-relative ``SourceReview.verify`` finds a missing input only where it
     makes a returned value wrong), so
     a second reader of the schema's "absent" buys no certification. A sidecar
     with NO ``profiles`` key predates this builder: refused, with "re-run Compile" as the

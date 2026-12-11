@@ -53,7 +53,7 @@ _DEP = "component/dep_a@0.1.0"
 _USER = "component/user@0.1.0"
 _SRC = "orch_src"
 _SRC_ARID = "11111111-2222-4333-8444-555555555555"
-_STEP, _SUBSTEP = "generate", "verify"
+_STEP, _SUBSTEP = "source_review", "verify"
 
 #: One line per document, numbered, so a seed's line count and a mutation's target are known.
 #: The two documents the reviewer's seeds parse are JSON: `target_profile` (seeded one value
@@ -78,7 +78,7 @@ _FACTS = ({"node_key": _DEP, "pipeline_ref": "workspace/pipelines/x", "run_id": 
 
 _DEFAULTS_YAML = "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n"
 _WORKSHOP_YAML = workshop_yaml(
-    _DEFAULTS_YAML + "phases:\n  generate:\n    substeps:\n      verify:\n"
+    _DEFAULTS_YAML + "phases:\n  source_review:\n    substeps:\n      verify:\n"
     "        provider: claude_cli\n        model: opus\n        lineage_timeout_s: 600\n")
 
 
@@ -361,7 +361,7 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
         """Issue #547: the refusals before the last attempt, by kind; a transport death and the
         last attempt's own refusal launched no repair."""
         attempts = [{"failure_category": wc.WORKSHOP_CUT_READ},
-                    {"failure_category": wc.GENERATE_VERDICT_SCHEMA_VIOLATION},
+                    {"failure_category": wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION},
                     {"failure_category": "pure_transport"},
                     {"failure_category": wc.WORKSHOP_CUT_READ},
                     {"failure_category": wc.WORKSHOP_CUT_READ}]
@@ -827,7 +827,7 @@ class SourceRefusalTests(unittest.TestCase):
 
     def test_only_a_judging_pair_with_its_current_context_is_replayed(self) -> None:
         # The two verify pairs are the judging pairs since issue #724 PR-2 deleted the third.
-        self.assertEqual(jr.JUDGING_PAIRS, (("test_contract", "verify"), ("generate", "verify")))
+        self.assertEqual(jr.JUDGING_PAIRS, (("test_contract", "verify"), ("source_review", "verify")))
         jr.check_source(self._source())
         jr.check_source(self._source(leaf_mode="workshop"))
         # A record of the retired pure leaf is admitted on the same checks (issue #534 PR-J4-b).

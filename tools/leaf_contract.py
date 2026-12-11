@@ -36,7 +36,7 @@ from typing import Any, NamedTuple
 # `inlined`-to-seed wording, and issue #545's judge sentence). It is in no derivation key since
 # issue #574, whose `leaf-86` deleted the certified refs from `DEPENDENCIES.md`. `leaf-108`
 # (issue #724 PR-2): the `validate.judge` template left the tuple with the substep. `leaf-109`
-# (issue #724 PR-3): `Generate.generate` is seeded `controlled_spec.md`, and `Generate.verify`
+# (issue #724 PR-3): `Generate.generate` is seeded `controlled_spec.md`, and `SourceReview.verify`
 # is spec-relative. `leaf-110` (issue #724, after PR-3): the openmp reviewer paragraph names a
 # pinned or switched-off region as a finding again. `leaf-111` (issue #724, after R-V): that
 # region is one switched off on EVERY tested case, in the reviewer and the producer paragraph.
@@ -79,12 +79,14 @@ from typing import Any, NamedTuple
 # `leaf-123` (issue #816, W-1): `test_contract.generate` authors the contract sections alone and
 # has a shell in place of the wrapper's `run_script`; both its leaves are seeded `interface.yaml`
 # and told of derived tests.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-123"
+# `leaf-124` (issue #816, W-2a): the source reviewer is `source_review.verify`, and the
+# diagnostician's phase order names the phase.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-124"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
 # (`tools/derivation.py`), so a bump re-derives that phase of every node the reader reviews:
-# `Generate.verify` has one constant per reviewer shape (issue #750 O20), the default reviewer's
+# `SourceReview.verify` has one constant per reviewer shape (issue #750 O20), the default reviewer's
 # for `component` and `problem` nodes and the harness reviewer's for `infrastructure` nodes. A producer's text is
 # advisory and moves `LEAF_PROMPT_CONTRACT_VERSION` alone. The drift pin names each one's members.
 # `compile-verify-8` (issue #737): the reviewer's scope loses V2 with the IR's `algorithm` section,
@@ -95,7 +97,8 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-123"
 # `compile-verify-10` (issue #816, W-1): the interface sections are the host's and not under
 # review, and a derived test is (`origin: derived`).
 TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
-# The default reviewer's (`workshop_generate_verify.txt`).
+# The default reviewer's (`workshop_source_review_verify.txt`). The version strings keep the
+# name the review had as a substep of `generate`, until issue #816.
 # `generate-verify-15` (issue #724 PR-3): the model reviewer is spec-relative — no IR in its
 # context, G1-G7 replaced by a definition of a finding, the rubric restated, the parallel
 # fragments trimmed to what makes a returned value wrong, and the driver's whole-case default
@@ -122,8 +125,8 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # array's extent or a count of its elements, #757). It only removes findings, so every
 # source that passed under the earlier text passes under this one and no key moves. Not measured
 # before it shipped.
-GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
-# The harness reviewer's (`workshop_generate_verify_harness.txt`, `infrastructure` nodes): its
+SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-18"
+# The harness reviewer's (`workshop_source_review_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`
 # on, a version name names one reader.
 # H7b (issue #589): three seeded defects in a harness's reading operations (a case emitting its
@@ -172,7 +175,7 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # trailing blank) and 4 unclear (a line feed inside the object twice, a linear column search
 # against the Cost bullet twice). Not measured before it shipped.
 # `generate-verify-harness-22` (issue #816, W-1): a phase's name in the runner-output contract.
-GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-22"
+SOURCE_REVIEW_HARNESS_CONTRACT_VERSION = "generate-verify-harness-22"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).
@@ -250,12 +253,13 @@ WORKSHOP_PRODUCING_PAIRS: frozenset[tuple[str, str]] = frozenset({
 #: running a validator or a gate, so there is nothing for an endpoint to serve. The third pair,
 #: `validate.judge`, went with the substep in issue #724 PR-2.
 WORKSHOP_READING_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("test_contract", "verify"), ("generate", "verify")})
+    ("test_contract", "verify"), ("source_review", "verify")})
 
 #: The phases whose failure the `escalate` diagnostician may be launched for — the keys of
 #: `orchestration_runtime.STEP_REQUIRED_CHILD_AGENT` but `compile`, whose failures are the
 #: operator's (asserted equal by `test_workshop_launch`); spelled here because this module must not import the runtime.
-DIAGNOSE_STEPS: frozenset[str] = frozenset({"test_contract", "generate", "build", "validate"})
+DIAGNOSE_STEPS: frozenset[str] = frozenset(
+    {"test_contract", "generate", "source_review", "build", "validate"})
 #: The diagnostician's substep token (`orchestration_runtime.DIAGNOSE_SUBSTEP`).
 DIAGNOSE_SUBSTEP = "diagnose"
 #: The diagnostician's pairs (`orchestration_runtime.DIAGNOSE_LAUNCH_PAIRS`): the READING kind
@@ -895,7 +899,7 @@ def parse_result_envelope(stdout: Any) -> ResultEnvelope:
 # --------------------------------------------------------------------------------------
 
 # The verify persona returns a verdict JSON; the host projects `verification_status` and
-# `issue_severity` onto `source_meta.json` / `ir_meta.json` (value-type contract:
+# `issue_severity` onto `review_meta.json` / `ir_meta.json` (value-type contract:
 # `tools/meta_contracts.py`) verbatim. The verdict is a distinct, richer intermediate: it adds
 # a structured `findings[]` the meta has no key for, so its shape is pinned here, not in the
 # meta contract. `last_fail_reason` and `findings[]` are both model-authored, and the host folds

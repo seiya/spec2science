@@ -5,7 +5,7 @@ budget on a party that cannot fix it, or end the run of a party that can.** PR #
 each.
 
 The canonical sources are `docs/workflow/phases/phase_02_generate.md` (the gate's failure
-classification) and `docs/ORCHESTRATION.md` (how fail_closed is handled). Only the decision
+classification), `docs/workflow/phases/phase_02_source_review.md` (a review's) and `docs/ORCHESTRATION.md` (how fail_closed is handled). Only the decision
 procedure lives here.
 
 ## The decision

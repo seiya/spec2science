@@ -451,7 +451,7 @@ def symbol_check(target: Any, objects: Sequence[Path], resolved: Sequence[Resolv
       declared library it would also satisfy the unused check with the leaf's own code).
     * `library_declared_unused` — the node declares a library and its objects import no symbol
       it exports. A call behind a branch that is false at run time still imports the symbol
-      and passes: whether the library is USED is `Generate.verify`'s to judge.
+      and passes: whether the library is USED is `SourceReview.verify`'s to judge.
 
     Returns `(record, violation text or None)`; the record goes into `binary_meta.json`."""
     from tools.checked_build import target_compiler

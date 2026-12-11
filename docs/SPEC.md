@@ -7,7 +7,7 @@ Using the `Controlled Spec` and `tests` as the canonical source, generate, at op
 ### In scope
 - Input: the natural-language-centric `Controlled Spec` (physics / algorithm definition) and `tests` (verification input / judgment profile)
 - Output: execution code (`model` + `runner`) and judgment artifacts (`perf.json` / `verdict.json` / `aggregate_verdict.json` / `summary.json`)
-- Operation: iterative operation of the core workflow `Spec -> Compile -> TestContract -> Generate -> Build -> Validate`. As optional flows, `Tune` (implementation-discretion variant exploration) and `Promote` (promotion to the official version) are handled via separate paths.
+- Operation: iterative operation of the core workflow `Spec -> Compile -> TestContract -> Generate -> SourceReview -> Build -> Validate`. As optional flows, `Tune` (implementation-discretion variant exploration) and `Promote` (promotion to the official version) are handled via separate paths.
 - Hardware: includes `CPU` / `GPU` (`Phase 0` is `CPU` reference, extending to `GPU` afterward)
 - The canonical source format for the `Controlled Spec` and `tests` is `Markdown`, and items that can be uniquely defined in natural language are described in prose.
 
@@ -38,12 +38,12 @@ Using the `Controlled Spec` and `tests` as the canonical source, generate, at op
 - An `LLM`-using stage iterates `generate -> verify -> regenerate`, and finalizes the artifact only after verification passes.
 - The `verifier` must be executed in a context independent of the `generator` (a separate session or a separate agent).
 - In-stage `verify` aims to confirm structural / contract / traceability consistency, and does not substitute for the final assurance of physical validity.
-- An `LLM`-using stage produces `<stage>_meta.json` (`ir_meta.json` for `TestContract`, `source_meta.json` for `Generate`, `validate_meta.json` for `Validate`) as a required output.
+- An `LLM`-using stage produces `<stage>_meta.json` (`ir_meta.json` for `TestContract`, `source_meta.json` for `Generate`, `review_meta.json` for `SourceReview`, `validate_meta.json` for `Validate`) as a required output.
 - The required items of the metadata are `attempt_count`, `verification_status`, `last_fail_reason`, `context_isolated`, and `debug_mode`. When `context_isolated=false`, `constraint_reason` is required.
 - The default for `debug_mode` is `false`. Only when `debug_mode=true` is saving failed-attempt artifacts permitted, recording `retained_failed_attempts` and the storage location.
 
 ## Architecture policy
-- The core workflow generates a **single structural IR (`spec.ir.yaml`)** in the `TestContract` phase. The stages from `Generate` onward treat the IR as the canonical source for the calling interface, the cases and the I/O contract. `Generate` alone also reads `controlled_spec.md`: `Generate.generate` takes the algorithm from it, and the model `Generate.verify` reviewer judges the source against it ([issue #724](https://github.com/seiya/spec2science/issues/724); `docs/workflow/phases/phase_02_generate.md`).
+- The core workflow generates a **single structural IR (`spec.ir.yaml`)** in the `TestContract` phase. The stages from `Generate` onward treat the IR as the canonical source for the calling interface, the cases and the I/O contract. `Generate` and `SourceReview` alone also read `controlled_spec.md`: `Generate.generate` takes the algorithm from it, and the model `SourceReview.verify` reviewer judges the source against it ([issue #724](https://github.com/seiya/spec2science/issues/724); `docs/workflow/phases/phase_02_generate.md`, `docs/workflow/phases/phase_02_source_review.md`).
 - `spec.ir.yaml` integrates and holds the following 3 sections (plus `public_api` on a `component` or `infrastructure` node). It names no implementation target: the toolchain, hardware, parallel backend and harness are the target profile's (`docs/IMPL_PLAN_SPEC.md`), and a TestContract reply that carries an `impl_defaults` section is refused by the host (until R4-a PR-3, issue #284, the IR carried one):
   - `case`: the determined values of runtime input (with `sweep` already expanded).
   - `io_contract`: the verification contract. It holds `raw_requirements.required_evidence` / `tests` / `predicates`.

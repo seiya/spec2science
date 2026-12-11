@@ -794,6 +794,7 @@ class SummarizePureLeafMetasTest(unittest.TestCase):
                 encoding="utf-8",
             )
             out = diag.summarize_pure_leaf_metas(src, "generate")
+            review = diag.summarize_pure_leaf_metas(src, "source_review")
         self.assertTrue(out["found"])
         gen = out["generate"]
         self.assertTrue(gen["found"])
@@ -805,7 +806,7 @@ class SummarizePureLeafMetasTest(unittest.TestCase):
         self.assertEqual(gen["usage_total"]["cache_read_input_tokens"], 10)
         self.assertEqual(gen["usage_total"]["total_tokens"], 300 + 130 + 10 + 5)
         self.assertEqual(gen["models"], ["claude-opus-4-8", "claude-opus-4-8"])
-        ver = out["verify"]
+        ver = review["verify"]
         self.assertEqual(ver["result"], "fail")
         self.assertEqual(ver["failure_category"], "verdict_schema_violation")
         self.assertEqual(ver["repair_turns"], 0)
@@ -817,7 +818,6 @@ class SummarizePureLeafMetasTest(unittest.TestCase):
             out = diag.summarize_pure_leaf_metas(src, "generate")
         self.assertFalse(out["found"])
         self.assertFalse(out["generate"]["found"])
-        self.assertFalse(out["verify"]["found"])
 
     def test_malformed_usage_and_missing_attempts_do_not_raise(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -859,8 +859,9 @@ class SummarizePureLeafMetasTest(unittest.TestCase):
                 encoding="utf-8",
             )
             out = diag.summarize_pure_leaf_metas(src, "generate")
+            review = diag.summarize_pure_leaf_metas(src, "source_review")
         self.assertFalse(out["generate"]["found"])  # empty dict → not a pure meta
-        ver = out["verify"]
+        ver = review["verify"]
         self.assertTrue(ver["found"])
         self.assertEqual(ver["usage_total"]["total_tokens"], 0)  # inf→0, -5→0
 
@@ -1046,6 +1047,7 @@ class PureLeafMetaWriterReaderContractTest(unittest.TestCase):
             c = _conductor(repo)
             src_dir = repo / refs.source_dir()
             src_dir.mkdir(parents=True, exist_ok=True)
+            (repo / str(refs.review_ref)).mkdir(parents=True, exist_ok=True)
             per_attempt = [
                 {"agent_run_id": "a1", "model": "claude-opus-4-8",
                  "usage": {"input_tokens": 11, "output_tokens": 22,
@@ -1060,6 +1062,8 @@ class PureLeafMetaWriterReaderContractTest(unittest.TestCase):
                 attempts=1, per_attempt=per_attempt,
             )
             out = diag.summarize_pure_leaf_metas(src_dir, "generate")
+            review = diag.summarize_pure_leaf_metas(repo / str(refs.review_ref),
+                                                    "source_review")
 
         self.assertTrue(out["found"])
         gen = out["generate"]
@@ -1072,8 +1076,8 @@ class PureLeafMetaWriterReaderContractTest(unittest.TestCase):
         # Every usage class the writer persists must be summed by the reader.
         self.assertEqual(gen["usage_total"]["total_tokens"], 11 + 22 + 33 + 44)
         self.assertEqual(gen["models"], ["claude-opus-4-8"])
-        self.assertTrue(out["verify"]["found"])
-        self.assertEqual(out["verify"]["result"], "pass")
+        self.assertTrue(review["verify"]["found"])
+        self.assertEqual(review["verify"]["result"], "pass")
 
 
 _DETECTION_PATH_FUNCS = ("build_launch_incident", "detect_dangling_active_child",
@@ -1363,8 +1367,11 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
 
     def test_each_phase_reads_its_own_two_files(self) -> None:
         for phase, mine, theirs in (
-            ("generate", ("bundle_meta.json", "verdict_meta.json"),
-             ("test_contract_generate_meta.json", "test_contract_verify_meta.json")),
+            ("generate", ("bundle_meta.json",),
+             ("verdict_meta.json", "test_contract_generate_meta.json", "test_contract_verify_meta.json")),
+            ("source_review", ("verdict_meta.json",),
+             ("bundle_meta.json", "test_contract_generate_meta.json",
+              "test_contract_verify_meta.json")),
             ("test_contract", ("test_contract_generate_meta.json", "test_contract_verify_meta.json"),
              ("bundle_meta.json", "verdict_meta.json")),
         ):
@@ -1373,8 +1380,8 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
                 self._write(d, mine)
                 out = diag.summarize_pure_leaf_metas(d, phase)
                 self.assertTrue(out["found"], phase)
-                self.assertEqual(out["generate"]["result"], "pass")
-                self.assertEqual(out["verify"]["result"], "pass")
+                for substep in diag.PURE_LEAF_META_FILES[phase]:
+                    self.assertEqual(out[substep]["result"], "pass")
             # ...and the OTHER phase's files are not picked up, which is the half that would
             # silently pass if the table's two rows were swapped or shared.
             with self.subTest(phase=phase, direction="other"), tempfile.TemporaryDirectory() as tmp:
@@ -1389,7 +1396,7 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         `verdict`; a producer row, which has no verdict, carries no such key."""
         cases = (
             ("test_contract", "verify", "ir_meta.json", "verification_status", "fail"),
-            ("generate", "verify", "source_meta.json", "verification_status", "fail"),
+            ("source_review", "verify", "review_meta.json", "verification_status", "fail"),
         )
         for phase, substep, basename, field, decision in cases:
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:

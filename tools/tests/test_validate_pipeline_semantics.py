@@ -10132,14 +10132,14 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         # the fragment file is where it is anchored.
         from tools.tests.target_fixtures import composed_pure_template
         verify_fragment = (
-            repo_root / "tools/prompt_templates/backends/parallel/openmp/generate_verify.txt"
+            repo_root / "tools/prompt_templates/backends/parallel/openmp/source_review_verify.txt"
         ).read_text(encoding="utf-8")
         verify_body = verify_fragment[verify_fragment.index("@@ "):]
         for absent in ("!$omp", "floor", "target_lowering_plan"):
             self.assertNotIn(absent, verify_body,
                              "the OpenMP reviewer paragraph states the gate's floor or the plan "
                              "again; the spec-relative reviewer judges neither (issue #724)")
-        verify_prompt = composed_pure_template("workshop generate.verify")
+        verify_prompt = composed_pure_template("workshop source_review.verify")
         for stated in ("The deterministic `Generate.gate` union of its syntax / static "
                        "checkers already ran and passed before you",
                        "parallelization or performance (a serial source, or one parallelized, "

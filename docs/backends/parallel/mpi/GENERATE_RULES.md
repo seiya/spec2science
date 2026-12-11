@@ -156,5 +156,5 @@ A plan that declines MPI exempts nothing: the driver distributes from the IR wha
   target and detected here only where the shape comparison sees it.
 - **A kernel that computes over rank 0's cells alone, or decides its work from the grid**, passes
   every gate above; it makes a returned value wrong on several ranks, so it is a
-  `Generate.verify` finding (the reviewer fragment), and the shape comparison over the sweep is
+  `SourceReview.verify` finding (the reviewer fragment), and the shape comparison over the sweep is
   what tells it on a case the table distributes.

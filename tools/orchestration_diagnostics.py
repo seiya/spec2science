@@ -789,7 +789,8 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
 #: rather than a producer/reviewer PAIR since Z3 (issue #169), when `validate` had one pure
 #: leaf; its `judge` row went with that substep in issue #724 PR-2.
 PURE_LEAF_META_FILES: dict[str, dict[str, str]] = {
-    "generate": {"generate": "bundle_meta.json", "verify": "verdict_meta.json"},
+    "generate": {"generate": "bundle_meta.json"},
+    "source_review": {"verify": "verdict_meta.json"},
     "test_contract": {"generate": "test_contract_generate_meta.json",
                 "verify": "test_contract_verify_meta.json"},
 }
@@ -803,7 +804,7 @@ PURE_LEAF_META_FILES: dict[str, dict[str, str]] = {
 #: the verdict is read from its projection and carried as a second field. A producer substep
 #: has no verdict and no entry here.
 PURE_LEAF_VERDICT_FILES: dict[str, dict[str, tuple[str, str]]] = {
-    "generate": {"verify": ("source_meta.json", "verification_status")},
+    "source_review": {"verify": ("review_meta.json", "verification_status")},
     "test_contract": {"verify": ("ir_meta.json", "verification_status")},
 }
 
@@ -826,8 +827,8 @@ def _projected_verdict(artifact_dir: Path, basename: str, field: str
 
     `verdict` is `None` when no projection was written — the reviewer loop ended without an
     accepted document, whether by budget exhaustion or by a transport death; the row's
-    `failure_category` says which — for `generate`, and the renderer prints that
-    as `verdict=none` rather than guessing. `compile` is the exception — its producer writes
+    `failure_category` says which — for `source_review`, and the renderer prints that
+    as `verdict=none` rather than guessing. `test_contract` is the exception — its producer writes
     `ir_meta.json` at `pending` before the reviewer runs, so the same end on `test_contract.verify`
     reads `pending`, which is what the file says. Best-effort like every reader here: a
     malformed file reads as absent."""
@@ -851,12 +852,12 @@ def summarize_pure_leaf_metas(artifact_dir: Path, phase: str) -> dict[str, Any]:
 
     Reads the phase's per-attempt records — the in-repo, ~/.claude-free per-attempt
     usage/model provenance — and returns one row per SUBSTEP plus `found`. For `generate` that
-    is `<source_dir>/bundle_meta.json` + `verdict_meta.json` (Z2, milestone M-E); for `compile`
-    it is `<ir_ref>/test_contract_generate_meta.json` + `test_contract_verify_meta.json` (Z1, issue #168).
+    is `<source_dir>/bundle_meta.json` (Z2, milestone M-E) and for `source_review`
+    `<review_ref>/verdict_meta.json` (issue #816); for `test_contract` it is
+    `<ir_ref>/test_contract_generate_meta.json` + `test_contract_verify_meta.json` (Z1, issue #168).
     (`validate`'s `judge_meta.json` row went with `validate.judge` in issue #724 PR-2; the phase
     is now an unknown one here.) The keys name the SUBSTEP, which is what the A/B table
-    compares, not the phase — so a `compile` node's rows read `generate` / `verify` exactly as
-    a `generate` node's do.
+    compares, not the phase.
 
     Each substep key holds a per-leaf row (see `_summarize_one_pure_meta`); a REVIEWER row
     additionally carries `verdict`, the decision projected beside the record

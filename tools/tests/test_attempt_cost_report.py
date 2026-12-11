@@ -166,7 +166,7 @@ class AttemptCostReportTests(unittest.TestCase):
         self._orch("orch_a", [
             _row("test_contract", "generate", "2026-08-31T23:59:59Z", out=1),
             _row("validate", "judge", "2026-09-01T00:00:00Z", out=2),
-            _row("generate", "verify", "2026-09-02T00:00:00Z", out=4),
+            _row("source_review", "verify", "2026-09-02T00:00:00Z", out=4),
         ])
         report = self._report(since="2026-09-01T00:00:00Z", until="2026-09-02T00:00:00Z")
         self.assertEqual(list(report["per_substep"]), ["validate.judge"])
@@ -193,7 +193,7 @@ class AttemptCostReportTests(unittest.TestCase):
     def test_a_retry_is_attributed_to_the_MOST_RECENT_failure_even_in_another_step(self):
         self._orch("orch_a", [
             _row("generate", "generate", "2026-09-01T00:01:00Z", out=100),
-            _row("generate", "verify", "2026-09-01T00:02:00Z", status="fail", out=5),
+            _row("source_review", "verify", "2026-09-01T00:02:00Z", status="fail", out=5),
             _row("generate", "generate", "2026-09-01T00:03:00Z", out=40),
             _row("generate", "gate", "2026-09-01T00:04:00Z", status="fail"),
             _row("validate", "judge", "2026-09-01T00:05:00Z", status="fail", out=7),
@@ -201,7 +201,7 @@ class AttemptCostReportTests(unittest.TestCase):
         ])
         causes = self._report()["causes"]
         self.assertEqual({k: v["output_tokens"] for k, v in causes.items()},
-                         {"generate.verify fail -> generate.generate": 40,
+                         {"source_review.verify fail -> generate.generate": 40,
                           "validate.judge fail -> generate.generate": 30})
 
     def test_a_retry_with_no_failure_before_it_says_so(self):

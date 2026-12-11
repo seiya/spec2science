@@ -2,7 +2,7 @@
 """The `generate.verify` reviewer (M-D; a READING workshop leaf since issue #534 PR-J4-b).
 
 Covers the host side of the `generate.verify` channel in `tools/workflow_conductor.py` (the
-reviewer loop `_run_leaf_reviewer_substep`, verdict validation, the source_meta.json
+reviewer loop `_run_leaf_reviewer_substep`, verdict validation, the review_meta.json
 projection, verdict_meta, the classify_failure verdict route) and the `tools/run_workflow.py`
 gate removal. The loop is driven through its workshop seam (`test_workshop_reviewer`'s
 `_ReviewerFake`, via `_reviewer_conductor` below): the leaf writes its verdict into the
@@ -68,7 +68,7 @@ def _verdict(status: str = "pass", *, severity: str | None = None,
 # slice, so a reorganization the slicer cannot cut turns this whole file red — the early warning
 # that a billed run would otherwise be the first to give. `SeverityRubricSlicerTests` covers the
 # helper's own contract on synthetic text.
-_PHASE_02 = "docs/workflow/phases/phase_02_generate.md"
+_PHASE_02 = "docs/workflow/phases/phase_02_source_review.md"
 _REAL_PHASE_02 = REAL_FRAMEWORK_ROOT / _PHASE_02
 
 
@@ -80,6 +80,8 @@ def _verify_node(repo: Path) -> wc.NodeRefs:
     src = repo / refs.source_dir()
     src.mkdir(parents=True, exist_ok=True)
     (src / "codegen_bundle.json").write_text(json.dumps(_valid_bundle()), encoding="utf-8")
+    (src / "source_meta.json").write_text(json.dumps(
+        {"verification_status": "pass", "last_fail_reason": None}), encoding="utf-8")
     (repo / refs.spec_path).mkdir(parents=True, exist_ok=True)
     (repo / refs.spec_path / "controlled_spec.md").write_text(
         "# §5.1 interface\nconserves mass.\n", encoding="utf-8")
@@ -141,8 +143,8 @@ def _run_verify(c, refs: wc.NodeRefs) -> wc.SubstepOutcome:
     """`generate.verify`'s reviewer loop with the node's own spec — what the deleted seam
     `_run_pure_verify_substep` bound, and what `run_substep` dispatches a judging pair to."""
     return c._run_leaf_reviewer_substep(
-        refs, "generate", "verify", (),
-        c._leaf_reviewer_spec("generate", "verify", c._shape_for_spec(refs, "generate")))
+        refs, "source_review", "verify", (),
+        c._leaf_reviewer_spec("source_review", "verify", c._shape_for_spec(refs, "generate")))
 
 
 def _spawned(c) -> int:
@@ -169,7 +171,7 @@ class PureVerifyContextTests(unittest.TestCase):
                               "target_profile",
                               "severity_rubric_document", "bundle_document"})
             self.assertNotIn("ir_document", wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[
-                ("generate", "verify", "")])
+                ("source_review", "verify", "")])
             self.assertIn("conserves mass", ctx["controlled_spec_document"])
             # The reviewer is shown the run's target (issue #284): the whole profile, the same
             # document the producer is shown.
@@ -309,7 +311,7 @@ class PureVerifyContextTests(unittest.TestCase):
             real = _REAL_PHASE_02.read_text(encoding="utf-8")
             for absent in ("#### The harness reviewer",
                            "## On-failure behavior",
-                           "A `Generate fail` retry defaults to an in-phase retry."):
+                           "The retry counts against `Generate`'s attempt budget."):
                 self.assertIn(absent, real, f"{absent!r} no longer occurs in the document, so "
                                             f"asserting its absence from the slice pins nothing")
                 self.assertNotIn(absent, doc)
@@ -358,7 +360,7 @@ class PureVerifyContextTests(unittest.TestCase):
             (scratch_framework_root(self) / _PHASE_02).unlink()
             with self.assertRaises(OSError) as cm:
                 _conductor(repo)._build_leaf_verify_context(refs)
-            self.assertIn("phase_02_generate.md", str(cm.exception))
+            self.assertIn("phase_02_source_review.md", str(cm.exception))
 
     def test_non_utf8_phase_02_raises(self) -> None:
         # The decode error does not name the file (accepted in issue #643: a dev document).
@@ -385,7 +387,7 @@ class PureVerifyContextTests(unittest.TestCase):
                 encoding="utf-8")
             with self.assertRaises(ValueError) as cm:
                 _conductor(repo)._build_leaf_verify_context(refs)
-            self.assertIn("phase_02_generate.md: '## Retry policy' follows the rubric, not "
+            self.assertIn("phase_02_source_review.md: '## Retry policy' follows the rubric, not "
                           "'## On-failure behavior'", str(cm.exception))
 
 
@@ -426,7 +428,7 @@ class NumberedSectionRangeTests(unittest.TestCase):
 
 
 # ======================================================================================
-# _generate_verify_severity_rubric_section (the slicer's own contract, on synthetic text)
+# _source_review_severity_rubric_section (the slicer's own contract, on synthetic text)
 # ======================================================================================
 class SeverityRubricSlicerTests(unittest.TestCase):
     _DOC = ("# Title\n\npreamble\n\n"
@@ -437,19 +439,19 @@ class SeverityRubricSlicerTests(unittest.TestCase):
 
     def test_keeps_the_subsection_and_drops_the_checklist_and_on_failure(self) -> None:
         self.assertEqual(
-            wc._generate_verify_severity_rubric_section(self._DOC),
+            wc._source_review_severity_rubric_section(self._DOC),
             "#### Severity of a finding (`issue_severity`)\nlead sentence\n- `minor`: m")
 
     def test_missing_begin_anchor_raises(self) -> None:
         with self.assertRaises(ValueError):
-            wc._generate_verify_severity_rubric_section(
+            wc._source_review_severity_rubric_section(
                 "#### G7. x\nbody\n\n## On-failure behavior\nb\n")
 
     def test_missing_end_anchor_raises(self) -> None:
         # Degrading to "everything after the heading" would hand the reviewer the phase's own
         # retry policy as if it were part of the rubric.
         with self.assertRaises(ValueError):
-            wc._generate_verify_severity_rubric_section(
+            wc._source_review_severity_rubric_section(
                 "#### Severity of a finding\n- `minor`: m\n")
 
     def test_a_subsection_appended_after_the_rubric_raises(self) -> None:
@@ -463,7 +465,7 @@ class SeverityRubricSlicerTests(unittest.TestCase):
             "\n#### Recording a finding\n- Each `findings[]` entry names its checklist item.\n"
             "\n## On-failure behavior")
         with self.assertRaises(ValueError) as cm:
-            wc._generate_verify_severity_rubric_section(doc)
+            wc._source_review_severity_rubric_section(doc)
         self.assertIn("Recording a finding", str(cm.exception))
         # The message must name a repair the editor can actually perform. Round 5's probe added
         # a legitimate `### 2-3. Generate.gate substep`, and the earlier wording ("the rubric
@@ -485,7 +487,7 @@ class SeverityRubricSlicerTests(unittest.TestCase):
         # exact line now, and this is the case that distinguishes the two.
         doc = self._DOC.replace("## On-failure behavior", "## On-failure behavior and retry")
         with self.assertRaises(ValueError) as cm:
-            wc._generate_verify_severity_rubric_section(doc)
+            wc._source_review_severity_rubric_section(doc)
         self.assertIn("and retry", str(cm.exception))
 
     def test_a_renamed_following_section_still_raises_by_name(self) -> None:
@@ -493,14 +495,14 @@ class SeverityRubricSlicerTests(unittest.TestCase):
         # silent success. The named error is what tells an operator which document to repair.
         doc = self._DOC.replace("## On-failure behavior", "## Retry policy")
         with self.assertRaises(ValueError) as cm:
-            wc._generate_verify_severity_rubric_section(doc)
+            wc._source_review_severity_rubric_section(doc)
         self.assertIn("Retry policy", str(cm.exception))
 
     def test_a_longer_heading_that_merely_starts_with_the_phrase_does_not_anchor(self) -> None:
         # `(?:\s|$)` is the word boundary: `#### Severity of a findings table` is a different
         # subsection, and anchoring on it would slice a document the rubric is not in.
         with self.assertRaises(ValueError):
-            wc._generate_verify_severity_rubric_section(
+            wc._source_review_severity_rubric_section(
                 "#### Severity of a findingsTable\nbody\n\n## On-failure behavior\nb\n")
 
     def test_an_end_anchor_before_the_begin_anchor_is_not_counted(self) -> None:
@@ -508,7 +510,7 @@ class SeverityRubricSlicerTests(unittest.TestCase):
         # not produce an empty (or reversed) slice.
         doc = ("## On-failure behavior\nearly\n\n#### Severity of a finding\n- `minor`: m\n\n"
                "## On-failure behavior\nretry body\n")
-        self.assertEqual(wc._generate_verify_severity_rubric_section(doc),
+        self.assertEqual(wc._source_review_severity_rubric_section(doc),
                          "#### Severity of a finding\n- `minor`: m")
 
 
@@ -563,8 +565,8 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertIn("pure_controlled_spec_document_missing", oc.infra_error[1])
         self.assertEqual(oc.output_refs, [])
         self.assertEqual(_spawned(c), 0)  # no leaf was billed
-        base = c.repo_root / refs.source_dir()
-        self.assertFalse((base / "source_meta.json").exists())
+        base = c.repo_root / refs.review_ref
+        self.assertFalse((base / "review_meta.json").exists())
         self.assertFalse((base / "verdict_meta.json").exists())
         # The run-log row is the operator's only trace of WHICH document was missing: the
         # fail_closed reason downstream carries the tag but not the path. Deleting the emit left
@@ -581,13 +583,13 @@ class PureVerifySubstepTests(unittest.TestCase):
         c, refs, oc = self._run([_envelope(_verdict("pass"))], stage_phase_02=False)
         self.assertEqual(oc.status, "fail")
         self.assertEqual(oc.infra_error[0], "pure_context_assembly_failed")
-        self.assertIn("phase_02_generate.md", oc.infra_error[1])
+        self.assertIn("phase_02_source_review.md", oc.infra_error[1])
         self.assertEqual(_spawned(c), 0)  # no leaf was billed
-        base = c.repo_root / refs.source_dir()
-        self.assertFalse((base / "source_meta.json").exists())
+        base = c.repo_root / refs.review_ref
+        self.assertFalse((base / "review_meta.json").exists())
         events = [e for e in c.events if e["event"] == "pure_context_assembly_failed"]
         self.assertEqual(len(events), 1, c.events)
-        self.assertIn("phase_02_generate.md", events[0]["detail"])
+        self.assertIn("phase_02_source_review.md", events[0]["detail"])
 
     def test_a_missing_node_artifact_is_the_same_recorded_fail_closed_outcome(self) -> None:
         """Issue #467: the node artifacts degraded to `""`, and the blank was refused one frame
@@ -611,8 +613,8 @@ class PureVerifySubstepTests(unittest.TestCase):
                     self.assertIn(marker, oc.infra_error[1])
                     self.assertEqual(oc.output_refs, [])
                     self.assertEqual(_spawned(c), 0)  # no leaf was billed
-                    base = c.repo_root / refs.source_dir()
-                    self.assertFalse((base / "source_meta.json").exists())
+                    base = c.repo_root / refs.review_ref
+                    self.assertFalse((base / "review_meta.json").exists())
                     self.assertFalse((base / "verdict_meta.json").exists())
                     events = [e for e in c.events
                               if e["event"] == "pure_context_assembly_failed"]
@@ -643,12 +645,12 @@ class PureVerifySubstepTests(unittest.TestCase):
             self.assertEqual(payload["output_refs"], [])  # the pure contract
             _validate_agent_summary_text(payload, _extract_agent_summary_text(payload))
 
-    def test_pass_verdict_writes_source_meta_and_empty_output_refs(self) -> None:
+    def test_pass_verdict_writes_review_meta_and_empty_output_refs(self) -> None:
         c, refs, oc = self._run([_envelope(_verdict("pass"))])
         self.assertEqual(oc.status, "pass")
         self.assertEqual(oc.output_refs, [])
-        base = c.repo_root / refs.source_dir()
-        meta = json.loads((base / "source_meta.json").read_text())
+        base = c.repo_root / refs.review_ref
+        meta = json.loads((base / "review_meta.json").read_text())
         self.assertEqual(meta["verification_status"], "pass")
         self.assertEqual(meta["issue_severity"], "none")
         self.assertIsNone(meta["last_fail_reason"])
@@ -692,7 +694,7 @@ class PureVerifySubstepTests(unittest.TestCase):
                 oc = _run_verify(c, refs)
                 self.assertEqual(oc.status, "pass", label)
                 vmeta = json.loads(
-                    (c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+                    (c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
                 row = [cap["--agent-run-json"] for sub, cap in c.calls
                        if sub == "finalize-child" and "--agent-run-json" in cap][-1]
                 self.assertEqual(vmeta["per_attempt"][0]["model"], "gpt-6.1-sol", label)
@@ -700,14 +702,14 @@ class PureVerifySubstepTests(unittest.TestCase):
                                  "codex_launch_pinned", label)
                 self.assertEqual(vmeta["per_attempt"][0]["model"], row["agent_model"], label)
 
-    def test_fail_verdict_is_substep_fail_with_projected_source_meta(self) -> None:
+    def test_fail_verdict_is_substep_fail_with_projected_review_meta(self) -> None:
         c, refs, oc = self._run([_envelope(_verdict("fail", severity="minor",
                                                     reason="flux sign is wrong"))])
         self.assertEqual(oc.status, "fail")
         self.assertEqual(oc.leaf_returncode, 0)      # a content fail, NOT transport
         self.assertIsNone(oc.infra_error)
-        base = c.repo_root / refs.source_dir()
-        meta = json.loads((base / "source_meta.json").read_text())
+        base = c.repo_root / refs.review_ref
+        meta = json.loads((base / "review_meta.json").read_text())
         self.assertEqual(meta["verification_status"], "fail")
         self.assertEqual(meta["issue_severity"], "minor")
         # The reason, then every finding's summary (`verify_repair_text`, issue #347).
@@ -744,10 +746,9 @@ class PureVerifySubstepTests(unittest.TestCase):
         reviewer._n = 100  # its arids (and lineage ids) apart from the producer's
         oc = _run_verify(reviewer, refs)
         self.assertEqual(oc.status, "fail")
-        passed = wc.SubstepOutcome("a", "pass", [])
-        decision = reviewer.classify_failure(refs, "generate", [passed, passed, oc])
+        decision = reviewer.classify_failure(refs, "source_review", [oc])
         self.assertEqual((decision.reason, decision.repair_strategy), ("verify_minor", "reuse"))
-        findings = reviewer._read_repair_findings(refs, decision.reason, "generate")
+        findings = reviewer._read_repair_findings(refs, decision.reason, "source_review")
         repair = reviewer._repair_payload(decision, target, findings=findings)
         # What `run_phase` does before a reopened producer attempt
         # (`_ensure_fresh_producer_id`): a new source directory holding only what the host
@@ -805,15 +806,15 @@ class PureVerifySubstepTests(unittest.TestCase):
         c, refs, oc = self._run([_envelope(bad), _envelope(_verdict("pass"))])
         self.assertEqual(oc.status, "pass")
         self.assertEqual(oc.attempts, 2)
-        self.assertTrue((c.repo_root / refs.source_dir() / "source_meta.json").exists())
+        self.assertTrue((c.repo_root / refs.review_ref / "review_meta.json").exists())
 
-    def test_exhausted_schema_repair_no_source_meta_proof_of_work(self) -> None:
+    def test_exhausted_schema_repair_no_review_meta_proof_of_work(self) -> None:
         bad = {"verification_status": "pass"}  # persistently schema-invalid
         c, refs, oc = self._run([_envelope(bad)])  # same bad envelope every turn
         self.assertEqual(oc.status, "fail")
-        base = c.repo_root / refs.source_dir()
-        # Proof-of-work: no schema-valid verdict => source_meta.json is NOT written.
-        self.assertFalse((base / "source_meta.json").exists())
+        base = c.repo_root / refs.review_ref
+        # Proof-of-work: no schema-valid verdict => review_meta.json is NOT written.
+        self.assertFalse((base / "review_meta.json").exists())
         vmeta = json.loads((base / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["result"], "fail")
         self.assertEqual(vmeta["failure_category"], "verdict_schema_violation")
@@ -831,7 +832,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(oc.status, "fail")
         self.assertEqual(_spawned(c), MAX_BUNDLE_REPAIR_TURNS + 1)
         self.assertEqual(oc.attempts, MAX_BUNDLE_REPAIR_TURNS + 1)
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["attempts"], MAX_BUNDLE_REPAIR_TURNS + 1)
         self.assertEqual(len(vmeta["per_attempt"]), MAX_BUNDLE_REPAIR_TURNS + 1)
 
@@ -842,9 +843,9 @@ class PureVerifySubstepTests(unittest.TestCase):
         which the workshop path does not read), and no projection is written."""
         c, refs, oc = self._run([_envelope("not a verdict at all")])
         self.assertEqual((oc.status, oc.leaf_returncode), ("fail", 0))
-        self.assertFalse((c.repo_root / refs.source_dir() / "source_meta.json").exists())
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
-        self.assertEqual(vmeta["failure_category"], wc.GENERATE_VERDICT_SCHEMA_VIOLATION)
+        self.assertFalse((c.repo_root / refs.review_ref / "review_meta.json").exists())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
+        self.assertEqual(vmeta["failure_category"], wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION)
 
     def test_transport_error_routes_fail_closed(self) -> None:
         c, refs, oc = self._run([wc.ProcResult(1, "", "usage limit reached")])
@@ -852,7 +853,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertNotEqual(oc.leaf_returncode, 0)   # forces run_phase's fail_closed branch
         # A transport failure has no fixable verdict — not repaired (one attempt only).
         self.assertEqual(oc.attempts, 1)
-        self.assertFalse((c.repo_root / refs.source_dir() / "source_meta.json").exists())
+        self.assertFalse((c.repo_root / refs.review_ref / "review_meta.json").exists())
 
     def test_a_timed_out_reviewer_is_ended_by_its_bound_and_never_waits_out_a_quota(self) -> None:
         """Where the field hang happened, the loop classifies the dead leaf itself. A leaf the
@@ -884,13 +885,13 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual((oc.status, oc.leaf_returncode, oc.infra_error), ("fail", 0, None))
         self.assertEqual(c.slept, [])                # ...never parked for a reset
         self.assertEqual([e for e in events if e.startswith("leaf_usage_limit")], [])
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
-        self.assertEqual(vmeta["failure_category"], wc.GENERATE_VERDICT_SCHEMA_VIOLATION)
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
+        self.assertEqual(vmeta["failure_category"], wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION)
         self.assertEqual([(a["ended_by"], a["leaf_rc"]) for a in vmeta["per_attempt"]],
                          [("lineage_timeout", -9)] * (MAX_BUNDLE_REPAIR_TURNS + 1))
         # The event has to NAME the wedged leaf; only the caller knows node/step/substep.
         self.assertEqual(spawn_kwargs[0]["timeout_context"],
-                         {"node_key": refs.node_key, "step": "generate", "substep": "verify",
+                         {"node_key": refs.node_key, "step": "source_review", "substep": "verify",
                           "agent_run_id": spawn_kwargs[0]["child_arid"],
                           "leaf_mode": "workshop"})
 
@@ -1024,7 +1025,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(_spawned(c), 2)
         self.assertEqual(oc.attempts, 2)             # launch count (the wait launch is counted)
         self.assertEqual(c.slept, [wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS[0]])
-        self.assertTrue((c.repo_root / refs.source_dir() / "source_meta.json").exists())
+        self.assertTrue((c.repo_root / refs.review_ref / "review_meta.json").exists())
 
     def test_the_reviewer_wait_asks_the_provider_of_its_own_entry(self) -> None:
         """Issue #405, the reviewer half: the reset probe is asked with the reviewer loop's OWN
@@ -1036,7 +1037,7 @@ class PureVerifySubstepTests(unittest.TestCase):
 
         def _entry_for(phase, substep):
             entry = orig_entry_for(phase, substep)
-            if (phase, substep) == ("generate", "verify"):
+            if (phase, substep) == ("source_review", "verify"):
                 return dataclasses.replace(entry, model="per-substep-sentinel")
             return entry
         c.entry_for = _entry_for  # type: ignore[assignment]
@@ -1097,7 +1098,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         declined = [f for e, f in c.events if e == "leaf_usage_limit_wait_declined"]
         self.assertEqual([(d["reason"], d["tag"], d["wait_attempt"]) for d in declined],
                          [("budget_spent", "llm_usage_limit", wc.MAX_USAGE_LIMIT_WAITS + 1)])
-        meta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        meta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(meta["attempts"], wc.MAX_USAGE_LIMIT_WAITS + 1)
         self.assertEqual([a["failure_category"] for a in meta["per_attempt"]],
                          ["pure_transport"] * (wc.MAX_USAGE_LIMIT_WAITS + 1))
@@ -1202,7 +1203,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual([r["repair_strategy"] for r in _requests(c)],
                          ["none", "none"] + ["reuse"] * MAX_BUNDLE_REPAIR_TURNS)
         self.assertEqual(oc.attempts, MAX_BUNDLE_REPAIR_TURNS + 2)
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["failure_category"], "verdict_schema_violation")
         self.assertEqual(vmeta["attempts"], MAX_BUNDLE_REPAIR_TURNS + 2)
         self.assertEqual(len(vmeta["per_attempt"]), MAX_BUNDLE_REPAIR_TURNS + 2)
@@ -1249,13 +1250,13 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(_spawned(c), MAX_BUNDLE_REPAIR_TURNS + 1)
         self.assertEqual(len(_requests(c)), MAX_BUNDLE_REPAIR_TURNS + 2)
         self.assertEqual(oc.attempts, MAX_BUNDLE_REPAIR_TURNS + 1)
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["attempts"], MAX_BUNDLE_REPAIR_TURNS + 1)
         self.assertEqual(len(vmeta["per_attempt"]), MAX_BUNDLE_REPAIR_TURNS + 1)
 
     def test_a_verdict_accepted_after_a_transient_retry_records_every_launch(self) -> None:
         """The reviewer's PASS path counts its launches at three sites — `verdict_meta`, the
-        verdict's project meta (`source_meta.json#attempt_count` here) and the terminal row's
+        verdict's project meta (`review_meta.json#attempt_count` here) and the terminal row's
         `result_summary` — and only the outcome's `attempts` was pinned (issue #508, round 2;
         the producer twin is `test_a_bundle_accepted_after_a_transient_retry_records_every_launch`).
         One dropped connection, then a passing verdict: two launches, and every record says 2.
@@ -1265,13 +1266,13 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(oc.status, "pass")
         self.assertEqual(_spawned(c), 2)
         self.assertEqual(oc.attempts, 2)
-        base = c.repo_root / refs.source_dir()
+        base = c.repo_root / refs.review_ref
         vmeta = json.loads((base / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["result"], "pass")
         self.assertEqual(vmeta["attempts"], 2)
         self.assertEqual(len(vmeta["per_attempt"]), 2)
         self.assertEqual(vmeta["per_attempt"][0]["failure_category"], "pure_transport")
-        self.assertEqual(json.loads((base / "source_meta.json").read_text())["attempt_count"], 2)
+        self.assertEqual(json.loads((base / "review_meta.json").read_text())["attempt_count"], 2)
         payloads = [cap["--agent-run-json"] for sub, cap in c.calls
                     if sub == "finalize-child" and "--agent-run-json" in cap]
         self.assertIn("attempts=2)", json.dumps(payloads[-1]))
@@ -1290,7 +1291,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(oc.leaf_returncode, 1)
         stale = _requests(c)[1]["repair_findings"]      # the schema finding the carrier holds
         self.assertTrue(stale)
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["failure_category"], "pure_transport")
         excerpt = vmeta.get("failure_excerpt") or ""
         self.assertIn("usage limit", excerpt.lower())
@@ -1307,8 +1308,8 @@ class PureVerifySubstepTests(unittest.TestCase):
         c, refs, oc = self._run([_envelope(bad)])  # persistently unencodable -> exhaustion
         self.assertEqual(oc.status, "fail")
         self.assertEqual(oc.leaf_returncode, 0)          # routable, NOT a transport fail_closed
-        base = c.repo_root / refs.source_dir()
-        self.assertFalse((base / "source_meta.json").exists())
+        base = c.repo_root / refs.review_ref
+        self.assertFalse((base / "review_meta.json").exists())
         vmeta = json.loads((base / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["failure_category"], "verdict_schema_violation")
 
@@ -1325,7 +1326,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertNotEqual(oc.leaf_returncode, 0)
         self.assertEqual(oc.infra_error[0], "pure_verify_host_write_failed")
 
-    def test_finalize_before_source_meta_write_ordering(self) -> None:
+    def test_finalize_before_review_meta_write_ordering(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         repo = Path(self._tmp.name)
         refs = _verify_node(repo)
@@ -1333,16 +1334,16 @@ class PureVerifySubstepTests(unittest.TestCase):
 
         class _C(_reviewer_fake()):  # type: ignore[misc]
             def finalize_child(self, child_arid, reply_text, agent_run_json):  # type: ignore[override]
-                base = self.repo_root / refs.source_dir()
-                observed["meta_exists_at_finalize"] = (base / "source_meta.json").exists()
+                base = self.repo_root / refs.review_ref
+                observed["meta_exists_at_finalize"] = (base / "review_meta.json").exists()
                 return super().finalize_child(child_arid, reply_text, agent_run_json)
 
         c = _reviewer_conductor(repo, [_envelope(_verdict("pass"))], cls=_C)
         oc = _run_verify(c, refs)
         self.assertEqual(oc.status, "pass")
-        # The window was closed BEFORE source_meta.json was authored.
+        # The window was closed BEFORE review_meta.json was authored.
         self.assertFalse(observed["meta_exists_at_finalize"])
-        self.assertTrue((c.repo_root / refs.source_dir() / "source_meta.json").exists())
+        self.assertTrue((c.repo_root / refs.review_ref / "review_meta.json").exists())
 
     def test_host_write_failure_after_finalize_recovers(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -1355,7 +1356,7 @@ class PureVerifySubstepTests(unittest.TestCase):
                 finalized["did"] = True
                 return super().finalize_child(child_arid, reply_text, agent_run_json)
 
-            def _write_verify_source_meta(self, refs, verdict, *, attempts):  # type: ignore[override]
+            def _write_source_review(self, refs, verdict, *, attempts):  # type: ignore[override]
                 raise OSError(28, "No space left on device")
 
         c = _reviewer_conductor(repo, [_envelope(_verdict("pass"))], cls=_C)
@@ -1387,12 +1388,9 @@ class PureVerifySubstepTests(unittest.TestCase):
 # ======================================================================================
 class PureVerifyRoutingTests(unittest.TestCase):
     def _outcomes(self, status: str) -> list:
-        # SUBSTEPS["generate"] == ("generate","gate","verify"); a verify failure is index 2.
-        oc_pass = wc.SubstepOutcome("a", "pass", [])
-        oc_last = wc.SubstepOutcome("v", status, [])
-        return [oc_pass, oc_pass, oc_last]
+        return [wc.SubstepOutcome("v", status, [])]
 
-    def test_schema_exhaustion_routes_cold_generate_restart(self) -> None:
+    def test_schema_exhaustion_routes_to_the_review_again(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _verify_node(repo)
@@ -1401,13 +1399,13 @@ class PureVerifyRoutingTests(unittest.TestCase):
                                   failure_category="verdict_schema_violation",
                                   failure_excerpt="issue_severity must be one of ...",
                                   attempts=3, per_attempt=[])
-            dec = c.classify_failure(refs, "generate", self._outcomes("fail"))
+            dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             self.assertEqual(dec.action, "retry")
-            self.assertEqual(dec.target_phase, "generate")
+            self.assertEqual(dec.target_phase, "source_review")
             self.assertEqual(dec.repair_strategy, "restart")
-            self.assertEqual(dec.reason, "generate_verdict_verdict_schema_violation")
+            self.assertEqual(dec.reason, "source_review_verdict_verdict_schema_violation")
 
-    def test_cut_read_exhaustion_routes_cold_generate_restart(self) -> None:
+    def test_cut_read_exhaustion_routes_to_the_review_again(self) -> None:
         """Issue #547: a codex reading lineage that read past the budget on every turn is
         routed as a schema exhaustion is, not to the severity gate's unclassified end."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -1417,26 +1415,41 @@ class PureVerifyRoutingTests(unittest.TestCase):
             c._write_verdict_meta(refs, result="fail", failure_category=wc.WORKSHOP_CUT_READ,
                                   failure_excerpt="`cat x` printed 600,000 bytes",
                                   attempts=3, per_attempt=[])
-            dec = c.classify_failure(refs, "generate", self._outcomes("fail"))
+            dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             self.assertEqual((dec.action, dec.target_phase, dec.repair_strategy, dec.reason),
-                             ("retry", "generate", "restart",
-                              "generate_verdict_workshop_cut_read"))
+                             ("retry", "source_review", "restart",
+                              "source_review_verdict_workshop_cut_read"))
 
     def test_valid_fail_verdict_falls_through_to_severity_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _verify_node(repo)
             c = _conductor(repo)
-            # A valid fail verdict wrote source_meta (minor) + a category-less verdict_meta.
-            c._write_verify_source_meta(refs, _verdict("fail", severity="minor",
+            # A valid fail verdict wrote review_meta (minor) + a category-less verdict_meta.
+            c._write_source_review(refs, _verdict("fail", severity="minor",
                                                        reason="flux sign"), attempts=1)
             c._write_verdict_meta(refs, result="pass", failure_category=None,
                                   failure_excerpt=None, attempts=1, per_attempt=[])
-            dec = c.classify_failure(refs, "generate", self._outcomes("fail"))
+            # The rejected source is not certified, whatever the route does next.
+            source = json.loads((repo / refs.source_dir() / "source_meta.json").read_text())
+            self.assertEqual(source["verification_status"], "revoked")
+            self.assertEqual(source["revocation_severity"], "minor")
+            self.assertIn("flux sign", source["last_fail_reason"])
+            dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             # Fell through to the verify-severity gate (NOT a verdict route).
-            self.assertFalse((dec.reason or "").startswith("generate_verdict_"))
+            self.assertFalse((dec.reason or "").startswith("source_review_verdict_"))
             self.assertEqual(dec.reason, "verify_minor")
-            self.assertEqual(dec.repair_strategy, "reuse")
+            self.assertEqual((dec.action, dec.target_phase, dec.repair_strategy),
+                             ("retry", "generate", "reuse"))
+
+    def test_a_failed_review_that_recorded_no_severity_escalates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            dec = _conductor(repo).classify_failure(refs, "source_review",
+                                                    self._outcomes("fail"))
+            self.assertEqual((dec.action, dec.reason),
+                             ("escalate", "source_review_fail_unclassified"))
 
 
 # ======================================================================================
@@ -1448,11 +1461,11 @@ class PureVerifyRoutingDriftTests(unittest.TestCase):
         # assigns, or a constant rename would silently mis-route. Pin the identity. (The pure
         # reply extractor's two categories, `leaf_contract.RESPONSE_*`, went with it in issue #534
         # PR-J4-b; the reviewer loop assigns the two below.)
-        self.assertIn(wc.GENERATE_VERDICT_SCHEMA_VIOLATION, wc.GENERATE_VERDICT_FAILURE_ROUTING)
-        self.assertEqual(wc.GENERATE_VERDICT_FAILURE_ROUTING[wc.WORKSHOP_CUT_READ],
-                         ("generate", "restart"))
+        self.assertIn(wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION, wc.SOURCE_REVIEW_VERDICT_FAILURE_ROUTING)
+        self.assertEqual(wc.SOURCE_REVIEW_VERDICT_FAILURE_ROUTING[wc.WORKSHOP_CUT_READ],
+                         ("source_review", "restart"))
         # Not repairable and not routed: an unreadable rollout ends fail_closed by its rc.
-        self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.GENERATE_VERDICT_FAILURE_ROUTING)
+        self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.SOURCE_REVIEW_VERDICT_FAILURE_ROUTING)
         self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.TEST_CONTRACT_VERDICT_FAILURE_ROUTING)
 
 
@@ -1503,7 +1516,7 @@ class PureVerifyColdFallbackSurrogateTests(unittest.TestCase):
                 oc = _run_verify(c, refs)  # must not raise
             self.assertEqual(oc.status, "fail")
             # verdict_meta persisted cleanly (excerpt normalized), and its write did not fail_close.
-            vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+            vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
             self.assertEqual(vmeta["failure_category"], "verdict_schema_violation")
             self.assertEqual(oc.leaf_returncode, 0)   # NOT a host-write fail_close
 
@@ -1519,7 +1532,7 @@ class PureVerifyLaunchRequestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             refs = _verify_node(Path(tmp))
             kwargs = dict(
-                step="generate", substep="verify", orchestration_id="o",
+                step="source_review", substep="verify", orchestration_id="o",
                 orchestration_agent_run_id="orch", child_agent_run_id="c",
                 agent_model="opus", workflow_mode="dev",
                 runner_host_authored=True,
@@ -1564,8 +1577,8 @@ class PureVerifyOutputContractTests(unittest.TestCase):
          "discards the artifact under review that every `minor` is about."),
     )
     _VERIFY_REQUESTS = (
-        {"step": "generate", "substep": "verify"},
-        {"step": "generate", "substep": "verify", "pure_shape": "harness"},
+        {"step": "source_review", "substep": "verify"},
+        {"step": "source_review", "substep": "verify", "pure_shape": "harness"},
         {"step": "test_contract", "substep": "verify"},
     )
 
@@ -1635,12 +1648,12 @@ class PureVerifyOutputContractTests(unittest.TestCase):
 # Full pure generate phase through the real step_result validator (subagent review round 1)
 # ======================================================================================
 class PureStepResultValidationTests(unittest.TestCase):
-    """A passing generate phase whose two leaves were PURE must clear
+    """A passing generate phase whose leaf was PURE must clear
     `_validate_step_result_payload` — the records a pure leaf wrote before issue #534 PR-J4-b
     retired it are still read (a record reader keeps reading old rows).
 
-    The pure producer AND the pure verify reviewer both finalized with output_refs==[] (the
-    host authors model/checks/source_meta after the child windows close). Without the
+    The pure producer finalized with output_refs==[] (the host authors model/source_meta after
+    the child window closes). Without the
     host-rendered carve-out the per-step-result validator raises — `substep must publish
     non-empty output_refs` and `required_outputs must be satisfied by substep output_refs` — so
     such a node could never certify. This exercises the real validator end-to-end (the unit
@@ -1653,20 +1666,17 @@ class PureStepResultValidationTests(unittest.TestCase):
         oid = "o"
         orch = repo / "workspace" / "orchestrations" / oid
         (orch / "launches").mkdir(parents=True, exist_ok=True)
-        gen_arid, ver_arid = "gen-pure-1", "ver-pure-1"
-        # agent_runs.jsonl: both substeps pure, pass, empty output_refs.
+        gen_arid = "gen-pure-1"
+        # agent_runs.jsonl: the leaf pure, pass, empty output_refs.
         rows = [
             {"agent_run_id": gen_arid, "agent_role": "substep", "node_key": _NODE,
              "step": "generate", "substep": "generate", "status": "pass", "output_refs": []},
-            {"agent_run_id": ver_arid, "agent_role": "substep", "node_key": _NODE,
-             "step": "generate", "substep": "verify", "status": "pass", "output_refs": []},
         ]
         (orch / "agent_runs.jsonl").write_text(
             "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        for arid, substep in ((gen_arid, "generate"), (ver_arid, "verify")):
-            (orch / "launches" / f"{arid}.request.json").write_text(
-                json.dumps({"leaf_mode": "pure", "step": "generate", "substep": substep}),
-                encoding="utf-8")
+        (orch / "launches" / f"{gen_arid}.request.json").write_text(
+            json.dumps({"leaf_mode": "pure", "step": "generate", "substep": "generate"}),
+            encoding="utf-8")
         # Host-authored deliverables on disk (what the pure producer + verify write).
         required = wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
         for ref in required:
@@ -1682,7 +1692,7 @@ class PureStepResultValidationTests(unittest.TestCase):
                 p.write_text("module m\nend module\n", encoding="utf-8")
         payload = {
             "status": "pass", "validation_stage": "post_generate",
-            "substep_agent_run_ids": [gen_arid, ver_arid], "failed_substeps": [],
+            "substep_agent_run_ids": [gen_arid], "failed_substeps": [],
             "retry_decisions": None, "required_outputs": required,
         }
         return ort, repo, oid, refs, payload, required
@@ -1707,17 +1717,15 @@ class PureStepResultValidationTests(unittest.TestCase):
 
 
 class WorkshopStepResultValidationTests(PureStepResultValidationTests):
-    """The same phase with both leaves workshop leaves (issue #534; every leaf since PR-J4-b):
-    their terminal rows also carry output_refs == [], and the step-result validator vouches the
-    host-written deliverables by existence exactly as it did for the pure leaves'."""
+    """The same phase with a workshop leaf (issue #534; every leaf since PR-J4-b):
+    its terminal row also carries output_refs == [], and the step-result validator vouches the
+    host-written deliverables by existence exactly as it did for the pure leaf's."""
 
     def _setup(self, tmp: str):
         ort, repo, oid, refs, payload, required = super()._setup(tmp)
-        for arid, substep in (("gen-pure-1", "generate"), ("ver-pure-1", "verify")):
-            path = (repo / "workspace" / "orchestrations" / oid / "launches"
-                    / f"{arid}.request.json")
-            path.write_text(json.dumps({"leaf_mode": "workshop", "step": "generate",
-                                        "substep": substep}), encoding="utf-8")
+        path = repo / "workspace" / "orchestrations" / oid / "launches" / "gen-pure-1.request.json"
+        path.write_text(json.dumps({"leaf_mode": "workshop", "step": "generate",
+                                    "substep": "generate"}), encoding="utf-8")
         return ort, repo, oid, refs, payload, required
 
 
@@ -1875,7 +1883,7 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         `pure_context_assembly_failed` outcome."""
         cases = {
             "docs/workflow/RUNNER_OUTPUT_CONTRACT.md": "RUNNER_OUTPUT_CONTRACT.md",
-            "docs/workflow/phases/phase_02_generate.md": "phase_02_generate.md",
+            "docs/workflow/phases/phase_02_source_review.md": "phase_02_source_review.md",
             # The node artifacts raise too since issue #467 (they degraded to "" before).
             f"{self.refs.spec_path}/controlled_spec.md": "pure_controlled_spec_document_missing",
             f"{self.refs.spec_path}/tests.md": "pure_tests_document_missing",
@@ -1902,7 +1910,7 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         try:
             with self.assertRaises(ValueError) as caught:
                 self.c._build_leaf_harness_verify_context(self.refs)
-            self.assertIn("phase_02_generate.md has no '#### Severity of a finding'",
+            self.assertIn("phase_02_source_review.md has no '#### Severity of a finding'",
                           str(caught.exception))
         finally:
             phase_doc.write_text(body, encoding="utf-8")
@@ -1929,11 +1937,11 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         ctx = self.c._build_leaf_harness_verify_context(self.refs)
         self.assertIn("ir_document", ctx)
         self.assertIn("ir_document",
-                      wc_ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("generate", "verify", "harness")])
+                      wc_ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("source_review", "verify", "harness")])
         seeds = wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS
-        self.assertEqual(seeds[("generate", "verify", "harness")]["ir_document"], "spec.ir.yaml")
-        self.assertNotIn("spec.ir.yaml", seeds[("generate", "verify", "")].values())
-        self.assertNotIn("ir_document", wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("generate", "verify")])
+        self.assertEqual(seeds[("source_review", "verify", "harness")]["ir_document"], "spec.ir.yaml")
+        self.assertNotIn("spec.ir.yaml", seeds[("source_review", "verify", "")].values())
+        self.assertNotIn("ir_document", wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")])
 
     def test_a_missing_node_artifact_is_a_recorded_fail_closed_outcome(self) -> None:
         """Issue #467, driven through the production loop for this shape too: the bundle under
@@ -1951,20 +1959,20 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         """The harness shape's CONTEXT reaches the reviewer's request. Driven through
         `run_substep`, the one call site left since the `_run_pure_verify_substep` seam went in
         issue #534 PR-J4-b."""
-        oc = self.c.run_substep(self.refs, "generate", "verify")
+        oc = self.c.run_substep(self.refs, "source_review", "verify")
         self.assertEqual(oc.status, "pass", getattr(oc, "failure_excerpt", None))
         request = self._last_request()
         self.assertEqual(request["pure_shape"], "harness")
         self.assertEqual(
             sorted(request["pure_context"]),
             sorted(wc_ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[
-                ("generate", "verify", "harness")]))
+                ("source_review", "verify", "harness")]))
         # ...and the runner-output contract really is carried, which the m3c reviewer's is not.
         self.assertIn("runner_output_contract_document", request["pure_context"])
 
     def test_run_substep_dispatches_the_reviewer_with_the_shape(self) -> None:
         """`run_substep`'s reviewer dispatch resolves the shape itself."""
-        oc = self.c.run_substep(self.refs, "generate", "verify")
+        oc = self.c.run_substep(self.refs, "source_review", "verify")
         self.assertEqual(oc.status, "pass", getattr(oc, "failure_excerpt", None))
         self.assertEqual(self._last_request()["pure_shape"], "harness")
 
@@ -2001,7 +2009,7 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         self.assertNotIn("per single case execution", perf_doc)
         self.assertIn("RUNNER_OUTPUT_CONTRACT.md` §2", perf_doc)
         for name in ("workshop_generate_generate_harness.txt",
-                     "workshop_generate_verify_harness.txt"):
+                     "workshop_source_review_verify_harness.txt"):
             with self.subTest(template=name):
                 text = (real_root / "tools" / "prompt_templates" / name).read_text(
                     encoding="utf-8")
@@ -2020,12 +2028,12 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
             repo = Path(tmp)
             refs = _verify_node(repo)
             c = _reviewer_conductor(repo, [_envelope(_verdict("pass"))])
-            c.run_substep(refs, "generate", "verify")
+            c.run_substep(refs, "source_review", "verify")
             request = [cap["--request-json"] for sub, cap in c.calls
                        if sub == "record-launch"][-1]
         self.assertNotIn("pure_shape", request)
         self.assertEqual(sorted(request["pure_context"]),
-                         sorted(wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("generate", "verify")]))
+                         sorted(wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")]))
         self.assertNotIn("runner_output_contract_document", request["pure_context"])
 
 

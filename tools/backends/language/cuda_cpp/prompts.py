@@ -5,9 +5,10 @@ The `prompt_fragments` capability, shaped like the Fortran backend's: the fragme
 `{{language:<name>}}` markers for this language (format: `tools/prompt_fragments.py`).
 
 Both shapes have fragments: the `harness` templates (`workshop_generate_generate_harness.txt`,
-`workshop_generate_verify_harness.txt`; issue #289 R4-b PR-4 wrote them for the pure twins
+`workshop_source_review_verify_harness.txt`; issue #289 R4-b PR-4 wrote them for the pure twins
 deleted in issue #534 PR-J4-b) and the physics templates (`workshop_generate_generate.txt`,
-`workshop_generate_verify.txt`, R4-b PR-6, written with the runner this language renders). `fragments` raises for a template with no file, so a composer asked for one
+`workshop_source_review_verify.txt`, R4-b PR-6, written with the runner this language renders).
+`fragments` raises for a template with no file, so a composer asked for one
 anyway is refused rather than handed another language's rules.
 
 Stdlib only, plus the neutral fragment parser.

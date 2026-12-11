@@ -975,7 +975,7 @@ class LeafFacingTests(_Fixture):
     def test_the_dependencies_seed_carries_the_block(self) -> None:
         c, refs, spec = self._conductor(("vend", "foo"))
         with mock.patch.object(type(c), "_workshop_spec_reads", lambda self_, s: False):
-            seeds = c._workshop_seeds(refs, {}, {"step": "generate", "substep": "verify"}, spec)
+            seeds = c._workshop_seeds(refs, {}, {"step": "source_review", "substep": "verify"}, spec)
         text = seeds["DEPENDENCIES.md"]
         self.assertTrue(text.startswith("## External libraries"), text)
         self.assertIn("- vend: modules [vend]; procedures []", text)
@@ -983,7 +983,7 @@ class LeafFacingTests(_Fixture):
         c, refs, spec = self._conductor(())
         with mock.patch.object(type(c), "_workshop_spec_reads", lambda self_, s: False):
             self.assertNotIn("DEPENDENCIES.md", c._workshop_seeds(
-                refs, {}, {"step": "generate", "substep": "verify"}, spec))
+                refs, {}, {"step": "source_review", "substep": "verify"}, spec))
 
 
 class ExecuteLoaderPathTests(unittest.TestCase):
@@ -1185,7 +1185,7 @@ class KeyMemberTests(_Fixture):
                 return ort.phase_derivation_inputs(
                     self.repo, node_key="component/n@0.1.0", step="validate",
                     spec_ref="spec/component/n", ir_ref="workspace/i",
-                    binary_ref="workspace/b",
+                    binary_ref="workspace/b", review_ref="workspace/r",
                     resolver=ort.DerivationResolver(
                         self.repo, target=FORTRAN_CPU,
                         spec_refs={"component/n@0.1.0": "spec/component/n"}))

@@ -71,7 +71,7 @@ _BOUNDED_ENTRY: dict[tuple[str, str], str] = {
     ("test_contract", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 2700}",
     ("test_contract", "verify"): "{lineage_timeout_s: 2700}",
     ("generate", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 2700}",
-    ("generate", "verify"): "{lineage_timeout_s: 2700}",
+    ("source_review", "verify"): "{lineage_timeout_s: 2700}",
 }
 
 
@@ -88,7 +88,7 @@ def _doc(defaults: str = _DEFAULTS, entries: dict[tuple[str, str], str] | None =
     assert set(entries) <= set(_BOUNDED_ENTRY), set(entries) - set(_BOUNDED_ENTRY)
     assert set(phase_fields) <= lc.LLM_LEAF_PHASES, set(phase_fields)
     lines = [defaults.rstrip("\n"), "phases:"]
-    for phase in ("test_contract", "generate"):
+    for phase in ("test_contract", "generate", "source_review"):
         lines.append(f"  {phase}:")
         lines.extend("    " + line for line in phase_fields.get(phase, "").splitlines())
         lines.append("    substeps:")
@@ -386,12 +386,12 @@ class ResolutionTests(_Tmp):
             "defaults:\n  lineage_timeout_s: 2700\n"
             "  provider: claude_cli\n"
             "  model: default-model\n",
-            entries={("generate", "verify"):
+            entries={("source_review", "verify"):
                      "model: substep-model\nlineage_timeout_s: 2700"},
             phase_fields={"generate": "model: phase-model"})))
         self.assertEqual(cfg.entry_for("test_contract", "verify").model, "default-model")
         self.assertEqual(cfg.entry_for("generate", "generate").model, "phase-model")
-        self.assertEqual(cfg.entry_for("generate", "verify").model, "substep-model")
+        self.assertEqual(cfg.entry_for("source_review", "verify").model, "substep-model")
 
     def test_unmentioned_fields_inherit_per_field(self) -> None:
         cfg = lc.load_llm_config(self.write(_doc(
@@ -399,9 +399,9 @@ class ResolutionTests(_Tmp):
             "  provider: claude_cli\n"
             "  model: default-model\n"
             "  max_output_tokens: 4096\n",
-            entries={("generate", "verify"):
+            entries={("source_review", "verify"):
                      "model: substep-model\nlineage_timeout_s: 2700"})))
-        entry = cfg.entry_for("generate", "verify")
+        entry = cfg.entry_for("source_review", "verify")
         self.assertEqual(entry.model, "substep-model")
         self.assertEqual(entry.max_output_tokens, 4096)
 
@@ -422,7 +422,7 @@ class ResolutionTests(_Tmp):
         self.assertEqual(entry.provider, "codex_cli")
         self.assertEqual(entry.model, "")             # dropped, not inherited
         self.assertEqual(entry.command, "")
-        self.assertEqual(cfg.entry_for("generate", "verify").command, "claude --flag")
+        self.assertEqual(cfg.entry_for("source_review", "verify").command, "claude --flag")
 
     def test_switching_back_to_the_defaults_provider_re_inherits_from_it(self) -> None:
         """The other half of the drop rule, and the half a pairwise fold gets wrong: once a
@@ -434,11 +434,11 @@ class ResolutionTests(_Tmp):
             "  provider: claude_cli\n"
             "  model: claude-model\n"
             "  command: wrapper-claude --sandbox\n",
-            entries={("generate", "verify"):
+            entries={("source_review", "verify"):
                      "provider: claude_cli\nlineage_timeout_s: 2700"},
             phase_fields={"generate": "provider: codex_cli\n"
                                       "model: codex-model"})))
-        back = cfg.entry_for("generate", "verify")
+        back = cfg.entry_for("source_review", "verify")
         self.assertEqual(back.provider, "claude_cli")
         self.assertEqual(back.model, "claude-model")
         self.assertEqual(back.command, "wrapper-claude --sandbox")
@@ -453,11 +453,11 @@ class ResolutionTests(_Tmp):
         cfg = lc.load_llm_config(self.write(_doc(
             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
             "  max_output_tokens: 32000\n",
-            entries={("generate", "verify"):
+            entries={("source_review", "verify"):
                      "{provider: codex_cli, model: gpt-5.6-sol, lineage_timeout_s: 2700}"})))
         self.assertEqual(cfg.entry_for("test_contract", "verify").max_output_tokens, 32000)
         # Dropped where it cannot apply, so nothing downstream reads a budget that is ignored.
-        self.assertIsNone(cfg.entry_for("generate", "verify").max_output_tokens)
+        self.assertIsNone(cfg.entry_for("source_review", "verify").max_output_tokens)
 
     def test_declaring_a_non_applicable_field_on_its_own_provider_is_rejected(self) -> None:
         """The other side: a field the operator wrote FOR this provider is an error, because
@@ -497,14 +497,14 @@ class ResolutionTests(_Tmp):
         cfg = lc.load_llm_config(self.write(_doc(entries={
             ("generate", "generate"): self._CODEX_GENERATE.replace(
                 "max_wrapper_calls: 30", "max_wrapper_calls: 12"),
-            ("generate", "verify"): "{lineage_timeout_s: 600}"})))
+            ("source_review", "verify"): "{lineage_timeout_s: 600}"})))
         pm = cfg.provenance_map()
         self.assertEqual(set(pm), {"defaults"} | {f"{p}.{s}" for p, s in lc.LLM_LEAF_SUBSTEPS})
         self.assertEqual(pm["generate.generate"],
                          {"provider": "codex_cli", "backend": "codex",
                           "model": "codex-model", "command": "", "effort": "",
                           "max_wrapper_calls": "12", "lineage_timeout_s": "2700.0"})
-        self.assertEqual(pm["generate.verify"],
+        self.assertEqual(pm["source_review.verify"],
                          {"provider": "claude_cli", "backend": "claude", "model": "",
                           "command": "", "effort": "", "lineage_timeout_s": "600.0"})
         self.assertEqual(pm["defaults"],
@@ -626,7 +626,7 @@ class CapabilityTests(_Tmp):
             "defaults:\n  lineage_timeout_s: 2700\n"
             "  provider: claude_cli\n"
             "  capabilities: [workshop]\n")))
-        entry = cfg.entry_for("generate", "verify")
+        entry = cfg.entry_for("source_review", "verify")
         self.assertTrue(entry.supports(lc.CAP_WORKSHOP))
         self.assertFalse(entry.supports(lc.CAP_WARM_RESUME))
         self.assertFalse(cfg.defaults.supports(lc.CAP_WARM_RESUME))
@@ -692,9 +692,9 @@ class CapabilityTests(_Tmp):
                 self.assertEqual(err.where, "defaults.capabilities")
                 err = self.assert_rule(
                     "llm_config_invalid_field",
-                    _doc(entries={("generate", "verify"):
+                    _doc(entries={("source_review", "verify"):
                                   f"{{capabilities: [{retired}], lineage_timeout_s: 2700}}"}))
-                self.assertEqual(err.where, "phases.generate.substeps.verify.capabilities")
+                self.assertEqual(err.where, "phases.source_review.substeps.verify.capabilities")
                 self.assertNotIn(retired, lc.KNOWN_CAPABILITIES)
                 for provider, caps in lc.PROVIDER_CAPABILITIES.items():
                     self.assertNotIn(retired, caps, msg=provider)
@@ -731,13 +731,13 @@ class RuleTests(_Tmp):
         four keys only they read are unknown keys, at `defaults` and on a substep entry."""
         for provider in ("openai_compatible", "anthropic_api"):
             self.assert_rule("llm_config_unknown_provider", _doc(entries={
-                ("generate", "verify"):
+                ("source_review", "verify"):
                     f"{{provider: {provider}, model: m, lineage_timeout_s: 2700}}"}))
         for key in self._RETIRED_HTTP_KEYS:
             with self.subTest(key=key):
                 self.assert_rule("llm_config_unknown_key", _doc(_DEFAULTS + f"  {key}\n"))
                 self.assert_rule("llm_config_unknown_key", _doc(entries={
-                    ("generate", "verify"): f"lineage_timeout_s: 2700\n{key}"}))
+                    ("source_review", "verify"): f"lineage_timeout_s: 2700\n{key}"}))
 
     def test_unreadable_missing_file(self) -> None:
         with self.assertRaises(lc.LlmConfigError) as ctx:
@@ -757,7 +757,7 @@ class RuleTests(_Tmp):
         base = "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: base\n"
         for body in (base + "phases:\n  generate: []\n",
                      base + "phases:\n  generate:\n    substeps: []\n",
-                     base + "phases:\n  generate:\n    substeps:\n      verify: []\n"):
+                     base + "phases:\n  source_review:\n    substeps:\n      verify: []\n"):
             self.assert_rule("llm_config_not_a_mapping", body)
 
     def test_an_absent_layer_is_still_legitimately_empty(self) -> None:
@@ -788,8 +788,9 @@ class RuleTests(_Tmp):
             "  generate:\n    substeps:\n",
             "  generate:\n    substeps:\n"
             "      generate: {max_wrapper_calls: 30, lineage_timeout_s: 2700}\n"
+            "  source_review:\n    substeps:\n"
             "      verify: {lineage_timeout_s: 2700}\n"), "absent.yaml"))
-        self.assertEqual(cfg.entry_for("generate", "verify").model, "base")
+        self.assertEqual(cfg.entry_for("source_review", "verify").model, "base")
 
     def test_not_a_mapping_defaults(self) -> None:
         self.assert_rule("llm_config_not_a_mapping", "defaults: claude_cli\n")
@@ -881,16 +882,16 @@ class RuleTests(_Tmp):
             ("defaults:\n  lineage_timeout_s: 2700\n  provider: codex_cli\n  model: m\n  effort: ultra\n", "ultra"),
         ):
             cfg = lc.load_llm_config(self.write(_doc(body), "levels.yaml"))
-            self.assertEqual(cfg.entry_for("generate", "verify").effort, expected)
+            self.assertEqual(cfg.entry_for("source_review", "verify").effort, expected)
         # The loader lowercases and strips, so an operator's `HIGH` or `" Max "` is the level it
         # names rather than refused at load; an explicitly empty effort says nothing.
         for spelled, level in (("HIGH", "high"), ('" Max "', "max"), ("xHigh", "xhigh"),
                                ('""', "")):
             with self.subTest(spelled=spelled):
                 cfg = lc.load_llm_config(self.write(_doc(entries={
-                    ("generate", "verify"):
+                    ("source_review", "verify"):
                         f"lineage_timeout_s: 2700\neffort: {spelled}"}), "levels.yaml"))
-                self.assertEqual(cfg.entry_for("generate", "verify").effort, level)
+                self.assertEqual(cfg.entry_for("source_review", "verify").effort, level)
 
     def test_an_effort_does_not_inherit_across_a_provider_switch(self) -> None:
         """A level is a word in the outer provider's vocabulary; carrying it into another
@@ -968,7 +969,7 @@ class RuleTests(_Tmp):
     def test_duplicate_substep_after_normalization(self) -> None:
         self.assert_rule("llm_config_duplicate_key",
                          'defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n'
-                         'phases:\n  generate:\n    substeps:\n      verify:\n'
+                         'phases:\n  source_review:\n    substeps:\n      verify:\n'
                          '        model: a\n        lineage_timeout_s: 2700\n'
                          '      " verify ":\n        model: b\n        lineage_timeout_s: 2700\n')
 
@@ -998,10 +999,10 @@ class RuleTests(_Tmp):
         Z4 (issue #171) left one transport, `pure`; and issue #534 PR-J4-b replaced it with
         `workshop`, so `[warm_resume]` is now simply an entry without `workshop`."""
         err = self.assert_rule("llm_config_capability_insufficient_for_substep", _doc(
-            entries={("generate", "verify"):
+            entries={("source_review", "verify"):
                      "capabilities: [warm_resume]\nlineage_timeout_s: 2700"}))
         self.assertIn("requires capability 'workshop'", str(err))
-        self.assertEqual(err.where, "phases.generate.substeps.verify")
+        self.assertEqual(err.where, "phases.source_review.substeps.verify")
 
     def test_defaults_not_workshop(self) -> None:
         """`defaults` serves the escalate diagnostician, a READING workshop launch (issue #534
@@ -1052,15 +1053,15 @@ class RuleTests(_Tmp):
             ("test_contract", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 60}",
             ("test_contract", "verify"): "{lineage_timeout_s: 60}",
             ("generate", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 60}",
-            ("generate", "verify"): "{lineage_timeout_s: 60}"})))
+            ("source_review", "verify"): "{lineage_timeout_s: 60}"})))
         self.assertEqual(cfg.defaults.lineage_timeout_s, 2700.0)
         for key, entry in cfg.entries.items():
             with self.subTest(pair=key):
                 self.assertEqual(entry.lineage_timeout_s, 60.0)
         err = self.assert_rule("llm_config_workshop_bound_missing",
-                               _doc(entries={("generate", "verify"): "{model: opus}"}))
+                               _doc(entries={("source_review", "verify"): "{model: opus}"}))
         self.assertIn("missing: lineage_timeout_s", str(err))
-        self.assertEqual(err.where, "phases.generate.substeps.verify")
+        self.assertEqual(err.where, "phases.source_review.substeps.verify")
         self.assert_rule("llm_config_workshop_field_not_substep_scoped",
                          _doc(phase_fields={"generate": "lineage_timeout_s: 30"}))
 
@@ -1105,11 +1106,11 @@ class RuleTests(_Tmp):
 
     def test_codex_requires_model_catches_a_per_substep_omission(self) -> None:
         cfg = lc.load_llm_config(self.write(_doc(entries={
-            ("generate", "verify"): "{provider: codex_cli, lineage_timeout_s: 2700}"})))
+            ("source_review", "verify"): "{provider: codex_cli, lineage_timeout_s: 2700}"})))
         with self.assertRaises(lc.LlmConfigError) as ctx:
             cfg.validate_runnable()
         self.assertEqual(ctx.exception.rule, "llm_config_codex_cli_requires_model")
-        self.assertIn("generate", ctx.exception.where)
+        self.assertIn("source_review", ctx.exception.where)
         self.assertIn("verify", ctx.exception.where)
 
     def test_every_named_rule_has_a_test(self) -> None:
@@ -1154,9 +1155,9 @@ class WorkshopEntryTests(_Tmp):
             ("test_contract", "generate"): "{max_wrapper_calls: 11, lineage_timeout_s: 101}",
             ("test_contract", "verify"): "{lineage_timeout_s: 102}",
             ("generate", "generate"): "{max_wrapper_calls: 13, lineage_timeout_s: 103}",
-            ("generate", "verify"): "{lineage_timeout_s: 104}"})))
+            ("source_review", "verify"): "{lineage_timeout_s: 104}"})))
         expected = {("test_contract", "generate"): (11, 101.0), ("test_contract", "verify"): (None, 102.0),
-                    ("generate", "generate"): (13, 103.0), ("generate", "verify"): (None, 104.0)}
+                    ("generate", "generate"): (13, 103.0), ("source_review", "verify"): (None, 104.0)}
         self.assertEqual(set(expected), set(lc.LLM_LEAF_SUBSTEPS))
         for key, (calls, timeout) in expected.items():
             with self.subTest(pair=key):
@@ -1178,8 +1179,8 @@ class WorkshopEntryTests(_Tmp):
             for where, text in (
                 ("phases.generate.substeps.generate.leaf", _doc(entries={
                     ("generate", "generate"): f"{{leaf: {value}, {self.BOUNDS}}}"})),
-                ("phases.generate.substeps.verify.leaf", _doc(entries={
-                    ("generate", "verify"): f"{{leaf: {value}, {self.READING}}}"})),
+                ("phases.source_review.substeps.verify.leaf", _doc(entries={
+                    ("source_review", "verify"): f"{{leaf: {value}, {self.READING}}}"})),
                 ("phases.generate.leaf", _doc(phase_fields={"generate": f"leaf: {value}"})),
                 ("defaults.leaf", _doc(_DEFAULTS + f"  leaf: {value}\n")),
             ):
@@ -1411,7 +1412,7 @@ class DefaultsOverrideTests(unittest.TestCase):
                 encoding="utf-8")
             cfg = lc.apply_defaults_overrides(lc.load_llm_config(path), model="claude-pinned")
             self.assertEqual(cfg.entry_for("generate", "generate").model, "local-model")
-            self.assertEqual(cfg.entry_for("generate", "verify").model, "claude-pinned")
+            self.assertEqual(cfg.entry_for("source_review", "verify").model, "claude-pinned")
             self.assertEqual(cfg.defaults.model, "claude-pinned")
 
     def test_an_explicit_pin_that_equals_the_default_still_survives_an_override(self) -> None:
@@ -1422,10 +1423,10 @@ class DefaultsOverrideTests(unittest.TestCase):
             path = Path(tmp) / "same.yaml"
             path.write_text(_doc(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n",
-                entries={("generate", "verify"): "{model: opus, lineage_timeout_s: 2700}"}),
+                entries={("source_review", "verify"): "{model: opus, lineage_timeout_s: 2700}"}),
                 encoding="utf-8")
             cfg = lc.apply_defaults_overrides(lc.load_llm_config(path), model="sonnet")
-            self.assertEqual(cfg.entry_for("generate", "verify").model, "opus")
+            self.assertEqual(cfg.entry_for("source_review", "verify").model, "opus")
             self.assertEqual(cfg.defaults.model, "sonnet")
             # ...and a leaf that declared nothing DOES follow the default.
             self.assertEqual(cfg.entry_for("test_contract", "verify").model, "sonnet")
@@ -1447,10 +1448,10 @@ class DefaultsOverrideTests(unittest.TestCase):
             path = Path(tmp) / "d.yaml"
             path.write_text(_doc(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n",
-                entries={("generate", "verify"): "{model: haiku, lineage_timeout_s: 2700}"}),
+                entries={("source_review", "verify"): "{model: haiku, lineage_timeout_s: 2700}"}),
                 encoding="utf-8")
             cfg = lc.load_llm_config(path)
-            self.assertEqual(cfg.entry_for("generate", "verify").declared,
+            self.assertEqual(cfg.entry_for("source_review", "verify").declared,
                              frozenset({"model", "lineage_timeout_s"}))
             self.assertEqual(cfg.entry_for("test_contract", "verify").declared,
                              frozenset({"lineage_timeout_s"}))
@@ -1459,10 +1460,10 @@ class DefaultsOverrideTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "pinned.yaml"
             path.write_text(_doc(entries={
-                ("generate", "verify"): "{model: verify-model, lineage_timeout_s: 2700}"}),
+                ("source_review", "verify"): "{model: verify-model, lineage_timeout_s: 2700}"}),
                 encoding="utf-8")
             cfg = lc.apply_defaults_overrides(lc.load_llm_config(path), model="run-wide")
-            self.assertEqual(cfg.entry_for("generate", "verify").model, "verify-model")
+            self.assertEqual(cfg.entry_for("source_review", "verify").model, "verify-model")
             self.assertEqual(cfg.entry_for("test_contract", "verify").model, "run-wide")
 
     def test_the_override_unpins_the_model_it_replaces(self) -> None:
@@ -1478,22 +1479,22 @@ class DefaultsOverrideTests(unittest.TestCase):
             bare.write_text(_doc(), encoding="utf-8")
             for path in (declared, bare):
                 cfg = lc.apply_defaults_overrides(lc.load_llm_config(path), model="sonnet")
-                entry = cfg.entry_for("generate", "verify")
+                entry = cfg.entry_for("source_review", "verify")
                 self.assertEqual(entry.model, "sonnet", msg=path.name)
                 self.assertFalse(entry.model_declared, msg=path.name)
             # Without the override, a declared model IS pinned.
             self.assertTrue(
-                lc.load_llm_config(declared).entry_for("generate", "verify").model_declared)
+                lc.load_llm_config(declared).entry_for("source_review", "verify").model_declared)
 
     def test_a_substep_pin_survives_the_override_and_stays_pinned(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "pin.yaml"
             path.write_text(_doc(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: base\n",
-                entries={("generate", "verify"): "{model: haiku, lineage_timeout_s: 2700}"}),
+                entries={("source_review", "verify"): "{model: haiku, lineage_timeout_s: 2700}"}),
                 encoding="utf-8")
             cfg = lc.apply_defaults_overrides(lc.load_llm_config(path), model="sonnet")
-            pinned = cfg.entry_for("generate", "verify")
+            pinned = cfg.entry_for("source_review", "verify")
             self.assertEqual(pinned.model, "haiku")
             self.assertTrue(pinned.model_declared)
             other = cfg.entry_for("test_contract", "verify")
@@ -1522,7 +1523,7 @@ class MirrorTableDriftTests(unittest.TestCase):
         self.assertNotIn("build", lc.LLM_LEAF_PHASES)
         # `validate` left with its last LLM leaf (`judge`, issue #724 PR-2).
         self.assertNotIn("validate", lc.LLM_LEAF_PHASES)
-        self.assertEqual(lc.LLM_LEAF_PHASES, frozenset({"test_contract", "generate"}))
+        self.assertEqual(lc.LLM_LEAF_PHASES, frozenset({"test_contract", "generate", "source_review"}))
 
     def test_llm_leaf_substeps_all_have_a_pure_path_in_the_conductor(self) -> None:
         """Runs `Conductor._leaf_substep` itself (on a stub whose node-shape predicate
@@ -1618,7 +1619,7 @@ class MirrorTableDriftTests(unittest.TestCase):
         self.assertEqual(len(lc.LLM_LEAF_SUBSTEPS), 4)
         self.assertEqual(
             sorted(lc.LLM_LEAF_SUBSTEPS),
-            [("generate", "generate"), ("generate", "verify"),
+            [("generate", "generate"), ("source_review", "verify"),
              ("test_contract", "generate"), ("test_contract", "verify")])
 
     def test_backend_tokens_cover_the_legacy_supported_backends(self) -> None:

@@ -1,7 +1,7 @@
 {
   "agent_role": "substep",
   "node_key": "problem/shallow_water2d_channel@0.2.5",
-  "step": "generate",
+  "step": "source_review",
   "orchestration_id": "orch_20261026T085505Z_d87e8903",
   "agent_run_id": "7c02cd4e-3c2f-4ae6-95a8-a612b5862280",
   "parent_agent_run_id": "5b372a8a-aa0b-4b5a-ae1e-9b918d4b2412",
@@ -12,6 +12,7 @@
   "substep": "verify",
   "runner_host_authored": true,
   "source_id": "src_20261026_001",
+  "review_ref": "workspace/pipelines/problem__shallow_water2d_channel__0.2.5/fortran_cpu/shallow-water2d-channel_20261026_001/review/rev_20261026_001",
   "dependency_ref": "workspace/ir/problem__shallow_water2d_channel__0.2.5/shallow-water2d-channel_20261026_001",
   "allowed_output_paths": [],
   "resolved_dependencies": [

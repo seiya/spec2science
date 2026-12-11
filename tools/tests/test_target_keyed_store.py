@@ -217,7 +217,7 @@ class DerivationKeyTargetTests(unittest.TestCase):
                  "backend": FORTRAN_CPU.parallel_backend})
             validate = ort.phase_derivation_inputs(
                 repo, node_key=_NK, step="validate", spec_ref=spec_ref,
-                ir_ref=refs["ir_ref"],
+                ir_ref=refs["ir_ref"], review_ref=refs["review_ref"],
                 binary_ref=f"{refs['pipeline_ref']}/binary/{refs['binary_id']}",
                 target=FORTRAN_CPU)
             self.assertEqual(validate["run_policy"], {

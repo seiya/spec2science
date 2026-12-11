@@ -1,17 +1,17 @@
-# Overall workflow common contract: Spec -> Compile -> TestContract -> Generate -> Build -> Validate
+# Overall workflow common contract: Spec -> Compile -> TestContract -> Generate -> SourceReview -> Build -> Validate
 
 This document defines the workflow's phase sequence, inter-phase input/output contract, and workflow common norms. For terms, refer to `GLOSSARY.md`.
 
 ## Purpose
-- Define the workflow as the 6 phases `Spec -> Compile -> TestContract -> Generate -> Build -> Validate`.
+- Define the workflow as the 7 phases `Spec -> Compile -> TestContract -> Generate -> SourceReview -> Build -> Validate`.
 - The phase boundary is cut by **the hierarchy of observable primary producers**. Each phase produces exactly one kind of primary artifact.
-- The execution order between `node` is determined from the `spec` dependency declarations, and within each `node` execution proceeds in the order `Compile -> TestContract -> Generate -> Build -> Validate`.
+- The execution order between `node` is determined from the `spec` dependency declarations, and within each `node` execution proceeds in the order `Compile -> TestContract -> Generate -> SourceReview -> Build -> Validate`.
 - Uniquely define each phase's `execution input`, `verification input`, and `output`.
 - Limit the parallel execution of independent `node` to cases with an explicit instruction (`tools/run_workflow.py --jobs N`, N > 1; rule 36); by default execute sequentially.
 
 ## Scope
 - Workflow execution in `spec`-origin mode and `resolved`-origin mode
-- `Compile` / `TestContract` / `Generate` / `Build` / `Validate`
+- `Compile` / `TestContract` / `Generate` / `SourceReview` / `Build` / `Validate`
 - Per-`node` workflow, dependency `DAG` expansion, artifacts under `workspace/`
 
 ## Document responsibility
@@ -22,7 +22,7 @@ This document defines the workflow's phase sequence, inter-phase input/output co
 - The contracts of the optional flows (`Tune` / `Promote`) are reserved and not yet designed; `docs/design/simplification_program.md` §Premise statements records that both are required and that their reserved surface stays. They are not included in the core workflow.
 
 ## term rules
-- `phase` refers to the logical unit that composes the workflow, including `Spec` / `Compile` / `TestContract` / `Generate` / `Build` / `Validate`.
+- `phase` refers to the logical unit that composes the workflow, including `Spec` / `Compile` / `TestContract` / `Generate` / `SourceReview` / `Build` / `Validate`.
 - `step` is treated as the orchestration-level execution unit corresponding to one phase.
 - `substep` refers to a lower execution unit decomposed from a `step`.
   - `Compile` is a single deterministic step the conductor runs in-process (no leaf, no substep): it composes the node's `interface.yaml` from the spec (`phases/phase_01_compile.md`).
@@ -61,7 +61,7 @@ This document defines the workflow's phase sequence, inter-phase input/output co
 7. Even when past artifacts exist under `workspace/`, forbid viewing their content and referencing them as input.
 8. Workflow execution uses, as input, only the repository-managed `spec` canonical source and the preceding artifacts generated in the relevant trial.
 9. Do not extract and complete a requirement, judgment rule, or input/output contract not defined in `docs/`, `spec/`, or the relevant trial's artifacts from the implementation under `tools/`, verification scripts, test code, or validator code.
-10. Workflow execution must execute each phase (`TestContract` / `Generate` / `Validate`) with the `LLM`. `Compile` is a deterministic process the conductor runs in its own process. `Build` is a deterministic process and is executed by the conductor's in-process call to the build-runtime library's `compile_project` (`docs/BUILD_RUNTIME.md`).
+10. Workflow execution must execute each phase (`TestContract` / `Generate` / `SourceReview` / `Validate`) with the `LLM`. `Compile` is a deterministic process the conductor runs in its own process. `Build` is a deterministic process and is executed by the conductor's in-process call to the build-runtime library's `compile_project` (`docs/BUILD_RUNTIME.md`).
 11. For workflow execution, a script that proxies multiple phases at once must not be newly generated or executed. Phase execution allows only the conductor launching each leaf (`docs/ORCHESTRATION.md`).
 12. The storage root for workflow artifacts allows only `workspace/`. If `workspace/` does not exist, create it directly under the Project root (`docs/GLOSSARY.md` §14).
 13. During workflow execution, the artifacts under `workspace/ir` and `workspace/pipelines` of the target `DAG` must not be deleted.
@@ -77,7 +77,7 @@ This document defines the workflow's phase sequence, inter-phase input/output co
 23. (Retired with rule 20's diff, issue #445.)
 24. (Retired with rule 20's diff, issue #445.)
 25. The workflow's hierarchical execution contract, and the requirements of `preflight`, `agent_runs.jsonl`, `agent_graph.json`, and `step_result.json` must be applied using `ORCHESTRATION.md` as the canonical source.
-26. The canonical entrypoint for starting the workflow is `python3 tools/run_workflow.py <spec_ref> <until_phase> --target <target_id> [--llm-config <path>]`. `<until_phase>` specifies one of `compile` / `test_contract` / `generate` / `build` / `validate`; `--target` names the target profile (`spec/targets/<target_id>.yaml`), required while more than one is declared; `--llm-config` selects the LLM of each phase / `substep` from a configuration file (default `./llm.yaml`, created by copying a sample from `docs/examples/`), and a `codex_cli` entry additionally requires an explicit `model:`. The configuration file is the only thing that says what a leaf launches.
+26. The canonical entrypoint for starting the workflow is `python3 tools/run_workflow.py <spec_ref> <until_phase> --target <target_id> [--llm-config <path>]`. `<until_phase>` specifies one of `compile` / `test_contract` / `generate` / `source_review` / `build` / `validate`; `--target` names the target profile (`spec/targets/<target_id>.yaml`), required while more than one is declared; `--llm-config` selects the LLM of each phase / `substep` from a configuration file (default `./llm.yaml`, created by copying a sample from `docs/examples/`), and a `codex_cli` entry additionally requires an explicit `model:`. The configuration file is the only thing that says what a leaf launches.
 27. When `preflight` is `fail`, the conductor must not launch a leaf. The workflow must stop with `fail`.
 28. `preflight.json` must not be manually edited or post-edited to make it `pass`.
 29. Just before launching a leaf, confirm its launchability on its backend's required capability checks, re-running the execution platform's live check unless one succeeded within the preflight TTL (canonical: `docs/ORCHESTRATION.md` §preflight and launch control; the TTL is §Operations Rules item 37).
@@ -92,16 +92,17 @@ This document defines the workflow's phase sequence, inter-phase input/output co
 ## Common conventions
 ### `LLM`-using phases
 - Apply the "Handling of the `LLM` (overall principles)" of `SPEC.md` to all phases that use the `LLM`.
-- An `LLM`-using phase produces each phase's `<stage>_meta.json` (`ir_meta.json` for `TestContract`, `source_meta.json` for `Generate`, `validate_meta.json` for `Validate`) as a required output.
+- An `LLM`-using phase produces each phase's `<stage>_meta.json` (`ir_meta.json` for `TestContract`, `source_meta.json` for `Generate`, `review_meta.json` for `SourceReview`, `validate_meta.json` for `Validate`) as a required output.
 - The common required keys of `<stage>_meta.json` are `attempt_count`, `verification_status`, `last_fail_reason`, `debug_mode`, and `context_isolated`.
 - The value types are fixed: `attempt_count` is an integer, `verification_status` is a non-empty string, `last_fail_reason` is a **single plain string or `null`** (never an object or an array — fold multiple findings into one string; for a `verify substep` the host folds the verdict's reason and every `findings[].summary`), and `debug_mode` / `context_isolated` are booleans. For `ir_meta.json` / `source_meta.json`, which the host authors from a leaf's returned document, this is gate-enforced: a type violation fails the phase. `validate_meta.json` is host-authored (`Validate` derived artifacts) and is not leaf-writable.
 - When `context_isolated=false`, `constraint_reason` is required (a non-empty string).
 - `ir_meta.json` requires only the common keys above.
 - `source_meta.json` requires the common keys above.
+- `review_meta.json` requires the common keys above and `source_id`.
 - `validate_meta.json` requires the common keys above; its `attempt_count` is `1`, because a run node directory belongs to one attempt of the phase.
 - With `debug_mode=false`, do not save failed-attempt artifacts. When saved with `debug_mode=true`, record the saved count and storage location in metadata.
 - The execution mode at workflow start is specified by `--mode` of `tools/run_workflow.py`, with a default of `dev`.
-- A `verify substep` finding is **not tolerated** — it sets `verification_status=fail` regardless of severity, and the conductor routes by `issue_severity`: `minor` → a **warm (reuse) same-phase repair** (re-run the phase's producer substep, resuming its session, to fix the reported findings); `major` / `critical` → `dev`: `fail_closed` (fast operator feedback) / `prod`: `escalate` (the diagnostician decides reuse/restart/reopen/fail_closed; which findings the repair carries is still chosen by the verify failure, never by the directive's wording — `docs/ORCHESTRATION.md` states when they reach the producer). A `minor` finding is never left unaddressed (no "continue/pass with a minor note"). Which value a finding takes is defined by the phase contract (`TestContract.verify`: `docs/workflow/phases/phase_01_test_contract_verify.md` §1-2 §Severity of a finding; `Generate.verify`: `docs/workflow/phases/phase_02_generate.md` §2-2 §Severity of a finding).
+- A `verify substep` finding is **not tolerated** — it sets `verification_status=fail` regardless of severity, and the conductor routes by `issue_severity`: `minor` → a **warm (reuse) repair** (re-run the producer of the artifact under review — `TestContract.generate`, or `Generate.generate` for a `SourceReview` finding — resuming its session, to fix the reported findings); `major` / `critical` → `dev`: `fail_closed` (fast operator feedback) / `prod`: `escalate` (the diagnostician decides reuse/restart/reopen/fail_closed; which findings the repair carries is still chosen by the verify failure, never by the directive's wording — `docs/ORCHESTRATION.md` states when they reach the producer). A `minor` finding is never left unaddressed (no "continue/pass with a minor note"). Which value a finding takes is defined by the phase contract (`TestContract.verify`: `docs/workflow/phases/phase_01_test_contract_verify.md` §1-2 §Severity of a finding; `SourceReview.verify`: `docs/workflow/phases/phase_02_source_review.md` §2-2 §Severity of a finding).
 - When the workflow `fail` in `dev` mode, it must generate `workspace/orchestrations/<orchestration_id>/failure_analysis.json` and record the failure reason, the related `agent_run`, the related `step_result`, and an auxiliary log summary.
 
 ### Agent hierarchical execution
@@ -161,6 +162,11 @@ workspace/
             src/
             source_meta.json
             attempts/  # optional: only when debug_mode=true
+        review/
+          <review_id>/
+            source_review.json
+            review_meta.json
+            verdict_meta.json
         binary/
           <binary_id>/
             bin/
@@ -206,9 +212,9 @@ workspace/
   - Format: `<slug>_<YYYYMMDD>_<seq3>`
   - `slug` is a short readable token derived from `spec_id` (hyphen-separated, alphanumeric).
   - Regex: `^[a-z0-9]+(?:-[a-z0-9]+)*_[0-9]{8}_[0-9]{3}$`
-- `pipeline_id` is the `ID` that identifies one `Generate -> Build -> Validate` series per `node`. Same format and regex as `ir_id`.
-- `source_id` / `binary_id` / `run_id` are per-trial `ID` of each stage, with a recommended form of `<prefix>_<date>_<seq3>`. `prefix` uses `src` / `bin` / `run`.
-- The workflow runs independently each time, and must newly issue `interface_id` / `ir_id` / `pipeline_id` / `source_id` / `binary_id` / `run_id` each time.
+- `pipeline_id` is the `ID` that identifies one `Generate -> SourceReview -> Build -> Validate` series per `node`. Same format and regex as `ir_id`.
+- `source_id` / `review_id` / `binary_id` / `run_id` are per-trial `ID` of each stage, with a recommended form of `<prefix>_<date>_<seq3>`. `prefix` uses `src` / `rev` / `bin` / `run`.
+- The workflow runs independently each time, and must newly issue `interface_id` / `ir_id` / `pipeline_id` / `source_id` / `review_id` / `binary_id` / `run_id` each time.
 - `agent_run_id` is the per-execution `ID` of a `step agent` / `substep agent` / `orchestration agent`, and `step` / `substep` require recording `parent_agent_run_id`.
 - The `step` / `substep` roles of `agent_runs.jsonl` require recording `agent_backend`, `agent_model`, `context_id`, and `context_isolated`.
 - The terminal-status rows (`pass` / `fail` / `blocked` / `timeout` / `cancel`) of `agent_runs.jsonl` require recording `finished_at`.
@@ -221,13 +227,14 @@ workspace/
 - `spec`-origin mode: resolve the dependency `DAG` from the `spec`, issue a new `interface_id` and `ir_id` per `node`, and start the `pipeline`.
 - `ir`-origin mode: specify an existing `ir_id` and execute only from `Generate` onward.
 - `lineage.json` requires recording `spec_ref`, `ir_ref`, each stage `id`, `dependency_ref`, `node_key`, and `direct_dependency_status`.
-- The stage ids — `pipeline_id`, `source_id`, `binary_id`, `run_id` — must be recorded as **top-level keys** of `lineage.json` (not nested under a sub-object). `pipeline_id` must be present and match the `<pipeline_id>` directory name (`<slug>_<YYYYMMDD>_<seq3>`) already at `Generate` time; the remaining stage ids are filled in as their phases run. The conductor writes `lineage.json` host-side at the start of each pipeline phase (`workflow_conductor._write_lineage`) from ids it holds; no gate re-checks its schema ([issue #643](https://github.com/seiya/spec2science/issues/643)).
+- The stage ids — `pipeline_id`, `source_id`, `binary_id`, `run_id` — must be recorded as **top-level keys** of `lineage.json` (not nested under a sub-object), and so must `review_ref`, the path of the review directory: a run may adopt a review of another pipeline. `pipeline_id` must be present and match the `<pipeline_id>` directory name (`<slug>_<YYYYMMDD>_<seq3>`) already at `Generate` time; the remaining stage ids are filled in as their phases run. The conductor writes `lineage.json` host-side at the start of each pipeline phase (`workflow_conductor._write_lineage`) from ids it holds; no gate re-checks its schema ([issue #643](https://github.com/seiya/spec2science/issues/643)).
 
 #### Re-execution rules
 - `Generate` may be run multiple times with the same `ir_id`. Each trial is a different `source_id`.
+- `SourceReview` may be run multiple times with the same `source_id`. Each trial is a different `review_id`.
 - `Build` may be run multiple times with the same `source_id`. Each trial is a different `binary_id`.
 - `Validate` may be run multiple times with the same `binary_id`. Each trial is a different `run_id`: a Validate retry runs `execute`, `private_verify` and `post_judge` again under a new `run_id`, and does not overwrite the existing `runs/<run_id>/` directory. Because a second trial under the same `run_id` would overwrite `verdict.json` / `aggregate_verdict.json` / `summary.json` and lose the previous judgment basis, reusing the same `run_id` is forbidden. As a survival condition of the judgment basis, the `<pipeline_ref>/source/<source_source_id>/` directory that `trial_meta.json.source_source_id` points to and the `<pipeline_ref>/binary/<source_binary_id>/` directory that `trial_meta.json.source_binary_id` points to must not be deleted as long as a `run_id` that holds the relevant `trial_meta.json` exists (a dangling provenance chain leaves the run's evidence without the source and build that produced it).
-- The start condition for `Build` is that the target `source_id`'s `source_meta.json` has `verification_status=pass`.
+- The start condition for `Build` is that the target `source_id`'s `source_meta.json` and the review of that source (`review_meta.json`) have `verification_status=pass`.
 - A `Generate` with `debug_mode=false` must not generate `attempts/`.
 - The `Validate` input is always the artifacts under the same `run_id`, and mixing with other `run_id` is forbidden.
 - On each phase `fail`, forbid the after-the-fact generation of files for the purpose of satisfying a downstream phase's start condition.
@@ -266,19 +273,23 @@ In this section, the input of each phase is described separately as `execution i
 - verification input: `controlled_spec.md`, the `controlled_spec.md` of each adopted `profile`, `tests.md`, `deps.yaml`, `interface.yaml`, the generated `spec.ir.yaml`
 - output: `spec.ir.yaml`, `ir_meta.json`
 
-### 2. Generate
+### 2-a. Generate
 - execution input: `controlled_spec.md` (the algorithm), `spec.ir.yaml` (the calling interface, the cases and the I/O contract), `tests.md`
-- verification input: `controlled_spec.md` and `tests.md` (the reference of the spec-relative review; the harness reviewer also `spec.ir.yaml`), the generated `source/<source_id>/src/`
 - output: `source/<source_id>/src/`, `source_meta.json`, `gate_meta.json` (the single conductor-authored `Generate.gate` deliverable; see next bullets)
 - The `TestContract.generate` / `TestContract.verify` leaves are `workshop leaf`s on EVERY node ([issue #534](https://github.com/seiya/spec2science/issues/534) PR-J4-b; `pure-function leaf`s from [issue #168](https://github.com/seiya/spec2science/issues/168) until then, whose producer was one call for the IR core and one per group of tests from [issue #526](https://github.com/seiya/spec2science/issues/526)): the host seeds this phase's `spec` documents and the phase contract into the leaf's `work tree` — the producer all four of its files, the reviewer two, `phase_01_test_contract_ir_schema.md` and `phase_01_test_contract_verify.md` (issue #750 PR-3) (no target: the IR is target-free since R4-a PR-3, issue #284). `TestContract.generate` writes the IR's `case` / `drive` / `io_contract` sections, or its `compile_fail.json` declaration, into its tree; the host assembles the `{ir, compile_fail}` document from the tree's `snapshot` and validates and writes it as `spec.ir.yaml` / `ir_meta.json`. `TestContract.verify` is a reading `workshop leaf` that writes its verify verdict as `verdict.json` in its tree, which the host checks and projects onto `ir_meta.json` (`docs/ORCHESTRATION.md` §workshop leaf). The per-attempt records are `test_contract_generate_meta.json` / `test_contract_verify_meta.json` beside them. There is no node-shape condition on this pair; the deterministic `TestContract.static` gate is unchanged and is still the only semantic gate of the phase. Canonical: `phases/phase_01_test_contract.md`.
-- The `Generate.generate` / `Generate.verify` leaves run under the `pure` `generate-executor` — the only executor since `M-F` (legacy generate execution removed; `docs/GLOSSARY.md`). The value is recorded (always `pure`) in `orchestration_meta.json#invocation.generate_executor`, and a resume of a non-`pure` record is rejected fail-closed (`generate_executor_legacy_removed`). On any node with a `CodegenBundle` shape — `m3c`, or `harness` since issue #169 — `Generate.generate` is a `workshop leaf` whose `CodegenBundle` the host assembles from its tree's `snapshot` and then validates (`validate_bundle`) and writes (`docs/ORCHESTRATION.md` §workshop leaf), and `Generate.verify` is a reading `workshop leaf` writing a verify verdict as `verdict.json` in its tree, which the host projects onto `source_meta.json` (both `pure-function leaf`s, returning the bundle or the verdict as one document, until [issue #534](https://github.com/seiya/spec2science/issues/534) PR-J4-b); the source directory additionally holds `codegen_bundle.json`, `bundle_meta.json`, `verdict_meta.json`. `pure` names the executor, not the leaf model. A residual node the producer cannot express (one with no `CodegenBundle` shape; the catalog holds none) fails closed (`node_has_no_bundle_shape`); until Z4 (issue #171) it ran the shared **agentic** leaves, which wrote the source and re-authored `source_meta.json` directly. The deterministic `Generate.gate` substep (its syntax / static checks) and the authoring rules below are identical either way. Canonical: `phases/phase_02_generate.md`.
-- Before `Generate` completes, the conductor's deterministic `Generate.gate` substep runs two checkers in-process and writes ONE `source/<source_id>/gate_meta.json` (the freshness-gated deliverable, with a `checkers` object holding `syntax` / `static` sub-sections, a `failure_categories` list in canonical order `syntax_error` → static-family, and a composed `failure_excerpt`). The syntax check always runs: the build-runtime `run_syntax_check` compiler front-end gate (the target language's mandatory syntax-only stage, `bundle_facts.MANDATORY_SYNTAX_COMPILER`, with its `syntax_promotions`, over the node + staged dependency-closure sources; a language that declares no syntax stage is a transport `fail_closed`; optional `SPEC2SCIENCE_SYNTAX_COMPILERS` target-compiler stages are recorded `skipped` when their binary is not installed or their adapter reads another language); its `checkers.syntax` section records per-stage `compiler` / `status` / `command_id` / `command_log_ref`. The static check runs **only when the syntax check passes** (`validate_pipeline_semantics --stage post_generate` — the purely-static gates the verify leaf used to own); when skipped its section records `status="skipped"` / `skipped_reason="syntax_failed"`. A gate content failure (a compiler finding in the node's own source, or a static violation) warm-resumes `generate` with route reason `gate_<cat1>+<cat2>+...`; a failing syntax stage the deterministic attribution runs trace to an unviable invocation (a `toolchain.standard` the compiler driver rejects) or to the staged dependency closure raises a transport `fail_closed` naming what to fix (no `gate_meta.json` written), since the leaf authors neither. Otherwise `Generate.verify` runs as a pure LLM semantic pass that launches no validator gate. The leaf does not run `run_syntax_check` or these validators.
+- The `Generate.generate` / `SourceReview.verify` leaves run under the `pure` `generate-executor` — the only executor since `M-F` (legacy generate execution removed; `docs/GLOSSARY.md`). The value is recorded (always `pure`) in `orchestration_meta.json#invocation.generate_executor`, and a resume of a non-`pure` record is rejected fail-closed (`generate_executor_legacy_removed`). On any node with a `CodegenBundle` shape — `m3c`, or `harness` since issue #169 — `Generate.generate` is a `workshop leaf` whose `CodegenBundle` the host assembles from its tree's `snapshot` and then validates (`validate_bundle`) and writes (`docs/ORCHESTRATION.md` §workshop leaf), and `SourceReview.verify` is a reading `workshop leaf` writing a verify verdict as `verdict.json` in its tree, which the host projects onto `review_meta.json` (both `pure-function leaf`s, returning the bundle or the verdict as one document, until [issue #534](https://github.com/seiya/spec2science/issues/534) PR-J4-b); the source directory additionally holds `codegen_bundle.json` and `bundle_meta.json`. `pure` names the executor, not the leaf model. A residual node the producer cannot express (one with no `CodegenBundle` shape; the catalog holds none) fails closed (`node_has_no_bundle_shape`); until Z4 (issue #171) it ran the shared **agentic** leaves, which wrote the source and re-authored `source_meta.json` directly. The deterministic `Generate.gate` substep (its syntax / static checks) and the authoring rules below are identical either way. Canonical: `phases/phase_02_generate.md`, `phases/phase_02_source_review.md`.
+- Before `Generate` completes, the conductor's deterministic `Generate.gate` substep runs two checkers in-process and writes ONE `source/<source_id>/gate_meta.json` (the freshness-gated deliverable, with a `checkers` object holding `syntax` / `static` sub-sections, a `failure_categories` list in canonical order `syntax_error` → static-family, and a composed `failure_excerpt`). The syntax check always runs: the build-runtime `run_syntax_check` compiler front-end gate (the target language's mandatory syntax-only stage, `bundle_facts.MANDATORY_SYNTAX_COMPILER`, with its `syntax_promotions`, over the node + staged dependency-closure sources; a language that declares no syntax stage is a transport `fail_closed`; optional `SPEC2SCIENCE_SYNTAX_COMPILERS` target-compiler stages are recorded `skipped` when their binary is not installed or their adapter reads another language); its `checkers.syntax` section records per-stage `compiler` / `status` / `command_id` / `command_log_ref`. The static check runs **only when the syntax check passes** (`validate_pipeline_semantics --stage post_generate` — the purely-static gates the verify leaf used to own); when skipped its section records `status="skipped"` / `skipped_reason="syntax_failed"`. A gate content failure (a compiler finding in the node's own source, or a static violation) warm-resumes `generate` with route reason `gate_<cat1>+<cat2>+...`; a failing syntax stage the deterministic attribution runs trace to an unviable invocation (a `toolchain.standard` the compiler driver rejects) or to the staged dependency closure raises a transport `fail_closed` naming what to fix (no `gate_meta.json` written), since the leaf authors neither. Otherwise the conductor writes `source_meta.json`, `Generate` completes, and `SourceReview.verify` runs as a pure LLM semantic pass that launches no validator gate. The leaf does not run `run_syntax_check` or these validators.
 - `Generate` must include in its official output a preset-compatible quality path with which `Validate.execute` can run using only the `preset` of `run_quality_checks`. On shortage, it is `Generate fail`.
 - With a build system whose control file carries the quality-check presets and a compiled `toolchain.language` (its language backend declares `COMPILED`, `registry.is_compiled_language`), the control file must define the test target the preset runs. On absence, it is `Generate fail`. The target, and the recipe that satisfies it, are the build system's: for `make`, [CONTROL_FILE.md](../backends/build_system/make/CONTROL_FILE.md) §2.
 
+### 2-b. SourceReview
+- verification input: `controlled_spec.md`, `tests.md`, the target profile, `source/<source_id>/codegen_bundle.json`, the published operations of the direct dependencies; the harness reviewer also `spec.ir.yaml` and the runner-output contract
+- output: `review/<review_id>/source_review.json`, `review_meta.json`, `verdict_meta.json`
+- `Build` and `Validate` are certified only over a source whose review passed. A review is selected by its derivation key alone, from any pipeline of the node's target.
+
 ### 3. Build
 - execution input: `source/<source_id>/src/`, the target profile (`spec/targets/<target_id>.yaml`)
-- verification input: `spec.ir.yaml`, `source_meta.json`
+- verification input: `spec.ir.yaml`, `source_meta.json`, `review_meta.json`
 - output: `binary/<binary_id>/bin/`, `binary_meta.json`, the `command_id` and `command_log_ref` of `compile_project`
 
 ### 4. Validate
@@ -289,7 +300,7 @@ In this section, the input of each phase is described separately as `execution i
 
 ## Phase details (reference)
 
-In this section, `TestContract` / `Generate` / `Validate` are described as phases that have substeps, and `Compile` and `Build` are each described as a single step.
+In this section, `TestContract` / `Generate` / `SourceReview` / `Validate` are described as phases that have substeps, and `Compile` and `Build` are each described as a single step.
 
 The contract details per phase use the files under [phases/](phases/) as the canonical source.
 
@@ -298,7 +309,8 @@ The contract details per phase use the files under [phases/](phases/) as the can
 | 0 Spec (manual) | [phases/phase_00_spec.md](phases/phase_00_spec.md) | - |
 | 1-a Compile | [phases/phase_01_compile.md](phases/phase_01_compile.md) | - |
 | 1-b TestContract | [phases/phase_01_test_contract.md](phases/phase_01_test_contract.md), with its parts [the IR schema](phases/phase_01_test_contract_ir_schema.md), [the gates](phases/phase_01_test_contract_gates.md) and [the reviewer's part](phases/phase_01_test_contract_verify.md) | generate / static / verify |
-| 2 Generate | [phases/phase_02_generate.md](phases/phase_02_generate.md) | generate / gate / verify |
+| 2-a Generate | [phases/phase_02_generate.md](phases/phase_02_generate.md) | generate / gate |
+| 2-b SourceReview | [phases/phase_02_source_review.md](phases/phase_02_source_review.md) | verify |
 | 3 Build | [phases/phase_03_build.md](phases/phase_03_build.md) | - |
 | 4 Validate | [phases/phase_04_validate.md](phases/phase_04_validate.md) | execute / private_verify / post_judge |
 

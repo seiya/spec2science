@@ -1,4 +1,4 @@
-# Overall workflow: Spec -> Compile -> TestContract -> Generate -> Build -> Validate
+# Overall workflow: Spec -> Compile -> TestContract -> Generate -> SourceReview -> Build -> Validate
 
 The ultimate goal of the `workflow` is to generate executable code (`model` + `runner`) from the natural-language `Controlled Spec`, and to confirm via the execution result that it satisfies the behavior required by `tests`. For this goal, this workflow consists of 5 phases, and each phase, as an **observable primary producer**, produces exactly one kind of primary artifact.
 
@@ -33,7 +33,8 @@ Optimization (`Tune`) and promotion (`Promote`) are removed from the required pa
   - [workflow/phases/phase_01_test_contract_ir_schema.md](workflow/phases/phase_01_test_contract_ir_schema.md): the `spec.ir.yaml` schema
   - [workflow/phases/phase_01_test_contract_gates.md](workflow/phases/phase_01_test_contract_gates.md): the `TestContract.static` gates
   - [workflow/phases/phase_01_test_contract_verify.md](workflow/phases/phase_01_test_contract_verify.md): `TestContract.verify` and the severity rubric
-- [workflow/phases/phase_02_generate.md](workflow/phases/phase_02_generate.md): 2 Generate
+- [workflow/phases/phase_02_generate.md](workflow/phases/phase_02_generate.md): 2-a Generate
+- [workflow/phases/phase_02_source_review.md](workflow/phases/phase_02_source_review.md): 2-b SourceReview
 - [workflow/phases/phase_03_build.md](workflow/phases/phase_03_build.md): 3 Build
 - [workflow/phases/phase_04_validate.md](workflow/phases/phase_04_validate.md): 4 Validate
 

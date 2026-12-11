@@ -99,10 +99,11 @@ PHASE_ALIASES = {
     "compile": "Compile",
     "test_contract": "Test_contract",
     "generate": "Generate",
+    "source_review": "Source_review",
     "build": "Build",
     "validate": "Validate",
 }
-PHASE_ORDER = ["Compile", "Test_contract", "Generate", "Build", "Validate"]
+PHASE_ORDER = ["Compile", "Test_contract", "Generate", "Source_review", "Build", "Validate"]
 
 # CLI tools the workflow runtime depends on (used internally by orchestration_runtime
 # subcommands, and by git-based status probes
@@ -342,7 +343,8 @@ def _normalize_phase(token: str) -> str:
 
 
 #: The phase tokens `--rederive` accepts: the conductor's phase names, lower-case.
-_REDERIVE_PHASES: tuple[str, ...] = ("compile", "test_contract", "generate", "build", "validate")
+_REDERIVE_PHASES: tuple[str, ...] = (
+    "compile", "test_contract", "generate", "source_review", "build", "validate")
 
 
 def _validated_jobs(raw: Any) -> int:
@@ -2214,7 +2216,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "until_phase",
         nargs="?",
         help=(
-            "Final phase to execute (compile/test_contract/generate/build/validate). "
+            "Final phase to execute (compile/test_contract/generate/source_review/build/validate). "
             "Optional with --resume (recovered from the resumed orchestration)."
         ),
     )
@@ -2310,8 +2312,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         metavar="PHASE[,PHASE]",
         help=(
             "Run the named phase(s) of the TARGET node even when they are certified "
-            "(compile, test_contract, generate, build, validate; comma-separated). The certified output is "
-            "left in place and stays eligible; the new attempt, once it passes, is the "
+            "(compile, test_contract, generate, source_review, build, validate; comma-separated). "
+            "The certified output is left in place and stays eligible; the new attempt, once it passes, is the "
             "selected output, and every later phase re-derives exactly when its key moved "
             "(the forced phase's output changed) and skips when it did not. Dependencies of a "
             "--with-deps closure are never forced: run the dependency as the target instead."

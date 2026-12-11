@@ -607,9 +607,9 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         def real(rel: str) -> str:
             return (REAL_FRAMEWORK_ROOT / rel).read_text(encoding="utf-8")
 
-        phase_02 = real(ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"])
+        phase_02 = real(ort.WORKFLOW_PHASE_DOC_BY_STEP["source_review"])
         contract = real(ort.RUNNER_OUTPUT_CONTRACT_REF)
-        rubric = wc._generate_verify_severity_rubric_section(phase_02)
+        rubric = wc._source_review_severity_rubric_section(phase_02)
         # The four parts of the test_contract phase contract (issue #750 PR-3): the producer is seeded
         # all four, the reviewer the IR schema and its own part.
         schema = real("docs/workflow/phases/phase_01_test_contract_ir_schema.md")
@@ -659,7 +659,7 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         refs = _verify_node(repo)
         self._assert_no_framework_file(repo)
         ctx = _conductor(repo)._build_leaf_verify_context(refs)
-        with self.subTest(builder="generate.verify"):
+        with self.subTest(builder="source_review.verify"):
             self.assertEqual(ctx["severity_rubric_document"], rubric)
 
     def test_the_reviewer_is_seeded_the_schema_and_its_own_part_and_no_other(self) -> None:
@@ -1247,13 +1247,13 @@ class PureCompileReviewerTests(_Fixture):
         meta = json.loads((ir_dir / "ir_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["verification_status"], "pending")
         vmeta = json.loads((ir_dir / "test_contract_verify_meta.json").read_text(encoding="utf-8"))
-        self.assertEqual(vmeta["failure_category"], wc.GENERATE_VERDICT_SCHEMA_VIOLATION)
+        self.assertEqual(vmeta["failure_category"], wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION)
         decision = c.classify_failure(self.refs, "test_contract", [None, None, outcome])
         self.assertEqual(decision.action, "retry")
         self.assertEqual(decision.repair_strategy, "restart")
         self.assertEqual(
             decision.reason,
-            f"{wc.TEST_CONTRACT_VERDICT_REASON_PREFIX}{wc.GENERATE_VERDICT_SCHEMA_VIOLATION}")
+            f"{wc.TEST_CONTRACT_VERDICT_REASON_PREFIX}{wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION}")
 
     def test_the_reviewer_request_carries_the_ir_under_review(self) -> None:
         c = self.conductor(_envelope(_verdict()))
@@ -1354,7 +1354,7 @@ class PureCompileReviewerSpecValueTests(_Fixture):
         c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(
             _finalized(c)[-1]["result_summary"],
-            f"pure_test_contract_verify_fail: {wc.GENERATE_VERDICT_SCHEMA_VIOLATION}")
+            f"pure_test_contract_verify_fail: {wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION}")
         self.assertIn("pure_ir_verdict_attempt_failed", [e for e, _ in events])
         self.assertNotIn("pure_verdict_attempt_failed", [e for e, _ in events])
 
@@ -1399,7 +1399,7 @@ class PureCompileTransportCategoryTests(_Fixture):
         self.assertEqual(
             set(wc.TEST_CONTRACT_VERDICT_FAILURE_CATEGORIES),
             {"pure_response_unparseable", "pure_response_truncated",
-             wc.GENERATE_VERDICT_SCHEMA_VIOLATION, wc.WORKSHOP_CUT_READ})
+             wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION, wc.WORKSHOP_CUT_READ})
         for category in wc.TEST_CONTRACT_VERDICT_FAILURE_CATEGORIES:
             with self.subTest(category=category):
                 self.assertEqual(wc.TEST_CONTRACT_VERDICT_FAILURE_ROUTING[category],

@@ -200,15 +200,16 @@ class EveryLlmLaunchIsAWorkshopLeafTests(unittest.TestCase):
             self.assertEqual(c.__dict__.get("dispatch"), [expect], f"{phase}.{substep}")
 
     def test_a_shapeless_node_fails_the_generate_pairs_closed(self) -> None:
-        """With no bundle shape there is no pure path for the two `generate` pairs, and there
-        is no longer a second loop to fall through to. The three shape-free pairs are
+        """With no bundle shape there is no pure path for `generate.generate` and
+        `source_review.verify`, and there
+        is no longer a second loop to fall through to. The `test_contract` pairs are
         unaffected — they carry no shape condition — so this row asserts the split, not just
         the refusal."""
         for provider in sorted(_PROVIDER_BLOCKS):
             for phase, substep in sorted(lc.LLM_LEAF_SUBSTEPS):
                 c = self._conductor(provider, None)
                 outcome = c.run_substep(self.refs, phase, substep)
-                if phase == "generate":
+                if phase in ("generate", "source_review"):
                     self.assertEqual(outcome.status, "fail",
                                      msg=f"{provider} {phase}.{substep}")
                     assert outcome.infra_error is not None

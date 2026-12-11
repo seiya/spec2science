@@ -16,7 +16,9 @@ test of the Coriolis contract (test, case, predicate and guard-coverage line) is
 To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take
 `sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,
-then write the derived test again. A reviewer passes.
+then write the derived test again. A reviewer passes, unless the run's `script` says otherwise:
+`reviews` maps a node to the texts its source reviewer writes as `verdict.json`, one per turn;
+`append` maps a node to text its producer adds at the end of its model.
 
 The `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
 nor the operator's login is needed or reached.
@@ -67,11 +69,13 @@ def make_project(root: Path, *spec_dirs: str) -> Path:
     return project
 
 
-def run(project: Path, *args: str, timeout: float = 900) -> subprocess.CompletedProcess[str]:
+def run(project: Path, *args: str, timeout: float = 900,
+        script: dict[str, Any] | None = None) -> subprocess.CompletedProcess[str]:
     """`run_workflow.py <args>` on `project` with scripted leaves."""
     root = project.parent
     env = {**os.environ, "HOME": str(root / "home"), "PYTHONUSERBASE": site.getuserbase(),
            "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
+           "FAKE_LEAF_SCRIPT": json.dumps(script or {}),
            "SPEC2SCIENCE_WORKFLOW_HOMES_ROOT": str(root / "homes"),
            "SPEC2SCIENCE_START_CLAIM_ROOT": str(root / "claims")}
     return subprocess.run(
@@ -90,8 +94,10 @@ def call(url: str, operation: str) -> dict[str, Any]:
     return json.loads(answer["result"]["content"][0]["text"])
 
 
-def reply(step: str, node_key: str, tree: Path, url: str | None) -> list[dict[str, Any]]:
-    """Write `step`'s document into `tree`; the results of the operations it called."""
+def reply(step: str, node_key: str, tree: Path, url: str | None,
+          reviews: list[str], append: str) -> list[dict[str, Any]]:
+    """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
+    is what is left of the node's scripted source reviews, `append` what its model ends with."""
     from tools.workshop_tree import expand_bundle_document
     documents = DOCUMENTS / node_key.split("/", 1)[1].split("@", 1)[0]
     operations: tuple[str, ...] = ()
@@ -101,8 +107,12 @@ def reply(step: str, node_key: str, tree: Path, url: str | None) -> list[dict[st
     elif step == "generate.generate":
         files = expand_bundle_document(
             json.loads((documents / "bundle.json").read_text(encoding="utf-8")))
+        (model,) = [name for name in files if Path(name).stem.endswith("_model")]
+        files[model] += append
         operations = ("derive", "compile", "syntax_check", "self_test")
-    elif step in ("test_contract.verify", "generate.verify"):
+    elif step == "source_review.verify" and reviews:
+        files = {"verdict.json": reviews.pop(0)}
+    elif step in ("test_contract.verify", "source_review.verify"):
         files = {"verdict.json": json.dumps({
             "verification_status": "pass", "issue_severity": "none",
             "last_fail_reason": None, "findings": []})}
@@ -119,6 +129,8 @@ def main(argv: list[str]) -> int:
     from tools import run_workflow
     from tools import workflow_conductor as wc
 
+    script = json.loads(os.environ["FAKE_LEAF_SCRIPT"])
+    reviews: dict[str, list[str]] = script.get("reviews", {})
     current: dict[str, Any] = {}
     spawn_turn = wc.Conductor._spawn_workshop_turn
 
@@ -130,7 +142,9 @@ def main(argv: list[str]) -> int:
     def spawn_leaf(self, prompt, env, entry=None, **kw):  # type: ignore[no-untyped-def]
         config = kw.get("mcp_config_json")
         url = json.loads(config)["mcpServers"]["wrapper"]["url"] if config else None
-        results = reply(current["step"], current["node"], current["tree"], url)
+        results = reply(current["step"], current["node"], current["tree"], url,
+                        reviews.get(current["node"], []),
+                        script.get("append", {}).get(current["node"], ""))
         print("[fake leaf]", current["node"], current["step"],
               [r.get("ok") for r in results], *(["shell"] if kw.get("shell") else []), flush=True)
         for result in results:

@@ -58,7 +58,7 @@
 # `test_contract.generate`: check the WHOLE IR the way `TestContract.static` will). Their entries state both
 # bounds, `max_wrapper_calls` (wrapper calls per lineage: its cold launch and resumes) and
 # `lineage_timeout_s` (seconds per lineage, from its cold launch). The two judging substeps,
-# `test_contract.verify` and `generate.verify`, read the documents seeded in their
+# `test_contract.verify` and `source_review.verify`, read the documents seeded in their
 # tree and write their one verdict document there; they are served no host operation, so they
 # state `lineage_timeout_s` alone and `max_wrapper_calls` is refused on them. The bounds have no
 # default and are written on the substep only: no level inherits one.
@@ -117,6 +117,9 @@ phases:
         effort: medium
         max_wrapper_calls: 30      # wrapper calls per lineage (its cold launch + resumes)
         lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
+
+  source_review:
+    substeps:
       # The verdict reviewer: reads the bundle seeded in its tree and writes `verdict.json`.
       # Reached only on a source the deterministic gate already accepted — but it re-ran in 12
       # of 80 nodes, and a wrong rejection re-runs the 45% leaf above.

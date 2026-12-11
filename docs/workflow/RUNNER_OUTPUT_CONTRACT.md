@@ -2,7 +2,7 @@
 
 > **Audience: a runner-authoring `Generate` leaf and its reviewer.** The single
 > canonical source for *what the `runner` must emit* and *how it serializes it* — §3
-> (`raw/` evidence) is what the harness `Generate.verify` reviewer holds the executable
+> (`raw/` evidence) is what the harness `SourceReview.verify` reviewer holds the executable
 > entry against (H6–H8). There is no §1:
 > the diagnostics document it specified was retired by
 > [issue #582](https://github.com/seiya/spec2science/issues/582), and the other sections keep

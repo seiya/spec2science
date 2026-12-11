@@ -141,8 +141,9 @@ PROVIDER_BACKEND_TOKENS: Mapping[str, str] = {
 # `workflow_conductor.SUBSTEPS` minus `Conductor._is_deterministic_substep`; guarded by
 # `test_llm_leaf_substeps_matches_conductor`.
 #
-# NOTE the dispatch in `Conductor._leaf_substep` additionally gates the two GENERATE pairs
-# on the node having a bundle SHAPE at all (`Conductor._bundle_shape`: `m3c` or, since issue
+# NOTE the dispatch in `Conductor._leaf_substep` additionally gates the `generate` and
+# `source_review` pairs on the node having a bundle SHAPE at all (`Conductor._bundle_shape`: `m3c`
+# or, since issue
 # #169, `harness`). No in-tree node answers None; a hand-crafted IR with no shape has no leaf
 # path for those two pairs, and since Z4 there is nothing to fall through to, so the conductor
 # fails that closed at run time (`node_has_no_bundle_shape`) — which config validation cannot
@@ -157,7 +158,7 @@ LLM_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
     ("test_contract", "generate"),
     ("test_contract", "verify"),
     ("generate", "generate"),
-    ("generate", "verify"),
+    ("source_review", "verify"),
 })
 
 # Phases that own at least one LLM leaf. `build` and `validate` are deliberately absent: both
@@ -180,7 +181,7 @@ LLM_LEAF_PHASES: frozenset[str] = frozenset(p for p, _ in LLM_LEAF_SUBSTEPS)
 WORKSHOP_PRODUCING_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
     ("generate", "generate"), ("test_contract", "generate")})
 WORKSHOP_READING_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
-    ("test_contract", "verify"), ("generate", "verify")})
+    ("test_contract", "verify"), ("source_review", "verify")})
 WORKSHOP_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = (
     WORKSHOP_PRODUCING_SUBSTEPS | WORKSHOP_READING_SUBSTEPS)
 
@@ -454,8 +455,8 @@ def _merge_layers(
       level's — and, symmetrically, a level that switches BACK re-inherits from the levels that
       share its provider. Resolving against effective providers rather than folding pairwise is
       what makes that second half true: pairwise folding drops a field permanently at the first
-      switch, so `defaults(claude) -> generate(codex) -> generate.verify(claude)` silently lost
-      the operator's `defaults.command` wrapper on that one leaf.
+      switch, so `defaults(claude) -> test_contract(codex) -> test_contract.verify(claude)` silently
+      lost the operator's `defaults.command` wrapper on that one leaf.
 
     Returns `(fields, declared_on_this_provider, declared_below_defaults)`. The second tells
     `_finalize_entry` a field the operator wrote for THIS provider from one that merely
@@ -996,7 +997,7 @@ def apply_defaults_overrides(
         def _inherited(field: str) -> bool:
             """The entry took this field from `defaults` rather than declaring its own.
 
-            DECLARATION, not value equality: a `generate.verify.model: opus` written next to a
+            DECLARATION, not value equality: a `source_review.verify.model: opus` written next to a
             `defaults.model: opus` is a deliberate pin that happens to agree, and a run-wide
             `sonnet` must not move it. `defaults` itself is always overridable — that is what
             a run-wide value overrides."""
