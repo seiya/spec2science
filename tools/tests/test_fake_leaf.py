@@ -10,12 +10,21 @@ from pathlib import Path
 
 import yaml
 
+from tools import orchestration_runtime as ort
+from tools.target_profile import load_target_profile
 from tools.tests import fake_leaf
 
 HARNESS = "infrastructure/infra/harness/harness_fortran_cpu"
 NODE = "dynamics_shallow_water_source_2d_coriolis"
 CORIOLIS = f"component/dynamics/shallow_water/{NODE}"
 SAFE = f"component__{NODE}__0.2.0"
+NODE_KEY = f"component/{NODE}@0.2.0"
+
+
+def _fail(severity: str) -> str:
+    return json.dumps({"verification_status": "fail", "issue_severity": severity,
+                       "last_fail_reason": "the sign of one term", "findings": [
+                           {"summary": "the sign of the v term is reversed"}]})
 
 
 class FakeLeafTests(unittest.TestCase):
@@ -28,6 +37,17 @@ class FakeLeafTests(unittest.TestCase):
         found = sorted((self.project / "workspace").glob(pattern))
         self.assertEqual(len(found), 1, (pattern, found))
         return found[0]
+
+    def _run(self, until: str, **script: object) -> tuple[int, list[str], str]:
+        """The run's return code, the leaves launched for the component, and its output."""
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", until, "--target", "fortran_cpu",
+                             "--with-deps", script=script)
+        return done.returncode, [line.split()[3] for line in done.stdout.splitlines()
+                                 if line.startswith(f"[fake leaf] {NODE_KEY} ")], done.stdout
+
+    def _metas(self, pattern: str) -> list[dict]:
+        return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"pipelines/{SAFE}/fortran_cpu/*/{pattern}"))]
 
     def test_compile_to_validate(self) -> None:
         done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate",
@@ -62,6 +82,82 @@ class FakeLeafTests(unittest.TestCase):
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/private_verify.json").read_text(
                 encoding="utf-8"))
         self.assertEqual(record["status"], "pass", record)
+        (review,) = self._metas("review/*/review_meta.json")
+        (source,) = self._metas("source/*/source_meta.json")
+        self.assertEqual((review["verification_status"], review["source_id"]),
+                         ("pass", source["source_id"]))
+        self.assertEqual(review["derivation_inputs"]["source"], source["output_hash"])
+
+        # A second run of the certified node launches nothing.
+        again = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate",
+                              "--target", "fortran_cpu", "--with-deps")
+        self.assertEqual(again.returncode, 0, again.stdout[-8000:])
+        self.assertNotIn("[fake leaf]", again.stdout)
+
+        # With no review that passed, neither the build nor the validation is certified.
+        path = self._one(f"pipelines/{SAFE}/fortran_cpu/*/review/*/review_meta.json")
+        path.write_text(json.dumps({**review, "verification_status": "fail"}), encoding="utf-8")
+        profile = load_target_profile(self.project, "fortran_cpu")
+        for step, certified in (("generate", True), ("source_review", False),
+                                ("build", False), ("validate", False)):
+            with self.subTest(step=step):
+                self.assertEqual(ort._phase_certified(self.project, "none", NODE_KEY, step,
+                                                      target=profile)[0], certified)
+
+        # A review under another contract of the reviewer: the standing source is reviewed again,
+        # nothing is generated, and the build and the validation stand, keyed on the outcome.
+        path.write_text(json.dumps({
+            **review, "derivation_key": "sha256:" + "0" * 64,
+            "derivation_transformation": ["another-contract"]}), encoding="utf-8")
+        code, leaves, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["source_review.verify"])
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+        self.assertEqual(len(self._metas("source/*/source_meta.json")), 1)
+
+    def test_a_minor_finding_repairs_the_source_and_reviews_it_again(self) -> None:
+        """In `dev`, whose other reopens of an earlier phase end the run."""
+        code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("minor")]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, [
+            "test_contract.generate", "test_contract.verify", "generate.generate",
+            "source_review.verify", "generate.generate", "source_review.verify"])
+        self.assertEqual([m["verification_status"]
+                          for m in self._metas("review/*/review_meta.json")], ["fail", "pass"])
+        first, second = self._metas("source/*/source_meta.json")
+        self.assertEqual((first["verification_status"], second["verification_status"]),
+                         ("revoked", "pass"))
+        self.assertIn("1. the sign of the v term is reversed", first["last_fail_reason"])
+
+    def test_a_major_finding_ends_the_run_and_revokes_the_source(self) -> None:
+        code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(leaves[-1], "source_review.verify")
+        self.assertIn("dev_verify_major", out)
+        (source,) = self._metas("source/*/source_meta.json")
+        self.assertEqual(source["verification_status"], "revoked")
+        self.assertIn("1. the sign of the v term is reversed", source["last_fail_reason"])
+        self.assertEqual(self._metas("binary/*/binary_meta.json"), [])
+        # The next run generates the source again; nothing puts the rejected one to a second
+        # reviewer.
+        code, leaves, out = self._run("build")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+
+    def test_a_malformed_verdict_reviews_the_same_source_again(self) -> None:
+        from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
+        malformed = ["not a document"] * (MAX_BUNDLE_REPAIR_TURNS + 1)
+        code, leaves, out = self._run("source_review", reviews={NODE_KEY: malformed})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves[2:], ["generate.generate"]
+                         + ["source_review.verify"] * (len(malformed) + 1))
+        (source,) = self._metas("source/*/source_meta.json")
+        self.assertEqual(source["verification_status"], "pass")
+        # The exhausted review left its record and no verdict.
+        self.assertEqual([m["result"] for m in self._metas("review/*/verdict_meta.json")],
+                         ["fail", "pass"])
+        (review,) = self._metas("review/*/review_meta.json")
+        self.assertEqual(review["source_id"], source["source_id"])
 
     def test_a_run_that_ends_at_compile_passes(self) -> None:
         """Compile is certified on its own: no leaf, and no IR."""
