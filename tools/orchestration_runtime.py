@@ -10526,7 +10526,11 @@ def _validate_step_result_payload(
         substep_record = run_records[substep_run_id]
         launch_req = _read_launch_request_payload(
             repo_root, orchestration_id, agent_run_id=substep_run_id)
-        if isinstance(launch_req, dict) and _leaf_contract_is_host_rendered_request(launch_req):
+        # So is a Generate whose first attempt is the host's re-measurement: no leaf at all, and
+        # the host writes the sources from the earlier bundle.
+        if isinstance(launch_req, dict) and (
+                _leaf_contract_is_host_rendered_request(launch_req)
+                or launch_req.get("remeasured_from")):
             phase_is_pure = True
             continue
         output_refs = substep_record.get("output_refs")

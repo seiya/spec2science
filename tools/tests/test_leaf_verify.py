@@ -1432,7 +1432,8 @@ class PureVerifyRoutingTests(unittest.TestCase):
                                   failure_excerpt=None, attempts=1, per_attempt=[])
             # The rejected source is not certified, whatever the route does next.
             source = json.loads((repo / refs.source_dir() / "source_meta.json").read_text())
-            self.assertEqual(source["verification_status"], "fail")
+            self.assertEqual(source["verification_status"], "revoked")
+            self.assertEqual(source["revocation_severity"], "minor")
             self.assertIn("flux sign", source["last_fail_reason"])
             dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             # Fell through to the verify-severity gate (NOT a verdict route).

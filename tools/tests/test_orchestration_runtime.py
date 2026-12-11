@@ -7994,6 +7994,7 @@ class PhaseCertificationTests(unittest.TestCase):
                                    pipeline_id="pipe_B", source_id="src_C", binary_id="bin_D")
             expected = {"compile": refs["interface_meta"], "test_contract": refs["ir_meta"],
                         "generate": refs["source_meta"],
+                        "source_review": refs["review_meta"],
                         "build": refs["binary_meta"]}
             for step, meta_ref in expected.items():
                 with self.subTest(step=step):
@@ -8001,9 +8002,9 @@ class PhaseCertificationTests(unittest.TestCase):
                                                  reason="r", trigger_agent_run_id="t")
                     self.assertEqual(result["status"], "revoked")
                     self.assertEqual(result["meta_ref"], meta_ref)
-            # The four refs are genuinely distinct, so the assertions above cannot be
-            # satisfied by one path standing in for another.
-            self.assertEqual(len(set(expected.values())), 4)
+            # The refs are genuinely distinct, so the assertions above cannot be satisfied by
+            # one path standing in for another.
+            self.assertEqual(len(set(expected.values())), len(expected))
 
     def test_a_second_revocation_does_not_destroy_the_audit_trail(self) -> None:
         """`prior_verification_status` exists so that WHAT was revoked stays visible, not
@@ -21521,6 +21522,8 @@ class DerivationInputsTests(unittest.TestCase):
             self.assertEqual(self._inputs(repo, refs, "test_contract")["interface"],
                              self._meta_output_hash(repo, refs["interface_meta"]))
             self.assertEqual(set(self._inputs(repo, refs, "generate")["spec"]),
+                             {"controlled_spec", "tests"})
+            self.assertEqual(set(self._inputs(repo, refs, "source_review")["spec"]),
                              {"controlled_spec", "tests"})
             self.assertEqual(set(self._inputs(repo, refs, "build")["toolchain"]),
                              {"target_id", "language", "standard", "build_system", "backend",

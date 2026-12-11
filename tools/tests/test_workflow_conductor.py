@@ -3771,8 +3771,8 @@ class ConductRoutingTest(unittest.TestCase):
             if (phase, substep) == (fail_phase, fail_substep) and state["fails"] < fail_times:
                 state["fails"] += 1
                 for name, meta in metas.items():
-                    d = Path(tmp) / (refs.review_ref if name == "review_meta.json"
-                                     else refs.source_dir())
+                    d = Path(tmp) / {"review_meta.json": refs.review_ref,
+                                     "ir_meta.json": refs.ir_ref}.get(name, refs.source_dir())
                     d.mkdir(parents=True, exist_ok=True)
                     (d / name).write_text(json.dumps(meta), encoding="utf-8")
                 return "fail"
@@ -3807,6 +3807,28 @@ class ConductRoutingTest(unittest.TestCase):
             # The directive's reason keeps its other uses: it is what the revocation records.
             self.assertEqual(revokes[0]["--reason"], "quoted helper lacks JSON escaping")
             launches = self._producer_launches(c, "generate")
+            self.assertEqual(len(launches), 2)
+            self.assertNotIn("repair_findings", launches[0])
+            self.assertEqual(launches[1]["repair_strategy"], "reuse")
+            self.assertEqual(launches[1]["repair_findings"], self._FOLD_353)
+
+    def test_escalated_same_phase_reopen_selects_findings_by_the_host_reason(self) -> None:
+        # prod verify major escalates; the diagnostician's reason is free text no prefix
+        # matches. The repair and the revocation still carry the verify fold, whole.
+        with tempfile.TemporaryDirectory() as tmp:
+            c, refs = self._escalating_conductor(
+                tmp, "prod", "test_contract", "verify",
+                wc.classify_verify_severity("major", "prod"),
+                wc.RouteDecision("retry", target_phase="test_contract", repair_strategy="reuse",
+                                 severity="major", reason="quoted helper lacks JSON escaping"),
+                {"ir_meta.json": {"last_fail_reason": self._FOLD_353}})
+            self.assertEqual(c.conduct(refs, "test_contract"), "pass")
+            revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
+            self.assertEqual([r["--step"] for r in revokes], ["test_contract"])
+            self.assertEqual(revokes[0]["--last-fail-reason"], self._FOLD_353)
+            # The directive's reason keeps its other uses: it is what the revocation records.
+            self.assertEqual(revokes[0]["--reason"], "quoted helper lacks JSON escaping")
+            launches = self._producer_launches(c, "test_contract")
             self.assertEqual(len(launches), 2)
             self.assertNotIn("repair_findings", launches[0])
             self.assertEqual(launches[1]["repair_strategy"], "reuse")
@@ -9372,7 +9394,10 @@ class SubstepStatusAndResumeTest(unittest.TestCase):
                                pipeline_id="p1", interface_id="if1")
             c._adopt_certified_refs(refs, "compile", {"interface_id": "if2"})
             c._adopt_certified_refs(refs, "test_contract", {"ir_id": "ir2"})
-            self.assertEqual((refs.interface_id, refs.ir_id), ("if2", "ir2"))
+            c._adopt_certified_refs(refs, "source_review", {
+                "source_id": "s2", "review_ref": "workspace/pipelines/n/t/p0/review/r2"})
+            self.assertEqual((refs.interface_id, refs.ir_id, refs.source_id, refs.review_ref),
+                             ("if2", "ir2", "s2", "workspace/pipelines/n/t/p0/review/r2"))
             self.assertEqual([call.args[1:3] for call in c.reserve_root.call_args_list],
                              [("compile", "if2"), ("test_contract", "ir2")])
 

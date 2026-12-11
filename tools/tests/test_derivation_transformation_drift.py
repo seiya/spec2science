@@ -1242,7 +1242,7 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # document are named by their new names in two of the parts; nothing a leaf is asked for moves.
     # The digest at 6518d36b:
     "compile-docs-43@6518d36b": "2e6e9a605a9b441579dc10a0b8db38f2493c7cab546f4654112b155a32ee6ff4",
-    "compile-docs-43": "af2442a46c9a1bab44e8dbe86027504d339fd61a12104d145817935b6f63f93b",
+    "compile-docs-43": "454abc4d19bf7089b444570f029aa5d541243c6b98b0a6c3019115a97c713ece",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

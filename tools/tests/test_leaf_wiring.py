@@ -1623,10 +1623,10 @@ class PureRenderTests(unittest.TestCase):
         # `phase_01_test_contract_ir_schema.md`, the parts the split moved them to. READ: file names
         # only; nothing assigned.
         # Re-keyed for issue #816 (W-1): the phase is `TestContract`. READ: nothing assigned.
-        # (W-2a): the review is `SourceReview`, whose stop revokes the source, and the line says
+        # (W-2a): the review is `SourceReview`, whose `fail` revoked the source, and the line says
         # how the resume then runs per grade. READ: still routing; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #97c4db663237"),
+         " #dc370c47e3c5"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
@@ -1665,7 +1665,7 @@ class PureRenderTests(unittest.TestCase):
         # Re-keyed for issue #816 (W-1), as every entry whose line names the phase: `Compile` is
         # `TestContract` in it. READ each line: the routes are the ones above; nothing assigned.
         ("docs/workflow/phases/phase_01_test_contract.md: `Validate.execute` reopens `TestContract` by itself only on "
-         " #3d6cd2b7106e"),
+         " #a28f2868167a"),
         # Issue #455: phase_02's on-failure bullet states the route of an `ir_inconsistency`
         # finding — `dev_verify_major` in `dev`, `verify_severity_major` and a directive in
         # `prod` — where it used to say "the orchestration agent decides". It points at
@@ -1683,9 +1683,9 @@ class PureRenderTests(unittest.TestCase):
         # route on failure, and that a valid `fail` revokes the source. READ: the four lines
         # route; nothing assigned.
         ("docs/workflow/phases/phase_02_source_review.md: - A `SourceReview.verify` `major` "
-         "names an input (§Severity  #9815330b159a"),
-        ("docs/workflow/phases/phase_02_source_review.md: - Whenever a valid `fail` verdict "
-         "does not route to `Generat #e177d1a42c48"),
+         "names an input (§Severity  #5e82a5d2101d"),
+        ("docs/workflow/phases/phase_02_source_review.md: - A valid `fail` verdict of "
+         "any severity also revokes the so #6deba11789f9"),
         ("docs/workflow/phases/phase_02_source_review.md: - `critical`: `dev` terminalizes "
          "(`dev_verify_critical`); `p #913286f6038a"),
         ("docs/workflow/phases/phase_02_source_review.md: - `minor`: `Generate` runs again, "

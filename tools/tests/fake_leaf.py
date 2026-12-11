@@ -17,7 +17,8 @@ To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take
 `sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,
 then write the derived test again. A reviewer passes, unless the run's `script` says otherwise:
-`reviews` maps a node to the texts its source reviewer writes as `verdict.json`, one per turn.
+`reviews` maps a node to the texts its source reviewer writes as `verdict.json`, one per turn;
+`append` maps a node to text its producer adds at the end of its model.
 
 The `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
 nor the operator's login is needed or reached.
@@ -94,9 +95,9 @@ def call(url: str, operation: str) -> dict[str, Any]:
 
 
 def reply(step: str, node_key: str, tree: Path, url: str | None,
-          reviews: list[str]) -> list[dict[str, Any]]:
+          reviews: list[str], append: str) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
-    is what is left of the node's scripted source reviews."""
+    is what is left of the node's scripted source reviews, `append` what its model ends with."""
     from tools.workshop_tree import expand_bundle_document
     documents = DOCUMENTS / node_key.split("/", 1)[1].split("@", 1)[0]
     operations: tuple[str, ...] = ()
@@ -106,6 +107,8 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
     elif step == "generate.generate":
         files = expand_bundle_document(
             json.loads((documents / "bundle.json").read_text(encoding="utf-8")))
+        (model,) = [name for name in files if Path(name).stem.endswith("_model")]
+        files[model] += append
         operations = ("derive", "compile", "syntax_check", "self_test")
     elif step == "source_review.verify" and reviews:
         files = {"verdict.json": reviews.pop(0)}
@@ -140,7 +143,8 @@ def main(argv: list[str]) -> int:
         config = kw.get("mcp_config_json")
         url = json.loads(config)["mcpServers"]["wrapper"]["url"] if config else None
         results = reply(current["step"], current["node"], current["tree"], url,
-                        reviews.get(current["node"], []))
+                        reviews.get(current["node"], []),
+                        script.get("append", {}).get(current["node"], ""))
         print("[fake leaf]", current["node"], current["step"],
               [r.get("ok") for r in results], *(["shell"] if kw.get("shell") else []), flush=True)
         for result in results:

@@ -9019,18 +9019,20 @@ class Conductor:
         threads into the producer repair on a `fail` route. Never called on a schema-exhausted
         attempt (proof-of-work: no valid verdict => no meta).
 
-        A `fail` is recorded on the source it rejects too, first: the source is then not
-        certified whatever follows (an ended run, a killed one), and the next run generates it
-        again rather than putting the same bytes to a second reviewer."""
+        A `fail` revokes the source it rejects, first: whatever follows (an ended run, a killed
+        one), the source and every older one of its key is not certified, and the next run
+        repairs it with these findings. A revocation, not a `fail`: an older revocation would
+        outrank a `fail`, and the next run would repair what that one named."""
         from tools.leaf_contract import verify_repair_text
+        from tools.orchestration_runtime import _revoke_stage_meta
 
         if verdict["verification_status"] == "fail":
-            source_meta = self.repo_root / refs.source_dir() / "source_meta.json"
-            rejected = json.loads(source_meta.read_text(encoding="utf-8"))
-            rejected.update(verification_status="fail",
-                            last_fail_reason=verify_repair_text(verdict))
-            source_meta.write_text(
-                json.dumps(rejected, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            _revoke_stage_meta(
+                self.repo_root, self.repo_root / refs.source_dir() / "source_meta.json",
+                reason=f"source_review_fail: {refs.review_ref}",
+                trigger_agent_run_id=self.orchestration_agent_run_id,
+                last_fail_reason=verify_repair_text(verdict),
+                severity=verdict["issue_severity"])
         review_dir = self.repo_root / str(refs.review_ref)
         review_dir.mkdir(parents=True, exist_ok=True)
         (review_dir / "source_review.json").write_text(
@@ -16615,7 +16617,7 @@ class Conductor:
         phase whose meta a retry revoked is refused by `check-phase-certified`, and the
         `last_fail_reason` it carries is the finding the repair needs.
 
-        Only `compile` and `generate` are seeded: they are the phases with a producer a warm
+        Only `test_contract` and `generate` are seeded: they are the phases with a producer a warm
         repair can reuse. The repair target is the attempt that authored the revoked artifact
         when this orchestration ran it, and `none` when it did not (a cold re-run over another
         run's artifact), in which case the repair is a cold launch carrying the findings.
@@ -17054,8 +17056,7 @@ class Conductor:
                 # the failed artifact (its {gate,test_contract_static}_meta.json failure_excerpt, or the
                 # verify meta last_fail_reason), selected by the host's route reason — the reason
                 # that escalated when the diagnostician routed, never its directive's free text.
-                # None for a host reason with no findings source -> the repair falls back to the
-                # full prompt (a cold restart re-derives anyway).
+                # None for a host reason with no findings source -> the repair carries none.
                 findings = self._read_repair_findings(refs, findings_reason, phase)
                 if self._revoke_and_reset_or_terminalize(
                         refs, phase, trigger, decision.reason or "same_phase_reopen",
