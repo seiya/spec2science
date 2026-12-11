@@ -105,10 +105,10 @@ def _direct_dep(repo_root: Path, dep: str) -> dict[str, Any]:
     spec_ref = resolve_spec_ref_for(repo_root, kind, spec_id)
     if not spec_ref:
         raise InterfaceError([f"dependency {dep} does not resolve to one spec directory"])
-    path = repo_root / spec_ref / "controlled_spec.md"
-    operations, _types = _parse_public_api_from_controlled_spec(path, spec_id)
+    cs_ref = f"{spec_ref}/controlled_spec.md"
+    operations, _types = _parse_public_api_from_controlled_spec(repo_root / cs_ref, spec_id)
     if not operations:
-        raise InterfaceError([f"dependency {dep}: {path} §5 publishes no operation"])
+        raise InterfaceError([f"dependency {dep}: {cs_ref} §5 publishes no operation"])
     return {"node_key": dep, "kind": kind, "operations": sorted(operations)}
 
 
@@ -123,7 +123,8 @@ def _public_api(repo_root: Path, kind: str, spec_id: str, cs_ref: str) -> dict[s
     path = repo_root / cs_ref
     violations = published_surface_violations(path, kind=kind, spec_id=spec_id)
     if violations:
-        raise InterfaceError(violations)
+        # Relative to the Project: the run's `reason_detail` keeps the first 200 characters.
+        raise InterfaceError([v.replace(str(path), cs_ref) for v in violations])
     operations, types = _parse_public_api_from_controlled_spec(path, spec_id)
     # The same block `published_surface_violations` just loaded and rendered.
     body, _error = _section51_fence_body(path)

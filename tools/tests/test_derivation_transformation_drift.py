@@ -672,7 +672,7 @@ def interface_tuple() -> dict[str, str]:
 
 
 PINNED_INTERFACE: dict[str, str] = {
-    "interface-1": "5de624dd0bc1582fe77e8b3fc8791a023552f87030a4ac6b1383f9bbd556fe8b",
+    "interface-1": "f390227e3cd239e5d54951f710ee85dc4c2d9b24a5b0fdd060f23a74acf1726d",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {
