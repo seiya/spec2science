@@ -8372,6 +8372,21 @@ class DiagnosticianTest(unittest.TestCase):
         self.assertIn("verdict.json", self._diagnose_seed(
             "validate", {"verdict.json": {"overall": "f"}}))
 
+    def test_the_diagnose_prompt_names_the_rollback_targets_the_code_accepts(self) -> None:
+        """Every sentence that names the targets names `_DIAGNOSTICIAN_TARGET_PHASES`: a
+        directive naming another phase is discarded and the run fails closed."""
+        prompt = self._rendered_diagnose_prompt("validate", {})
+        accepted = [p for p in wc.PHASE_ORDER if p in wc._DIAGNOSTICIAN_TARGET_PHASES]
+        for sentence in (
+            "`target_phase` (" + ", ".join(f'"{p}"' for p in accepted) + ", or JSON null)",
+            "outside " + " / ".join(f"`{p}`" for p in accepted) + " / null discards",
+            "Only " + " and ".join(f"`{p}`" for p in accepted) + " are actionable",
+            "the order " + " -> ".join(accepted) + " -> build -> validate than",
+            "must name " + " or ".join(f"`{p}`" for p in accepted) + ". ",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, prompt)
+
     def test_the_diagnose_prompt_keeps_every_artifact_under_a_large_context(self) -> None:
         """Regression (E2E #4 run 1): the prompt truncated the whole context dump at 6000 chars,
         which silently dropped whichever artifacts sorted last — including source_meta.json, the

@@ -1553,7 +1553,7 @@ class PureRenderTests(unittest.TestCase):
         # did, and names `directive.json` where that one named the final line. The pure
         # template went in PR-J4-b.
         ("tools/prompt_templates/workshop_escalate_diagnose.txt: Output contract (routing "
-         "directive): one JSON object with th #abf08dd32b3c"),
+         "directive): one JSON object with th #6f26a0fc651a"),
         # `docs/AGENT_CONTRACT.md`'s verify-family routing line stood here until Z4 (issue
         # #171). The file is deleted with the agentic leaf, so the line is on no surface.
         # The RUNBOOK digest below changed in issue #176 (the deleted transport deriver left

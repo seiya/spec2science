@@ -1294,7 +1294,7 @@ PINNED: dict[str, str] = {
     # leaf-123 (issue #816, W-1): `test_contract.generate` authors the contract sections alone and
     # has a shell in place of `run_script`; both its leaves are seeded `interface.yaml` and told
     # of derived tests.
-    "leaf-123": "dd22bd54da68f6c13ddc13d8fbe1b14699bc22ff1aa7748357b4f3286bcf5d77",
+    "leaf-123": "5d7e294259151346f31cf2f43ec660b249d9ece7e99118985a2d82b783966582",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
