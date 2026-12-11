@@ -2863,11 +2863,11 @@ class ToolAdapterTests(unittest.TestCase):
                           "gate_guard_examples", "external_library_use"},
                          set(prompts.fragments("generate_generate_harness")))
         self.assertEqual({"host_rendered_scope", "gate_checked_classes", "external_library_use"},
-                         set(prompts.fragments("generate_verify_harness")))
+                         set(prompts.fragments("source_review_verify_harness")))
         # The physics templates' fragments (R4-b PR-6): the same marker set as the Fortran
         # files, so a template composed for either language resolves every marker.
         fortran = registry.capability_module("language", "fortran", "prompt_fragments")
-        for template in ("generate_generate", "generate_verify"):
+        for template in ("generate_generate", "source_review_verify"):
             with self.subTest(template=template):
                 self.assertEqual(set(fortran.fragments(template)),
                                  set(prompts.fragments(template)))

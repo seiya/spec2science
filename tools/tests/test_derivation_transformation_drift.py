@@ -1238,7 +1238,11 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-42@4bac82fb": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
     "compile-docs-42": "b90ca05469af7cc86bf33ad5ad3f331852263ea1ebd534222c3e46bf5157133c",
     # compile-docs-43 (issue #816, W-1): the interface sections are the host's; derived tests.
-    "compile-docs-43": "2e6e9a605a9b441579dc10a0b8db38f2493c7cab546f4654112b155a32ee6ff4",
+    # compile-docs-43 re-pinned in place by issue #816 (W-2a): the source review's phase, substep and
+    # document are named by their new names in two of the parts; nothing a leaf is asked for moves.
+    # The digest at 6518d36b:
+    "compile-docs-43@6518d36b": "2e6e9a605a9b441579dc10a0b8db38f2493c7cab546f4654112b155a32ee6ff4",
+    "compile-docs-43": "af2442a46c9a1bab44e8dbe86027504d339fd61a12104d145817935b6f63f93b",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -2234,7 +2238,11 @@ PINNED_BUILD: dict[str, str] = {
     # build-6 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "build-6@20ab94c0": "2c04982d4393654f5cf42210b1759d2eb3beea94927f31154df0e8c86bd64124",
-    "build-6": "3c080b5a893c92bd60f14729af9c1732b777a9e7f18b69bb5d10bff5be1b70c0",
+    # build-6 re-pinned in place by issue #816 (W-2a): the review's new name in a docstring of
+    # `tools/external_library.py`; what the transformation produces is the same.
+    # The digest at 6518d36b:
+    "build-6@6518d36b": "3c080b5a893c92bd60f14729af9c1732b777a9e7f18b69bb5d10bff5be1b70c0",
+    "build-6": "c7cd0cd4a58f98a7210eafa93298ac56e1845bf9096366b4eb9ba219a6645914",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2863,7 +2871,11 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-28 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "execute-28@20ab94c0": "e76d19ec9852a2a30a9aa6d8c22c732d94532eee59e23a6cdc2abf27ef758dae",
-    "execute-28": "9956d4b5819485d193e5fd2dfaf7c8ff47cecafa867174ac6efbce293d7cdf74",
+    # execute-28 re-pinned in place by issue #816 (W-2a): the review's new name in a docstring of
+    # `tools/external_library.py`; what the transformation produces is the same.
+    # The digest at 6518d36b:
+    "execute-28@6518d36b": "9956d4b5819485d193e5fd2dfaf7c8ff47cecafa867174ac6efbce293d7cdf74",
+    "execute-28": "778b05b89d794ddc26e529d0675aeec1fd3352fd22b8922cc8caf4dbbacdfe28",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3414,7 +3426,7 @@ class InlinedDocumentCensusTests(unittest.TestCase):
         from tools.tests import test_leaf_prompt_contract_drift as drift
         tuple_source = inspect.getsource(drift._contract_tuple)
         expected_member = {
-            "severity_rubric_document": "generate_verify_severity_rubric_section",
+            "severity_rubric_document": "source_review_severity_rubric_section",
             "runner_output_contract_document": "runner_output_contract_document",
             "gate_guards_document": "gate_guards_section",
         }
@@ -3427,12 +3439,12 @@ class InlinedDocumentCensusTests(unittest.TestCase):
     def test_every_contract_row_a_reader_reads_is_in_that_readers_set(self) -> None:
         """A key classified `contract` is in a reader's digest exactly when that reader is seeded
         it, read off the launch tables (issue #574). A reader is a reading pair, and for
-        `generate.verify` a reviewer shape (issue #750 O20): the by-shape row is the harness
+        `source_review.verify` a reviewer shape (issue #750 O20): the by-shape row is the harness
         reviewer's. The converse is what keeps the split worth anything — a table listing every
-        member under both generate readers would pass the first half."""
+        member under both source_review readers would pass the first half."""
         from tools.tests import test_leaf_prompt_contract_drift as drift
         member = {
-            "severity_rubric_document": "generate_verify_severity_rubric_section",
+            "severity_rubric_document": "source_review_severity_rubric_section",
             "runner_output_contract_document": "runner_output_contract_document",
         }
         tables = [*(((step, substep), step, keys)

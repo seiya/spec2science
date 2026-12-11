@@ -244,7 +244,8 @@ class OracleKeyTest(_OracleFixture):
             return ort.phase_derivation_inputs(
                 self.repo, node_key=NODE, step=step, spec_ref=SPEC,
                 interface_ref="workspace/f", ir_ref="workspace/i",
-                source_ref="workspace/s", binary_ref="workspace/b",
+                source_ref="workspace/s", review_ref="workspace/r",
+                binary_ref="workspace/b",
                 resolver=self.resolver(target))
 
     def test_the_build_key_carries_the_member_only_on_a_target_of_its_language(self) -> None:

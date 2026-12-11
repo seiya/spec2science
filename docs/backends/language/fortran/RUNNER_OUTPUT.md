@@ -6,7 +6,7 @@
 > requirement of `docs/workflow/RUNNER_OUTPUT_CONTRACT.md` §4 and
 > `docs/PERFORMANCE_DIAGNOSTICS.md` §6 to Fortran's formatted output. Wherever
 > `RUNNER_OUTPUT_CONTRACT.md` is seeded whole (the `runner_output_contract.md` seed of the
-> `harness` shape's `generate.generate` and `generate.verify` work trees), the host appends this
+> `harness` shape's `generate.generate` and `source_review.verify` work trees), the host appends this
 > document after it in the same seed file, through the Fortran language backend's
 > `prompt_fragments` capability (`tools/backends/language/fortran/prompts.py`).
 

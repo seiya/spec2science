@@ -74,7 +74,7 @@ class KeyMemberTests(unittest.TestCase):
     def inputs(self) -> dict[str, Any]:
         return ort.phase_derivation_inputs(
             self.repo, node_key=_KEY_NODE, step="validate", spec_ref=_KEY_SPEC,
-            ir_ref=self.refs["ir_ref"],
+            ir_ref=self.refs["ir_ref"], review_ref=self.refs["review_ref"],
             binary_ref=f"{self.refs['pipeline_ref']}/binary/{self.refs['binary_id']}",
             resolver=ort.DerivationResolver(self.repo, target=FORTRAN_CPU))
 

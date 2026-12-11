@@ -92,6 +92,7 @@ def _restamp_fixture_chain(repo_root: Path, until_phase: str) -> None:
     metas = {
         "test_contract": f"{_FIX_IR_REF}/ir_meta.json",
         "generate": f"{_FIX_PIPE_REF}/source/src_20260101_001/source_meta.json",
+        "source_review": f"{_FIX_PIPE_REF}/review/rev_20260101_001/review_meta.json",
         "build": f"{_FIX_PIPE_REF}/binary/bin_20260101_001/binary_meta.json",
         "validate": (f"{_FIX_PIPE_REF}/runs/run_20260101_001/problem__shallow_water2d__0.3.0"
                      "/validate_meta.json"),
@@ -102,6 +103,7 @@ def _restamp_fixture_chain(repo_root: Path, until_phase: str) -> None:
                 repo_root, "problem/shallow_water2d@0.3.0", step, metas[step],
                 spec_ref="spec/problem/shallow_water2d", ir_ref=_FIX_IR_REF,
                 source_ref=f"{_FIX_PIPE_REF}/source/src_20260101_001",
+                review_ref=f"{_FIX_PIPE_REF}/review/rev_20260101_001",
                 binary_ref=f"{_FIX_PIPE_REF}/binary/bin_20260101_001")
 
 
@@ -118,6 +120,7 @@ def _fixture_derivation(repo_root: Path, step: str) -> dict:
         interface_ref=certified_interface_ref(repo_root, node_key, spec_ref=spec_ref),
         ir_ref=_FIX_IR_REF,
         source_ref=f"{_FIX_PIPE_REF}/source/src_20260101_001",
+        review_ref=f"{_FIX_PIPE_REF}/review/rev_20260101_001",
         binary_ref=f"{_FIX_PIPE_REF}/binary/bin_20260101_001", target=_TP)
 
 # The `pure_context` a `generate.generate` launch carries (the key SET is what the launch
@@ -8326,17 +8329,18 @@ class PhaseCertificationTests(unittest.TestCase):
                 repo, "o1", node_key=self._NK, from_phase="generate",
                 reason="validate_structural_violation", trigger_agent_run_id="t1")
 
-            self.assertEqual(result["affected_phases"], ["generate", "build", "validate"])
+            self.assertEqual(result["affected_phases"],
+                             ["generate", "source_review", "build", "validate"])
             inner = (ort._load_phase_state(repo, "o1")["node_states"]
                      [ort._node_key_to_safe(self._NK)])
             self.assertEqual(inner["test_contract"], "step_result_written")
-            for step in ("generate", "build", "validate"):
+            for step in ("generate", "source_review", "build", "validate"):
                 with self.subTest(step=step):
                     self.assertEqual(inner[step], "not_started")
             self.assertEqual(
                 [(t["step"], t["from"]) for t in result["transitions"]],
-                [("generate", "step_result_written"), ("build", "step_result_written"),
-                 ("validate", "step_result_written")])
+                [("generate", "step_result_written"), ("source_review", "step_result_written"),
+                 ("build", "step_result_written"), ("validate", "step_result_written")])
 
     def test_reset_phase_records_the_routing_reason_on_every_phase_it_resets(self) -> None:
         """The reason is the only thing that says WHY a phase went back to `not_started`;
@@ -19327,7 +19331,7 @@ class R5ExemplarSelectorTests(unittest.TestCase):
         self.assertIn("BEGIN EXEMPLAR adv_bndry_model.f90", out)
         self.assertIn("module x", out)
         # not rendered for other substeps / steps / deterministic / missing
-        self.assertEqual(_build_exemplar({"step": "generate", "substep": "verify",
+        self.assertEqual(_build_exemplar({"step": "source_review", "substep": "verify",
                                           "exemplar": exemplar}), "")
         self.assertEqual(_build_exemplar({"step": "test_contract", "substep": "verify",
                                           "exemplar": exemplar}), "")
@@ -19366,7 +19370,7 @@ class R5ExemplarSelectorTests(unittest.TestCase):
             workflow_mode="dev", exemplar=exemplar)
         self.assertEqual(gen["exemplar"], exemplar)
         ver = wc.build_launch_request(
-            refs, step="generate", substep="verify", orchestration_id="o",
+            refs, step="source_review", substep="verify", orchestration_id="o",
             orchestration_agent_run_id="O", child_agent_run_id="c", agent_model="m",
             workflow_mode="dev", exemplar=exemplar)
         self.assertNotIn("exemplar", ver)
@@ -19415,8 +19419,8 @@ class R5ExemplarConductorGatingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             c = self._conductor(tmp)
             for phase, substep, shape in (("test_contract", "verify", None),
-                                          ("generate", "verify", "m3c"),
-                                          ("generate", "verify", "harness")):
+                                          ("source_review", "verify", "m3c"),
+                                          ("source_review", "verify", "harness")):
                 with self.subTest(phase=phase, substep=substep, shape=shape):
                     spec = c._leaf_reviewer_spec(phase, substep, shape)
                     self.assertFalse(hasattr(spec, "wants_exemplar"))
@@ -19801,10 +19805,10 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             with mock.patch.object(leaf_contract, "LEAF_PROMPT_CONTRACT_VERSION", "leaf-999"):
-                for step in ("compile", "test_contract", "generate", "build", "validate"):
+                for step in ort.DERIVATION_STEPS:
                     self.assertTrue(self._certified(repo_root, self.USER, step)[0], step)
             for constant, step in (("TEST_CONTRACT_VERIFY_CONTRACT_VERSION", "test_contract"),
-                                   ("GENERATE_VERIFY_CONTRACT_VERSION", "generate")):
+                                   ("SOURCE_REVIEW_CONTRACT_VERSION", "source_review")):
                 with self.subTest(constant=constant), mock.patch.object(
                         leaf_contract, constant, "reader-999"):
                     ok, detail = self._certified(repo_root, self.USER, step)
@@ -19813,56 +19817,58 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                     # whose own stamp is stale first.
                     self.assertIn("derivation_key_mismatch:transformation", detail["reason"])
 
-    def test_each_generate_reader_constant_refuses_the_rows_its_reviewer_read(self) -> None:
+    def test_each_source_review_reader_constant_refuses_the_rows_its_reviewer_read(self) -> None:
         """Issue #750 O20 through the production predicate, on stamped artifacts: the harness
-        reviewer's constant refuses the `infrastructure` node's own Generate and leaves a
-        `component`'s own key standing (the component falls only through the harness, a closure
-        member whose output it binds); the default reviewer's constant refuses the component's
-        own Generate and leaves the harness certified. The chain is stamped while the two
+        reviewer's constant refuses the `infrastructure` node's own review and leaves a
+        `component`'s standing; the default reviewer's constant refuses the component's own
+        review and leaves the harness certified. Neither unseats a Generate, and no Build or
+        Validate stands over a refused review (issue #816). The chain is stamped while the two
         constants differ, so a stamp (`phase_derivation`) or a selection that read a fixed kind
         disagrees with the other side; one that dropped the node key raises."""
         from tools import leaf_contract
         from tools.tests.orchestration_fixtures import ensure_target_harness_certified
         own = "derivation_key_mismatch:transformation"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
-                leaf_contract, "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION",
+                leaf_contract, "SOURCE_REVIEW_HARNESS_CONTRACT_VERSION",
                 "generate-verify-harness-77"):
             repo_root = Path(tmp)
             self._seed(repo_root)
             harness = ensure_target_harness_certified(repo_root, "orch_user", _TP)
             self.assertTrue(harness.startswith("infrastructure/"))
-            self.assertNotEqual(leaf_contract.GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
-                                leaf_contract.GENERATE_VERIFY_CONTRACT_VERSION)
+            self.assertNotEqual(leaf_contract.SOURCE_REVIEW_HARNESS_CONTRACT_VERSION,
+                                leaf_contract.SOURCE_REVIEW_CONTRACT_VERSION)
             for node in (harness, self.DEP, self.USER):
-                for step in ("generate", "build", "validate"):
+                for step in ("generate", "source_review", "build", "validate"):
                     self.assertTrue(self._certified(repo_root, node, step)[0], (node, step))
-            with mock.patch.object(leaf_contract, "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION",
+            with mock.patch.object(leaf_contract, "SOURCE_REVIEW_HARNESS_CONTRACT_VERSION",
                                    "generate-verify-harness-999"):
-                ok, detail = self._certified(repo_root, harness, "generate")
+                ok, detail = self._certified(repo_root, harness, "source_review")
                 self.assertEqual((ok, detail["reason"]), (False, own))
-                ok, detail = self._certified(repo_root, self.DEP, "generate")
-                self.assertFalse(ok)
-                self.assertTrue(detail["reason"].startswith(
-                    f"derivation_inputs_unresolvable: dependency {harness} "), detail["reason"])
-            with mock.patch.object(leaf_contract, "GENERATE_VERIFY_CONTRACT_VERSION",
+                # A bumped reviewer regenerates nothing, on the harness or over it.
+                for node, step in ((harness, "generate"), (self.DEP, "generate"),
+                                   (self.DEP, "source_review")):
+                    self.assertTrue(self._certified(repo_root, node, step)[0], (node, step))
+                for step in ("build", "validate"):
+                    self.assertFalse(self._certified(repo_root, harness, step)[0], step)
+            with mock.patch.object(leaf_contract, "SOURCE_REVIEW_CONTRACT_VERSION",
                                    "generate-verify-999"):
-                for step in ("generate", "build", "validate"):
+                for step in ("generate", "source_review", "build", "validate"):
                     self.assertTrue(self._certified(repo_root, harness, step)[0], step)
-                ok, detail = self._certified(repo_root, self.DEP, "generate")
+                self.assertTrue(self._certified(repo_root, self.DEP, "generate")[0])
+                ok, detail = self._certified(repo_root, self.DEP, "source_review")
                 self.assertEqual((ok, detail["reason"]), (False, own))
             # Under the tuple it was stamped with, a stamp whose recorded input differs is named
             # by that input: the recorded tuple and the diagnosis's current one are the harness
             # reviewer's too, or the stamp reads as `transformation`.
-            meta_path = repo_root / self._certified(repo_root, harness, "generate")[1][
-                "pipeline_ref"]
-            meta_path = next(meta_path.glob("source/*/source_meta.json"))
+            meta_path = repo_root / self._certified(repo_root, harness, "source_review")[1][
+                "review_ref"] / "review_meta.json"
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             self.assertEqual(meta["derivation_transformation"][0],
                              "generate-verify-harness-77")
             meta["derivation_inputs"]["spec"]["controlled_spec"] = "sha256:" + "0" * 64
             meta["derivation_key"] = "sha256:" + "0" * 64
             meta_path.write_text(json.dumps(meta), encoding="utf-8")
-            self.assertEqual(self._certified(repo_root, harness, "generate")[1]["reason"],
+            self.assertEqual(self._certified(repo_root, harness, "source_review")[1]["reason"],
                              "derivation_key_mismatch:spec.controlled_spec")
 
     def test_a_stamp_whose_tuple_differs_is_diagnosed_as_transformation_before_any_input(
@@ -20116,10 +20122,19 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                 with self.subTest(ir_changed=ir_text is not None):
                     # P2's ids differ from P1's, so the re-pointing to P1's twins is
                     # observable (a round-2 sweep found it unpinned with equal ids).
-                    certify_node(repo_root, "orch_user2", self.USER, through="generate",
+                    certify_node(repo_root, "orch_user2", self.USER,
+                                 through="generate" if ir_text is None else "source_review",
                                  ir_id="user_20260102_001", pipeline_id="user_20260102_001",
-                                 source_id="src_20260102_001",
+                                 source_id="src_20260102_001", review_id="rev_20260102_001",
                                  ir_text=ir_text, model_text="module user_model\nend module\n")
+                    # The review binds the IR: a re-derived IR is reviewed against again; a
+                    # reproduced one adopts P1's review, and P2 stays the selected pipeline.
+                    ok, detail = self._certified(repo_root, self.USER, "source_review")
+                    self.assertEqual((ok, detail["pipeline_ref"], detail["source_id"],
+                                      detail["review_ref"]),
+                                     (True, p2, "src_20260102_001",
+                                      f"{p1}/review/rev_20260101_001" if ir_text is None
+                                      else f"{p2}/review/rev_20260102_001"), detail)
                     ok, detail = self._certified(repo_root, self.USER, "generate")
                     self.assertEqual((ok, detail["pipeline_ref"], detail["source_id"]),
                                      (True, p2, "src_20260102_001"), detail)
@@ -21424,6 +21439,7 @@ class DerivationInputsTests(unittest.TestCase):
                 "interface_ref": refs.get("interface_ref"), "ir_ref": refs["ir_ref"],
                 "source_ref": (f"{refs['pipeline_ref']}/source/{refs['source_id']}"
                                if "source_id" in refs else None),
+                "review_ref": refs.get("review_ref"),
                 "binary_ref": (f"{refs['pipeline_ref']}/binary/{refs['binary_id']}"
                                if "binary_id" in refs else None)}
 
@@ -21485,8 +21501,10 @@ class DerivationInputsTests(unittest.TestCase):
                 "test_contract": {"interface", "spec", "profiles", "dependency_graph",
                                   "dependency_surface"},
                 "generate": {"ir", "spec", "target", "harness", "closure"},
+                "source_review": {"source", "bundle", "ir", "spec", "target", "closure"},
                 "build": {"source", "closure", "toolchain"},
-                "validate": {"binary", "ir", "spec", "run_policy", "source", "dependencies"},
+                "validate": {"binary", "source_review", "ir", "spec", "run_policy", "source",
+                             "dependencies"},
             }
             self.assertEqual(set(expected), set(ort.DERIVATION_STEPS))
             for step, keys in expected.items():
@@ -21662,7 +21680,18 @@ class DerivationInputsTests(unittest.TestCase):
             self.assertEqual(build["source"], self._meta_output_hash(repo, refs["source_meta"]))
             self.assertEqual([c["node_key"] for c in build["closure"]], [self._DEP, self._HARNESS])
             self.assertEqual(set(build["closure"][0]), {"node_key", "source"})
+            review = self._inputs(repo, refs, "source_review")
+            self.assertEqual(review["source"], build["source"])
+            self.assertEqual(review["bundle"], _compute_sha256(
+                repo / refs["pipeline_ref"] / "source" / refs["source_id"]
+                / "codegen_bundle.json"))
+            self.assertEqual(review["ir"], self._meta_output_hash(repo, refs["ir_meta"]))
+            # A dependency is told to the reviewer by its surface, never by its source.
+            self.assertEqual([set(c) for c in review["closure"]],
+                             [{"node_key", "surface"}] * 2)
             validate = self._inputs(repo, refs, "validate")
+            self.assertEqual(validate["source_review"],
+                             self._meta_output_hash(repo, refs["review_meta"]))
             self.assertEqual(validate["binary"], self._meta_output_hash(repo, refs["binary_meta"]))
             self.assertEqual(validate["ir"], self._meta_output_hash(repo, refs["ir_meta"]))
             self.assertEqual(validate["spec"], {"tests": _compute_sha256(
@@ -22408,9 +22437,17 @@ class DerivationInputsTests(unittest.TestCase):
             with self.assertRaisesRegex(ort.DerivationInputsUnresolvable, "needs source_ref"):
                 ort.phase_derivation_inputs(repo, node_key=self._NK, step="build",
                                             ir_ref=refs["ir_ref"], target=_TP)
-            with self.assertRaisesRegex(ort.DerivationInputsUnresolvable, "needs binary_ref"):
+            with self.assertRaisesRegex(ort.DerivationInputsUnresolvable, "needs source_ref"):
+                ort.phase_derivation_inputs(repo, node_key=self._NK, step="source_review",
+                                            ir_ref=refs["ir_ref"],
+                                            spec_ref=self._spec_dir("problem", "spec_x"), target=_TP)
+            with self.assertRaisesRegex(ort.DerivationInputsUnresolvable, "needs review_ref"):
                 ort.phase_derivation_inputs(repo, node_key=self._NK, step="validate",
                                             ir_ref=refs["ir_ref"],
+                                            spec_ref=self._spec_dir("problem", "spec_x"), target=_TP)
+            with self.assertRaisesRegex(ort.DerivationInputsUnresolvable, "needs binary_ref"):
+                ort.phase_derivation_inputs(repo, node_key=self._NK, step="validate",
+                                            ir_ref=refs["ir_ref"], review_ref=refs["review_ref"],
                                             spec_ref=self._spec_dir("problem", "spec_x"), target=_TP)
             (repo / self._spec_dir("problem", "spec_x") / "tests.md").unlink()
             with self.assertRaisesRegex(ort.DerivationInputsUnresolvable, r"tests.md is missing"):
@@ -22437,7 +22474,7 @@ class DerivationInputsTests(unittest.TestCase):
             # tuple recorded on every step survived — the key stayed right, the record lied).
             full_repo = Path(tempfile.mkdtemp(dir=tmp))
             full = self._seed(full_repo)
-            for step in ("generate", "build", "validate"):
+            for step in ("generate", "source_review", "build", "validate"):
                 with self.subTest(step=step):
                     rec = ort.phase_derivation(full_repo, node_key=self._NK, step=step,
                                                target=_TP, **self._own(full))
@@ -25497,7 +25534,7 @@ class ResolveComparandsTests(unittest.TestCase):
         """Each is recorded in `absent` with its reason (issue #345), and a target that is a
         comparand is not."""
         self._certify(_TP)
-        b = self._certify(self.b, orch="orch_b", through="generate")
+        b = self._certify(self.b, orch="orch_b", through="source_review")
         res = self._resolution()
         self.assertEqual((res.comparands, res.absent),
                          ([], [{"target_id": self.b.target_id, "reason": "binary_not_found"}]))
@@ -25753,12 +25790,13 @@ class ResolveComparandsTests(unittest.TestCase):
         def inputs() -> dict[str, Any]:
             return ort.phase_derivation_inputs(
                 self.repo, node_key=self.NODE, step="validate", spec_ref=spec,
-                ir_ref=a["ir_ref"], binary_ref=f"{a['pipeline_ref']}/binary/{a['binary_id']}",
+                ir_ref=a["ir_ref"], review_ref=a["review_ref"],
+                binary_ref=f"{a['pipeline_ref']}/binary/{a['binary_id']}",
                 target=_TP)
 
         before = inputs()
-        self.assertEqual(set(before), {"binary", "ir", "spec", "run_policy", "source",
-                                       "dependencies"})
+        self.assertEqual(set(before), {"binary", "source_review", "ir", "spec", "run_policy",
+                                       "source", "dependencies"})
         b = self._certify(self.b, orch="orch_b")
         node = self._run(b, "run_20260102_002", verdict={"self_verdict": "pass"})
         self.assertEqual(len(self._resolve()), 1)
@@ -25789,10 +25827,11 @@ class ResolveComparandsTests(unittest.TestCase):
         a = self._certify(_TP, ir_text=f"node_key: {self.NODE}\n")
         inputs = ort.phase_derivation_inputs(
             self.repo, node_key=self.NODE, step="validate", spec_ref=spec_ref_of(self.NODE),
-            ir_ref=a["ir_ref"], binary_ref=f"{a['pipeline_ref']}/binary/{a['binary_id']}",
+            ir_ref=a["ir_ref"], review_ref=a["review_ref"],
+            binary_ref=f"{a['pipeline_ref']}/binary/{a['binary_id']}",
             target=_TP)
-        self.assertEqual(set(inputs), {"binary", "ir", "spec", "run_policy", "source",
-                                       "dependencies"})
+        self.assertEqual(set(inputs), {"binary", "source_review", "ir", "spec", "run_policy",
+                                       "source", "dependencies"})
 
 
 class CrossTargetAgreementTests(unittest.TestCase):

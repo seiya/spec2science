@@ -1487,7 +1487,7 @@ def _validate_problem_dependency_dataflow(
     no call because it cannot tell which argument a call writes; C++ states it in the type, and a
     device lowering (copy to the device, a kernel, copy back) has no assignment for the gate to
     follow otherwise (round 2 of this change's review). A call to anything else is not followed;
-    the semantic authority is `Generate.verify`. An actual whose storage the call writes is read
+    the semantic authority is `SourceReview.verify`. An actual whose storage the call writes is read
     by `_handed_over`: the storage names the function declares that the actual mentions, else
     `_actual_names` (which falls back to every plain name the actual mentions) minus integers,
     file constants and this file's function names — and when that leaves the CALL nothing, its

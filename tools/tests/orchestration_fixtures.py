@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-_PHASE_ORDER = ("compile", "test_contract", "generate", "build", "validate")
+_PHASE_ORDER = ("compile", "test_contract", "generate", "source_review", "build", "validate")
 
 
 def netns_socket_dir() -> str:
@@ -238,7 +238,7 @@ def stamp_derivation(
     repo_root: Path, node_key: str, step: str, meta_ref: str, *,
     spec_ref: str | None = None, interface_ref: str | None = None,
     ir_ref: str | None = None,
-    source_ref: str | None = None, binary_ref: str | None = None,
+    source_ref: str | None = None, review_ref: str | None = None, binary_ref: str | None = None,
     target: Any = None,
 ) -> dict[str, Any]:
     """Stamp the derivation record and `output_hash` of ONE phase into its certifying meta at
@@ -258,7 +258,7 @@ def stamp_derivation(
     record = phase_derivation(
         repo_root, node_key=node_key, step=step,
         spec_ref=spec_ref, interface_ref=interface_ref, ir_ref=ir_ref,
-        source_ref=source_ref, binary_ref=binary_ref,
+        source_ref=source_ref, review_ref=review_ref, binary_ref=binary_ref,
         target=fixture_target(repo_root, target))
     path = repo_root / meta_ref
     doc = json.loads(path.read_text(encoding="utf-8"))
@@ -378,6 +378,7 @@ def certify_node(
     ir_id: str = "spec-x_20260101_001",
     pipeline_id: str = "spec-x_20260101_001",
     source_id: str = "src_20260101_001",
+    review_id: str = "rev_20260101_001",
     binary_id: str = "bin_20260101_001",
     run_id: str = "run_20260101_001",
     reserve: bool = True,
@@ -467,6 +468,8 @@ def certify_node(
     model = src_dir / f"{spec_id}_model.f90"
     model.write_text(model_text if model_text is not None
                      else f"module {spec_id}_model\nend module\n", encoding="utf-8")
+    # What the reviewer's key reads beside the source (`phase_derivation_inputs`).
+    _write_json(src_dir.parent / "codegen_bundle.json", {"files": []})
     model_ref = f"{pipe_ref}/source/{source_id}/src/{spec_id}_model.f90"
     _write_json(pipe_dir / "source" / source_id / "source_meta.json", {
         "source_id": source_id, "node_key": node_key, "attempt_count": 1,
@@ -478,14 +481,34 @@ def certify_node(
     _write_json(pipe_dir / "lineage.json", {
         "node_key": node_key, "ir_ref": ir_ref, "pipeline_id": pipeline_id,
         "source_id": source_id,
-        "binary_id": binary_id if idx >= 3 else None,
-        "run_id": run_id if idx >= 4 else None,
+        "review_ref": f"{pipe_ref}/review/{review_id}" if idx >= 3 else None,
+        "binary_id": binary_id if idx >= 4 else None,
+        "run_id": run_id if idx >= 5 else None,
     })
     refs |= {"pipeline_id": pipeline_id, "pipeline_ref": pipe_ref, "source_id": source_id,
              "source_meta": f"{pipe_ref}/source/{source_id}/source_meta.json",
              "model_ref": model_ref}
     _stamp("generate", refs["source_meta"], ir_ref=ir_ref)
     if idx == 2:
+        return refs
+
+    review_ref = f"{pipe_ref}/review/{review_id}"
+    _write_json(repo_root / review_ref / "source_review.json", {
+        "verification_status": "pass", "last_fail_reason": None, "issue_severity": "none",
+        "findings": [],
+    })
+    _write_json(repo_root / review_ref / "review_meta.json", {
+        "source_id": source_id, "node_key": node_key, "attempt_count": 1,
+        "verification_status": "pass", "last_fail_reason": None, "issue_severity": "none",
+        "debug_mode": False, "context_isolated": True,
+        "artifact_hashes": {
+            f"{review_ref}/source_review.json":
+                _sha256(repo_root / review_ref / "source_review.json")},
+    })
+    refs |= {"review_ref": review_ref, "review_meta": f"{review_ref}/review_meta.json"}
+    _stamp("source_review", refs["review_meta"], ir_ref=ir_ref,
+           source_ref=f"{pipe_ref}/source/{source_id}")
+    if idx == 3:
         return refs
 
     bin_dir = pipe_dir / "binary" / binary_id / "bin"
@@ -507,7 +530,7 @@ def certify_node(
              "exe_ref": exe_ref}
     _stamp("build", refs["binary_meta"], ir_ref=ir_ref,
            source_ref=f"{pipe_ref}/source/{source_id}")
-    if idx == 3:
+    if idx == 4:
         return refs
 
     run_node = pipe_dir / "runs" / run_id / safe
@@ -558,6 +581,6 @@ def certify_node(
              "post_judge_meta": f"{run_ref}/post_judge_meta.json",
              "validate_meta": f"{run_ref}/validate_meta.json",
              "run_node_dir": run_ref}
-    _stamp("validate", refs["validate_meta"], ir_ref=ir_ref,
+    _stamp("validate", refs["validate_meta"], ir_ref=ir_ref, review_ref=review_ref,
            binary_ref=f"{pipe_ref}/binary/{binary_id}")
     return refs

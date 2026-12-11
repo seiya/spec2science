@@ -1,8 +1,8 @@
 """Deterministic workflow conductor.
 
-Drives the Compile -> TestContract -> Generate -> Build -> Validate phase/substep loop in plain
-Python, calling the orchestration_runtime.py bookkeeping subcommands directly and
-spawning each substep BODY as an isolated leaf LLM (``claude -p`` / ``codex exec``).
+Drives the Compile -> TestContract -> Generate -> SourceReview -> Build -> Validate
+phase/substep loop in plain Python, calling the orchestration_runtime.py bookkeeping subcommands
+directly and spawning each substep BODY as an isolated leaf LLM (``claude -p`` / ``codex exec``).
 
 Motivation (see docs/design/deterministic_conductor.md): the pre-migration path used
 an LLM "orchestration agent" to drive a deterministic bookkeeping state machine. For
@@ -122,8 +122,9 @@ LAUNCH_INSTANT_PROBE_BASENAME = "launch_instant.probe.json"
 # filesystem), and the wait costs ONE OF THEM per launch: median 3.999-4.000 ms over 300 calls,
 # re-measured by three readers. The MAX is not one tick — a call that loses the CPU spans two,
 # and 8.0 ms was observed — so read the cost as "a tick, occasionally two", not as a ceiling.
-# `SUBSTEPS` totals 10 per node (compile 3 / generate 3 / build 1 / validate 3) and only a
-# substep launch reaches this, so a node pass pays ~40 ms, against leaves that run for minutes.
+# `SUBSTEPS` totals 11 per node (compile 1 / test_contract 3 / generate 2 / source_review 1 /
+# build 1 / validate 3) and only a substep launch reaches this, so a node pass pays ~44 ms, against
+# leaves that run for minutes.
 # The bound is here only so a filesystem whose stamps advance MORE SLOWLY THAN IT degrades
 # LOUDLY (`launch_instant_tick_wait_timeout`) instead of blocking a run. Between one tick and
 # the bound there is no loudness to have: the wait simply succeeds, having spun without sleeping
@@ -168,7 +169,8 @@ def _read_yaml(path: Path) -> dict[str, Any] | None:
 
 # --- phase / substep structure -------------------------------------------------
 
-PHASE_ORDER: tuple[str, ...] = ("compile", "test_contract", "generate", "build", "validate")
+PHASE_ORDER: tuple[str, ...] = (
+    "compile", "test_contract", "generate", "source_review", "build", "validate")
 
 # Ordered substeps per phase. Compile and Build are each a single "step" agent (no substeps),
 # represented as [None] so the loop body is uniform.
@@ -186,7 +188,7 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     #     (TEST_CONTRACT_STATIC_FAILURE_ROUTING). Mirrors the static checker of generate.gate.
     "test_contract": ("generate", "static", "verify"),
     # generate.gate is a single deterministic in-process substep run by the conductor AFTER
-    # generate.generate produces source/<id>/src/ and BEFORE generate.verify. It UNIONS the
+    # generate.generate produces source/<id>/src/; its pass authors source_meta.json. It UNIONS the
     # two source checkers into ONE verdict (gate_meta.json), so a source with defects in
     # both classes gets ONE warm repair turn carrying all findings (static lint left the gate
     # in issue #769):
@@ -199,14 +201,17 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     #     unfixable-by-leaf attribution (canary / dependency-closure) raises and surfaces as a
     #     transport fail_closed, suppressing gate_meta.
     #   - static (Conductor._gate_static_check): runs validate_pipeline_semantics --stage
-    #     post_generate; the verify leaf no longer invokes it, so
-    #     verify is a pure LLM spec-relative semantic pass reached only on a
+    #     post_generate, so
+    #     source_review.verify is a pure LLM spec-relative semantic pass reached only on a
     #     deterministically-clean source. Runs ONLY when syntax passes — a dirty source gets the
     #     findings of the checker that read it rather than a second report (recorded
     #     checkers.static.status="skipped", skipped_reason="syntax_failed"). The gate
     #     routes its unioned findings back to generate.generate via a warm-resume reopen
     #     (GATE_FAILURE_ROUTING).
-    "generate": ("generate", "gate", "verify"),
+    "generate": ("generate", "gate"),
+    # The independent review of the certified source (issue #816, W-2a): one reading leaf. Its
+    # failure re-runs `generate` (`classify_failure`).
+    "source_review": ("verify",),
     "build": (None,),
     # validate is three deterministic conductor-in-process substeps (issue #724 PR-2 deleted
     # the LLM `judge` and the `pre_judge` substep, which checked nothing; issue #788 §2 added
@@ -237,9 +242,14 @@ PRIVATE_VERIFY_RECORD = "private_verify.json"
 #: The longest `failure_excerpt` a `private_verify.json` keeps (its tail).
 _PRIVATE_VERIFY_EXCERPT_MAX_CHARS = 2000
 
+# The phases whose LLM leaf reads or writes a CodegenBundle: its launch carries the node's
+# bundle shape and the target's language and parallel backend.
+_BUNDLE_PHASES: frozenset[str] = frozenset({"generate", "source_review"})
+
 # Compile and Build are the phases whose step_result executor is the (child) step agent;
 # the substep-aware phases record the orchestration agent as executor.
-SUBSTEP_AWARE_PHASES: frozenset[str] = frozenset({"test_contract", "generate", "validate"})
+SUBSTEP_AWARE_PHASES: frozenset[str] = frozenset(
+    {"test_contract", "generate", "source_review", "validate"})
 
 # Output basenames excluded from a producer substep's "all deliverables written"
 # check: audit/process logs whose presence/placement is not a deliverable contract
@@ -691,37 +701,31 @@ WORKSHOP_ROLLOUT_UNREADABLE = "workshop_rollout_unreadable"
 # above.
 
 # --- Z2 pure-leaf verify-verdict routing (M-D) ---------------------------------
-# The pure `generate.verify` reviewer returns exactly one verify-verdict JSON document; the host
+# The `source_review.verify` reviewer returns exactly one verify-verdict JSON document; the host
 # validates it (transport parse, `verify_verdict_violations`) and repairs a SCHEMA violation in a
 # bounded in-conversation warm-resume loop (MAX_BUNDLE_REPAIR_TURNS, `tools/leaf_contract`). A
 # schema-VALID verdict (pass OR fail) is the reviewer's answer and is NEVER repaired here — a
-# `fail` verdict projects onto source_meta.json and routes through the normal verify-severity gate
-# (classify_verify_severity), exactly like the agentic verify leaf. Only a persistently MALFORMED
-# verdict (unparseable / truncated / schema-invalid past the repair budget) reaches this table:
-# that is a verify-LEAF behavior defect, not a bundle defect, and the reviewer's own broken output
-# gives the host nothing to hand a producer. So the route is a COLD generate restart (a fresh
-# producer AND a fresh reviewer), the sound analog of the producer's bundle-exhaustion route.
-#
-# DEVIATION (documented): the plan sketched `("verify","reuse")`, but a phase reopen hands its
-# repair to substep index 0 (the producer) only — `verify` is index 4 and cannot be the reopen
-# target, so a cross-phase "reuse the verify session" is structurally impossible. The in-session
-# reuse (warm-resume of the same reviewer) already happened inside `_run_leaf_reviewer_substep` and
-# is what the budget bounds; once exhausted, reusing that same broken session again is pointless,
-# and threading a "your verdict was malformed" excerpt to the producer would risk perturbing a
-# GOOD bundle. A cold restart is therefore both the only valid and the safest recovery. The
-# terminal category/excerpt + per-attempt usage are still persisted (verdict_meta.json) for
-# provenance and A/B metering (M-E), mirroring bundle_meta.json.
-GENERATE_VERDICT_REASON_PREFIX = "generate_verdict_"
-GENERATE_VERDICT_SCHEMA_VIOLATION = "verdict_schema_violation"
-GENERATE_VERDICT_FAILURE_CATEGORIES: tuple[str, ...] = (
+# `fail` verdict projects onto review_meta.json and routes through the normal verify-severity gate
+# (classify_verify_severity). Only a persistently MALFORMED verdict (unparseable / truncated /
+# schema-invalid past the repair budget) reaches this table: that is a verify-LEAF behavior
+# defect, not a bundle defect, so the route is the review itself, run again by a fresh reviewer
+# over the same source (`restart`: the in-session reuse already happened inside
+# `_run_leaf_reviewer_substep` and is what the budget bounds). Until issue #816 the reviewer was
+# a substep of `generate`, whose reopen could target the producer alone, and the route was a cold
+# `generate` restart. The terminal category/excerpt + per-attempt usage are persisted
+# (verdict_meta.json) for provenance and A/B metering (M-E), mirroring bundle_meta.json.
+SOURCE_REVIEW_VERDICT_REASON_PREFIX = "source_review_verdict_"
+SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION = "verdict_schema_violation"
+SOURCE_REVIEW_VERDICT_FAILURE_CATEGORIES: tuple[str, ...] = (
     "pure_response_unparseable",
     "pure_response_truncated",
-    GENERATE_VERDICT_SCHEMA_VIOLATION,
+    SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
     # A codex reading lineage whose cut-read repairs ran out (issue #547).
     WORKSHOP_CUT_READ,
 )
-GENERATE_VERDICT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
-    category: ("generate", "restart") for category in GENERATE_VERDICT_FAILURE_CATEGORIES
+SOURCE_REVIEW_VERDICT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
+    category: ("source_review", "restart")
+    for category in SOURCE_REVIEW_VERDICT_FAILURE_CATEGORIES
 }
 
 # --- Z1 pure-leaf IR-document routing (issue #168) -----------------------------
@@ -770,18 +774,17 @@ TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 TEST_CONTRACT_DECLARED_FAIL = "test_contract_declared_fail"
 
 # The pure `test_contract.verify` reviewer returns the same verify-verdict document the pure
-# `generate.verify` reviewer does; the host validates it and repairs a SCHEMA violation in the
+# `source_review.verify` reviewer does; the host validates it and repairs a SCHEMA violation in the
 # same bounded warm-resume loop. A schema-VALID verdict (pass OR fail) is the reviewer's answer
 # and is never repaired — a `fail` verdict projects onto `ir_meta.json` and routes through the
-# normal verify-severity gate. Only a persistently MALFORMED verdict reaches this table, and for
-# the reason `GENERATE_VERDICT_FAILURE_ROUTING` states at length (the reviewer cannot repair the
-# producer, and a phase reopen hands its repair to substep index 0), the route is a COLD test_contract
-# restart rather than a reuse.
+# normal verify-severity gate. Only a persistently MALFORMED verdict reaches this table. The
+# route is a COLD test_contract restart rather than a reuse: the reviewer cannot repair the
+# producer, and a phase reopen hands its repair to substep index 0, the producer.
 TEST_CONTRACT_VERDICT_REASON_PREFIX = "test_contract_verdict_"
 TEST_CONTRACT_VERDICT_FAILURE_CATEGORIES: tuple[str, ...] = (
     "pure_response_unparseable",
     "pure_response_truncated",
-    GENERATE_VERDICT_SCHEMA_VIOLATION,
+    SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
     # A codex reading lineage whose cut-read repairs ran out (issue #547).
     WORKSHOP_CUT_READ,
 )
@@ -1030,8 +1033,9 @@ def classify_validate_gate_failure(substep: str, meta: dict[str, Any] | None) ->
 def classify_verify_severity(issue_severity: str | None, workflow_mode: str) -> RouteDecision:
     """verify severity gate. A verify finding is NOT tolerated — it routes by severity:
     - minor          => warm (reuse) SAME-PHASE repair: re-run the phase's producer substep
-                        (test_contract.generate / generate.generate) resuming its session, with the
-                        finding injected (slim), to fix the exact issue inheriting its context.
+                        (test_contract.generate) resuming its session, with the finding injected
+                        (slim), to fix the exact issue inheriting its context. A source's
+                        review re-runs `generate` the same way: `classify_failure` names it.
     - major|critical => dev: fail_closed (fast operator feedback); prod: escalate (the
                         diagnostician decides reuse/restart/reopen/fail_closed).
     The test_contract.generate producer's `TestContract fail` declaration never reaches this gate:
@@ -1058,9 +1062,9 @@ _MIN_ARTIFACT_BUDGET = 400
 # them the large slices.
 _PHASE_PRIMARY_ARTIFACTS: dict[str, tuple[str, ...]] = {
     "test_contract": ("ir_meta.json",),
-    # gate_meta.json leads so a `gate_unknown_category:` escalate reasons over the union verdict
-    # first; source_meta.json (the verify verdict) is not authored until the gate has passed.
+    # source_meta.json is not authored until the gate has passed.
     "generate": ("gate_meta.json", "source_meta.json"),
+    "source_review": ("review_meta.json", "verdict_meta.json"),
     "build": ("binary_meta.json",),
     "validate": ("verdict.json", "aggregate_verdict.json", "post_judge_meta.json"),
 }
@@ -1176,8 +1180,8 @@ def _gate_guards_section(text: str) -> str:
     return "\n".join(lines[start:stop]).rstrip("\n")
 
 
-# The `Generate.verify` severity rubric — the `#### Severity of a finding` subsection of
-# `docs/workflow/phases/phase_02_generate.md` §2-2 — as it reaches the pure `generate.verify`
+# The `SourceReview.verify` severity rubric — the `#### Severity of a finding` subsection of
+# `docs/workflow/phases/phase_02_source_review.md` §2-2 — as it reaches the `source_review.verify`
 # reviewer (issue #143). Before it, the routing consequence of `issue_severity` was stated in six
 # documents and the CHOICE of value in none, so a reviewer graded a contract-conforming bundle
 # `major` and the run terminalized `fail_closed`. The definition of a finding is outside the
@@ -1187,8 +1191,8 @@ _SEVERITY_RUBRIC_END_RE = re.compile(r"^## On-failure behavior[ \t]*$")
 _ANY_MARKDOWN_HEADING_RE = re.compile(r"^#{1,6} ")
 
 
-def _generate_verify_severity_rubric_section(text: str) -> str:
-    """Return the severity rubric of `docs/workflow/phases/phase_02_generate.md` — from the
+def _source_review_severity_rubric_section(text: str) -> str:
+    """Return the severity rubric of `docs/workflow/phases/phase_02_source_review.md` — from the
     `#### Severity of a finding` heading line (inclusive) to the `## On-failure behavior` heading
     line (exclusive), trailing blank lines stripped.
 
@@ -1230,16 +1234,16 @@ def _generate_verify_severity_rubric_section(text: str) -> str:
                   if _SEVERITY_RUBRIC_BEGIN_RE.match(ln)), None)
     if begin is None:
         raise ValueError(
-            "phase_02_generate.md has no '#### Severity of a finding' subsection heading")
+            "phase_02_source_review.md has no '#### Severity of a finding' subsection heading")
     end = next((i for i in range(begin + 1, len(lines))
                 if _ANY_MARKDOWN_HEADING_RE.match(lines[i])), None)
     if end is None:
         raise ValueError(
-            "phase_02_generate.md has no '## On-failure behavior' heading after "
+            "phase_02_source_review.md has no '## On-failure behavior' heading after "
             "'#### Severity of a finding'")
     if not _SEVERITY_RUBRIC_END_RE.match(lines[end]):
         raise ValueError(
-            f"phase_02_generate.md: {lines[end][:48]!r} follows the rubric, not "
+            f"phase_02_source_review.md: {lines[end][:48]!r} follows the rubric, not "
             "'## On-failure behavior'. Move it above §2-2, or the rubric to the end of §2-2; "
             "the rubric is sliced to that terminator")
     return "\n".join(lines[begin:end]).rstrip("\n")
@@ -1474,7 +1478,7 @@ class NodeRefs:
     """Resolved workspace references for a node + its reserved ids.
 
     Mutable: a retry/reopen that re-runs a producing phase allocates a fresh
-    producer id (ir/source/binary/run) so it never overwrites a prior attempt's
+    producer id (ir/source/review/binary/run) so it never overwrites a prior attempt's
     artifacts; the conductor updates the relevant field in place.
     """
 
@@ -1489,6 +1493,9 @@ class NodeRefs:
     binary_id: str | None = None
     run_id: str | None = None
     source_binary_id: str | None = None
+    #: The review this run stands on, as a whole ref: the one a run adopts may lie in another
+    #: pipeline than `pipeline_ref` (issue #816).
+    review_ref: str | None = None
     #: The Compile output (`interface_ref`), target-free as the IR is.
     interface_id: str | None = None
 
@@ -1584,7 +1591,7 @@ def build_launch_request(
     repair_reason on a retry (defaults to the literal "none" the templates use).
     resolved_dependencies are the orientation-only dependency facts (the refs and published
     operations per direct dep, from `_resolve_dependency_facts`); when non-empty they are attached
-    for the LLM (generate / validate) leaves, whose `DEPENDENCIES.md` lists the operations. They
+    for the LLM (generate / source_review) leaves, whose `DEPENDENCIES.md` lists the operations. They
     never gate (pure module function, no FS access).
     device_trace says the target's binary runs under a device trace (validate.execute only),
     whose per-kernel summary execute promotes to `kernel_trace.csv` (issue #307).
@@ -1685,16 +1692,18 @@ def build_launch_request(
         req["dependency_ref"] = refs.ir_ref
         src = refs.source_dir()
         if substep == "gate":
-            # Deterministic in-process gate: the conductor authors gate_meta.json (the single
-            # freshness-gated deliverable, unioning the syntax / static checkers). The
+            # Deterministic in-process gate: the conductor authors gate_meta.json (the
+            # freshness-gated deliverable, unioning the syntax / static checkers) and, on a
+            # pass, the phase's source_meta.json. The
             # syntax checker appends to the canonical src/command_log.jsonl, so it
             # MUST be listed: the substep DECLARES what it produces, which is what
             # `post_generate` validates the phase root against. (Until issue #171 PR-2 the
             # listing also had to satisfy the gate child's FS-diff write-attribution, which
             # would otherwise have flagged those appends.) The static checker (validate_pipeline_semantics
-            # --stage post_generate) writes nothing beyond gate_meta.
+            # --stage post_generate) writes nothing.
             req["allowed_output_paths"] = [
                 f"{src}/gate_meta.json",
+                f"{src}/source_meta.json",
                 f"{src}/src/command_log.jsonl",
             ]
         elif deterministic:
@@ -1705,6 +1714,11 @@ def build_launch_request(
                 f"{src}/codegen_bundle.json",
                 f"{src}/bundle_meta.json",
             ]
+    elif step == "source_review":
+        req["source_id"] = refs.source_id
+        # Where the host writes this attempt's verdict: what the audit discovers it by.
+        req["review_ref"] = refs.review_ref
+        req["dependency_ref"] = refs.ir_ref
     elif step == "build":
         req["source_id"] = refs.source_id
         req["binary_id"] = refs.binary_id
@@ -1791,11 +1805,12 @@ def build_launch_request(
             req["allowed_output_paths"] = outs
 
     # Orientation-only dependency facts for the LLM leaves that benefit (generate's semantic
-    # authoring; `validate.judge`'s dependency-PASS review was the other, until issue #724 PR-2
+    # authoring and source_review's reading of it; `validate.judge`'s dependency-PASS review was the
+    # other, until issue #724 PR-2
     # deleted it). Deterministic phases (build / validate) render the minimal prompt and never
     # read them, so they are omitted there. The `<dependency_facts>` renderer drops them when
     # empty.
-    if resolved_dependencies and not deterministic and step == "generate":
+    if resolved_dependencies and not deterministic and step in ("generate", "source_review"):
         req["resolved_dependencies"] = list(resolved_dependencies)
     # L2: the component-dep published-surface catalog (op names, plus each dep IR's `public_api`
     # ABI since issue #486), injected ONLY into the test_contract.generate leaf so it transcribes real
@@ -5573,8 +5588,9 @@ class Conductor:
         writes every artifact. So the conductor — which already holds every id — writes it,
         matching `docs/WORKSPACE_LAYOUT.md` ("added by each phase ... runtime"). Called at
         each pipeline phase start after the producer id is reserved; idempotent, it
-        accumulates the stage ids (source_id at generate, +binary_id at build, +run_id at
-        validate). `direct_dependency_status` maps each direct dependency to "ready" — the
+        accumulates the stage ids (source_id at generate, +review_ref at source_review,
+        +binary_id at build, +run_id at validate). `direct_dependency_status` maps each direct
+        dependency to "ready" — the
         conductor only reaches here once `workflow_launch_check` confirmed readiness.
 
         Returns the resolved dependency facts (the same list stored on `resolved_dependencies`
@@ -5603,6 +5619,7 @@ class Conductor:
             "dependency_ref": refs.ir_ref,
             "pipeline_id": refs.pipeline_id,
             "source_id": refs.source_id,
+            "review_ref": refs.review_ref,
             "binary_id": refs.binary_id,
             "run_id": refs.run_id,
             "direct_dependency_status": status,
@@ -5748,13 +5765,13 @@ class Conductor:
         """The language a pure launch of `phase` composes its template for: the target's, on
         the phase that renders language rules (`generate`). TestContract is target-free (issue #284)
         and Validate runs no leaf but its diagnostician, so neither is told one."""
-        return str(self.target.toolchain["language"]) if phase == "generate" else ""
+        return str(self.target.toolchain["language"]) if phase in _BUNDLE_PHASES else ""
 
     def _leaf_parallel(self, phase: str) -> str:
         """The parallel backend a pure launch of `phase` composes its template for: the
         target's, on the phase whose templates carry `{{parallel:<name>}}` markers (`generate`),
         for the reason `_leaf_language` gives."""
-        return str(self.target.parallel_backend) if phase == "generate" else ""
+        return str(self.target.parallel_backend) if phase in _BUNDLE_PHASES else ""
 
     def _generate_rules_text(self) -> str:
         """The target language's generate rules, whole, read through `prompt_fragments`.
@@ -5879,7 +5896,7 @@ class Conductor:
         Only GENERATE produces a bundle. Asking the shape of a `compile` substep would read an
         IR that `test_contract.generate` has not authored yet, and a `validate` one would read it for
         an answer no `validate` spec consults — so the question is not asked at all there."""
-        return self._bundle_shape(refs) if phase == "generate" else None
+        return self._bundle_shape(refs) if phase in _BUNDLE_PHASES else None
 
     def _bundle_shape(self, refs: NodeRefs) -> str | None:
         """The CodegenBundle SHAPE this node's Generate produces, or None when it has none.
@@ -5923,7 +5940,8 @@ class Conductor:
         (issue #534) too: its request is host-rendered and it answers True here, which is what
         keeps `run_phase` from pre-writing the control file for it — so what this predicate
         still decides is only whether the node HAS a pure path: the `(phase, substep)` pair, and
-        — for the two GENERATE pairs only — whether the node has a CodegenBundle shape at all
+        — for the two pairs over a bundle, `(generate, generate)` and
+        `(source_review, verify)`, only — whether the node has a CodegenBundle shape at all
         (`_bundle_shape`, which answers `m3c` or `harness`).
 
         It no longer tests the provider's `pure` capability. That is not a weakening: `pure` is
@@ -5950,14 +5968,14 @@ class Conductor:
 
         Four LLM substeps go pure: `(test_contract, generate)` (the IR producer, Z1) and
         `(test_contract, verify)` (the IR reviewer, Z1); `(generate, generate)` (the CodegenBundle
-        producer, M-C) and `(generate, verify)` (the verdict reviewer, M-D) on a node with a
+        producer, M-C) and `(source_review, verify)` (the verdict reviewer, M-D) on a node with a
         bundle shape. The fifth, `(validate, judge)` (the semantic reviewer, Z3), went with the
         substep in issue #724 PR-2. Each pair is dispatched to its own loop in `run_substep`.
         Deterministic substeps (test_contract.static, generate.gate) are never pure —
         they run in-process regardless."""
         if (phase, substep) in (("test_contract", "generate"), ("test_contract", "verify")):
             return True
-        if (phase, substep) not in (("generate", "generate"), ("generate", "verify")):
+        if (phase, substep) not in (("generate", "generate"), ("source_review", "verify")):
             return False
         return self._bundle_shape(refs) is not None
 
@@ -7191,7 +7209,7 @@ class Conductor:
     def _write_verify_ir_meta(self, refs: NodeRefs, verdict: dict[str, Any], *,
                               attempts: int) -> None:
         """Project a schema-valid `test_contract.verify` verdict onto `ir_meta.json` host-side, AFTER
-        the reviewer's child window closes. The twin of `_write_verify_source_meta`; `attempt_count`
+        the reviewer's child window closes. The twin of `_write_source_review`; `attempt_count`
         is the REVIEWER's attempt count, exactly as it is there. `last_fail_reason` is the
         verdict's reason followed by every `findings[].summary` (`verify_repair_text`; null on
         pass), exactly as it is there. Never called on a schema-exhausted attempt (proof-of-work:
@@ -8868,17 +8886,18 @@ class Conductor:
         return request
 
     # --- Z2 pure-leaf verify reviewer (M-D) ------------------------------------
-    # The pure `generate.verify` reviewer returns exactly one verify-verdict JSON document; the
+    # The `source_review.verify` reviewer returns exactly one verify-verdict JSON document; the
     # host validates it (`verify_verdict_violations`), repairs a schema violation in a bounded
     # warm-resume loop, finalizes the attempt with an EMPTY output_refs row, and ONLY THEN authors
-    # source_meta.json (the verdict projection) host-side. A schema-VALID verdict — pass OR fail —
+    # source_review.json and review_meta.json (the verdict and its projection) host-side. A
+    # schema-VALID verdict — pass OR fail —
     # is the reviewer's answer and terminates the loop; only a malformed verdict is repaired. This
     # mirrors the producer's loop; the differences are that the reviewer's terminal deliverable is
     # a verdict (not a bundle) and that a valid `fail` verdict is a legitimate substep FAIL routed
     # by the normal verify-severity gate, not a bundle/verdict category failure.
 
     def _build_leaf_verify_context(self, refs: NodeRefs) -> dict[str, str]:
-        """Assemble the closed context a pure `generate.verify` reviewer sees, each value a plain
+        """Assemble the closed context the `source_review.verify` reviewer sees, each value a plain
         string the renderer data-fences. The review is spec-relative (issue #724 change 2): the
         reviewer reads controlled_spec.md and the tests (its reference), the target profile, the
         severity rubric and the producer's `codegen_bundle.json` (the artifact under review). It
@@ -8898,8 +8917,8 @@ class Conductor:
         `pure_context_assembly_failed` branch and aborting the conductor.
 
         The rubric is the `#### Severity of a finding` subsection of
-        `docs/workflow/phases/phase_02_generate.md` §2-2, sliced by
-        `_generate_verify_severity_rubric_section` (issue #143). It carries the same RAISING
+        `docs/workflow/phases/phase_02_source_review.md` §2-2, sliced by
+        `_source_review_severity_rubric_section` (issue #143). It carries the same RAISING
         disposition, and the same CORRECTED reason: degrading would defer
         the refusal one frame into `record_launch` rather than ship a blank rubric to the leaf.
         What a blank rubric would cost if it did arrive is why the disposition matters — the
@@ -8908,8 +8927,8 @@ class Conductor:
         The phase-doc path is taken from `WORKFLOW_PHASE_DOC_BY_STEP` rather than restated here,
         so the reviewer reads the same document the phase contract names."""
         from tools.orchestration_runtime import WORKFLOW_PHASE_DOC_BY_STEP
-        phase_doc_path = FRAMEWORK_ROOT / WORKFLOW_PHASE_DOC_BY_STEP["generate"]
-        severity_rubric = _generate_verify_severity_rubric_section(
+        phase_doc_path = FRAMEWORK_ROOT / WORKFLOW_PHASE_DOC_BY_STEP["source_review"]
+        severity_rubric = _source_review_severity_rubric_section(
             phase_doc_path.read_text(encoding="utf-8"))
         return {
             "controlled_spec_document": self._leaf_node_document(
@@ -8925,7 +8944,7 @@ class Conductor:
         }
 
     def _build_leaf_harness_verify_context(self, refs: NodeRefs) -> dict[str, str]:
-        """Assemble the closed context a pure `generate.verify` reviewer sees on the HARNESS shape.
+        """Assemble the closed context the `source_review.verify` reviewer sees on the HARNESS shape.
 
         The four node artifacts are the human-authored behavioral contract, the tests, the IR,
         and the bundle under review, and every one raises, as the m3c reviewer's do. The severity
@@ -8941,8 +8960,8 @@ class Conductor:
         from tools.orchestration_runtime import (RUNNER_OUTPUT_CONTRACT_REF,
                                                  WORKFLOW_PHASE_DOC_BY_STEP)
         contract_text = (FRAMEWORK_ROOT / RUNNER_OUTPUT_CONTRACT_REF).read_text(encoding="utf-8")
-        phase_doc_path = FRAMEWORK_ROOT / WORKFLOW_PHASE_DOC_BY_STEP["generate"]
-        severity_rubric = _generate_verify_severity_rubric_section(
+        phase_doc_path = FRAMEWORK_ROOT / WORKFLOW_PHASE_DOC_BY_STEP["source_review"]
+        severity_rubric = _source_review_severity_rubric_section(
             phase_doc_path.read_text(encoding="utf-8"))
         return {
             "controlled_spec_document": self._leaf_node_document(
@@ -8965,12 +8984,13 @@ class Conductor:
                             failure_category: str | None, failure_excerpt: str | None,
                             attempts: int, per_attempt: list[dict[str, Any]],
                             leaf_mode: str = "workshop") -> None:
-        """Author `<source_dir>/verdict_meta.json` — the pure reviewer's per-attempt record. It
+        """Author `<review_ref>/verdict_meta.json` — the pure reviewer's per-attempt record. It
         mirrors bundle_meta.json: the outcome (`result` = whether a schema-valid verdict was
         obtained, NOT the pass/fail of that verdict), the terminal `failure_category`/
         `failure_excerpt` on schema exhaustion (`classify_failure`'s verdict route reads the
         category), the attempt count, the prompt-contract version, and per-attempt model/usage with
-        the model's provenance (as bundle_meta.json). source_meta.json cannot hold this (its schema is fixed by
+        the model's provenance (as bundle_meta.json). review_meta.json cannot hold this (its schema
+        is fixed by
         meta_contracts and carries no per-attempt usage), and the envelope usage is not recoverable
         from any other artifact — so this file is a justified (non-redundant) persistence, exactly
         as bundle_meta.json is for the producer."""
@@ -8989,13 +9009,14 @@ class Conductor:
         meta["leaf_mode"] = "workshop"
         if failure_excerpt:
             meta["failure_excerpt"] = failure_excerpt
-        path = self.repo_root / refs.source_dir() / "verdict_meta.json"
+        path = self.repo_root / str(refs.review_ref) / "verdict_meta.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    def _write_verify_source_meta(self, refs: NodeRefs, verdict: dict[str, Any], *,
-                                  attempts: int) -> None:
-        """Project a schema-valid verify verdict onto the canonical `source_meta.json` host-side,
+    def _write_source_review(self, refs: NodeRefs, verdict: dict[str, Any], *,
+                             attempts: int) -> None:
+        """Write a schema-valid verify verdict as `<review_ref>/source_review.json` (the phase's
+        deliverable) and project it onto `review_meta.json` (its certifying meta) host-side,
         AFTER the reviewer's child window closes. The projection uses ONLY the existing stage-meta
         keys (meta_contracts) plus the legacy `issue_severity` the verify-severity gate keys on —
         no new schema. `last_fail_reason` carries the verdict's reason followed by every
@@ -9004,8 +9025,10 @@ class Conductor:
         attempt (proof-of-work: no valid verdict => no meta)."""
         from tools.leaf_contract import verify_repair_text
 
-        src_dir = self.repo_root / refs.source_dir()
-        src_dir.mkdir(parents=True, exist_ok=True)
+        review_dir = self.repo_root / str(refs.review_ref)
+        review_dir.mkdir(parents=True, exist_ok=True)
+        (review_dir / "source_review.json").write_text(
+            json.dumps(verdict, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         meta = {
             "source_id": refs.source_id,
             "node_key": refs.node_key,
@@ -9016,9 +9039,8 @@ class Conductor:
             "debug_mode": self.workflow_mode == "dev",
             "context_isolated": True,
         }
-        (src_dir / "source_meta.json").write_text(
+        (review_dir / "review_meta.json").write_text(
             json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
 
     # The verify-verdict half of a reviewer spec, shared by the two phases that review one.
     # Bound as functions so the loop asks the SPEC what a document means instead of reading
@@ -9066,13 +9088,13 @@ class Conductor:
             "ir_schema_document": "phase_01_test_contract_ir_schema.md",
             "test_contract_verify_contract_document": "phase_01_test_contract_verify.md",
         }),
-        ("generate", "verify", ""): MappingProxyType({
+        ("source_review", "verify", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
             "tests_document": "tests.md",
             "target_profile": "target_profile.json",
             "severity_rubric_document": "SEVERITY_RUBRIC.md",
         }),
-        ("generate", "verify", "harness"): MappingProxyType({
+        ("source_review", "verify", "harness"): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
             "tests_document": "tests.md",
             "ir_document": "spec.ir.yaml",
@@ -9110,7 +9132,7 @@ class Conductor:
         for key, name in self._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[(phase, substep, shape)].items():
             if name.endswith(".json"):
                 expanders[key] = (lambda text, name=name: {name: _indented_json_seed(text)})
-        if (phase, substep) == ("generate", "verify"):
+        if (phase, substep) == ("source_review", "verify"):
             expanders["bundle_document"] = self._expand_bundle_seed
         return {
             "workshop_outputs": (output,),
@@ -9128,7 +9150,7 @@ class Conductor:
 
         Keyed by `(phase, substep)` since Z3, when `validate` had a reviewer that was not a
         `verify` (`validate.judge`, deleted in issue #724 PR-2). `shape` is the node's
-        CodegenBundle shape and is consulted only for `generate.verify`, where what the reviewer
+        CodegenBundle shape and is consulted only for `source_review.verify`, where what the reviewer
         is shown alongside the bundle differs between the two shapes."""
         if phase == "test_contract":
             return self._LeafReviewerSpec(
@@ -9141,18 +9163,18 @@ class Conductor:
                 host_write_failed_reason="pure_test_contract_verify_host_write_failed",
                 runner_host_authored=_runner_host_authored_m3c,
                 violations=self._verify_verdict_violations,
-                schema_category=GENERATE_VERDICT_SCHEMA_VIOLATION,
+                schema_category=SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
                 status_of=lambda doc: doc["verification_status"],
                 reply_of=self._verify_verdict_reply,
                 summary_of=self._verify_verdict_summary("pure_test_contract_verify"),
                 document_name="verify verdict",
                 **self._workshop_reviewer_fields(
-                    "test_contract", "verify", "", GENERATE_VERDICT_SCHEMA_VIOLATION),
+                    "test_contract", "verify", "", SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION),
             )
-        if phase == "generate" and shape == "harness":
+        if phase == "source_review" and shape == "harness":
             return self._LeafReviewerSpec(
                 build_context=self._build_leaf_harness_verify_context,
-                write_project_meta=self._write_verify_source_meta,
+                write_project_meta=self._write_source_review,
                 write_meta=self._write_verdict_meta,
                 repair_reason="pure_verdict_repair",
                 attempt_failed_event="pure_verdict_attempt_failed",
@@ -9160,18 +9182,18 @@ class Conductor:
                 host_write_failed_reason="pure_verify_host_write_failed",
                 runner_host_authored=self._node_runner_host_authored,
                 violations=self._verify_verdict_violations,
-                schema_category=GENERATE_VERDICT_SCHEMA_VIOLATION,
+                schema_category=SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
                 status_of=lambda doc: doc["verification_status"],
                 reply_of=self._verify_verdict_reply,
                 summary_of=self._verify_verdict_summary("pure_verify"),
                 document_name="verify verdict",
                 pure_shape="harness",
                 **self._workshop_reviewer_fields(
-                    "generate", "verify", "harness", GENERATE_VERDICT_SCHEMA_VIOLATION),
+                    "source_review", "verify", "harness", SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION),
             )
         return self._LeafReviewerSpec(
             build_context=self._build_leaf_verify_context,
-            write_project_meta=self._write_verify_source_meta,
+            write_project_meta=self._write_source_review,
             write_meta=self._write_verdict_meta,
             repair_reason="pure_verdict_repair",
             attempt_failed_event="pure_verdict_attempt_failed",
@@ -9179,13 +9201,13 @@ class Conductor:
             host_write_failed_reason="pure_verify_host_write_failed",
             runner_host_authored=_runner_host_authored_m3c,
             violations=self._verify_verdict_violations,
-            schema_category=GENERATE_VERDICT_SCHEMA_VIOLATION,
+            schema_category=SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
             status_of=lambda doc: doc["verification_status"],
             reply_of=self._verify_verdict_reply,
             summary_of=self._verify_verdict_summary("pure_verify"),
             document_name="verify verdict",
             **self._workshop_reviewer_fields(
-                "generate", "verify", "", GENERATE_VERDICT_SCHEMA_VIOLATION),
+                "source_review", "verify", "", SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION),
         )
 
     #: How many over-budget commands a cut-read refusal names before it summarizes the rest.
@@ -9248,16 +9270,16 @@ class Conductor:
         model since PR-J4-b): seed the context into a lineage's tree, let the leaf write its one
         document there, validate it, repair a schema violation in a bounded loop, finalize the
         accepted attempt with an EMPTY output_refs row, and ONLY THEN author the phase's stage
-        meta host-side — `source_meta.json` for `generate`, `ir_meta.json` for `compile`; the
+        meta host-side — `review_meta.json` for `source_review`, `ir_meta.json` for
+        `test_contract`; the
         `spec` decides, and nothing below names either.
 
         PERSONA SEPARATION (operator hard rule): the reviewer's lineage is its own cold
         launch's, and the only lineage ever warm-resumed is that one
         (`_WorkshopLineageMachine`, started empty). It never seeds from an external arid — in
         particular never from the producer's lineage — so a resumed turn is structurally
-        guaranteed to be a verify session, and the generate↔verify context is never shared. (On a
-        cross-phase reopen the reviewer is dispatched with repair=None anyway — run_phase hands the
-        phase repair to the producer at index 0 — so there is no external seed to accept.)
+        guaranteed to be a verify session, and the generate↔verify context is never shared. (A
+        reopen's repair is dropped for a reviewer, so there is no external seed to accept.)
 
         The finalize-before-write ordering is load-bearing for the same reason as the producer:
         the host must not author the verdict projection or the per-attempt record while the
@@ -9424,7 +9446,7 @@ class Conductor:
                 if not violations:
                     # A verdict can be schema-sound yet not persistable: `json.loads` accepts a
                     # lone surrogate (e.g. `"\ud800"` in last_fail_reason), but UTF-8-encoding it
-                    # to author source_meta.json raises. Catch that HERE as a schema violation
+                    # to author review_meta.json raises. Catch that HERE as a schema violation
                     # (repairable — the reviewer re-emits valid text) rather than accepting it and
                     # letting the later host-write raise, which would mis-route a schema-valid
                     # `fail` through the host-write-failed transport branch instead of the
@@ -9506,7 +9528,7 @@ class Conductor:
                 # no output_refs must explain itself" rule. See the producer's mirror above.
                 result_summary = spec.summary_of(accepted_verdict, len(per_attempt))
                 # Finalize FIRST (close the child FS-diff window); the pure row carries EMPTY
-                # output_refs. ONLY AFTER this may the host author source_meta.json / verdict_meta.
+                # output_refs. ONLY AFTER this may the host author review_meta.json / verdict_meta.
                 self.finalize_child(
                     child_arid, reply,
                     self._agent_run_json(refs, phase, substep, child_arid, verify_status,
@@ -9641,7 +9663,7 @@ class Conductor:
                 # deliberately NOT overwritten (the bookkeeping guard above), so `last_excerpt` may
                 # hold a prior schema failure's text — the meta must describe the transport death that
                 # terminated the substep (and for a schema exhaustion the two are identical).
-                # source_meta.json is intentionally NOT written (proof-of-work: no schema-valid
+                # review_meta.json is intentionally NOT written (proof-of-work: no schema-valid
                 # verdict this attempt). Earlier arids need no tombstone. The verdict_meta write is the LAST host
                 # action here; it can still fail (ENOSPC, or a leaf-controlled failure_excerpt that is
                 # not UTF-8 encodable), so guard it the same way the accepted-verdict path guards its
@@ -10189,8 +10211,9 @@ class Conductor:
             # syntax / static verdict under a single gate_status. Any checker finding is
             # gate_status=fail with rc 0, so the substep fails here and classify_gate_failure
             # routes back to generate.generate (warm resume), not transport fail_closed.
-            # gate_meta.json is the only freshness-gated deliverable (command_log.jsonl is an
-            # optional basename). A syntax attribution RuntimeError writes NO gate_meta and
+            # gate_meta.json and the source_meta.json a pass writes are the freshness-gated
+            # deliverables (command_log.jsonl is an optional basename). A syntax attribution
+            # RuntimeError writes NO gate_meta and
             # returns rc 1 upstream (transport fail_closed), so gate_meta is absent -> fail here
             # too, but the rc 1 path already terminalized before reaching this read.
             meta = _read_json(self.repo_root / refs.source_dir() / "gate_meta.json") or {}
@@ -12011,6 +12034,19 @@ class Conductor:
         meta_path.parent.mkdir(parents=True, exist_ok=True)
         meta_path.write_text(
             json.dumps(gate_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+        if gate_ok:
+            # The phase's certifying meta: passing the gate is what completes Generate. A
+            # failing gate writes none.
+            (meta_path.parent / "source_meta.json").write_text(json.dumps({
+                "source_id": refs.source_id,
+                "node_key": refs.node_key,
+                "attempt_count": 1,
+                "verification_status": "pass",
+                "last_fail_reason": None,
+                "debug_mode": self.workflow_mode == "dev",
+                "context_isolated": True,
+            }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
         # A content failure returns rc 0 so run_phase routes it via classify_gate_failure ->
         # generate.generate (warm resume), NOT transport fail_closed.
@@ -14854,6 +14890,7 @@ class Conductor:
             interface_ref=refs.interface_ref,
             ir_ref=refs.ir_ref,
             source_ref=refs.source_dir() if refs.source_id else None,
+            review_ref=refs.review_ref,
             binary_ref=(refs.binary_dir(refs.source_binary_id or refs.binary_id)
                         if (refs.source_binary_id or refs.binary_id) else None),
             resolver=resolver)
@@ -14943,6 +14980,9 @@ class Conductor:
         order = PHASE_ORDER.index(phase)
         if order >= PHASE_ORDER.index("generate") and cert.get("source_id"):
             refs.source_id = str(cert["source_id"])
+        # A whole ref, taken as it is: the review selected may lie in another pipeline.
+        if order >= PHASE_ORDER.index("source_review") and cert.get("review_ref"):
+            refs.review_ref = str(cert["review_ref"])
         if order >= PHASE_ORDER.index("build") and cert.get("binary_id"):
             refs.binary_id = str(cert["binary_id"])
             refs.source_binary_id = str(cert["binary_id"])
@@ -14952,16 +14992,16 @@ class Conductor:
     @staticmethod
     def _attempt_id(refs: NodeRefs, phase: str) -> str:
         """The id this run's attempt of `phase` used, in the form the runtime's `certified_by`
-        takes (`_certified_by_ref`: a path for a target-free phase, an id otherwise), so the two
-        compare."""
+        takes (`_certified_by_ref`: a path for a target-free phase or a review, an id otherwise), so
+        the two compare."""
         return {"compile": refs.interface_ref, "test_contract": refs.ir_ref, "generate": refs.source_id,
-                "build": refs.binary_id, "validate": refs.run_id}[phase] or ""
+                "source_review": refs.review_ref, "build": refs.binary_id, "validate": refs.run_id}[phase] or ""
 
     @staticmethod
     def _certified_by_label(phase: str, cert: dict[str, Any]) -> str:
         """The one id that identifies what a skipped phase adopted, for the run log."""
         key = {"compile": "interface_ref", "test_contract": "ir_ref", "generate": "source_id",
-               "build": "binary_id", "validate": "run_id"}[phase]
+               "source_review": "review_ref", "build": "binary_id", "validate": "run_id"}[phase]
         return str(cert.get(key) or "")
 
     @staticmethod
@@ -14976,6 +15016,9 @@ class Conductor:
             return f"{interface_ref}/interface_meta.json" if interface_ref else None
         if phase == "test_contract":
             return f"{ir_ref}/ir_meta.json" if ir_ref else None
+        if phase == "source_review":
+            review_ref = cert.get("review_ref")
+            return f"{review_ref}/review_meta.json" if review_ref else None
         if not pipe:
             return None
         if phase == "generate":
@@ -15081,6 +15124,11 @@ class Conductor:
             if not self._claim_artifact_dir(self.repo_root / refs.source_dir()):
                 seq = self._mint_dir(self.repo_root / refs.pipeline_ref / "source", f"src_{date}")
                 refs.source_id = f"src_{date}_{seq}"
+        elif phase == "source_review":
+            # Minted at every entry, with no id to claim first: the ref a run carries may be an
+            # adopted review's, of another pipeline.
+            seq = self._mint_dir(self.repo_root / refs.pipeline_ref / "review", f"rev_{date}")
+            refs.review_ref = f"{refs.pipeline_ref}/review/rev_{date}_{seq}"
         elif phase == "build":
             if not self._claim_artifact_dir(self.repo_root / refs.binary_dir()):
                 seq = self._mint_dir(self.repo_root / refs.pipeline_ref / "binary", f"bin_{date}")
@@ -15117,8 +15165,9 @@ class Conductor:
         escalated, not the diagnostician's directive (issue #353):
           `gate_*`           -> source/gate_meta.json#failure_excerpt (unioned checker findings)
           `test_contract_static_*` -> ir/test_contract_static_meta.json#failure_excerpt
-          `verify_*`         -> the phase's verify meta #last_fail_reason
-                                (compile -> ir/ir_meta.json, generate -> source/source_meta.json)
+          `verify_*` / `dev_verify_*`
+                             -> the phase's verify meta #last_fail_reason (test_contract ->
+                                ir/ir_meta.json, source_review -> review/review_meta.json)
           `validate_execute_<category>` (category in VALIDATE_EXECUTE_FAILURE_ROUTING)
                              -> runs/<run_id>/trial_meta.json#failure_excerpt
           `build_<category>` (category in BUILD_FAILURE_ROUTING)
@@ -15148,12 +15197,12 @@ class Conductor:
             # Read at the conduct reopen point, where `refs.ir_ref` still names the FAILED
             # directory (the rotation to a fresh ir_id happens later, inside run_phase).
             meta_path = self.repo_root / refs.ir_ref / "test_contract_generate_meta.json"
-        elif r.startswith("verify_"):
+        elif r.startswith(("verify_", "dev_verify_")):
             # The verify substep records its reason followed by every finding's summary in the
             # phase's meta `last_fail_reason` (folded at projection by `verify_repair_text`).
             field = "last_fail_reason"
             meta_path = (self.repo_root / refs.ir_ref / "ir_meta.json" if phase == "test_contract"
-                         else self.repo_root / refs.source_dir() / "source_meta.json")
+                         else self.repo_root / str(refs.review_ref) / "review_meta.json")
         elif (r.startswith(VALIDATE_EXECUTE_REASON_PREFIX)
               and r[len(VALIDATE_EXECUTE_REASON_PREFIX):]
               in (set(VALIDATE_EXECUTE_FAILURE_ROUTING) | {"structural_violation"})):
@@ -15698,7 +15747,7 @@ class Conductor:
         # the target-free phases write outside the pipeline root.
         dep_facts: tuple[dict[str, str], ...] = ()
         dep_surface: tuple[dict[str, Any], ...] = ()
-        if phase in ("generate", "build", "validate"):
+        if phase not in TARGET_FREE_STEPS:
             dep_facts = tuple(self._write_lineage(refs))
         # The conductor authors the build control file deterministically (runtime-owned, like
         # lineage.json) for every node whose build system and language both declare
@@ -15997,6 +16046,8 @@ class Conductor:
             "binary_meta.json": f"{refs.binary_dir()}/binary_meta.json",
             "ir_meta.json": f"{refs.ir_ref}/ir_meta.json",
             "source_meta.json": f"{refs.source_dir()}/source_meta.json",
+            "review_meta.json": f"{refs.review_ref}/review_meta.json",
+            "verdict_meta.json": f"{refs.review_ref}/verdict_meta.json",
             # The Generate.gate union verdict: its failure_categories / composed excerpt are the
             # diagnostic material for a `gate_unknown_category:` escalate (an unclassifiable
             # per-checker category the deterministic table did not cover).
@@ -16296,8 +16347,8 @@ class Conductor:
         if phase == "generate" and outcomes and outcomes[-1].status != "pass":
             # The substep that failed is the last one the run_phase loop ran (it breaks on
             # first failure), so it maps to SUBSTEPS["generate"][len(outcomes)-1]. A gate failure
-            # routes via its deterministic union table (warm resume); generate.generate /
-            # generate.verify fall through to the verify-severity gate below.
+            # routes via its deterministic union table (warm resume), a producer failure via the
+            # bundle table. Every path here returns or raises.
             failed_substep = SUBSTEPS["generate"][len(outcomes) - 1]
             if failed_substep == "generate" and self._leaf_substep(refs, "generate", "generate"):
                 # Z2 pure producer exhausted its bounded in-conversation repair budget. Route on
@@ -16314,29 +16365,39 @@ class Conductor:
                                          reason=f"{GENERATE_BUNDLE_REASON_PREFIX}{category}")
                 return RouteDecision("retry", target_phase="generate", repair_strategy="restart",
                                      reason="generate_bundle_fail")
-            if failed_substep == "verify" and self._leaf_substep(refs, "generate", "verify"):
-                # Z2 pure reviewer (M-D). Two failure shapes reach here:
-                #   (a) a schema-EXHAUSTED verdict (unparseable / truncated / schema-invalid past
-                #       the in-conversation repair budget): verdict_meta.json carries the terminal
-                #       category, source_meta.json was NOT written (proof-of-work). Route on the
-                #       category -> a cold generate restart (fresh producer + fresh reviewer). See
-                #       GENERATE_VERDICT_FAILURE_ROUTING for why reuse is not an option here.
-                #   (b) a schema-VALID `fail` verdict (the reviewer legitimately rejected the
-                #       source): verdict_meta.json has no routed category, source_meta.json WAS
-                #       written with the verdict projection -> fall through to the verify-severity
-                #       gate below (classify_verify_severity), identical to the agentic verify leaf.
-                vmeta = _read_json(self.repo_root / refs.source_dir() / "verdict_meta.json") or {}
-                category = str(vmeta.get("failure_category") or "")
-                route = GENERATE_VERDICT_FAILURE_ROUTING.get(category)
-                if route:
-                    target, strategy = route
-                    return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
-                                         reason=f"{GENERATE_VERDICT_REASON_PREFIX}{category}")
-                # No routed category -> a valid `fail` verdict; fall through to the severity gate.
             if failed_substep == "gate":
                 meta = _read_json(self.repo_root / refs.source_dir() / "gate_meta.json") or {}
                 cats = meta.get("failure_categories")
                 return classify_gate_failure(cats if isinstance(cats, list) else [])
+            # A node with no bundle shape fails in `run_substep` as a transport outcome, which
+            # never reaches here, so no other generate failure exists. Raised rather than routed
+            # as something it is not, as the validate branch is.
+            raise RuntimeError(f"classify_failure: no route for a failed generate "
+                               f"{failed_substep}")
+        if phase == "source_review":
+            # Two failure shapes reach here:
+            #   (a) a schema-EXHAUSTED verdict (unparseable / truncated / schema-invalid past
+            #       the in-conversation repair budget): verdict_meta.json carries the terminal
+            #       category, review_meta.json was NOT written (proof-of-work). Route on the
+            #       category: the review runs again (SOURCE_REVIEW_VERDICT_FAILURE_ROUTING).
+            #   (b) a schema-VALID `fail` verdict (the reviewer legitimately rejected the
+            #       source): verdict_meta.json has no routed category, review_meta.json WAS
+            #       written with the verdict projection -> the verify-severity gate, whose
+            #       repair re-runs the phase that produced the source.
+            vmeta = _read_json(self.repo_root / str(refs.review_ref) / "verdict_meta.json") or {}
+            category = str(vmeta.get("failure_category") or "")
+            route = SOURCE_REVIEW_VERDICT_FAILURE_ROUTING.get(category)
+            if route:
+                target, strategy = route
+                return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
+                                     reason=f"{SOURCE_REVIEW_VERDICT_REASON_PREFIX}{category}")
+            meta = _read_json(self.repo_root / str(refs.review_ref) / "review_meta.json") or {}
+            decision = classify_verify_severity(meta.get("issue_severity"), self.workflow_mode)
+            if decision.action == "advance":  # no severity was recorded
+                return RouteDecision("escalate", reason="source_review_fail_unclassified")
+            if decision.action == "retry":
+                decision = replace(decision, target_phase="generate")
+            return decision
         if phase == "test_contract" and outcomes and outcomes[-1].status != "pass":
             # Mirror of the generate branch: SUBSTEPS["test_contract"] == ("generate","static","verify")
             # and run_phase breaks on first failure, so the failed substep is index len-1. A
@@ -16528,11 +16589,10 @@ class Conductor:
             # the gate-substep branch above is, rather than routed as something it is not.
             raise RuntimeError(f"classify_failure: no route for a failed validate "
                                f"{failed_substep}")
-        # compile / generate: verify severity gate. A failed phase with no
+        # test_contract: verify severity gate. A failed phase with no
         # recorded severity (e.g. the producing substep itself failed) is
         # unclassifiable -> escalate to the diagnostician rather than guessing.
-        meta_path = (refs.ir_ref + "/ir_meta.json") if phase == "test_contract" else (refs.source_dir() + "/source_meta.json")
-        meta = _read_json(self.repo_root / meta_path) or {}
+        meta = _read_json(self.repo_root / refs.ir_ref / "ir_meta.json") or {}
         sev = meta.get("last_fail_severity") or meta.get("issue_severity")
         if not sev or sev == "none":
             return RouteDecision("escalate", reason=f"{phase}_fail_unclassified")
@@ -16874,6 +16934,23 @@ class Conductor:
                 # it graded untrustworthy. The directive decides the ROUTE only: every findings
                 # read below still keys on `findings_reason`, the host reason that escalated.
                 decision = self.escalate(refs, phase, outcome)
+            if (phase == "source_review" and decision.target_phase != "generate"
+                    and (findings_reason or "").startswith(("verify_", "dev_verify_"))):
+                # A schema-valid `fail` verdict whose route is not the repair of the source
+                # (which revokes it below): the run ends, or reopens above `generate`. The
+                # source it rejected must not stay certified, or the operator's `--resume`
+                # skips `generate` and puts the same bytes to a second reviewer.
+                severity = decision.severity or (_read_json(
+                    self.repo_root / str(refs.review_ref) / "review_meta.json")
+                    or {}).get("issue_severity")
+                if self._revoke_and_reset_or_terminalize(
+                        refs, "generate", outcome.failed_substeps[-1],
+                        decision.reason or findings_reason,
+                        findings=self._read_repair_findings(refs, findings_reason, phase),
+                        severity=severity, repair_strategy=decision.repair_strategy,
+                        fallback_code="conductor_phase_fail_closed",
+                        fallback_detail=decision.reason or findings_reason):
+                    return "fail_closed"
             if decision.action == "fail_closed":
                 reason = decision.reason or ""
                 # Map to a reason code the operator's RUNBOOK routes by; the specific routing
@@ -16899,8 +16976,9 @@ class Conductor:
                 return "fail"
 
             target_idx = phases.index(target)
-            # F1: dev confines auto-retry to WITHIN a single phase (the run_phase substep
-            # loop, e.g. generate.generate -> generate.verify -> regenerate). A cross-phase
+            # F1: dev confines auto-retry to WITHIN a single phase (generate.gate ->
+            # generate.generate), and to a source's repair from its own review (source_review ->
+            # generate: the pair was one phase until issue #816). Any other cross-phase
             # backward rollback — the only routing that actually reopens an already-passed
             # upstream phase (target_idx < idx, the branch below) — fail_closes immediately so
             # the operator sees the structural issue on the first occurrence instead of burning
@@ -16914,7 +16992,8 @@ class Conductor:
             # below — same as prod — rather than being mislabeled a dev_phase_rollback. prod
             # keeps today's bounded cross-phase reopen/retry (the C2 backstop's compile reopen
             # stays live for prod and is a no-op here for dev).
-            if self.workflow_mode == "dev" and target_idx < idx:
+            if (self.workflow_mode == "dev" and target_idx < idx
+                    and (phase, target) != ("source_review", "generate")):
                 # REVOKE BEFORE TERMINALIZING. The rollback is a decision that the target's
                 # artifact must be re-derived, and dev declines to act on it in-run — but the
                 # decision still has to reach the artifact, or the operator's `--resume` finds
@@ -16961,12 +17040,13 @@ class Conductor:
                                 reason_detail=f"{target} exceeded {MAX_ATTEMPTS_PER_PHASE}")
                 return "fail_closed"
 
-            # Same-phase producer reopen: re-run the SAME phase's producer substep
-            # (test_contract.generate / generate.generate) to fix a finding, instead of terminalizing.
+            # Same-phase reopen: re-run the SAME phase's first substep (test_contract.generate /
+            # generate.generate, or source_review's reviewer after a malformed verdict) to fix a
+            # finding, instead of terminalizing.
             # This is the canonical recovery for any decision that targets the current phase with
             # a concrete repair_strategy — the deterministic gates (generate.gate,
-            # test_contract.static) and verify-minor (all `reuse` -> warm), AND the escalate
-            # diagnostician when it judges the right level is "this phase's own producer"
+            # test_contract.static) and test_contract's verify-minor (all `reuse` -> warm), AND the
+            # escalate diagnostician when it judges the right level is "this phase's own producer"
             # (`reuse` -> warm / `restart` -> cold, e.g. a major IR defect regenerated from
             # scratch). The producer id is rotated on re-run (_ensure_fresh_producer_id), avoiding
             # the error-prone in-place-retry bookkeeping the old design forbade. A same-phase
@@ -16975,7 +17055,7 @@ class Conductor:
             # rollback guard (target_idx < idx) does not fire — this is a within-phase reopen,
             # which dev keeps (F1 confines dev fail-fast to cross-phase rollbacks).
             if (target_idx == idx and target == phase
-                    and phase in ("test_contract", "generate")
+                    and phase in ("test_contract", "generate", "source_review")
                     and decision.action in ("retry", "reopen")
                     and decision.repair_strategy in ("reuse", "restart")):
                 # Every failed outcome `run_phase` returns with a retry / reopen decision lists
@@ -17047,8 +17127,8 @@ class Conductor:
 
 # --- phase deliverables (step_result.required_outputs) -------------------------
 #
-# validation_stage (Compile has none) and required_outputs per phase, grounded in real step_result.json
-# (see test fixtures). required_outputs is the phase deliverable subset, NOT the full
+# validation_stage (Compile and SourceReview have none) and required_outputs per phase, grounded in
+# real step_result.json (see test fixtures). required_outputs is the phase deliverable subset, NOT the full
 # union of substep allowed_output_paths.
 
 PHASE_VALIDATION_STAGE: dict[str, str] = {
@@ -17123,6 +17203,8 @@ def phase_required_outputs(refs: NodeRefs, phase: str, exe_name: str | None = No
             f"{src}/src/{control_file_basename}",
             f"{src}/source_meta.json",
         ]
+    if phase == "source_review":
+        return [f"{refs.review_ref}/source_review.json", f"{refs.review_ref}/review_meta.json"]
     if phase == "build":
         bdir = refs.binary_dir()
         # The binary basename = the imposed canonical exe name (mirrors
@@ -17404,8 +17486,9 @@ def resolve_node(repo_root: Path, spec_ref: str) -> tuple[str, str]:
 def resume_node_refs(conductor: "Conductor", node_key: str, spec_path: str) -> NodeRefs:
     """Reconstruct NodeRefs from the RESUMED ORCHESTRATION's own records (NOT the
     global-latest workspace dirs, which could belong to a different/newer run).
-    interface_id/ir_id/pipeline_id come from this orchestration's reservations; source/binary/run come
-    from `<pipeline_ref>/lineage.json`, which the host writes at the start of every pipeline
+    interface_id/ir_id/pipeline_id come from this orchestration's reservations;
+    source/review/binary/run come from `<pipeline_ref>/lineage.json`, which the host writes at the
+    start of every pipeline
     phase (after the producer id is rotated) and which therefore names the ids this
     orchestration last worked on. Fresh ids are allocated for a producing phase that never
     ran, which the resumed run then creates.
@@ -17463,7 +17546,7 @@ def resume_node_refs(conductor: "Conductor", node_key: str, spec_path: str) -> N
         node_key=node_key, spec_path=spec_path,
         ir_id=ir_id, pipeline_id=pipeline_id, target_id=conductor.target.target_id,
         source_id=source_id, binary_id=binary_id, run_id=run_id,
-        source_binary_id=binary_id, interface_id=interface_id,
+        source_binary_id=binary_id, interface_id=interface_id, review_ref=_seed("review_ref"),
     )
 
 
@@ -17540,6 +17623,7 @@ def prepare_node(conductor: "Conductor", node_key: str, spec_path: str) -> NodeR
         binary_id=_adopted("binary_id", f"bin_{date}_001"),
         run_id=_adopted("run_id", f"run_{date}_001"),
         source_binary_id=_adopted("binary_id", f"bin_{date}_001"),
+        review_ref=_adopted("review_ref", "") or None,
         interface_id=interface_id,
     )
     by = conductor.orchestration_agent_run_id

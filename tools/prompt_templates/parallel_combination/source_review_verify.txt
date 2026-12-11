@@ -1,4 +1,4 @@
-# The lead of `tools/prompt_templates/workshop_generate_verify.txt`'s parallel fragments on a
+# The lead of `tools/prompt_templates/workshop_source_review_verify.txt`'s parallel fragments on a
 # target whose `parallel.backend` combines several models (issue #700). Composed by
 # `tools/orchestration_runtime.py` (`_compose_parallel_fragments`) before the members' own
 # sections for the same marker, and only on such a target. `{{value}}` is the target's value and

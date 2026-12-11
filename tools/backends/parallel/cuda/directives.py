@@ -6,7 +6,7 @@ CUDA on a GPU that has counted loops (the language backend's `source_reading.cou
 carry at least one kernel — a `__global__` function or a `<<<...>>>` launch — unless the bundle's
 `target_lowering_plan.parallelization` explicitly declines CUDA. It is a PRESENCE floor only;
 whether the kernels cover the loops the plan names is held by nothing deterministic beyond this
-floor (the plan is a record; since issue #724 PR-3 `Generate.verify` reviews the source against
+floor (the plan is a record; since issue #724 PR-3 `SourceReview.verify` reviews the source against
 the Controlled Spec, not against the plan). The
 validator decides which node kinds it is asked of (never an `infrastructure` node).
 

@@ -1300,6 +1300,7 @@ class RunWorkflowTests(unittest.TestCase):
                 "      verify:\n        lineage_timeout_s: 2700\n"
                 "  generate:\n    substeps:\n"
                 "      generate:\n        max_wrapper_calls: 30\n        lineage_timeout_s: 2700\n"
+                "  source_review:\n    substeps:\n"
                 "      verify:\n        lineage_timeout_s: 2700\n",
                 encoding="utf-8")
             code, out, calls = self._run_main_with_fake_runtime(
@@ -4914,6 +4915,7 @@ class DependencyUntilPhaseTests(unittest.TestCase):
         self.assertEqual(
             {p: run_workflow._dependency_until_phase(p) for p in run_workflow.PHASE_ORDER},
             {"Compile": "Compile", "Test_contract": "Compile", "Generate": "Validate",
+             "Source_review": "Validate",
              "Build": "Validate", "Validate": "Validate"})
 
 
@@ -9584,7 +9586,7 @@ class LlmConfigStartupTests(unittest.TestCase):
                 lc.config_sha256(repo_root / "docs" / "examples" / "llm_claude.example.yaml"))
             self.assertEqual(set(inv["llm_leaf_map"]),
                              {"defaults"} | {f"{p}.{s}" for p, s in lc.LLM_LEAF_SUBSTEPS})
-            self.assertEqual(inv["llm_leaf_map"]["generate.verify"]["backend"], "claude")
+            self.assertEqual(inv["llm_leaf_map"]["source_review.verify"]["backend"], "claude")
             # The old keys stay, for tooling that reads them.
             self.assertEqual(inv["llm"], "claude")
             self.assertIn("llm_command", inv)
@@ -9846,7 +9848,7 @@ class LlmConfigStartupTests(unittest.TestCase):
             self._seed(repo_root)
             cfg = repo_root / "custom.yaml"
             cfg.write_text(workshop_yaml("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: pinned-by-file\n"
-                           "phases:\n  generate:\n    substeps:\n      verify:\n"
+                           "phases:\n  source_review:\n    substeps:\n      verify:\n"
                            "        model: verify-only\n"), encoding="utf-8")
             self._seed_resumable(repo_root, "orch_pin", {
                 "llm_config_path": "custom.yaml",
@@ -9856,7 +9858,7 @@ class LlmConfigStartupTests(unittest.TestCase):
             code, kw, _, lines = self._run(repo_root, ["--resume"], oid="orch_pin")
             self.assertEqual(code, 0, msg=json.dumps(lines[-1] if lines else {}))
             self.assertEqual(kw["llm_config"].defaults.model, "pinned-by-file")
-            self.assertEqual(kw["llm_config"].entry_for("generate", "verify").model,
+            self.assertEqual(kw["llm_config"].entry_for("source_review", "verify").model,
                              "verify-only")
 
     def test_the_recorded_overrides_are_read_back_and_refuse_the_resume(self) -> None:

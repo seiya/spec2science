@@ -167,6 +167,7 @@ def _write_node(repo: Path, *, ir_id="sw_20260715_001", source_id="src_20260715_
         encoding="utf-8")
     refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=_NODE, spec_path=_SPEC_PATH, ir_id=ir_id,
                        pipeline_id="sw_20260715_001", source_id=source_id)
+    refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260715_001"
     if stage_runner:
         src_dir = repo / refs.source_dir() / "src"
         src_dir.mkdir(parents=True, exist_ok=True)
@@ -2554,7 +2555,7 @@ class PureColdRepairPromptTests(unittest.TestCase):
                        "workshop_lineage_id": "c", "workshop_provider": "claude_cli",
                        "repair_findings": "x is missing",
                        "pure_context": {k: f"<{k} body>" for k in keys}}
-                if step == "generate":
+                if step in ("generate", "source_review"):
                     req["pure_language"] = "fortran"
                     req["pure_parallel"] = "openmp"
                 if shape:
@@ -2762,8 +2763,10 @@ def _write_harness_node(repo: Path, *, ir_id="h_20260908_001",
     spec_dir.mkdir(parents=True, exist_ok=True)
     (spec_dir / "tests.md").write_text("- test: the plumbing round-trips\n", encoding="utf-8")
     (spec_dir / "controlled_spec.md").write_text(_HARNESS_SPEC_TEXT, encoding="utf-8")
-    return wc.NodeRefs(target_id=_TARGET_ID, node_key=_HARNESS, spec_path=_HARNESS_SPEC_PATH, ir_id=ir_id,
-                       pipeline_id="h_20260908_001", source_id=source_id)
+    refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=_HARNESS, spec_path=_HARNESS_SPEC_PATH,
+                       ir_id=ir_id, pipeline_id="h_20260908_001", source_id=source_id)
+    refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260908_001"
+    return refs
 
 
 #: A harness `controlled_spec.md` with the numbered sections the producer's slice reads.
@@ -2901,7 +2904,7 @@ class PureHarnessShapeTests(unittest.TestCase):
     def test_the_node_takes_the_harness_shape_and_both_generate_pairs_go_pure(self) -> None:
         self.assertEqual(self.c._bundle_shape(self.refs), "harness")
         self.assertTrue(self.c._leaf_substep(self.refs, "generate", "generate"))
-        self.assertTrue(self.c._leaf_substep(self.refs, "generate", "verify"))
+        self.assertTrue(self.c._leaf_substep(self.refs, "source_review", "verify"))
 
     def test_the_producer_context_carries_the_output_contract_not_a_runner(self) -> None:
         ctx = self.c._build_leaf_harness_context(self.refs)
@@ -3083,7 +3086,7 @@ class PureHarnessShapeTests(unittest.TestCase):
             + json_store.capture_layout_document()))
         self.assertEqual(
             sorted(ctx),
-            sorted(ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("generate", "verify", "harness")]))
+            sorted(ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("source_review", "verify", "harness")]))
 
     def test_the_assembly_declares_no_host_glue(self) -> None:
         graph = self.c._build_leaf_bundle_graph(self.refs, _harness_bundle())
@@ -3157,7 +3160,7 @@ class PureHarnessShapeTests(unittest.TestCase):
         ort._validate_launch_request_payload(ort.prepare_launch_request_payload(req))
 
     def test_the_reviewer_spec_takes_the_harness_shape(self) -> None:
-        spec = self.c._leaf_reviewer_spec("generate", "verify", "harness")
+        spec = self.c._leaf_reviewer_spec("source_review", "verify", "harness")
         self.assertEqual(spec.pure_shape, "harness")
         self.assertIs(spec.build_context.__func__,
                       wc.Conductor._build_leaf_harness_verify_context)

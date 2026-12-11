@@ -819,8 +819,8 @@ _TEMPLATES = ("workshop_generate_generate.txt", "workshop_generate_generate_harn
               "workshop_bundle_repair.txt", "workshop_test_contract_generate.txt",
               "workshop_ir_repair.txt",
               # Step 3: the reading kind's templates (the judging substeps).
-              "workshop_test_contract_verify.txt", "workshop_generate_verify.txt",
-              "workshop_generate_verify_harness.txt", "workshop_verdict_repair.txt",
+              "workshop_test_contract_verify.txt", "workshop_source_review_verify.txt",
+              "workshop_source_review_verify_harness.txt", "workshop_verdict_repair.txt",
               # PR-J4-a: the diagnostician's reading template (`workshop-9` onward).
               "workshop_escalate_diagnose.txt")
 _DIR = Path(ort.__file__).resolve().parent / "prompt_templates"
@@ -1426,7 +1426,7 @@ class DriverPromptTests(unittest.TestCase):
 
     TARGETS = ("fortran_cpu", "cpp_gpu")
     PAIRS = (("generate", "generate", ""), ("generate", "generate", "harness"),
-             ("generate", "verify", ""), ("generate", "verify", "harness"),
+             ("source_review", "verify", ""), ("source_review", "verify", "harness"),
              ("test_contract", "generate", ""), ("test_contract", "verify", ""))
 
     #: The words of the deleted checks module. `_checks` as a token suffix: `<spec_id>_checks`,
@@ -1454,7 +1454,7 @@ class DriverPromptTests(unittest.TestCase):
                            spec_path="spec/component/x", ir_id="ir_20260908_001",
                            pipeline_id="p_20260908_001", source_id="src_20260908_001",
                            binary_id="bin_20260908_001", run_id="run_20260908_001")
-        told = step == "generate"
+        told = step in ("generate", "source_review")
         req = wc.build_launch_request(
             refs, step=step, substep=substep, orchestration_id=_ORCH,
             orchestration_agent_run_id="orch", child_agent_run_id="ar_x",
@@ -1493,11 +1493,11 @@ class DriverPromptTests(unittest.TestCase):
         from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
         from tools.workshop_mcp import TOOL_DEFINITIONS
         root = Path(wc.__file__).resolve().parents[1]
-        phase_02 = (root / ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"]).read_text(encoding="utf-8")
+        phase_02 = (root / ort.WORKFLOW_PHASE_DOC_BY_STEP["source_review"]).read_text(encoding="utf-8")
         shared = {
             "the runner-output contract": (root / ort.RUNNER_OUTPUT_CONTRACT_REF).read_text(
                 encoding="utf-8"),
-            "the severity rubric": wc._generate_verify_severity_rubric_section(phase_02),
+            "the severity rubric": wc._source_review_severity_rubric_section(phase_02),
             # Its four parts (issue #750 PR-3), every one a seed of the producer's tree.
             **{f"the test_contract phase contract ({Path(rel).name})":
                (root / rel).read_text(encoding="utf-8") for rel in TEST_CONTRACT_CONTRACT_PARTS},
@@ -1614,7 +1614,7 @@ class DriverPromptTests(unittest.TestCase):
     def test_the_reviewer_does_not_fail_a_bundle_for_the_driver_on_both_targets(self) -> None:
         for target_id in self.TARGETS:
             with self.subTest(target=target_id):
-                text = self._render("generate", "verify", "", target_id)
+                text = self._render("source_review", "verify", "", target_id)
                 self._assert_reviewer_scope(text)
                 for old, new in (("The model does none of that", "The model does all of that"),
                                  ("you do not fail the bundle for driver",

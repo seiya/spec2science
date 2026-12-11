@@ -13,7 +13,8 @@ records the key on every launch (`agent_runs.jsonl`) and on every terminal step_
 What the key is over, and what it is deliberately NOT over (the plan on issue #250 records
 each decision):
 
-* ONE phase is ONE derivation (`compile` / `test_contract` / `generate` / `build` / `validate`); the finer
+* ONE phase is ONE derivation (`compile` / `test_contract` / `generate` / `source_review` /
+  `build` / `validate`); the finer
   A1 stages (assemble, execute, verdict) are folded into the phase that runs them.
 * The `inputs` mapping holds HASHES and identifiers only, never a document body, so it can
   be stamped beside the key and diffed against a later recomputation ("why is this stale":
@@ -38,9 +39,9 @@ each decision):
 
 A phase's prompt contract enters through the version tuple by its READER's half: a producer's
 templates decide which valid output an attempt produces, and are advisory (issue #574). The
-`generate` reader is chosen per reviewer shape: an `infrastructure` node's Generate is reviewed
-by the harness reviewer, every other node's by the default one, and each has its own constant
-(issue #750 O20), so a harness reviewer's text moves the harness rows alone.
+`source_review` reader is chosen per reviewer shape: an `infrastructure` node's source is
+reviewed by the harness reviewer, every other node's by the default one, and each has its own
+constant (issue #750 O20), so a harness reviewer's text moves the harness rows alone.
 
 `DERIVATION_KEY_VERSION` is the version of the KEY'S OWN construction (which inputs a phase
 hashes, in which shape). Changing that rule changes every key at once, which is the intended
@@ -69,6 +70,10 @@ from typing import Any, NamedTuple
 #: transformation gained the self-test contract.
 #: v4 (issue #816, W-1): `compile` is the host-composed interface and `test_contract` is what
 #: `compile` was, keyed by the interface's output hash beside the inputs `compile` had.
+#: Not bumped by issue #816, W-2a, which split `source_review` off `generate`: the version is a
+#: member of EVERY step's key, so a bump would re-derive each Compile and TestContract, whose
+#: inputs did not change. The keys that must move do: `generate`'s transformation lost its
+#: reader, and `validate` gained the review's output hash.
 DERIVATION_KEY_VERSION = 4
 
 #: The version of the eligible-output selection policy (`select_eligible`). v1 = the latest
@@ -107,7 +112,7 @@ VERDICT_VERSION = "verdict-25"   # `tools/verdict_evaluator.py` + `tools/primary
 
 #: The phases that ARE derivations, in pipeline order.
 DERIVATION_STEPS: tuple[str, ...] = (
-    "compile", "test_contract", "generate", "build", "validate")
+    "compile", "test_contract", "generate", "source_review", "build", "validate")
 
 #: The phases whose output serves every target (issue #284): keyed without a target and stored
 #: outside every target's tree.
@@ -118,22 +123,23 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
     """The transformation version tuple of `step` for the node `node_key`: what
     `derivation_key` hashes under `"transformation"`.
 
-    `generate`'s reader member is the node's reviewer shape (issue #750 O20): the harness
-    reviewer's `GENERATE_VERIFY_HARNESS_CONTRACT_VERSION` on an `infrastructure` node, the
-    default reviewer's `GENERATE_VERIFY_CONTRACT_VERSION` on every other. The kind is read off
+    `source_review`'s one member is the node's reviewer shape (issue #750 O20): the harness
+    reviewer's `SOURCE_REVIEW_HARNESS_CONTRACT_VERSION` on an `infrastructure` node, the
+    default reviewer's `SOURCE_REVIEW_CONTRACT_VERSION` on every other. The kind is read off
     the node key, as `Conductor._bundle_shape` reads it, never off the IR. The other steps
-    ignore `node_key`. `generate` without a node key raises: with a default, a caller that
+    ignore `node_key`. `source_review` without a node key raises: with a default, a caller that
     forgot it would stamp and select a harness node under the default reviewer's version, and a
-    harness reviewer bump would leave that row standing. Its last member is the self-test
-    contract (`self_test.SELF_TEST_VERSION`, issue #788 §1): a Generate output is accepted only
-    under it, so a change to what the self-test measures re-derives every Generate.
+    harness reviewer bump would leave that row standing. `generate`'s last member is the
+    self-test contract (`self_test.SELF_TEST_VERSION`, issue #788 §1): a Generate output is
+    accepted only under it, so a change to what the self-test measures re-derives every
+    Generate.
 
     Resolved lazily (the import is of a module that must not be imported by this one at load
     time for the runtime's own import order), so a test that patches a constant sees its patch.
     """
     from tools.leaf_contract import (
-        GENERATE_VERIFY_CONTRACT_VERSION,
-        GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
+        SOURCE_REVIEW_CONTRACT_VERSION,
+        SOURCE_REVIEW_HARNESS_CONTRACT_VERSION,
         TEST_CONTRACT_VERIFY_CONTRACT_VERSION,
     )
     if step == "compile":
@@ -141,14 +147,16 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
     if step == "test_contract":
         return (TEST_CONTRACT_VERIFY_CONTRACT_VERSION, TEST_CONTRACT_INLINED_DOCUMENTS_VERSION)
     if step == "generate":
-        if not (isinstance(node_key, str) and node_key.strip()):
-            raise ValueError("transformation_tuple: the generate tuple is per reviewer shape "
-                             "and needs the node key")
+        # no reader contract since issue #816 made its review the `source_review` phase
         from tools.self_test import SELF_TEST_VERSION
+        return (RENDER_VERSION, f"self-test-{SELF_TEST_VERSION}")
+    if step == "source_review":
+        if not (isinstance(node_key, str) and node_key.strip()):
+            raise ValueError("transformation_tuple: the source_review tuple is per reviewer "
+                             "shape and needs the node key")
         harness = node_key.split("/", 1)[0].strip() == "infrastructure"
-        return (GENERATE_VERIFY_HARNESS_CONTRACT_VERSION if harness
-                else GENERATE_VERIFY_CONTRACT_VERSION, RENDER_VERSION,
-                f"self-test-{SELF_TEST_VERSION}")
+        return (SOURCE_REVIEW_HARNESS_CONTRACT_VERSION if harness
+                else SOURCE_REVIEW_CONTRACT_VERSION,)
     if step == "build":
         return (BUILD_VERSION,)
     if step == "validate":
@@ -214,8 +222,8 @@ def output_hash(artifact_hashes: Mapping[str, str], *, stage_dir: str) -> str:
 
 
 def derivation_key(step: str, inputs: Mapping[str, Any], *, node_key: str | None = None) -> str:
-    """The derivation key of `step` under `inputs` for the node `node_key` (which `generate`
-    requires: `transformation_tuple`).
+    """The derivation key of `step` under `inputs` for the node `node_key` (which
+    `source_review` requires: `transformation_tuple`).
 
     `inputs` is the per-phase contract-input mapping the runtime resolves (hashes and
     identifiers only). The key hashes `{key_version, step, transformation, inputs}` canonically,

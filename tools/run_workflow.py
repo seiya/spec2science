@@ -99,10 +99,11 @@ PHASE_ALIASES = {
     "compile": "Compile",
     "test_contract": "Test_contract",
     "generate": "Generate",
+    "source_review": "Source_review",
     "build": "Build",
     "validate": "Validate",
 }
-PHASE_ORDER = ["Compile", "Test_contract", "Generate", "Build", "Validate"]
+PHASE_ORDER = ["Compile", "Test_contract", "Generate", "Source_review", "Build", "Validate"]
 
 # CLI tools the workflow runtime depends on (used internally by orchestration_runtime
 # subcommands, and by git-based status probes
@@ -342,7 +343,8 @@ def _normalize_phase(token: str) -> str:
 
 
 #: The phase tokens `--rederive` accepts: the conductor's phase names, lower-case.
-_REDERIVE_PHASES: tuple[str, ...] = ("compile", "test_contract", "generate", "build", "validate")
+_REDERIVE_PHASES: tuple[str, ...] = (
+    "compile", "test_contract", "generate", "source_review", "build", "validate")
 
 
 def _validated_jobs(raw: Any) -> int:

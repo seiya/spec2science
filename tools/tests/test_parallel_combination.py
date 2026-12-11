@@ -396,7 +396,7 @@ class PromptCompositionTests(unittest.TestCase):
 
     def test_the_lead_precedes_every_members_section(self) -> None:
         for template_file, section in (("workshop_generate_generate.txt", "target_lowering_floor"),
-                                       ("workshop_generate_verify.txt",
+                                       ("workshop_source_review_verify.txt",
                                         "review_target_scope")):
             stem = ort._fragment_template_stem(template_file)
             lead = ort._parallel_combination_lead(stem, "mpi+openmp", ("mpi", "openmp"))[section]
@@ -425,13 +425,13 @@ class PromptCompositionTests(unittest.TestCase):
             "workshop_generate_generate.txt":
                 "The driver hands every call the whole case unless the paragraph for the "
                 "target's parallel backend under rule 7 says it partitions the case",
-            "workshop_generate_verify.txt":
+            "workshop_source_review_verify.txt":
                 "The driver hands every call the whole case unless a paragraph for this "
                 "target's parallel backend at the end of this scope says it partitions the case",
         }
         partitions = {"workshop_generate_generate.txt": "The host-rendered driver distributes "
                                                          "each case",
-                      "workshop_generate_verify.txt": "On this target the host-rendered driver "
+                      "workshop_source_review_verify.txt": "On this target the host-rendered driver "
                                                       "distributes each case"}
         for template_file, text in sentence.items():
             for backend in ("none", "openmp", "mpi", "mpi+openmp"):
@@ -443,7 +443,7 @@ class PromptCompositionTests(unittest.TestCase):
         # The base sentence is the ONE statement of the whole-case default: an `openmp`
         # paragraph that restated it would be false on `mpi+openmp`, composed beside the `mpi`
         # one (decision O4; round 1 found the `openmp` reviewer paragraph saying it).
-        for stem in ("generate_generate", "generate_verify"):
+        for stem in ("generate_generate", "source_review_verify"):
             for name, body in registry.capability_module(
                     "parallel", "openmp", "prompt_fragments").fragments(stem).items():
                 with self.subTest(stem=stem, section=name):
@@ -461,7 +461,7 @@ class PromptCompositionTests(unittest.TestCase):
                     "pinned to one thread or switched off on every case the tests run")
         for backend in ("none", "openmp", "mpi", "mpi+openmp"):
             with self.subTest(backend=backend):
-                composed = self._compose("workshop_generate_verify.txt", backend)
+                composed = self._compose("workshop_source_review_verify.txt", backend)
                 self.assertEqual(composed.count(sentence), int("openmp" in backend.split("+")))
                 if "openmp" in backend.split("+"):
                     for construct in ("`num_threads(1)`", "`omp_set_num_threads(1)`",
@@ -473,7 +473,7 @@ class PromptCompositionTests(unittest.TestCase):
                               "names)", composed)
 
     def test_a_one_member_value_composes_as_before(self) -> None:
-        for template_file in ("workshop_generate_generate.txt", "workshop_generate_verify.txt"):
+        for template_file in ("workshop_generate_generate.txt", "workshop_source_review_verify.txt"):
             stem = ort._fragment_template_stem(template_file)
             for backend in ("openmp", "mpi"):
                 with self.subTest(template=template_file, backend=backend):
@@ -509,7 +509,7 @@ class PromptCompositionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ort, "_PARALLEL_COMBINATION_LEAD_DIR", Path(tmp)), \
                 self.assertRaises(ValueError):
-            self._compose("workshop_generate_verify.txt", "mpi+openmp")
+            self._compose("workshop_source_review_verify.txt", "mpi+openmp")
 
 
 if __name__ == "__main__":

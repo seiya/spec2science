@@ -30,7 +30,7 @@ FRAMEWORK_DOCUMENTS: tuple[str, ...] = (
     "docs/workflow/phases/phase_01_test_contract_gates.md",
     "docs/workflow/phases/phase_01_test_contract_verify.md",
     "docs/workflow/RUNNER_OUTPUT_CONTRACT.md",
-    "docs/workflow/phases/phase_02_generate.md",
+    "docs/workflow/phases/phase_02_source_review.md",
 )
 
 #: The parts of the test_contract phase contract (issue #754): every `phase_01_test_contract*.md` under the

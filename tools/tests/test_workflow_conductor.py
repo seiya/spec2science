@@ -229,7 +229,7 @@ _WORKSHOP_1_ABSENT_KEYS = {"workshop_provider"}
 #: contract plus the three parts would exceed its source's byte count, the bound below). The
 #: tracked captures stay hand-edited until a real run re-captures them.
 _RETIRED_CAPTURED_CONTEXT_KEYS: dict[tuple[str, str], set[str]] = {
-    ("generate", "verify"): {"ir_document"},
+    ("source_review", "verify"): {"ir_document"},
 }
 
 
@@ -313,6 +313,7 @@ def _refs_from_request(req: dict) -> wc.NodeRefs:
         binary_id=req.get("binary_id") or _binary_id_from_must_read(must_read),
         run_id=req.get("run_id"),
         source_binary_id=req.get("source_binary_id"),
+        review_ref=req.get("review_ref"),
     )
 
 
@@ -468,7 +469,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
             # claude, from PR-J4-a's replay (`replay_20261027T152221Z_2da54138`, `bad790d2`).
             # The third reading capture, `validate.judge` (`eea25683`), went with that substep
             # (issue #724 PR-2).
-            ("test_contract", "verify", "workshop"), ("generate", "verify", "workshop"),
+            ("test_contract", "verify", "workshop"), ("source_review", "verify", "workshop"),
             ("validate", "diagnose", "workshop"),
         }
         self.assertEqual(set(real), expected_keys, "captured fixture set changed")
@@ -772,15 +773,17 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
                 c._read_repair_findings(refs, "gate_syntax_error+post_generate_violation"),
                 "[syntax]\nErr\n[static]\nM3c finding")
             # verify_* reason -> reads the phase's verify meta last_fail_reason. Absent -> None;
-            # present -> returned whole (generate phase reads source_meta.json). The value is
+            # present -> returned whole (source_review reads review_meta.json). The value is
             # the projection's multi-line fold of reason + findings (issue #347), so the read
             # must not keep only its first line.
-            self.assertIsNone(c._read_repair_findings(refs, "verify_minor", "generate"))
+            refs.review_ref = f"{refs.pipeline_ref}/review/rev_1"
+            self.assertIsNone(c._read_repair_findings(refs, "verify_minor", "source_review"))
             folded = "responsibility split violated\n1. quoted not escaped\n2. ceil not used"
-            (meta_dir / "source_meta.json").write_text(
+            (repo / refs.review_ref).mkdir(parents=True)
+            (repo / refs.review_ref / "review_meta.json").write_text(
                 json.dumps({"last_fail_reason": folded}), encoding="utf-8")
             self.assertEqual(
-                c._read_repair_findings(refs, "verify_minor", "generate"), folded)
+                c._read_repair_findings(refs, "verify_minor", "source_review"), folded)
             # test_contract phase reads ir_meta.json#last_fail_reason instead.
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
@@ -889,8 +892,8 @@ class NodeRefsTest(unittest.TestCase):
 class PhaseStructureTest(unittest.TestCase):
     def test_substeps_and_roles(self) -> None:
         self.assertEqual(wc.SUBSTEPS["test_contract"], ("generate", "static", "verify"))
-        self.assertEqual(wc.SUBSTEPS["generate"],
-                         ("generate", "gate", "verify"))
+        self.assertEqual(wc.SUBSTEPS["generate"], ("generate", "gate"))
+        self.assertEqual(wc.SUBSTEPS["source_review"], ("verify",))
         self.assertEqual(wc.SUBSTEPS["build"], (None,))
         # Issue #724 PR-2 deleted the `judge` LLM substep and the `pre_judge` gate substep;
         # issue #788 §2 added `private_verify`.
@@ -2151,8 +2154,8 @@ class CompileClaimTest(unittest.TestCase):
             self.assertEqual(c.conduct(self._refs(), "validate"), "pass")
         # Held across Compile and TestContract — the certification check `run_phase` opens with included —
         # and released once TestContract passed, so Generate onwards runs per target in parallel.
-        self.assertEqual(seen, {"compile": False, "test_contract": False, "generate": True, "build": True,
-                                "validate": True})
+        self.assertEqual(seen, {"compile": False, "test_contract": False, "generate": True,
+                                "source_review": True, "build": True, "validate": True})
         self.assertTrue(self._claim_free(self._NODE))
         # The key is the node alone: another target's driver contends for the same claim.
         other = self._conductor()
@@ -2254,7 +2257,7 @@ class CompileClaimTest(unittest.TestCase):
                     _asks.append(phase)
                     # Two revocation-seed asks and one per phase run every phase; the asks
                     # after them are the pre-pass ones, and only those answer the probe.
-                    if len(_asks) <= 2 + 5:
+                    if len(_asks) <= 2 + len(wc.PHASE_ORDER):
                         return {"certified": False, "reason": "ir_not_reserved"}
                     if phase == _probed:
                         return {"certified": False, "reason": _reason}
@@ -2266,7 +2269,7 @@ class CompileClaimTest(unittest.TestCase):
                     self.assertEqual(c.conduct(self._refs(), "validate"), expected)
                 # A revoked TestContract answers before Generate is asked at all; a chain that is
                 # not superseded goes on to the cross-target agreement's Validate ask (#383).
-                self.assertEqual(asks[2 + 5:], ["test_contract"] if remedy and probed == "test_contract"
+                self.assertEqual(asks[2 + len(wc.PHASE_ORDER):], ["test_contract"] if remedy and probed == "test_contract"
                                  else ["test_contract", "generate"] if remedy
                                  else ["test_contract", "generate", "validate"])
                 status = [cap for sub, cap in c.calls if sub == "set-status"]
@@ -2475,7 +2478,7 @@ class CrossTargetStopTest(unittest.TestCase):
         result, events = self._conduct(c)
         self.assertEqual(result, "fail")
         self.assertEqual([e["result"] for e in events if e.get("event") == "phase_complete"],
-                         ["skipped"] * 5)
+                         ["skipped"] * len(wc.PHASE_ORDER))
         self.assertNotIn("record-launch", [sub for sub, _ in c.calls])
         [status] = [cap for sub, cap in c.calls if sub == "set-status"]
         self.assertEqual(status["--reason-code"], "cross_target_disagreement")
@@ -2514,7 +2517,7 @@ class CrossTargetStopTest(unittest.TestCase):
 
         def cert(phase, _asks=self.asks):  # type: ignore[no-untyped-def]
             _asks.append(phase)
-            if len(_asks) <= 2 + 5:
+            if len(_asks) <= 2 + len(wc.PHASE_ORDER):
                 return {"certified": False, "reason": "ir_not_reserved"}
             if phase == "generate":
                 return {"certified": False, "reason": "derivation_key_mismatch:ir"}
@@ -2525,7 +2528,7 @@ class CrossTargetStopTest(unittest.TestCase):
         self.assertEqual(result, "fail")
         [status] = [cap for sub, cap in c.calls if sub == "set-status"]
         self.assertEqual(status["--reason-code"], "ir_superseded")
-        self.assertNotIn("validate", self.asks[2 + 5:])
+        self.assertNotIn("validate", self.asks[2 + len(wc.PHASE_ORDER):])
         self.assertNotIn("cross_target_agreement", [e.get("event") for e in events])
 
 
@@ -2698,7 +2701,7 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         self.assertEqual(c.run_phase(refs, "generate").status, "pass")
         launches = [cap["--request-json"]["derivation_key"]
                     for s, cap in c.calls if s == "record-launch"]
-        self.assertEqual(launches, ["sha256:" + "1" * 64] * 3 + ["sha256:" + "2" * 64] * 3)
+        self.assertEqual(launches, ["sha256:" + "1" * 64] * 2 + ["sha256:" + "2" * 64] * 2)
         results = [cap["--result-json"]["derivation"]["derivation_key"]
                    for s, cap in c.calls if s == "write-step-result"]
         self.assertEqual(results, ["sha256:" + "1" * 64, "sha256:" + "2" * 64])
@@ -2756,6 +2759,7 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         c = self._conductor()
         refs = self._refs()
         refs.source_binary_id = "bin_20260101_007"
+        refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260101_001"
         with mock.patch.object(wc, "phase_derivation", return_value={"ok": 1}) as pd:
             self.assertEqual(wc.Conductor._phase_derivation(c, refs, "validate"), {"ok": 1})
         from tools.orchestration_runtime import DerivationResolver
@@ -2765,6 +2769,7 @@ class PhaseDerivationWiringTest(unittest.TestCase):
             ir_ref=refs.ir_ref,
             source_ref=f"{refs.pipeline_ref}/source/src_20260101_001",
             binary_ref=f"{refs.pipeline_ref}/binary/bin_20260101_007",
+            review_ref=f"{refs.pipeline_ref}/review/rev_20260101_001",
             resolver=mock.ANY)
         # One resolver per phase derivation (issue #250 PR-3): the closure bindings staging
         # reads are resolved through the memo that computed the key.
@@ -2777,7 +2782,7 @@ class PhaseDerivationWiringTest(unittest.TestCase):
             _SHARED_REPO_ROOT, node_key=refs.node_key, step="test_contract",
             spec_ref="spec/component/spec_x", interface_ref=bare.interface_ref,
             ir_ref=bare.ir_ref, source_ref=None,
-            binary_ref=None, resolver=mock.ANY)
+            review_ref=None, binary_ref=None, resolver=mock.ANY)
 
     def test_a_launch_of_a_phase_no_run_phase_computed_carries_no_key(self) -> None:
         """`record_launch` stamps the key of the (node, phase) attempt `run_phase` last
@@ -2832,7 +2837,7 @@ class ConductHappyPathTest(unittest.TestCase):
         #
         # Then, per phase: check-phase-certified, workflow-launch-check, then per substep
         # (record-launch, finalize-child), then write-step-result. A deterministic substep
-        # records the same pair as a leaf; compile/generate (generate, verify) are leaves.
+        # records the same pair as a leaf; `generate` and `verify` are leaves.
         expected = (
             ["check-phase-certified", "check-phase-certified"]
             + ["check-phase-certified", "workflow-launch-check",
@@ -2846,8 +2851,10 @@ class ConductHappyPathTest(unittest.TestCase):
             + ["check-phase-certified", "workflow-launch-check",
                "record-launch", "finalize-child",  # generate.generate (leaf)
                "record-launch", "finalize-child",  # generate.gate (deterministic)
-               "record-launch", "finalize-child",  # generate.verify (leaf)
-               "write-step-result"]  # generate (2 leaf + 1 deterministic substep)
+               "write-step-result"]  # generate (1 leaf + 1 deterministic substep)
+            + ["check-phase-certified", "workflow-launch-check",
+               "record-launch", "finalize-child",  # source_review.verify (leaf)
+               "write-step-result"]  # source_review (1 leaf)
             + ["check-phase-certified", "workflow-launch-check",
                "record-launch", "finalize-child",
                "write-step-result"]  # build (1 deterministic step)
@@ -2867,11 +2874,9 @@ class ConductHappyPathTest(unittest.TestCase):
         # executor roles per phase
         wsr = [cap for s, cap in c.calls if s == "write-step-result"]
         by_step = {cap["--step"]: cap for cap in wsr}
-        for substep_aware in ("test_contract", "generate", "validate"):
+        for substep_aware, expected_substeps in (
+                ("test_contract", 3), ("generate", 2), ("source_review", 1), ("validate", 3)):
             self.assertEqual(by_step[substep_aware]["--agent-run-id"], "ORCH")
-            # generate has 3 substeps (generate, gate, verify); compile has 3
-            # (generate, static, verify); validate has 3 (execute, private_verify, post_judge).
-            expected_substeps = {"generate": 3, "test_contract": 3, "validate": 3}[substep_aware]
             self.assertEqual(
                 len(by_step[substep_aware]["--result-json"]["substep_agent_run_ids"]),
                 expected_substeps)
@@ -3765,9 +3770,10 @@ class ConductRoutingTest(unittest.TestCase):
         def status_fn(phase, substep, n):
             if (phase, substep) == (fail_phase, fail_substep) and state["fails"] < fail_times:
                 state["fails"] += 1
-                d = Path(tmp) / refs.source_dir()
-                d.mkdir(parents=True, exist_ok=True)
                 for name, meta in metas.items():
+                    d = Path(tmp) / (refs.review_ref if name == "review_meta.json"
+                                     else refs.source_dir())
+                    d.mkdir(parents=True, exist_ok=True)
                     (d / name).write_text(json.dumps(meta), encoding="utf-8")
                 return "fail"
             return "pass"
@@ -3784,17 +3790,17 @@ class ConductRoutingTest(unittest.TestCase):
                 and cap.get("--request-json", {}).get("step") == phase
                 and cap["--request-json"].get("substep") == "generate"]
 
-    def test_escalated_same_phase_reopen_selects_findings_by_the_host_reason(self) -> None:
+    def test_escalated_source_review_reopen_of_generate_selects_findings_by_the_host_reason(self) -> None:
         # prod verify major escalates; the diagnostician's reason is free text no prefix
         # matches. The repair and the revocation still carry the verify fold, whole.
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "generate", "verify",
+                tmp, "prod", "source_review", "verify",
                 wc.classify_verify_severity("major", "prod"),
                 wc.RouteDecision("retry", target_phase="generate", repair_strategy="reuse",
                                  severity="major", reason="quoted helper lacks JSON escaping"),
-                {"source_meta.json": {"last_fail_reason": self._FOLD_353}})
-            self.assertEqual(c.conduct(refs, "generate"), "pass")
+                {"review_meta.json": {"last_fail_reason": self._FOLD_353}})
+            self.assertEqual(c.conduct(refs, "source_review"), "pass")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
             self.assertEqual([r["--step"] for r in revokes], ["generate"])
             self.assertEqual(revokes[0]["--last-fail-reason"], self._FOLD_353)
@@ -3810,7 +3816,7 @@ class ConductRoutingTest(unittest.TestCase):
                      "and the IR schema has no default to take")
 
     def test_a_declared_compile_fail_stops_both_modes_without_a_repair(self) -> None:
-        """The twin of `test_escalated_same_phase_reopen_selects_findings_by_the_host_reason`,
+        """The twin of `test_escalated_source_review_reopen_of_generate_selects_findings_by_the_host_reason`,
         on the same scaffold with generate -> compile and two producer launches -> one. The
         `test_contract.generate` producer DECLARES the phase uncompletable, through the host's
         own writers, and the REAL `classify_failure` routes it: `fail_closed` in both modes,
@@ -3861,14 +3867,16 @@ class ConductRoutingTest(unittest.TestCase):
     def test_escalated_cross_phase_reopen_selects_findings_by_the_host_reason(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "generate", "verify",
+                tmp, "prod", "source_review", "verify",
                 wc.classify_verify_severity("major", "prod"),
                 wc.RouteDecision("reopen", target_phase="test_contract", repair_strategy="reuse",
                                  severity="major", reason="the IR under-specifies the halo"),
-                {"source_meta.json": {"last_fail_reason": self._FOLD_353}})
-            self.assertEqual(c.conduct(refs, "generate"), "pass")
+                {"review_meta.json": {"last_fail_reason": self._FOLD_353}})
+            self.assertEqual(c.conduct(refs, "source_review"), "pass")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
-            self.assertEqual([r["--step"] for r in revokes], ["test_contract"])
+            # The valid `fail` revokes the source it rejected, whatever the directive reopens.
+            self.assertEqual([r["--step"] for r in revokes], ["generate", "test_contract"])
+            self.assertEqual(revokes[1]["--last-fail-reason"], self._FOLD_353)
             self.assertEqual(revokes[0]["--last-fail-reason"], self._FOLD_353)
             self.assertEqual(revokes[0]["--reason"], "the IR under-specifies the halo")
             launches = self._producer_launches(c, "test_contract")
@@ -3879,13 +3887,13 @@ class ConductRoutingTest(unittest.TestCase):
     def test_escalated_budget_exhaustion_revokes_with_the_host_reason_findings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "generate", "verify",
+                tmp, "prod", "source_review", "verify",
                 wc.classify_verify_severity("major", "prod"),
                 wc.RouteDecision("retry", target_phase="generate", repair_strategy="reuse",
                                  severity="major", reason="quoted helper lacks JSON escaping"),
-                {"source_meta.json": {"last_fail_reason": self._FOLD_353}},
+                {"review_meta.json": {"last_fail_reason": self._FOLD_353}},
                 fail_times=wc.MAX_ATTEMPTS_PER_PHASE + 1)
-            self.assertEqual(c.conduct(refs, "generate"), "fail_closed")
+            self.assertEqual(c.conduct(refs, "source_review"), "fail_closed")
             ss = [cap for s, cap in c.calls if s == "set-status"][-1]
             self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
@@ -3896,24 +3904,70 @@ class ConductRoutingTest(unittest.TestCase):
 
     def test_escalated_cross_phase_budget_exhaustion_reads_the_failed_phase_meta(self) -> None:
         # The budget branch revokes the TARGET (compile) but the findings belong to the phase
-        # that failed (generate): its read must key on `phase`, which the same-phase row above
-        # cannot tell apart from `target`.
+        # that failed (source_review): its read must key on `phase`.
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "generate", "verify",
+                tmp, "prod", "source_review", "verify",
                 wc.classify_verify_severity("major", "prod"),
                 wc.RouteDecision("reopen", target_phase="test_contract", repair_strategy="reuse",
                                  severity="major", reason="the IR under-specifies the halo"),
-                {"source_meta.json": {"last_fail_reason": self._FOLD_353}},
+                {"review_meta.json": {"last_fail_reason": self._FOLD_353}},
                 fail_times=wc.MAX_ATTEMPTS_PER_PHASE + 1)
-            self.assertEqual(c.conduct(refs, "generate"), "fail_closed")
+            self.assertEqual(c.conduct(refs, "source_review"), "fail_closed")
             ss = [cap for s, cap in c.calls if s == "set-status"][-1]
             self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
             self.assertEqual([r["--step"] for r in revokes],
-                             ["test_contract"] * (wc.MAX_ATTEMPTS_PER_PHASE + 1))
+                             ["generate", "test_contract"] * (wc.MAX_ATTEMPTS_PER_PHASE + 1))
             self.assertEqual(revokes[-1]["--last-fail-reason"], self._FOLD_353)
             self.assertEqual(revokes[-1]["--reason"], "the IR under-specifies the halo")
+
+    def test_a_valid_fail_that_ends_the_run_revokes_the_source_it_rejected(self) -> None:
+        """Issue #816: the source a reviewer rejected does not stay certified, or the
+        operator's `--resume` puts the same bytes to a second reviewer. The stop itself — its
+        reason code and detail — is what it was when the review was a substep of Generate."""
+        for mode, host, directive, detail in (
+                ("dev", wc.classify_verify_severity("major", "dev"), None, "dev_verify_major"),
+                ("dev", wc.classify_verify_severity("critical", "dev"), None,
+                 "dev_verify_critical"),
+                ("prod", wc.classify_verify_severity("major", "prod"),
+                 wc.RouteDecision("fail_closed", reason="diagnose_x"), "diagnose_x")):
+            with self.subTest(mode=mode, detail=detail), tempfile.TemporaryDirectory() as tmp:
+                c, refs = self._escalating_conductor(
+                    tmp, mode, "source_review", "verify", host, directive,
+                    {"review_meta.json": {"last_fail_reason": self._FOLD_353,
+                                          "issue_severity": "major"}})
+                self.assertEqual(c.conduct(refs, "source_review"), "fail_closed")
+                (revoke,) = [cap for s, cap in c.calls if s == "revoke-artifact"]
+                self.assertEqual((revoke["--step"], revoke["--last-fail-reason"]),
+                                 ("generate", self._FOLD_353))
+                ss = [cap for s, cap in c.calls if s == "set-status"][-1]
+                self.assertEqual((ss["--reason-code"], ss["--reason-detail"]),
+                                 ("conductor_phase_fail_closed", detail))
+
+    def test_a_failed_review_with_no_valid_verdict_revokes_nothing(self) -> None:
+        """A malformed verdict runs the review again over the same source; its exhaustion, and
+        a leaf that never answered, end the run with the source still certified."""
+        for host, launches, code in (
+                (wc.RouteDecision("retry", target_phase="source_review",
+                                  repair_strategy="restart",
+                                  reason="source_review_verdict_verdict_schema_violation"),
+                 wc.MAX_ATTEMPTS_PER_PHASE + 1, "retry_budget_exhausted"),
+                (wc.RouteDecision("fail_closed", reason="leaf_transport_error: x"), 1,
+                 "leaf_transport_error")):
+            with self.subTest(reason=host.reason), tempfile.TemporaryDirectory() as tmp:
+                c, refs = self._escalating_conductor(
+                    tmp, "dev", "source_review", "verify", host, None, {}, fail_times=99)
+                self.assertEqual(c.conduct(refs, "source_review"), "fail_closed")
+                self.assertNotIn("generate", [cap["--step"] for s, cap in c.calls
+                                              if s == "revoke-artifact"])
+                reviews = [cap["--request-json"] for s, cap in c.calls
+                           if s == "record-launch"
+                           and cap["--request-json"].get("step") == "source_review"]
+                self.assertEqual(len(reviews), launches)
+                self.assertEqual(len({r["source_id"] for r in reviews}), 1)
+                ss = [cap for s, cap in c.calls if s == "set-status"][-1]
+                self.assertEqual(ss["--reason-code"], code)
 
     def test_escalated_dev_rollback_revokes_with_the_host_reason_findings(self) -> None:
         excerpt = "[syntax]\n" + "s" * 2600 + "\n[static]\n" + "l" * 2600
@@ -3938,10 +3992,11 @@ class ConductRoutingTest(unittest.TestCase):
     def test_directive_free_text_never_selects_the_findings(self) -> None:
         # The host reason has no findings source; the diagnostician spells its reason like one
         # that has. The metas it would name are on disk, and nothing may read them — at each of
-        # the four reads: same-phase reopen, cross-phase reopen, budget exhaustion, dev rollback.
+        # the four reads: the repair of the source, cross-phase reopen, budget exhaustion, dev
+        # rollback.
         budget = wc.MAX_ATTEMPTS_PER_PHASE + 1
         shapes = (  # (label, mode, directive action, target, fail_times, final status)
-            ("same_phase", "prod", "retry", "generate", 1, "pass"),
+            ("repair", "prod", "retry", "generate", 1, "pass"),
             ("cross_phase", "prod", "reopen", "test_contract", 1, "pass"),
             ("budget", "prod", "retry", "generate", budget, "fail_closed"),
             ("dev_rollback", "dev", "reopen", "test_contract", 1, "fail_closed"),
@@ -3951,14 +4006,14 @@ class ConductRoutingTest(unittest.TestCase):
                 with self.subTest(shape=label, directive_reason=directive_reason), \
                         tempfile.TemporaryDirectory() as tmp:
                     c, refs = self._escalating_conductor(
-                        tmp, mode, "generate", "verify",
-                        wc.RouteDecision("escalate", reason="generate_fail_unclassified"),
+                        tmp, mode, "source_review", "verify",
+                        wc.RouteDecision("escalate", reason="source_review_fail_unclassified"),
                         wc.RouteDecision(action, target_phase=target, repair_strategy="reuse",
                                          severity="major", reason=directive_reason),
-                        {"source_meta.json": {"last_fail_reason": self._FOLD_353},
+                        {"review_meta.json": {"last_fail_reason": self._FOLD_353},
                          "gate_meta.json": {"failure_excerpt": "[syntax]\nError"}},
                         fail_times=fail_times)
-                    self.assertEqual(c.conduct(refs, "generate"), final)
+                    self.assertEqual(c.conduct(refs, "source_review"), final)
                     revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
                     self.assertTrue(revokes)
                     self.assertEqual({r["--step"] for r in revokes}, {target})
@@ -7971,20 +8026,34 @@ class ConductorProducedChainCertifiesTest(unittest.TestCase):
             ok, detail = ort._phase_certified(root, "o1", self.NODE_KEY, "test_contract", target=_TP)
             self.assertTrue(ok, detail)
 
-            # --- generate: the host's verify projection + the leaf's sources
+            # --- generate: the meta the passing gate writes + the leaf's sources
             src = root / refs.source_dir() / "src"
             src.mkdir(parents=True)
             for name in (f"{refs.spec_id}_model.f90", f"{refs.spec_id}_runner.f90", "Makefile"):
                 (src / name).write_text(f"! {name}\n", encoding="utf-8")
-            c._write_verify_source_meta(
-                refs, {"verification_status": "pass", "issue_severity": None,
-                       "last_fail_reason": None}, attempts=1)
+            (src.parent / "source_meta.json").write_text(json.dumps(
+                _conformant_stage_meta(source_id=refs.source_id)), encoding="utf-8")
+            (src.parent / "codegen_bundle.json").write_text("{}", encoding="utf-8")
             ort._stamp_certification(
                 root, step="generate",
                 required_outputs=wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile"),
                 derivation=c._phase_derivation(refs, "generate"))
             ok, detail = ort._phase_certified(root, "o1", self.NODE_KEY, "generate", target=_TP)
             self.assertTrue(ok, detail)
+
+            # --- source_review: the reviewer's verdict and the host's projection of it
+            refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260101_001"
+            c._write_source_review(
+                refs, {"verification_status": "pass", "issue_severity": "none",
+                       "last_fail_reason": None, "findings": []}, attempts=1)
+            ort._stamp_certification(
+                root, step="source_review",
+                required_outputs=wc.phase_required_outputs(refs, "source_review"),
+                derivation=c._phase_derivation(refs, "source_review"))
+            ok, detail = ort._phase_certified(root, "o1", self.NODE_KEY, "source_review",
+                                              target=_TP)
+            self.assertTrue(ok, detail)
+            self.assertEqual(detail["review_ref"], refs.review_ref)
 
             # --- build: the binary_meta shape `_build_inproc` authors
             exe = "spec_x_runner"
@@ -16346,7 +16415,7 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
             WriteRunnerTest._write_consumer_ir(self, repo, refs, infra=1)
             c = self._conductor(repo, "claude")
             self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
-            self.assertTrue(c._leaf_substep(refs, "generate", "verify"))
+            self.assertTrue(c._leaf_substep(refs, "source_review", "verify"))
             self.assertTrue(c._leaf_substep(refs, "test_contract", "generate"))
             self.assertTrue(c._leaf_substep(refs, "test_contract", "verify"))
             self.assertFalse(c._leaf_substep(refs, "generate", "static"))
@@ -16407,7 +16476,7 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
             WriteRunnerTest._write_consumer_ir(self, repo, refs, infra=1)
             c = self._conductor(repo, "codex")
             self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
-            self.assertTrue(c._leaf_substep(refs, "generate", "verify"))
+            self.assertTrue(c._leaf_substep(refs, "source_review", "verify"))
 
     def test_claude_non_m3c_has_no_pure_path(self) -> None:
         # (c) claude but non-M3c: an IR that states no physics kind (none at all, or a
@@ -16453,7 +16522,7 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
             self.assertEqual(c._bundle_shape(refs), "harness")
             self.assertFalse(c._conductor_authors_runner(refs))  # the host renders none
             self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
-            self.assertTrue(c._leaf_substep(refs, "generate", "verify"))
+            self.assertTrue(c._leaf_substep(refs, "source_review", "verify"))
 
     def test_the_shape_is_read_off_the_node_key_not_the_documents_spec_kind(self) -> None:
         """Surface 11: the shape decides which admissibility rules the bundle is judged
@@ -16521,14 +16590,14 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
                     vps._ir_bundle_shape(ir, refs.node_key, (tc["build_system"], tc["language"])),
                     (refs.node_key, spec_kind, infra, language, build_system))
                 if shape is not None and spec_kind == refs.node_key.partition("/")[0]:
-                    # The generate key's reader constant is the reviewer this shape launches
+                    # The source_review key's reader constant is the reviewer this shape launches
                     # (issue #750 O20): the harness reviewer's on the harness shape alone. An IR
                     # whose `spec_kind` is not the node key's never reaches Generate: the pure
                     # producer's document is refused for it at TestContract.
                     shapes_seen.add(shape)
-                    with mock.patch.object(leaf_contract, "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION",
+                    with mock.patch.object(leaf_contract, "SOURCE_REVIEW_HARNESS_CONTRACT_VERSION",
                                            "harness-reader"):
-                        reader = derivation.transformation_tuple("generate", refs.node_key)[0]
+                        reader = derivation.transformation_tuple("source_review", refs.node_key)[0]
                     self.assertEqual(reader == "harness-reader", shape == "harness",
                                      (refs.node_key, shape))
         self.assertEqual(shapes_seen, {"m3c", "harness"})
@@ -23144,6 +23213,7 @@ class VerifyMetaSchemaGateTests(unittest.TestCase):
             ir_id="x_20260101_001", pipeline_id="x_20260101_001",
             source_id="src_20260101_001", binary_id="bin_20260101_001",
             run_id="run_20260101_001", source_binary_id="bin_20260101_001",
+            review_ref="workspace/pipelines/x/review/rev_20260101_001",
         )
 
     def _repair_requests(self, c: _FakeConductor) -> list[dict]:
@@ -23160,7 +23230,7 @@ class VerifyMetaSchemaGateTests(unittest.TestCase):
     def _meta_path(self, repo: Path, refs: wc.NodeRefs, phase: str) -> Path:
         if phase == "test_contract":
             return repo / refs.ir_ref / "ir_meta.json"
-        return repo / refs.source_dir() / "source_meta.json"
+        return repo / refs.review_ref / "review_meta.json"
 
     def _write_meta(self, repo: Path, refs: wc.NodeRefs, phase: str, meta: dict) -> Path:
         path = self._meta_path(repo, refs, phase)
@@ -23231,12 +23301,12 @@ class VerifyMetaSchemaGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo, refs = Path(td), self._refs()
             bad = _conformant_stage_meta("fail", last_fail_reason=_INCIDENT_DICT_REASON)
-            self._write_meta(repo, refs, "generate", bad)
-            c = self._conductor(repo, refs, "generate", bad)
+            self._write_meta(repo, refs, "source_review", bad)
+            c = self._conductor(repo, refs, "source_review", bad)
             # The verify leaf exits nonzero (transport), leaving a contract-violating meta on
             # disk — the exact state in which the two branches disagree.
             c.verify_leaf_returncode = 1
-            oc = c.run_phase(refs, "generate")
+            oc = c.run_phase(refs, "source_review")
 
             self.assertEqual(oc.status, "fail")
             self.assertEqual(oc.decision.action, "fail_closed")
@@ -23252,11 +23322,11 @@ class VerifyMetaSchemaGateTests(unittest.TestCase):
         # never hand a dict downstream.
         with tempfile.TemporaryDirectory() as td:
             repo, refs = Path(td), self._refs()
-            self._write_meta(repo, refs, "generate", _conformant_stage_meta(
+            self._write_meta(repo, refs, "source_review", _conformant_stage_meta(
                 "fail", last_fail_reason=_INCIDENT_DICT_REASON))
             c = _TargetedConductor(repo_root=repo, orchestration_id="o",
                              orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
-            self.assertIsNone(c._read_repair_findings(refs, "verify_minor", "generate"))
+            self.assertIsNone(c._read_repair_findings(refs, "verify_minor", "source_review"))
 
 
 class LeafEntryThreadingTests(unittest.TestCase):
@@ -23313,13 +23383,13 @@ class LeafEntryThreadingTests(unittest.TestCase):
         a change to what they declare cannot pass as a change to how a flag is built. Both
         DECLARE a model and an effort, so both reach the CLI."""
         c = self._configured("claude")
-        self.assertEqual(c.leaf_command(c.entry_for("generate", "verify"),
-                                        **_leaf_kind("generate", "verify")),
+        self.assertEqual(c.leaf_command(c.entry_for("source_review", "verify"),
+                                        **_leaf_kind("source_review", "verify")),
                          ["claude", "--model", "opus", "--effort", "medium",
-                          *_leaf_tail("generate", "verify")])
+                          *_leaf_tail("source_review", "verify")])
         k = self._configured("codex")
-        verify = k.leaf_command(k.entry_for("generate", "verify"), session_id="arid-1",
-                               **_leaf_kind("generate", "verify"))
+        verify = k.leaf_command(k.entry_for("source_review", "verify"), session_id="arid-1",
+                               **_leaf_kind("source_review", "verify"))
         self.assertEqual(verify[:4], ["codex", "exec", "--model", "gpt-6.1-sol"])
         self.assertIn('model_reasoning_effort="medium"', verify)
         self.assertEqual(verify[-2:], ["--json", "-"])
@@ -23357,14 +23427,14 @@ class LeafEntryThreadingTests(unittest.TestCase):
             repo_root=_SHARED_REPO_ROOT, orchestration_id="o", orchestration_agent_run_id="O",
             env={}, llm_config=self._config_text(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  effort: xhigh\n"
-                "phases:\n  generate:\n    substeps:\n      verify:\n"
+                "phases:\n  source_review:\n    substeps:\n      verify:\n"
                 "        provider: codex_cli\n        model: gpt-6.1-sol\n"
                 "        effort: ultra\n"))
         self.assertEqual(c.leaf_command(c.entry_for("test_contract", "verify"),
                                         **_leaf_kind("test_contract", "verify")),
                          ["claude", "--effort", "xhigh", *_leaf_tail("test_contract", "verify")])
-        verify = c.leaf_command(c.entry_for("generate", "verify"), session_id="arid-1",
-                               **_leaf_kind("generate", "verify"))
+        verify = c.leaf_command(c.entry_for("source_review", "verify"), session_id="arid-1",
+                               **_leaf_kind("source_review", "verify"))
         self.assertIn('model_reasoning_effort="ultra"', verify)
         # `--config`, the spelling `CODEX_EXEC_RESUME_REQUIRED_FLAGS` certifies by name.
         self.assertIn("--config", verify)
@@ -23406,11 +23476,11 @@ class LeafEntryThreadingTests(unittest.TestCase):
             repo_root=_SHARED_REPO_ROOT, orchestration_id="o", orchestration_agent_run_id="O",
             env={}, llm_config=lc.apply_defaults_overrides(
                 self._config_text("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"), model="opus"))
-        entry = c.entry_for("generate", "verify")
+        entry = c.entry_for("source_review", "verify")
         self.assertEqual(entry.model, "opus")
         self.assertFalse(entry.model_declared)
-        self.assertEqual(c.leaf_command(entry, **_leaf_kind("generate", "verify")),
-                         ["claude", *_leaf_tail("generate", "verify")])
+        self.assertEqual(c.leaf_command(entry, **_leaf_kind("source_review", "verify")),
+                         ["claude", *_leaf_tail("source_review", "verify")])
 
     # --- capability predicates replace the backend tests --------------------------------
 

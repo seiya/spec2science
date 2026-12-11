@@ -105,7 +105,7 @@ def lowering_plan_declines(plan: Any) -> bool:
     physics sources are three July 2026 ones whose IRs claimed OpenMP and which predate the
     floor, and the five real ``none`` plans belong to the harness and two whole-array nodes);
     whether that declaration is honest is held by nothing deterministic beyond this floor: the
-    plan is a record, and since issue #724 PR-3 ``Generate.verify`` reviews the source against
+    plan is a record, and since issue #724 PR-3 ``SourceReview.verify`` reviews the source against
     the Controlled Spec, not against the plan. A ``none`` over parallelizable loops leaves no
     returned value wrong; the thread sweep of ``Validate`` holds what the loops compute.
 
