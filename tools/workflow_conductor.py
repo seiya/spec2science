@@ -16621,6 +16621,9 @@ class Conductor:
         repair can reuse. The repair target is the attempt that authored the revoked artifact
         when this orchestration ran it, and `none` when it did not (a cold re-run over another
         run's artifact), in which case the repair is a cold launch carrying the findings.
+
+        The first revoked phase alone is seeded: the one below it answers `revoked` too, with
+        the same findings (`DerivationResolver.select`), and they are not about its output.
         """
         seeded: dict[str, dict[str, str]] = {}
         for phase in ("test_contract", "generate"):
@@ -16667,6 +16670,7 @@ class Conductor:
             }
             self.emit("revoked_repair_seeded", node_key=refs.node_key, phase=phase,
                       producer=producer or "none", severity=severity, strategy=strategy)
+            break
         return seeded
 
     def _revoke_and_reset_or_terminalize(

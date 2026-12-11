@@ -76,12 +76,11 @@ from typing import Any, NamedTuple
 # `leaf-122` (issue #805): the model reviewer's range exemption covers the integer range of a
 # stated expression, a refusal condition included, where the source computes it as the spec writes
 # it and the spec says nothing of how its overflow is handled.
-# `leaf-123` (issue #816, W-1; re-pinned in place by W-2a, which names the source reviewer
-# `source_review.verify` and moves no instruction): `test_contract.generate` authors the contract
-# sections alone and
+# `leaf-123` (issue #816, W-1): `test_contract.generate` authors the contract sections alone and
 # has a shell in place of the wrapper's `run_script`; both its leaves are seeded `interface.yaml`
 # and told of derived tests.
-# `leaf-124` (issue #816, W-2a): the diagnostician's phase order names `source_review`.
+# `leaf-124` (issue #816, W-2a): the source reviewer is `source_review.verify`, and the
+# diagnostician's phase order names the phase.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-124"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what

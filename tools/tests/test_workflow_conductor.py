@@ -2067,7 +2067,7 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
 
         def cert_fn(phase):
             asked.append(phase)
-            return dict(self._REVOKED_GENERATE)
+            return {"certified": False}
 
         c = self._conductor(cert_fn)
         with redirect_stdout(io.StringIO()), patch.object(
@@ -2075,7 +2075,7 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
             seeded = c._seed_repairs_from_revocations(
                 self._refs(), ["test_contract", "generate", "build", "validate"])
         self.assertEqual(asked, ["test_contract", "generate"])
-        self.assertEqual(sorted(seeded), ["generate", "test_contract"])
+        self.assertEqual(seeded, {})
 
         # A run that stops at compile is not asked about generate at all.
         asked.clear()
@@ -2084,6 +2084,16 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
                 _FakeConductor, "_completed_producer_arid", return_value="a1"):
             c2._seed_repairs_from_revocations(self._refs(), ["test_contract"])
         self.assertEqual(asked, ["test_contract"])
+
+    def test_a_revoked_upstream_seeds_its_own_phase_alone(self) -> None:
+        """Every phase below a revoked one answers with its findings, which are about the
+        upstream's output: Generate is not told to repair the IR's defect."""
+        c = self._conductor(lambda phase: dict(self._REVOKED_GENERATE))
+        with redirect_stdout(io.StringIO()), patch.object(
+                _FakeConductor, "_completed_producer_arid", return_value="a1"):
+            seeded = c._seed_repairs_from_revocations(
+                self._refs(), ["test_contract", "generate"])
+        self.assertEqual(sorted(seeded), ["test_contract"])
 
     def test_conduct_hands_the_seeded_repair_to_the_phase_that_re_runs(self) -> None:
         """End to end through `conduct`: the seed must arrive at `run_phase` as that phase's

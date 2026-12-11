@@ -1626,7 +1626,7 @@ class PureRenderTests(unittest.TestCase):
         # (W-2a): the review is `SourceReview`, whose `fail` revoked the source, and the line says
         # how the resume then runs per grade. READ: still routing; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #dc370c47e3c5"),
+         " #5c0c46ce4de2"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the

@@ -1674,10 +1674,9 @@ class PureStepResultValidationTests(unittest.TestCase):
         ]
         (orch / "agent_runs.jsonl").write_text(
             "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        for arid, substep in ((gen_arid, "generate"),):
-            (orch / "launches" / f"{arid}.request.json").write_text(
-                json.dumps({"leaf_mode": "pure", "step": "generate", "substep": substep}),
-                encoding="utf-8")
+        (orch / "launches" / f"{gen_arid}.request.json").write_text(
+            json.dumps({"leaf_mode": "pure", "step": "generate", "substep": "generate"}),
+            encoding="utf-8")
         # Host-authored deliverables on disk (what the pure producer + verify write).
         required = wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
         for ref in required:
@@ -1724,11 +1723,9 @@ class WorkshopStepResultValidationTests(PureStepResultValidationTests):
 
     def _setup(self, tmp: str):
         ort, repo, oid, refs, payload, required = super()._setup(tmp)
-        for arid, substep in (("gen-pure-1", "generate"),):
-            path = (repo / "workspace" / "orchestrations" / oid / "launches"
-                    / f"{arid}.request.json")
-            path.write_text(json.dumps({"leaf_mode": "workshop", "step": "generate",
-                                        "substep": substep}), encoding="utf-8")
+        path = repo / "workspace" / "orchestrations" / oid / "launches" / "gen-pure-1.request.json"
+        path.write_text(json.dumps({"leaf_mode": "workshop", "step": "generate",
+                                    "substep": "generate"}), encoding="utf-8")
         return ort, repo, oid, refs, payload, required
 
 
