@@ -3201,8 +3201,8 @@ class IdentifierBoundStatementTests(unittest.TestCase):
                   if registry.provides("language", language, "bundle_facts")}
         self.assertGreaterEqual(len(bounds), 2)
         self.assertEqual(63, min(bounds.values()))
-        from tools.tests.framework_fixture import test_contract_contract_text
-        text = test_contract_contract_text()
+        from tools.tests.framework_fixture import phase_contract_text
+        text = phase_contract_text()
         self.assertIn(f"within {min(bounds.values())} characters, the shortest identifier bound "
                       "an implemented language backend declares", text)
 

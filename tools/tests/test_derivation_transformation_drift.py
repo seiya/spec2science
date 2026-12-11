@@ -91,7 +91,7 @@ TEST_CONTRACT_INLINED_DOCUMENTS: dict[str, str] = {
 }
 
 
-def test_contract_documents_tuple() -> dict[str, str]:
+def contract_documents_tuple() -> dict[str, str]:
     return {key: _file_digest(rel) for key, rel in TEST_CONTRACT_INLINED_DOCUMENTS.items()}
 
 
@@ -1224,7 +1224,7 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # producer, whose launch prompt names the same two operations, and no reader of a certified
     # result reads it (the reviewer is seeded two other parts). A bump would re-derive every
     # `TestContract` for a statement about the tool surface. (Measured by diffing
-    # `test_contract_documents_tuple()` against main 4bac82fb's: the `phase_contract_document` row
+    # `contract_documents_tuple()` against main 4bac82fb's: the `phase_contract_document` row
     # alone.) The digest `compile-docs-42` shipped with at 4bac82fb:
     "compile-docs-42@4bac82fb": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
     "compile-docs-42": "b90ca05469af7cc86bf33ad5ad3f331852263ea1ebd534222c3e46bf5157133c",
@@ -3238,7 +3238,7 @@ class _DriftCase:
 def _cases() -> list[_DriftCase]:
     return [
         _DriftCase("TEST_CONTRACT_INLINED_DOCUMENTS_VERSION", d.TEST_CONTRACT_INLINED_DOCUMENTS_VERSION,
-                   test_contract_documents_tuple, PINNED_TEST_CONTRACT_DOCUMENTS),
+                   contract_documents_tuple, PINNED_TEST_CONTRACT_DOCUMENTS),
         _DriftCase("RENDER_VERSION", d.RENDER_VERSION, render_tuple, PINNED_RENDER),
         _DriftCase("BUILD_VERSION", d.BUILD_VERSION, build_tuple, PINNED_BUILD),
         _DriftCase("EXECUTE_VERSION", d.EXECUTE_VERSION, execute_tuple, PINNED_EXECUTE),

@@ -46,7 +46,7 @@ import numpy as np
 
 from tools import primary_evidence as pe
 from tools import runner_ir
-from tools.tests.framework_fixture import test_contract_contract_text
+from tools.tests.framework_fixture import phase_contract_text
 from tools.tests.target_fixtures import SAMPLE_ROOT, SCALE_FIXTURE_ROOT
 from tools.tests.yaml_fixtures import load_yaml_fixture
 from tools.verdict_evaluator import PredicateError, evaluate_verdict
@@ -2316,7 +2316,7 @@ class CompileContractCouplingTest(unittest.TestCase):
         line. The schema block's lines are in `phase_01_test_contract_ir_schema.md` and the V3 gate
         list in `phase_01_test_contract_verify.md` since issue #750 PR-3, so the contract's four parts
         are read as one text."""
-        lines = test_contract_contract_text().splitlines()
+        lines = phase_contract_text().splitlines()
         coord = [ln for ln in lines if ln.lstrip().startswith("coordinates:")]
         self.assertEqual(len(coord), 1, coord)
         self.assertIn("its `rank` key, an integer that must be the rank of a snapshot variable, "
@@ -3613,7 +3613,7 @@ _COMPILE_CONTRACT = "docs/workflow/phases/phase_01_test_contract*.md"
 
 
 def _surface_text(root: Path, rel: str) -> str:
-    return test_contract_contract_text() if rel == _COMPILE_CONTRACT else (root / rel).read_text(
+    return phase_contract_text() if rel == _COMPILE_CONTRACT else (root / rel).read_text(
         encoding="utf-8")
 
 

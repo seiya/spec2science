@@ -45,7 +45,7 @@ TEST_CONTRACT_CONTRACT_PARTS: tuple[str, ...] = tuple(
 )
 
 
-def test_contract_contract_text() -> str:
+def phase_contract_text() -> str:
     """The texts of `TEST_CONTRACT_CONTRACT_PARTS`, joined. A test whose subject is "the compile
     contract states X (once)" reads this, so a count over it still means "in the contract"."""
     return "\n".join(

@@ -8810,11 +8810,11 @@ end program shallow_water2d_runner
         producer knows what it must transcribe) and in the tests.md format a spec author
         follows. The leaf-read contract is the compile contract's four parts (issue #750 PR-3),
         read as one text."""
-        from tools.tests.framework_fixture import test_contract_contract_text
+        from tools.tests.framework_fixture import phase_contract_text
         repo = Path(__file__).resolve().parents[2]
         phrase = vps.CROSS_TARGET_JUDGMENT_PHRASE
         for rel in ("docs/workflow/phases/phase_01_test_contract*.md", "docs/TESTS.md"):
-            raw = (test_contract_contract_text() if rel.endswith("*.md")
+            raw = (phase_contract_text() if rel.endswith("*.md")
                    else (repo / rel).read_text(encoding="utf-8"))
             text = " ".join(raw.split())
             with self.subTest(doc=rel):
@@ -10011,8 +10011,8 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         copy of the emitter's wording in a second document would be a twin with nothing left to
         recognize. (The doc<->gate drift guard that survived it, on the `raw_variables` rule,
         went with that rule in issue #737.)"""
-        from tools.tests.framework_fixture import test_contract_contract_text
-        contract = test_contract_contract_text()
+        from tools.tests.framework_fixture import phase_contract_text
+        contract = phase_contract_text()
         # The rules the 2026-07-25 warm retries broke, and the leaf can learn them nowhere
         # else. The doc-size ceiling is a MAXIMUM, so deleting any of them passes every other
         # test in the suite.
@@ -10080,7 +10080,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         The phrases are pinned, not just the tokens, so the loss of
         one clause is seen. The reviewer's phase contract is `phase_01_test_contract_verify.md`, its
         part of the compile contract since issue #750 PR-3 (the producer is seeded it too)."""
-        from tools.tests.framework_fixture import test_contract_contract_text
+        from tools.tests.framework_fixture import phase_contract_text
         repo_root = Path(vps.__file__).resolve().parent.parent
         contract = (repo_root / "docs/workflow/phases/phase_01_test_contract_verify.md").read_text(
             encoding="utf-8")
@@ -10088,7 +10088,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         self.assertEqual(1, len(route), route)
         # Stated once in the whole contract, not only once in the reviewer's part: a second
         # Route in another part both leaves read would contradict it (review round 3).
-        every_route = [line for line in test_contract_contract_text().splitlines()
+        every_route = [line for line in phase_contract_text().splitlines()
                        if line.startswith("- **Route.**")]
         self.assertEqual(route, every_route)
         template = (repo_root / "tools/prompt_templates/workshop_test_contract_generate.txt").read_text(
