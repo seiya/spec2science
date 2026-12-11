@@ -375,7 +375,7 @@ class PureCompileContextTests(_Fixture):
         """Set identity between the table above and the contract, with the derived key named
         explicitly — so a new key is either given a file row or a deliberate exemption, and
         never silently neither."""
-        derived = {"generate": {"profile_spec_document"}, "verify": set()}
+        derived = {"generate": {"profile_spec_document"}, "verify": {"profile_spec_document"}}
         for substep, sources in self._KEY_SOURCE.items():
             with self.subTest(builder=substep):
                 self.assertEqual(
@@ -670,7 +670,7 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         A later edit that drops its own part leaves the reviewer with no checklist, so it passes
         an IR it should fail (a wrong certification); one that re-adds the main file or the gates'
         part undoes the split silently (the gates ran before this leaf is launched). The seed
-        table's tree names are pinned to the six node documents and the two parts."""
+        table's tree names are pinned to the seven node documents and the two parts."""
         self.assertEqual(wc.FRAMEWORK_ROOT, REAL_FRAMEWORK_ROOT,
                          "FRAMEWORK_ROOT is patched; this row must read the real one")
 
@@ -695,8 +695,8 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
                                  f"the reviewer's context carries {name} of the phase contract")
         self.assertEqual(
             set(wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[("test_contract", "verify", "")].values()),
-            {"controlled_spec.md", "tests.md", "deps.yaml", "interface.yaml", "spec.ir.yaml",
-             "dependency_surface.json",
+            {"controlled_spec.md", "tests.md", "deps.yaml", "profile_spec.yaml", "interface.yaml",
+             "spec.ir.yaml", "dependency_surface.json",
              "phase_01_test_contract_ir_schema.md", "phase_01_test_contract_verify.md"})
 
 
@@ -705,9 +705,13 @@ class PureCompileProfileContextTests(_Fixture):
 
     def test_an_adopted_profile_is_resolved_through_the_sidecar(self) -> None:
         c = self.conductor()
-        doc = c._build_leaf_test_contract_context(self.refs)["profile_spec_document"]
-        self.assertIn("demo_profile", doc)
-        self.assertIn("The profile fixes the component set.", doc)
+        # The reviewer too: a guard only the profile states is a derived test's subject.
+        (self.repo / self.refs.ir_ref / "spec.ir.yaml").write_text("case: {}\n", encoding="utf-8")
+        for build in (c._build_leaf_test_contract_context,
+                      c._build_leaf_test_contract_verify_context):
+            doc = build(self.refs)["profile_spec_document"]
+            self.assertIn("demo_profile", doc)
+            self.assertIn("The profile fixes the component set.", doc)
 
     def test_the_sidecar_and_not_deps_yaml_decides_which_profiles_are_inlined(self) -> None:
         """Issue #175: the adopted set is the host's, taken from the record

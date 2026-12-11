@@ -8614,7 +8614,7 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
                               "phase_contract_document", "ir_schema_document",
                               "test_contract_gates_document", "test_contract_verify_contract_document"),
     ("test_contract", "verify"): ("controlled_spec_document", "tests_document", "deps_document",
-                            "interface_document", "ir_document", "dependency_surface_document",
+                            "profile_spec_document", "interface_document", "ir_document", "dependency_surface_document",
                             "ir_schema_document", "test_contract_verify_contract_document"),
     ("generate", "generate"): ("harness_capabilities", "target_profile",
                                "ir_document", "controlled_spec_document",
@@ -14372,7 +14372,7 @@ def main(argv: list[str] | None = None) -> int:
         "(pass/fail/blocked/timeout/cancel), validation_stage is required: "
         "test_contract=>test_contract, generate=>post_generate|full, "
         "build=>post_build|full, validate=>post_execute|pre_judge|full. "
-        "For compile/generate pass, required_outputs must be covered by effective substep output_refs. "
+        "For test_contract/generate pass, required_outputs must be covered by effective substep output_refs. "
         "For status=pass, derivation ({derivation_key, derivation_inputs, transformation}, the "
         "record phase_derivation computed at phase start) is required and is stamped into the "
         "phase's certifying stage meta (issue #250)."

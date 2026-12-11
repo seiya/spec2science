@@ -96,6 +96,7 @@ def _pure_test_contract_verify_context() -> dict[str, str]:
         "controlled_spec_document": "the model conserves mass",
         "tests_document": "- test: conserves mass",
         "deps_document": "dependencies:\n  components: []\n",
+        "profile_spec_document": "This node adopts no profile.",
         "interface_document": "meta:\n  node_key: component/x@0.1.0\n",
         "ir_document": "case:\n  test_case_set: []\n",
         "dependency_surface_document": "[]",

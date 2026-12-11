@@ -6925,6 +6925,8 @@ class Conductor:
                 f"{refs.spec_path}/tests.md", "tests"),
             "deps_document": self._leaf_node_document(
                 f"{refs.spec_path}/deps.yaml", "deps"),
+            # A guard only a profile states is a derived test's subject too (issue #816).
+            "profile_spec_document": self._leaf_profile_spec_document(refs),
             "interface_document": self._leaf_node_document(
                 f"{refs.interface_ref}/interface.yaml", "interface"),
             "ir_document": self._leaf_node_document(
@@ -9057,6 +9059,7 @@ class Conductor:
             "controlled_spec_document": "controlled_spec.md",
             "tests_document": "tests.md",
             "deps_document": "deps.yaml",
+            "profile_spec_document": "profile_spec.yaml",
             "interface_document": "interface.yaml",
             "ir_document": "spec.ir.yaml",
             "dependency_surface_document": "dependency_surface.json",

@@ -1294,7 +1294,7 @@ PINNED: dict[str, str] = {
     # leaf-123 (issue #816, W-1): `test_contract.generate` authors the contract sections alone and
     # has a shell in place of `run_script`; both its leaves are seeded `interface.yaml` and told
     # of derived tests.
-    "leaf-123": "768f665db02366bb1bb71a2b19602fdc9ce96a0567620a7de1dc1b5747686ac5",
+    "leaf-123": "d939c3a3004427bd3629ae0b6b584ce04c59eded26436f336a97a41ab0dd9be0",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1325,7 +1325,7 @@ PINNED_READER: dict[str, str] = {
     "compile-verify-9": "273d0da0321325cd71e058ccaefd1776287dcb87184097f0a362e498a862ff41",
     # compile-verify-10 (issue #816, W-1): the interface sections are the host's, and a derived
     # test is under review.
-    "compile-verify-10": "5fb2decd14e1bd3d3523c5c30b88260b65eecb3ab2c1ca95ac7f51c416642b8d",
+    "compile-verify-10": "2f474d9e84bb7df29f41c74be4c449c7fd0a3b99682a86647468228719b51772",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
