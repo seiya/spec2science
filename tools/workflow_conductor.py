@@ -731,7 +731,7 @@ GENERATE_VERDICT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # (transport parse, `_leaf_ir_document_violations`) and repairs a violation in a bounded
 # in-conversation warm-resume loop (MAX_BUNDLE_REPAIR_TURNS). The document's MEANING is not
 # judged in that loop — `TestContract.static` is the single semantic gate and already routes its own
-# `test_contract_static_violation` back to (compile, reuse). Only when the shape budget is exhausted
+# `test_contract_static_violation` back to (test_contract, reuse). Only when the shape budget is exhausted
 # does the substep fail with the terminal category recorded in
 # `test_contract_generate_meta.json#failure_category`; run_phase then routes it here. Every category is
 # a defect in the model's returned document, so the route is a fresh (test_contract, generate) attempt
@@ -765,7 +765,7 @@ TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # leaf found too large to author is not a defect of the spec. Only the shape is checked: a
 # give-up written under an admissible input's name still reaches this exit.
 # Until #355 it fell through to the verify-severity gate (dev fail_closed, prod escalate), to
-# match the agentic leaf's own `TestContract fail` declaration; that leaf went in Z4 (issue #171),
+# match the agentic leaf's own `Compile fail` declaration; that leaf went in Z4 (issue #171),
 # and the prod escalation could hand the declaration back to the leaf as repair findings.
 TEST_CONTRACT_DECLARED_FAIL = "test_contract_declared_fail"
 
@@ -775,7 +775,7 @@ TEST_CONTRACT_DECLARED_FAIL = "test_contract_declared_fail"
 # and is never repaired — a `fail` verdict projects onto `ir_meta.json` and routes through the
 # normal verify-severity gate. Only a persistently MALFORMED verdict reaches this table, and for
 # the reason `GENERATE_VERDICT_FAILURE_ROUTING` states at length (the reviewer cannot repair the
-# producer, and a phase reopen hands its repair to substep index 0), the route is a COLD compile
+# producer, and a phase reopen hands its repair to substep index 0), the route is a COLD test_contract
 # restart rather than a reuse.
 TEST_CONTRACT_VERDICT_REASON_PREFIX = "test_contract_verdict_"
 TEST_CONTRACT_VERDICT_FAILURE_CATEGORIES: tuple[str, ...] = (
@@ -3424,7 +3424,7 @@ _LEAF_INFRA_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # matched first, so `stream disconnected: Too Many Requests` stays `llm_rate_limit` and only
     # an otherwise-unnamed transport failure lands here.
     #
-    # A real incident this exists for: a `test_contract.verify` leaf left exactly one line —
+    # A real incident this exists for: a `compile.verify` leaf left exactly one line —
     # `API Error: Connection closed mid-response. The response above may be incomplete.` — which
     # matched nothing above, fail-closed the whole run, and cost 6.8 hours until a human
     # `--resume`d. The tag makes it retryable (_RETRYABLE_LEAF_INFRA_TAGS).
@@ -6084,7 +6084,7 @@ class Conductor:
         node for the run's target (`orchestration_runtime.pipeline_closure_nodes`).
 
         That is the target's harness (issue #284 — the harness is the target's, and the
-        target-free TestContract's graph no longer carries it), then the closure sidecar's
+        target-free Compile's graph no longer carries it), then the closure sidecar's
         `all_nodes` (the conductor-authored derived graph; see `_write_dependency_graph`) minus
         the node itself, ordered by `topo_level` ascending (deepest deps, which provide modules
         the shallower ones `use`, compile first). Reading the sidecar's `all_nodes` directly
@@ -6313,7 +6313,7 @@ class Conductor:
         calling interface, the cases and the I/O contract (issue #724 change 1). History: a pure-5
         interim carve-out once inlined controlled_spec.md here; it was removed at pure-10, when
         the IR was made the sole algorithm carrier behind the lowering rule and the
-        `TestContract.static` local-op lowering presence floor. #724 measured that an IR-only
+        `Compile.static` local-op lowering presence floor. #724 measured that an IR-only
         producer and an IR-relative review let a guard-ordering defect through and rejected most
         correct sources, and reversed the removal; the IR's `algorithm` section, the rule and the
         floor then left with issue #737.
@@ -6366,7 +6366,7 @@ class Conductor:
         producer's template rule calls OBLIGATIONS; the lowering decisions over it (parallel
         scope, layout, fusion, tiling, vectorization) are the producer's own, written into the
         bundle's `target_lowering_plan` (issue #284 — until R4-a PR-3 the IR's `impl_defaults`
-        carried them as a TestContract-authored knob layer, and this rendered the two together). The
+        carried them as a Compile-authored knob layer, and this rendered the two together). The
         profile's hash is in the generate key (`phase_derivation_inputs`), so a profile edit
         re-derives."""
         return json.dumps(self.target.doc, indent=2, ensure_ascii=False)
@@ -6718,7 +6718,7 @@ class Conductor:
     # reviewer returns one verify verdict; the host inlines the closed context, validates the
     # document's SHAPE, and writes `spec.ir.yaml` / `ir_meta.json` itself after the child window
     # closes. The MEANING of the IR is judged by the existing deterministic `TestContract.static` gate
-    # (which already routes its own violations back to `(compile, reuse)`), so nothing here
+    # (which already routes its own violations back to `(test_contract, reuse)`), so nothing here
     # re-runs `--stage test_contract`.
 
     # The sentinel's WORDING is not pinned, deliberately: the test that observes it compares
@@ -10148,7 +10148,7 @@ class Conductor:
             status = "pass" if (meta.get("verification_status") == "pass"
                                 and _fresh_deliverables_written(allowed_output_paths)) else "fail"
         elif phase == "test_contract" and substep == "static":
-            # Deterministic compile gate: the conductor-authored test_contract_static_meta records the
+            # Deterministic test_contract gate: the conductor-authored test_contract_static_meta records the
             # --stage test_contract verdict. A violation is
             # status=fail with rc 0, so the substep fails here and classify_test_contract_static_failure
             # routes back to test_contract.generate (warm resume), not transport fail_closed.
@@ -12611,7 +12611,7 @@ class Conductor:
             status = "fail"
             failure_category = "test_contract_static_violation"
             failure_excerpt = "\n".join((proc.stdout + proc.stderr).splitlines()[-50:])
-            stderr = "[compile test_contract_stage gate fail]\n" + proc.stdout + proc.stderr
+            stderr = "[test_contract_stage gate fail]\n" + proc.stdout + proc.stderr
 
         test_contract_static_meta: dict[str, Any] = {
             "ir_id": refs.ir_id,
@@ -15834,7 +15834,7 @@ class Conductor:
             "substep_agent_run_ids": substep_arids,
             "failed_substeps": failed,
             "retry_decisions": None,
-            "validation_stage": PHASE_VALIDATION_STAGE[phase],
+            "validation_stage": PHASE_VALIDATION_STAGE.get(phase),
             # The derivation this attempt ran under, pass or fail: `write_step_result` stamps
             # it into the certifying meta on a pass, and a failed attempt keeps it here.
             "derivation": derivation,
@@ -17044,12 +17044,11 @@ class Conductor:
 
 # --- phase deliverables (step_result.required_outputs) -------------------------
 #
-# validation_stage and required_outputs per phase, grounded in real step_result.json
+# validation_stage (Compile has none) and required_outputs per phase, grounded in real step_result.json
 # (see test fixtures). required_outputs is the phase deliverable subset, NOT the full
 # union of substep allowed_output_paths.
 
 PHASE_VALIDATION_STAGE: dict[str, str] = {
-    "compile": "compile",
     "test_contract": "test_contract",
     "generate": "post_generate",
     "build": "post_build",
@@ -17165,7 +17164,7 @@ class SubstepOutcome:
     infra_error: tuple[str, str] | None = None
     # How many times run_substep launched this substep, counting the surviving/last attempt
     # (1 = no retry). >1 means a transient LLM-infrastructure failure was retried in place or a
-    # repair turn ran — or, for `test_contract.generate`, that the substep made one launch per part
+    # repair turn ran — or, for `compile.generate`, that the substep made one launch per part
     # (issue #526); the dead attempts are tombstoned and not carried here.
     attempts: int = 1
 
@@ -17320,7 +17319,7 @@ def resolve_node(repo_root: Path, spec_ref: str) -> tuple[str, str]:
     latter is normalized to its parent directory before the catalog lookup.
 
     Raises ``ValueError`` when the catalog resolves the ref to a ``profile``: a profile is
-    resolved as data at TestContract and is not a node any phase runs (issue #175).
+    resolved as data at Compile and is not a node any phase runs (issue #175).
     """
     ref = Path(spec_ref.strip().rstrip("/"))
     spec_dir = ref.parent if ref.name in _SPEC_REF_FILE_NAMES else ref
@@ -17348,18 +17347,18 @@ def resolve_node(repo_root: Path, spec_ref: str) -> tuple[str, str]:
             version = entry["spec_version"]
             spec_path = str(Path(entry["controlled_spec_path"]).parent)
             # (3) A `profile` is not a certifiable node (issue #175). It is a compile-time
-            # component-selection policy the host resolves at TestContract
+            # component-selection policy the host resolves at Compile
             # (`orchestration_runtime.expand_profile_dependencies`), so it has no code to
             # generate, no runner to build and no verdict to reach. The kind is read from the
             # CATALOG — never from the spec's own `deps.yaml`, which carries no schema for it —
-            # so a spec cannot self-declare its way past this. Without this the four phases
+            # so a spec cannot self-declare its way past this. Without this every phase
             # would still run on a profile target and produce a certified artifact for
             # something no closure consumes: a fail-open in the direction of doing billed work
             # that nothing reads.
             if str(kind).strip() == "profile":
                 raise ValueError(
                     f"spec-input rejected: spec_kind_not_certifiable: {spec_id} is a `profile`, "
-                    f"a compile-time component-selection policy the host resolves at TestContract "
+                    f"a compile-time component-selection policy the host resolves at Compile "
                     f"(issue #175), not a certified code node. It generates no code and no "
                     f"closure schedules it. Run the node that ADOPTS it instead "
                     f"(from spec_ref {spec_ref})")

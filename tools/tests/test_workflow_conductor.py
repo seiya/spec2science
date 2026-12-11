@@ -24449,7 +24449,7 @@ class RealValidatorAtTheRetiredArtifactSyntaxGateSitesTests(unittest.TestCase):
         self.assertEqual(meta["failure_category"], "test_contract_static_violation")
         self.assertIn(meta["failure_category"], wc.TEST_CONTRACT_STATIC_FAILURE_ROUTING)
         self.assertTrue(
-            out["stderr"].startswith("[compile test_contract_stage gate fail]"), out["stderr"][:200])
+            out["stderr"].startswith("[test_contract_stage gate fail]"), out["stderr"][:200])
         # The excerpt is the last 50 lines, so assert the violation on the full block.
         # `must be mapping` can only come from the list-valued `spec.ir.yaml`; `must be json
         # object` is emitted for BOTH seeded breakages, so it alone would not tell this row's

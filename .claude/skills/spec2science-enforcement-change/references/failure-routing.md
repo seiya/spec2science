@@ -209,10 +209,10 @@ The attribution rule (by what the call site was given) and the readiness bullet 
 §The decision says what the leaf can fix is a content failure and what the IR caused is a
 transport fail_closed. Issue #238 is the case where the routing was decided per RULE rather than
 per SUBJECT: `--stage post_generate` re-reads the node's own certified `spec.ir.yaml` through the
-`--stage test_contract` io_contract reader, and a finding there was `post_generate_violation` — a warm
+`--stage compile` io_contract reader, and a finding there was `post_generate_violation` — a warm
 `generate.generate` retry — while the §5.1 surface guard, reading the SAME file at the same gate,
 was already `StaleDependencyIRViolation` → rc 4 → terminal. PR #236 retired an evidence token; the
-next run skipped TestContract on an IR certified before that, and the gate spent four launches on source
+next run skipped Compile on an IR certified before that, and the gate spent four launches on source
 that was never the cause (`orch_20260916T081200Z_5139f6c9`).
 
 - **Attribute by what the call site was GIVEN, not by which rule the reader applied.** The

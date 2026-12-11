@@ -71,7 +71,7 @@ UNIT_SHAREABLE_ROLES: frozenset[str] = frozenset({"helper", "internal_module"})
 #: The role whose file carries the unit's executable entry. It is the ONE role that may
 #: declare no modules (v1.1.0): an executable entry is not something another file `use`s.
 ENTRY_BEARING_ROLE = "runner"
-# TestContract order derives from the role alone — no `use`-statement analysis of generated code.
+# Build order derives from the role alone — no `use`-statement analysis of generated code.
 # The model comes first: it compiles alone against the dependency closure (the model-alone
 # probe, issue #389), so a private file is never something it `use`s — a private file serves
 # the runner file and may `use` the model (its kinds, its types), which is why every private role

@@ -4515,7 +4515,7 @@ def _expected_outcome(test: dict[str, Any]) -> str:
 
 def _xfail_only_cases(ir: dict[str, Any]) -> frozenset[str]:
     """The cases some test targets and every test targeting them is `xfail` (review round 6,
-    R6-2; the label is pinned to `tests.md`): the kernel's refusal of their inputs is the subject.
+    R6-2; `tests.md` fixes the label of a test it declares): the kernel's refusal of their inputs is the subject.
     A case no test targets is not one, nor is one a malformed outcome targets. Such a case is
     spared three things: a state extent of 0 (a dims token below 0 included, `_extent_by`), an
     invalid `dt` with its `t_end` check, and an undefined `derived` value (`REFUSAL_STAND_IN`,

@@ -2,10 +2,8 @@
 
 `docs/design/producer_workshop_leaf.md` §Tool surface (issue #534): a `generate.generate`
 `workshop leaf` derives, compiles, syntax-checks, runs and self-tests (issue #788 §1) through
-the host, never by itself (`WRAPPER_OPS`); a `test_contract.generate` one runs a script of its tree — the generator that
-writes its IR (issue #771) — and has its IR checked the way `TestContract.static` will check it
-(`IR_OPS`, step 2). Each operation here
-runs in the conductor's process, from a `WrapperContext` the conductor freezes in its main thread
+the host, never by itself (`WRAPPER_OPS`); a `test_contract.generate` one has its IR checked the way
+`TestContract.static` will check it (`IR_OPS`, step 2). Each operation here runs in the conductor's process, from a `WrapperContext` the conductor freezes in its main thread
 before the leaf is launched (`Conductor._freeze_wrapper_context` / `_freeze_ir_check_context`),
 so a call — served on a transport thread while the leaf runs — reads no conductor state. The
 one conductor method it calls is the IR contract an IR context binds
@@ -54,7 +52,7 @@ from tools.workshop_tree import AssemblyFailure, LineagePaths
 #: `self_test` (issue #788 §1) is the one whose record a submission is checked against.
 WRAPPER_OPS: tuple[str, ...] = ("derive", "compile", "syntax_check", "run", "self_test")
 #: The operations of an IR (`test_contract.generate`) lineage, in the order the leaf is told them:
-#: `check_ir` checks what the leaf's own script wrote.
+#: `check_ir` checks the IR of the leaf's tree.
 IR_OPS: tuple[str, ...] = ("check_ir",)
 #: Every operation any lineage may serve.
 ALL_OPS: tuple[str, ...] = WRAPPER_OPS + IR_OPS

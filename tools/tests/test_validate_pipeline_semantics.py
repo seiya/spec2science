@@ -12255,7 +12255,7 @@ class ProfileSelectionGateTests(unittest.TestCase):
         v = self._run(selections=[self._GOOD])
         self.assertEqual(len(v), 1, v)
         self.assertIn("carries no `profiles` key", v[0])
-        self.assertIn("Re-run TestContract", v[0])
+        self.assertIn("Re-run Compile", v[0])
 
     def test_a_missing_sidecar_is_a_violation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

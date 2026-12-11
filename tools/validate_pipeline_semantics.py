@@ -5997,7 +5997,7 @@ def _validate_profile_selection(
     """Every case's ``inputs.profile_selection`` POINTS AT an adopted profile the host resolved.
 
     Issue #175: a ``profile`` is a compile-time component-selection policy the host resolves at
-    TestContract, not a certified node. What it selects is already in the sidecar's ``all_nodes``
+    Compile, not a certified node. What it selects is already in the sidecar's ``all_nodes``
     (and pinned against the IR by V4); what remains for the IR to carry is the POINTER — which
     policy each case was authored under — so the record says which selection produced the code.
     The host owns the value: the leaf transcribes it from the ``dependency_graph.json`` the
@@ -6017,7 +6017,7 @@ def _validate_profile_selection(
     as no finding, and the spec-relative ``Generate.verify`` finds a missing input only where it
     makes a returned value wrong), so
     a second reader of the schema's "absent" buys no certification. A sidecar
-    with NO ``profiles`` key predates this builder: refused, with "re-run TestContract" as the
+    with NO ``profiles`` key predates this builder: refused, with "re-run Compile" as the
     remedy, rather than skipped.
 
     A violation is a content failure routed by ``classify_test_contract_static_failure`` to a
@@ -6034,7 +6034,7 @@ def _validate_profile_selection(
         violations.append(
             f"{sidecar_path}: dependency_graph.json carries no `profiles` key; it was written "
             "by a builder that predates the host-side profile resolution (issue #175), so "
-            "whether this node adopts a profile cannot be decided. Re-run TestContract to "
+            "whether this node adopts a profile cannot be decided. Re-run Compile to "
             "re-author the sidecar.")
         return
     if not isinstance(profiles, list):

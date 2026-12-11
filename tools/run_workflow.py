@@ -616,7 +616,7 @@ def _refuse_non_certifiable_target(repo_root: Path, spec_ref: str) -> None:
 
     Today that is exactly one kind: a ``profile`` is a compile-time component-selection policy
     the host resolves at Compile (issue #175), so it generates no code, no closure schedules it
-    and no verdict can be reached for it. Without this the four phases would run on it and
+    and no verdict can be reached for it. Without this every phase would run on it and
     produce a certified artifact nothing consumes — billed work in the wrong direction.
 
     It also refuses a ``problem`` target whose ``problems:`` member is not admitted (the system
@@ -2214,7 +2214,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "until_phase",
         nargs="?",
         help=(
-            "Final phase to execute (compile/generate/build/validate). "
+            "Final phase to execute (compile/test_contract/generate/build/validate). "
             "Optional with --resume (recovered from the resumed orchestration)."
         ),
     )
@@ -2310,7 +2310,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         metavar="PHASE[,PHASE]",
         help=(
             "Run the named phase(s) of the TARGET node even when they are certified "
-            "(compile, generate, build, validate; comma-separated). The certified output is "
+            "(compile, test_contract, generate, build, validate; comma-separated). The certified output is "
             "left in place and stays eligible; the new attempt, once it passes, is the "
             "selected output, and every later phase re-derives exactly when its key moved "
             "(the forced phase's output changed) and skips when it did not. Dependencies of a "
@@ -4394,7 +4394,7 @@ def _dependency_node_readiness(
     consistent readiness rule for both the pre-run skip check and the post-run verification.
 
     Each stage is a derivation-key question of the node's own chain (issue #250 PR-2): its
-    TestContract / Build / Validate has an eligible output under the key recomputed NOW over the
+    Compile / Build / Validate has an eligible output under the key recomputed NOW over the
     node's contract inputs — the spec files, the registry-derived closure, its dependencies'
     published surface and selected sources, the toolchain, the transformation version. So a node certified
     against an older version of one of ITS dependencies, against a dependency re-derived within

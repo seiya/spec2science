@@ -56,15 +56,15 @@ from typing import Any, NamedTuple
 
 #: The version of the key construction rule itself (`derivation_key`'s payload shape and the
 #: per-phase input sets the runtime resolves). Bump when the RULE changes; every key changes.
-#: v2 (issue #284, R4-a PR-3): the test_contract key lost `toolchain_document` and its graph lost the
-#: harness (target-free TestContract); the generate / build `closure[]` became the PIPELINE closure
+#: v2 (issue #284, R4-a PR-3): the compile key lost `toolchain_document` and its graph lost the
+#: harness (target-free Compile); the generate / build `closure[]` became the PIPELINE closure
 #: (the sidecar's plus the target's harness) and the generate `harness` became the target's.
-#: v3 (issue #574): the test_contract key lost `closure[]`; the generate `closure[]` carries each member's
+#: v3 (issue #574): the compile key lost `closure[]`; the generate `closure[]` carries each member's
 #: published surface and no output hash; `dependency_surface` is the canonical §5.1 form; the
 #: tuples carry per-phase reader contracts and no `"pure"` token.
 #: Not bumped by issue #788 §1 PR-3, which gave every generate `closure[]` entry the member's
 #: certified generate output hash (`source`) beside its surface: the version is a member of
-#: EVERY step's key, so a bump would re-derive each TestContract too (a producer leaf per node), and
+#: EVERY step's key, so a bump would re-derive each Compile too (a producer leaf per node), and
 #: the generate keys move without it — the closure entries changed shape and the generate
 #: transformation gained the self-test contract.
 #: v4 (issue #816, W-1): `compile` is the host-composed interface and `test_contract` is what
@@ -76,11 +76,11 @@ DERIVATION_KEY_VERSION = 4
 #: flow's exit and takes the next number; the outputs it chooses among are the same set.
 SELECTION_POLICY_VERSION = 1
 
-#: The version of the documents the test_contract pair is seeded whole: the four files of the compile
-#: phase contract since `compile-docs-40` (issue #750 PR-3, which split `phase_01_test_contract.md`
-#: into it, `phase_01_test_contract_ir_schema.md`, `phase_01_test_contract_gates.md` and
-#: `phase_01_test_contract_verify.md`; the producer is seeded all four, the reviewer the schema and its
-#: own part; `compile-docs-41`, issue #754, says where V9 Presence finds a state's pre-call
+#: The version of the documents the test_contract pair is seeded whole: the four files of its
+#: phase contract since `compile-docs-40` (issue #750 PR-3, which split `phase_01_compile.md`
+#: into it, `phase_01_compile_ir_schema.md`, `phase_01_compile_gates.md` and
+#: `phase_01_compile_verify.md`; the producer is seeded all four, the reviewer the schema and its
+#: own part; they are `phase_01_test_contract*.md` since issue #816; `compile-docs-41`, issue #754, says where V9 Presence finds a state's pre-call
 #: content and a case's operation declared; `compile-docs-42`, issue #726, says an undefined
 #: `derived` value on a case only `xfail` tests target is evaluated as 1; `compile-docs-43`,
 #: issue #816, says the interface sections are the host's and admits derived tests). Before that the one file — "inlined" into the pure prompt until issue #534

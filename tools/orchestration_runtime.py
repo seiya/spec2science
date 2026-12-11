@@ -2292,7 +2292,7 @@ def pipeline_closure_nodes(
     order (deepest first): the target's harness, then the closure the certified IR's
     `dependency_graph.json` sidecar records (`_closure_nodes_from_graph`).
 
-    The sidecar is the target-free TestContract's graph — `deps.yaml`'s alone since R4-a PR-3 (issue
+    The sidecar is the target-free Compile's graph — `deps.yaml`'s alone since R4-a PR-3 (issue
     #284) — so the harness, which every non-`infrastructure` node's runner is linked against, is
     added here, first: it depends on nothing, and `topo_level` 0 is where the sidecar would have
     put it. An `infrastructure` node's closure is its sidecar's. A harness the sidecar already
@@ -6170,7 +6170,7 @@ def _allowed_output_paths_for_launch(
 
     def _matches_phase_contract(path: str) -> bool:
         # NOTE: `tune` / `promote` step branches below are out-of-scope for the
-        # core 5-phase workflow. They remain to satisfy the optional flows' contract.
+        # core workflow. They remain to satisfy the optional flows' contract.
         if step_token == "tune":
             if not tune_prefix or not path.startswith(tune_prefix):
                 return False
@@ -8634,7 +8634,7 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
 #: unknown value is refused rather than falling back to the default, because the shape decides
 #: which template the leaf is sent and which context keys it must carry.
 #: Kept equal to the non-default values of `codegen_bundle.BUNDLE_SHAPES` — the acceptance
-#: layer's vocabulary — by `test_leaf_wiring`. (`verification`, the `test_contract.generate` part
+#: layer's vocabulary — by `test_leaf_wiring`. (`verification`, the `compile.generate` part
 #: of issue #526, went with the pure part split in issue #534 PR-J4-b.)
 PURE_LAUNCH_SHAPES: frozenset[str] = frozenset({"harness"})
 
@@ -10242,7 +10242,7 @@ def _validate_orchestration_completion_for_pass(
 _STEP_META_FILENAME = STAGE_META_FILENAME_BY_STEP
 
 STEP_REQUIRED_VALIDATION_STAGES: dict[str, frozenset[str]] = {
-    "compile": frozenset({"compile"}),
+    # Compile has none: its document is the host's, and no validator stage checks it.
     "test_contract": frozenset({"test_contract"}),
     # Generate accepts only `post_generate` (the validator stage that
     # checks generation outputs). `post_build` is Build's
@@ -10410,7 +10410,7 @@ def _validate_step_result_payload(
     status = payload.get("status")
     status_token = status.strip().lower() if isinstance(status, str) else ""
 
-    # validation_stage check (at terminal of generate/build/validate)
+    # validation_stage check (at terminal of test_contract/generate/build/validate)
     if step_token in STEP_REQUIRED_VALIDATION_STAGES and status_token in TERMINAL_STATUSES:
         allowed = STEP_REQUIRED_VALIDATION_STAGES[step_token]
         validation_stage = payload.get("validation_stage")
@@ -12000,7 +12000,7 @@ def init_orchestration(
     if isinstance(invocation, dict) and invocation:
         # ... but the end-phase HIGH WATER survives the overwrite. This is the second writer of
         # `invocation.until_phase`, and it was not covered when the first was: re-initing an
-        # EXISTING orchestration with `--invocation-json '{"until_phase":"test_contract"}'` replaced
+        # EXISTING orchestration with `--invocation-json '{"until_phase":"compile"}'` replaced
         # the block wholesale and let a run started for `validate` reach `pass` with three
         # phases never run. The provenance argument above is about the CLOSURE BACK-LINK, which
         # must describe the current run; what the vouch requires to have been certified is not
@@ -13963,8 +13963,8 @@ def mark_dependency_readiness(
     then asks each stage of `_verify_dep_stage_detail` — since issue #250 PR-2 a
     derivation-key question of the dependency's own chain:
 
-      - ir_ref: the dependency's TestContract has an eligible output under its key recomputed now
-      - pipeline_ref: its Build has (which requires Generate and TestContract to)
+      - interface_ref: the dependency's Compile has an eligible output under its key recomputed now
+      - pipeline_ref: its Build has (which requires Generate, TestContract and Compile to)
       - aggregate_verdict: its Validate has
 
     A stage flag is True only when EVERY direct dep passes its per-stage check
@@ -14368,9 +14368,9 @@ def main(argv: list[str] | None = None) -> int:
         "failed_substeps (list[str], optional), retry_decisions (list[object], optional). "
         "retry_decisions items require: issue_severity, repair_strategy, repair_target_agent_run_id, "
         "new_agent_run_id, repair_reason. "
-        "When step in {compile,test_contract,generate,build,validate} and status is terminal "
+        "When step in {test_contract,generate,build,validate} and status is terminal "
         "(pass/fail/blocked/timeout/cancel), validation_stage is required: "
-        "compile=>compile, test_contract=>test_contract, generate=>post_generate|full, "
+        "test_contract=>test_contract, generate=>post_generate|full, "
         "build=>post_build|full, validate=>post_execute|pre_judge|full. "
         "For compile/generate pass, required_outputs must be covered by effective substep output_refs. "
         "For status=pass, derivation ({derivation_key, derivation_inputs, transformation}, the "
@@ -14550,14 +14550,14 @@ def main(argv: list[str] | None = None) -> int:
         help=_NODE_KEY_HELP,
     )
     launch_check_parser.add_argument("--step", required=True,
-                                     help="Workflow step name: compile, generate, build, validate, etc.")
+                                     help="Workflow step name: compile, test_contract, generate, build, validate, etc.")
     launch_check_parser.add_argument("--backend", default="claude",
                                      choices=sorted(SUPPORTED_BACKENDS))
 
     reserve_root_parser = subparsers.add_parser(
         "reserve-phase-root",
         description=(
-            "Reserve an ir_id or pipeline_id before the conductor creates the directory. "
+            "Reserve an interface_id, ir_id or pipeline_id before the conductor creates the directory. "
             "Writes a reservation marker only; does NOT create workspace/ir/ or "
             "workspace/pipelines/ directories. "
             "Use --step compile to reserve an ir_id; --step generate to reserve a pipeline_id. "
@@ -14572,11 +14572,11 @@ def main(argv: list[str] | None = None) -> int:
         help=_NODE_KEY_HELP,
     )
     reserve_root_parser.add_argument("--step", required=True,
-                                     help="'compile' to reserve an interface_id; 'test_contract' an ir_id; 'generate' to reserve a pipeline_id.")
+                                     help="'compile' to reserve an interface_id, 'test_contract' an ir_id, 'generate' a pipeline_id.")
     reserve_root_parser.add_argument(
         "--reserved-id", required=True,
         help=(
-            "The ir_id or pipeline_id to reserve. "
+            "The interface_id, ir_id or pipeline_id to reserve. "
             "Format: <slug>_<YYYYMMDD>_<seq3> where slug is hyphen-separated lowercase alphanumeric "
             "(regex: ^[a-z0-9]+(?:-[a-z0-9]+)*_[0-9]{8}_[0-9]{3}$). "
             "Example: 'flux-rsn-p0_20260425_001'. "

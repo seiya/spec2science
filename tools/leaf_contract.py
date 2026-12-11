@@ -40,7 +40,7 @@ from typing import Any, NamedTuple
 # is spec-relative. `leaf-110` (issue #724, after PR-3): the openmp reviewer paragraph names a
 # pinned or switched-off region as a finding again. `leaf-111` (issue #724, after R-V): that
 # region is one switched off on EVERY tested case, in the reviewer and the producer paragraph.
-# `leaf-112` (issue #737; issue #756): the IR restates no algorithm — the test_contract producer writes
+# `leaf-112` (issue #737; issue #756): the IR restates no algorithm — the compile producer writes
 # no `algorithm` section and is seeded no `algorithm` example, `Generate.generate`'s rule 5 and
 # the two language fragments decide a dependency call's sink from the `Controlled Spec`, V9's
 # route admits a `state` binding, and the harness leaves read the spec. The same version carries
@@ -48,14 +48,14 @@ from typing import Any, NamedTuple
 # `Controlled Spec` itself fixes inside an operation, the exemplar header names
 # `controlled_spec.md` for the algorithm, and phase_02's rubric and on-failure text name the
 # missing-math `major`.
-# `leaf-113` (issue #750 PR-3): the test_contract phase contract is four files; the producer's template
+# `leaf-113` (issue #750 PR-3): the compile phase contract is four files; the producer's template
 # labels the four seeds and names the three new `compile_fail` inputs, the reviewer's labels the
 # two it is seeded (the IR schema and its own part). No rule changes.
 # `leaf-114` (issue #757): the harness reviewer states what a finding is and what is not one.
 # `leaf-115` (issue #769): static lint left `Generate.gate` — the producer is served four wrapper
 # operations, the harness producer is seeded no lint rule set, and the producer templates, the
 # language fragments and the gate guards state only what a gate still refuses.
-# `leaf-116` (issue #771): the test_contract producer is served `run_script` beside `check_ir` and is
+# `leaf-116` (issue #771): the compile producer is served `run_script` beside `check_ir` and is
 # told to write the IR with a generator script; its repair template corrects the script; the
 # HTTP producer row says a file reaches the tree through a host operation too (round 1); the
 # template names `check_ir` where "It" followed the script's sentences (round 2).
@@ -90,7 +90,7 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-123"
 # `compile-verify-8` (issue #737): the reviewer's scope loses V2 with the IR's `algorithm` section,
 # and it is seeded no `algorithm` example.
 # `compile-verify-9` (issue #750 PR-3): the reviewer is seeded two of the four parts of the split
-# phase contract, `phase_01_test_contract_ir_schema.md` and `phase_01_test_contract_verify.md`, and its
+# phase contract, `phase_01_compile_ir_schema.md` and `phase_01_compile_verify.md`, and its
 # template points at them; no verification item or rubric line changes.
 # `compile-verify-10` (issue #816, W-1): the interface sections are the host's and not under
 # review, and a derived test is (`origin: derived`).

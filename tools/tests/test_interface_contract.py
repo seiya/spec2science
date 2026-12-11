@@ -69,10 +69,10 @@ class ComposeInterfaceTests(unittest.TestCase):
         catalog = "specs:\n"
         for spec_id, version, text in (
             ("top_node", "0.2.0", _SECTION5),
-            ("dep_a", "0.3.0", "## 5. Public API\n\nThe published operation_ids are "
-                               "`dep_a__second` and `dep_a__first`.\n"),
-            ("dep_b", "0.1.0", "## 5. Public API\n\nThe published operation_ids are "
-                               "`dep_b__one` and `dep_b__two`.\n"),
+            ("dep_a", "0.3.0", ("## 5. Public API\n\nThe published operation_ids are "
+                               "`dep_a__second` and `dep_a__first`.\n")),
+            ("dep_b", "0.1.0", ("## 5. Public API\n\nThe published operation_ids are "
+                               "`dep_b__one` and `dep_b__two`.\n")),
         ):
             spec_dir = _DIR.replace("top_node", spec_id)
             self._write(f"{spec_dir}/controlled_spec.md", text)
@@ -175,8 +175,8 @@ class ComposeInterfaceTests(unittest.TestCase):
         for spec_id, old, new, finding in (
             ("top_node", "### 5.1 ", "### 5.9 ",
              "§5.1 canonical interface subsection (### 5.1) is missing"),
-            ("dep_a", "dep_a__", "other__", "dependency component/dep_a@0.3.0: "
-             f"{_DIR.replace('top_node', 'dep_a')}/controlled_spec.md §5 publishes no operation"),
+            ("dep_a", "dep_a__", "other__", ("dependency component/dep_a@0.3.0: "
+             f"{_DIR.replace('top_node', 'dep_a')}/controlled_spec.md §5 publishes no operation")),
         ):
             with self.subTest(finding=finding):
                 path = self.root / _DIR.replace("top_node", spec_id) / "controlled_spec.md"

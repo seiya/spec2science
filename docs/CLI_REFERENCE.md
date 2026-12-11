@@ -315,7 +315,7 @@ Below are the canonical keys of the dependency readiness that `workflow-launch-c
 | key | step | content |
 |---|---|---|
 | `dependency_readiness.direct_dependency_compile_readiness` | `compile` / `test_contract` | whether each immediate dependency node's Compile has a certified output under its derivation key recomputed now (`docs/ORCHESTRATION.md` §13a) |
-| `dependency_readiness.direct_dependency_execution_readiness` | `generate` / `build` / `validate` | whether each immediate dependency node's TestContract, Build and Validate each have one |
+| `dependency_readiness.direct_dependency_execution_readiness` | `generate` / `build` / `validate` | whether each immediate dependency node's Compile, Build and Validate each have one |
 | `dependency_readiness.detail.interface_ref_verified` | `compile` onward | the dependency's Compile selection |
 | `dependency_readiness.detail.pipeline_ref_verified` | `generate` onward | the dependency's Build selection (whose key binds its own closure's certified sources — the closure-binding comparison of the former §13b) |
 | `dependency_readiness.detail.aggregate_verdict_verified` | `validate` | the dependency's Validate selection |

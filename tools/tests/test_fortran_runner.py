@@ -2063,7 +2063,7 @@ class DistributedHarnessBoundTest(unittest.TestCase):
     def test_the_distributed_form_is_in_the_compile_mirror(self) -> None:
         """Issue #610: the distributed form renders, so `ir_content_violations` reports nothing for
         a clean IR, and reports the render's own refusal of `drive.distribute` (gate (n)'s
-        backstop) as an IR content defect, which a TestContract re-author can repair. Until PR-B2 the
+        backstop) as an IR content defect, which a Compile re-author can repair. Until PR-B2 the
         form was refused here as a node-identity defect, which the mirror excluded."""
         self.assertEqual(ir_content_violations(_distributed_ir(), DIST_SID, DIST_HARNESS,
             harness_provides=provides_for(DIST_HARNESS)), [])

@@ -177,7 +177,7 @@ def collect_agent_run_summary(
     and a `step` (the conductor's own `orchestration` row) is not an attempt at anything
     and is left out.
 
-    One substep makes several launches BY DESIGN: `test_contract.generate` is an IR core and one
+    One substep makes several launches BY DESIGN: `compile.generate` is an IR core and one
     `verification` part per group of tests (issue #526), so its rows are keyed by part too — a
     clean run over P parts is 1 + P rows and no redo. A row's part is the `pure_part` its launch request
     (`<root>/launches/<agent_run_id>.request.json`) carries, which the conductor stamps on every
@@ -489,9 +489,9 @@ def _pure_source_dirs_of(
     are returned so the caller can tell an EMPTY result apart: no pipeline reservation at all
     (the node was never prepared) versus a reserved pipeline no generate leaf has been launched
     into (`Generate` has not run — the normal state of a run stopped at TestContract, e.g.
-    `run_workflow.py <spec> TestContract`, and of a `--with-deps` dependency node when the TARGET
-    stops at TestContract: `dep_until_phase` follows the target, so a `generate`/`validate` target
-    drives its deps all the way to Validate and those do launch). Those two states must not share
+    `run_workflow.py <spec> test_contract`, and of a `--with-deps` dependency node when the TARGET
+    stops at Compile or TestContract: a `generate`/`validate` target drives its deps all the way
+    to Validate and those do launch). Those two states must not share
     a diagnosis. A reservation that names no target was written before R4-a PR-2, whose pipelines
     sat directly under `workspace/pipelines/<node_key_safe>/`. A node directory with no
     `generate.json` reserved no pipeline.
@@ -535,13 +535,13 @@ def _pure_source_dirs_of(
 def _pure_ir_dirs_of(
     repo_root: Path, orchestration_id: str
 ) -> list[str]:
-    """Every repo-relative IR directory this orchestration launched a PURE or WORKSHOP `compile`
+    """Every repo-relative IR directory this orchestration launched a PURE or WORKSHOP TestContract
     leaf into, in sorted order (a `workshop leaf` serves `test_contract.generate` since issue #534
     step 2, and records the same `test_contract_generate_meta.json`).
 
     Discovery reads this orchestration's own persisted launch requests
     (`launches/<arid>.request.json`) and keeps the `ir_ref` of every row whose `step` is
-    `compile` and whose `leaf_mode` is `pure` or `workshop`. That is deliberately NOT a
+    `test_contract` and whose `leaf_mode` is `pure` or `workshop`. That is deliberately NOT a
     reservation: `reservations/<node>/test_contract.json#reserved_ir_id` is OVERWRITTEN by
     `_ensure_fresh_producer_id` on every rotation, so it names only the LIVE ir directory and
     would drop every repaired or restarted attempt, in the one place the A/B numbers are the
@@ -575,7 +575,7 @@ def _pure_leaf_keys_that_ran(repo_root: Path, orchestration_id: str) -> frozense
 
     Attribution has to follow what ran, not what was configured. A run stopped at `TestContract`
     launches no `generate` leaf at all, so folding the whole configured map into the attributed
-    surface labels a compile-only measurement with a provider that never executed and — when
+    surface labels a TestContract-only measurement with a provider that never executed and — when
     that provider differs from the probed one — suppresses the CLI version of the provider that
     DID run. Both are false provenance in the one instrument a billed A/B is read from.
 
@@ -617,7 +617,7 @@ def collect_pure_leaf_ab_summary(
     it is `claude --version` on a claude run and `codex --version` on a codex run,
     so `backend` is carried with it) alongside per-node pure-leaf metrics read from
     `bundle_meta.json` / `verdict_meta.json` (generate) and `test_contract_generate_meta.json` /
-    `test_contract_verify_meta.json` (compile). `available` is true when a pure node of EITHER phase was
+    `test_contract_verify_meta.json` (test_contract). `available` is true when a pure node of EITHER phase was
     located,
     so a legacy (agentic) run reports `available=False` with the executor still
     surfaced; `reason` then says why, distinguishing "this run wrote no pure meta"

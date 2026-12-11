@@ -865,7 +865,7 @@ class PureRenderTests(unittest.TestCase):
         # unsettled subject to `minor` — so an input that cannot be met looped the producer
         # instead of stopping (round 3 of issue #143). Since issue #724 PR-3 the model reviewer
         # reads no IR, and its input-side cases are the rubric's spec/tests contradiction and,
-        # since issue #737 took the algorithm out of the IR (V2 judged it at TestContract until
+        # since issue #737 took the algorithm out of the IR (V2 judged it at Compile until
         # then), a spec that states nowhere an operation's defining math — named here as the
         # rubric names them rather than re-enumerated beside it.
         self.assertIn("where the Controlled Spec and its tests contradict each other on what "
@@ -911,8 +911,8 @@ class PureRenderTests(unittest.TestCase):
     _RUBRIC_SECTION_BY_STEP = {"test_contract": "§1-2", "generate": "§2-2"}
     # The document each phase's rubric (and its verify substep section) is in. `generate`'s is
     # the code's own step -> phase-doc map, as above. `compile`'s is the reviewer's part of the
-    # four-file compile contract since issue #750 PR-3 split `phase_01_test_contract.md`: §1-2 and its
-    # rubric moved to `phase_01_test_contract_verify.md`, which is the file `TestContract.verify` is seeded
+    # four-file compile contract since issue #750 PR-3 split `phase_01_compile.md`: §1-2 and its
+    # rubric moved to `phase_01_compile_verify.md`, which is the file `Compile.verify` is seeded
     # (`test_leaf_compile` pins the seed), while the step map's `compile` entry stays the main
     # file the producer is seeded.
     _RUBRIC_DOC_BY_STEP: ClassVar[dict[str, str]] = {
@@ -1039,7 +1039,7 @@ class PureRenderTests(unittest.TestCase):
         #     `controlled_spec.md` and `tests.md` (RUNBOOK §3-1: the `Spec` row), or, for a
         #     reviewer seeded `spec.ir.yaml` (the harness one, O5 (a)), the IR dropping a
         #     requirement or lacking what a checklist item requires (RUNBOOK §3-1: the
-        #     cross-phase `TestContract` re-derivation); the `ir_inconsistency` literal went with its
+        #     cross-phase `Compile` re-derivation); the `ir_inconsistency` literal went with its
         #     route, and no case names what a gate makes unreachable. (4) `critical` is not
         #     swallowed: the `minor` universal now says "except the one `critical` names" where
         #     it was scoped to G1-G7, which is deleted. (5) phase_02's lead still states no
@@ -1056,7 +1056,7 @@ class PureRenderTests(unittest.TestCase):
         #     `critical`). Nothing else in the slice moved; (1)-(9) answer as above.
         #   READ again (issue #737 review round 3, 2026-12-03): `major` names a second input
         #     case, a `controlled_spec.md` that states nowhere the defining math of an
-        #     operation the sources must compute (V2 held it at TestContract until #737). (1) it is
+        #     operation the sources must compute (V2 held it at Compile until #737). (1) it is
         #     chosen by repair: no re-run of the producer can supply missing spec math. (3) it
         #     names an input, reachable (no gate makes it so), and RUNBOOK §3-1's row routes it
         #     to `Spec`. (8) the model template's input side now has two kinds, the
@@ -1125,7 +1125,7 @@ class PureRenderTests(unittest.TestCase):
         """
         repo_root = Path(ort.__file__).resolve().parents[1]
         # The PHASE TUPLES are part of the literal, not just the file set. Round 1 narrowed
-        # `WORKFLOW_CORE.md` to `("generate",)` and deleted the `TestContract.verify` pointer from
+        # `WORKFLOW_CORE.md` to `("generate",)` and deleted the `Compile.verify` pointer from
         # its routing line in the same edit: green, because the old assertion pinned the paths
         # and `assertTrue(steps, …)` pinned only non-emptiness.
         self.assertEqual(
@@ -1416,10 +1416,10 @@ class PureRenderTests(unittest.TestCase):
     # both phases' PRODUCER `SKILL`s — a producer that spells the verifier's value states a rule
     # it does not own, and issue #143 left one behind in exactly that place
     # (`workflow-generate-generate/SKILL.md`, a bare `(major)` the pattern did not then see).
-    # `phase_02` was bounded to §2-2 while its §Generate-executor prose named `TestContract.verify`'s
+    # `phase_02` was bounded to §2-2 while its §Generate-executor prose named `Compile.verify`'s
     # V2 `major` while recounting the `pure-5` carve-out; issue #148 removed that value, so the
     # bound is gone and the whole document is read. `AGENT_CONTRACT.md` and
-    # `phase_01_test_contract.md` because both compile leaves received it whole; since issue #750 PR-3
+    # `phase_01_compile.md` because both compile leaves received it whole; since issue #750 PR-3
     # split it, all four parts of the compile contract, because the producer is seeded the four
     # and the reviewer two of them (the derivation below holds the seeded set to this list; the
     # compile rubric's own lines are excluded by position in `phase_01_test_contract_verify.md`).
@@ -1434,7 +1434,7 @@ class PureRenderTests(unittest.TestCase):
         ("docs/workflow/phases/phase_01_test_contract_verify.md", None, None),
         # Every launch and repair template a leaf reads. Until issue #534 PR-J4-b the pure
         # leaf's ten `pure_*.txt` templates stood here (issue #143 the verify reviewer's, #169
-        # the `harness` shape's, #168 / #526 the test_contract pair's); they went with the pure leaf,
+        # the `harness` shape's, #168 / #526 the compile pair's); they went with the pure leaf,
         # and the workshop templates below carry their rules. A producer template does not
         # choose the verifier's value any more than a producer `SKILL` does, and issue #143's
         # leftover was in exactly that position, so the producers are scanned too.
@@ -1526,7 +1526,7 @@ class PureRenderTests(unittest.TestCase):
     # cites the phase doc" and then "cites it with §2-2" — that round 4 broke from both sides in
     # one round: a hand-assignment written WITH the pointer (`it is a `fail` (`major`) — see
     # …§2-2`) passed, while correct routing prose about `prod` escalation, and about
-    # `TestContract.verify`'s own rule, was refused with a message calling it an assignment. Deciding
+    # `Compile.verify`'s own rule, was refused with a message calling it an assignment. Deciding
     # "routes" from "assigns" by pattern is the losing line (`spec2science-enforcement-change`
     # §"when the gate reads the source text"), so the rule is now: a NEW severity mention on a
     # leaf-read surface is refused until someone reads it and adds it here. That is a review
@@ -1558,8 +1558,8 @@ class PureRenderTests(unittest.TestCase):
         # #171). The file is deleted with the agentic leaf, so the line is on no surface.
         # The RUNBOOK digest below changed in issue #176 (the deleted transport deriver left
         # the routing sentence naming three derivers instead of four), again in issue #168
-        # (the pure `test_contract.generate` producer's declaration exit as a second source of the
-        # reason_detail on `TestContract`), and a third time for issue #177 (the `resume_directive`
+        # (the pure `compile.generate` producer's declaration exit as a second source of the
+        # reason_detail on `Compile`), and a third time for issue #177 (the `resume_directive`
         # sentences replaced by the revocation chain). Each was read before re-taking: all of
         # them route on `dev_verify_major` / `dev_verify_critical` and assign nothing, and
         # `docs/RUNBOOK.md` is not a leaf surface at all — it is swept as a growth bound.
@@ -1574,14 +1574,14 @@ class PureRenderTests(unittest.TestCase):
         # survives (`_certify_and_collect_dep_artifacts`) instead of the deleted aggregator
         # `_verify_dependency_readiness`; the routing is unchanged.
         # Re-taken a SIXTH time for issue #171's PR-3: the clause "where the agentic leaf's
-        # identical `TestContract fail` declaration also lands" is now past tense ("landed before
+        # identical `Compile fail` declaration also lands" is now past tense ("landed before
         # Z4"), because that leaf is deleted. READ: same two routing tokens, nothing assigned.
         # Re-taken a SEVENTH time for issue #347: the revocation "plus the finding as
         # `last_fail_reason`" is now "plus the findings text", because a verify meta's reason
         # now folds every finding. READ: same two routing tokens, nothing assigned.
-        # Re-taken an EIGHTH time for issue #355: the `TestContract` SECOND-source paragraph left
+        # Re-taken an EIGHTH time for issue #355: the `Compile` SECOND-source paragraph left
         # this bullet, because the producer's declaration now stops under its own
-        # `reason_detail` (`test_contract_declared_fail`, the bullet after this one, which names no
+        # `reason_detail` (`compile_declared_fail`, the bullet after this one, which names no
         # severity value). READ: same two routing tokens, nothing assigned. Round 3 of that
         # branch added one sentence telling a reader of a pre-#355 record how a declaration
         # arrived under `dev_verify_major`; it reads the token and assigns nothing. A follow-up
@@ -1645,9 +1645,9 @@ class PureRenderTests(unittest.TestCase):
         # still attributes a value the rubric chose to its repair phase; nothing assigned.
         ("docs/RUNBOOK.md: | Generate verification fail (the source disagrees with what"
          " #d33486dc3ee9"),
-        # Issue #724 PR-3 (2026-11-26): phase_01's paragraph on what reopens `TestContract` replaced
+        # Issue #724 PR-3 (2026-11-26): phase_01's paragraph on what reopens `Compile` replaced
         # its `Validate.judge` sentence, and ends naming the harness reviewer's `major` that
-        # names the IR as reaching `TestContract` the same way in `prod`. READ: it routes; nothing
+        # names the IR as reaching `Compile` the same way in `prod`. READ: it routes; nothing
         # assigned.
         # Re-keyed for issue #816 (W-1), as every entry whose line names the phase: `Compile` is
         # `TestContract` in it. READ each line: the routes are the ones above; nothing assigned.
@@ -1964,7 +1964,7 @@ class PureRenderTests(unittest.TestCase):
     # `_render_leaf_repair_prompt`) build their prompt WITHOUT a template at all — so a severity
     # hand-assigned in host code reaches a verify leaf with no file for the sweep above to read.
     # A Task Card is drawn BEFORE the must-read header, so a value written there outranks the
-    # SKILL and the phase rubric. That mattered most while `TestContract.verify` was agentic-ONLY and
+    # SKILL and the phase rubric. That mattered most while `Compile.verify` was agentic-ONLY and
     # this was its single transport; since Z1 (issue #168) it has a pure template as well, which
     # the surface tuple above now lists — the sweep is unchanged, its subject grew.
     #

@@ -693,7 +693,7 @@ recipes are in `references/input-surfaces.md`:
   mutation sweep mutates code, the census enumerates code, a blank-slate reviewer reads code, and
   all three were green on it; see `spec2science-review-loop`'s "what does a LEAF see" clause.
   **The MIRROR is the same surface and reads as an unrelated task: changing what a leaf is TOLD
-  without changing what it is GIVEN.** Issue #175 corrected the agentic test_contract producer's
+  without changing what it is GIVEN.** Issue #175 corrected the agentic compile producer's
   `SKILL` to say the direct dependency set is read from `<ir_ref>/dependency_graph.json` — and
   left `build_launch_request`'s must-read set as it stood, so the one leaf that reads exactly its
   required set had no source anywhere in it for the fact its own canonical procedure named, and

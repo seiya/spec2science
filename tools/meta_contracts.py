@@ -24,7 +24,7 @@ CERTIFYING_META_FILENAME_BY_STEP: dict[str, str] = {
     # Validate certifies a meta too since issue #250 (PR-1): `validate_meta.json`, the
     # host-authored run-node record `_author_derived_validate_artifacts` writes, carries the
     # byte-pin of the run's deliverables and the derivation key like the other three, so the
-    # four phases have one certification shape and `revoke-artifact --step validate` reaches
+    # five phases have one certification shape and `revoke-artifact --step validate` reaches
     # an artifact instead of answering `step_certifies_no_meta`.
     "validate": "validate_meta.json",
 }

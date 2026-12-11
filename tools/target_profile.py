@@ -659,7 +659,7 @@ def toolchain_servable_reasons(language: str, build_system: str, *,
     """Why the host cannot build and render a node of this kind in (`language`, `build_system`);
     empty when it can. ONE statement of the capability question, asked of a target profile at
     launch (`target_profile_violations`). Until R4-a PR-3 it was also asked of the admissible
-    set a test_contract producer was shown, and of the IR's `impl_defaults.toolchain` at TestContract;
+    set a compile producer was shown, and of the IR's `impl_defaults.toolchain` at Compile;
     the target is the profile's alone now, so the launch gate is where it is asked.
 
     Every node needs its build system to be executable and its language to declare what the
