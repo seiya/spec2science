@@ -2258,7 +2258,7 @@ PINNED_BUILD: dict[str, str] = {
     "build-6": "c7cd0cd4a58f98a7210eafa93298ac56e1845bf9096366b4eb9ba219a6645914",
     # build-7 (issue #816, W-2b): Build compiles `binary/<binary_id>/src`, a copy of the source with
     # the driver and the control file the host writes there.
-    "build-7": "cf8388f290bc6917ab87a4ed15e9603a91cb29f1824c4de1e5782c5fc2437912",
+    "build-7": "88b6fd24b0740bcb5a2963519a13a9e34c46bf1e1d85383eb6abfdab638bd427",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2894,7 +2894,7 @@ PINNED_EXECUTE: dict[str, str] = {
     "execute-28": "778b05b89d794ddc26e529d0675aeec1fd3352fd22b8922cc8caf4dbbacdfe28",
     # execute-29 (issue #816, W-2b): a run is handed the case files and no IR, and the quality check
     # runs in the build tree.
-    "execute-29": "54d23a016e3c0e0457e95e92a2c81263004c92d2fb3e655058d8d8667cb8a950",
+    "execute-29": "8a0e77db60722f2802278ccff8c3f19f69e9771868a32c63b7987ecaf582c0c0",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3267,7 +3267,7 @@ PINNED_VERDICT: dict[str, str] = {
     # verdict-25 re-pinned in place by issue #816 (W-2b): `tools/primary_evidence.py` writes the case
     # files a run is handed; the verdict half is untouched. The digest at f7576d7b:
     "verdict-25@f7576d7b": "a62f9aefb859a8e03717127e7c7c545b1342a88ddd27030d7ae41264cf6c5ccb",
-    "verdict-25": "711651d2b413ee9b53c51b4407a1375d10c3207a4c91dac5150bc9f3506c098a",
+    "verdict-25": "4875e8a0ab1acf21051ddac7f68033ab054e799c28de3a196562483bdacd5753",
 }
 
 

@@ -449,7 +449,13 @@ class RunConfigurationTest(unittest.TestCase):
             with self.subTest(kind=kind):
                 shutil.rmtree(self.repo, ignore_errors=True)
                 self.repo.mkdir()
-                self.certify(kind)
+                # A value only a predicate reads is in no case file, the first run's included
+                # (issue #816).
+                ir, binary = _Built.get(kind)
+                ir = copy.deepcopy(ir)
+                for case in ir["case"]["test_case_set"]:
+                    case.setdefault("derived", {})["only_judged"] = "inputs.unused * 2.0"
+                self._certify_ir(ir, binary)
                 full, cont, chain = f"{kind}_full", f"{kind}_cont", f"{kind}_chain"
                 self.assertEqual(self.run_tool({"base_case": "m0"}, full), 0)
                 self.assertEqual(self._continue(full, 1, cont), 0)

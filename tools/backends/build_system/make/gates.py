@@ -579,7 +579,7 @@ def validate_test_invokes_cases(
 
     ``Validate.execute`` runs the binary two ways and compares them for value
     equality (``quality_check.json``): ``run_program`` invokes it as
-    ``--cases <spec.ir.yaml> <case_id>...`` and ``make test`` must invoke it the
+    ``--cases <path> <case_id>...`` and ``make test`` must invoke it the
     same way. The conductor injects ``SPEC``/``CASES`` via the make-test env so
     the canonical recipe ``$(BINDIR)/$(BIN) --cases $(SPEC) $(CASES)`` is
     byte-identical to ``run_program``. Two recipes desync the two invocations and

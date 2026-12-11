@@ -5858,15 +5858,14 @@ class Conductor:
     def _control_file_basename(self, refs: NodeRefs) -> str:
         """The basename of the build control file the host writes for this node: the target
         build system's `control_file` backend's (`CONTROL_FILE_BASENAME`, issue #424 PR-2; it
-        was one spelling here until then). Asked for every generate result
-        (`phase_required_outputs`) as well as by the writers; a build system that declares no
+        was one spelling here until then). A build system that declares no
         `control_file` is refused as a host precondition (`_control_file_module`), which the
         launch gate already refuses at launch (`target_profile.toolchain_servable_reasons`)."""
         build_system = self._read_toolchain(refs)["build_system"]
         return str(self._control_file_module(build_system).CONTROL_FILE_BASENAME)
 
     def _conductor_authors_runner(self, refs: NodeRefs) -> bool:
-        """The conductor host-renders `src/<spec_id>_runner.f90` (R1/M3c-β) iff the node is a
+        """The conductor host-renders the driver (R1/M3c-β) iff the node is a
         PHYSICS node whose target toolchain the neutral core both writes a control file for and
         renders a runner for (today make with fortran or cuda_cpp — asked of the registry, see
         `_core_authors_control_file`). On such a node the runner is glue over the plumbing of
@@ -10760,7 +10759,7 @@ class Conductor:
         return result
 
     def _build_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
-        """Deterministic Build: compile_project + binary_meta + post_build gate.
+        """Deterministic Build: post_build gate + compile_project + binary_meta.
 
         WHERE it builds is the execution site's (issue #333): a binary is built at the site that
         runs it. At the local site `compile_project` runs in-process, as before; at a remote
@@ -10837,6 +10836,18 @@ class Conductor:
             # site that does not execute the class is refused (`LaunchUnavailable`, a
             # `deterministic_build_error`).
             launch_shape(self.target, site)
+        # Before the compile, whose failure is routed to Generate: the stage reads the two files
+        # the host just wrote, and no re-authored source clears a violation in them.
+        gate = subprocess.run(
+            ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "post_build",
+             "--pipeline-root", refs.pipeline_ref, "--binary-id", refs.binary_id or ""],
+            cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
+        if gate.returncode != 0:
+            # The output first and the verdict last: the run's failure summary keeps the tail.
+            raise RuntimeError(
+                f"{gate.stdout}{gate.stderr}\nhost_build_files_invalid: the driver or the "
+                f"build control file the host wrote for {refs.node_key} breaks a "
+                f"`--stage post_build` rule; fix its renderer, then --resume")
         # DEPENDENCY BUILD (Model B, docs/design): for a node with dependencies whose control
         # file the host authors, stage each closure model source into obj_dir (the build's
         # object directory) BEFORE compile, so the conductor-authored control file
@@ -11227,26 +11238,6 @@ class Conductor:
         # run_phase routes it via classify_build_failure -> Generate (NOT transport
         # fail_closed). determine_substep_status reads binary_meta.verification_status,
         # so a symbol violation on an otherwise-built binary still fails the substep.
-        if ok:
-            gate = subprocess.run(
-                ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "post_build",
-                 "--pipeline-root", refs.pipeline_ref, "--binary-id", refs.binary_id or ""],
-                cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
-            # The stage reads the build tree's driver and control file, which the host wrote: a
-            # violation there is this repository's, and no re-authored source clears it.
-            if gate.returncode != 0:
-                binary_meta.update({
-                    "verification_status": "fail", "status": "fail",
-                    "failure_category": "host_build_files_invalid",
-                    "failure_excerpt": "\n".join((gate.stdout + gate.stderr).splitlines()[-50:]),
-                })
-                meta_path.write_text(
-                    json.dumps(binary_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-                # The output first and the verdict last: the run's failure summary keeps the tail.
-                raise RuntimeError(
-                    f"{gate.stdout}{gate.stderr}\nhost_build_files_invalid: the driver or the "
-                    f"build control file the host wrote for {refs.node_key} breaks a "
-                    f"`--stage post_build` rule; fix its renderer, then --resume")
         return {"returncode": 0, "stdout": stdout, "stderr": stderr}
 
     def _build_oracle(self, refs: NodeRefs, child_arid: str, oracle: Any, *, src_dir: Path,
@@ -11744,9 +11735,8 @@ class Conductor:
             return failed("private_suite_error", f"scoring: {refs.source_dir()}/"
                                                  f"codegen_bundle.json does not read as a bundle")
         # The bundle names the files; their content is read from `src/`, which Generate
-        # certified and Build compiled (`phase_required_outputs`) — the bundle document itself
-        # is not among Generate's hashed outputs, so a copy of it that differs is not what the
-        # public tests ran (Codex, #788 §2 PR-3 round 2).
+        # certified and Build compiled (`phase_required_outputs`); the copies in the
+        # bundle document are not what the public tests ran (#788 §2 PR-3).
         certified = self.repo_root / refs.source_dir() / "src"
         try:
             doc = {**doc, "files": [

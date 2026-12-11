@@ -17298,7 +17298,9 @@ class DeterministicBuildTest(unittest.TestCase):
             def fake_compile(args):
                 return {"ok": True, "return_code": 0, "command_id": "cid"}
 
-            with mock.patch.object(build_runtime, "tool_compile_project", fake_compile):
+            with mock.patch.object(build_runtime, "tool_compile_project", fake_compile), \
+                    mock.patch.object(wc.subprocess, "run", lambda *a, **k: wc.subprocess
+                                      .CompletedProcess(a, 0, "", "")):
                 c._build_inproc(refs, "child-1")
 
             meta = json.loads((repo / refs.binary_dir() / "binary_meta.json").read_text())

@@ -210,8 +210,9 @@ class DriverInTheBuildKeyTest(unittest.TestCase):
 class HostBuildFilesAreTheHostsTest(unittest.TestCase):
 
     def test_a_post_build_violation_ends_the_phase_without_a_generate_retry(self) -> None:
-        """C4. The program built; the stage then refuses a file the host wrote: a transport
-        failure, which no retry follows, whose reason survives the tail cut."""
+        """C4. The stage refuses a file the host wrote, before a compile whose failure would go
+        to Generate: a transport failure, which no retry follows, whose reason survives the tail
+        cut."""
         with tempfile.TemporaryDirectory() as tmp:
             n = site._Node(tmp)
             real = subprocess.run
@@ -227,9 +228,7 @@ class HostBuildFilesAreTheHostsTest(unittest.TestCase):
             with n.env(), mock.patch.object(subprocess, "run", run):
                 result = n.conductor._run_deterministic_substep(
                     n.refs, "build", None, "arid-1", {})
-            self.assertTrue(n.exe.is_file())
-            self.assertEqual(n.meta()["failure_category"], "host_build_files_invalid")
-            self.assertEqual(n.meta()["verification_status"], "fail")
+            self.assertFalse(n.exe.is_file())
             # A non-zero return code: `run_phase` fails closed on it and routes nothing.
             self.assertEqual(result.returncode, 1)
             self.assertIn("deterministic_build_error", result.stderr)

@@ -37,7 +37,8 @@ stands beside one that reads it TOGETHER with an array state the same operation 
 
 The host also EVALUATES each case's inputs (`evaluate_case_inputs` / `write_case_inputs`, issue
 #589 D2): the state extents from the bound dummies' `dims`, every `initial_state` entry and every
-`derived` entry, with the predicate grammar, into the case file the host-rendered driver reads.
+`derived` entry, with the predicate grammar; the case file the host-rendered driver reads
+holds those its `drive` block binds (`case_file_payloads`).
 
 The IR shape (`docs/workflow/phases/phase_01_test_contract.md` §`spec.ir.yaml` schema)::
 
@@ -4204,8 +4205,8 @@ def _all_ints_or_bools(value: Any) -> bool:
 
 
 def evaluate_case_inputs(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The host's evaluation of every case's inputs (issue #589 D2, SHAPE §4): case_id -> the
-    one flat JSON object the driver reads (`write_case_inputs`). For an IR with `drive`: the
+    """The host's evaluation of every case's inputs (issue #589 D2, SHAPE §4): case_id -> one
+    flat JSON object, of which the driver's file holds a part (`case_file_payloads`). For an IR with `drive`: the
     state extents from the bound dummies' `dims` (gate (c)), every `initial_state` and
     `derived` entry evaluated with the predicate grammar (gate (g)'s names), the bound host
     data's shapes, the loop scalars that are host data (`n_step` an integer >= 1; `dt` > 0 and

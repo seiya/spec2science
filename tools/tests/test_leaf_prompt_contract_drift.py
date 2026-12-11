@@ -1301,7 +1301,7 @@ PINNED: dict[str, str] = {
     "leaf-124": "2f8de87e173463064691202bb75b46d334fb0ef49a7dee80041e2242f1af0003",
     # leaf-125 (issue #816, W-2b): the runner-output contract names the `--cases` path by what it
     # is, a path whose directory holds the case files.
-    "leaf-125": "ad32592876908c99345ee0a2b012792daac59461c754d607290301ab91408a9b",
+    "leaf-125": "e5f9b8192b4988a651786ffa5fcf345c7a3eded4368d5dfd16799c6341d4dbde",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
