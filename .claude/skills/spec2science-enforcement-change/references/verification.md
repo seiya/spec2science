@@ -429,7 +429,7 @@ non-empty means a hunk was mis-assigned, and it says so immediately rather than 
 ## Doc size ceilings
 
 Docs that enter a leaf's context have ceiling tests — but only the ones in the `_CEILINGS` table
-below, which includes the four files of the test_contract phase contract (`phase_01_compile*.md`,
+below, which includes the four files of the test_contract phase contract (`phase_01_test_contract*.md`,
 issue #750 PR-3) and none of the other phase docs. **Check membership
 first**: editing a doc that is not in the table and running the command measures nothing.
 

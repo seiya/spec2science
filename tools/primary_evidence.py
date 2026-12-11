@@ -5371,6 +5371,8 @@ def _drive_kind_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
         if str(test.get("expected_outcome") or "").strip().lower() != "pass":
             continue
         tid = test["test_id"].strip()
+        # where the test's quantities are listed: a derived test is in no tests.md
+        line = "`quantities`" if test.get("origin") == "derived" else "tests.md `quantities` line"
         mine = [p for _i, p in own if p["test_id"].strip() == tid and _covers_test(p, test)]
         targets = [str(c).strip() for c in (test.get("target_cases") or [])]
         if block.loop is not None:
@@ -5381,14 +5383,14 @@ def _drive_kind_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
                          "cases whose <ref> is the closure counterpart of drive.loop.n_step: "
                          f"for this IR {_or_list(accepted)} (the zero-step closure), under "
                          f"`quantity: {ZERO_STEP_QUANTITY}`, the name each `pass` test of a "
-                         "`loop` node lists in its tests.md `quantities` line")
+                         f"`loop` node lists in its {line}")
             init_result = _init_result_state(block)
             if init_result is not None and not any(
                     is_flag_predicate_of(p, reads, f"initial.{init_result}", 1) for p in mine):
                 v.append(f"(l) test {tid!r} (pass) carries no predicate `expr: \"initial."
                          f"{init_result}\"`, `op: eq`, `value: 1`, `per_case: true` over all its "
                          f"target cases under `quantity: {init_result}`, the init result's own "
-                         "name its tests.md `quantities` line lists: drive.loop.n_step is a "
+                         f"name its {line} lists: drive.loop.n_step is a "
                          "scalar init writes, so the closure counts the steps against init's "
                          "own plan, which a refused init (result 0) planning 0 steps satisfies "
                          "with 0 - 0; the init result closes it")
@@ -5407,7 +5409,7 @@ def _drive_kind_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
                     v.append(f"(l) test {tid!r} (pass) carries no predicate `expr: "
                              f"\"final.{state}\"`, `op: eq`, `value: 1`, `per_case: true` over "
                              f"all its target cases under `quantity: {state}`, the result's own "
-                             "name its tests.md `quantities` line lists (the call's result, the "
+                             f"name its {line} lists (the call's result, the "
                              "zero-step closure of a one-call node)")
 
     # (n) the spatial axes and the layouts they derive (issue #610), appended: never a return

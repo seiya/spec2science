@@ -8,9 +8,15 @@ Everything else runs: the key computation, the seeds and prompts, the gates, the
 runs under the sandbox, the certification.
 
 The documents are `fixtures/fake_leaf/<spec_id>/`: `contract.yaml`, the sections
-`test_contract.generate` authors, and `bundle.json`, the codegen bundle of `generate.generate`
-(both of nodes the sample Project certified; the component's contract carries one derived test
-beside those of its tests.md). A reviewer passes.
+`test_contract.generate` authors, and `bundle.json`, the codegen bundle of `generate.generate`.
+They were taken from the sample Project's certified outputs of 2026-12-08, ids
+`harness-fortran-cpu_20261208_001` (bundle `src_20261208_004`) and
+`dynamics-shallow-water-source-2d-coriolis_20261208_001` (bundle `src_20261208_009`). The derived
+test of the Coriolis contract (test, case, predicate and guard-coverage line) is written by hand.
+To refresh one, copy the sections `contract.yaml` names out of a certified
+`sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take
+`sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,
+then write the derived test again. A reviewer passes.
 
 The `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
 nor the operator's login is needed or reached.

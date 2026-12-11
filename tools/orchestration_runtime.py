@@ -14558,10 +14558,11 @@ def main(argv: list[str] | None = None) -> int:
         "reserve-phase-root",
         description=(
             "Reserve an interface_id, ir_id or pipeline_id before the conductor creates the directory. "
-            "Writes a reservation marker only; does NOT create workspace/ir/ or "
-            "workspace/pipelines/ directories. "
-            "Use --step compile to reserve an ir_id; --step generate to reserve a pipeline_id. "
-            "Both reservations are typically needed before launching TestContract substeps, "
+            "Writes a reservation marker only; does NOT create workspace/interface/, "
+            "workspace/ir/ or workspace/pipelines/ directories. "
+            "Use --step compile to reserve an interface_id; --step test_contract to reserve an "
+            "ir_id; --step generate to reserve a pipeline_id. "
+            "All three are typically needed before launching TestContract substeps, "
             "because record-launch requires a valid pipeline_ref even for TestContract."
         ),
     )

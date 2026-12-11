@@ -6,7 +6,7 @@ version of the transformation that turns them into an output. The LLM half of th
 This module pins the REST:
 
 * `TEST_CONTRACT_INLINED_DOCUMENTS_VERSION` — the documents the test_contract pair is seeded IN FULL: the
-  four parts of the test_contract phase contract since issue #750 PR-3 split `phase_01_test_contract.md`
+  four parts of the test_contract phase contract since issue #750 PR-3 split `phase_01_compile.md`
   (the producer is seeded all four, the reviewer the IR schema and its own part); before it the
   one file, and the two IR examples until issue #737 (the `impl_defaults` schema was a member
   until R4-a PR-3, issue #284, which deleted it with the IR section). The prompt drift
@@ -681,7 +681,7 @@ def interface_tuple() -> dict[str, str]:
 
 
 PINNED_INTERFACE: dict[str, str] = {
-    "interface-1": "8e989dab64033e98e4c8a7130ea4ef38c2136f8048754fe98ff6cd69c3e916d4",
+    "interface-1": "b648a864f3a09301d811965e6490f8a0b78a7d4e63dfeae17c7e47c4576bb2de",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {
@@ -1227,13 +1227,13 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # compile-docs-42 (issue #726 change 2): the IR schema says a `derived` entry with no value
     # at its inputs is evaluated as 1 on a case only `xfail` tests target.
     # compile-docs-42 re-pinned in place by issue #771 (operator decision OQ-5 (a),
-    # 2026-12-05): `phase_01_test_contract.md` §Overview's tool-surface sentence names the producer's
-    # second operation, `run_script`, beside `check_ir`. No obligation on what a `TestContract` leaf
+    # 2026-12-05): `phase_01_compile.md` §Overview's tool-surface sentence names the producer's
+    # second operation, `run_script`, beside `check_ir`. No obligation on what a `Compile` leaf
     # writes is added, removed or changed, and no gate moved: the sentence is seeded to the
     # producer, whose launch prompt names the same two operations, and no reader of a certified
     # result reads it (the reviewer is seeded two other parts). A bump would re-derive every
-    # `TestContract` for a statement about the tool surface. (Measured by diffing
-    # `contract_documents_tuple()` against main 4bac82fb's: the `phase_contract_document` row
+    # `Compile` for a statement about the tool surface. (Measured by diffing
+    # `compile_documents_tuple()` against main 4bac82fb's: the `phase_contract_document` row
     # alone.) The digest `compile-docs-42` shipped with at 4bac82fb:
     "compile-docs-42@4bac82fb": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
     "compile-docs-42": "b90ca05469af7cc86bf33ad5ad3f331852263ea1ebd534222c3e46bf5157133c",
@@ -1741,7 +1741,7 @@ PINNED_RENDER: dict[str, str] = {
     "render-22@cfde9a2e": "bf48dafee8de7bd5f9068f80d7d175d39bed916e5c8a4140d9785b5734abdf8c",
     # render-22 re-pinned in place by issue #643 PR-5, behaviour-preserving:
     # `_interface_header_text` loses its rewrap of the renderer's `ValueError` as
-    # `interface_header_unrenderable` (WC2-70); the §5.1 published-surface pin at TestContract refuses
+    # `interface_header_unrenderable` (WC2-70); the §5.1 published-surface pin at Compile refuses
     # such an IR first, and the header text of every renderable IR is unchanged. (Measured by
     # diffing `render_tuple()` against main ed5b95e2's: that row and no other.) The digest
     # `render-22` shipped with at ed5b95e2:
@@ -1845,7 +1845,7 @@ PINNED_RENDER: dict[str, str] = {
     "render-23@f67159de": "e37f63785972d7c5175aa6e2ccedb6d8d6daed8472bca718c5cc306307f619b0",
     # render-23 re-pinned in place by issue #788 §2 PR-0: the `cuda_cpp` driver allocates an
     # array it zeroes (`zero_arrays`) at an extent floored at 0, as `allocate` gives the Fortran
-    # one, for a case only `xfail` tests target whose extent evaluates below 0, which TestContract
+    # one, for a case only `xfail` tests target whose extent evaluates below 0, which Compile
     # refused before this change. The rendered bytes move only for a driver with such an array:
     # of the 217 `cpp_gpu` runners under the two Projects' `workspace/pipelines/`, the only ones
     # that allocate one (`.assign(`) are the harness runners the leaf writes, which the host
@@ -1861,7 +1861,7 @@ PINNED_RENDER: dict[str, str] = {
     # render-23 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "render-23@20ab94c0": "e0fd6577c0030c46899a7c5b1406993b8becf8d9a39142ae416a31e4a6d54e2d",
-    "render-23": "08091e80597d94ba5ef9d49ad45642e6d85fd67d0f0a6e6ef46fff76b55d95a5",
+    "render-23": "f7fa4a518ac9cfd836e1d43e6da424499495efd33a34dac0bda97e1511111b0c",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2544,7 +2544,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-16 (issue #589, PR-3): `write_case_inputs` admits a zero extent on a case only `xfail`
     # tests target, and a dims token naming a scalar `derived` value.
     # Re-pinned for issue #610 PR-B1, NOT bumped: `primary_evidence.py` (a member) gains gate (n),
-    # which runs at `TestContract.static` and in the gate body, never inside `_evaluate_cases`, and
+    # which runs at `Compile.static` and in the gate body, never inside `_evaluate_cases`, and
     # reads `block.<axis>.first`, which the case evaluator skips. Method (taken at 51ae4f81,
     # re-taken at f205d406): `evaluate_case_inputs` over the same 19 IRs as `render-15`'s, as
     # they stand at 33eaeec8, by a `git archive 33eaeec8` tree, by this tree, and by this tree
@@ -2623,7 +2623,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # `tool_run_quality_checks` and `_run_command` lose argument refusals no caller reaches (the
     # conductor and the wrapper compose every argument), `_require_build_execute` its pre-check,
     # and `tools/primary_evidence.py` the case-file writer's case-id token refusal, which the
-    # TestContract gate (`_validate_case_ids`) applies to every IR that reaches Validate. A run's argv,
+    # Compile gate (`_validate_case_ids`) applies to every IR that reaches Validate. A run's argv,
     # its case files and its record do not move. (Measured by diffing `execute_tuple()` against
     # main 31dfcbf1's: those five rows and no other; review round 1 then corrected two
     # docstrings of `tools/remote_execution.py`.) The digest `execute-22` shipped with at
@@ -2641,11 +2641,11 @@ PINNED_EXECUTE: dict[str, str] = {
     # `execute-22` shipped with at ed5b95e2:
     "execute-22@ed5b95e2": "66ccc17eaea8853193d785e871de1a0d0680135518f123bd5ff0c634d1242e89",
     # execute-22 re-pinned in place by issue #643 PR-6, behaviour-preserving:
-    # `tools/primary_evidence.py` loses the evaluator's re-checks of TestContract-gated fields (U34),
+    # `tools/primary_evidence.py` loses the evaluator's re-checks of Compile-gated fields (U34),
     # its copies of runner_ir's reserved-name and procedure-function sets (U35), the retired
     # `source` key refusal (U36) and `comparand_evidence_sha256` with the `evidence` field it fed
     # (PE-021, no reader); `Conductor._shape_state_agreement` stops passing that field. On every
-    # IR the TestContract gate admits, the evaluator's records and the case payloads are identical
+    # IR the Compile gate admits, the evaluator's records and the case payloads are identical
     # (15,000 mutants, 2,292 gate-clean, against main efbf8454), and a shape with no capture
     # still ends `unevaluable`. (Measured by diffing `execute_tuple()` against main efbf8454's:
     # those two rows and no other.) The digest `execute-22` shipped with at efbf8454:
@@ -2781,7 +2781,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-25 re-pinned in place by issue #726 change 2 (issue #750 PR-5, decision OQ-4 (a)):
     # `tools/primary_evidence.py` `_evaluate_case` gives a `derived` entry with no finite value
     # `REFUSAL_STAND_IN` on a case only `xfail` tests target, where it raised before. Not bumped:
-    # an IR on which it raised could not pass `TestContract.static`, so no certified row executes
+    # an IR on which it raised could not pass `Compile.static`, so no certified row executes
     # differently; `evaluate_case_inputs` is byte-equal on every `spec.ir.yaml` of both States.
     # (`execute_tuple()` against main 5ea8e52a's: the `tools/primary_evidence.py` row and no
     # other.) The digest `execute-25` shipped with at 5ea8e52a:
@@ -2863,7 +2863,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-28 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "execute-28@20ab94c0": "e76d19ec9852a2a30a9aa6d8c22c732d94532eee59e23a6cdc2abf27ef758dae",
-    "execute-28": "183f9bd9d0ed8799a791c8856d1d7b2bce090af4c9f21c94dbe463666efbb3eb",
+    "execute-28": "9956d4b5819485d193e5fd2dfaf7c8ff47cecafa867174ac6efbce293d7cdf74",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -2895,9 +2895,9 @@ PINNED_VERDICT: dict[str, str] = {
     # record replaces `case`), `per_case` / `na_allowed` must be booleans, one dead check gone.
     # Re-pinned in round 3 (disclosure; comment / docstring wording only).
     # Re-pinned (issue #269), behaviour-preserving for this transformation: `_check_ref` gained
-    # the `checks.<id>.status` pin and `CHECK_REF_LEAF`; it runs at `--stage test_contract` only
+    # the `checks.<id>.status` pin and `CHECK_REF_LEAF`; it runs at `--stage compile` only
     # (its one production caller is `validate_predicate_schema` <- `_validate_test_predicates`
-    # <- the test_contract stage), and `evaluate_verdict` / `evaluate_predicate` / the `primary_evidence` module
+    # <- the compile stage), and `evaluate_verdict` / `evaluate_predicate` / the `primary_evidence` module
     # are byte-identical, so every run's `verdict.json` is unchanged. (The digest was taken
     # after the refusal's return statement was parenthesised for ruff ISC004 — the pin hashes
     # bytes, so a lint-only edit moves it; the first digest of this re-pin never landed.)
@@ -2905,11 +2905,11 @@ PINNED_VERDICT: dict[str, str] = {
     # instead of validating its stripped spelling (compile-stage only; the evaluator is
     # unchanged).
     # Re-pinned in round 1 (second): `_check_status_condition` pins a `checks` condition's op to
-    # `eq` and its value to `CHECK_STATUS_VALUES` at --stage test_contract; evaluator unchanged.
+    # `eq` and its value to `CHECK_STATUS_VALUES` at --stage compile; evaluator unchanged.
     # Re-pinned in round 2: the `verdict` arm gets the `checks` arm's tail pin and its two
     # fields' op / value pins; a per-case value map is judged leaf by leaf; `na_allowed` on a
     # status ref is refused; the ordered-op numeric rule stands down on a status ref. All at
-    # --stage test_contract; evaluator unchanged.
+    # --stage compile; evaluator unchanged.
     # Re-pinned in round 3: `verdict.failed_checks eq <list of declared ids>` admitted again
     # (origin/main admitted it; round 2 over-refused); comment wording. Evaluator unchanged.
     "verdict-3": "04832862db97fa774546f4689271e6d0e42b09e6f764e95d5adf6c236bcd7897",
@@ -2989,7 +2989,7 @@ PINNED_VERDICT: dict[str, str] = {
     # Re-pinned by issue #483 (not bumped): the primary schema gate refuses a predicate whose
     # state reads all sit inside a term constant by form (`effective_names`,
     # `_ConstantByFormPruner`, `_is_literal_zero` added; `validate_primary_predicate_schema`
-    # calls them; docstrings state it). A `--stage test_contract`-only edit: the source of
+    # calls them; docstrings state it). A `--stage compile`-only edit: the source of
     # `evaluate_primary_predicates`, `_eval_node`, `_call`, `_shape_compatible` and `_scalar`
     # is byte-identical to 146861b1's, and `predicate_reads_state` differs in its docstring
     # only, so no record's value moves. Measured by diffing `verdict_tuple()` against
@@ -3011,7 +3011,7 @@ PINNED_VERDICT: dict[str, str] = {
     # Re-pinned by issue #532 (not bumped): the primary schema gate resolves an own-case
     # `inputs.<path>` in the cases the predicate's scope evaluates it in (X under `case: X`)
     # rather than in every target case, as `_predicate_rank_violation` already ranked it. A
-    # `--stage test_contract`-only edit: `evaluate_primary_predicates` and the evaluator it calls are
+    # `--stage compile`-only edit: `evaluate_primary_predicates` and the evaluator it calls are
     # untouched, so no record's value moves. The shipped digest stays pinned.
     "verdict-10": "612e17b631d6b1e514a2dbda306a3b98557b5b592b59ca2a794d4d544025d3c0",
     # Issue #567: `cases_read` lists the cases a predicate VALUES — references from
@@ -3100,7 +3100,7 @@ PINNED_VERDICT: dict[str, str] = {
     # The digest `verdict-20` shipped with at 66d77304:
     "verdict-20@66d77304": "e6af2b212c11122f0ded2ed18dbefaf47671484f01b2a73081f8722180a24013",
     # verdict-20 re-pinned in place by issue #643 PR-1, behaviour-preserving: the member
-    # `tools/primary_evidence.py` loses the case-file writer's case-id token refusal (the TestContract
+    # `tools/primary_evidence.py` loses the case-file writer's case-id token refusal (the Compile
     # gate applies the same rule to every IR that reaches Validate); no verdict moves. (Measured
     # by diffing `verdict_tuple()` against main 31dfcbf1's: that row and no other.) The digest
     # `verdict-20` shipped with at 31dfcbf1:
@@ -3209,7 +3209,7 @@ PINNED_VERDICT: dict[str, str] = {
     "verdict-24@f67159de": "f559d27e709d5149311143958127bb74bb079d82afb42f380cab5a96f7a48b31",
     # verdict-24 re-pinned in place by issue #788 §2 PR-0, for the change its execute-27 entry
     # describes. The evaluator's only new reading is `coordinate_arrays` taking a count below 0
-    # as 0 cells on a case only `xfail` tests target, where it refused; the TestContract gate
+    # as 0 cells on a case only `xfail` tests target, where it refused; the Compile gate
     # refused such a count on every IR before this change (the same measurement), so no
     # certified IR's record moves.
     # Measured: over the 1011 IRs of `sample/workspace/ir/`, the SCALE Project's
@@ -3233,7 +3233,7 @@ PINNED_VERDICT: dict[str, str] = {
     # verdict-25 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "verdict-25@20ab94c0": "fa46594ef2add22bb7d46cedd24d31597dbbe1e0d61a68c696e2d67cd067b4a9",
-    "verdict-25": "0175dae525be6afe14a387fdea7c7e9c6977286572b7ae892afca033c7f7d2b3",
+    "verdict-25": "a62f9aefb859a8e03717127e7c7c545b1342a88ddd27030d7ae41264cf6c5ccb",
 }
 
 
@@ -3367,9 +3367,9 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     "tests_document": "input",
     "deps_document": "input",
     "profile_spec_document": "input",
-    "interface_document": "input",             # the compile output hash (`upstream.interface`)
+    "interface_document": "input",             # the compile output hash (`interface`)
     "dependency_graph_document": "input",      # the derived closure signature is hashed
-    "dependency_surface_document": "derived",  # each dependency's `public_api`, under `dep_interfaces`
+    "dependency_surface_document": "derived",  # each dependency's §5.1, hashed as `dependency_surface`
     "ir_document": "input",                    # the test_contract output hash
     "bundle_document": "same-phase",           # the producer's bundle (the reviewer's subject)
     "harness_capabilities": "input",           # `harness.manifest`

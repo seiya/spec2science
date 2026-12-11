@@ -62,7 +62,7 @@ from tools.structured_signatures import validate_symbol as _validate_symbol
 # --- §5.1 canonical interface block: stanza parsing + comparison atoms ---------------------------
 #
 # §5.1 gives the exact published surface as a fenced Fortran interface block. Two deterministic
-# gates consume it: the ``--stage test_contract`` gate cross-checks its symbol set against §5, and the
+# readers consume it: Compile cross-checks its symbol set against §5, and the
 # ``Generate.static`` gate pins the generated model source against each signature. Both erase every
 # non-semantic difference — inline comments, ``&`` continuations, case, and whitespace — so a
 # signature authored one way in §5.1 and formatted another way in the generated source still
@@ -70,8 +70,7 @@ from tools.structured_signatures import validate_symbol as _validate_symbol
 # source's PROCEDURES and DERIVED TYPES are compared in a currency of their own since issue #430 —
 # what each dummy and component is declared to be (`Entity`, `surface_drift`,
 # `type_layout_drift`, below `source_atoms`) — because two spellings of one declaration differ
-# by more than formatting; the atoms here remain the currency for the IR-vs-§5.1 comparisons and
-# the module parameters.
+# by more than formatting; the atoms here remain the currency for the module parameters.
 #
 # This layer used to live in ``tools/validate_pipeline_semantics.py``, and this module imported it
 # back out of the neutral core — a backend reaching into the neutral core for its own subject
@@ -410,7 +409,7 @@ def source_atoms(text: str) -> frozenset[str]:
     parameters outside the contract and each component §5.1 block calls the attribute immaterial
     (issue #363), so ``integer, parameter, public :: dp = real64`` and
     ``integer, parameter :: dp = real64`` are the same declaration here. ``stanza_atoms`` keeps the
-    attribute, because the IR-vs-§5.1 stanzas are compared with it (a generated procedure and a
+    attribute (a generated procedure and a
     generated type are compared by `surface_drift` / `type_layout_drift` since issue #430).
 
     The view a caller needs to ask "does this source declare X anywhere", which is how the §5.1

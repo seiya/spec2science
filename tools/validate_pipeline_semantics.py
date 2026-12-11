@@ -1690,7 +1690,7 @@ def _validate_component_generated_surface(
     if not isinstance(ir, dict):
         return
     # The kind is the CATALOG's (issue #589), by the spec_id the conductor's node_key carries;
-    # the IR's `meta.spec_kind` is the leaf's label (an exact match on it once let
+    # the IR's `meta.spec_kind` is not asked (an exact match on it once let
     # `"  component  "` skip this pin). A node_key naming a component the registry cannot
     # answer for is refused rather than skipped. Component-only, which is a decision rather than
     # a fact about callers: a `problem` member is called by a composing `problem` too (the system
@@ -1894,9 +1894,9 @@ def _read_dependency_graph_sidecar(repo_root: Path, ir_ref: str | None) -> dict[
 
     The derived dependency graph — ``all_nodes`` (each with ``topo_level``) and
     ``transitive_deps`` (each with ``via``) — is host-authored here by
-    ``workflow_conductor._write_dependency_graph`` at TestContract phase start; it no
-    longer lives in ``spec.ir.yaml.dependency`` (which keeps only the LLM-authored
-    ``node_key`` + ``direct_deps``). Returns the parsed dict, or ``None`` when
+    ``workflow_conductor._write_dependency_graph`` at Compile phase start and copied into
+    ``<ir_ref>`` at TestContract start; it no longer lives in ``spec.ir.yaml.dependency``
+    (which keeps only ``node_key`` + ``direct_deps``). Returns the parsed dict, or ``None`` when
     ``ir_ref`` is unusable, the sidecar is absent, or it is malformed. Callers that
     read ``all_nodes`` / ``transitive_deps`` merge this over the IR dependency block."""
     if not isinstance(ir_ref, str) or not ir_ref.startswith("workspace/"):
@@ -2400,13 +2400,13 @@ def _ir_section(document: dict[str, Any], section: str) -> dict[str, Any] | None
 
 
 def _is_readable_file(path: Path) -> bool:
-    """Total existence probe for an LLM-AUTHORED path.
+    """Total existence probe for a path an IR or a specification names.
 
     `Path.is_file()` is not total: it swallows only ENOENT / ENOTDIR / EBADF / ELOOP, so a ref that
     names an over-long path (ENAMETOOLONG) or one under an unsearchable directory (EACCES) RAISES
-    out of the probe itself. Every ref in `meta.source_refs` is authored by the test_contract leaf, and
-    the conductor turns a non-zero exit of this validator into the leaf's repair findings — so an
-    escaping OSError would reach it as a traceback naming no IR field. Any such path is simply "not
+    out of the probe itself. The conductor turns a non-zero exit of this validator into
+    a phase failure — so an escaping OSError would reach the reader as a traceback naming no IR
+    field. Any such path is simply "not
     a readable file", which the callers already report as an unresolvable ref.
     """
     try:
@@ -3146,8 +3146,8 @@ def _extract_controlled_spec_section(text: str, section_num: str) -> str | None:
     a block plainly present. This function is one level up and had the same defect for the same
     reason: a fenced line that happens to look like a numbered heading — `## 6. legacy note` as a
     YAML comment — ended §5 mid-fence, with the identical symptom, the identical message, and the
-    identical unrepairability, because `test_contract.generate` cannot edit `controlled_spec.md` and every
-    retry is byte-identical. Fixing only the inner scan fixed only the inner half.
+    identical unrepairability, because no leaf can edit `controlled_spec.md`: Compile, which reads
+    §5 now, stops the node for the operator. Fixing only the inner scan fixed only the inner half.
 
     A REAL following heading must still terminate the section, so the repair is fence STATE, not
     "stop looking": a heading outside a fence ends the section exactly as before. Corpus-zero today,
@@ -3190,8 +3190,8 @@ def _parse_public_api_from_controlled_spec(
     ``infrastructure`` node declares in its controlled_spec §5 ('Public API and
     compatibility' — the authoritative "the published operation_ids are exactly: ..."
     contract). An infrastructure node's whole purpose is to publish a reusable surface
-    that consuming physics nodes link against, so this parser feeds the deterministic
-    ``--stage test_contract`` gate that pins the IR's ``public_api`` to §5.
+    that consuming physics nodes link against, so this parser feeds Compile:
+    the interface it composes and its §5 ↔ §5.1 cross-check (`published_surface_violations`).
 
     Returns ``(operation_ids, type_ids)``. Every ``<spec_id>__X`` identifier appearing inside
     a backtick span in §5 is a published symbol; it is classified as a TYPE (not an operation)
@@ -3201,8 +3201,8 @@ def _parse_public_api_from_controlled_spec(
     ``type(<id>__X)`` all resolve to a type, and everything else to an operation. The phrase
     "derived type" (not bare "type") is required precisely so an op whose lead-in merely
     contains the substring "type" — "prototype", "typedef", "return type", a "type-generic"
-    parenthetical leaking from the previous op — is NOT misread as a type (a false TestContract
-    rejection the LLM could not repair, since the drift would be in the spec prose). Matching
+    parenthetical leaking from the previous op — is NOT misread as a type (a false Compile
+    failure, which only an edit of the spec prose would clear). Matching
     the identifier ANYWHERE in the span (not the whole token) means an op written with its
     signature — ```<id>__op(args)``` — is still captured, so a §5 authored in the §3 signature
     style does not silently drop ops (which would be a false-accept: the gate would miss the
@@ -3212,7 +3212,7 @@ def _parse_public_api_from_controlled_spec(
     classifies BOTH as types — but only over pure list separators (``,`` / ``and`` / ``or`` /
     ``/`` / whitespace), never across intervening prose, so a following op in the same sentence
     is not swept in. A published type introduced WITHOUT "derived type" / ``type(...)`` degrades
-    to op-classified — a fail-closed set mismatch (a visible TestContract fail), never a silent
+    to op-classified — a fail-closed set mismatch (a visible Compile fail), never a silent
     accept."""
     try:
         text = controlled_spec_path.read_text(encoding="utf-8", errors="ignore")
@@ -3259,8 +3259,8 @@ def _parse_public_api_from_controlled_spec(
 # --- R1/M3c-α: canonical interface block (§5.1) consumption ---
 #
 # §5.1 gives the exact published surface as a fenced, language-neutral structured block. Two
-# deterministic gates consume it: the ``--stage test_contract`` gate cross-checks its symbol set against
-# §5 and pins the IR to it, and the ``Generate.static`` gate pins the generated model source
+# deterministic readers consume it: Compile cross-checks its symbol set against §5 and composes the
+# interface from it, and the ``Generate.static`` gate pins the generated model source
 # against each signature. Both compare after a language backend renders the neutral form into
 # its own interface stanzas and normalizes away every non-semantic difference, so a signature
 # formatted one way in §5.1 and another way in the generated source still matches (and a genuine
@@ -3305,8 +3305,8 @@ def _extract_subsection_51(section5_body: str) -> str | None:
         # its own line inside the fence — indented or not, since `.strip()` removes the indent —
         # truncated the subsection mid-fence, so `_FENCED_BLOCK_RE` found no complete block and both
         # gates reported "§5.1 canonical interface block (a fenced code block) is missing" about a
-        # block plainly present. `test_contract.generate` cannot edit `controlled_spec.md`, so every retry
-        # failed identically and the node was uncertifiable until an operator deleted the comment.
+        # block plainly present. No leaf can edit `controlled_spec.md`, so the node was
+        # uncertifiable until an operator deleted the comment.
         # This branch makes §5.1 REQUIRED on every component, which newly multiplies that authoring
         # surface — zero occurrences in the corpus today is why it was never hit.
         if stripped.startswith("```"):
@@ -5294,7 +5294,8 @@ def _validate_harness_render_preconditions(
 #: unrecognised spelling rather than exempted from the surface gate.
 _CANONICAL_SPEC_KINDS = ("component", "infrastructure", "problem")
 
-#: The `spec_kind`s whose controlled_spec publishes an EXACT surface that `TestContract.static` pins:
+#: The `spec_kind`s whose controlled_spec publishes an EXACT surface, which Compile composes and
+#: `Generate.static` pins the source to:
 #: §5 published NAMES and §5.1 canonical signatures + module parameters. Every other kind's
 #: interface stays derived post-hoc from the certified source.
 #:
@@ -5325,8 +5326,8 @@ _SECTION5_FORM_HINT: dict[str, str] = {
 
 #: Where a node's `spec_kind` is read from (issue #589): the operator-authored registry, by
 #: `spec_id` alone — its own key, as `run_workflow.py` reads the kind at launch. Never the IR's
-#: `meta.spec_kind`, which the `test_contract.generate` leaf writes and which decides whether a
-#: node is held to `drive` and to the exact published surface.
+#: `meta.spec_kind`: the kind decides whether a node is held to `drive` and to the exact
+#: published surface.
 SPEC_CATALOG_REF = "spec/registry/spec_catalog.yaml"
 
 
@@ -5444,7 +5445,7 @@ def _section51_surface_violations(
     op_stanzas, type_stanzas, _prototypes, error = (
         _parse_canonical_interface_from_controlled_spec(cs_path, signatures))
     if error:
-        violations.append(f"{cs_path}: §5.1 {error} — the canonical interface block must fence "
+        violations.append(f"{cs_path}: {error} — the canonical interface block must fence "
                           "exactly the §5 published surface")
         return
     # Procedures and types only. A prototype (§5.1 `interfaces`) is not an operation a consumer
@@ -5598,7 +5599,7 @@ def _validate_generated_signatures(
         if pinned_by_key:
             violations.append(
                 f"{execution.pipeline_dir}: {kind_by_key} node's published signatures cannot be "
-                f"pinned at Generate.static ({reason}) — TestContract certified them, so this is "
+                f"pinned at Generate.static ({reason}) — Compile certified them, so this is "
                 "fail-closed")
 
     ir_dir = _ir_dir_for_execution(repo_root, execution)
@@ -5619,8 +5620,7 @@ def _validate_generated_signatures(
         return
     meta = ir.get("meta") if isinstance(ir.get("meta"), dict) else {}
     # The no-op decision reads the CATALOG's kind (issue #589), by the spec_id the conductor's
-    # node_key carries — never the IR's leaf-authored `meta.spec_kind`, which `TestContract.static`
-    # now holds equal to it. A registry that cannot answer, or answers a kind the node_key
+    # node_key carries — never the IR's `meta.spec_kind`. A registry that cannot answer, or answers a kind the node_key
     # contradicts, is fail-closed for a pinned node_key rather than a silent skip.
     # The spec_id is the node_key's; a node_key naming none (no `/` — the one shape in which
     # `_model_files_in_src_dir` returns several files) asks with the IR's `meta.spec_id`, so that
@@ -5643,7 +5643,7 @@ def _validate_generated_signatures(
             f"(expected one of {list(_EXACT_PUBLISHED_SURFACE_KINDS)})")
         return
     # Past this point the IR confirms a surface-publishing node, so a missing/unresolvable
-    # controlled_spec is fail-closed here too (TestContract certified it resolves).
+    # controlled_spec is fail-closed here too (Compile read it).
     source_refs = meta.get("source_refs") if isinstance(meta.get("source_refs"), dict) else {}
     cs_ref = source_refs.get("controlled_spec")
     if not isinstance(cs_ref, str) or not cs_ref.strip():
@@ -5673,7 +5673,7 @@ def _validate_generated_signatures(
         _parse_canonical_interface_from_controlled_spec(cs_path, signatures))
     if iface_err:
         violations.append(
-            f"{cs_path}: §5.1 canonical interface block {iface_err} — cannot pin the generated "
+            f"{cs_path}: {iface_err} — cannot pin the generated "
             "model signatures against it")
         return
 
@@ -5864,7 +5864,7 @@ def _validate_tests_and_predicates(
 
     # The drive gates, under the CATALOG's kind. No answer, and a kind no phase runs on, are
     # refused by `_validate_catalog_spec_kind` in the same stage, so nothing here falls back to
-    # the leaf's `meta.spec_kind` and no drive finding cascades onto that refusal.
+    # the IR's `meta.spec_kind` and no drive finding cascades onto that refusal.
     kind = _ir_catalog_spec_kind(repo_root, ir)
     if kind in _CANONICAL_SPEC_KINDS:
         for msg in drive_violations(ir, kind=kind):
@@ -6516,7 +6516,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
         required=True,
         help=(
-            "compile: validate IR directory only (spec.ir.yaml structure invariants). "
+            "test_contract: validate IR directory only (spec.ir.yaml structure invariants). "
             "post_generate / post_build: validate one pipeline source tree (requires --pipeline-root). "
             "post_execute: full validation, orchestration optional, verdict.json not yet "
             "required. "

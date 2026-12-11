@@ -252,9 +252,9 @@ WORKSHOP_PRODUCING_PAIRS: frozenset[tuple[str, str]] = frozenset({
 WORKSHOP_READING_PAIRS: frozenset[tuple[str, str]] = frozenset({
     ("test_contract", "verify"), ("generate", "verify")})
 
-#: The phases whose failure the `escalate` diagnostician may be launched for — the ones that
-#: launch a child agent (`orchestration_runtime.STEP_REQUIRED_CHILD_AGENT`, asserted equal by
-#: `test_workshop_launch`); spelled here because this module must not import the runtime.
+#: The phases whose failure the `escalate` diagnostician may be launched for — the keys of
+#: `orchestration_runtime.STEP_REQUIRED_CHILD_AGENT` but `compile`, whose failures are the
+#: operator's (asserted equal by `test_workshop_launch`); spelled here because this module must not import the runtime.
 DIAGNOSE_STEPS: frozenset[str] = frozenset({"test_contract", "generate", "build", "validate"})
 #: The diagnostician's substep token (`orchestration_runtime.DIAGNOSE_SUBSTEP`).
 DIAGNOSE_SUBSTEP = "diagnose"
