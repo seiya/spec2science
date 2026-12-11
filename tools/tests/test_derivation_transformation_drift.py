@@ -1229,7 +1229,7 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-42@4bac82fb": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
     "compile-docs-42": "b90ca05469af7cc86bf33ad5ad3f331852263ea1ebd534222c3e46bf5157133c",
     # compile-docs-43 (issue #816, W-1): the interface sections are the host's; derived tests.
-    "compile-docs-43": "c01275c87fec573ec98283165c131ff7c44796d592221998625cd5c322f1f6aa",
+    "compile-docs-43": "9df1312ba25998e78a79c53c608e62ade679482ed58224a0c0ccaf72d20d13ef",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

@@ -167,7 +167,7 @@ io_contract:
     # `comparand.final.<var>` — the same capture, in the same case, of another target's eligible run of this
     # node, which the host selects — by the tolerance and normaliser the judgment states. Its
     # `quantity` is the name tests.md gives the agreement and it is outside the `quantities` set; the --stage
-    # compile gate requires one under every test whose tests.md definition carries that sentence and refuses
+    # test_contract gate requires one under every test whose tests.md definition carries that sentence and refuses
     # one under any other test. No verdict evaluates it: the host's cross-target agreement does, and a
     # disagreement stops every target.
     - test_id: "<test_id>"                 # a tests.md test_id (⊆ the tests set)

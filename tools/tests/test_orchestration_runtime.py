@@ -11096,20 +11096,16 @@ class DependencyFactsRenderTests(unittest.TestCase):
                  "published_operations": ["member__step"], "source": "interface"},
             ])
         block = _build_dependency_facts(payload)
-        self.assertIn("AUTHORITATIVE op-name catalog", block)
-        self.assertIn("VERBATIM", block)
-        # The catalog names both called kinds (the system tier, Part 1), and the "author your
-        # own public_api" guidance holds for every node: a `problem` publishes `__step` since
-        # issue #589, so the clause that told a `profile`/`problem` node to omit it is gone.
+        # The catalog names both called kinds (the system tier, Part 1).
         self.assertIn("`component` or `problem`", block)
-        self.assertIn("author your OWN `public_api.published_operations`", block)
-        self.assertNotIn("OMITS `public_api`", block)
-        self.assertNotIn("IF YOUR node is a `component`", block)
+        # It is reference: the host composes `dependency` and `public_api`, and an authored one
+        # is refused, so the block asks for neither (issue #816).
+        for told in ("direct_deps", "published_operations", "author your", "gate", "§5"):
+            self.assertNotIn(told, block)
         self.assertIn("- component/flux@0.1.0: flux__compute_flux (source: interface)", block)
         self.assertIn("- problem/member@0.5.1: member__step (source: interface)", block)
-        # An unresolved dep points at its own §5, and its (empty) surface is not listed as real.
-        self.assertIn("component/bnd@0.1.0", block)
-        self.assertIn("surface unresolved", block)
+        # An unresolved dep points at `interface.yaml`; the leaf is given no spec of a dependency.
+        self.assertIn("- component/bnd@0.1.0: (ABI not available — `interface.yaml` lists", block)
 
     _RK_PUBLIC_API: ClassVar[dict] = {
         "module_parameters": [{"name": "dp", "value": "float64"}],
@@ -11165,9 +11161,9 @@ class DependencyFactsRenderTests(unittest.TestCase):
         self.assertEqual(list(abi), ["module_parameters", "interfaces", "signatures"])
 
     def test_compile_generate_renders_the_abi_under_a_resolved_entry_with_no_names(self) -> None:
-        # Round 1: a resolved entry whose name list is empty renders the "use §5" line, and the
+        # Round 1: a resolved entry whose name list is empty renders the no-names line, and the
         # ABI its `public_api` carries still goes under it — the reviewer reads the same file.
-        # Round 2: that line is not labelled `unresolved`, which the heading says carries no ABI.
+        # Round 2: that line is not the unresolved entry's, which carries no ABI.
         from tools.orchestration_runtime import _build_dependency_facts
 
         payload = dict(
@@ -11176,9 +11172,9 @@ class DependencyFactsRenderTests(unittest.TestCase):
                 {"node_key": "component/rk@0.1.0", "published_operations": [],
                  "source": "interface", "public_api": self._RK_PUBLIC_API}])
         block = _build_dependency_facts(payload)
-        self.assertIn("component/rk@0.1.0: (publishes no operation names", block)
+        self.assertIn("component/rk@0.1.0: (no operation names here", block)
         self.assertIn("its ABI follows)", block)
-        self.assertNotIn("surface unresolved", block)
+        self.assertNotIn("ABI not available", block)
         self.assertEqual(self._abi_blocks(block), [self._RK_PUBLIC_API])
 
     def test_an_empty_name_entry_without_an_abi_does_not_promise_one(self) -> None:
@@ -11190,7 +11186,7 @@ class DependencyFactsRenderTests(unittest.TestCase):
             dependency_surface=[
                 {"node_key": "component/e@0.1.0", "published_operations": [],
                  "source": "interface", "public_api": {}}]))
-        self.assertIn("component/e@0.1.0: (publishes no operation names", block)
+        self.assertIn("component/e@0.1.0: (no operation names here", block)
         self.assertNotIn("its ABI follows", block)
         self.assertEqual(self._abi_blocks(block), [])
 

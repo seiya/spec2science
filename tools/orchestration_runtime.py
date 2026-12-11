@@ -8231,43 +8231,31 @@ def _load_launch_prompt_templates() -> dict[str, str]:
 
 
 def _build_dependency_surface_facts(surface: Any) -> str:
-    """Render the L2 ``test_contract.generate`` dependency-surface catalog: for each direct dependency
-    the consumer calls (a ``component`` or a ``problem``), its published operation NAMES and, under each resolved one, a fenced YAML block
-    of its IR ``public_api`` ``module_parameters`` / ``interfaces`` / ``signatures`` (the keys the
-    entry carries; conductor-resolved into ``<ir_ref>/dependency_surface.json`` at compile-phase
-    start). The block is what lets a consumer's IR state a local procedure it passes to a
-    dependency's procedure-typed argument by the prototype its spec delegates to (issue #486).
-    This is the COMPILE view; at Generate a consumer is still shown the certified source
-    interface (``_published_operations_lines``), because that is what Build stages and links.
-
-    This is the authoring leaf's ONLY source of the real dependency op names. It must copy each
-    listed name VERBATIM into that dependency's ``direct_deps[].operations``; a name NOT in this
-    catalog is rejected by the deterministic L3 compile gate. For a dependency shown as
-    ``unresolved`` (its surface could not be resolved), the leaf uses the operation_id(s) that
-    dependency's controlled_spec §5 declares. Returns ``""`` when no surface was injected."""
+    """Render the ``test_contract.generate`` leaf's dependency facts: for each direct dependency
+    the consumer calls (a ``component`` or a ``problem``), its published operation NAMES and,
+    under each resolved one, a fenced YAML block of its interface's ``public_api``
+    ``module_parameters`` / ``interfaces`` / ``signatures`` (the keys the entry carries), from
+    ``dependency_surface.json``. The names are also in the node's own ``interface.yaml``; the
+    block is the one place this leaf reads a dependency's ABI, so a procedure its spec passes to
+    a dependency's procedure-typed argument follows the prototype (issue #486). At Generate a
+    consumer is shown the certified source interface instead (``_published_operations_lines``).
+    Returns ``""`` when no surface was injected."""
     if not isinstance(surface, list) or not surface:
         return ""
     lines = [
-        "**Published dependency operations (conductor-resolved from each direct dependency's "
-        "certified public API, `component` or `problem` — the AUTHORITATIVE op-name catalog):** "
-        "these are the ONLY valid operation names for your dependencies. Copy each listed name "
-        "VERBATIM into that dependency's `dependency.direct_deps[].operations`; a name NOT in this "
-        "catalog is rejected by a deterministic compile gate (never invent one). SEPARATELY, "
-        "author your OWN `public_api.published_operations` by transcribing YOUR controlled_spec "
-        "§5 operation_id(s) verbatim, AND its §5.1 signatures / module_parameters (a node pins "
-        "its full ABI, not only names). For a "
-        "dependency shown as `unresolved` below, use the operation_id(s) that dependency's "
-        "controlled_spec §5 declares, verbatim. Under each resolved dependency is its published "
-        "ABI, copied verbatim from its certified IR `public_api` (the §5.1 block that "
-        "dependency's own Compile composed): `signatures` (each published operation's argument "
-        "list, in neutral form), `interfaces` (the named procedure prototypes an argument with "
-        "`spec: {type: procedure, interface: <name>}` refers to) and `module_parameters` (the "
-        "kinds those signatures name). Where YOUR controlled_spec passes a procedure of this "
-        "node to such a procedure-typed argument, that prototype IS its argument contract: the "
-        "IR step that defines the procedure states its arguments by the prototype (type, kind, "
-        "rank, explicit shape, `intent`; the names are yours). Read them here; do not infer "
-        "them from prose, and do not declare a `TestContract fail` for their absence when they are "
-        "listed here.",
+        "**Published dependency operations (host-resolved from each direct dependency's "
+        "certified interface, `component` or `problem`):** reference. Each line lists the "
+        "operations one dependency publishes, the same names `interface.yaml` gives as that "
+        "dependency's `operations`; a name that is not listed does not exist. Under each resolved "
+        "dependency is its published ABI, copied verbatim from its interface's `public_api`: "
+        "`signatures` (each published operation's argument list, in neutral form), `interfaces` "
+        "(the named procedure prototypes an argument with `spec: {type: procedure, interface: "
+        "<name>}` refers to) and `module_parameters` (the kinds those signatures name). Where YOUR "
+        "controlled_spec passes a procedure of this node to such a procedure-typed argument, that "
+        "prototype IS the procedure's argument contract (type, kind, rank, explicit shape, "
+        "`intent`): whatever your document says of the procedure follows it. Read the prototypes "
+        "here; do not infer them from prose, and do not declare a `TestContract fail` for their "
+        "absence when they are listed here.",
     ]
     for entry in surface:
         if not isinstance(entry, dict):
@@ -8289,12 +8277,12 @@ def _build_dependency_surface_facts(surface: Any) -> str:
             if isinstance(pa, dict) else {})
         if source == "unresolved":
             lines.append(
-                f"- {node_key}: (surface unresolved — use the operation_id(s) this dependency's "
-                "controlled_spec §5 declares, verbatim)")
+                f"- {node_key}: (ABI not available — `interface.yaml` lists the operations "
+                "this dependency publishes)")
         elif not names:
             lines.append(
-                f"- {node_key}: (publishes no operation names — use the operation_id(s) this "
-                "dependency's controlled_spec §5 declares, verbatim"
+                f"- {node_key}: (no operation names here — `interface.yaml` lists the "
+                "operations this dependency publishes"
                 + ("; its ABI follows)" if block else ")"))
         else:
             lines.append(f"- {node_key}: {', '.join(names)} (source: {source})")
@@ -8320,10 +8308,8 @@ def _build_dependency_facts(request_payload: dict[str, Any]) -> str:
 
     For ``test_contract.generate`` the block is DIFFERENT: the consumer IR does not exist yet, so there
     is no ``resolved_dependencies``. Instead the conductor injects ``dependency_surface`` — the
-    L2 published-surface catalog of the node's direct dependencies a consumer calls
-    (``component`` and ``problem``) — and this renderer
-    formats that: op names (an AUTHORING input: the deterministic L3 gate rejects any dep
-    ``operations`` name not in it) and each dependency's ``public_api`` ABI block (issue #486).
+    published surface of the node's direct dependencies a consumer calls (``component`` and
+    ``problem``) — and `_build_dependency_surface_facts` formats that.
 
     Returns ``""`` for deterministic requests and when no dependency facts are present
     (a leaf node, or a phase the conductor does not inject them for).
