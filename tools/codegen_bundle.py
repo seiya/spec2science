@@ -1404,8 +1404,8 @@ def derive_build_graph(doc: Mapping[str, Any], *,
     members = optimization_unit_members(doc)
     files = [entry for entry in (doc.get("files") or []) if isinstance(entry, dict)]
 
-    # The closure is node_keys (`_dependency_closure_nodes`), NOT bare spec_ids. A bare id would derive an empty spec_id and emit a
-    # corrupt `staged:_model.f90` / `_model.o`; fail closed on a malformed entry instead.
+    # The closure is node_keys (`_dependency_closure_nodes`), NOT bare spec_ids. A bare id
+    # would derive an empty spec_id and emit a corrupt `staged:_model.f90` / `_model.o`; fail closed on a malformed entry instead.
     malformed = [nk for nk in dependency_closure if not _is_node_key(nk)]
     if malformed:
         raise RuntimeError(

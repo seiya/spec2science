@@ -1878,7 +1878,7 @@ PINNED_RENDER: dict[str, str] = {
     # by Build, the IR-shaped control-file writer is deleted, and the bundle-derived one loses a
     # comment line; no driver byte moves. The digest at f7576d7b:
     "render-23@f7576d7b": "f7fa4a518ac9cfd836e1d43e6da424499495efd33a34dac0bda97e1511111b0c",
-    "render-23": "5803843b8cd185debd0cb32f3369a711ea970dc437daa5e4020b2ea4ca7ff2c8",
+    "render-23": "0d860d9544f2ab63cb82d438e767fa4d3943b2f2de0e3188e6e58a4122c6a011",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2258,7 +2258,7 @@ PINNED_BUILD: dict[str, str] = {
     "build-6": "c7cd0cd4a58f98a7210eafa93298ac56e1845bf9096366b4eb9ba219a6645914",
     # build-7 (issue #816, W-2b): Build compiles `binary/<binary_id>/src`, a copy of the source with
     # the driver and the control file the host writes there.
-    "build-7": "0cbb2da528ffa99f0593c1e1df1ed7012d7dc13b2db55d00a01c196ece9d891c",
+    "build-7": "5bec5fcf529043f65a4019798ec3f2c8fec54ef0213fa766f4bc4847473b9eb9",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",

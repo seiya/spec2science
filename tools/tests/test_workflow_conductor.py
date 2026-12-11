@@ -17072,6 +17072,9 @@ class DeterministicBuildTest(unittest.TestCase):
                     self.assertEqual(args["env"], _HOST_RUN_BASE_ENV)
                     self.assertEqual(args["sandbox_argv_prefix"][-3:],
                                      ["--chdir", str(src), "--"])
+                    # The audit stays beside the certified source, not in the build tree.
+                    self.assertEqual(args["command_log_path"], str(
+                        repo / refs.source_dir() / "src" / "command_log.jsonl"))
 
     def test_a_run_is_bound_the_install_roots_of_its_compiler_and_launcher(self) -> None:
         """Issue #764: `_host_run_roots` binds the install root of the compiler the control
@@ -19980,6 +19983,36 @@ class DeterministicSyntaxTest(unittest.TestCase):
         src.mkdir(parents=True, exist_ok=True)
         for name in ("adv1d_model.f90", "adv1d_helper.f90", "adv1d_runner.f90"):
             (src / name).write_text(f"! {name}\n", encoding="utf-8")
+
+    def test_the_syntax_stage_checks_the_driver_the_host_would_build(self) -> None:
+        """Issue #816 W-2b: the source holds no driver, and a model the driver cannot call is
+        still found before Build. A driver the source carries (one certified earlier) is
+        replaced by the host's."""
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            refs = self._m3c_refs()
+            self._seed_m3c(repo, refs)
+            c = self._conductor(repo)
+            c._stage_dependency_sources = lambda r, d, **kw: []  # type: ignore[assignment]
+            c._dependency_closure_nodes = lambda r: []  # type: ignore[assignment]
+            seen: list[str] = []
+
+            def fake(args):
+                path = Path(args["project_dir"]) / "adv1d_runner.f90"
+                if path.exists():
+                    seen.append(path.read_text())
+                return {"ok": True, "return_code": 0, "command_id": "sid",
+                        "compiler": args["compiler"], "compiler_version": "GNU Fortran 13",
+                        "skipped": False}
+
+            with self._patch_syntax(fake), mock.patch(
+                    "tools.host_render.node_runner_text", return_value="! the host's\n"):
+                out = c._gate_syntax_check(refs, "child-1")
+            self.assertEqual(out["status"], "pass")
+            self.assertTrue(seen)
+            self.assertEqual(set(seen), {"! the host's\n"})
 
     def _failing_whole_stage_syntax(self):
         """A compiler stand-in: the main stage fails at a runner line, and the canary and the
