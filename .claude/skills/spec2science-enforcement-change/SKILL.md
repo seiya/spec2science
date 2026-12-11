@@ -125,6 +125,13 @@ a fail-open that way, on the strength of **one** compiler probe).
   import the importer at startup and run `python3 -c "import <entry>, sys; print('<module>' in
   sys.modules)"` at both revisions.** Episode: `references/judgment-episodes.md` §Rule 1-b
   (issue #444)
+- **Renaming X to Y and giving the name X to something NEW takes the new X out of every sweep.**
+  Issue #816 W-1 renamed the LLM phase `compile` to `test_contract` and added a host-only
+  `compile` in front of it. The rename rewrote every `for phase in (...)` row to the new name,
+  so the certification, key, revocation and readiness sweeps asked the new phase nothing, and
+  the suite stayed green until the disclosure round. **Rule: after such a rename, list the rows
+  that enumerate the family and say for each whether the new member has the property; add it
+  where it does.** Prefer deriving the list from the code's own phase tuple
 - **Deleting a step as REDUNDANT "because its caller always did it first" is a claim about every
   CALLER — the ones a later fix adds included — and the fix that adds one will not re-read it.**
   Issue #534 PR-J3-b removed an HTTP history drop from `after_transport` because a mutation sweep
