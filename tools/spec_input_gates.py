@@ -11,7 +11,7 @@ every target the node may later be built for shares, so the bound is the one no 
 language would refuse.
 
 What makes these SPEC-INPUT rather than compile gates: each one is a defect of the node's
-identity, which a Compile re-author cannot repair. Routing an unrepairable defect into a
+identity, which a TestContract re-author cannot repair. Routing an unrepairable defect into a
 warm-resume retry only spins, so they are captured here — before any phase runs — and the later
 gates keep their own copies only as defense-in-depth backstops.
 
@@ -84,9 +84,9 @@ def spec_id_length_violation(spec_id: Any) -> str | None:
     ``None``. The per-node symbols generated from a spec_id append a role suffix to it, so an
     over-long spec_id breaches the implementation language's identifier limit; on a
     harness-backed M3c node the host-rendered runner additionally fail-closes at render time (a
-    workflow-kill a compile.generate re-author cannot repair — the spec_id is node IDENTITY, not
+    workflow-kill a test_contract.generate re-author cannot repair — the spec_id is node IDENTITY, not
     authored IR content). This helper is the canonical *spec-input* capture point for exactly
-    that identity precondition, which the compile.static hoist deliberately excludes: bounding
+    that identity precondition, which the test_contract.static hoist deliberately excludes: bounding
     here — before any phase runs — turns an unrepairable late render-kill into an early, clear
     rejection. The renderer keeps the same bound as a defense-in-depth backstop."""
     sid = spec_id.strip() if isinstance(spec_id, str) else ""
@@ -109,13 +109,13 @@ def infra_dep_declared_violation(infra_dep_count: int) -> str | None:
     to every non-``infrastructure`` node's closure for that target
     (``target_profile.target_harness_entries``). A harness declared in ``deps.yaml`` would
     pin one target's harness into a spec that is meant to be built for any target, and would put
-    it into the target-free Compile closure — so a declaration is refused rather than read.
+    it into the target-free TestContract closure — so a declaration is refused rather than read.
 
     Until R4-a PR-3 this was the opposite rule — exactly one ``infrastructure`` entry on every
     spec that builds, none on an ``infrastructure`` or ``profile`` spec — which is the decision
     this reverses (``docs/SPEC.md`` req. 9). Being kind-agnostic, it needs no ``spec_kind``: the
     exemption the old rule read off the catalog has no subject any more. Like the ``spec_id``
-    bound it is a node-IDENTITY defect a Compile re-author cannot repair, so it is captured at
+    bound it is a node-IDENTITY defect a TestContract re-author cannot repair, so it is captured at
     spec-input, before any phase runs."""
     if infra_dep_count == 0:
         return None
@@ -136,7 +136,7 @@ def problem_dep_on_non_problem_violation(declaring_kind: Any, problem_dep_count:
     obtain the kind from the catalog passes ``None``, and a declaration is then refused rather
     than admitted on a self-declared value. A ``component`` that reached the composition gates
     would meet gates that assume its dependencies are components. Like the other spec-input
-    bounds this is a node-IDENTITY defect a Compile re-author cannot repair."""
+    bounds this is a node-IDENTITY defect a TestContract re-author cannot repair."""
     if problem_dep_count == 0:
         return None
     if isinstance(declaring_kind, str) and declaring_kind.strip() == "problem":
@@ -163,8 +163,8 @@ def problem_procedure_names(repo_root: Path, spec_ref: Any) -> tuple[set[str] | 
     (one polarity).
 
     It reads the spec file, which no leaf writes and which
-    ``orchestration_runtime._published_surface`` hashes for the compile key, with the same
-    section helpers; it does not need a certified compile output. ``module_parameters``,
+    ``orchestration_runtime._published_surface`` hashes for the test_contract key, with the same
+    section helpers; it does not need a certified test_contract output. ``module_parameters``,
     ``types`` and ``interfaces`` are not counted: a value-pinned constant, a declaration and a
     prototype hold no state.
 

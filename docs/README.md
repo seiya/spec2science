@@ -8,7 +8,7 @@ This document set is organized so that "the reading order = the way to proceed".
 3. `TESTS.md` (format and required items for `tests`)
 4. `PHYSICAL_VALIDATION.md` (requirements for physical-validity judgment)
 5. `GLOSSARY.md` (`Artifacts` / `terms`)
-6. `WORKFLOW.md` (entry point for the 5-phase `Spec → Compile → Generate → Build → Validate`; the body is split into `workflow/WORKFLOW_CORE.md` and `workflow/phases/`)
+6. `WORKFLOW.md` (entry point for the 6-phase `Spec → Compile → TestContract → Generate → Build → Validate`; the body is split into `workflow/WORKFLOW_CORE.md` and `workflow/phases/`)
 7. `ORCHESTRATION.md` (execution conventions for the conductor and the leaves it launches)
 8. `RUNBOOK.md` (minimal operational procedures for running trials)
 9. `IMPL_PLAN_SPEC.md` (the target profile and the lowering plan: the required fields of `spec/targets/<target_id>.yaml`, and the lowering choices the CodegenBundle's `target_lowering_plan` holds)

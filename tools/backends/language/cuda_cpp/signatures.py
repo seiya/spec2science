@@ -33,7 +33,7 @@ type, because a view's extents are run-time values, so they are not pinned here.
 length is likewise not part of the type (`std::string` carries its own). A default kind is `float`
 for `real` and `int` for `integer`, and a named kind must be a float-valued module parameter (the
 only kind that is a C++ type). A `logical` with a kind has no C++ lowering and is refused
-(`SignatureParseError`), as is a name that is a C++ keyword; the target-free Compile gate renders
+(`SignatureParseError`), as is a name that is a C++ keyword; the target-free Compile renders
 every §5.1 in every language that declares `signatures`, so those are the only §5.1 shapes this
 lowering makes Compile refuse.
 

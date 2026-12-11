@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The host verdict (issue #582): a test's status is its `expected_outcome` when every predicate
 record of the test holds, else `fail`, and `evaluate_verdict` re-checks on the records what the
-Compile gate states. Records here are hand-built, and `test_primary_evidence` drives the same
+TestContract gate states. Records here are hand-built, and `test_primary_evidence` drives the same
 function over records the evaluator produced from real captures."""
 from __future__ import annotations
 
@@ -232,7 +232,7 @@ class ScalarPairingTest(unittest.TestCase):
     def test_a_cross_target_record_asks_for_no_pair(self) -> None:
         """R1-2: a cross-target record (an evaluated one is refused elsewhere, so the
         `no_comparand` placeholder) that reads a one-call scalar alone takes no part, as the
-        Compile gate reads only the predicates that are not cross-target; an own record that
+        TestContract gate reads only the predicates that are not cross-target; an own record that
         reads it alone still raises."""
         cross = {**CrossTargetTest.PLACEHOLDER, "quantity": "agree", "scalar_pairing": self.ALONE}
         self.assertEqual(self._verdict(_rec(), cross)["self_verdict"], "pass")

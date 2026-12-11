@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Z1 (issue #168): the `compile.generate` producer and `compile.verify` reviewer.
+"""Z1 (issue #168): the `test_contract.generate` producer and `test_contract.verify` reviewer.
 
 Covers the host side of the compile channel across `tools/workflow_conductor.py` (the two
 context builders, the IR-document shape validator, the host writers, the routing tables and the
@@ -30,6 +30,7 @@ import yaml
 import tools.llm_config as lc
 import tools.orchestration_runtime as ort
 import tools.workflow_conductor as wc
+from tools import interface_contract
 from tools.backends import registry as backend_registry
 from tools.framework_root import FRAMEWORK_ROOT as REAL_FRAMEWORK_ROOT
 from tools.tests.framework_fixture import FRAMEWORK_DOCUMENTS, scratch_framework_root
@@ -53,11 +54,11 @@ _PROBLEM_SPEC_PATH = "spec/problem/dynamics/shallow_water/shallow_water2d"
 
 def _write_compile_node(repo: Path, *, kind: str = "component", profile: bool = False,
                         stage_ir: bool = False) -> wc.NodeRefs:
-    """Stage what a Compile phase finds on disk: the spec's three documents, a catalog entry,
-    and the two host-authored sidecars `run_phase` writes before `compile.generate` runs.
+    """Stage what a TestContract phase finds on disk: the spec's three documents, a catalog entry,
+    and the two host-authored sidecars `run_phase` writes before `test_contract.generate` runs.
 
     Deliberately NOT `test_leaf_producer._write_node`, which stages a lowered IR and a
-    rendered runner: at `compile.generate` time neither exists, and a fixture that provided them
+    rendered runner: at `test_contract.generate` time neither exists, and a fixture that provided them
     would let a context builder read an artifact production cannot have.
     """
     node = _NODE if kind == "component" else _PROBLEM_NODE
@@ -109,7 +110,11 @@ def _write_compile_node(repo: Path, *, kind: str = "component", profile: bool = 
                                       sort_keys=False), encoding="utf-8")
 
     refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=node, spec_path=spec_path, ir_id=_IR_ID,
-                       pipeline_id="p_20260907_001")
+                       pipeline_id="p_20260907_001", interface_id="i_20260907_001")
+    interface_path = repo / refs.interface_ref / "interface.yaml"
+    interface_path.parent.mkdir(parents=True, exist_ok=True)
+    interface_path.write_text(interface_contract.interface_text(_interface(node, kind)),
+                              encoding="utf-8")
     ir_dir = repo / refs.ir_ref
     ir_dir.mkdir(parents=True, exist_ok=True)
     # `profiles` is the sidecar key the host writes for the adopted-profile record (issue
@@ -130,30 +135,32 @@ def _write_compile_node(repo: Path, *, kind: str = "component", profile: bool = 
                     "consumer_node_key": node,
                     "dependencies": [{
                         "node_key": node, "published_operations": [f"{spec_id}__apply"],
-                        "source": "ir_public_api",
-                        # Issue #486: a resolved entry carries the dep IR's ABI keys.
+                        "source": "interface",
+                        # Issue #486: a resolved entry carries the dep's ABI keys.
                         "public_api": {"interfaces": [{"name": f"{spec_id}_rhs", "signature": {
                             "kind": "subroutine", "name": f"{spec_id}_rhs", "args": []}}]}}]},
                    indent=2),
         encoding="utf-8")
     if stage_ir:
-        (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(_valid_ir(kind), sort_keys=False),
-                                             encoding="utf-8")
+        (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(
+            interface_contract.merge_ir(_interface(node, kind), _valid_ir()), sort_keys=False),
+            encoding="utf-8")
     assert safe in refs.ir_ref
     return refs
 
 
-def _valid_ir(kind: str = "component") -> dict:
-    ir: dict = {
-        "schema_version": "1.0",
-        "meta": {"spec_id": _SPEC_ID, "spec_kind": kind},
-        "case": {"test_case_set": []},
-        "io_contract": {},
-        "dependency": {"node_key": _NODE, "direct_deps": []},
+def _interface(node: str = _NODE, kind: str = "component") -> dict:
+    """The sections of the IR the host composes."""
+    return {
+        "meta": {"node_key": node, "spec_id": _SPEC_ID, "spec_kind": kind},
+        "dependency": {"node_key": node, "direct_deps": []},
+        "public_api": {"published_operations": [{"operation_id": f"{_SPEC_ID}__apply"}]},
     }
-    if kind in ("problem", "component", "infrastructure"):
-        ir["public_api"] = {"published_operations": [{"operation_id": f"{_SPEC_ID}__apply"}]}
-    return ir
+
+
+def _valid_ir() -> dict:
+    """The sections of the IR the author writes."""
+    return {"schema_version": "1.0", "case": {"test_case_set": []}, "io_contract": {}}
 
 
 def _doc(ir: dict | None = None) -> dict:
@@ -183,7 +190,7 @@ def _part(test_id: str = _TEST_ID) -> dict:
 
 def _assembled_ir(*test_ids: str) -> dict:
     """`_valid_ir()` as a WHOLE IR: each test's verification entries in the order given, in
-    `io_contract`'s schema order (`tests`, then `predicates`). The document a `compile.generate` leaf writes as `spec.ir.yaml`."""
+    `io_contract`'s schema order (`tests`, then `predicates`). The document a `test_contract.generate` leaf writes as `spec.ir.yaml`."""
     ir = _valid_ir()
     parts = [_entries(t) for t in (test_ids or (_TEST_ID,))]
     ir["io_contract"] = {
@@ -208,7 +215,7 @@ def _defective() -> dict:
 
 def _declared(input_name: str = "tests", where: str = "§6",
               what: str = "declares no test_id") -> dict:
-    """A well-formed `Compile fail` declaration, and the reason the host records for it."""
+    """A well-formed `TestContract fail` declaration, and the reason the host records for it."""
     return {"ir": None, "compile_fail": {"input": input_name, "where": where, "what": what}}
 
 
@@ -261,11 +268,11 @@ class PureCompileContextTests(_Fixture):
         table declares but the builder omits fails the launch validator."""
         c = self.conductor()
         self.assertEqual(
-            set(c._build_leaf_compile_context(self.refs)),
-            set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]))
+            set(c._build_leaf_test_contract_context(self.refs)),
+            set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")]))
         self.assertEqual(
-            set(c._build_leaf_compile_verify_context(self.refs)),
-            set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "verify")]))
+            set(c._build_leaf_test_contract_verify_context(self.refs)),
+            set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "verify")]))
 
     def test_a_missing_node_artifact_fails_closed_before_any_launch(self) -> None:
         """NOT a `""` degradation (the generate builders had one until issue #467), and the
@@ -288,7 +295,7 @@ class PureCompileContextTests(_Fixture):
                 _write_compile_node(self.repo, kind=self.KIND)
                 (self.repo / self.refs.spec_path / artifact).unlink()
                 c = self.conductor(_envelope(_doc()))
-                outcome = c.run_substep(self.refs, "compile", "generate")
+                outcome = c.run_substep(self.refs, "test_contract", "generate")
                 self.assertEqual(outcome.status, "fail")
                 self.assertEqual(outcome.infra_error[0], "pure_context_assembly_failed")
                 self.assertIn(marker, outcome.infra_error[1])
@@ -303,22 +310,24 @@ class PureCompileContextTests(_Fixture):
             "controlled_spec_document": "{spec}/controlled_spec.md",
             "tests_document": "{spec}/tests.md",
             "deps_document": "{spec}/deps.yaml",
+            "interface_document": "{interface}/interface.yaml",
             "dependency_graph_document": "{ir}/dependency_graph.json",
             # The four parts of the phase contract (issue #750 PR-3): the producer is seeded all.
-            "phase_contract_document": "docs/workflow/phases/phase_01_compile.md",
-            "ir_schema_document": "docs/workflow/phases/phase_01_compile_ir_schema.md",
-            "compile_gates_document": "docs/workflow/phases/phase_01_compile_gates.md",
-            "compile_verify_contract_document": "docs/workflow/phases/phase_01_compile_verify.md",
+            "phase_contract_document": "docs/workflow/phases/phase_01_test_contract.md",
+            "ir_schema_document": "docs/workflow/phases/phase_01_test_contract_ir_schema.md",
+            "test_contract_gates_document": "docs/workflow/phases/phase_01_test_contract_gates.md",
+            "test_contract_verify_contract_document": "docs/workflow/phases/phase_01_test_contract_verify.md",
         },
         "verify": {
             "controlled_spec_document": "{spec}/controlled_spec.md",
             "tests_document": "{spec}/tests.md",
             "deps_document": "{spec}/deps.yaml",
+            "interface_document": "{interface}/interface.yaml",
             "ir_document": "{ir}/spec.ir.yaml",
             "dependency_surface_document": "{ir}/dependency_surface.json",
             # Two of the four parts (issue #750 PR-3): the IR schema and the reviewer's own part.
-            "ir_schema_document": "docs/workflow/phases/phase_01_compile_ir_schema.md",
-            "compile_verify_contract_document": "docs/workflow/phases/phase_01_compile_verify.md",
+            "ir_schema_document": "docs/workflow/phases/phase_01_test_contract_ir_schema.md",
+            "test_contract_verify_contract_document": "docs/workflow/phases/phase_01_test_contract_verify.md",
         },
     }
 
@@ -340,7 +349,8 @@ class PureCompileContextTests(_Fixture):
             for key, template in sources.items():
                 with self.subTest(builder=substep, key=key):
                     _write_compile_node(self.repo, kind=self.KIND, stage_ir=True)
-                    rel = template.format(spec=self.refs.spec_path, ir=self.refs.ir_ref)
+                    rel = template.format(spec=self.refs.spec_path, ir=self.refs.ir_ref,
+                                          interface=self.refs.interface_ref)
                     # A framework document is read under FRAMEWORK_ROOT (issue #705), so it is
                     # removed from a scratch framework root; every other file from the Project.
                     root = (scratch_framework_root(self) if rel in FRAMEWORK_DOCUMENTS
@@ -365,26 +375,26 @@ class PureCompileContextTests(_Fixture):
         """Set identity between the table above and the contract, with the derived key named
         explicitly — so a new key is either given a file row or a deliberate exemption, and
         never silently neither."""
-        derived = {"generate": {"profile_spec_document"}, "verify": set()}
+        derived = {"generate": {"profile_spec_document"}, "verify": {"profile_spec_document"}}
         for substep, sources in self._KEY_SOURCE.items():
             with self.subTest(builder=substep):
                 self.assertEqual(
                     set(sources) | derived[substep],
-                    set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", substep)]))
+                    set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", substep)]))
 
     def test_the_derived_keys_are_non_empty_by_construction(self) -> None:
         """The key with no file: `profile_spec_document` returns the host's fixed sentence when
         the node declares no profile, and a named line when the catalog cannot resolve one — so
         it has no path that yields `""`."""
         c = self.conductor()
-        ctx = c._build_leaf_compile_context(self.refs)
+        ctx = c._build_leaf_test_contract_context(self.refs)
         self.assertEqual(ctx["profile_spec_document"],
                          wc.Conductor._LEAF_PROFILE_ABSENT_DOCUMENT)
 
     def _build(self, substep: str):
         c = self.conductor()
-        return (c._build_leaf_compile_context if substep == "generate"
-                else c._build_leaf_compile_verify_context)
+        return (c._build_leaf_test_contract_context if substep == "generate"
+                else c._build_leaf_test_contract_verify_context)
 
     def test_the_operator_sees_the_filename_the_raise_names(self) -> None:
         """The whole chain, driven end to end: a missing repository document -> the raise ->
@@ -399,7 +409,7 @@ class PureCompileContextTests(_Fixture):
         """
         (self.repo / self.refs.spec_path / "controlled_spec.md").unlink()
         c = self.conductor(_envelope(_doc()))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         tag, detail = outcome.infra_error
         self.assertEqual(tag, "pure_context_assembly_failed")
         # `_leaf_assembly_detail`: the message already names its reason, so the class is dropped.
@@ -425,7 +435,7 @@ class PureCompileContextTests(_Fixture):
         events: list = []
         c.emit = (  # type: ignore[assignment]
             lambda ev, _sink=events, **f: _sink.append((ev, f)))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         detail = [f["detail"] for e, f in events if e == "pure_context_assembly_failed"][0]
         self.assertGreater(wc._LEAF_ASSEMBLY_EVENT_DETAIL_MAX_CHARS,
                            wc._PHASE_REASON_DETAIL_MAX_CHARS,
@@ -440,13 +450,13 @@ class PureCompileContextTests(_Fixture):
         """A document the leaf cannot repair is a fail_closed BEFORE any launch. Driven through
         `run_substep` rather than the builder, so what is pinned is the recovery, not the raise."""
         for rel, marker in (
-            (ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"], "pure_phase_contract_document_missing"),
-            ("docs/workflow/phases/phase_01_compile_ir_schema.md",
+            (ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"], "pure_phase_contract_document_missing"),
+            ("docs/workflow/phases/phase_01_test_contract_ir_schema.md",
              "pure_ir_schema_document_missing"),
-            ("docs/workflow/phases/phase_01_compile_gates.md",
-             "pure_compile_gates_document_missing"),
-            ("docs/workflow/phases/phase_01_compile_verify.md",
-             "pure_compile_verify_contract_document_missing"),
+            ("docs/workflow/phases/phase_01_test_contract_gates.md",
+             "pure_test_contract_gates_document_missing"),
+            ("docs/workflow/phases/phase_01_test_contract_verify.md",
+             "pure_test_contract_verify_contract_document_missing"),
             (f"{self.refs.ir_ref}/dependency_graph.json",
              "pure_dependency_graph_document_missing"),
         ):
@@ -458,7 +468,7 @@ class PureCompileContextTests(_Fixture):
                 events: list = []
                 c.emit = (  # type: ignore[assignment]
                     lambda ev, _sink=events, **f: _sink.append((ev, f)))
-                outcome = c.run_substep(self.refs, "compile", "generate")
+                outcome = c.run_substep(self.refs, "test_contract", "generate")
                 self.assertEqual(outcome.status, "fail")
                 self.assertEqual(outcome.infra_error[0], "pure_context_assembly_failed")
                 self.assertIn(marker, outcome.infra_error[1])
@@ -467,7 +477,7 @@ class PureCompileContextTests(_Fixture):
 
     def test_a_node_with_no_profile_dependency_gets_the_host_sentence(self) -> None:
         c = self.conductor()
-        ctx = c._build_leaf_compile_context(self.refs)
+        ctx = c._build_leaf_test_contract_context(self.refs)
         self.assertEqual(ctx["profile_spec_document"],
                          wc.Conductor._LEAF_PROFILE_ABSENT_DOCUMENT)
 
@@ -495,7 +505,7 @@ class PureCompileContextTests(_Fixture):
         probes = sorted(tokens - english_words)
         self.assertTrue(probes, "every backend id was excluded; this observes nothing")
         tpl_dir = Path(ort.__file__).resolve().parent / "prompt_templates"
-        for name in ("workshop_compile_generate.txt", "workshop_compile_verify.txt"):
+        for name in ("workshop_test_contract_generate.txt", "workshop_test_contract_verify.txt"):
             text = (tpl_dir / name).read_text(encoding="utf-8")
             for token in probes:
                 with self.subTest(template=name, token=token):
@@ -505,7 +515,7 @@ class PureCompileContextTests(_Fixture):
         (self.repo / self.refs.ir_ref / "spec.ir.yaml").write_text(
             yaml.safe_dump(_valid_ir(), sort_keys=False), encoding="utf-8")
         c = self.conductor()
-        ctx = c._build_leaf_compile_verify_context(self.refs)
+        ctx = c._build_leaf_test_contract_verify_context(self.refs)
         self.assertIn("schema_version", ctx["ir_document"])
         self.assertIn(f"{_SPEC_ID}__apply", ctx["dependency_surface_document"])
         # The reviewer reads the file verbatim, so the prototype the producer is shown reaches it.
@@ -526,14 +536,14 @@ class PureCompileContextTests(_Fixture):
     )
     #: Matches both stale spellings, `tests.md §3` and ``tests.md` §3``.
     _STALE = re.compile(r"tests\.md`?\s*§[34]\b")
-    #: The context keys that carry a part of the compile phase contract (issue #750 PR-3).
+    #: The context keys that carry a part of the test_contract phase contract (issue #750 PR-3).
     _CONTRACT_KEYS = frozenset({"phase_contract_document", "ir_schema_document",
-                                "compile_gates_document", "compile_verify_contract_document"})
+                                "test_contract_gates_document", "test_contract_verify_contract_document"})
 
     def test_both_compile_leaves_read_the_judgment_coverage_rule(self) -> None:
         """Read through the two builders, so a document the leaves stop inlining is red too.
         What this does NOT hold is the rule's meaning: a rewording that keeps each phrase and
-        negates the sentence is green here, and is held by the `COMPILE_INLINED_DOCUMENTS_VERSION`
+        negates the sentence is green here, and is held by the `TEST_CONTRACT_INLINED_DOCUMENTS_VERSION`
         digest (`test_derivation_transformation_drift.py`), a review gate on every byte.
         The stale `tests.md §3` / `§4` spellings (the quantities are §5 and the tests §6 in every
         `tests.md`) must not come back beside it."""
@@ -542,11 +552,11 @@ class PureCompileContextTests(_Fixture):
             self.assertRegex(probe, self._STALE)
         self.assertNotRegex("tests.md §5", self._STALE)
         c = self.conductor()
-        for substep, ctx in (("generate", c._build_leaf_compile_context(self.refs)),
-                             ("verify", c._build_leaf_compile_verify_context(self.refs))):
+        for substep, ctx in (("generate", c._build_leaf_test_contract_context(self.refs)),
+                             ("verify", c._build_leaf_test_contract_verify_context(self.refs))):
             # The coverage bullet is V3's, in the reviewer's part of the phase contract (issue
             # #750 PR-3), which both compile leaves are seeded.
-            doc = ctx["compile_verify_contract_document"]
+            doc = ctx["test_contract_verify_contract_document"]
             with self.subTest(substep=substep):
                 bullets = [ln for ln in doc.splitlines() if ln.startswith(self._V3_PREFIX)]
                 self.assertEqual(len(bullets), 1, "the V3 coverage bullet is not one line")
@@ -600,28 +610,28 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         phase_02 = real(ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"])
         contract = real(ort.RUNNER_OUTPUT_CONTRACT_REF)
         rubric = wc._generate_verify_severity_rubric_section(phase_02)
-        # The four parts of the compile phase contract (issue #750 PR-3): the producer is seeded
+        # The four parts of the test_contract phase contract (issue #750 PR-3): the producer is seeded
         # all four, the reviewer the IR schema and its own part.
-        schema = real("docs/workflow/phases/phase_01_compile_ir_schema.md")
-        verify_part = real("docs/workflow/phases/phase_01_compile_verify.md")
+        schema = real("docs/workflow/phases/phase_01_test_contract_ir_schema.md")
+        verify_part = real("docs/workflow/phases/phase_01_test_contract_verify.md")
         reviewer_slots = {
             "ir_schema_document": schema,
-            "compile_verify_contract_document": verify_part,
+            "test_contract_verify_contract_document": verify_part,
         }
         producer_slots = {
-            "phase_contract_document": real(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"]),
-            "compile_gates_document": real("docs/workflow/phases/phase_01_compile_gates.md"),
+            "phase_contract_document": real(ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"]),
+            "test_contract_gates_document": real("docs/workflow/phases/phase_01_test_contract_gates.md"),
             **reviewer_slots,
         }
 
-        # Compile.generate and Compile.verify.
+        # TestContract.generate and TestContract.verify.
         repo = self._project()
         refs = _write_compile_node(repo, stage_ir=True)
         self._assert_no_framework_file(repo)
         c = _workshop_conductor(repo)
         for name, builder, slots in (
-                ("compile.generate", c._build_leaf_compile_context, producer_slots),
-                ("compile.verify", c._build_leaf_compile_verify_context, reviewer_slots)):
+                ("test_contract.generate", c._build_leaf_test_contract_context, producer_slots),
+                ("test_contract.verify", c._build_leaf_test_contract_verify_context, reviewer_slots)):
             ctx = builder(refs)
             for key, text in slots.items():
                 with self.subTest(builder=name, slot=key):
@@ -653,14 +663,14 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
             self.assertEqual(ctx["severity_rubric_document"], rubric)
 
     def test_the_reviewer_is_seeded_the_schema_and_its_own_part_and_no_other(self) -> None:
-        """Issue #750 PR-3: `Compile.verify` is seeded two of the four parts of the compile phase
+        """Issue #750 PR-3: `TestContract.verify` is seeded two of the four parts of the test_contract phase
         contract — the IR schema and its own part, which holds every verification item it applies
         and the severity rubric — byte-equal to the real files, and nothing else of the contract.
 
         A later edit that drops its own part leaves the reviewer with no checklist, so it passes
         an IR it should fail (a wrong certification); one that re-adds the main file or the gates'
         part undoes the split silently (the gates ran before this leaf is launched). The seed
-        table's tree names are pinned to the five node documents and the two parts."""
+        table's tree names are pinned to the seven node documents and the two parts."""
         self.assertEqual(wc.FRAMEWORK_ROOT, REAL_FRAMEWORK_ROOT,
                          "FRAMEWORK_ROOT is patched; this row must read the real one")
 
@@ -670,24 +680,24 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
         repo = self._project()
         refs = _write_compile_node(repo, stage_ir=True)
         self._assert_no_framework_file(repo)
-        ctx = _workshop_conductor(repo)._build_leaf_compile_verify_context(refs)
+        ctx = _workshop_conductor(repo)._build_leaf_test_contract_verify_context(refs)
         self.assertEqual(ctx["ir_schema_document"],
-                         real("docs/workflow/phases/phase_01_compile_ir_schema.md"))
-        self.assertEqual(ctx["compile_verify_contract_document"],
-                         real("docs/workflow/phases/phase_01_compile_verify.md"))
+                         real("docs/workflow/phases/phase_01_test_contract_ir_schema.md"))
+        self.assertEqual(ctx["test_contract_verify_contract_document"],
+                         real("docs/workflow/phases/phase_01_test_contract_verify.md"))
         unseeded = {
-            "the main file": real(ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"]),
-            "the gates' part": real("docs/workflow/phases/phase_01_compile_gates.md"),
+            "the main file": real(ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"]),
+            "the gates' part": real("docs/workflow/phases/phase_01_test_contract_gates.md"),
         }
         for name, text in unseeded.items():
             with self.subTest(unseeded=name):
                 self.assertNotIn(text, ctx.values(),
                                  f"the reviewer's context carries {name} of the phase contract")
         self.assertEqual(
-            set(wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[("compile", "verify", "")].values()),
-            {"controlled_spec.md", "tests.md", "deps.yaml", "spec.ir.yaml",
-             "dependency_surface.json",
-             "phase_01_compile_ir_schema.md", "phase_01_compile_verify.md"})
+            set(wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[("test_contract", "verify", "")].values()),
+            {"controlled_spec.md", "tests.md", "deps.yaml", "profile_spec.yaml", "interface.yaml",
+             "spec.ir.yaml", "dependency_surface.json",
+             "phase_01_test_contract_ir_schema.md", "phase_01_test_contract_verify.md"})
 
 
 class PureCompileProfileContextTests(_Fixture):
@@ -695,9 +705,13 @@ class PureCompileProfileContextTests(_Fixture):
 
     def test_an_adopted_profile_is_resolved_through_the_sidecar(self) -> None:
         c = self.conductor()
-        doc = c._build_leaf_compile_context(self.refs)["profile_spec_document"]
-        self.assertIn("demo_profile", doc)
-        self.assertIn("The profile fixes the component set.", doc)
+        # The reviewer too: a guard only the profile states is a derived test's subject.
+        (self.repo / self.refs.ir_ref / "spec.ir.yaml").write_text("case: {}\n", encoding="utf-8")
+        for build in (c._build_leaf_test_contract_context,
+                      c._build_leaf_test_contract_verify_context):
+            doc = build(self.refs)["profile_spec_document"]
+            self.assertIn("demo_profile", doc)
+            self.assertIn("The profile fixes the component set.", doc)
 
     def test_the_sidecar_and_not_deps_yaml_decides_which_profiles_are_inlined(self) -> None:
         """Issue #175: the adopted set is the host's, taken from the record
@@ -713,7 +727,7 @@ class PureCompileProfileContextTests(_Fixture):
             (self.repo / self.refs.spec_path / "deps.yaml").read_text(encoding="utf-8"))
         self.assertTrue(deps["dependencies"]["profiles"])
         c = self.conductor()
-        doc = c._build_leaf_compile_context(self.refs)["profile_spec_document"]
+        doc = c._build_leaf_test_contract_context(self.refs)["profile_spec_document"]
         self.assertEqual(doc, wc.Conductor._LEAF_PROFILE_ABSENT_DOCUMENT)
         self.assertNotIn("demo_profile", doc)
 
@@ -726,7 +740,7 @@ class PureCompileProfileContextTests(_Fixture):
         graph_path.write_text(json.dumps(graph, indent=2), encoding="utf-8")
         c = self.conductor()
         with self.assertRaises(RuntimeError) as caught:
-            c._build_leaf_compile_context(self.refs)
+            c._build_leaf_test_contract_context(self.refs)
         self.assertIn("pure_profile_spec_document_missing", str(caught.exception))
 
     def test_the_absent_document_sentinel_is_what_the_launch_validator_requires(self) -> None:
@@ -743,12 +757,12 @@ class PureCompileProfileContextTests(_Fixture):
         graph = json.loads(graph_path.read_text(encoding="utf-8"))
         graph["profiles"] = []
         graph_path.write_text(json.dumps(graph, indent=2), encoding="utf-8")
-        ctx = self.conductor()._build_leaf_compile_context(self.refs)
+        ctx = self.conductor()._build_leaf_test_contract_context(self.refs)
         self.assertEqual(ctx["profile_spec_document"],
                          wc.Conductor._LEAF_PROFILE_ABSENT_DOCUMENT)
         # Driven through the real validator, not asserted about: this is the frame that refuses.
         from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
-        base = {"agent_role": "substep", "step": "compile", "substep": "generate",
+        base = {"agent_role": "substep", "step": "test_contract", "substep": "generate",
                 "leaf_mode": "workshop", "workshop_lineage_id": "c",
                 "workshop_provider": "claude_cli",
                 "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION}
@@ -771,8 +785,8 @@ class PureCompileProfileContextTests(_Fixture):
         frame that grants it rather than asserted about.
         """
         from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
-        ctx = self.conductor()._build_leaf_compile_context(self.refs)
-        base = {"agent_role": "substep", "step": "compile", "substep": "generate",
+        ctx = self.conductor()._build_leaf_test_contract_context(self.refs)
+        base = {"agent_role": "substep", "step": "test_contract", "substep": "generate",
                 "leaf_mode": "workshop", "workshop_lineage_id": "c",
                 "workshop_provider": "claude_cli",
                 "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION,
@@ -792,11 +806,11 @@ class PureCompileProfileContextTests(_Fixture):
         inlined as a placeholder: the builder raises the read error (`UnicodeDecodeError`),
         which is all this row asserts. The caller's `except Exception` turning it into
         `pure_context_assembly_failed` is not asserted here. (A missing one never gets here:
-        the Compile derivation hashes it at phase start.)"""
+        the TestContract derivation hashes it at phase start.)"""
         (self.repo / "spec/profile/demo/demo_profile/controlled_spec.md").write_bytes(b"\xff\xfe")
         c = self.conductor()
         with self.assertRaises(UnicodeDecodeError):
-            c._build_leaf_compile_context(self.refs)
+            c._build_leaf_test_contract_context(self.refs)
 
 
 # ======================================================================================
@@ -812,71 +826,16 @@ class PureIrDocumentViolationTests(_Fixture):
     def test_a_declared_fail_has_no_violations_and_needs_no_ir(self) -> None:
         self.assertIsNone(self.violations(_declared()))
 
-    def test_the_source_refs_must_name_the_node_s_own_spec_documents(self) -> None:
-        """Issue #534 step 2 round 1: `Compile.static` reads the node's tests through
-        `meta.source_refs.tests`, so a ref to any other file has the gate judge the IR against a
-        test set the leaf chose (measured on a workshop tree: a cut-down copy cleared the gate
-        with a test's entries dropped). Each present ref must be the node's own document; an
-        absent one is the gate's to refuse."""
-        own = {"controlled_spec": f"{_SPEC_PATH}/controlled_spec.md",
-               "tests": f"{_SPEC_PATH}/tests.md", "deps": f"{_SPEC_PATH}/deps.yaml"}
-
-        def with_refs(refs):
-            ir = _valid_ir()
-            ir["meta"]["source_refs"] = refs
-            return _doc(ir)
-
-        self.assertIsNone(self.violations(with_refs(dict(own))))
-        self.assertIsNone(self.violations(_doc()))           # absent: Compile.static's finding
-        self.assertIsNone(self.violations(with_refs({"tests": own["tests"]})))
-        other = "spec/component/dynamics/advection_diffusion/other_node/tests.md"
-        for label, refs in (
-                ("an absolute path to a copy", dict(own, tests="/tmp/tree/mytests.md")),
-                ("a relative path out of the spec dir", dict(own, tests="../tree/tests.md")),
-                ("another node's tests", dict(own, tests=other)),
-                ("a respelled own path", dict(own, tests="./" + own["tests"])),
-                ("another controlled spec", dict(own, controlled_spec=other)),
-                ("another deps", dict(own, deps=other)),
-                ("not a mapping", own["tests"])):
-            with self.subTest(case=label):
-                result = self.violations(with_refs(refs))
-                self.assertIsNotNone(result)
-                self.assertEqual(result[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
-                self.assertIn("source_refs", result[1])
-        result = self.violations(with_refs(dict(own, tests=other)))
-        self.assertIn(f"`tests: {own['tests']}`", result[1])
-
-    def test_the_node_keys_must_be_the_node_s_own(self) -> None:
-        """Round 2 (issue #534 step 2): `Compile.static` chooses its 2-D/3-D state-contract and
-        lowering-floor gates from `dependency.node_key`, falling back to `meta.node_key`, so an
-        omitted or foreign key turned gates off (measured on a real `problem` IR: two refused
-        defects passed). `dependency.node_key` must be the node's; `meta.node_key` may be
-        absent and must not disagree."""
-        def with_keys(dep=..., meta=...):
-            ir = _valid_ir()
-            if dep is not ...:
-                if dep is None:
-                    ir["dependency"].pop("node_key", None)
-                else:
-                    ir["dependency"]["node_key"] = dep
-            if meta is not ...:
-                ir["meta"]["node_key"] = meta
-            return _doc(ir)
-
-        self.assertIsNone(self.violations(with_keys()))
-        self.assertIsNone(self.violations(with_keys(meta=_NODE)))
-        for label, doc in (
-                ("dependency key absent", with_keys(dep=None)),
-                ("dependency key absent, meta foreign",
-                 with_keys(dep=None, meta="infrastructure/harness_fortran_cpu@0.10.0")),
-                ("dependency key foreign", with_keys(dep="problem/shallow_water2d@0.4.0")),
-                ("meta key foreign", with_keys(meta="infrastructure/harness_fortran_cpu@0.10.0")),
-                ("another version", with_keys(dep=_NODE.replace("0.2.0", "0.2.1")))):
-            with self.subTest(case=label):
-                result = self.violations(doc)
-                self.assertIsNotNone(result)
-                self.assertEqual(result[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
-                self.assertIn(repr(_NODE), result[1])
+    def test_a_section_the_host_composes_is_refused(self) -> None:
+        """Issue #816: `meta`, `dependency` and `public_api` are the interface's, which the host
+        merges in, so an authored one would be dropped in silence; each is refused by name."""
+        for section, value in _interface().items():
+            with self.subTest(section=section):
+                result = self.violations(_doc(dict(_valid_ir(), **{section: value})))
+                assert result is not None
+                self.assertEqual(result[0], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
+                self.assertIn(f"`{section}`", result[1])
+                self.assertIn("interface.yaml", result[1])
 
     def test_each_shape_defect_is_one_ir_document_violation(self) -> None:
         for label, doc in (
@@ -903,96 +862,19 @@ class PureIrDocumentViolationTests(_Fixture):
             with self.subTest(shape=label):
                 result = self.violations(doc)
                 self.assertIsNotNone(result, label)
-                self.assertEqual(result[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                self.assertEqual(result[0], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
                 self.assertTrue(result[1].strip())
 
     def test_each_required_section_is_killed_one_at_a_time(self) -> None:
         """One probe per element of the floor, not one probe deleting all of them: a missing
         element of an enumeration is invisible when the enumeration is checked together."""
-        required = list(wc.Conductor._LEAF_IR_REQUIRED_SECTIONS) + ["public_api"]
-        for section in required:
+        for section in wc.Conductor._LEAF_IR_REQUIRED_SECTIONS:
             with self.subTest(section=section):
                 ir = _valid_ir()
                 del ir[section]
                 result = self.violations(_doc(ir))
                 self.assertIsNotNone(result, section)
                 self.assertIn(section, result[1])
-
-    def test_public_api_is_required_by_the_nodes_kind_not_by_its_own_meta(self) -> None:
-        """The node's kind comes from `refs`. A leaf that could choose its own key requirement —
-        by writing `meta.spec_kind: problem` into the document — would be choosing which floor it
-        is held to, which is the `leaf shortcut` class this floor exists inside."""
-        ir = _valid_ir()
-        del ir["public_api"]
-        ir["meta"]["spec_kind"] = "problem"
-        result = self.violations(_doc(ir))
-        self.assertIsNotNone(result)
-        self.assertIn("public_api", result[1])
-
-    def test_a_document_may_not_declare_a_kind_other_than_the_nodes_own(self) -> None:
-        """The other half of the row above, and the half that was missing: requiring the KEY by
-        the node's kind while leaving the VALUE leaf-chosen closes half a door.
-
-        `meta.spec_kind` is not a description. `--stage compile`'s published-surface gate reads
-        the kind from THIS field and returns without checking anything when it names a kind that
-        publishes no surface — so a `component` document declaring `problem` carries an EMPTY
-        `public_api` past V8 with the whole §5 / §5.1 transcription unchecked, and
-        `Generate.static` (which resolves the kind from the node_key instead) then fail-closes
-        and routes the finding to a substep that cannot edit the IR.
-
-        A leaf taking it skips rule 8 of its own prompt — every `operation_id`, published type,
-        structured signature and module parameter copied verbatim — and still reports the
-        substep done behind a green Compile phase.
-        """
-        for declared in ("problem", "profile", "", None, "Component"):
-            with self.subTest(declared=declared):
-                ir = _valid_ir()
-                if declared is None:
-                    del ir["meta"]["spec_kind"]
-                else:
-                    ir["meta"]["spec_kind"] = declared
-                result = self.violations(_doc(ir))
-                self.assertIsNotNone(result, declared)
-                self.assertEqual(result[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
-                self.assertIn("spec_kind", result[1])
-        # ...and the node's own kind is accepted, so this is not a blanket refusal — including
-        # PADDED, which every reader of this field resolves with `.strip()` and no case folding
-        # (`_validate_published_surface`, `_m3c_language`, `_conductor_authors_runner`). Refusing a spelling those readers agree on would be an
-        # over-refusal; `"Component"` above is refused because they do NOT case-fold.
-        self.assertIsNone(self.violations(_doc()))
-        padded = _valid_ir()
-        padded["meta"]["spec_kind"] = "  component  "
-        self.assertIsNone(self.violations(_doc(padded)))
-
-    def test_a_non_mapping_meta_is_a_violation_rather_than_a_crash(self) -> None:
-        """`meta` reaches the kind check, which must not assume the earlier presence check said
-        anything about its TYPE."""
-        for meta in (None, "component", ["component"], 5):
-            with self.subTest(meta=meta):
-                ir = _valid_ir()
-                ir["meta"] = meta
-                result = self.violations(_doc(ir))
-                self.assertIsNotNone(result, meta)
-                self.assertEqual(result[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
-
-    def test_a_problem_node_is_asked_for_public_api(self) -> None:
-        """The host renders a problem's driver from its `public_api` signatures too (issue #589
-        PR-1b), so a problem's surface is pinned like a component's: both directions."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = _write_compile_node(repo, kind="problem")
-            c = _workshop_conductor(repo)
-            ir = _valid_ir("problem")
-            ir["dependency"]["node_key"] = refs.node_key   # the node's own key, not the fixture's
-            self.assertIsNone(c._leaf_ir_document_violations(refs, {"ir": ir,
-                                                                    "compile_fail": None}))
-            del ir["public_api"]
-            found = c._leaf_ir_document_violations(refs, {"ir": ir, "compile_fail": None})
-            self.assertIsNotNone(found)
-            assert found is not None
-            self.assertEqual(found[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
-            self.assertIn("public_api", found[1])
-            self.assertIn("'problem'", found[1])
 
     def test_an_impl_defaults_section_is_refused(self) -> None:
         """The IR is target-free (issue #284, R4-a PR-3): a document that still carries the
@@ -1007,11 +889,12 @@ class PureIrDocumentViolationTests(_Fixture):
             found = c._leaf_ir_document_violations(refs, {"ir": ir, "compile_fail": None})
             self.assertIsNotNone(found)
             assert found is not None
-            self.assertEqual(found[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
+            self.assertEqual(found[0], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
             self.assertIn("impl_defaults", found[1])
             self.assertIn("target-free", found[1])
             self.assertEqual(set(wc.Conductor._LEAF_IR_FORBIDDEN_SECTIONS),
-                             {"impl_defaults", "algorithm"})
+                             {"impl_defaults", "algorithm", "meta", "dependency",
+                              "public_api"})
             self.assertNotIn("impl_defaults", wc.Conductor._LEAF_IR_REQUIRED_SECTIONS)
 
     def test_an_algorithm_section_is_refused(self) -> None:
@@ -1024,7 +907,7 @@ class PureIrDocumentViolationTests(_Fixture):
             ir["algorithm"] = {"execution_mode": "sequence", "steps": []}
             found = c._leaf_ir_document_violations(refs, {"ir": ir, "compile_fail": None})
             assert found is not None
-            self.assertEqual(found[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
+            self.assertEqual(found[0], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
             self.assertIn("`algorithm`", found[1])
             self.assertIn("restates no algorithm", found[1])
             self.assertNotIn("target-free", found[1])
@@ -1055,7 +938,7 @@ class PureIrDocumentViolationTests(_Fixture):
             {"name": "on", "shape_expr": "0x10"},
         ]
         ir["io_contract"]["notes"] = {"on": "yes", "off": "no", "n": "1_000"}
-        ir["meta"]["notes"] = "  leading and trailing  "
+        ir["io_contract"]["text"] = "  leading and trailing  "
         self.assertIsNone(self.violations(_doc(ir)))
 
     def test_an_unencodable_document_is_a_repairable_violation_not_a_crash(self) -> None:
@@ -1068,17 +951,17 @@ class PureIrDocumentViolationTests(_Fixture):
         def assemble_with_a_surrogate(root, reserved):
             doc = workshop_tree.assemble_ir_document(root, reserved)
             if isinstance(doc, dict) and isinstance(doc.get("ir"), dict):
-                doc["ir"]["meta"]["notes"] = "\ud800"
+                doc["ir"]["case"]["notes"] = "\ud800"
             return doc
 
         c = self.conductor(_envelope(_whole()))
-        spec = c._leaf_producer_spec("compile")._replace(
+        spec = c._leaf_producer_spec("test_contract")._replace(
             workshop_assemble=assemble_with_a_surrogate)
-        outcome = _run_producer(c, self.refs, spec=spec, phase="compile")
+        outcome = _run_producer(c, self.refs, spec=spec, phase="test_contract")
         meta = json.loads((self.repo / self.refs.ir_ref
-                           / "compile_generate_meta.json").read_text(encoding="utf-8"))
+                           / "test_contract_generate_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(outcome.status, "fail")
-        self.assertEqual(meta["failure_category"], wc.COMPILE_IR_DOCUMENT_VIOLATION)
+        self.assertEqual(meta["failure_category"], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
 
 
 # ======================================================================================
@@ -1087,21 +970,21 @@ class PureIrDocumentViolationTests(_Fixture):
 class PureCompileProducerTests(_Fixture):
     def test_a_clean_document_is_written_by_the_host_after_the_window_closes(self) -> None:
         c = self.conductor(_envelope(_whole()))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "pass")
         # The leaf holds no write authority, so its terminal row carries no output_refs and
         # explains itself through the summary instead.
         self.assertEqual(outcome.output_refs, [])
         ir_dir = self.repo / self.refs.ir_ref
         self.assertEqual(yaml.safe_load((ir_dir / "spec.ir.yaml").read_text(encoding="utf-8")),
-                         _assembled_ir())
+                         interface_contract.merge_ir(_interface(), _assembled_ir()))
         meta = json.loads((ir_dir / "ir_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["verification_status"], "pending")
         self.assertEqual(meta["ir_id"], self.refs.ir_id)
         self.assertEqual(meta["node_key"], _NODE)
         self.assertIsNone(meta["last_fail_reason"])
         self.assertTrue(meta["context_isolated"])
-        gmeta = json.loads((ir_dir / "compile_generate_meta.json").read_text(encoding="utf-8"))
+        gmeta = json.loads((ir_dir / "test_contract_generate_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(gmeta["result"], "pass")
         # One launch: the leaf authored the whole IR in its tree.
         self.assertEqual(gmeta["attempts"], 1)
@@ -1113,7 +996,7 @@ class PureCompileProducerTests(_Fixture):
         """`"pending"` satisfies the meta contract's non-empty-string requirement and is not
         `"pass"`, which is what every dependency-certification reader compares against."""
         c = self.conductor(_envelope(_whole()))
-        c.run_substep(self.refs, "compile", "generate")
+        c.run_substep(self.refs, "test_contract", "generate")
         meta = json.loads((self.repo / self.refs.ir_ref
                            / "ir_meta.json").read_text(encoding="utf-8"))
         self.assertNotEqual(meta["verification_status"], "pass")
@@ -1124,17 +1007,17 @@ class PureCompileProducerTests(_Fixture):
         result, so a meta that fails them refuses every compile pass."""
         import tools.meta_contracts as mc
         c = self.conductor(_envelope(_whole()))
-        c.run_substep(self.refs, "compile", "generate")
+        c.run_substep(self.refs, "test_contract", "generate")
         meta = json.loads((self.repo / self.refs.ir_ref
                            / "ir_meta.json").read_text(encoding="utf-8"))
-        self.assertEqual(mc.missing_required_meta_keys(meta, step_token="compile"), [])
-        self.assertEqual(mc.stage_meta_type_violations(meta, step_token="compile"), [])
+        self.assertEqual(mc.missing_required_meta_keys(meta, step_token="test_contract"), [])
+        self.assertEqual(mc.stage_meta_type_violations(meta, step_token="test_contract"), [])
 
     def test_the_request_is_a_workshop_launch_carrying_the_dependency_surface(self) -> None:
         c = self.conductor(_envelope(_whole()))
         surface = ({"node_key": _NODE, "published_operations": [f"{_SPEC_ID}__apply"],
-                    "source": "ir_public_api"},)
-        c.run_substep(self.refs, "compile", "generate", dependency_surface=surface)
+                    "source": "interface"},)
+        c.run_substep(self.refs, "test_contract", "generate", dependency_surface=surface)
         req = [cap["--request-json"] for s, cap in c.calls if s == "record-launch"][0]
         self.assertEqual(req["leaf_mode"], "workshop")
         self.assertEqual(req["workshop_lineage_id"], req["agent_run_id"])
@@ -1142,38 +1025,38 @@ class PureCompileProducerTests(_Fixture):
         self.assertEqual(req["skill_must_read_refs"], "")
         self.assertEqual(req["dependency_surface"], list(surface))
         self.assertEqual(set(req["pure_context"]),
-                         set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]))
+                         set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")]))
 
     def test_a_document_violation_is_repaired_within_budget(self) -> None:
         c = self.conductor(_envelope(_defective()), _envelope(_whole()))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "pass")
         # The refused attempt and its repair.
         self.assertEqual(outcome.attempts, 2)
         gmeta = json.loads((self.repo / self.refs.ir_ref
-                            / "compile_generate_meta.json").read_text(encoding="utf-8"))
+                            / "test_contract_generate_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(gmeta["result"], "pass")
         self.assertEqual(gmeta["per_attempt"][0]["failure_category"],
-                         wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                         wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
         repair = [cap["--request-json"] for s, cap in c.calls if s == "record-launch"][1]
         self.assertEqual(repair["repair_reason"], "pure_ir_document_repair")
 
     def test_exhaustion_routes_back_to_the_producer_with_its_excerpt(self) -> None:
         c = self.conductor(_envelope(_defective()))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "fail")
         gmeta = json.loads((self.repo / self.refs.ir_ref
-                            / "compile_generate_meta.json").read_text(encoding="utf-8"))
+                            / "test_contract_generate_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(gmeta["result"], "fail")
-        self.assertEqual(gmeta["failure_category"], wc.COMPILE_IR_DOCUMENT_VIOLATION)
-        decision = c.classify_failure(self.refs, "compile", [outcome])
+        self.assertEqual(gmeta["failure_category"], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
+        decision = c.classify_failure(self.refs, "test_contract", [outcome])
         self.assertEqual(decision.action, "retry")
-        self.assertEqual(decision.target_phase, "compile")
+        self.assertEqual(decision.target_phase, "test_contract")
         self.assertEqual(decision.repair_strategy, "reuse")
         self.assertEqual(
             decision.reason,
-            f"{wc.COMPILE_DOCUMENT_REASON_PREFIX}{wc.COMPILE_IR_DOCUMENT_VIOLATION}")
-        self.assertTrue(c._read_repair_findings(self.refs, decision.reason, "compile"))
+            f"{wc.TEST_CONTRACT_DOCUMENT_REASON_PREFIX}{wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION}")
+        self.assertTrue(c._read_repair_findings(self.refs, decision.reason, "test_contract"))
 
     def test_a_declared_compile_fail_is_the_third_exit(self) -> None:
         """Neither a pass nor a repairable defect: the leaf answered that the phase cannot be
@@ -1187,7 +1070,7 @@ class PureCompileProducerTests(_Fixture):
         c = self.conductor(_envelope(doc))
         events: list = []
         c.emit = lambda ev, **f: events.append((ev, f))  # type: ignore[assignment]
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "fail")
         self.assertEqual(outcome.leaf_returncode, 0)
         ir_dir = self.repo / self.refs.ir_ref
@@ -1196,10 +1079,10 @@ class PureCompileProducerTests(_Fixture):
         self.assertEqual(meta["verification_status"], "fail")
         self.assertEqual(meta["issue_severity"], "major")
         self.assertEqual(meta["last_fail_reason"], reason)
-        gmeta = json.loads((ir_dir / "compile_generate_meta.json").read_text(encoding="utf-8"))
-        self.assertEqual(gmeta["failure_category"], wc.COMPILE_DECLARED_FAIL)
-        self.assertNotIn(wc.COMPILE_DECLARED_FAIL, wc.COMPILE_DOCUMENT_FAILURE_ROUTING)
-        self.assertIn("pure_compile_fail_declared", [e for e, _ in events])
+        gmeta = json.loads((ir_dir / "test_contract_generate_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(gmeta["failure_category"], wc.TEST_CONTRACT_DECLARED_FAIL)
+        self.assertNotIn(wc.TEST_CONTRACT_DECLARED_FAIL, wc.TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING)
+        self.assertIn("pure_test_contract_fail_declared", [e for e, _ in events])
         # The leaf ANSWERED; it did not fail an attempt. The bookkeeping the loop runs for a
         # failed attempt is guarded on `category`, not on `status`, precisely so this exit does
         # not run it — and both halves of that are asserted here because the guard change is
@@ -1210,7 +1093,7 @@ class PureCompileProducerTests(_Fixture):
         self.assertNotIn("failure_category", gmeta["per_attempt"][0])
         self.assertNotIn("failure_excerpt", gmeta["per_attempt"][0])
         # ...and the finalized agent_run row says `fail`, not `pass`. Its `result_summary`
-        # already says `workshop_compile_fail`, so a row recording `pass` would contradict the
+        # already says `workshop_test_contract_fail`, so a row recording `pass` would contradict the
         # one field a leaf's row (empty output_refs) has to explain itself with.
         row = _finalized(c)[-1]
         self.assertEqual(row["status"], "fail")
@@ -1223,32 +1106,32 @@ class PureCompileProducerTests(_Fixture):
         doc = _declared("deps", "deps", "names a dependency the registry does not carry")
         reason = _declared_reason(doc)
         c = self.conductor(_envelope(doc))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         for mode in ("dev", "prod"):
             with self.subTest(mode=mode):
                 c.workflow_mode = mode
-                decision = c.classify_failure(self.refs, "compile", [outcome])
+                decision = c.classify_failure(self.refs, "test_contract", [outcome])
                 self.assertEqual(
                     (decision.action, decision.reason, decision.target_phase,
                      decision.repair_strategy),
-                    ("fail_closed", wc.COMPILE_DECLARED_FAIL, None, None))
+                    ("fail_closed", wc.TEST_CONTRACT_DECLARED_FAIL, None, None))
         self.assertIsNone(
-            c._read_repair_findings(self.refs, wc.COMPILE_DECLARED_FAIL, "compile"))
+            c._read_repair_findings(self.refs, wc.TEST_CONTRACT_DECLARED_FAIL, "test_contract"))
         meta = json.loads((self.repo / self.refs.ir_ref / "ir_meta.json")
                           .read_text(encoding="utf-8"))
         self.assertEqual(meta["last_fail_reason"], reason)
         self.assertEqual(
-            c._read_repair_findings(self.refs, "verify_severity_major", "compile"), reason)
+            c._read_repair_findings(self.refs, "verify_severity_major", "test_contract"), reason)
 
     def test_a_transport_death_is_not_a_document_defect(self) -> None:
         c = self.conductor()
         c.procs = [wc.ProcResult(1, "", "API Error: 500")]
         c._sleep_backoff = lambda _seconds: None  # type: ignore[assignment]  # retries run unslept
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "fail")
         self.assertNotEqual(outcome.leaf_returncode, 0)
         gmeta = json.loads((self.repo / self.refs.ir_ref
-                            / "compile_generate_meta.json").read_text(encoding="utf-8"))
+                            / "test_contract_generate_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(gmeta["failure_category"], "pure_transport")
 
     def test_a_host_write_failure_recovers_as_a_transport_fail_closed(self) -> None:
@@ -1258,10 +1141,10 @@ class PureCompileProducerTests(_Fixture):
             raise OSError("no space left on device")
 
         c._write_leaf_ir_artifacts = boom  # type: ignore[assignment]
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "fail")
         self.assertEqual(outcome.leaf_returncode, 1)
-        self.assertEqual(outcome.infra_error[0], "pure_compile_host_write_failed")
+        self.assertEqual(outcome.infra_error[0], "pure_test_contract_host_write_failed")
 
     def test_a_declared_fail_whose_host_write_fails_recovers_and_counts_its_launches(
             self) -> None:
@@ -1276,10 +1159,10 @@ class PureCompileProducerTests(_Fixture):
             raise OSError("no space left on device")
 
         c._write_declared_compile_fail = boom  # type: ignore[assignment]
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "fail")
         self.assertEqual(outcome.leaf_returncode, 1)
-        self.assertEqual(outcome.infra_error[0], "pure_compile_host_write_failed")
+        self.assertEqual(outcome.infra_error[0], "pure_test_contract_host_write_failed")
         self.assertEqual(outcome.attempts, 2)
 
 
@@ -1291,7 +1174,7 @@ class PureCompileReviewerTests(_Fixture):
 
     def test_a_pass_verdict_is_projected_onto_the_ir_meta(self) -> None:
         c = self.conductor(_envelope(_verdict()))
-        outcome = c.run_substep(self.refs, "compile", "verify")
+        outcome = c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(outcome.status, "pass")
         ir_dir = self.repo / self.refs.ir_ref
         meta = json.loads((ir_dir / "ir_meta.json").read_text(encoding="utf-8"))
@@ -1299,7 +1182,7 @@ class PureCompileReviewerTests(_Fixture):
         self.assertEqual(meta["issue_severity"], "none")
         self.assertIsNone(meta["last_fail_reason"])
         self.assertEqual(meta["ir_id"], self.refs.ir_id)
-        vmeta = json.loads((ir_dir / "compile_verify_meta.json").read_text(encoding="utf-8"))
+        vmeta = json.loads((ir_dir / "test_contract_verify_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(vmeta["result"], "pass")
 
     def test_a_fail_verdict_reaches_the_severity_gate_with_its_reason(self) -> None:
@@ -1307,11 +1190,11 @@ class PureCompileReviewerTests(_Fixture):
         verdict["findings"] = [{"summary": "an item is unmet"},
                                {"summary": "V3 misses the snapshot of h"}]
         c = self.conductor(_envelope(verdict))
-        outcome = c.run_substep(self.refs, "compile", "verify")
+        outcome = c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(outcome.status, "fail")
         meta = json.loads((self.repo / self.refs.ir_ref
                            / "ir_meta.json").read_text(encoding="utf-8"))
-        # `verification_status` first, and it is the load-bearing one: the compile phase's own
+        # `verification_status` first, and it is the load-bearing one: the test_contract phase's own
         # routing runs off `issue_severity`, so a projection that wrote `"pass"` here would
         # change no verdict IN the run — and `ir_meta.json#verification_status` is the SOLE
         # certification carrier a downstream consumer reads (`_dep_ir_meta_passes` compares it
@@ -1323,7 +1206,7 @@ class PureCompileReviewerTests(_Fixture):
         self.assertEqual(meta["last_fail_reason"],
                          "step_03 has no update target\n1. an item is unmet"
                          "\n2. V3 misses the snapshot of h")
-        decision = c.classify_failure(self.refs, "compile", [None, None, outcome])
+        decision = c.classify_failure(self.refs, "test_contract", [None, None, outcome])
         # `minor` is the verify-severity gate's warm same-phase repair. `target_phase` is None
         # there BY DESIGN — the caller reopens the phase it is already in — and the reason is what
         # selects the meta the findings come from.
@@ -1331,25 +1214,25 @@ class PureCompileReviewerTests(_Fixture):
         self.assertEqual(decision.repair_strategy, "reuse")
         self.assertEqual(decision.reason, "verify_minor")
         self.assertEqual(
-            c._read_repair_findings(self.refs, decision.reason, "compile"),
+            c._read_repair_findings(self.refs, decision.reason, "test_contract"),
             "step_03 has no update target\n1. an item is unmet"
             "\n2. V3 misses the snapshot of h")
 
     def test_a_major_fail_verdict_reaches_the_severity_gate_in_both_modes(self) -> None:
-        """A `Compile.verify` `major` is the one compile route the verify-severity gate still
+        """A `TestContract.verify` `major` is the one compile route the verify-severity gate still
         grades above `minor`: dev terminalizes, prod escalates. Until issue #355 the declared
         compile fail took this gate too, and its row was the only one that drove a compile
         `major` through `classify_failure`; the declaration now stops before the gate, so this
         row keeps the gate's compile branch pinned."""
         verdict = _verdict("fail", "major", "controlled_spec.md names no east boundary")
         c = self.conductor(_envelope(verdict))
-        outcome = c.run_substep(self.refs, "compile", "verify")
+        outcome = c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(outcome.status, "fail")
         for mode, expected in (("dev", ("fail_closed", "dev_verify_major")),
                                ("prod", ("escalate", "verify_severity_major"))):
             with self.subTest(mode=mode):
                 c.workflow_mode = mode
-                decision = c.classify_failure(self.refs, "compile", [None, None, outcome])
+                decision = c.classify_failure(self.refs, "test_contract", [None, None, outcome])
                 self.assertEqual((decision.action, decision.reason), expected)
 
     def test_a_schema_exhausted_verdict_writes_no_projection_and_restarts(self) -> None:
@@ -1358,23 +1241,23 @@ class PureCompileReviewerTests(_Fixture):
         c = self.conductor(_envelope({"verification_status": "maybe"}))
         c._write_ir_meta(self.refs, verification_status="pending", last_fail_reason=None,
                          issue_severity=None, attempts=1)
-        outcome = c.run_substep(self.refs, "compile", "verify")
+        outcome = c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(outcome.status, "fail")
         ir_dir = self.repo / self.refs.ir_ref
         meta = json.loads((ir_dir / "ir_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["verification_status"], "pending")
-        vmeta = json.loads((ir_dir / "compile_verify_meta.json").read_text(encoding="utf-8"))
+        vmeta = json.loads((ir_dir / "test_contract_verify_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(vmeta["failure_category"], wc.GENERATE_VERDICT_SCHEMA_VIOLATION)
-        decision = c.classify_failure(self.refs, "compile", [None, None, outcome])
+        decision = c.classify_failure(self.refs, "test_contract", [None, None, outcome])
         self.assertEqual(decision.action, "retry")
         self.assertEqual(decision.repair_strategy, "restart")
         self.assertEqual(
             decision.reason,
-            f"{wc.COMPILE_VERDICT_REASON_PREFIX}{wc.GENERATE_VERDICT_SCHEMA_VIOLATION}")
+            f"{wc.TEST_CONTRACT_VERDICT_REASON_PREFIX}{wc.GENERATE_VERDICT_SCHEMA_VIOLATION}")
 
     def test_the_reviewer_request_carries_the_ir_under_review(self) -> None:
         c = self.conductor(_envelope(_verdict()))
-        c.run_substep(self.refs, "compile", "verify")
+        c.run_substep(self.refs, "test_contract", "verify")
         req = [cap["--request-json"] for s, cap in c.calls if s == "record-launch"][0]
         self.assertEqual(req["leaf_mode"], "workshop")
         self.assertEqual(req["allowed_output_paths"], [])
@@ -1387,9 +1270,9 @@ class PureCompileReviewerTests(_Fixture):
             raise OSError("no space left on device")
 
         c._write_verify_ir_meta = boom  # type: ignore[assignment]
-        outcome = c.run_substep(self.refs, "compile", "verify")
+        outcome = c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(outcome.status, "fail")
-        self.assertEqual(outcome.infra_error[0], "pure_compile_verify_host_write_failed")
+        self.assertEqual(outcome.infra_error[0], "pure_test_contract_verify_host_write_failed")
 
 
 # ======================================================================================
@@ -1410,21 +1293,21 @@ class PureCompileSpecValueTests(_Fixture):
 
     def test_the_producer_pass_summary_names_the_compile_artifact(self) -> None:
         c = self.conductor(_envelope(_whole()))
-        c.run_substep(self.refs, "compile", "generate")
+        c.run_substep(self.refs, "test_contract", "generate")
         rows = _finalized(c)
         self.assertEqual([r["status"] for r in rows], ["pass"])
         # `accept_noun` ("IR") is the spec's; the `workshop_<phase>` prefix is the loop's.
         self.assertEqual([r["result_summary"] for r in rows],
-                         ["workshop_compile_pass: IR accepted (attempts=1)"])
+                         ["workshop_test_contract_pass: IR accepted (attempts=1)"])
 
     def test_the_producer_failure_summary_and_event_name_the_compile_pair(self) -> None:
         c = self.conductor(_envelope(_defective()))
         events: list = []
         c.emit = (  # type: ignore[assignment]
             lambda ev, _sink=events, **f: _sink.append((ev, f)))
-        c.run_substep(self.refs, "compile", "generate")
+        c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(_finalized(c)[-1]["result_summary"],
-                         f"workshop_compile_fail: {wc.COMPILE_IR_DOCUMENT_VIOLATION}")
+                         f"workshop_test_contract_fail: {wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION}")
         self.assertIn("pure_ir_document_attempt_failed", [e for e, _ in events])
         self.assertNotIn("pure_bundle_attempt_failed", [e for e, _ in events])
 
@@ -1432,17 +1315,17 @@ class PureCompileSpecValueTests(_Fixture):
         doc = _declared()
         reason = _declared_reason(doc)
         c = self.conductor(_envelope(doc))
-        c.run_substep(self.refs, "compile", "generate")
+        c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(
             _finalized(c)[-1]["result_summary"],
-            f"workshop_compile_fail: {wc.COMPILE_DECLARED_FAIL}: {reason}")
+            f"workshop_test_contract_fail: {wc.TEST_CONTRACT_DECLARED_FAIL}: {reason}")
 
     def test_the_producer_carries_no_exemplar(self) -> None:
         """`wants_exemplar=False`. `_resolve_exemplar` reads an IR that does not exist yet at
-        `compile.generate` time, and `build_launch_request` attaches an exemplar only to
+        `test_contract.generate` time, and `build_launch_request` attaches an exemplar only to
         `(generate, generate)` — so the request is where the property is observable."""
         c = self.conductor(_envelope(_doc()))
-        c.run_substep(self.refs, "compile", "generate")
+        c.run_substep(self.refs, "test_contract", "generate")
         req = [cap["--request-json"] for s, cap in c.calls if s == "record-launch"][0]
         self.assertNotIn("exemplar", req)
 
@@ -1452,26 +1335,26 @@ class PureCompileReviewerSpecValueTests(_Fixture):
 
     def test_the_reviewer_pass_summary_names_the_compile_reviewer(self) -> None:
         c = self.conductor(_envelope(_verdict()))
-        c.run_substep(self.refs, "compile", "verify")
+        c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(
             _finalized(c)[-1]["result_summary"],
-            "pure_compile_verify_pass: verdict pass (severity=none, attempts=1)")
+            "pure_test_contract_verify_pass: verdict pass (severity=none, attempts=1)")
 
     def test_the_reviewer_fail_summary_carries_the_verdicts_reason(self) -> None:
         c = self.conductor(_envelope(_verdict("fail", "minor", "step_03 has no update target")))
-        c.run_substep(self.refs, "compile", "verify")
+        c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(_finalized(c)[-1]["result_summary"],
-                         "pure_compile_verify_fail: step_03 has no update target")
+                         "pure_test_contract_verify_fail: step_03 has no update target")
 
     def test_the_reviewer_malformed_reply_names_the_compile_pair_everywhere(self) -> None:
         c = self.conductor(_envelope({"verification_status": "maybe"}))
         events: list = []
         c.emit = (  # type: ignore[assignment]
             lambda ev, _sink=events, **f: _sink.append((ev, f)))
-        c.run_substep(self.refs, "compile", "verify")
+        c.run_substep(self.refs, "test_contract", "verify")
         self.assertEqual(
             _finalized(c)[-1]["result_summary"],
-            f"pure_compile_verify_fail: {wc.GENERATE_VERDICT_SCHEMA_VIOLATION}")
+            f"pure_test_contract_verify_fail: {wc.GENERATE_VERDICT_SCHEMA_VIOLATION}")
         self.assertIn("pure_ir_verdict_attempt_failed", [e for e, _ in events])
         self.assertNotIn("pure_verdict_attempt_failed", [e for e, _ in events])
 
@@ -1494,33 +1377,33 @@ class PureCompileTransportCategoryTests(_Fixture):
     `WorkshopCompileProducerTests.test_an_empty_tree_is_workshop_tree_empty_routed_to_a_compile_reuse`.
 
     Route: without the table entry the phase cold-restarts instead of warm-repairing,
-    discarding a producer lineage that held the diagnosis — and on `compile.verify` it would
+    discarding a producer lineage that held the diagnosis — and on `test_contract.verify` it would
     reuse a session that cannot help.
     """
 
     def test_the_producer_table_routes_every_declared_category(self) -> None:
         self.assertEqual(
-            set(wc.COMPILE_DOCUMENT_FAILURE_CATEGORIES),
+            set(wc.TEST_CONTRACT_DOCUMENT_FAILURE_CATEGORIES),
             {"pure_response_unparseable", "pure_response_truncated",
-             wc.COMPILE_IR_DOCUMENT_VIOLATION, "workshop_tree_empty"},
+             wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION, "workshop_tree_empty"},
             "the producer table's members are the retired pure reply categories plus this "
             "phase's document violation and the workshop leaf's empty tree (issue #534 step "
             "2); a member added to one side and not the other is what this row exists to "
             "catch")
-        for category in wc.COMPILE_DOCUMENT_FAILURE_CATEGORIES:
+        for category in wc.TEST_CONTRACT_DOCUMENT_FAILURE_CATEGORIES:
             with self.subTest(category=category):
-                self.assertEqual(wc.COMPILE_DOCUMENT_FAILURE_ROUTING[category],
-                                 ("compile", "reuse"))
+                self.assertEqual(wc.TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING[category],
+                                 ("test_contract", "reuse"))
 
     def test_the_reviewer_table_routes_every_declared_category(self) -> None:
         self.assertEqual(
-            set(wc.COMPILE_VERDICT_FAILURE_CATEGORIES),
+            set(wc.TEST_CONTRACT_VERDICT_FAILURE_CATEGORIES),
             {"pure_response_unparseable", "pure_response_truncated",
              wc.GENERATE_VERDICT_SCHEMA_VIOLATION, wc.WORKSHOP_CUT_READ})
-        for category in wc.COMPILE_VERDICT_FAILURE_CATEGORIES:
+        for category in wc.TEST_CONTRACT_VERDICT_FAILURE_CATEGORIES:
             with self.subTest(category=category):
-                self.assertEqual(wc.COMPILE_VERDICT_FAILURE_ROUTING[category],
-                                 ("compile", "restart"))
+                self.assertEqual(wc.TEST_CONTRACT_VERDICT_FAILURE_ROUTING[category],
+                                 ("test_contract", "restart"))
 
 
 # ======================================================================================
@@ -1574,7 +1457,7 @@ class PureCompileFailDeclarationTests(_Fixture):
             with self.subTest(shape=label):
                 result = self.violation(value)
                 self.assertIsNotNone(result, label)
-                self.assertEqual(result[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                self.assertEqual(result[0], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
                 # The finding is an instruction that converges: it names the admissible inputs
                 # and says the other answer is the document.
                 self.assertIn("return the document", result[1])
@@ -1592,11 +1475,11 @@ class PureCompileFailDeclarationTests(_Fixture):
                     self.refs, {"ir": _valid_ir(),
                                 "compile_fail": {"input": name, "where": "§6", "what": "x"}})
                 self.assertIsNotNone(result)
-                self.assertEqual(result[0], wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                self.assertEqual(result[0], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
                 self.assertIn("two different answers", result[1])
         doc = {"ir": _valid_ir(), "compile_fail": _declared()["compile_fail"]}
         c = self.conductor(_envelope(doc), _envelope(_whole()))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual((outcome.status, outcome.attempts), ("pass", 2))
         ir_dir = self.repo / self.refs.ir_ref
         meta = json.loads((ir_dir / "ir_meta.json").read_text(encoding="utf-8"))
@@ -1605,50 +1488,50 @@ class PureCompileFailDeclarationTests(_Fixture):
     def test_a_give_up_is_repaired_into_a_document(self) -> None:
         give_up = {"ir": None, "compile_fail": "no input is missing; the IR is too large"}
         c = self.conductor(_envelope(give_up), _envelope(_whole()))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "pass")
         self.assertEqual(outcome.attempts, 2)
         ir_dir = self.repo / self.refs.ir_ref
         self.assertTrue((ir_dir / "spec.ir.yaml").exists())
-        gmeta = json.loads((ir_dir / "compile_generate_meta.json").read_text(encoding="utf-8"))
+        gmeta = json.loads((ir_dir / "test_contract_generate_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(gmeta["per_attempt"][0]["failure_category"],
-                         wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                         wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
         repair = [cap["--request-json"] for s, cap in c.calls if s == "record-launch"][1]
         self.assertEqual(repair["repair_reason"], "pure_ir_document_repair")
 
     def test_a_persistent_give_up_is_a_producer_failure_not_a_declared_fail(self) -> None:
         """End to end: the repair budget runs out, the substep's terminal category is the
         document violation, and the router reopens `(compile, reuse)` — the route a retry takes
-        — rather than `fail_closed` on `compile_declared_fail`. No `ir_meta.json` blames an
+        — rather than `fail_closed` on `test_contract_declared_fail`. No `ir_meta.json` blames an
         input."""
         give_up = {"ir": None, "compile_fail": {"input": "none", "where": "-",
                                                 "what": "the section is too large"}}
         c = self.conductor(_envelope(give_up))
-        outcome = c.run_substep(self.refs, "compile", "generate")
+        outcome = c.run_substep(self.refs, "test_contract", "generate")
         self.assertEqual(outcome.status, "fail")
         ir_dir = self.repo / self.refs.ir_ref
-        gmeta = json.loads((ir_dir / "compile_generate_meta.json").read_text(encoding="utf-8"))
-        self.assertEqual(gmeta["failure_category"], wc.COMPILE_IR_DOCUMENT_VIOLATION)
+        gmeta = json.loads((ir_dir / "test_contract_generate_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(gmeta["failure_category"], wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
         self.assertEqual(gmeta["attempts"], 1 + ort_repair_turns())
         self.assertFalse((ir_dir / "ir_meta.json").exists())
         for mode in ("dev", "prod"):
             with self.subTest(mode=mode):
                 c.workflow_mode = mode
-                decision = c.classify_failure(self.refs, "compile", [outcome])
+                decision = c.classify_failure(self.refs, "test_contract", [outcome])
                 self.assertEqual(
                     (decision.action, decision.target_phase, decision.repair_strategy),
-                    ("retry", "compile", "reuse"))
+                    ("retry", "test_contract", "reuse"))
                 self.assertEqual(
                     decision.reason,
-                    f"{wc.COMPILE_DOCUMENT_REASON_PREFIX}{wc.COMPILE_IR_DOCUMENT_VIOLATION}")
+                    f"{wc.TEST_CONTRACT_DOCUMENT_REASON_PREFIX}{wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION}")
 
     def test_the_workshop_template_enumerates_exactly_the_admissible_inputs(self) -> None:
-        """The `compile.generate` workshop twin (issue #534 step 2) states the same list at its
+        """The `test_contract.generate` workshop twin (issue #534 step 2) states the same list at its
         own statement position, element by element, and its order claim — the seed documents
         "in the order they appear there" — holds against the tree names its Inputs give, each
         of which is the seed of the context key the name stands for."""
         tpl = (Path(ort.__file__).resolve().parent / "prompt_templates"
-               / "workshop_compile_generate.txt").read_text(encoding="utf-8")
+               / "workshop_test_contract_generate.txt").read_text(encoding="utf-8")
         head = ("the input at fault, which is one of these names and nothing else (they name "
                 "the seed documents whose labels follow below, in the order the labels appear, "
                 "then the catalog): ")
@@ -1657,7 +1540,7 @@ class PureCompileFailDeclarationTests(_Fixture):
         self.assertLess(len(statement), 400, "the reader ran past the enumeration")
         listed = re.findall(r"`([a-z0-9_]+)`", statement)
         self.assertEqual(tuple(listed), wc.Conductor._compile_fail_inputs())
-        seeds = wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"]
+        seeds = wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"]
         by_name = {name: key.removesuffix("_document") for key, name in seeds.items()}
         named = re.findall(r"^In your tree: `([^`]+)`\.$", tpl, flags=re.MULTILINE)
         self.assertEqual(tuple(by_name[n] for n in named) + ("published_operations",),
@@ -1669,7 +1552,7 @@ class PureCompileFailDeclarationTests(_Fixture):
         self.assertEqual(
             names[:-1],
             tuple(k.removesuffix("_document")
-                  for k in ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]))
+                  for k in ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")]))
         self.assertEqual(names[-1], "published_operations")
 
 
@@ -1683,13 +1566,13 @@ def ort_repair_turns() -> int:
 # ======================================================================================
 class PureCompileProviderMatrixTests(_Fixture):
     def test_both_compile_leaves_are_pure_without_any_ir_on_disk(self) -> None:
-        """No shape condition: at `compile.generate` time there is no IR to read a shape from,
+        """No shape condition: at `test_contract.generate` time there is no IR to read a shape from,
         which is exactly why the predicate (`_leaf_substep`, `_pure_leaf_substep` until issue #534
         PR-J4-d) cannot use the generate pair's bundle-shape test here."""
         self.assertFalse((self.repo / self.refs.ir_ref / "spec.ir.yaml").exists())
         c = self.conductor()
         for substep in ("generate", "verify"):
-            self.assertTrue(c._leaf_substep(self.refs, "compile", substep))
+            self.assertTrue(c._leaf_substep(self.refs, "test_contract", substep))
 
     def test_the_declared_pure_set_is_exactly_the_migrated_leaf_pairs(self) -> None:
         """`LLM_LEAF_SUBSTEPS` is the set of LLM LEAF pairs (each a workshop leaf since issue

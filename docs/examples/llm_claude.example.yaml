@@ -18,7 +18,7 @@
 # re-deriving it from an inheritance chain.
 #
 # The four entries below are the complete set of LLM leaves. Every other substep
-# (compile.static, generate.gate, and the whole build and validate phases) is deterministic and
+# (test_contract.static, generate.gate, and the whole build and validate phases) is deterministic and
 # runs in-process, so naming one here is rejected.
 #
 #   model    An unpinned ALIAS, never a pinned version: versions move, and the exact version
@@ -46,9 +46,9 @@
 #
 #     leaf                 tokens   re-run   attempts seen
 #     generate.generate     45.3%    30.2%   1..7   (only 39 of 87 nodes passed first try)
-#     compile.generate      26.7%    14.8%   1..3
+#     test_contract.generate      26.7%    14.8%   1..3
 #     generate.verify       11.3%    21.8%   1..5
-#     compile.verify         8.3%     3.3%   1..2   (90 of 93 nodes passed first try)
+#     test_contract.verify         8.3%     3.3%   1..2   (90 of 93 nodes passed first try)
 #
 # (The fifth leaf of that measurement, the `Validate` judge, 8.2% of tokens, was deleted in issue
 # #724; the shares above are of the same 94 orchestrations.)
@@ -61,8 +61,8 @@
 # That is why the one economy below is a model tier on a single leaf, not a lower effort on the
 # expensive ones.
 #
-# `compile.verify` is where it goes: the smallest leaf, re-run in 3 of 93 nodes, reading an IR
-# the deterministic `compile.static` gate has already proved clean — and the `generate.generate`
+# `test_contract.verify` is where it goes: the smallest leaf, re-run in 3 of 93 nodes, reading an IR
+# the deterministic `test_contract.static` gate has already proved clean — and the `generate.generate`
 # producer reads that same IR afterwards (as the harness reviewer does).
 #
 # Raising `generate.generate` above `medium` is the obvious next question and is deliberately
@@ -79,13 +79,13 @@
 # WORKSHOP leaf (issue #534), so an entry narrowed away from `workshop` can run nothing and is
 # refused with `llm_config_capability_insufficient_for_substep`. No sample sets the key.
 #
-# A workshop leaf works in a host-seeded tree. The two producing substeps, `compile.generate`
-# and `generate.generate`, edit that tree: `generate.generate` asks the host to derive, compile,
-# syntax-check and run its bundle; `compile.generate` writes the WHOLE IR in its tree and
-# asks the host to check it the way `Compile.static` will. Their entries state both bounds,
+# A workshop leaf works in a host-seeded tree. The two producing substeps, `test_contract.generate`
+# and `generate.generate`, edit that tree: `generate.generate` asks the host to derive, test_contract,
+# syntax-check and run its bundle; `test_contract.generate` writes the WHOLE IR in its tree and
+# asks the host to check it the way `TestContract.static` will. Their entries state both bounds,
 # `max_wrapper_calls` (wrapper calls per lineage: its cold launch and resumes) and
 # `lineage_timeout_s` (seconds per lineage, from its cold launch). The two judging substeps,
-# `compile.verify` and `generate.verify`, read the documents seeded in their
+# `test_contract.verify` and `generate.verify`, read the documents seeded in their
 # tree and write their one verdict document there; they are served no host operation, so they
 # state `lineage_timeout_s` alone and `max_wrapper_calls` is refused on them. The bounds have
 # no default and are written on the substep only: no level inherits one.
@@ -106,12 +106,12 @@ defaults:
   lineage_timeout_s: 2700
 
 phases:
-  compile:
+  test_contract:
     substeps:
       # The IR producer. The host seeds the controlled spec, the tests, the dependency
-      # declaration and the phase contract into its tree; the leaf writes the whole IR there as
+      # declaration and the phase contract into its tree; the leaf writes the contract sections there as
       # `spec.ir.yaml` (or `compile_fail.json` to declare an input defect), with a generator
-      # script it runs with `run_script` as its launch prompt tells it to, and checks it with
+      # script it runs with its own shell as its launch prompt tells it to, and checks it with
       # `check_ir`. The hardest structured task in the run, 26.7% of all tokens on the agentic
       # measurement above, and every later leaf reads what it wrote.
       generate:

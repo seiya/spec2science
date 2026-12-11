@@ -1438,7 +1438,7 @@ class NameCollisionTest(unittest.TestCase):
     Fortran identifiers are case-insensitive, so ``f`` and ``F`` are one name. Issue #265 PR-5
     drafted a TC4 forcing component publishing a Coriolis ``f`` (in) beside a forcing ``F`` (out);
     ``_validate_struct`` accepted it, and the first thing that would have refused it is the
-    compiler, after a billed Compile and Generate. Each row below is one ``claim`` site, and each
+    compiler, after a billed TestContract and Generate. Each row below is one ``claim`` site, and each
     shape was confirmed refused by ``gfortran -fsyntax-only -std=f2008`` (11.4.0) before the rule
     was written, beside a control with distinct names that it accepts."""
 
@@ -1515,7 +1515,7 @@ class NameCollisionTest(unittest.TestCase):
         self.assertIn("subroutine hx__p(f, g)", render_signatures_to_fortran(struct))
 
     def test_every_in_tree_section51_renders(self) -> None:
-        # The collision rule reaches a spec at Compile.static, after a billed Compile leaf. This
+        # The collision rule reaches a spec at TestContract.static, after a billed TestContract leaf. This
         # row reaches it in the suite, before any run: every §5.1 in the tree must still parse.
         # A `component` / `infrastructure` spec MUST carry one (its published surface is pinned
         # from it), so a missing or broken fence there is a failure rather than a skip; the other

@@ -202,7 +202,7 @@ It reads the `usage` rows of every `workspace*/orchestrations/*/agent_runs.jsonl
 prints, for the rows in the window: the retry share of `output_tokens` / `total_tokens` /
 `cost_usd`, the first-launch median `output_tokens` per `step.substep`, and the retry cost
 attributed to the failure that sent the run back (for example
-`compile.verify fail -> compile.generate`). A launch is one leaf launch of a substep; a retry is
+`test_contract.verify fail -> test_contract.generate`). A launch is one leaf launch of a substep; a retry is
 every launch of that substep after the first within one run segment — counted per part for
 `compile.generate`, whose IR core and verification parts (one per group of tests) are separate
 launches by design (issue #526; the parts are their own row, `compile.generate[verification]`).

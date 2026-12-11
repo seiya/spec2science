@@ -5,15 +5,15 @@ version of the transformation that turns them into an output. The LLM half of th
 `LEAF_PROMPT_CONTRACT_VERSION`, whose coupled surface `test_leaf_prompt_contract_drift.py` pins.
 This module pins the REST:
 
-* `COMPILE_INLINED_DOCUMENTS_VERSION` — the documents the compile pair is seeded IN FULL: the
-  four parts of the compile phase contract since issue #750 PR-3 split `phase_01_compile.md`
+* `TEST_CONTRACT_INLINED_DOCUMENTS_VERSION` — the documents the test_contract pair is seeded IN FULL: the
+  four parts of the test_contract phase contract since issue #750 PR-3 split `phase_01_compile.md`
   (the producer is seeded all four, the reviewer the IR schema and its own part); before it the
   one file, and the two IR examples until issue #737 (the `impl_defaults` schema was a member
   until R4-a PR-3, issue #284, which deleted it with the IR section). The prompt drift
   test refuses to pin them under `LEAF_PROMPT_CONTRACT_VERSION` because a bump of THAT version
   has two side effects (it stops `_resolve_exemplar_source` offering earlier-version exemplars
   and refuses `--resume` across it); a bump of this one has exactly one effect — every node's
-  Compile re-derives — and re-pinning without a bump is the maintainer saying "this edit did not
+  TestContract re-derives — and re-pinning without a bump is the maintainer saying "this edit did not
   change what a valid IR is". Either way the decision is made ONCE, here, instead of a typo
   fix invalidating the corpus through a per-node hash.
 * `RENDER_VERSION` / `BUILD_VERSION` / `EXECUTE_VERSION` / `VERDICT_VERSION` — the identity of
@@ -80,19 +80,19 @@ def _digest(members: dict[str, str]) -> str:
 
 
 # The compile-inlined documents, by the KEY the compile builders declare them under
-# (`PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]`) and the path each reads
-# (`Conductor._build_leaf_compile_context`).
-COMPILE_INLINED_DOCUMENTS: dict[str, str] = {
-    "phase_contract_document": ort.WORKFLOW_PHASE_DOC_BY_STEP["compile"],
-    # The other three parts of the compile phase contract (issue #750 PR-3).
-    "ir_schema_document": "docs/workflow/phases/phase_01_compile_ir_schema.md",
-    "compile_gates_document": "docs/workflow/phases/phase_01_compile_gates.md",
-    "compile_verify_contract_document": "docs/workflow/phases/phase_01_compile_verify.md",
+# (`PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")]`) and the path each reads
+# (`Conductor._build_leaf_test_contract_context`).
+TEST_CONTRACT_INLINED_DOCUMENTS: dict[str, str] = {
+    "phase_contract_document": ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"],
+    # The other three parts of the test_contract phase contract (issue #750 PR-3).
+    "ir_schema_document": "docs/workflow/phases/phase_01_test_contract_ir_schema.md",
+    "test_contract_gates_document": "docs/workflow/phases/phase_01_test_contract_gates.md",
+    "test_contract_verify_contract_document": "docs/workflow/phases/phase_01_test_contract_verify.md",
 }
 
 
-def compile_documents_tuple() -> dict[str, str]:
-    return {key: _file_digest(rel) for key, rel in COMPILE_INLINED_DOCUMENTS.items()}
+def contract_documents_tuple() -> dict[str, str]:
+    return {key: _file_digest(rel) for key, rel in TEST_CONTRACT_INLINED_DOCUMENTS.items()}
 
 
 def registry_attr(capability: str) -> str:
@@ -665,6 +665,25 @@ def calibration_tuple() -> dict[str, str]:
     }
 
 
+def interface_tuple() -> dict[str, str]:
+    """What Compile composes (issue #816, W-1): the composer, and the readers of §5 / §5.1 it
+    composes from and refuses on. No gate re-reads a certified interface against them."""
+    import tools.validate_pipeline_semantics as vps
+    return {
+        **{rel: _file_digest(rel) for rel in (
+            "tools/interface_contract.py", "tools/structured_signatures.py")},
+        **{name: _source_digest(getattr(vps, name)) for name in (
+            "published_surface_violations", "_section51_surface_violations",
+            "_parse_public_api_from_controlled_spec",
+            "_parse_canonical_interface_from_controlled_spec", "_section51_fence_body",
+            "_extract_controlled_spec_section", "_extract_subsection_51")},
+    }
+
+
+PINNED_INTERFACE: dict[str, str] = {
+    "interface-1": "b648a864f3a09301d811965e6490f8a0b78a7d4e63dfeae17c7e47c4576bb2de",
+}
+
 PINNED_CALIBRATION: dict[str, str] = {
     # calibration-1 (issue #788 §2 PR-2): the contract PR-2 introduced.
     # The digest `calibration-1` shipped with at 8f86af00:
@@ -677,7 +696,10 @@ PINNED_CALIBRATION: dict[str, str] = {
     # `check` requires one there and refuses one elsewhere. A suite that declares none is
     # calibrated as before, and no suite on main 115bd93f declares one: no node declared a
     # suite there, so no calibration it kept is computed differently.
-    "calibration-1": "21275f6a808cdf9b1a869aa2d071d06d493627042bcdc43fc327114e36f8e341",
+    # calibration-1 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "calibration-1@20ab94c0": "21275f6a808cdf9b1a869aa2d071d06d493627042bcdc43fc327114e36f8e341",
+    "calibration-1": "576e56d3623ad59b0c57042647414b06c7869c27f8c3f329f4321717b00332dd",
 }
 
 
@@ -694,10 +716,13 @@ PINNED_SELF_TEST: dict[str, str] = {
     # compared origin/main's and the branch's `parse_dev_cases` at 049e2718 over 21 IRs x 11
     # documents x 4 spec kinds: 924 results, 0 differences; `noun`, added after, defaults to
     # the wording those findings carry).
-    "self-test-1": "d535a55228c6a768fea583d384a17a027105ecb1c510dffbb3b36aee668f73b3",
+    # self-test-1 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "self-test-1@20ab94c0": "d535a55228c6a768fea583d384a17a027105ecb1c510dffbb3b36aee668f73b3",
+    "self-test-1": "3fd9d84a07beda8fc25dbe42dcbaa0f78124acf1e3baf7490ef9ce37dcb465f8",
 }
 
-PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
+PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-1": "5f2a2b23cefa67a97a5c3ca493df8fcb37f870de3c2c65076897fd8b544648e1",
     # Z6 PR-1 (issue #255): `phase_01_compile.md` now states what a snapshot variable IS (primary
     # state, bound in the checks module) and the identifier rule its name must satisfy — a
@@ -1212,6 +1237,8 @@ PINNED_COMPILE_DOCUMENTS: dict[str, str] = {
     # alone.) The digest `compile-docs-42` shipped with at 4bac82fb:
     "compile-docs-42@4bac82fb": "a0b863635eb8f0569a1a34e0f31168262214e2e6fc06176929ce5ae5eaa25a30",
     "compile-docs-42": "b90ca05469af7cc86bf33ad5ad3f331852263ea1ebd534222c3e46bf5157133c",
+    # compile-docs-43 (issue #816, W-1): the interface sections are the host's; derived tests.
+    "compile-docs-43": "2e6e9a605a9b441579dc10a0b8db38f2493c7cab546f4654112b155a32ee6ff4",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -1831,7 +1858,10 @@ PINNED_RENDER: dict[str, str] = {
     # are unchanged and `_write_runner` hands it the IR it read before, so no rendered byte
     # moves (`render_tuple()` against main 5afbb6c5's: the `_write_runner` row and the new
     # `_runner_text` row and no other).
-    "render-23": "e0fd6577c0030c46899a7c5b1406993b8becf8d9a39142ae416a31e4a6d54e2d",
+    # render-23 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "render-23@20ab94c0": "e0fd6577c0030c46899a7c5b1406993b8becf8d9a39142ae416a31e4a6d54e2d",
+    "render-23": "f7fa4a518ac9cfd836e1d43e6da424499495efd33a34dac0bda97e1511111b0c",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2201,7 +2231,10 @@ PINNED_BUILD: dict[str, str] = {
     "build-6@13af67c8": "d9307fba3ab25d590a94655b049a8ec4138dd573d739869415ee68963fb00abc",
     # build-6 re-pinned in place by issue #769 (lint left `Generate.gate`): `orchestration_runtime.wrapper_toolchain_ro_roots`'s docstring stops naming the linter
     # among the programs a wrapper run starts. Docstring only.
-    "build-6": "2c04982d4393654f5cf42210b1759d2eb3beea94927f31154df0e8c86bd64124",
+    # build-6 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "build-6@20ab94c0": "2c04982d4393654f5cf42210b1759d2eb3beea94927f31154df0e8c86bd64124",
+    "build-6": "3c080b5a893c92bd60f14729af9c1732b777a9e7f18b69bb5d10bff5be1b70c0",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2827,7 +2860,10 @@ PINNED_EXECUTE: dict[str, str] = {
     # selects the captured arrays of a rank by their declared rank. It is read when a verdict
     # loads its captures and by no writer of a case file. (`execute_tuple()` against main
     # 0c76f157's: the `tools/primary_evidence.py` row and no other.)
-    "execute-28": "e76d19ec9852a2a30a9aa6d8c22c732d94532eee59e23a6cdc2abf27ef758dae",
+    # execute-28 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "execute-28@20ab94c0": "e76d19ec9852a2a30a9aa6d8c22c732d94532eee59e23a6cdc2abf27ef758dae",
+    "execute-28": "9956d4b5819485d193e5fd2dfaf7c8ff47cecafa867174ac6efbce293d7cdf74",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3194,7 +3230,10 @@ PINNED_VERDICT: dict[str, str] = {
     # 0c76f157's evaluator against this one: none of the 78,218 records differs (2 runs raise
     # the same message at both). (`verdict_tuple()` against main 0c76f157's: the
     # `tools/primary_evidence.py` row and no other.)
-    "verdict-25": "fa46594ef2add22bb7d46cedd24d31597dbbe1e0d61a68c696e2d67cd067b4a9",
+    # verdict-25 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
+    # and a message; what the transformation produces is the same. The digest at 20ab94c0:
+    "verdict-25@20ab94c0": "fa46594ef2add22bb7d46cedd24d31597dbbe1e0d61a68c696e2d67cd067b4a9",
+    "verdict-25": "a62f9aefb859a8e03717127e7c7c545b1342a88ddd27030d7ae41264cf6c5ccb",
 }
 
 
@@ -3207,8 +3246,8 @@ class _DriftCase:
 
 def _cases() -> list[_DriftCase]:
     return [
-        _DriftCase("COMPILE_INLINED_DOCUMENTS_VERSION", d.COMPILE_INLINED_DOCUMENTS_VERSION,
-                   compile_documents_tuple, PINNED_COMPILE_DOCUMENTS),
+        _DriftCase("TEST_CONTRACT_INLINED_DOCUMENTS_VERSION", d.TEST_CONTRACT_INLINED_DOCUMENTS_VERSION,
+                   contract_documents_tuple, PINNED_TEST_CONTRACT_DOCUMENTS),
         _DriftCase("RENDER_VERSION", d.RENDER_VERSION, render_tuple, PINNED_RENDER),
         _DriftCase("BUILD_VERSION", d.BUILD_VERSION, build_tuple, PINNED_BUILD),
         _DriftCase("EXECUTE_VERSION", d.EXECUTE_VERSION, execute_tuple, PINNED_EXECUTE),
@@ -3217,6 +3256,7 @@ def _cases() -> list[_DriftCase]:
                    PINNED_SELF_TEST),
         _DriftCase("CALIBRATION_VERSION", f"calibration-{CALIBRATION_VERSION}",
                    calibration_tuple, PINNED_CALIBRATION),
+        _DriftCase("INTERFACE_VERSION", d.INTERFACE_VERSION, interface_tuple, PINNED_INTERFACE),
     ]
 
 
@@ -3251,22 +3291,22 @@ class TransformationDriftTests(unittest.TestCase):
                                  f"{case.name}: two pinned versions share a digest")
 
     def test_the_compile_documents_are_the_ones_the_builder_inlines(self) -> None:
-        """The census half for the compile pair: the documents pinned here (the four parts of the
-        compile phase contract since issue #750 PR-3) are exactly
-        the static keys of the compile producer's context that the prompt drift test does NOT
+        """The census half for the test_contract pair: the documents pinned here (the four parts of the
+        test_contract phase contract since issue #750 PR-3) are exactly
+        the static keys of the test_contract producer's context that the prompt drift test does NOT
         pin, and each is read from the path this table names (a renamed file would otherwise
         keep an old pin green over a document nobody inlines any more)."""
-        declared = set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")])
-        self.assertTrue(set(COMPILE_INLINED_DOCUMENTS) <= declared)
-        builder = inspect.getsource(wc.Conductor._build_leaf_compile_context)
-        for key, rel in COMPILE_INLINED_DOCUMENTS.items():
+        declared = set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")])
+        self.assertTrue(set(TEST_CONTRACT_INLINED_DOCUMENTS) <= declared)
+        builder = inspect.getsource(wc.Conductor._build_leaf_test_contract_context)
+        for key, rel in TEST_CONTRACT_INLINED_DOCUMENTS.items():
             with self.subTest(key=key):
                 self.assertTrue((_REPO / rel).is_file(), rel)
                 self.assertIn(f'"{key}"', builder)
                 # The phase document is read through the runtime's table; the other three
                 # parts by their literal path.
                 self.assertIn(rel if key != "phase_contract_document"
-                              else 'WORKFLOW_PHASE_DOC_BY_STEP["compile"]', builder)
+                              else 'WORKFLOW_PHASE_DOC_BY_STEP["test_contract"]', builder)
 
     @staticmethod
     def _builder_documents(name: str) -> set[str]:
@@ -3293,19 +3333,19 @@ class TransformationDriftTests(unittest.TestCase):
         return found
 
     def test_the_parts_on_disk_are_the_documents_the_producer_is_seeded(self) -> None:
-        """Issue #750 PR-3: the coverage row of `COMPILE_CONTRACT_PARTS`'s `glob`. Every
-        `phase_01_compile*.md` on disk is a document the producer's builder seeds and this
+        """Issue #750 PR-3: the coverage row of `TEST_CONTRACT_CONTRACT_PARTS`'s `glob`. Every
+        `phase_01_test_contract*.md` on disk is a document the producer's builder seeds and this
         module's digest covers, and the two the reviewer's builder seeds are among them. A fifth
         part added under `docs/` that no leaf is seeded and no digest covers is red here; so is
         a part the producer stops being seeded."""
-        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
-        parts = set(COMPILE_CONTRACT_PARTS)
+        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
+        parts = set(TEST_CONTRACT_CONTRACT_PARTS)
         self.assertEqual(len(parts), 4, parts)
-        self.assertEqual(parts, set(COMPILE_INLINED_DOCUMENTS.values()))
-        self.assertEqual(parts, self._builder_documents("_build_leaf_compile_context"))
-        reviewer = self._builder_documents("_build_leaf_compile_verify_context")
-        self.assertEqual(reviewer, {"docs/workflow/phases/phase_01_compile_ir_schema.md",
-                                    "docs/workflow/phases/phase_01_compile_verify.md"})
+        self.assertEqual(parts, set(TEST_CONTRACT_INLINED_DOCUMENTS.values()))
+        self.assertEqual(parts, self._builder_documents("_build_leaf_test_contract_context"))
+        reviewer = self._builder_documents("_build_leaf_test_contract_verify_context")
+        self.assertEqual(reviewer, {"docs/workflow/phases/phase_01_test_contract_ir_schema.md",
+                                    "docs/workflow/phases/phase_01_test_contract_verify.md"})
         self.assertLessEqual(reviewer, parts)
 
 
@@ -3316,7 +3356,7 @@ class TransformationDriftTests(unittest.TestCase):
 #: upstream phase whose OUTPUT HASH is; `contract`: a static document or slice pinned by
 #: `test_leaf_prompt_contract_drift._contract_tuple` under `LEAF_PROMPT_CONTRACT_VERSION`, and
 #: under a phase's reader constant when that phase's reader reads it;
-#: `compile-docs`: pinned above under `COMPILE_INLINED_DOCUMENTS_VERSION`; `derived`: a
+#: `compile-docs`: pinned above under `TEST_CONTRACT_INLINED_DOCUMENTS_VERSION`; `derived`: a
 #: host-computed value that is a function of `input` members and the transformation version
 #: (not hashed on its own); `same-phase`: an artifact an EARLIER substep of the same phase
 #: produced, which the phase's reviewer reads — not a key input of that phase (the
@@ -3327,9 +3367,10 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     "tests_document": "input",
     "deps_document": "input",
     "profile_spec_document": "input",
+    "interface_document": "input",             # the compile output hash (`interface`)
     "dependency_graph_document": "input",      # the derived closure signature is hashed
-    "dependency_surface_document": "derived",  # the IR `public_api` `Compile.static` pins to the §5.1 hashed
-    "ir_document": "input",                    # the compile output hash
+    "dependency_surface_document": "derived",  # each dependency's §5.1, hashed as `dependency_surface`
+    "ir_document": "input",                    # the test_contract output hash
     "bundle_document": "same-phase",           # the producer's bundle (the reviewer's subject)
     "harness_capabilities": "input",           # `harness.manifest`
     "target_profile": "input",                 # the target profile's hash (`target.profile`)
@@ -3337,10 +3378,10 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     # The eight keys `validate.judge` alone declared (`io_contract_document`, the run's six
     # documents and `raw_evidence_excerpt_document`) went with it in issue #724 PR-2.
     "phase_contract_document": "compile-docs",
-    # The other three parts of the compile phase contract (issue #750 PR-3).
+    # The other three parts of the test_contract phase contract (issue #750 PR-3).
     "ir_schema_document": "compile-docs",
-    "compile_gates_document": "compile-docs",
-    "compile_verify_contract_document": "compile-docs",
+    "test_contract_gates_document": "compile-docs",
+    "test_contract_verify_contract_document": "compile-docs",
     "severity_rubric_document": "contract",
     "runner_output_contract_document": "contract",
     "gate_guards_document": "contract",
@@ -3419,7 +3460,7 @@ class InlinedDocumentCensusTests(unittest.TestCase):
 
     def test_the_compile_docs_rows_are_the_pinned_table(self) -> None:
         self.assertEqual({k for k, v in INLINED_DOCUMENT_CLASS.items() if v == "compile-docs"},
-                         set(COMPILE_INLINED_DOCUMENTS))
+                         set(TEST_CONTRACT_INLINED_DOCUMENTS))
 
 
 if __name__ == "__main__":

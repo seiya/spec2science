@@ -7,9 +7,9 @@ path) — for a target node from ``<spec_ref>/deps.yaml`` resolved against
 ``spec/registry/spec_catalog.yaml``. This is a pure function of the on-disk
 registry: the SAME closure ``tools/run_workflow.py --with-deps`` resolves.
 
-The conductor authors ``<ir_ref>/dependency_graph.json`` from this builder at
-Compile phase start (see ``workflow_conductor._write_dependency_graph``) instead
-of trusting the LLM's ``compile.generate`` output for the derived graph, which
+The conductor authors ``<interface_ref>/dependency_graph.json`` from this builder at
+Compile, and TestContract copies it into ``<ir_ref>/`` (see ``workflow_conductor._write_dependency_graph``) instead
+of trusting the LLM's ``test_contract.generate`` output for the derived graph, which
 could mutate ``topo_level``, drop a ``transitive`` edge, or diverge the closure
 from ``deps.yaml``. The IR keeps only the low-mutation directly-read
 ``direct_deps`` (with the semantic ``operations``); the derived structure is

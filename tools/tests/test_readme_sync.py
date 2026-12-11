@@ -39,6 +39,11 @@ import llm_config  # noqa: E402
 import workflow_conductor  # noqa: E402
 
 
+def _phase(label: str) -> str:
+    """The conductor's token of a phase the README names by its label (`TestContract`)."""
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", "_", label).lower()
+
+
 def _read_readme() -> str:
     return README.read_text(encoding="utf-8")
 
@@ -96,12 +101,12 @@ class ReadmeSubstepTableTest(unittest.TestCase):
     def test_substep_sequences_match_the_conductor(self) -> None:
         readme = self._rows()
         self.assertEqual(
-            {phase.lower() for phase in readme},
+            {_phase(phase) for phase in readme},
             set(workflow_conductor.SUBSTEPS),
             "README's substep table names a different phase set than workflow_conductor.SUBSTEPS",
         )
         for phase, cells in readme.items():
-            owned = workflow_conductor.SUBSTEPS[phase.lower()]
+            owned = workflow_conductor.SUBSTEPS[_phase(phase)]
             declared = _codes(cells[0])
             if owned == (None,):
                 self.assertEqual(
@@ -120,7 +125,7 @@ class ReadmeSubstepTableTest(unittest.TestCase):
         declared: set[tuple[str, str]] = set()
         for phase, cells in readme.items():
             for substep in _codes(cells[1]):
-                declared.add((phase.lower(), substep))
+                declared.add((_phase(phase), substep))
         self.assertEqual(
             declared, set(llm_config.LLM_LEAF_SUBSTEPS),
             "README's `LLM` substep column disagrees with llm_config.LLM_LEAF_SUBSTEPS",

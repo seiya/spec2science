@@ -92,7 +92,7 @@ class MaxSpecIdLenTest(unittest.TestCase):
 class SpecIdLengthGateTest(unittest.TestCase):
     """M3d spec-input gate: `spec_id_length_violation` bounds spec_id ≤ max_spec_id_len().
     This is the canonical capture point for the one node-IDENTITY render precondition the
-    compile.static hoist excludes (a re-author cannot shorten a spec_id); the conductor's
+    test_contract.static hoist excludes (a re-author cannot shorten a spec_id); the conductor's
     resolve_node calls it so a too-long spec_id fails before any phase, not at render-kill."""
 
     def test_ok_at_or_below_limit(self) -> None:

@@ -26,7 +26,7 @@
 # re-deriving it from an inheritance chain.
 #
 # The four entries below are the complete set of LLM leaves. Every other substep
-# (compile.static, generate.gate, and the whole build and validate phases) is deterministic and
+# (test_contract.static, generate.gate, and the whole build and validate phases) is deterministic and
 # runs in-process, so naming one here is rejected.
 #
 #   model    An explicit slug, required.
@@ -39,7 +39,7 @@
 # model, and the earlier gpt-5.5 defaulted to `xhigh`: the vendor lowered the default as the
 # model got better. A sample should not override that without evidence about the model it will
 # run on. The one exception is gpt-6.1-terra, which defaults to `low`: its one entry below
-# (`compile.verify`) is held at `medium` so that the economy there is the model tier alone, as
+# (`test_contract.verify`) is held at `medium` so that the economy there is the model tier alone, as
 # stated below, rather than a lower effort that no measurement backs.
 #
 # The measured table in `llm_claude.example.yaml` is NOT that evidence: it was recorded almost
@@ -48,17 +48,17 @@
 # they concentrate in the leaves that WRITE, so `generate.generate` (45% of tokens, seen at 7
 # attempts against a `MAX_ATTEMPTS_PER_PHASE` of 3, where crossing the cap fails the PHASE rather
 # than costing one more attempt) is the last place to save money, not the first. Hence the single
-# economy is a model tier on `compile.verify`: smallest leaf, re-ran in 3 of 93 nodes, reads an
+# economy is a model tier on `test_contract.verify`: smallest leaf, re-ran in 3 of 93 nodes, reads an
 # IR the deterministic gate already proved clean, and re-read downstream by two other leaves.
 #
 # Every LLM leaf is a WORKSHOP leaf (issue #534) and works in a host-seeded tree. The two
-# producing substeps, `compile.generate` and `generate.generate`, edit that tree with codex's own
+# producing substeps, `test_contract.generate` and `generate.generate`, edit that tree with codex's own
 # shell and patch tools, inside the lineage's sandbox, and ask the host for the
-# operations of their substep (`generate.generate`: derive, compile, syntax-check, run;
-# `compile.generate`: check the WHOLE IR the way `Compile.static` will). Their entries state both
+# operations of their substep (`generate.generate`: derive, test_contract, syntax-check, run;
+# `test_contract.generate`: check the WHOLE IR the way `TestContract.static` will). Their entries state both
 # bounds, `max_wrapper_calls` (wrapper calls per lineage: its cold launch and resumes) and
 # `lineage_timeout_s` (seconds per lineage, from its cold launch). The two judging substeps,
-# `compile.verify` and `generate.verify`, read the documents seeded in their
+# `test_contract.verify` and `generate.verify`, read the documents seeded in their
 # tree and write their one verdict document there; they are served no host operation, so they
 # state `lineage_timeout_s` alone and `max_wrapper_calls` is refused on them. The bounds have no
 # default and are written on the substep only: no level inherits one.
@@ -80,12 +80,12 @@ defaults:
   lineage_timeout_s: 2700
 
 phases:
-  compile:
+  test_contract:
     substeps:
       # The IR producer. The host seeds the controlled spec, the tests, the dependency
-      # declaration and the phase contract into its tree; the leaf writes the whole IR there as
+      # declaration and the phase contract into its tree; the leaf writes the contract sections there as
       # `spec.ir.yaml` (or `compile_fail.json` to declare an input defect), with a generator
-      # script it runs with `run_script` as its launch prompt tells it to, and checks it with
+      # script it runs with its own shell as its launch prompt tells it to, and checks it with
       # `check_ir`. The hardest structured task in the run, 26.7% of all tokens on the agentic
       # measurement in `llm_claude.example.yaml`, and every later leaf reads what it wrote.
       generate:

@@ -3,7 +3,7 @@
 `docs/design/producer_workshop_leaf.md` decides the shape (issue #534): a PRODUCING leaf works
 in a host-seeded tree, and the host copies the tree's final state into the existing document
 contract after the leaf exits — the `CodegenBundle` of `generate.generate`
-(`assemble_bundle_document`), or the `{ir, compile_fail}` document of `compile.generate`
+(`assemble_bundle_document`), or the `{ir, compile_fail}` document of `test_contract.generate`
 (`assemble_ir_document`, step 2). This module is the host's half of that copy and
 of the lineage's bookkeeping. It holds no leaf launch and no gate: the document it assembles goes
 through the unchanged `codegen_bundle.pure_bundle_contract_violation`, and every artifact a later
@@ -52,7 +52,7 @@ import yaml
 #: The manifest the leaf writes at the tree root: the bundle document minus `files[].content`.
 BUNDLE_MANIFEST_NAME = "bundle.yaml"
 
-#: The IR a `compile.generate` leaf writes at the tree root, and the declaration it writes in its
+#: The IR a `test_contract.generate` leaf writes at the tree root, and the declaration it writes in its
 #: place when the phase cannot be completed from its inputs (issue #534 step 2).
 IR_DOCUMENT_NAME = "spec.ir.yaml"
 COMPILE_FAIL_NAME = "compile_fail.json"
@@ -63,7 +63,7 @@ WORKSHOP_TREE_EMPTY = "workshop_tree_empty"
 #: The category of every other assembly failure — the pure producer's own malformed-bundle
 #: category, so the routing of a defective document does not depend on its transport.
 BUNDLE_SCHEMA_VIOLATION = "bundle_schema_violation"
-#: The IR producer's own malformed-document category (`COMPILE_IR_DOCUMENT_VIOLATION`).
+#: The IR producer's own malformed-document category (`TEST_CONTRACT_IR_DOCUMENT_VIOLATION`).
 IR_DOCUMENT_VIOLATION = "ir_document_violation"
 
 #: Why a lineage ended. `None` while it is open. `superseded`: the host continued its work in
@@ -539,7 +539,7 @@ def _assemble(root: Path, reserved_set: frozenset[str]) -> dict[str, Any] | Asse
 
 
 def assemble_ir_document(root: Path, reserved: Iterable[str] = ()) -> dict[str, Any] | AssemblyFailure:
-    """The `{ir, compile_fail}` document a `compile.generate` tree holds (issue #534 step 2), or
+    """The `{ir, compile_fail}` document a `test_contract.generate` tree holds (issue #534 step 2), or
     the `AssemblyFailure` that stops it. `root` is the work tree (the wrapper's `check_ir`) or the
     lineage's snapshot (the hand-off); `reserved` is accepted for the assembler's common shape
     and unused (an IR names no file).

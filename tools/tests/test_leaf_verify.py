@@ -279,7 +279,7 @@ class PureVerifyContextTests(unittest.TestCase):
             self.assertIn("a wrong argument order or rank in a dependency call — except the one "
                           "`critical` names.", doc)
             # The route literal `ir_inconsistency` is gone with issue #724 PR-3 (no reviewer
-            # writes it; the hand re-derivation of `Compile` is a generic procedure,
+            # writes it; the hand re-derivation of `TestContract` is a generic procedure,
             # `docs/RUNBOOK.md` §3-1). Its return to the seeded slice is refused.
             self.assertNotIn("ir_inconsistency", doc)
             # The input-side `major` keeps one IR clause, for the reviewer seeded the IR (the
@@ -1453,7 +1453,7 @@ class PureVerifyRoutingDriftTests(unittest.TestCase):
                          ("generate", "restart"))
         # Not repairable and not routed: an unreadable rollout ends fail_closed by its rc.
         self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.GENERATE_VERDICT_FAILURE_ROUTING)
-        self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.COMPILE_VERDICT_FAILURE_ROUTING)
+        self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.TEST_CONTRACT_VERDICT_FAILURE_ROUTING)
 
 
 class PureVerifyColdFallbackSurrogateTests(unittest.TestCase):
@@ -1566,7 +1566,7 @@ class PureVerifyOutputContractTests(unittest.TestCase):
     _VERIFY_REQUESTS = (
         {"step": "generate", "substep": "verify"},
         {"step": "generate", "substep": "verify", "pure_shape": "harness"},
-        {"step": "compile", "substep": "verify"},
+        {"step": "test_contract", "substep": "verify"},
     )
 
     def _lifted_verify_paragraphs(self) -> list[str]:

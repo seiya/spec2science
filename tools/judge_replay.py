@@ -7,7 +7,7 @@ Usage:
         --llm-config <path> [--mutate <json>] [--repeat N] [--label <text>] [--check]
 
 The instrument of the judge A/B (parts 2 and 3 of the plan on issue #534). It reads
-`launches/<agent_run_id>.request.json` of a recorded `compile.verify` or `generate.verify`
+`launches/<agent_run_id>.request.json` of a recorded `test_contract.verify` or `generate.verify`
 launch (a recorded `validate.judge` launch is refused `judge_replay_pair_not_admitted` since
 issue #724 PR-2 deleted that substep) and reuses ONLY its `pure_context`, its `pure_shape`, the node refs it
 names, its `runner_host_authored` stamp and its `resolved_dependencies` (the dependency facts,
@@ -120,9 +120,9 @@ if str(REPO_ROOT) not in sys.path:
 #: The judging pairs a replay admits, and (issue #534 PR-J4-a) `escalate`'s diagnose launch of
 #: each escalatable phase (`leaf_contract.WORKSHOP_DIAGNOSE_PAIRS`, asserted equal by
 #: `test_judge_replay`).
-JUDGING_PAIRS: tuple[tuple[str, str], ...] = (("compile", "verify"), ("generate", "verify"))
+JUDGING_PAIRS: tuple[tuple[str, str], ...] = (("test_contract", "verify"), ("generate", "verify"))
 DIAGNOSE_PAIRS: tuple[tuple[str, str], ...] = (
-    ("build", "diagnose"), ("compile", "diagnose"), ("generate", "diagnose"),
+    ("build", "diagnose"), ("test_contract", "diagnose"), ("generate", "diagnose"),
     ("validate", "diagnose"))
 ADMITTED_PAIRS: tuple[tuple[str, str], ...] = JUDGING_PAIRS + DIAGNOSE_PAIRS
 #: `orchestration_meta.json#invocation.kind` of a replay orchestration.

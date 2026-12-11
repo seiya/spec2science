@@ -6,24 +6,25 @@ from __future__ import annotations
 from typing import Any
 
 STAGE_META_FILENAME_BY_STEP: dict[str, str] = {
-    "compile": "ir_meta.json",
+    "test_contract": "ir_meta.json",
     "generate": "source_meta.json",
 }
 
 # The stage meta a phase's CERTIFICATION is stamped into and read back from
-# (`_stamp_certification` / `_phase_certified`). Deliberately a SECOND mapping rather than a
-# `build` entry in `STAGE_META_FILENAME_BY_STEP`: that one drives
+# (`_stamp_certification` / `_phase_certified`). Deliberately a SECOND mapping rather than
+# `compile` / `build` entries in `STAGE_META_FILENAME_BY_STEP`: that one drives
 # `_validate_step_result_payload`'s "a pass step_result of a substep-bearing phase must declare
 # exactly one final stage meta" rule, and build (no substeps, host-authored binary_meta) is not
 # governed by it. Adding build there would newly reject every passing build step_result.
 CERTIFYING_META_FILENAME_BY_STEP: dict[str, str] = {
-    "compile": "ir_meta.json",
+    "compile": "interface_meta.json",
+    "test_contract": "ir_meta.json",
     "generate": "source_meta.json",
     "build": "binary_meta.json",
     # Validate certifies a meta too since issue #250 (PR-1): `validate_meta.json`, the
     # host-authored run-node record `_author_derived_validate_artifacts` writes, carries the
     # byte-pin of the run's deliverables and the derivation key like the other three, so the
-    # four phases have one certification shape and `revoke-artifact --step validate` reaches
+    # five phases have one certification shape and `revoke-artifact --step validate` reaches
     # an artifact instead of answering `step_certifies_no_meta`.
     "validate": "validate_meta.json",
 }
@@ -38,7 +39,7 @@ STAGE_META_COMMON_REQUIRED_KEYS: tuple[str, ...] = (
 )
 
 STAGE_META_EXTRA_REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
-    "compile": (),
+    "test_contract": (),
     "generate": (),
 }
 

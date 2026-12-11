@@ -131,7 +131,7 @@ def run_ir(public_ir: Mapping[str, Any], dev: DevCases) -> dict[str, Any]:
     cases appended to `case.test_case_set`, each added to the `drive.step` entry that runs its
     `drive_as` base when `drive.step` is a list (a host-rendered runner selects a list entry by
     case id), and the development tests and predicates appended to the public ones — so every
-    rule `Compile.static` holds the IR's cases and tests to holds of the development ones beside
+    rule `TestContract.static` holds the IR's cases and tests to holds of the development ones beside
     them, and no public case loses the tests a rule asks of it."""
     ir = copy.deepcopy(dict(public_ir))
     case = ir.setdefault("case", {})
@@ -186,7 +186,7 @@ def check_case_subset(raw_cases: Any, tests: Any, predicates: Any,
                       judging_inputs: Mapping[str, Mapping[str, Any]] | None = None,
                       ) -> DevCases | list[str]:
     """Cases, tests and predicates added to `public_ir` (the development cases, and the
-    private suite's, `tools/private_suite.py`), checked by the checkers `Compile.static` runs
+    private suite's, `tools/private_suite.py`), checked by the checkers `TestContract.static` runs
     on a case, a test and a predicate (`validate_pipeline_semantics._validate_tests_and_predicates`)
     over the run IR (`run_ir`) — or the findings, each prefixed with `name` (and calling the
     added cases and tests `noun` ones where a finding names them). The checkers are

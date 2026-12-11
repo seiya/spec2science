@@ -1,7 +1,7 @@
 {
   "agent_role": "substep",
   "node_key": "problem/shallow_water2d_channel@0.2.5",
-  "step": "compile",
+  "step": "test_contract",
   "orchestration_id": "orch_20261026T085505Z_d87e8903",
   "agent_run_id": "df3969bf-7fa4-4bec-a75e-c875b0ebcc28",
   "parent_agent_run_id": "5b372a8a-aa0b-4b5a-ae1e-9b918d4b2412",
@@ -28,10 +28,12 @@
     "controlled_spec_document": "<redacted: 32974 bytes sha256:490e6e5ec701956b96a8f52397bfcad2c566b9110fe31363585103a2fb39b3ea>",
     "tests_document": "<redacted: 109802 bytes sha256:01236056422e583c22eb7741646ba201c9d9796dd3203c9eeb73a8fc798188ad>",
     "deps_document": "<redacted: 776 bytes sha256:6b9e74361e47fc96388610ffcb3b47e0e252bfa20c26f494ed037c5739ba3dcc>",
+    "profile_spec_document": "<redacted: 28 bytes sha256:d0e2c2aeff04517fe26606dfc60090c2573fc6cba5aefd22d55503c14fad09d5>",
+    "interface_document": "<redacted: 6159 bytes sha256:16aa97639245dd8c054f04e561406fe575c182931de409f2e76394a17d4e49c7>",
     "ir_document": "<redacted: 918360 bytes sha256:88e90b122b5ab85c457ec9142b86184420329b63dd0cb47021b2df11a9e877a9>",
     "dependency_surface_document": "<redacted: 25274 bytes sha256:4f15f10d0bafa03874648b9b59bf1b7a22266aa1fdef00c59ac4ced16c9de673>",
     "ir_schema_document": "<redacted: 52230 bytes sha256:fae6f2d51431753955c843f26ff2c69e21a94c5542577774c56c3c375cd0f831>",
-    "compile_verify_contract_document": "<redacted: 21752 bytes sha256:293d68edd6dc8a2806faefd4f9f59df999a2dfd6b5d064da8b718e15c75e9295>"
+    "test_contract_verify_contract_document": "<redacted: 21752 bytes sha256:293d68edd6dc8a2806faefd4f9f59df999a2dfd6b5d064da8b718e15c75e9295>"
   },
   "derivation_key": "sha256:0d2948bbc27484ea40630bf5ec5fc710fbe7a87e7835010cdf227eeec0dde6cd",
   "launch_prompt_full": "<redacted: 10681 bytes sha256:ae6b8757a0ea5daf62c56ad1112c136915c7587859959bc8868239c10b09d897>",

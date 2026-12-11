@@ -639,8 +639,8 @@ _PURE_ATTEMPT_USAGE_KEYS: tuple[str, ...] = LEAF_TOKEN_CLASS_KEYS
 
 # The structural discriminator of a pure-leaf meta envelope. `per_attempt` is the
 # measurement payload the conductor always writes — by `_write_bundle_meta` /
-# `_write_verdict_meta` for the generate pair and `_write_compile_generate_meta` /
-# `_write_compile_verify_meta` for the compile pair, all four through one writer —
+# `_write_verdict_meta` for the generate pair and `_write_test_contract_generate_meta` /
+# `_write_test_contract_verify_meta` for the test_contract pair, all four through one writer —
 # and is what an unrelated or stale JSON document at the
 # same path will not carry. Keying on it (rather than on common keys like `result`
 # / `attempts`) keeps a foreign `{"result": "ok"}` from being reported as a
@@ -703,7 +703,7 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
     """Project one pure-leaf per-attempt record into an A/B metrics row.
 
     All four of them — `bundle_meta.json` / `verdict_meta.json` (generate) and
-    `compile_generate_meta.json` / `compile_verify_meta.json` (compile) — share a
+    `test_contract_generate_meta.json` / `test_contract_verify_meta.json` (compile) — share a
     schema: `{result, failure_category, attempts, prompt_contract_version,
     per_attempt[], failure_excerpt?}`. `result` is `pass`/`fail`; `attempts`
     counts every LAUNCH (== len(per_attempt)). Not every launch is a repair turn:
@@ -713,7 +713,7 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
     from `per_attempt` (no separate counter is persisted): a `pure_transport`
     attempt that is NOT the terminating (last) row is a re-launch in place — a
     transport death that is neither retried nor waited is terminal, hence always
-    the last row. `compile_generate_meta.json` is the one record that also carries
+    the last row. `test_contract_generate_meta.json` is the one record that also carries
     `parts[]` (issue #526): its substep runs one pure loop per part, each launching its own
     first turn, so those first launches are not repair turns either — one per `parts[]` row
     is subtracted rather than one in all. A row carrying `remeasured_from` is the host's own
@@ -790,8 +790,8 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
 #: leaf; its `judge` row went with that substep in issue #724 PR-2.
 PURE_LEAF_META_FILES: dict[str, dict[str, str]] = {
     "generate": {"generate": "bundle_meta.json", "verify": "verdict_meta.json"},
-    "compile": {"generate": "compile_generate_meta.json",
-                "verify": "compile_verify_meta.json"},
+    "test_contract": {"generate": "test_contract_generate_meta.json",
+                "verify": "test_contract_verify_meta.json"},
 }
 
 #: Where a REVIEWER substep's verdict is projected, beside its per-attempt record: the file
@@ -804,7 +804,7 @@ PURE_LEAF_META_FILES: dict[str, dict[str, str]] = {
 #: has no verdict and no entry here.
 PURE_LEAF_VERDICT_FILES: dict[str, dict[str, tuple[str, str]]] = {
     "generate": {"verify": ("source_meta.json", "verification_status")},
-    "compile": {"verify": ("ir_meta.json", "verification_status")},
+    "test_contract": {"verify": ("ir_meta.json", "verification_status")},
 }
 
 
@@ -828,7 +828,7 @@ def _projected_verdict(artifact_dir: Path, basename: str, field: str
     accepted document, whether by budget exhaustion or by a transport death; the row's
     `failure_category` says which — for `generate`, and the renderer prints that
     as `verdict=none` rather than guessing. `compile` is the exception — its producer writes
-    `ir_meta.json` at `pending` before the reviewer runs, so the same end on `compile.verify`
+    `ir_meta.json` at `pending` before the reviewer runs, so the same end on `test_contract.verify`
     reads `pending`, which is what the file says. Best-effort like every reader here: a
     malformed file reads as absent."""
     doc = _read_json(artifact_dir / basename)
@@ -852,7 +852,7 @@ def summarize_pure_leaf_metas(artifact_dir: Path, phase: str) -> dict[str, Any]:
     Reads the phase's per-attempt records — the in-repo, ~/.claude-free per-attempt
     usage/model provenance — and returns one row per SUBSTEP plus `found`. For `generate` that
     is `<source_dir>/bundle_meta.json` + `verdict_meta.json` (Z2, milestone M-E); for `compile`
-    it is `<ir_ref>/compile_generate_meta.json` + `compile_verify_meta.json` (Z1, issue #168).
+    it is `<ir_ref>/test_contract_generate_meta.json` + `test_contract_verify_meta.json` (Z1, issue #168).
     (`validate`'s `judge_meta.json` row went with `validate.judge` in issue #724 PR-2; the phase
     is now an unknown one here.) The keys name the SUBSTEP, which is what the A/B table
     compares, not the phase — so a `compile` node's rows read `generate` / `verify` exactly as

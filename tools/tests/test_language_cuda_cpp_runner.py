@@ -276,7 +276,7 @@ _FORTRAN_ONLY_REFUSALS = frozenset({"over_100_col_line", "over_long_spec_id"})
 class RenderErrorDifferentialTest(unittest.TestCase):
     """Every compile gate runs every declared renderer's `ir_content_violations` (issue #284), so
     a refusal one renderer makes of a neutral fact and the other does not fails a Fortran node's
-    Compile for a CUDA reason or the reverse. The two share `tools/runner_ir.py`; this pins the
+    TestContract for a CUDA reason or the reverse. The two share `tools/runner_ir.py`; this pins the
     outcome over the Fortran renderer's own fail-close table."""
 
     def test_the_fortran_fail_close_table_refuses_here_except_fortran_s_own_rows(self) -> None:

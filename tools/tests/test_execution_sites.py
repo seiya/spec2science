@@ -497,7 +497,7 @@ class SiteViolationTests(unittest.TestCase):
 
     def test_asked_of_a_run_that_reaches_build(self) -> None:
         """Issue #333: the binary is built at the site that runs it, so a run that reaches
-        Build is asked, as one reaching Validate is; Compile and Generate are not."""
+        Build is asked, as one reaching Validate is; TestContract and Generate are not."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = _Repo(tmp)
             cfg = repo.load(_BASE.replace("[cpu]", "[gpu]") + "targets:\n  t_gpu: box\n")
@@ -505,7 +505,7 @@ class SiteViolationTests(unittest.TestCase):
             (repo.root / es.DEFAULT_SITES_PATH).unlink()
             no_file = es.load_sites(repo.root)
         gpu = _profile("t_gpu", "gpu")
-        for until in ("Compile", "Generate", "generate", " GENERATE "):
+        for until in ("Test_contract", "Generate", "generate", " GENERATE "):
             with self.subTest(until_phase=until):
                 self.assertEqual(es.site_violations(local_only, gpu, until_phase=until), [])
         for until in ("Build", "build", " BUILD ", "Validate", "validate", None, "", "Buld"):

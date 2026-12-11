@@ -32,7 +32,7 @@ imposes no rendered-line width: no compiler of this language bounds a line, and 
 column, so a width bound here would refuse IR that every stage accepts.
 
 ``render_runner`` raises ``RenderError`` (transport fail_closed, never a Generate retry) for an IR
-it cannot faithfully render; ``ir_content_violations`` reports the same refusals at Compile.
+it cannot faithfully render; ``ir_content_violations`` reports the same refusals at TestContract.
 ``assert_harness_pin`` is the separate fail-closed guard the conductor runs against the certified
 harness IR signatures + source before rendering.
 """
@@ -157,7 +157,7 @@ def _hname(harness_spec_id: str, sym: str) -> str:
 
 def _check_identifier_lengths(spec_id: str, harness_spec_id: str) -> None:
     # Node-IDENTITY defects (a re-author cannot shorten the spec_id / harness id), so
-    # `identity=True`: the compile.static mirror excludes them (spec-input concern).
+    # `identity=True`: the test_contract.static mirror excludes them (spec-input concern).
     if len(spec_id) > MAX_SPEC_ID_LEN:
         raise RenderError(
             f"spec_id {spec_id!r} is {len(spec_id)} chars (>{MAX_SPEC_ID_LEN}); the derived "
@@ -173,7 +173,7 @@ def _check_identifier_lengths(spec_id: str, harness_spec_id: str) -> None:
 
 def ir_content_violations(ir: dict[str, Any], spec_id: str, harness_spec_id: str, *,
                           harness_provides: Collection[str]) -> list[str]:
-    """The Compile-authored render preconditions of a physics node's host-rendered runner, as
+    """The TestContract-authored render preconditions of a physics node's host-rendered runner, as
     human-readable messages (``[]`` when the IR renders, or when the only defect is a node-identity
     one this deliberately excludes).
 
@@ -220,7 +220,7 @@ def render_runner(ir: dict[str, Any], spec_id: str, harness_spec_id: str,
             "exactly one harness (the runner glue is rendered against a single plumbing "
             "surface)", identity=True)
 
-    # Everything from here down is Compile-authored IR content (`identity=False`), in the order
+    # Everything from here down is TestContract-authored IR content (`identity=False`), in the order
     # the Fortran renderer asks it, so an IR with several defects is told the same first one.
     schema_vars, time_var = _snapshot_schema(ir)
     runner_ir.require_time_variable_t(time_var)

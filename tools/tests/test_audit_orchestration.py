@@ -739,7 +739,7 @@ class IncidentApiErrorRenderTests(unittest.TestCase):
         """The live incident carries `api_error`, computed over the whole transcript by
         `summarize_transcript_tail`; the renderer surfaces it as a transient error."""
         incident = {
-            "dangling_child": {"agent_run_id": "child-1", "step": "compile",
+            "dangling_child": {"agent_run_id": "child-1", "step": "test_contract",
                                "substep": "generate"},
             "host_session_id": "host-1",
             "transcripts": {
@@ -797,7 +797,7 @@ class PureLeafABSummaryTest(unittest.TestCase):
     SRC = f"workspace/pipelines/{SAFE}/{_TARGET_ID}/{PIPELINE_ID}/source/src_20260716_001"
 
     def _reserve(self, repo: Path, *, target_id: object = _TARGET_ID) -> None:
-        """Write the pipeline reservation `prepare_node` writes before Compile runs.
+        """Write the pipeline reservation `prepare_node` writes before TestContract runs.
 
         This is what discovery reads. The
         checkpoint only ever carries a non-empty `pipeline_ref` for the `validate`
@@ -962,13 +962,13 @@ class PureLeafABSummaryTest(unittest.TestCase):
     def _compile_metas(self, repo: Path, ir_ref: str, *, result: str = "pass") -> None:
         d = repo / ir_ref
         d.mkdir(parents=True, exist_ok=True)
-        (d / "compile_generate_meta.json").write_text(json.dumps({
+        (d / "test_contract_generate_meta.json").write_text(json.dumps({
             "result": result, "failure_category": None, "attempts": 1,
             "prompt_contract_version": "pure-32",
             "per_attempt": [{"agent_run_id": "c1", "model": "claude-opus-5",
                              "usage": {"input_tokens": 700, "output_tokens": 300}}],
         }), encoding="utf-8")
-        (d / "compile_verify_meta.json").write_text(json.dumps({
+        (d / "test_contract_verify_meta.json").write_text(json.dumps({
             "result": "pass", "failure_category": None, "attempts": 1,
             "prompt_contract_version": "pure-32",
             "per_attempt": [{"agent_run_id": "c2", "model": "claude-sonnet-5",
@@ -976,42 +976,42 @@ class PureLeafABSummaryTest(unittest.TestCase):
         }), encoding="utf-8")
 
     def test_the_compile_half_is_discovered_from_the_launch_requests(self) -> None:
-        """Every ir_ref a PURE compile leaf was launched into, including a rotated attempt the
+        """Every ir_ref a PURE test_contract leaf was launched into, including a rotated attempt the
         live reservation no longer names — which is the undercount this discovery exists to
         avoid, in the one place the A/B numbers are the point."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._lay_out(repo, with_metas=False)
-            self._launch(repo, "a1", step="compile", ir_ref=self.IR_A)
-            self._launch(repo, "a2", step="compile", ir_ref=self.IR_B)
+            self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A)
+            self._launch(repo, "a2", step="test_contract", ir_ref=self.IR_B)
             self._compile_metas(repo, self.IR_A, result="fail")
             self._compile_metas(repo, self.IR_B)
             meta = {"invocation": {"generate_executor": "pure"}}
             out = collect_pure_leaf_ab_summary(repo, self.ORCH, meta)
         self.assertTrue(out["available"])
-        self.assertEqual([n["ir_ref"] for n in out["pure_compile_nodes"]],
+        self.assertEqual([n["ir_ref"] for n in out["pure_test_contract_nodes"]],
                          [self.IR_A, self.IR_B])
-        self.assertEqual(out["pure_compile_nodes"][0]["generate"]["result"], "fail")
+        self.assertEqual(out["pure_test_contract_nodes"][0]["generate"]["result"], "fail")
         self.assertEqual(
-            out["pure_compile_nodes"][1]["generate"]["usage_total"]["total_tokens"], 1000)
-        self.assertEqual(out["pure_compile_nodes"][1]["verify"]["result"], "pass")
+            out["pure_test_contract_nodes"][1]["generate"]["usage_total"]["total_tokens"], 1000)
+        self.assertEqual(out["pure_test_contract_nodes"][1]["verify"]["result"], "pass")
 
     def test_a_workshop_compile_launch_is_discovered_too(self) -> None:
-        """Issue #534 step 2: a `compile.generate` workshop leaf writes the same
-        `compile_generate_meta.json` into the `ir_ref` its request names."""
+        """Issue #534 step 2: a `test_contract.generate` workshop leaf writes the same
+        `test_contract_generate_meta.json` into the `ir_ref` its request names."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._lay_out(repo, with_metas=False)
-            self._launch(repo, "a1", step="compile", ir_ref=self.IR_A, leaf_mode="workshop")
+            self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A, leaf_mode="workshop")
             self._compile_metas(repo, self.IR_A)
             out = collect_pure_leaf_ab_summary(
                 repo, self.ORCH, {"invocation": {"generate_executor": "pure"}})
-        self.assertEqual([n["ir_ref"] for n in out["pure_compile_nodes"]], [self.IR_A])
+        self.assertEqual([n["ir_ref"] for n in out["pure_test_contract_nodes"]], [self.IR_A])
 
     def test_a_workshop_reviewer_row_reports_its_lineage_and_wall_clock(self) -> None:
         """Issue #534 step 3: a workshop reviewer's row carries the lineage, the model turns
         and the summed `leaf_wall_s`, and renders them. (Until issue #724 PR-2 the vehicle was
-        `validate.judge`'s `judge_meta.json`; it is the `compile.verify` record since, read
+        `validate.judge`'s `judge_meta.json`; it is the `test_contract.verify` record since, read
         through the same `summarize_pure_leaf_metas` / `_render_pure_leaf_row`.)"""
         per = {"agent_run_id": "c2", "model": "claude-sonnet-5",
                "usage": {"input_tokens": 200, "output_tokens": 20}}
@@ -1029,11 +1029,11 @@ class PureLeafABSummaryTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
                 self._lay_out(repo, with_metas=False)
-                self._launch(repo, "a1", step="compile", ir_ref=self.IR_A,
+                self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A,
                              leaf_mode="workshop")
                 self._compile_metas(repo, self.IR_A)
                 if verify_meta is not None:
-                    (repo / self.IR_A / "compile_verify_meta.json").write_text(
+                    (repo / self.IR_A / "test_contract_verify_meta.json").write_text(
                         json.dumps(verify_meta), encoding="utf-8")
                 summary = collect_pure_leaf_ab_summary(
                     repo, self.ORCH, {"invocation": {"generate_executor": "pure"}})
@@ -1042,7 +1042,7 @@ class PureLeafABSummaryTest(unittest.TestCase):
             return summary, "\n".join(lines)
 
         summary, rendered = rollup(meta)
-        row = summary["pure_compile_nodes"][0]["verify"]
+        row = summary["pure_test_contract_nodes"][0]["verify"]
         self.assertEqual((row["leaf_mode"], row["lineages"], row["model_turns"],
                           row["wrapper_calls"], row["leaf_wall_s"]),
                          ("workshop", ["c2"], 12, 0, 71.75))
@@ -1051,10 +1051,10 @@ class PureLeafABSummaryTest(unittest.TestCase):
         self.assertIn("leaf wall 71.75 s", rendered)
         # A pure row from before the field reports no wall clock rather than a 0.
         summary, rendered = rollup(None)
-        self.assertIsNone(summary["pure_compile_nodes"][0]["verify"]["leaf_wall_s"])
+        self.assertIsNone(summary["pure_test_contract_nodes"][0]["verify"]["leaf_wall_s"])
         self.assertNotIn("leaf wall", rendered)
 
-    def test_discovery_ignores_a_launch_that_is_not_a_pure_compile_leaf(self) -> None:
+    def test_discovery_ignores_a_launch_that_is_not_a_pure_test_contract_leaf(self) -> None:
         """Two rejections, one row each, because a single combined fixture would let one of
         them stop working unnoticed: another step, and an agentic compile launch (no
         `leaf_mode`).
@@ -1065,7 +1065,7 @@ class PureLeafABSummaryTest(unittest.TestCase):
         for label, kwargs, meta_at in (
             ("another step", {"step": "generate", "ir_ref": self.IR_A}, self.IR_A),
             ("agentic compile",
-             {"step": "compile", "ir_ref": self.IR_A, "leaf_mode": None}, self.IR_A),
+             {"step": "test_contract", "ir_ref": self.IR_A, "leaf_mode": None}, self.IR_A),
         ):
             with self.subTest(rejected=label), tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
@@ -1075,14 +1075,14 @@ class PureLeafABSummaryTest(unittest.TestCase):
                 # Self-test of the fixture: the metas the row must NOT pick up are readable
                 # where the discovery would land, so the empty result below is the rejection
                 # and not an absence.
-                landed = repo / meta_at / "compile_generate_meta.json"
+                landed = repo / meta_at / "test_contract_generate_meta.json"
                 self.assertTrue(landed.is_file(), label)
                 out = collect_pure_leaf_ab_summary(
                     repo, self.ORCH, {"invocation": {"generate_executor": "pure"}})
-                self.assertEqual(out["pure_compile_nodes"], [], label)
+                self.assertEqual(out["pure_test_contract_nodes"], [], label)
 
     def test_attribution_follows_the_leaves_that_ran_not_the_ones_configured(self) -> None:
-        """A run stopped at `Compile` launches no `generate` leaf, so a configured generate
+        """A run stopped at `TestContract` launches no `generate` leaf, so a configured generate
         provider must not reach the attribution: naming it labels a compile-only measurement
         with a provider that never executed, and — because it differs from the probed one —
         suppresses the CLI version of the provider that DID run. Both are false provenance in
@@ -1098,13 +1098,13 @@ class PureLeafABSummaryTest(unittest.TestCase):
             self._lay_out(repo, with_metas=False)
             root = repo / "workspace" / "orchestrations" / self.ORCH
             meta = {"invocation": {"generate_executor": "pure", "llm_leaf_map": {
-                "compile.generate": {"backend": "claude", "model": "opus"},
-                "compile.verify": {"backend": "claude", "model": "sonnet"},
+                "test_contract.generate": {"backend": "claude", "model": "opus"},
+                "test_contract.verify": {"backend": "claude", "model": "sonnet"},
                 "generate.generate": {"backend": "codex", "model": "gpt-5.6-sol"},
                 "generate.verify": {"backend": "codex", "model": "gpt-5.6-terra"},
             }}}
             (root / "orchestration_meta.json").write_text(json.dumps(meta), encoding="utf-8")
-            self._launch(repo, "a1", step="compile", ir_ref=self.IR_A)
+            self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A)
             self._compile_metas(repo, self.IR_A)
             out = collect_pure_leaf_ab_summary(repo, self.ORCH, meta)
         self.assertFalse(out["pure_leaf_provider_differs"])
@@ -1120,12 +1120,12 @@ class PureLeafABSummaryTest(unittest.TestCase):
             self._lay_out(repo, with_metas=False)
             root = repo / "workspace" / "orchestrations" / self.ORCH
             meta = {"invocation": {"generate_executor": "pure", "llm_leaf_map": {
-                "compile.generate": {"backend": "codex", "model": "gpt-5.6-sol"},
-                "compile.verify": {"backend": "codex", "model": "gpt-5.6-terra"},
+                "test_contract.generate": {"backend": "codex", "model": "gpt-5.6-sol"},
+                "test_contract.verify": {"backend": "codex", "model": "gpt-5.6-terra"},
                 "generate.generate": {"backend": "claude", "model": "opus"},
             }}}
             (root / "orchestration_meta.json").write_text(json.dumps(meta), encoding="utf-8")
-            self._launch(repo, "a1", step="compile", ir_ref=self.IR_A)
+            self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A)
             self._compile_metas(repo, self.IR_A)
             out = collect_pure_leaf_ab_summary(repo, self.ORCH, meta)
         self.assertTrue(out["pure_leaf_provider_differs"])
@@ -1149,32 +1149,32 @@ class PureLeafABSummaryTest(unittest.TestCase):
         self.assertEqual(out["backend"], "codex")
 
     def test_a_compile_only_run_is_available_and_rendered(self) -> None:
-        """`available` must not be decided by the GENERATE half alone: a run stopped at Compile
+        """`available` must not be decided by the GENERATE half alone: a run stopped at TestContract
         writes no source dir at all, and reporting it as "no pure-leaf node located" would hide
         the very arm the A/B compares."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._lay_out(repo, with_metas=False)
-            self._launch(repo, "a1", step="compile", ir_ref=self.IR_A)
+            self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A)
             self._compile_metas(repo, self.IR_A)
             result = audit(repo, self.ORCH)
             self.assertTrue(result["pure_leaf_ab_summary"]["available"])
             self.assertEqual(result["pure_leaf_ab_summary"]["pure_nodes"], [])
             md = _render_markdown(result)
-        self.assertIn(f"### compile `{self.IR_A}`", md)
+        self.assertIn(f"### test_contract `{self.IR_A}`", md)
         self.assertNotIn("no pure-leaf node located", md)
 
     def test_the_two_phases_are_labelled_apart_in_the_render(self) -> None:
-        """Both halves present. The rows of a compile node are keyed `generate` / `verify` too —
+        """Both halves present. The rows of a test_contract node are keyed `generate` / `verify` too —
         the key names the SUBSTEP — so the heading is the only thing that says which phase a
         block belongs to."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._lay_out(repo)
-            self._launch(repo, "a1", step="compile", ir_ref=self.IR_A)
+            self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A)
             self._compile_metas(repo, self.IR_A)
             md = _render_markdown(audit(repo, self.ORCH))
-        self.assertIn(f"### compile `{self.IR_A}`", md)
+        self.assertIn(f"### test_contract `{self.IR_A}`", md)
         self.assertIn(f"### generate `{self.SRC}`", md)
 
     def test_discovers_failed_and_rotated_source_dirs_with_no_checkpoint_at_all(self) -> None:
@@ -1276,8 +1276,8 @@ class PureLeafABSummaryTest(unittest.TestCase):
 
     def test_compile_only_run_is_not_reported_as_a_discovery_failure(self) -> None:
         # A reserved pipeline whose source/ does not exist yet is the NORMAL state of a
-        # run stopped at Compile (and of a --with-deps dependency node when the TARGET
-        # stops at Compile — `dep_until_phase` follows the target). It must not be
+        # run stopped at TestContract (and of a --with-deps dependency node when the TARGET
+        # stops at TestContract — `dep_until_phase` follows the target). It must not be
         # reported as a discovery failure.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -1608,9 +1608,9 @@ class PureLeafProvenanceUnderAMixedConfigTests(unittest.TestCase):
         self.assertEqual(
             ao._PURE_LEAF_MAP_KEYS,
             frozenset(f"{p}.{s}" for p, s in lc.LLM_LEAF_SUBSTEPS))
-        # A leaf INSIDE that set steers the attribution — `compile.verify` is one since Z1
+        # A leaf INSIDE that set steers the attribution — `test_contract.verify` is one since Z1
         # (issue #168), and this row asserted the opposite while it was outside.
-        summary = self._summary({"compile.verify": {"backend": "codex", "model": "x"}})
+        summary = self._summary({"test_contract.verify": {"backend": "codex", "model": "x"}})
         self.assertEqual(summary["backend"], "codex")
         # A leaf OUTSIDE it does not. `validate.judge` used to be the subject here and is
         # pure-capable since Z3 (issue #169), so the subject is now a DETERMINISTIC substep —
@@ -1724,7 +1724,7 @@ class InRepoRecordSectionTests(unittest.TestCase):
                  "reason_code": "validate_failed", "reason_detail": "judge: fail",
                  "blocking_policy_scope": None, "detected_at": "2026-09-05T00:00:59Z"},
                 {"ts": "2026-09-05T00:02:00Z", "event": "child_finished",
-                 "node_key_safe": "n1", "step": "compile", "from": "launched",
+                 "node_key_safe": "n1", "step": "test_contract", "from": "launched",
                  "to": "pass", "agent_run_id": "arid-2"},
                 {"ts": "2026-09-05T00:03:00Z", "event": "set_status", "to": "fail_closed",
                  "reason_code": "leaf_transport_error",
@@ -1982,18 +1982,18 @@ class InRepoRecordSectionTests(unittest.TestCase):
         runs = [
             {"agent_run_id": "o", "agent_role": "orchestration", "status": "pass",
              "finished_at": "x"},
-            {"agent_run_id": "a1", "node_key": "problem/x@0.1.0", "step": "compile",
+            {"agent_run_id": "a1", "node_key": "problem/x@0.1.0", "step": "test_contract",
              "substep": "verify", "status": "fail", "finished_at": "x"},
-            {"agent_run_id": "a2", "node_key": "problem/x@0.1.0", "step": "compile",
+            {"agent_run_id": "a2", "node_key": "problem/x@0.1.0", "step": "test_contract",
              "substep": "verify", "status": "pass", "finished_at": "x"},
-            {"agent_run_id": "b1", "node_key": "problem/x@0.1.0", "step": "compile",
+            {"agent_run_id": "b1", "node_key": "problem/x@0.1.0", "step": "test_contract",
              "substep": "generate", "status": "pass", "finished_at": "x"},
         ]
-        invalid = [{"agent_run_id": "a3", "node_key": "problem/x@0.1.0", "step": "compile",
+        invalid = [{"agent_run_id": "a3", "node_key": "problem/x@0.1.0", "step": "test_contract",
                     "substep": "verify", "status": "fail"}]
         summary = collect_agent_run_summary(runs, invalid)
         self.assertEqual(summary["repeated_substeps"], [
-            {"node_key": "problem/x@0.1.0", "step": "compile", "substep": "verify",
+            {"node_key": "problem/x@0.1.0", "step": "test_contract", "substep": "verify",
              "attempts": 3, "statuses": ["fail", "pass", "fail"],
              "agent_run_ids": ["a1", "a2", "a3"]}])
         with tempfile.TemporaryDirectory() as tmp:
@@ -2004,24 +2004,24 @@ class InRepoRecordSectionTests(unittest.TestCase):
         self.assertIn("Repeated substeps (more than one attempt):", md)
         # One line per attempt, status beside the arid: the arid is what Step 4's "what
         # changed between them" is written from (`launches/<arid>.reply.txt`).
-        self.assertIn("- `problem/x@0.1.0` compile.verify: 3 attempts\n"
+        self.assertIn("- `problem/x@0.1.0` test_contract.verify: 3 attempts\n"
                       "  - `fail` `a1`\n  - `pass` `a2`\n  - `fail` `a3`", md)
-        self.assertNotIn("compile.generate", md)
+        self.assertNotIn("test_contract.generate", md)
 
     def test_attempts_are_ordered_by_start_across_the_two_files(self) -> None:
         # A rejected first attempt lives in agent_runs_invalid.jsonl, the retry that recovered
         # in agent_runs.jsonl. Concatenating the files rendered `pass, fail` for that run —
         # the retry read as the failure (Codex, round 2). Both writers stamp `started_at`.
-        runs = [{"agent_run_id": "a2", "node_key": "n", "step": "compile", "substep": "verify",
+        runs = [{"agent_run_id": "a2", "node_key": "n", "step": "test_contract", "substep": "verify",
                  "status": "pass", "started_at": "2026-09-05T00:02:00Z", "finished_at": "x"}]
-        invalid = [{"agent_run_id": "a1", "node_key": "n", "step": "compile",
+        invalid = [{"agent_run_id": "a1", "node_key": "n", "step": "test_contract",
                     "substep": "verify", "status": "fail",
                     "started_at": "2026-09-05T00:01:00Z"}]
         summary = collect_agent_run_summary(runs, invalid)
         self.assertEqual(summary["repeated_substeps"][0]["statuses"], ["fail", "pass"])
         self.assertEqual(summary["repeated_substeps"][0]["agent_run_ids"], ["a1", "a2"])
         # A row with no parseable `started_at` keeps its file position, after the dated rows.
-        undated = [{"agent_run_id": "a0", "node_key": "n", "step": "compile",
+        undated = [{"agent_run_id": "a0", "node_key": "n", "step": "test_contract",
                     "substep": "verify", "status": "fail", "started_at": None}]
         summary = collect_agent_run_summary(undated + runs, invalid)
         self.assertEqual(summary["repeated_substeps"][0]["statuses"], ["fail", "pass", "fail"])
@@ -2057,12 +2057,12 @@ class InRepoRecordSectionTests(unittest.TestCase):
         self.assertNotIn("None", md.split("Repeated substeps")[1])
 
     def test_each_compile_part_is_its_own_key_and_a_clean_run_is_no_redo(self) -> None:
-        """Issue #526: compile.generate is a core launch and one launch per test. Read through
+        """Issue #526: test_contract.generate is a core launch and one launch per test. Read through
         each launch request's `pure_part`, a clean core + two parts is no redo; a part's own
         repair turn is listed as that part's two attempts. The core's request is not UTF-8: it
         is read as naming no part, through `_load_json_if_dict`, rather than ending the report
         (issue #643 merged `_launch_part`'s own reader into it and widened its except)."""
-        runs = [{"agent_run_id": a, "node_key": "n", "step": "compile", "substep": "generate",
+        runs = [{"agent_run_id": a, "node_key": "n", "step": "test_contract", "substep": "generate",
                  "status": st, "started_at": f"2026-09-05T00:0{i}:00Z", "finished_at": "x"}
                 for i, (a, st) in enumerate((("core", "pass"), ("pa", "pass"),
                                              ("pb1", "fail"), ("pb2", "pass")))]
@@ -2076,12 +2076,12 @@ class InRepoRecordSectionTests(unittest.TestCase):
             (root / "launches" / "core.request.json").write_bytes(b"\xff{}")
             summary = collect_agent_run_summary(runs, None, root)
             self.assertEqual(summary["repeated_substeps"], [
-                {"node_key": "n", "step": "compile", "substep": "generate", "part": "t_b",
+                {"node_key": "n", "step": "test_contract", "substep": "generate", "part": "t_b",
                  "attempts": 2, "statuses": ["fail", "pass"],
                  "agent_run_ids": ["pb1", "pb2"]}])
             _write_jsonl(root / "agent_runs.jsonl", runs)
             _result, md = self._rendered(tmp)
-        self.assertIn("- `n` compile.generate (verification part t_b): 2 attempts", md)
+        self.assertIn("- `n` test_contract.generate (verification part t_b): 2 attempts", md)
         # Without the requests, every launch is the substep's own: four rows, one key.
         self.assertEqual(collect_agent_run_summary(runs)["repeated_substeps"][0]["attempts"], 4)
 
@@ -2089,7 +2089,7 @@ class InRepoRecordSectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._root(tmp)
             _write_jsonl(root / "agent_runs.jsonl", [
-                {"agent_run_id": "a1", "node_key": "n", "step": "compile",
+                {"agent_run_id": "a1", "node_key": "n", "step": "test_contract",
                  "substep": "verify", "status": "pass", "finished_at": "x"}])
             result, md = self._rendered(tmp)
         self.assertEqual(result["agent_run_summary"]["repeated_substeps"], [])

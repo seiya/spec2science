@@ -43,7 +43,7 @@ def _tests_md(spec_id: str) -> str:
 
 
 def _sentinels(spec_id: str, case_id: str) -> dict:
-    """`tests.md` §2's sentinels of `case_id`, as a Compile leaf transcribes them."""
+    """`tests.md` §2's sentinels of `case_id`, as a TestContract leaf transcribes them."""
     bullet = re.search(rf"^- `{case_id}` declares [^\n]*$", _tests_md(spec_id), re.M).group(0)
     out = {name: yaml.safe_load(value) for name, value
            in re.findall(r"`(?:inputs\.initial\.)?(rc_\w+) = ([^`]+)`", bullet)}
@@ -222,7 +222,7 @@ class SpecSurfaceTests(unittest.TestCase):
                 self.assertIn(f"`{spec_id}__read_case`", row[:row.index("`expected_outcome`")])
 
     def test_the_seeded_contract_states_what_the_specs_state(self) -> None:
-        """A producer reads RUNNER_OUTPUT_CONTRACT §6 and not `controlled_spec.md`; Compile and the
+        """A producer reads RUNNER_OUTPUT_CONTRACT §6 and not `controlled_spec.md`; TestContract and the
         reviewer read the spec. Each pair below is one rule in its two statements. A sample of the
         rules, not their set: a rule stated in neither is out of its reach."""
         contract = (ROOT / "docs/workflow/RUNNER_OUTPUT_CONTRACT.md").read_text(encoding="utf-8")

@@ -25,31 +25,31 @@ from tools.framework_root import FRAMEWORK_ROOT as REAL_FRAMEWORK_ROOT
 
 #: The framework documents the leaf context builders read under `FRAMEWORK_ROOT`.
 FRAMEWORK_DOCUMENTS: tuple[str, ...] = (
-    "docs/workflow/phases/phase_01_compile.md",
-    "docs/workflow/phases/phase_01_compile_ir_schema.md",
-    "docs/workflow/phases/phase_01_compile_gates.md",
-    "docs/workflow/phases/phase_01_compile_verify.md",
+    "docs/workflow/phases/phase_01_test_contract.md",
+    "docs/workflow/phases/phase_01_test_contract_ir_schema.md",
+    "docs/workflow/phases/phase_01_test_contract_gates.md",
+    "docs/workflow/phases/phase_01_test_contract_verify.md",
     "docs/workflow/RUNNER_OUTPUT_CONTRACT.md",
     "docs/workflow/phases/phase_02_generate.md",
 )
 
-#: The parts of the compile phase contract (issue #754): every `phase_01_compile*.md` under the
+#: The parts of the test_contract phase contract (issue #754): every `phase_01_test_contract*.md` under the
 #: real framework's `docs/workflow/phases/`, repo-relative, sorted. Derived by `glob` so that no
 #: test hand-lists the parts; `test_derivation_transformation_drift` holds this set equal to the
 #: documents the producer is seeded and the compile digest covers.
-COMPILE_CONTRACT_PARTS: tuple[str, ...] = tuple(
+TEST_CONTRACT_CONTRACT_PARTS: tuple[str, ...] = tuple(
     sorted(
         p.relative_to(REAL_FRAMEWORK_ROOT).as_posix()
-        for p in (REAL_FRAMEWORK_ROOT / "docs/workflow/phases").glob("phase_01_compile*.md")
+        for p in (REAL_FRAMEWORK_ROOT / "docs/workflow/phases").glob("phase_01_test_contract*.md")
     )
 )
 
 
-def compile_contract_text() -> str:
-    """The texts of `COMPILE_CONTRACT_PARTS`, joined. A test whose subject is "the compile
+def phase_contract_text() -> str:
+    """The texts of `TEST_CONTRACT_CONTRACT_PARTS`, joined. A test whose subject is "the compile
     contract states X (once)" reads this, so a count over it still means "in the contract"."""
     return "\n".join(
-        (REAL_FRAMEWORK_ROOT / rel).read_text(encoding="utf-8") for rel in COMPILE_CONTRACT_PARTS
+        (REAL_FRAMEWORK_ROOT / rel).read_text(encoding="utf-8") for rel in TEST_CONTRACT_CONTRACT_PARTS
     )
 
 

@@ -51,7 +51,7 @@ TARGET_ID_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
 STORE_ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*_[0-9]{8}_[0-9]{3}")
 
 #: Where the per-target pipeline trees live: `workspace/pipelines/<node_key_safe>/<target_id>/
-#: <pipeline_id>/`. Compile output (`workspace/ir/<node_key_safe>/<ir_id>/`) is target-free.
+#: <pipeline_id>/`. TestContract output (`workspace/ir/<node_key_safe>/<ir_id>/`) is target-free.
 PIPELINES_ROOT = "workspace/pipelines"
 
 #: An axis value: an opaque token, lowercase so no reader has to normalize case.
@@ -71,13 +71,13 @@ HARNESS_ID_PREFIX = "harness_"
 #: the class is reachable is asked from `Build`, `NON_BUILDING_PHASES`); every other `until_phase`,
 #: an unstated or misspelled one included, is — the set names what is EXEMPT, so a spelling
 #: nobody listed lands on the refusing side.
-NON_EXECUTING_PHASES = frozenset({"compile", "generate", "build"})
+NON_EXECUTING_PHASES = frozenset({"compile", "test_contract", "generate", "build"})
 #: The phases a run can stop at WITHOUT BUILDING the binary, compared the same way: a subset of
 #: `NON_EXECUTING_PHASES`. A binary is built at the execution site that runs it (issue #333), so
 #: a run that reaches `Build` asks the site half of the launch gate — whether the site the target
 #: maps to executes its class, and, for a remote site, the launch probe — and one ending at a
 #: phase named here is asked neither. Named as what is EXEMPT, like the set above.
-NON_BUILDING_PHASES = frozenset({"compile", "generate"})
+NON_BUILDING_PHASES = frozenset({"compile", "test_contract", "generate"})
 
 #: The closed document shape: for each object, `(required keys, optional keys)`. The top level is
 #: keyed by `""`. `tools/tests/test_target_profile.py` pins this table against the schema.
@@ -623,7 +623,7 @@ def target_harness_entries(target: TargetProfile | None,
     set (`orchestration_runtime._certify_and_collect_dep_artifacts`) and its stale-dependency
     report. `deps.yaml` declared it until PR-3 (the spec-input gate now refuses a declaration),
     so a node's readiness asks for the harness at the same stages it asked before. What does NOT
-    see it is the target-free Compile: the dependency graph and its sidecar, and the compile key,
+    see it is the target-free TestContract: the dependency graph and its sidecar, and the test_contract key,
     are `deps.yaml`'s alone; the pipeline closure adds it back
     (`orchestration_runtime.pipeline_closure_nodes`).
 
@@ -669,7 +669,7 @@ def toolchain_servable_reasons(language: str, build_system: str, *,
     surface with, and since R4-b PR-4 the control file's language half (both
     `LANGUAGE_CAPABILITIES_EVERY_NODE`); the build system's half of the control file too.
     A language missing one is refused HERE, at launch, rather than at the first dispatch that
-    needs it — mid-run, after Compile has been billed — and never silently served with another
+    needs it — mid-run, after TestContract has been billed — and never silently served with another
     language's rules. Every other kind than `infrastructure` also needs the host to render the
     runner (language)."""
     from tools.backends import registry as backend_registry

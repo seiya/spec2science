@@ -32,13 +32,11 @@ from tools.validate_pipeline_semantics import (
     _node_executions,
     _required_raw_evidence,
     _target_toolchain_from_pipeline_dir,
-    _validate_compile_dependency_consistency,
-    _validate_published_surface,
     _parse_public_api_from_controlled_spec,
     _dependency_expected_node_keys,
     _tests_path_from_ir_document,
     validate,
-    validate_compile_stage,
+    validate_test_contract_stage,
     validate_post_build_stage,
     validate_post_generate_stage,
 )
@@ -259,20 +257,6 @@ def _patch_schema_location(root: Path) -> unittest.mock._patch:
     return patcher
 
 
-#: A real checkout keeps the operator-authored spec tree and the IR tree in DIFFERENT subtrees,
-#: and since issue #153 round 5 the surface gate refuses a `source_refs.controlled_spec` that
-#: resolves inside the IR directory — that directory is `compile.generate`'s write root on the
-#: AGENTIC path, so a document there is one the leaf itself can author, and pinning against it is
-#: a self-comparison. (A pure `compile.generate` writes nothing, and the gate wants the same
-#: answer for it: the layout, not the leaf's authority, is what it refuses.)
-#: These fixtures used to collapse the two (`ir_dir = tmp`, `cs.md` beside the IR), which models a
-#: layout the conductor cannot produce; that is why a decoy controlled_spec stayed invisible to
-#: five review rounds. Lay the tree out the way the conductor does.
-_SURFACE_SPEC_SUBDIR = "spec/infrastructure/infra/harness/hx"
-_SURFACE_IR_SUBDIR = "workspace/ir/infrastructure__hx__0.2.0/hx_20260101_001"
-_SURFACE_CS_REF = f"{_SURFACE_SPEC_SUBDIR}/controlled_spec.md"
-
-
 def _seed_catalog(repo_root: Path, spec_kind: str, spec_id: str,
                   controlled_spec_path: str | None = None) -> None:
     """Record ``spec_id`` under ``spec_kind`` in the temp repo's `spec/registry/spec_catalog.yaml`
@@ -301,19 +285,6 @@ def _seed_catalog_for_ir(repo_root: Path, ir: dict) -> None:
     refs = meta.get("source_refs") if isinstance(meta.get("source_refs"), dict) else {}
     _seed_catalog(repo_root, str(meta.get("spec_kind") or "").strip(),
                   str(meta.get("spec_id") or "").strip(), refs.get("controlled_spec"))
-
-
-def _seed_surface_tree(tmp: Path, cs_text: str, *, spec_kind: str = "infrastructure",
-                       spec_id: str = "hx") -> Path:
-    """Write the controlled_spec under the spec tree, record the node in the catalog, and return
-    the IR directory to fill."""
-    cs = tmp / _SURFACE_SPEC_SUBDIR / "controlled_spec.md"
-    cs.parent.mkdir(parents=True, exist_ok=True)
-    cs.write_text(cs_text, encoding="utf-8")
-    _seed_catalog(tmp, spec_kind, spec_id, _SURFACE_CS_REF)
-    ir_dir = tmp / _SURFACE_IR_SUBDIR
-    ir_dir.mkdir(parents=True, exist_ok=True)
-    return ir_dir
 
 
 def _write_json(path: Path, data: object) -> None:
@@ -395,7 +366,7 @@ def _write_dep_graph_sidecar_from_resolved(ir_dir: Path, dependency_resolved: di
 
 
 _STEP_PHASE_PATH = {
-    "compile": "docs/workflow/phases/phase_01_compile.md",
+    "test_contract": "docs/workflow/phases/phase_01_test_contract.md",
     "generate": "docs/workflow/phases/phase_02_generate.md",
     "build": "docs/workflow/phases/phase_03_build.md",
     "validate": "docs/workflow/phases/phase_04_validate.md",
@@ -405,10 +376,10 @@ _STEP_PHASE_PATH = {
 def _dependency_ref_for_step(step: str) -> str:
     """Phase-specific dependency_ref per ORCHESTRATION.md §"Conventions for `ir_ref` / `pipeline_ref` / `dependency_ref`".
 
-    Compile records the spec deps.yaml *file*; Generate and later phases record
+    TestContract records the spec deps.yaml *file*; Generate and later phases record
     the IR phase-root *directory* (ir_ref).
     """
-    if step == "compile":
+    if step == "test_contract":
         return "spec/problem/dynamics/shallow_water/shallow_water2d/deps.yaml"
     return "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001"
 
@@ -943,7 +914,7 @@ def _create_minimal_orchestration_tree(
         step: f"step_run_{step}_001" for step in ("build",)
     }
     substep_ids = {
-        "compile": ["substep_run_compile_generate_001", "substep_run_compile_verify_001"],
+        "test_contract": ["substep_run_compile_generate_001", "substep_run_compile_verify_001"],
         "generate": ["substep_run_generate_generate_001", "substep_run_generate_verify_001"],
         "validate": ["substep_run_validate_execute_001", "substep_run_validate_judge_001"],
     }
@@ -1128,7 +1099,7 @@ def _create_minimal_orchestration_tree(
         encoding="utf-8",
     )
 
-    for step in ("compile", "generate", "validate"):
+    for step in ("test_contract", "generate", "validate"):
         _write_json(
             orchestration_root
             / "steps"
@@ -7165,7 +7136,7 @@ end program shallow_water2d_runner
             )
 
             violations = validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertTrue(any("per_test missing test_id entries from tests.md" in v for v in violations))
+            self.assertTrue(any("per_test missing test_id entries" in v for v in violations))
 
     def test_detects_snapshot_shape_mismatch_against_io_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -7696,8 +7667,8 @@ end program shallow_water2d_runner
     def test_execution_trace_is_refused_at_compile_and_contract_states_the_remedy(self) -> None:
         """Issue #235: `execution_trace.json` sat in the `required_evidence[].artifact` enum
         while no Generate contract produced it, so an IR that chose it passed
-        `Compile.static` and failed closed at `Validate.execute` (`raw/execution_trace.json:
-        missing`) after a full Compile/Generate/Build. The token is retired from the
+        `TestContract.static` and failed closed at `Validate.execute` (`raw/execution_trace.json:
+        missing`) after a full TestContract/Generate/Build. The token is retired from the
         vocabulary: a `required_evidence[]` entry naming it is refused by the enum (its
         `required` value does not matter), and an `evidence_ref` naming it — an open
         vocabulary otherwise, so only this retired token is refused there — is refused by
@@ -7705,8 +7676,8 @@ end program shallow_water2d_runner
         retry. Two pins, in order: the remedy tail read out of the validator's output must
         equal the expected literal (rewording it in the validator reddens HERE), and that
         tail — the validator's, not the literal — must occur in the phase contract the leaf
-        reads (`docs/workflow/phases/phase_01_compile_verify.md`, V3's first bullet, since issue
-        #750 PR-3 split `phase_01_compile.md`: the part both compile leaves are seeded; dropping
+        reads (`docs/workflow/phases/phase_01_test_contract_verify.md`, V3's first bullet, since issue
+        #750 PR-3 split `phase_01_test_contract.md`: the part both compile leaves are seeded; dropping
         or rewording the sentence there reddens here). The enum-side and `evidence_ref`-side messages each carry the
         remedy; the split is on the `; ` before it for the enum and on `produces; ` for the
         ref, so neither pin is satisfied by the other message."""
@@ -7770,7 +7741,7 @@ end program shallow_water2d_runner
         self.assertTrue(any("required_evidence[0].artifact 'execution_trace.json' must be one of" in v for v in _violations(required=False)))
 
         contract = (Path(__file__).resolve().parents[2] / "docs" / "workflow" / "phases"
-                    / "phase_01_compile_verify.md").read_text(encoding="utf-8")
+                    / "phase_01_test_contract_verify.md").read_text(encoding="utf-8")
         self.assertIn(enum_remedy, contract)
         self.assertIn("the retired `metrics_basis.json` and `execution_trace.json` among them, is a `fail` whatever its `required` value", contract)
 
@@ -7977,7 +7948,7 @@ end program shallow_water2d_runner
             )
 
     def test_a_top_level_raw_requirements_copy_does_not_hide_the_nested_block(self) -> None:
-        """Issue #662: `Compile.static` reads `io_contract.raw_requirements`, the block the
+        """Issue #662: `TestContract.static` reads `io_contract.raw_requirements`, the block the
         conductor reads, and no other. The flat-form lift ran only when the document had no
         top-level `raw_requirements`, so a valid top-level copy beside a defective nested block
         cleared the gate while the conductor read the defect. Each document is driven through
@@ -8256,16 +8227,16 @@ end program shallow_water2d_runner
                 msg=f"missing current orchestration must fail closed; got: {violations}",
             )
 
-    def test_validate_compile_stage_passes_for_resolved_plan_directory(self) -> None:
+    def test_validate_test_contract_stage_passes_for_resolved_plan_directory(self) -> None:
         # A fully-formed IR (`tests` + the host `predicates` that judge them) passes the compile
         # stage cleanly.
         with tempfile.TemporaryDirectory() as tmp:
             v = self._compile_with_io_contract(Path(tmp), self._io_contract_with_predicates())
             self.assertEqual(v, [])
 
-    def test_validate_compile_stage_rejects_a_traversal_case_id(self) -> None:
-        # Wiring test: a traversal case_id must be rejected THROUGH the full compile stage
-        # (`_validate_case_ids` is called from `_validate_compile_stage_impl`), not only when the
+    def test_validate_test_contract_stage_rejects_a_traversal_case_id(self) -> None:
+        # Wiring test: a traversal case_id must be rejected THROUGH the full test_contract stage
+        # (`_validate_case_ids` is called from `_validate_test_contract_stage_impl`), not only when the
         # gate is invoked directly. The tree's node is M3c, so the render precondition
         # (`runner_ir.case_ids`) refuses the same ids in words of its own; the assertion keys on
         # the clause only `_validate_case_ids` writes, so dropping its call is red. Since issue
@@ -8293,12 +8264,12 @@ end program shallow_water2d_runner
                        "/shallow-water2d_20260415_001/spec.ir.yaml")
             doc = json.loads(ir_path.read_text())
             # `-c1` reaches the runner's argv as an option; `../../evil` escapes the run
-            # directory. Both are refused by the same grammar, at Compile.
+            # directory. Both are refused by the same grammar, at TestContract.
             doc["case"] = {"test_case_set": [{"case_id": "c1", "inputs": {}},
                                              {"case_id": "-c1", "inputs": {}},
                                              {"case_id": "../../evil", "inputs": {}}]}
             ir_path.write_text(json.dumps(doc))
-            v = validate_compile_stage(
+            v = validate_test_contract_stage(
                 repo_root, "workspace",
                 "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001")
             gate = [x for x in v if "case.test_case_set has case_id(s)" in x]
@@ -8309,9 +8280,8 @@ end program shallow_water2d_runner
     def _plant_tests_md(self, repo_root: Path, test_ids: tuple[str, ...] = ("t1",),
                         quantities: tuple[str, ...] = ("mass_drift_rel",
                                                        _MOCK_RESULT_QUANTITY)) -> None:
-        """A compile-stage fixture needs the tests.md its `meta.source_refs.tests` names: the ref is
-        gated (`_validate_ir_source_refs_tests`) and the test-id and `quantities:` pins read the
-        file through it."""
+        """A test_contract-stage fixture needs the tests.md its `meta.source_refs.tests` names: the
+        test-id and `quantities:` pins read the file through it."""
         tests_md = repo_root / MOCK_TESTS_REF
         tests_md.parent.mkdir(parents=True, exist_ok=True)
         line = ", ".join(f"`{q}`" for q in quantities)
@@ -8418,19 +8388,19 @@ end program shallow_water2d_runner
             doc["public_api"] = _mock_public_api(step_args)
             doc["drive"] = _mock_drive(step_args)
         ir_path.write_text(json.dumps(doc))
-        return validate_compile_stage(
+        return validate_test_contract_stage(
             repo_root, "workspace",
             "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001")
 
     def _io_contract_with_predicates(self, predicates: object = _ABSENT,
                                      tests: object = _ABSENT) -> dict:
         """The default judges test `t1` on `c1` by one predicate of the quantity the planted
-        tests.md lists, so a fixture about some OTHER gate passes the compile stage as a real IR
+        tests.md lists, so a fixture about some OTHER gate passes the test_contract stage as a real IR
         does. `predicates` / `tests` replace those halves."""
         io = {
             "raw_requirements": {"required_evidence": [
                 # `min_samples` is inert since issue #396; kept here as the witness that an IR
-                # still carrying it passes the Compile-static gate — at a value (0) the deleted
+                # still carrying it passes the TestContract-static gate — at a value (0) the deleted
                 # `integer >= 1` type check refused, so restoring that check is red too.
                 {"artifact": "state_snapshots", "required": True, "min_samples": 0,
                  "schema": {"variables": [{"name": "h", "shape_expr": "[2,2]"},
@@ -8446,9 +8416,9 @@ end program shallow_water2d_runner
         }
         return io
 
-    def test_compile_stage_refuses_a_second_state_snapshots_entry(self) -> None:
+    def test_test_contract_stage_refuses_a_second_state_snapshots_entry(self) -> None:
         """Every runtime reader takes the FIRST `state_snapshots` entry, so a second one with a
-        different schema would declare variables nothing captures. `Compile.static` refuses it.
+        different schema would declare variables nothing captures. `TestContract.static` refuses it.
         This row was part of the `algorithm` state-variable test issue #737 deleted with that
         clause; the refusal survived it, so its compile-stage row is kept here (round 2, the
         Codex pass)."""
@@ -8475,12 +8445,12 @@ end program shallow_water2d_runner
     def test_a_certified_ir_the_current_validator_rejects_is_refused_at_readiness(self) -> None:
         """Issue #238, replayed through the REAL predicate: the production-payload witness for
         `orchestration_runtime._ir_certification`'s validator clause (its unit rows patch the
-        seam). A tree whose IR passes `--stage compile` is certified: `ir_meta.json` says `pass`
-        and the hash re-computes, and the clause — UNPATCHED, so `validate_compile_stage` really
+        seam). A tree whose IR passes `--stage test_contract` is certified: `ir_meta.json` says `pass`
+        and the hash re-computes, and the clause — UNPATCHED, so `validate_test_contract_stage` really
         runs — accepts it. Then the IR is edited the way the incident's IR was written (an
         `evidence_ref` naming the retired `raw/execution_trace.json`) and its hash RE-STAMPED,
         so status and hash still pass and only the current validator refuses it. Before this
-        clause the second call answered `(True, …)`: Compile skipped, and `generate.gate`
+        clause the second call answered `(True, …)`: TestContract skipped, and `generate.gate`
         charged the finding to four Generate launches.
 
         Placed here rather than in `test_orchestration_runtime` because the compile-passing
@@ -8498,7 +8468,7 @@ end program shallow_water2d_runner
             repo = Path(tmp)
             self.assertEqual(
                 self._compile_with_io_contract(repo, self._io_contract_with_predicates()),
-                [], "the seeded tree must pass --stage compile or the witness observes nothing")
+                [], "the seeded tree must pass --stage test_contract or the witness observes nothing")
             ir_ref = "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001"
             ir_path = repo / ir_ref / "spec.ir.yaml"
             node_key = "problem/shallow_water2d@0.3.0"
@@ -8542,7 +8512,7 @@ end program shallow_water2d_runner
             self.assertEqual(detail["ir_id"], "shallow-water2d_20260415_001")
             self.assertFalse(detail["revoked"])
             # The same tree's compile-stage verdict, in-process, is what the reason quotes.
-            direct = validate_compile_stage(repo, "workspace", ir_ref)
+            direct = validate_test_contract_stage(repo, "workspace", ir_ref)
             self.assertTrue(direct, "the edit must be a compile-stage violation")
             # Quoted relative to the checkout, so the head is the rule and not the tmp prefix.
             self.assertTrue(reason.startswith(
@@ -8550,7 +8520,7 @@ end program shallow_water2d_runner
             self.assertNotIn(str(repo.resolve()), reason)
 
     def test_a_certified_ir_carrying_a_retired_key_is_refused_at_readiness(self) -> None:
-        """Issue #269's witness for NOT bumping `COMPILE_INLINED_DOCUMENTS_VERSION`: a certified
+        """Issue #269's witness for NOT bumping `TEST_CONTRACT_INLINED_DOCUMENTS_VERSION`: a certified
         IR whose predicate reads `checks.<id>.pass` — the spelling four IRs in
         `workspace/ir` carried — is refused by the same `_check_ref` rule at readiness
         (`ir_rejected_by_current_validator`, issue #238) and re-derives under its own key, so no
@@ -8566,7 +8536,7 @@ end program shallow_water2d_runner
             repo = Path(tmp)
             self.assertEqual(
                 self._compile_with_io_contract(repo, self._io_contract_with_predicates()),
-                [], "the seeded tree must pass --stage compile or the witness observes nothing")
+                [], "the seeded tree must pass --stage test_contract or the witness observes nothing")
             ir_ref = "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001"
             ir_path = repo / ir_ref / "spec.ir.yaml"
             node_key = "problem/shallow_water2d@0.3.0"
@@ -8605,9 +8575,9 @@ end program shallow_water2d_runner
                 "io_contract.test_predicates is retired (issue #582)"), reason)
             # The readiness reason quotes a 200-character HEAD of the finding, and it is read by
             # nobody who repairs — the refused IR re-derives. The full sentence is the
-            # compile-stage verdict, which is what the operator's `--stage compile` prints.
+            # compile-stage verdict, which is what the operator's `--stage test_contract` prints.
             self.assertFalse(detail["revoked"])
-            direct = validate_compile_stage(repo, "workspace", ir_ref)
+            direct = validate_test_contract_stage(repo, "workspace", ir_ref)
             self.assertEqual(len(direct), 1, direct)
             self.assertIn("write io_contract.tests and io_contract.predicates", str(direct[0]))
             # A predicate the grammar refuses reaches readiness by the same route.
@@ -8621,7 +8591,7 @@ end program shallow_water2d_runner
                     repo, node_key, resolver=ort.DerivationResolver(repo, target=_TP))
             self.assertFalse(ok, detail)
             self.assertIn("predicates[0]", detail["reason"])
-            self.assertIn("Subscript is not admitted", str(validate_compile_stage(
+            self.assertIn("Subscript is not admitted", str(validate_test_contract_stage(
                 repo, "workspace", ir_ref)))
 
     def test_compile_predicate_gate_rejects_missing_predicates(self) -> None:
@@ -8653,7 +8623,7 @@ end program shallow_water2d_runner
                 "quantities": ["mass_drift_rel", _MOCK_RESULT_QUANTITY], **override}
 
     def test_compile_gate_accepts_a_resolvable_primary_predicate(self) -> None:
-        """`io_contract.predicates` is gated at `--stage compile` through the REAL wiring
+        """`io_contract.predicates` is gated at `--stage test_contract` through the REAL wiring
         (`_validate_tests_and_predicates` -> `validate_primary_predicate_schema`), so a
         well-formed entry passes the stage."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -8840,11 +8810,11 @@ end program shallow_water2d_runner
         producer knows what it must transcribe) and in the tests.md format a spec author
         follows. The leaf-read contract is the compile contract's four parts (issue #750 PR-3),
         read as one text."""
-        from tools.tests.framework_fixture import compile_contract_text
+        from tools.tests.framework_fixture import phase_contract_text
         repo = Path(__file__).resolve().parents[2]
         phrase = vps.CROSS_TARGET_JUDGMENT_PHRASE
-        for rel in ("docs/workflow/phases/phase_01_compile*.md", "docs/TESTS.md"):
-            raw = (compile_contract_text() if rel.endswith("*.md")
+        for rel in ("docs/workflow/phases/phase_01_test_contract*.md", "docs/TESTS.md"):
+            raw = (phase_contract_text() if rel.endswith("*.md")
                    else (repo / rel).read_text(encoding="utf-8"))
             text = " ".join(raw.split())
             with self.subTest(doc=rel):
@@ -8913,9 +8883,7 @@ end program shallow_water2d_runner
         # When tests.md does NOT resolve, the predicate gate falls back to the same-IR
         # `tests[]` id set, so a predicate id absent from it is still caught. The fixture must
         # therefore withhold tests.md — planting it (the default) resolves the ref and routes the
-        # gate through its tests.md branch instead, leaving this fallback unexercised. An
-        # unresolvable ref is itself a violation (_validate_ir_source_refs_tests), which is why
-        # this asserts the specific fallback finding rather than the whole list.
+        # gate through its tests.md branch instead, leaving this fallback unexercised.
         with tempfile.TemporaryDirectory() as tmp:
             io = self._io_contract_with_predicates(
                 [self._primary_predicate(), self._primary_predicate(test_id="not_in_tests")])
@@ -8971,7 +8939,7 @@ end program shallow_water2d_runner
             empty_tests.write_text("## Tests\nno recognizable test-id lines here\n", encoding="utf-8")
             doc["meta"] = {"source_refs": {"tests": "spec/empty_tests.md"}}
             ir_path.write_text(json.dumps(doc))
-            v = validate_compile_stage(
+            v = validate_test_contract_stage(
                 Path(tmp), "workspace",
                 "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001")
             self.assertTrue(any("resolved but parsed 0 test_ids" in x for x in v), v)
@@ -8999,7 +8967,7 @@ end program shallow_water2d_runner
         self.assertEqual(len([v for v in violations if "target case(s) ['b']" in v]), 1, violations)
 
     def test_compile_omission_gate_through_the_stage(self) -> None:
-        """D10 (issue #582), THROUGH the full compile stage (`_validate_tests_and_predicates` ->
+        """D10 (issue #582), THROUGH the full test_contract stage (`_validate_tests_and_predicates` ->
         `primary_evidence.quantity_violations`): the set of `quantity` over a test's predicates
         equals its `quantities`, both directions; a cross-target predicate does not stand for a
         listed judgment."""
@@ -9052,7 +9020,7 @@ end program shallow_water2d_runner
     def test_each_retired_io_contract_key_is_refused_by_name(self) -> None:
         """Each key issue #582 retired, through the stage, beside a well-formed `tests` and
         `predicates`: the one violation names the key and what replaced it, so a leaf that reaches
-        for one is redirected at Compile. The value is not read: an empty one is refused too."""
+        for one is redirected at TestContract. The value is not read: an empty one is refused too."""
         for key, replacement in vps._RETIRED_IO_CONTRACT_KEYS.items():
             for value in ([], [{"test_id": "t1"}]):
                 with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as tmp:
@@ -9199,7 +9167,7 @@ end program shallow_water2d_runner
 
     def _scalar_stage(self, predicates: list[dict], *, cases: tuple[str, ...] = ("c1",),
                       step_args: tuple = (), variables: tuple[dict, ...] = ()) -> list[str]:
-        """The compile stage over the mock node whose `__step` also writes the one-call scalar
+        """The test_contract stage over the mock node whose `__step` also writes the one-call scalar
         `cfl_run_max` (plus ``step_args``), one test judging `cfl_max` over ``cases``."""
         io = self._io_contract_with_predicates(
             predicates, [self._test_entry(quantities=["cfl_max"], target_cases=list(cases))])
@@ -9958,7 +9926,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
                 ):
                     rc = main([
                         "--repo-root", str(broken_root),
-                        "--stage", "compile",
+                        "--stage", "test_contract",
                         "--ir-ref", "workspace/ir/x/p1",
                     ])
             finally:
@@ -10025,14 +9993,14 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
             self.assertIn("function-call notations", err)
 
     def test_the_compile_authoring_rules_reach_the_leaf_that_is_gated_on_them(self) -> None:
-        """The rules a `Compile.generate` leaf is gated on are stated where that leaf reads.
+        """The rules a `TestContract.generate` leaf is gated on are stated where that leaf reads.
 
         Until Z4 (issue #171) that place was `skills/workflow-compile-generate/SKILL.md`, and
         this test pinned the gate messages it quoted VERBATIM against the emitting validator so
         the leaf could recognize them. The SKILL is deleted with the agentic transport: a pure
         leaf reads no `SKILL`, and what it is handed instead is
-        `docs/workflow/phases/phase_01_compile.md`, inlined WHOLE into its prompt as
-        `phase_contract_document` (`Conductor._build_leaf_compile_context`) — since issue #750
+        `docs/workflow/phases/phase_01_test_contract.md`, inlined WHOLE into its prompt as
+        `phase_contract_document` (`Conductor._build_leaf_test_contract_context`) — since issue #750
         PR-3 the four parts of the compile contract, each seeded to the producer. So the same
         question is asked of the four, read as one text.
 
@@ -10043,8 +10011,8 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         copy of the emitter's wording in a second document would be a twin with nothing left to
         recognize. (The doc<->gate drift guard that survived it, on the `raw_variables` rule,
         went with that rule in issue #737.)"""
-        from tools.tests.framework_fixture import compile_contract_text
-        contract = compile_contract_text()
+        from tools.tests.framework_fixture import phase_contract_text
+        contract = phase_contract_text()
         # The rules the 2026-07-25 warm retries broke, and the leaf can learn them nowhere
         # else. The doc-size ceiling is a MAXIMUM, so deleting any of them passes every other
         # test in the suite.
@@ -10090,7 +10058,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         # leaf's input. It is a growth bound here: phase_01 never carried the instruction.
         self.assertIsNone(
             re.search(r"algorithm[-._ ]?summary", contract, re.IGNORECASE),
-            "the compile contract instructs an artifact the compile.generate write contract "
+            "the compile contract instructs an artifact the test_contract.generate write contract "
             "does not allow",
         )
 
@@ -10099,10 +10067,10 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         the input (`inputs.<path>`), a `derived` entry, and a state (`state.<var>`) its
         `initial_state` entry fills. The schema REQUIRES the third for an array an operation
         reads and writes, so a Route that omits it is a contract a correct IR fails: issue
-        #737's first wording named the first two only, and a replayed `compile.verify` failed a
+        #737's first wording named the first two only, and a replayed `test_contract.verify` failed a
         correct IR `major` on it (#754, BF). Both readers are checked, the reviewer's phase
         contract and the producer's rule (8). Round 1 of issue #737 widened both: a state
-        whose initial fields Compile wrote from a profile selector routes it, every `drive`
+        whose initial fields TestContract wrote from a profile selector routes it, every `drive`
         member that names an input path counts, and an input the `Controlled Spec` fixes inside
         an operation with the same value in every case needs no `drive` reference — the certified `shallow_water2d` IRs carry
         per-case profile selectors and a constant `boundary.kind` that no `drive` member names.
@@ -10110,24 +10078,24 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         missed a certified encoding: a dt-rule selector resolved into `derived`, a
         `channel_axis` the spec passes as `along_axis`, a `drive.step` list's per-case entry.
         The phrases are pinned, not just the tokens, so the loss of
-        one clause is seen. The reviewer's phase contract is `phase_01_compile_verify.md`, its
+        one clause is seen. The reviewer's phase contract is `phase_01_test_contract_verify.md`, its
         part of the compile contract since issue #750 PR-3 (the producer is seeded it too)."""
-        from tools.tests.framework_fixture import compile_contract_text
+        from tools.tests.framework_fixture import phase_contract_text
         repo_root = Path(vps.__file__).resolve().parent.parent
-        contract = (repo_root / "docs/workflow/phases/phase_01_compile_verify.md").read_text(
+        contract = (repo_root / "docs/workflow/phases/phase_01_test_contract_verify.md").read_text(
             encoding="utf-8")
         route = [line for line in contract.splitlines() if line.startswith("- **Route.**")]
         self.assertEqual(1, len(route), route)
         # Stated once in the whole contract, not only once in the reviewer's part: a second
         # Route in another part both leaves read would contradict it (review round 3).
-        every_route = [line for line in compile_contract_text().splitlines()
+        every_route = [line for line in phase_contract_text().splitlines()
                        if line.startswith("- **Route.**")]
         self.assertEqual(route, every_route)
-        template = (repo_root / "tools/prompt_templates/workshop_compile_generate.txt").read_text(
+        template = (repo_root / "tools/prompt_templates/workshop_test_contract_generate.txt").read_text(
             encoding="utf-8")
         rule8 = template[template.index(" (8) "):template.index(" (9) ")]
-        for where, text in (("phase_01_compile_verify.md V9 Route", route[0]),
-                            ("workshop_compile_generate.txt rule (8)", rule8)):
+        for where, text in (("phase_01_test_contract_verify.md V9 Route", route[0]),
+                            ("workshop_test_contract_generate.txt rule (8)", rule8)):
             for ref in ("to the input itself, `inputs.<path>`",
                         ("a `derived` entry or a state's `initial_state` entry that reads it or "
                          "was written from it"),
@@ -10205,7 +10173,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         generate_prompt = composed_pure_template("workshop generate.generate")
         for rule in (
             # The target binds, not data to read past. (Until R4-a PR-3, issue #284, the binding
-            # side was the IR's Compile-authored knobs, read "by MEANING, not by key name"; the
+            # side was the IR's TestContract-authored knobs, read "by MEANING, not by key name"; the
             # producer now DECLARES the choice itself, under one named member.)
             "it is an OBLIGATION on the source you emit, not background description",
             "whose `model` member names the parallel model",
@@ -10841,13 +10809,13 @@ class WrappedLiteralMetricAssignmentTest(unittest.TestCase):
 
 
 def _pure_reader_context_for_marker_test() -> dict[str, str]:
-    """One non-empty value per declared `compile.verify` context key, derived from the table.
+    """One non-empty value per declared `test_contract.verify` context key, derived from the table.
 
     What each value CONTAINS is the business of the context builder's own tests; what this has
     to satisfy is the launch validator's "every declared key is a non-empty string"."""
     from tools.orchestration_runtime import PURE_CONTEXT_REQUIRED_KEYS
     return {key: f"<{key} fixture body>"
-            for key in PURE_CONTEXT_REQUIRED_KEYS[("compile", "verify")]}
+            for key in PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "verify")]}
 
 
 class DeterministicLaunchPromptMarkerTest(unittest.TestCase):
@@ -10863,7 +10831,7 @@ class DeterministicLaunchPromptMarkerTest(unittest.TestCase):
         # handed its closed context and the deterministic substep runs in-process. The
         # leaf tail below used to be the CONTROL ("the leaf path still derives a real
         # skill_ref"); it is now the second half of the same rule. Its vehicle was
-        # `validate.judge` until issue #724 deleted that substep; `compile.verify` is a live
+        # `validate.judge` until issue #724 deleted that substep; `test_contract.verify` is a live
         # reading workshop pair on the same render path.
         import tools.workflow_conductor as wc
         from tools.orchestration_runtime import prepare_launch_request_payload
@@ -10883,7 +10851,7 @@ class DeterministicLaunchPromptMarkerTest(unittest.TestCase):
         # The LEAF path (a workshop reader, the one leaf model since issue #534 PR-J4-b)
         # carries none either.
         judge = wc.build_launch_request(
-            refs, step="compile", substep="verify", orchestration_id="o",
+            refs, step="test_contract", substep="verify", orchestration_id="o",
             orchestration_agent_run_id="p", child_agent_run_id="c", agent_model="m",
             workflow_mode="dev", pure_leaf=True,
             pure_context=_pure_reader_context_for_marker_test(),
@@ -12065,6 +12033,30 @@ class ConductorDerivedSummaryConsistencyTest(unittest.TestCase):
                 tmp, ex, violations, require_verdict=True)
             self.assertEqual(violations, [])
 
+    def test_a_derived_test_of_the_ir_belongs_in_the_verdict(self) -> None:
+        """Issue #816: the run judges the IR's derived tests beside those of tests.md."""
+        for derived in (True, False):
+            with self.subTest(derived=derived), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                ex = self._execution(tmp)
+                self._seed(tmp, ex, {"pass": 2, "fail": 0, "xfail": 1, "skipped": 0})
+                (ex.node_dir / "verdict.json").write_text(json.dumps({
+                    "per_test": [{"test_id": "t1", "status": "pass"},
+                                 {"test_id": "d1", "status": "pass"},
+                                 {"test_id": "t2", "status": "xfail"}]}), encoding="utf-8")
+                ir_path = vps._ir_document_path_for_execution(tmp, ex)
+                doc = json.loads(ir_path.read_text(encoding="utf-8"))
+                if derived:
+                    doc["io_contract"] = {"tests": [{"test_id": "d1", "origin": "derived"}]}
+                ir_path.write_text(json.dumps(doc), encoding="utf-8")
+                violations: list[str] = []
+                vps._validate_tests_verdict_summary_consistency(
+                    tmp, ex, violations, require_verdict=True)
+                if derived:
+                    self.assertEqual(violations, [])
+                else:
+                    self.assertTrue(any("unknown test_id" in v for v in violations), violations)
+
     def test_mutated_summary_counts_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -12142,184 +12134,6 @@ class ConductorDerivedSummaryConsistencyTest(unittest.TestCase):
                             at_pre_judge)
 
 
-class CompileDependencyConsistencyTests(unittest.TestCase):
-    """_validate_compile_dependency_consistency: the deterministic V4 direct_deps gate
-    cross-checking the IR's LLM-authored direct_deps against the conductor-authored sidecar."""
-
-    def _seed(self, ir_dir: Path, *, ir_dependency: dict, sidecar: dict | None) -> None:
-        _write_json(ir_dir / "spec.ir.yaml", {"dependency": ir_dependency})
-        if sidecar is not None:
-            _write_json(ir_dir / "dependency_graph.json", sidecar)
-
-    def test_matching_direct_deps_no_violation(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = Path(tmp)
-            self._seed(
-                ir_dir,
-                ir_dependency={"node_key": "component/top@0.1.0",
-                               "direct_deps": [{"node_key": "component/mid@0.1.0"}]},
-                sidecar={"node_key": "component/top@0.1.0",
-                         "all_nodes": [
-                             {"node_key": "component/base@0.1.0", "topo_level": 0},
-                             {"node_key": "component/mid@0.1.0", "topo_level": 1},
-                             {"node_key": "component/top@0.1.0", "topo_level": 2}],
-                         "transitive_deps": [
-                             {"node_key": "component/base@0.1.0", "via": ["component/mid@0.1.0"]}],
-                         "generated_by": "conductor"})
-            violations: list[str] = []
-            _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-            self.assertEqual(violations, [])
-
-    def test_leaf_matching_no_violation(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = Path(tmp)
-            self._seed(
-                ir_dir,
-                ir_dependency={"node_key": "component/base@0.1.0", "direct_deps": []},
-                sidecar={"node_key": "component/base@0.1.0",
-                         "all_nodes": [{"node_key": "component/base@0.1.0", "topo_level": 0}],
-                         "transitive_deps": [], "generated_by": "conductor"})
-            violations: list[str] = []
-            _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-            self.assertEqual(violations, [])
-
-    def test_direct_deps_mismatch_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = Path(tmp)
-            # IR claims `base` is a direct dep, but the closure says it is transitive (via mid).
-            self._seed(
-                ir_dir,
-                ir_dependency={"node_key": "component/top@0.1.0",
-                               "direct_deps": [{"node_key": "component/base@0.1.0"}]},
-                sidecar={"node_key": "component/top@0.1.0",
-                         "all_nodes": [
-                             {"node_key": "component/base@0.1.0", "topo_level": 0},
-                             {"node_key": "component/mid@0.1.0", "topo_level": 1},
-                             {"node_key": "component/top@0.1.0", "topo_level": 2}],
-                         "transitive_deps": [
-                             {"node_key": "component/base@0.1.0", "via": ["component/mid@0.1.0"]}],
-                         "generated_by": "conductor"})
-            violations: list[str] = []
-            _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("direct_deps disagrees" in v for v in violations), violations)
-            self.assertTrue(any("component/mid" in v for v in violations), violations)
-
-    def test_the_directly_required_set_is_the_expanded_one(self) -> None:
-        """Issue #175: the components an adopted profile selects ARE the node's direct deps,
-        and the profile itself is not a node. So the IR's `direct_deps` names the components —
-        naming the profile, or omitting a component because `deps.yaml` no longer lists it, is
-        the same V4 disagreement as any other."""
-        expanded = {
-            "node_key": "problem/p@0.1.0",
-            "all_nodes": [
-                {"node_key": "component/c1@0.2.0", "topo_level": 0},
-                {"node_key": "component/c2@0.3.0", "topo_level": 0},
-                {"node_key": "problem/p@0.1.0", "topo_level": 1}],
-            "transitive_deps": [],
-            "profiles": [{"node_key": "profile/pr@0.1.1", "profile_id": "pr",
-                          "profile_version": "0.1.1", "version_constraint": ">=0.1.0",
-                          "components": [{"component_id": "c1", "version_constraint": None},
-                                         {"component_id": "c2", "version_constraint": None}]}],
-            "generated_by": "conductor"}
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = Path(tmp)
-            self._seed(ir_dir, sidecar=expanded, ir_dependency={
-                "node_key": "problem/p@0.1.0",
-                "direct_deps": [{"node_key": "component/c1@0.2.0"},
-                                {"node_key": "component/c2@0.3.0"}]})
-            violations: list[str] = []
-            _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-            self.assertEqual(violations, [])
-        # A leaf that wrote `direct_deps` from `deps.yaml` alone — the profile named, the
-        # components it selects missing — is refused.
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = Path(tmp)
-            self._seed(ir_dir, sidecar=expanded, ir_dependency={
-                "node_key": "problem/p@0.1.0",
-                "direct_deps": [{"node_key": "profile/pr@0.1.1"}]})
-            violations = []
-            _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-            self.assertEqual(len(violations), 1, violations)
-            self.assertIn("component/c1", violations[0])
-            self.assertIn("profile/pr", violations[0])
-
-    _DRIFT_SIDECAR = {"node_key": "component/top@0.1.0",
-                      "all_nodes": [
-                          {"node_key": "component/mid@0.1.0", "topo_level": 0},
-                          {"node_key": "component/top@0.1.0", "topo_level": 1}],
-                      "transitive_deps": [], "generated_by": "conductor"}
-
-    def test_a_key_with_another_version_or_none_is_refused(self) -> None:
-        """Issue #661: each `direct_deps` key is compared `@version` included. The gate used to
-        read keys version-agnostically ("version drift is soft — the Build backstop catches
-        it"), and no such backstop exists: the build closure is derived from the graph. A drifted
-        or missing version passed here and turned the membership gate inert, because the
-        dependency-surface sidecar is keyed by the versioned key. Each spelling gives ONE
-        violation naming the host's key missing and the written key unexpected, and the message
-        says how to converge."""
-        for written in ("component/mid@0.2.0", "component/mid", "component/mid@",
-                        "component/mid@0.1.0@x"):
-            with self.subTest(written=written), tempfile.TemporaryDirectory() as tmp:
-                ir_dir = Path(tmp)
-                self._seed(ir_dir,
-                           ir_dependency={"node_key": "component/top@0.1.0",
-                                          "direct_deps": [{"node_key": written}]},
-                           sidecar=self._DRIFT_SIDECAR)
-                violations: list[str] = []
-                _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-                self.assertEqual(len(violations), 1, violations)
-                self.assertIn("missing direct deps ['component/mid@0.1.0']", violations[0])
-                self.assertIn(f"unexpected direct deps [{written!r}]", violations[0])
-                self.assertIn("@version included", violations[0])
-
-    def test_the_node_s_own_key_is_compared_by_kind_and_id(self) -> None:
-        """The IR's own `dependency.node_key` keeps the `(kind, spec_id)` comparison: its
-        readers take the kind and the id, and nothing decides by its version, so a leaf gains
-        nothing from drifting it (issue #661's plan, "not added"). A later tightening is then a
-        decision, not an accident; a different id is still refused."""
-        for own, refused in (("component/top@9.9.9", False), ("component/top", False),
-                             ("component/other@0.1.0", True)):
-            with self.subTest(own=own), tempfile.TemporaryDirectory() as tmp:
-                ir_dir = Path(tmp)
-                self._seed(ir_dir,
-                           ir_dependency={"node_key": own,
-                                          "direct_deps": [{"node_key": "component/mid@0.1.0"}]},
-                           sidecar=self._DRIFT_SIDECAR)
-                violations: list[str] = []
-                _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-                if refused:
-                    self.assertEqual(len(violations), 1, violations)
-                    self.assertIn("dependency.node_key", violations[0])
-                else:
-                    self.assertEqual(violations, [])
-
-    def test_missing_sidecar_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = Path(tmp)
-            self._seed(
-                ir_dir,
-                ir_dependency={"node_key": "component/top@0.1.0",
-                               "direct_deps": [{"node_key": "component/mid@0.1.0"}]},
-                sidecar=None)
-            violations: list[str] = []
-            _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("dependency_graph.json sidecar is missing" in v for v in violations),
-                            violations)
-
-    def test_self_not_in_all_nodes_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = Path(tmp)
-            self._seed(
-                ir_dir,
-                ir_dependency={"node_key": "component/top@0.1.0", "direct_deps": []},
-                sidecar={"node_key": "component/top@0.1.0",
-                         "all_nodes": [{"node_key": "component/mid@0.1.0", "topo_level": 0}],
-                         "transitive_deps": [], "generated_by": "conductor"})
-            violations: list[str] = []
-            _validate_compile_dependency_consistency(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("not present in all_nodes" in v for v in violations), violations)
-
-
 class ProfileSelectionGateTests(unittest.TestCase):
     """`_validate_profile_selection`: each case's `inputs.profile_selection` is exactly
     `{profile_id, profile_version}` and names a profile the HOST resolved (issue #175).
@@ -12392,7 +12206,7 @@ class ProfileSelectionGateTests(unittest.TestCase):
     def test_a_non_string_value_is_a_violation_and_not_a_crash(self) -> None:
         # `profile_version: 0.1` is what a leaf writes when it treats a two-segment version as a
         # number, and its reply is JSON, so it arrives as a float. Without this branch the next
-        # line's `.strip()` raises inside `Compile.static` — a validator crash instead of a
+        # line's `.strip()` raises inside `TestContract.static` — a validator crash instead of a
         # repairable violation. Round-1 finding: the branch had no row.
         for bad in (0.1, 1, None, ["0.1.1"], {"v": "0.1.1"}):
             with self.subTest(profile_version=bad):
@@ -12443,40 +12257,31 @@ class ProfileSelectionGateTests(unittest.TestCase):
         self.assertIn("carries no `profiles` key", v[0])
         self.assertIn("Re-run Compile", v[0])
 
-    def test_a_missing_or_unparseable_sidecar_is_left_to_the_gate_that_owns_it(self) -> None:
-        # `_validate_compile_dependency_consistency` reports both, and two violations naming
-        # the same file would send the leaf looking for two defects.
+    def test_a_missing_sidecar_is_a_violation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ir_dir = Path(tmp)
             _write_json(ir_dir / "spec.ir.yaml", {"case": {"test_case_set": []}})
             violations: list[str] = []
             vps._validate_profile_selection(Path(tmp), ir_dir, violations)
-            self.assertEqual(violations, [])
-            (ir_dir / "dependency_graph.json").write_text("{not json", encoding="utf-8")
-            vps._validate_profile_selection(Path(tmp), ir_dir, violations)
-            self.assertEqual(violations, [])
-            # Control: the same fixture with a well-formed sidecar that OMITS `profiles` does
-            # fire, so the two rows above are not passing on an inert reader.
-            _write_json(ir_dir / "dependency_graph.json", {"node_key": "problem/p@0.1.0"})
-            vps._validate_profile_selection(Path(tmp), ir_dir, violations)
             self.assertEqual(len(violations), 1, violations)
+            self.assertIn("dependency_graph.json", violations[0])
 
-    def test_the_gate_runs_inside_the_compile_stage(self) -> None:
+    def test_the_gate_runs_inside_the_test_contract_stage(self) -> None:
         # Pinned at the handler, not at the helper: a call site deleted from the compile
-        # stage's body (`_validate_compile_ir_dir_impl`, which `_validate_compile_stage_impl`
-        # and `validate_compile_ir_dir` both run, issue #534 step 2) leaves every row above
+        # stage's body (`_validate_test_contract_ir_dir_impl`, which `_validate_test_contract_stage_impl`
+        # and `validate_test_contract_ir_dir` both run, issue #534 step 2) leaves every row above
         # green.
         import inspect
-        source = inspect.getsource(vps._validate_compile_ir_dir_impl)
-        self.assertIn("_validate_compile_ir_dir_impl(repo_root, _resolve_cli_path(repo_root, ir_ref))",
-                      inspect.getsource(vps._validate_compile_stage_impl))
+        source = inspect.getsource(vps._validate_test_contract_ir_dir_impl)
+        self.assertIn("_validate_test_contract_ir_dir_impl(repo_root, _resolve_cli_path(repo_root, ir_ref))",
+                      inspect.getsource(vps._validate_test_contract_stage_impl))
         self.assertIn("_validate_profile_selection(repo_root, ir_dir, violations)", source)
 
 
 
 class InfrastructurePublicApiGateTests(unittest.TestCase):
-    """_validate_published_surface: the R1 deterministic gate pinning an
-    infrastructure node's IR public_api == controlled_spec §5 published surface."""
+    """`published_surface_violations` asked of an `infrastructure` spec: §5 publishes an operation
+    and §5.1 fences exactly the §5 surface. The host composes the interface from it at Compile."""
 
     _SPEC_ID = "hx"
 
@@ -12518,28 +12323,6 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
             "`hx__h_named` used by `__box`. A change breaking `major` compatibility is renamed.\n"
             + section_51 +
             "## 6. Prohibitions\n- none.\n")
-
-    def _seed(self, tmp: Path, *, public_api: object, spec_kind: str = "infrastructure",
-              cs_ref: str | None = _OMIT, write_cs: bool = True) -> Path:
-        if cs_ref is _OMIT:
-            cs_ref = _SURFACE_CS_REF
-        ir_dir = tmp / _SURFACE_IR_SUBDIR
-        ir_dir.mkdir(parents=True, exist_ok=True)
-        if write_cs:
-            cs = tmp / _SURFACE_CS_REF
-            cs.parent.mkdir(parents=True, exist_ok=True)
-            cs.write_text(self._controlled_spec(), encoding="utf-8")
-        meta = {"spec_kind": spec_kind, "spec_id": self._SPEC_ID}
-        if cs_ref is not None:
-            meta["source_refs"] = {"controlled_spec": cs_ref}
-        ir: dict = {"meta": meta}
-        if public_api is not _OMIT:
-            ir["public_api"] = public_api
-        _write_json(ir_dir / "spec.ir.yaml", ir)
-        # The registry's answer is the operator's document, so it names the canonical
-        # controlled_spec whatever the IR's own ref says (a decoy ref is the IR's).
-        _seed_catalog(tmp, spec_kind.strip(), self._SPEC_ID, _SURFACE_CS_REF)
-        return ir_dir
 
     def test_parser_extracts_ops_and_types(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -12593,7 +12376,7 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
     def test_parser_does_not_misclassify_op_on_type_substring(self) -> None:
         # Bare-substring "type" in the lead-in (prototype / typedef / "return type" / a
         # "type-generic" parenthetical leaking from the previous op) must NOT turn the op into
-        # a type — that would be an unrepairable false Compile rejection. Requires the phrase
+        # a type — that would be an unrepairable false TestContract rejection. Requires the phrase
         # "derived type" for a type, so these all stay operations.
         for body in (
             "The prototype `hx__foo` returns.",
@@ -12605,216 +12388,48 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
             self.assertIn("hx__foo", ops, body)
             self.assertEqual(types, set(), body)
 
+    #: The §5.1 surface as the IR carries it, for the other classes' fixtures.
     _SIGNATURES = _structured_ir_signatures_from_fortran(_SECTION_51_FORTRAN)
     _MODULE_PARAMETERS = _structured_ir_module_parameters_from_fortran(_SECTION_51_FORTRAN)
 
-    def _full_api(self) -> dict:
-        return {
-            "published_operations": [
-                {"operation_id": "hx__emit_real"},
-                {"operation_id": "hx__emit_int", "exercised_by": []},
-                {"operation_id": "hx__write_metrics_basis"},
-            ],
-            "published_types": ["hx__h_named"],
-            "signatures": copy.deepcopy(self._SIGNATURES),
-            "module_parameters": copy.deepcopy(self._MODULE_PARAMETERS),
-        }
-
-    def test_exact_match_no_violation(self) -> None:
+    def _violations(self, section_51: str | None = None) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = self._seed(Path(tmp), public_api=self._full_api())
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertEqual(violations, [])
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(self._controlled_spec(section_51), encoding="utf-8")
+            return [v.replace(tmp, "<tmp>") for v in vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)]
 
-    def test_dropped_operation_flagged(self) -> None:
-        # The exact E2E #2 failure: a published helper writer/emitter omitted from the IR.
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["published_operations"] = [
-                e for e in api["published_operations"]
-                if e["operation_id"] not in ("hx__emit_int", "hx__write_metrics_basis")]
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("omits controlled_spec §5 operation_id 'hx__emit_int'" in v
-                                for v in violations), violations)
-            self.assertTrue(any("hx__write_metrics_basis" in v for v in violations), violations)
-
-    def test_extra_operation_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["published_operations"].append({"operation_id": "hx__not_in_spec"})
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("declares operation_id 'hx__not_in_spec' absent" in v
-                                for v in violations), violations)
-
-    def test_type_mismatch_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["published_types"] = ["h_named"]  # short alias, not fully-qualified
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("omits controlled_spec §5 derived type 'hx__h_named'" in v
-                                for v in violations), violations)
-            self.assertTrue(any("declares type 'h_named' absent" in v for v in violations),
-                            violations)
-
-    def test_missing_public_api_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = self._seed(Path(tmp), public_api=_OMIT)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("public_api missing" in v for v in violations), violations)
-
-    def test_unresolvable_controlled_spec_fails_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = self._seed(Path(tmp), public_api=self._full_api(), write_cs=False)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("unresolvable" in v for v in violations), violations)
-
-    def test_missing_controlled_spec_ref_fails_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = self._seed(Path(tmp), public_api=self._full_api(), cs_ref=None)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("source_refs.controlled_spec missing" in v for v in violations),
-                            violations)
-
-    def test_a_catalog_entry_without_controlled_spec_path_fails_closed(self) -> None:
-        """Issue #589: the registry answered the kind, but its entry names no
-        controlled_spec_path, so the identity half of the pin cannot be asked; the IR is refused
-        rather than pinned against whatever document its own ref names."""
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = self._seed(Path(tmp), public_api=self._full_api())
-            _seed_catalog(Path(tmp), "infrastructure", self._SPEC_ID)   # the path dropped
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertEqual(len(violations), 1, violations)
-            self.assertIn("the spec catalog's entry for infrastructure `hx` records no "
-                          "controlled_spec_path", violations[0])
-
-    def test_missing_spec_id_fails_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), self._controlled_spec())
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure",
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": self._full_api()})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
-            # Issue #589: the kind is the catalog's, by spec_id, so an IR with none has no kind
-            # the surface gate can pin under; the refusal is the catalog gate's, in the stage.
-            self.assertEqual(violations, [])
-            vps._validate_catalog_spec_kind(Path(tmp), _ir, violations)
-            self.assertTrue(any("meta.spec_id missing" in v for v in violations), violations)
-
-    def test_section5_parsing_zero_ops_fails_closed(self) -> None:
-        # A resolvable controlled_spec whose §5 yields no operation_ids (unrecognized form) is a
-        # violation, never a silent pass.
-        with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
-                "## 5. Public API\nNo backtick operation tokens here.\n## 6. x\n",
-                encoding="utf-8")
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": self._full_api()})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
-            self.assertTrue(any("parsed 0 published operation_ids" in v for v in violations),
-                            violations)
-
-    def test_a_kind_outside_the_pinned_set_is_a_noop(self) -> None:
-        # Since issue #589 no canonical kind is outside the set: `problem` joined it (the host's
-        # driver calls its `__step`), after `component` (issue #153 PR-2). What remains outside
-        # is a kind the CATALOG answers that no phase runs on (`profile`, issue #175): the
-        # surface gate is a no-op for it, and the catalog gate refuses the IR in the same stage.
-        self.assertEqual(set(vps._EXACT_PUBLISHED_SURFACE_KINDS), set(vps._CANONICAL_SPEC_KINDS))
-        with tempfile.TemporaryDirectory() as tmp:
-            ir_dir = self._seed(Path(tmp), public_api=_OMIT, spec_kind="profile")
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertEqual(violations, [])
-            vps._validate_catalog_spec_kind(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("records spec_kind 'profile', which no phase runs on" in v
-                                for v in violations), violations)
-        # ...and the set really is the decider: the same tree under each pinned kind DOES fire.
-        for kind in vps._CANONICAL_SPEC_KINDS:
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
-                ir_dir = self._seed(Path(tmp), public_api=_OMIT, spec_kind=kind)
-                violations = []
-                _validate_published_surface(Path(tmp), ir_dir, violations)
-                self.assertTrue(any("public_api missing" in v for v in violations), violations)
-
-    def test_signatures_missing_flagged(self) -> None:
-        # public_api present but without a `signatures` block: the leaf would have no source of
-        # the signatures to publish, so this is a Compile fail.
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            del api["signatures"]
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("public_api.signatures missing" in v for v in violations),
-                            violations)
-
-    # (`test_non_fortran_infra_language_fails_closed` asked this Compile gate to refuse an IR
-    # whose `impl_defaults.toolchain.language` had no signature backend. The IR is target-free
-    # since R4-a PR-3 (issue #284), so Compile has no language to ask about; the refusal is
-    # asked of the pipeline TARGET's language at the generated-signature gate, and
-    # `InfrastructureGeneratedSignatureGateTests::test_the_no_backend_refusal_names_the_node_kind_it_was_given`
-    # is its witness for an `infrastructure` node.)
+    def test_the_section51_every_language_renders_is_accepted(self) -> None:
+        self.assertEqual(self._violations(), [])
 
     def test_a_second_signature_language_repeats_no_finding_and_adds_its_own(self) -> None:
-        """The Compile-stage §5.1 pin runs in EVERY language that declares `signatures`
-        (issue #289, R4-b PR-3), and a finding a later language repeats word for word is reported
-        once. Driven with a synthetic twin of the Fortran module (identical findings), then with a
-        twin whose loader reports a finding of its own (added, not merged away)."""
+        """§5.1 is read in EVERY language that declares `signatures` (issue #289, R4-b PR-3), and
+        a finding a later language repeats word for word is reported once. Driven with a synthetic
+        twin of the Fortran module (identical findings), then with a twin whose loader reports a
+        finding of its own (added, not merged away)."""
         import sys
         import types
 
-        # Every real language that declares `signatures` runs too; the twin joins them (issue
-        # #289, R4-b PR-4 registered the second real one).
-        real = vps._compile_signature_languages()
+        struct = parse_signatures_from_fortran(self._SECTION_51_FORTRAN)
+        struct["procedures"] = struct["procedures"][1:]
+        drifted = ("### 5.1 Canonical interface block\n```yaml\n"
+                   + yaml.safe_dump(struct, sort_keys=False) + "```\n")
+        real = vps._signature_languages()
 
         def run(twin_signatures: object) -> list[str]:
             pkg = types.ModuleType("zz_sig_twin")
             if twin_signatures is not None:
                 pkg.signatures = twin_signatures
-            # The pin compares names under the language's case rule, which is a `bundle_facts`
-            # fact (issue #469 PR-3); the twin borrows Fortran's, so its findings stay identical.
-            pkg.bundle = fortran_bundle
             record = backend_registry.Backend(
                 "language", "zz_twin", "zz_sig_twin",
-                backend_provides=frozenset({"signatures", "bundle_facts"}))
-            with tempfile.TemporaryDirectory() as tmp, \
-                    unittest.mock.patch.dict(sys.modules, {"zz_sig_twin": pkg}), \
+                backend_provides=frozenset({"signatures"}))
+            with unittest.mock.patch.dict(sys.modules, {"zz_sig_twin": pkg}), \
                     unittest.mock.patch.dict(backend_registry._BACKENDS,
                                              {("language", "zz_twin"): record}):
-                api = self._full_api()
-                api["signatures"][2]["signature"]["args"][0]["spec"] = {
-                    "type": "string", "kind": None, "len": "assumed", "name": None,
-                    "alloc": False}
-                ir_dir = self._seed(Path(tmp), public_api=api)
-                self.assertEqual(sorted([*real, "zz_twin"]), vps._compile_signature_languages())
-                violations: list[str] = []
-                _validate_published_surface(Path(tmp), ir_dir, violations)
-                return [v.replace(tmp, "<tmp>") for v in violations]
+                self.assertEqual(sorted([*real, "zz_twin"]), vps._signature_languages())
+                return self._violations(drifted)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["signatures"][2]["signature"]["args"][0]["spec"] = {
-                "type": "string", "kind": None, "len": "assumed", "name": None, "alloc": False}
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            alone: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, alone)
-            alone = [v.replace(tmp, "<tmp>") for v in alone]
+        alone = self._violations(drifted)
         self.assertTrue(alone)
         self.assertEqual(alone, run(fortran_signatures))
 
@@ -12830,80 +12445,28 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
         self.assertEqual(alone, broken[:len(alone)])
         self.assertTrue(any("could not be loaded" in v for v in broken[len(alone):]), broken)
 
-    def test_signatures_type_drift_flagged(self) -> None:
-        # An IR signature that drifts from §5.1 (here: change entries' element type) is flagged —
-        # it is exactly what the leaf would transcribe into the model.
+    def test_section5_parsing_zero_ops_fails_closed(self) -> None:
+        # A resolvable controlled_spec whose §5 yields no operation_ids (unrecognized form) is a
+        # violation, never a silent pass.
         with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            signature = api["signatures"][2]["signature"]
-            signature["args"][0]["spec"] = {
-                "type": "string", "kind": None, "len": "assumed", "name": None,
-                "alloc": False,
-            }
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("signatures['hx__write_metrics_basis'] does not match" in v
-                                for v in violations), violations)
-
-    def test_signatures_component_reorder_flagged(self) -> None:
-        # Reordering a derived type's components keeps the line SET identical but is a real
-        # compatibility (positional-construction) drift — the ordered comparison must catch it.
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["signatures"][3]["signature"]["components"].reverse()
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("signatures['hx__h_named'] does not match" in v
-                                for v in violations), violations)
-
-    def test_signatures_lying_symbol_flagged(self) -> None:
-        # A `symbol` that disagrees with the interface it carries is fail-closed.
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["signatures"][0]["symbol"] = "hx__not_emit_real"
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("declares a different symbol" in v for v in violations),
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
+                "## 5. Public API\nNo backtick operation tokens here.\n## 6. x\n",
+                encoding="utf-8")
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
+            self.assertTrue(any("parsed 0 published operation_ids" in v for v in violations),
                             violations)
-
-    def test_signatures_non_dict_entry_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["signatures"].append("not a mapping")
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("is not a mapping" in v for v in violations), violations)
-
-    def test_signatures_independent_struct_copy_passes(self) -> None:
-        # A separately parsed structured transcription of the same Fortran source still matches.
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["signatures"] = _structured_ir_signatures_from_fortran(
-                self._SECTION_51_FORTRAN)
-            api["module_parameters"] = _structured_ir_module_parameters_from_fortran(
-                self._SECTION_51_FORTRAN)
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertEqual(violations, [])
 
     def test_section51_missing_fence_fails_closed(self) -> None:
         # An infra controlled_spec whose §5 carries no §5.1 canonical interface block is a
         # violation — the spec must pin its own signatures machine-readably.
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=""), encoding="utf-8")
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": self._full_api()})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
             self.assertTrue(any("§5.1" in v and "missing" in v for v in violations), violations)
 
     def test_section51_op_set_mismatch_flagged(self) -> None:
@@ -12916,15 +12479,11 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
             "### 5.1 Canonical interface block\n```yaml\n"
             + yaml.safe_dump(struct, sort_keys=False) + "```\n")
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=broken_fence), encoding="utf-8")
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": self._full_api()})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
             self.assertTrue(any("§5.1 omits a signature for §5 operation_id 'hx__emit_int'" in v
                                 for v in violations), violations)
 
@@ -12943,124 +12502,28 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
             "### 5.1 Canonical interface block\n```yaml\n"
             + yaml.safe_dump(struct, sort_keys=False) + "```\n")
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=extra_fence), encoding="utf-8")
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": self._full_api()})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
             self.assertTrue(any("defines a derived type 'hx__h_extra' absent" in v
                                 for v in violations), violations)
 
-    def test_module_parameters_missing_key_flagged(self) -> None:
-        # §5.1 declares dp but the IR omits the module_parameters key — the IR is the interface
-        # authority Generate follows, so this is a Compile fail.
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            del api["module_parameters"]
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            missing = [v for v in violations if "public_api.module_parameters missing" in v]
-            self.assertTrue(missing, violations)
-            # The refusal a Compile leaf reads gives the reason that holds since issue #724
-            # (Generate reads the spec too; round 2 found the old premise unpinned).
-            self.assertNotIn("walled off", missing[0])
-            self.assertIn("the IR is the interface authority the Generate.generate leaf "
-                          "follows", missing[0])
-
-    def test_module_parameters_null_fails_closed(self) -> None:
-        # A present-but-null module_parameters must fail closed (mirrors load_structured_signatures).
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["module_parameters"] = None
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("module_parameters must be a list" in v for v in violations),
-                            violations)
-
-    def test_module_parameters_value_drift_flagged(self) -> None:
-        # dp = float64 in §5.1 but float32 in the IR — a silent ABI change.
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["module_parameters"][0]["value"] = "float32"
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("module_parameters['dp'] value" in v and "does not match" in v
-                                for v in violations), violations)
-
-    def test_module_parameters_extra_flagged(self) -> None:
-        # An IR module parameter absent from §5.1 is flagged (the leaf must not invent one).
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["module_parameters"].append(
-                {"name": "case_id_len", "base": "integer", "value": 64})
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("declares parameter 'case_id_len' absent" in v
-                                for v in violations), violations)
-
-    def test_module_parameters_malformed_entry_flagged(self) -> None:
-        # A non-integer base is fail-closed (the renderer only emits `integer, parameter`).
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["module_parameters"][0]["base"] = "real"
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("module_parameters[0].base must be 'integer'" in v
-                                for v in violations), violations)
-
-    def test_module_parameters_duplicate_name_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["module_parameters"].append(
-                {"name": "dp", "base": "integer", "value": "float64"})
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("declares parameter 'dp' more than once" in v
-                                for v in violations), violations)
-
     def test_module_parameters_absent_both_passes(self) -> None:
-        # §5.1 declares zero module parameters and the IR omits the key — a clean pass.
+        # §5.1 declares zero module parameters — a clean pass.
         struct = parse_signatures_from_fortran(self._SECTION_51_FORTRAN)
         struct["module_parameters"] = []
         no_param_fence = (
             "### 5.1 Canonical interface block\n```yaml\n"
             + yaml.safe_dump(struct, sort_keys=False) + "```\n")
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=no_param_fence), encoding="utf-8")
-            api = self._full_api()
-            del api["module_parameters"]
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": api})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
             self.assertEqual(violations, [])
-
-    def test_module_parameters_omitted_flagged(self) -> None:
-        # A present module_parameters list that DROPS a §5.1 parameter (dp) is flagged — the
-        # symmetric twin of the "extra" case, and the exact cold-generate failure this gate exists
-        # to catch (the leaf's IR would carry no dp value for Generate.static to pin).
-        with tempfile.TemporaryDirectory() as tmp:
-            api = self._full_api()
-            api["module_parameters"] = []
-            ir_dir = self._seed(Path(tmp), public_api=api)
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), ir_dir, violations)
-            self.assertTrue(any("omits controlled_spec §5.1 module parameter 'dp'" in v
-                                for v in violations), violations)
 
     def test_section51_duplicate_module_parameter_name_flagged(self) -> None:
         # A §5.1 that declares the same module parameter twice cannot be pinned coherently — the
@@ -13073,20 +12536,12 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
             "### 5.1 Canonical interface block\n```yaml\n"
             + yaml.safe_dump(struct, sort_keys=False) + "```\n")
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=dup_fence), encoding="utf-8")
-            api = self._full_api()
-            api["module_parameters"] = [{"name": "dp", "base": "integer", "value": "float32"}]
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": api})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
-            # Refused by the render check (`_validate_struct`'s one name space), which runs before
-            # the module-parameter pin's own duplicate check and returns; that check is kept as
-            # defense in depth and is not what this row reaches.
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
+            # Refused by the render check (`_validate_struct`'s one name space).
             self.assertTrue(any("module_parameters[1].name 'dp' collides with" in v
                                 for v in violations), violations)
 
@@ -13101,71 +12556,18 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
             "### 5.1 Canonical interface block\n```yaml\n"
             + yaml.safe_dump(struct, sort_keys=False) + "```\n")
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=dup_fence), encoding="utf-8")
-            api = self._full_api()
-            api["module_parameters"] = [{"name": "dp", "base": "integer", "value": "float64"}]
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": api})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
             self.assertTrue(any("module_parameters[1].name 'DP' collides with" in v
                                 for v in violations), violations)
-
-    def test_a_case_only_duplicate_is_refused_under_a_case_sensitive_key_too(self) -> None:
-        """The duplicate rule is the strictest language's (issue #469 PR-3): with a key that
-        calls `dp` and `DP` two names, an IR declaring both is still a duplicate, not two
-        parameters. Driven on the function with the case-sensitive key. (The §5.1 half went in
-        issue #643: the struct validator refuses that §5.1 before any caller gets here.)"""
-        from tools.backends.language.cuda_cpp import bundle as cuda_bundle
-        two = [{"name": "dp", "base": "integer", "value": "float64"},
-               {"name": "DP", "base": "integer", "value": "float64"}]
-        one = two[:1]
-        for side, spec_params, ir_params, expected in (
-                ("ir", one, two, "declares parameter 'dp' more than once (case-insensitively)"),):
-            with self.subTest(side=side), unittest.mock.patch.object(
-                    vps, "_section51_module_parameters", return_value=spec_params):
-                violations: list[str] = []
-                vps._validate_ir_module_parameters_against_section51(
-                    Path("ir.yaml"), "infrastructure", {"module_parameters": ir_params},
-                    Path("cs.md"), violations, signatures=fortran_signatures,
-                    identifier_key=cuda_bundle.identifier_key)
-                self.assertTrue(any(expected in v for v in violations), violations)
-
-    def test_module_parameters_case_only_name_variant_is_the_language_s_call(self) -> None:
-        """§5.1 declares `dp`, the IR transcribes it as `DP` (same value). Whether that is one
-        parameter is the language's case rule (`bundle_facts.identifier_key`, issue #469 PR-3):
-        in the Fortran currency alone it passes (one symbol), in the CUDA C++ currency alone it
-        is omit + extra (two identifiers). The target-free Compile pin runs EVERY currency, so
-        there the case-sensitive one refuses it — the leaf copies the §5.1 spelling."""
-        def run(languages: list[str] | None) -> list[str]:
-            with tempfile.TemporaryDirectory() as tmp:
-                api = self._full_api()
-                api["module_parameters"][0]["name"] = "DP"  # §5.1 has "dp"
-                ir_dir = self._seed(Path(tmp), public_api=api)
-                violations: list[str] = []
-                if languages is None:
-                    _validate_published_surface(Path(tmp), ir_dir, violations)
-                else:
-                    with unittest.mock.patch.object(
-                            vps, "_compile_signature_languages", return_value=languages):
-                        _validate_published_surface(Path(tmp), ir_dir, violations)
-                return [v.split(":", 1)[1] if ":" in v else v for v in violations]
-
-        self.assertEqual(run(["fortran"]), [])
-        drift = [
-            "public_api.module_parameters omits controlled_spec §5.1 module parameter 'dp'",
-            "public_api.module_parameters declares parameter 'DP' absent from controlled_spec §5.1"]
-        self.assertEqual(sorted(run(["cuda_cpp"])), sorted(drift))
-        self.assertEqual(sorted(run(None)), sorted(drift))
 
     def test_module_parameters_fortran_expression_value_rejected(self) -> None:
         # The Fortran-expression pass-through (`selected_real_kind(15, 307)`) was removed: a neutral
         # module-parameter value admits only a number or the `float64`/`float32` kind tokens, so a
-        # §5.1 carrying a Fortran expression fails closed (render-unrenderable) at Compile.
+        # §5.1 carrying a Fortran expression fails closed (render-unrenderable) at TestContract.
         struct = parse_signatures_from_fortran(self._SECTION_51_FORTRAN)
         struct["module_parameters"].append(
             {"name": "wp", "base": "integer", "value": "selected_real_kind(15, 307)"})
@@ -13173,24 +12575,17 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
             "### 5.1 Canonical interface block\n```yaml\n"
             + yaml.safe_dump(struct, sort_keys=False) + "```\n")
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=fence), encoding="utf-8")
-            api = self._full_api()
-            api["module_parameters"].append(
-                {"name": "wp", "base": "integer", "value": "selected_real_kind(15, 307)"})
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": api})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
             self.assertTrue(any("no neutral form" in v or "has no neutral form" in v
                                 for v in violations), violations)
 
     def test_section51_stale_fortran_kind_value_rejected_at_compile(self) -> None:
         # Integration-level pin (not only the lang_backend unit): a stale pre-0.6.0 certified pair —
-        # §5.1 AND the IR both carrying the Fortran kind spelling `real64` — fails closed at Compile
+        # §5.1 AND the IR both carrying the Fortran kind spelling `real64` — fails closed at TestContract
         # via the §5.1 render short-circuit (naming the neutral `float64`). BOTH sides must be stale:
         # were only §5.1 `real64`, the independent module_parameters value-drift check (float64 vs
         # real64) would ALSO fire and mask a reverted neutralization. With both sides `real64` the
@@ -13201,22 +12596,16 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
         fence = ("### 5.1 Canonical interface block\n```yaml\n"
                  + yaml.safe_dump(struct, sort_keys=False) + "```\n")
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=fence), encoding="utf-8")
-            api = self._full_api()
-            api["module_parameters"][0]["value"] = "real64"  # IR side ALSO stale (equal → no drift)
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": api})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
             self.assertTrue(any("real64" in v and "float64" in v for v in violations), violations)
 
     def test_section51_stale_fortran_len_token_rejected_at_compile(self) -> None:
         # The string-length counterpart: a §5.1 fence carrying the Fortran length token `:` (a stale
-        # pre-0.6.0 token) fails closed at Compile, naming the neutral `deferred`.
+        # pre-0.6.0 token) fails closed at TestContract, naming the neutral `deferred`.
         struct = parse_signatures_from_fortran(self._SECTION_51_FORTRAN)
         mutated = False
         for p in struct["procedures"]:
@@ -13228,43 +12617,12 @@ class InfrastructurePublicApiGateTests(unittest.TestCase):
         fence = ("### 5.1 Canonical interface block\n```yaml\n"
                  + yaml.safe_dump(struct, sort_keys=False) + "```\n")
         with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(
                 self._controlled_spec(section_51=fence), encoding="utf-8")
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": self._full_api()})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
+            violations = vps.published_surface_violations(
+                cs, kind="infrastructure", spec_id=self._SPEC_ID)
             self.assertTrue(any("deferred" in v for v in violations), violations)
-
-    def test_module_parameters_value_normalization_equivalence_passes(self) -> None:
-        # Values compare normalized (str().strip().lower()): a YAML int 64 == "64" and
-        # FLOAT64 == float64. This pins that behavior — a regression to a plain str() compare (or
-        # dropping the normalization) would flag a drift here and fail this test.
-        struct = parse_signatures_from_fortran(self._SECTION_51_FORTRAN)
-        struct["module_parameters"].append(
-            {"name": "case_id_len", "base": "integer", "value": "64"})  # §5.1 renders "64" (string)
-        fence = (
-            "### 5.1 Canonical interface block\n```yaml\n"
-            + yaml.safe_dump(struct, sort_keys=False) + "```\n")
-        with tempfile.TemporaryDirectory() as tmp:
-            _ir = _seed_surface_tree(Path(tmp), "")
-            (Path(tmp) / _SURFACE_CS_REF).write_text(
-                self._controlled_spec(section_51=fence), encoding="utf-8")
-            api = self._full_api()
-            api["module_parameters"][0]["value"] = "FLOAT64"       # vs §5.1 "float64" (case differs)
-            api["module_parameters"].append(
-                {"name": "case_id_len", "base": "integer", "value": 64})  # int vs §5.1 "64" string
-            _write_json(_ir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "infrastructure", "spec_id": self._SPEC_ID,
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": api})
-            violations: list[str] = []
-            _validate_published_surface(Path(tmp), _ir, violations)
-            self.assertEqual(violations, [])
-
 
 class CanonicalInterfaceParserTests(unittest.TestCase):
     """Parse structured §5.1 and retain focused coverage of normalization helpers."""
@@ -13470,7 +12828,7 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
             "## 5. Public API\nprose.\n" + (self._FENCE if section_51 is None else section_51)
             + "## 6. x\n", encoding="utf-8")
         # Seed a realistic POST-contract IR: a surface-publishing IR carries BOTH
-        # public_api.signatures and public_api.module_parameters (Compile pins each == §5.1). The
+        # public_api.signatures and public_api.module_parameters (TestContract pins each == §5.1). The
         # Generate.static gate's stale-IR guard fires when either is absent while §5.1 declares them,
         # so the fixture must include both to represent a freshly-compiled IR (tests exercising the
         # stale / pre-contract path strip one explicitly). `signatures` joined this fixture in issue
@@ -13687,7 +13045,7 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
         declared fail-closed into a silent skip FOR A COMPONENT and nothing noticed.
 
         What that costs: a component whose lineage `ir_ref` no longer resolves, or whose certified IR's
-        `meta.spec_kind` has drifted, ships a drifted ABI uncompared — Compile certified the §5.1 and
+        `meta.spec_kind` has drifted, ships a drifted ABI uncompared — TestContract certified the §5.1 and
         Generate then compares nothing."""
         import tempfile
         # Since issue #589 the no-op side reads the CATALOG's kind (by the node_key's spec_id),
@@ -14459,7 +13817,7 @@ class InfrastructureGeneratedSignatureGateTests(unittest.TestCase):
                     self.assertTrue(any(expected in v for v in violations), (label, violations))
 
     def test_the_no_backend_refusal_names_the_node_kind_it_was_given(self) -> None:
-        """This gate has its own backend refusal, and its own kind word. The Compile-side family
+        """This gate has its own backend refusal, and its own kind word. The TestContract-side family
         (`ComponentPublicApiGateTests::test_every_refusal_names_the_node_kind_it_was_given`) does not
         reach it: round 0 measured that reverting `{ir_kind}` here to a hardcoded "infrastructure"
         survived the whole suite, so a `component` author would be told a different node's kind is the
@@ -16044,7 +15402,7 @@ class ModelSourceIsolationGateTests(unittest.TestCase):
         self.assertEqual(self._run(runner=f"program bx_runner\n{harness}end program\n"), [])
 
     def test_the_seam_refusal_and_a_load_failure_are_violations_never_raises(self) -> None:
-        # `_validate_compile_stage_impl` has no handler: an escape would replace every sibling
+        # `_validate_test_contract_stage_impl` has no handler: an escape would replace every sibling
         # gate's violation with a traceback. Each failure lands beside the scans' own findings.
         bad = _MODEL_OK.replace("u = 2*u\n", "open(unit=10, file='x')\nu = 2*u\n")
         with unittest.mock.patch.object(vps.host_render, "runner_render_refusal",
@@ -16899,7 +16257,8 @@ class SpecKindNormalizationParityTests(unittest.TestCase):
         # `_module_kind_vocabularies` now resolves a repository import (the guard first reported 4).
         #
         # 6 -> 2 in issue #589, and again the readers DISAPPEARED rather than leaving the scan's
-        # sight: the three surface gates (`_validate_published_surface`'s two comparisons,
+        # sight: the three surface gates (`_validate_published_surface`'s two comparisons — a gate issue
+        # #816 deleted —,
         # `_validate_generated_signatures`, `_validate_component_generated_surface`) now read
         # the node's kind from `spec/registry/spec_catalog.yaml` (`_catalog_spec_kind`) and no
         # longer compare `meta.spec_kind` at all; the one remaining reader of the IR's label for
@@ -17015,203 +16374,12 @@ class SpecKindNormalizationParityTests(unittest.TestCase):
             self.assertTrue(self._parity_problems(found), case_op)
 
 
-class ComponentDepOperationsGateTests(unittest.TestCase):
-    """`_validate_component_dep_operations` (compile stage): a `component/` or `problem/`
-    direct dep must author a non-empty `operations` list. The empty-list wobble otherwise starves
-    the injected `<dependency_facts>` while the generate gate still requires `use`/`call`,
-    leaving the pure leaf no way to converge. Only the called kinds are gated (infra correctly
-    authors `[]`)."""
-
-    def _run(self, direct_deps: object) -> list[str]:
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            ir_dir = tmp / "ir"
-            ir_dir.mkdir()
-            ir = {"dependency": {"direct_deps": direct_deps}}
-            (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
-            violations: list[str] = []
-            vps._validate_component_dep_operations(tmp, ir_dir, violations)
-            return violations
-
-    def _dep(self, **kw) -> dict:
-        d = {"node_key": "component/dep_base@0.1.0", "kind": "component"}
-        d.update(kw)
-        return d
-
-    def test_non_empty_operations_passes(self) -> None:
-        self.assertEqual(self._run([self._dep(operations=["dep_base__scale"])]), [])
-
-    def test_empty_operations_flagged(self) -> None:
-        v = self._run([self._dep(operations=[])])
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("component/dep_base@0.1.0", v[0])
-        self.assertIn("empty `operations: []`", v[0])
-
-    def test_missing_operations_key_flagged(self) -> None:
-        v = self._run([self._dep()])
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("missing its `operations` field", v[0])
-
-    def test_non_list_operations_flagged(self) -> None:
-        v = self._run([self._dep(operations="dep_base__scale")])
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("non-list `operations`", v[0])
-
-    def test_the_remedy_names_no_language_statement(self) -> None:
-        # Compile is target-free (issue #284), so this remedy must not spell any language's
-        # statements (issue #289, R4-b PR-4: it said `use <dep>_model` + `call <dep>__*`).
-        for deps in ([self._dep(operations=[])], [self._dep(operations=["x", 3])]):
-            (v,) = self._run(deps)
-            for spelling in ("`use ", "`call ", "subroutine"):
-                self.assertNotIn(spelling, v)
-
-    def test_operations_with_no_valid_strings_flagged(self) -> None:
-        v = self._run([self._dep(operations=["", "   ", 3])])
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("no valid", v[0])
-
-    def test_mixed_valid_and_invalid_operations_flagged(self) -> None:
-        # A list with a valid entry alongside a non-string/blank one is still malformed IR —
-        # EVERY entry must be a non-empty string, not merely one of them (Codex P2).
-        v = self._run([self._dep(operations=["dep_base__scale", 3, ""])])
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("not non-empty strings", v[0])
-        self.assertIn("dep_base@0.1.0", v[0])
-        # The offending entries are named; the valid one is not the complaint.
-        self.assertIn("3", v[0])
-
-    def test_bare_string_component_dep_flagged(self) -> None:
-        v = self._run(["component/dep_base@0.1.0"])
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("bare string", v[0])
-
-    def test_infra_dep_ignored(self) -> None:
-        # An infrastructure (harness) dep correctly authors operations: [] — never gated.
-        self.assertEqual(
-            self._run([{"node_key": "infrastructure/harness_fortran_cpu@0.2.0",
-                        "kind": "infrastructure", "operations": []}]), [])
-
-    def test_a_problem_dep_without_operations_is_refused(self) -> None:
-        # The system tier, Part 1 (decision D12): a `problem` dependency is a member a composing
-        # `problem` CALLS, so it lists its operations as a component dependency does. This row
-        # reverses `test_problem_dep_ignored`, which pinned the rule that a `problem` dep
-        # authors `operations: []` and is never called. Every malformed shape the component
-        # rows pin is refused for a `problem` too.
-        for entry, detail in (
-                ({"node_key": "problem/some_problem@0.1.0", "operations": []},
-                 "empty `operations: []`"),
-                ({"node_key": "problem/some_problem@0.1.0"}, "missing its `operations` field"),
-                ("problem/some_problem@0.1.0", "bare string"),
-                ({"node_key": "problem/some_problem@0.1.0", "operations": [""]},
-                 "no valid (non-empty string) entries")):
-            with self.subTest(entry=entry):
-                v = self._run([entry])
-                self.assertEqual(len(v), 1, v)
-                self.assertIn("dependency 'problem/some_problem@0.1.0'", v[0])
-                self.assertIn(detail, v[0])
-                # The repair text the compile leaf reads names the kind it is about: a `problem`
-                # entry is not called a "component dependency" (review round 1, the mutation
-                # check's unexplained survivor @@ -8775).
-                self.assertNotIn("component dependency", v[0])
-                self.assertIn("a `component` or `problem` dependency must author", v[0])
-        self.assertEqual(self._run([{"node_key": "problem/some_problem@0.1.0",
-                                     "operations": ["some_problem__step"]}]), [])
-
-    def test_malformed_direct_deps_no_crash_no_violation(self) -> None:
-        self.assertEqual(self._run("not-a-list"), [])
-        self.assertEqual(self._run([42, None]), [])
-
-    def test_missing_ir_no_crash_no_violation(self) -> None:
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            ir_dir = tmp / "ir"
-            ir_dir.mkdir()
-            violations: list[str] = []
-            vps._validate_component_dep_operations(tmp, ir_dir, violations)
-            self.assertEqual(violations, [])
-
-    def test_multiple_component_deps_each_flagged(self) -> None:
-        v = self._run([
-            {"node_key": "component/a@0.1.0", "kind": "component", "operations": []},
-            {"node_key": "component/b@0.1.0", "kind": "component",
-             "operations": ["b__op"]},
-            {"node_key": "component/c@0.1.0", "kind": "component"},
-        ])
-        self.assertEqual(len(v), 2, v)
-        self.assertTrue(any("component/a@0.1.0" in x for x in v), v)
-        self.assertTrue(any("component/c@0.1.0" in x for x in v), v)
-
-    def test_end_to_end_through_validate_compile_stage(self) -> None:
-        # Wiring: an empty-operations component dep must be rejected THROUGH the full compile
-        # stage (`_validate_component_dep_operations` is called from
-        # `_validate_compile_stage_impl`), not only when invoked directly. Other gates may add
-        # unrelated violations for this minimal tree; the assertion only requires that the
-        # operations violation is present (this is the wiring check, not an isolation check).
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id="dynamics_shallow_water_flux_2d_rusanov_p0",
-                model_text="module m\nimplicit none\nend module m\n",
-                runner_text="program r\nimplicit none\nend program r\n",
-                run_command=["x", "y"],
-                dependency_resolved={
-                    "node_key": "problem/shallow_water2d@0.3.0",
-                    "direct_deps": [
-                        {"node_key": "component/dynamics_shallow_water_flux_2d_rusanov_p0@0.1.0",
-                         "kind": "component", "operations": []}],
-                    "transitive_deps": [], "topo_level": 1,
-                    "all_nodes": [
-                        {"node_key": "component/dynamics_shallow_water_flux_2d_rusanov_p0@0.1.0",
-                         "topo_level": 0},
-                        {"node_key": "problem/shallow_water2d@0.3.0", "topo_level": 1}]},
-            )
-            v = validate_compile_stage(
-                repo_root, "workspace",
-                "workspace/ir/problem__shallow_water2d__0.3.0/shallow-water2d_20260415_001")
-            self.assertTrue(
-                any("dependency 'component/dynamics_shallow_water_flux_2d_rusanov_p0@0.1.0'" in x
-                    and "empty `operations: []`" in x for x in v), v)
-
-
 class RealCorpusPublishedSurfaceTests(unittest.TestCase):
-    """Every REAL spec that publishes an exact surface must be certifiable by the gate that pins it.
-
-    The other classes in this file drive `_validate_published_surface` against hand-built fixtures,
-    which answers "does the gate work" and not "do this repository's specs satisfy it". This one
-    walks `spec/registry/spec_catalog.yaml`, and for each `component` / `infrastructure` entry builds
-    the IR that Compile is CONTRACTED to transcribe — names from §5, `signatures` and
-    `module_parameters` from §5.1, in the `{symbol, signature}` carrier shape — and requires the
-    production gate to accept it.
-
-    Why it earns its place. Issue #153 PR-2 added a §5.1 block to six component specs by hand, and
-    the only other way to learn whether the gate accepts them is a billed `--with-deps` run. This is
-    that answer, unbilled, and it keeps answering for the edits it can see: an operation renamed in
-    §5 without touching §5.1, a §5.1 the backend cannot render, a fence that will not parse.
-
-    WHAT IT CANNOT SEE, measured rather than reasoned. Adding an argument to a §5.1 block without
-    bumping `spec_version` leaves this class fully GREEN — measured at `e482a85` on the real flux
-    spec, whose published `compute_flux` takes 9 arguments, with a tenth inserted after `dx`:
-    836 passed, 127 subtests, the same verdict as the un-mutated tree. An earlier version of this docstring claimed the opposite, and the
-    reason it is wrong is structural: this class BUILDS the IR from §5.1, so widening §5.1 widens
-    both sides of its comparison at once. It is the same shape as `_SECTION5_FORM_HINT`'s test
-    earlier on this branch — a probe generated from the constant it is meant to check gives set
-    identity and can distinguish nothing — and it is why the control below renames §5 instead, which
-    is the one input this class holds fixed.
-
-    What does catch it is the derivation key, not this class. Since issue #250 PR-2 every phase's
-    key hashes the node's own `controlled_spec.md` (`orchestration_runtime`'s `spec.controlled_spec`
-    component), so a widened §5.1 makes the certified IR stale (`derivation_key_mismatch:
-    spec.controlled_spec`), Compile re-derives, and `Generate.gate` pins the source against the new
-    §5.1 on the next run that reaches the node. Until such a run, the edit sits in the spec only.
-    This paragraph said, until that PR, that nothing caught it and that a `spec_version` bump was
-    the only guard — both true on 2026-09-04, when it was written.
-
-    What it does NOT check, stated so the green is not read too widely: it builds the IR the spec
-    implies rather than reading a certified one, so it cannot see a Compile leaf that transcribes
-    §5.1 wrongly — `_validate_published_surface` on the real certified IR is what catches that, in a
-    billed run. And it says nothing about the generated SOURCE, which is
-    `_validate_generated_signatures`' half."""
+    """Every REAL spec that publishes an exact surface must be one Compile composes an interface
+    from: the other classes in this file drive `published_surface_violations` against hand-built
+    fixtures, and this one walks `spec/registry/spec_catalog.yaml`. It sees an operation renamed
+    in §5 without touching §5.1, a §5.1 a backend cannot render and a fence that will not parse;
+    it does not see a §5.1 widened together with §5, which the derivation key answers."""
 
     #: The sample's catalog and the SCALE fixture's (issue #705 PR-3): each row reads a spec
     #: under the root whose catalog names it.
@@ -17239,43 +16407,8 @@ class RealCorpusPublishedSurfaceTests(unittest.TestCase):
                 self.assertIsNone(err, f"{tag}: §5.1 {err}")
                 self.assertEqual(set(op_stanzas), ops, f"{tag}: §5.1 procedures != §5 operations")
                 self.assertEqual(set(type_stanzas), types, f"{tag}: §5.1 types != §5 types")
-
-    def test_the_gate_accepts_the_ir_every_pinned_spec_implies(self) -> None:
-        from tools.backends.language.fortran.signatures import load_structured_signatures
-        for entry in self._pinned_entries():
-            cs = entry["_root"] / Path(entry["deps_path"]).parent / "controlled_spec.md"
-            tag = f'{entry["spec_kind"]}/{entry["spec_id"]}@{entry["spec_version"]}'
-            with self.subTest(spec=tag):
-                body, ferr = vps._section51_fence_body(cs)
-                self.assertIsNone(ferr, f"{tag}: {ferr}")
-                struct, serr = load_structured_signatures(body or "")
-                self.assertIsNone(serr, f"{tag}: {serr}")
-                ops, types = vps._parse_public_api_from_controlled_spec(cs, entry["spec_id"])
-                ir = {
-                    "meta": {"spec_kind": entry["spec_kind"], "spec_id": entry["spec_id"],
-                             "source_refs": {"controlled_spec": str(cs)}},
-                    "impl_defaults": {"toolchain": {"language": "fortran"}},
-                    "public_api": {
-                        "published_operations": [{"operation_id": o} for o in sorted(ops)],
-                        "published_types": sorted(types),
-                        "signatures": [{"symbol": s["name"], "signature": s}
-                                       for s in [*struct["procedures"], *struct["types"]]],
-                        "module_parameters": struct["module_parameters"],
-                    },
-                }
-                if struct["interfaces"]:
-                    # Issue #266: a §5.1 `interfaces:` prototype is carried as
-                    # `public_api.interfaces` (`{name, signature}`), and the gate refuses an
-                    # IR that omits one §5.1 declares — so the implied IR carries it too.
-                    ir["public_api"]["interfaces"] = [
-                        {"name": i["name"], "signature": i} for i in struct["interfaces"]]
-                with tempfile.TemporaryDirectory() as tmp:
-                    ir_dir = Path(tmp)
-                    (ir_dir / "spec.ir.yaml").write_text(
-                        yaml.safe_dump(ir), encoding="utf-8")
-                    violations: list[str] = []
-                    vps._validate_published_surface(entry["_root"], ir_dir, violations)
-                self.assertEqual(violations, [], f"{tag}: {violations}")
+                self.assertEqual(vps.published_surface_violations(
+                    cs, kind=entry["spec_kind"], spec_id=entry["spec_id"]), [])
 
     def test_this_check_is_not_vacuous(self) -> None:
         """Self-test: a §5.1 that drops the published operation must be REJECTED. Without this, a
@@ -17293,20 +16426,9 @@ class RealCorpusPublishedSurfaceTests(unittest.TestCase):
 
 
 class ComponentPublicApiGateTests(unittest.TestCase):
-    """`_validate_published_surface` (compile stage) asked of a `component` node: its IR
-    `public_api` must pin the controlled_spec §5 published operation NAME surface AND, since issue
-    #153 PR-2, the §5.1 canonical signatures + module parameters.
-
-    Before PR-2 a component pinned NAMES ONLY and `signatures` / `module_parameters` were FORBIDDEN
-    keys. The reversal is the operator decision of 2026-09-04: an ABI derived post-hoc from the
-    generated source is whatever the generation produced, so one `spec_version` could republish six
-    different argument lists — which it did.
-
-    WHAT IS PINNED HERE, AND WHAT IS SAMPLED. Pinned: that a component with no §5.1 fails, that a
-    drift in either direction between §5.1 and the IR fails, and — by
-    `test_component_and_infrastructure_produce_the_same_violation_set_for_the_same_drift` — that the
-    two kinds are one gate rather than two that agree today. Sampled: the §5 parse forms and the
-    §5.1 malformed shapes, which `InfrastructurePublicApiGateTests` covers over a wider corpus."""
+    """`published_surface_violations` asked of a `component` spec, and the §5 / §5.1 readers it
+    stands on. Sampled: the §5 parse forms and the §5.1 malformed shapes, which
+    `InfrastructurePublicApiGateTests` covers over a wider corpus."""
 
     _SPEC_ID = "dep_base"
 
@@ -17323,16 +16445,6 @@ class ComponentPublicApiGateTests(unittest.TestCase):
         "end subroutine dep_base__scale\n"
     )
     _SECTION_51 = _structured_section51_from_fortran(_SECTION_51_FORTRAN)
-    _SIGNATURES = _structured_ir_signatures_from_fortran(_SECTION_51_FORTRAN)
-    _MODULE_PARAMETERS = _structured_ir_module_parameters_from_fortran(_SECTION_51_FORTRAN)
-
-    def _full_api(self) -> dict:
-        return {
-            "published_operations": [{"operation_id": "dep_base__scale"}],
-            "published_types": [],
-            "signatures": copy.deepcopy(self._SIGNATURES),
-            "module_parameters": copy.deepcopy(self._MODULE_PARAMETERS),
-        }
 
     def _controlled_spec(self, section_51: str | None = None) -> str:
         if section_51 is None:
@@ -17345,117 +16457,11 @@ class ComponentPublicApiGateTests(unittest.TestCase):
             + section_51 +
             "## 6. Prohibitions\n- none.\n")
 
-    #: See `_seed_surface_tree` for why the spec and the IR must live in different subtrees.
-    #: Neither path may contain a KIND word: `test_every_refusal_names_the_node_kind_it_was_given`
-    #: normalizes the kind token out of every message before comparing, so a fixture path spelling
-    #: "component" would be rewritten for one kind and not the other and the row would fail on the
-    #: fixture rather than on the subject.
-    _CS_REF = "spec/kd/dynamics/base/dep_base/controlled_spec.md"
-    _IR_SUBDIR = "workspace/ir/kd__dep_base__0.2.0/dep_base_20260101_001"
-
-    def _seed(self, tmp: Path, *, public_api: object, spec_kind: str = "component",
-              cs_ref: str | None = _OMIT, write_cs: bool = True,
-              section_51: str | None = None, spec_id: str | None = None) -> Path:
-        """`spec_id=""` exists so `_refusal_shapes` can reach the missing-spec_id refusal, a path
-        the gate takes before it reads §5, whose kind word round 0 found unpinned."""
-        if cs_ref is _OMIT:
-            cs_ref = self._CS_REF
-        if write_cs:
-            cs = tmp / self._CS_REF
-            cs.parent.mkdir(parents=True, exist_ok=True)
-            cs.write_text(self._controlled_spec(section_51), encoding="utf-8")
-        meta = {"spec_kind": spec_kind,
-                "spec_id": self._SPEC_ID if spec_id is None else spec_id}
-        if cs_ref is not None:
-            meta["source_refs"] = {"controlled_spec": cs_ref}
-        ir: dict = {"meta": meta}
-        if public_api is not _OMIT:
-            ir["public_api"] = public_api
-        ir_dir = tmp / self._IR_SUBDIR
-        ir_dir.mkdir(parents=True, exist_ok=True)
-        (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir), encoding="utf-8")
-        if meta["spec_id"]:
-            _seed_catalog(tmp, spec_kind.strip(), meta["spec_id"], self._CS_REF)
-        return ir_dir
-
-    def _run(self, **kw) -> list[str]:
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            ir_dir = self._seed(tmp, **kw)
-            v: list[str] = []
-            vps._validate_published_surface(tmp, ir_dir, v)
-            return v
-
-    def test_exact_match_with_section51_no_violation(self) -> None:
-        self.assertEqual(self._run(public_api=self._full_api()), [])
-
-    def test_missing_public_api_flagged(self) -> None:
-        v = self._run(public_api=_OMIT)
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("public_api missing", v[0])
-
-    def test_wrong_name_flagged_both_directions(self) -> None:
-        api = self._full_api()
-        api["published_operations"] = [{"operation_id": "dep_base__apply"}]
-        v = self._run(public_api=api)
-        self.assertTrue(any("omits controlled_spec §5 operation_id 'dep_base__scale'" in x
-                            for x in v), v)
-        self.assertTrue(any("declares operation_id 'dep_base__apply' absent" in x
-                            for x in v), v)
-
-    def test_an_ir_signature_absent_from_section51_is_refused(self) -> None:
-        """The IR declaring a signature §5.1 does not — measured UNPINNED in round 3.
-
-        Deleting the loop that reports it left the whole suite green. The omission direction is
-        separately covered (`test_missing_signatures_flagged` for an absent key), so this row is the
-        extras direction only; on this fixture, which publishes ONE operation, an emptied
-        `signatures` reads as the absent key rather than as an omission, so the two directions
-        cannot share a row here.
-
-        It carries weight beyond Compile. `Generate.static`'s stale-IR guard reads the same
-        comparison to decide that an IR carrying a surface §5.1 does not declare is PRE-CONTRACT and
-        must be re-certified rather than repaired by a leaf — a terminal route. Unpinned, an edit
-        that weakened it would turn that terminal verdict into a silent pass."""
-        import copy
-        api = self._full_api()
-        extra = copy.deepcopy(api["signatures"][0])
-        extra["symbol"] = "dep_base__not_in_section51"
-        sig = extra.get("signature")
-        if isinstance(sig, dict):
-            sig["name"] = "dep_base__not_in_section51"
-        api["signatures"] = list(api["signatures"]) + [extra]
-        v = self._run(public_api=api)
-        self.assertTrue(
-            any("declares a signature 'dep_base__not_in_section51' absent from controlled_spec §5.1"
-                in x for x in v), v)
-
-    def test_a_duplicate_signature_symbol_is_refused_in_both_orders(self) -> None:
-        """The duplicate-`symbol` guard, which no row observed — and ORDER is why.
-
-        Measured in round 5: deleting `if symbol in ir_stanzas` leaves the whole file green. The
-        guard is load-bearing in exactly one direction. `ir_stanzas[symbol]` keeps the LAST entry,
-        so a DRIFTED-then-CORRECT pair ends up holding the correct signature and the comparison
-        passes, while the drifted entry sits in the certified IR for the `Generate.generate` leaf to
-        transcribe. The reverse order is caught by the ordinary drift comparison whether or not the
-        guard exists, so a row testing only that order proves nothing about the guard.
-
-        Both orders are checked here, and the drifted-then-correct one is the row that fails when
-        the guard is removed."""
-        import copy
-        good = self._full_api()["signatures"][0]
-        drifted = copy.deepcopy(good)
-        drifted["signature"]["args"] = drifted["signature"]["args"][:1]
-        for label, pair in (
-            ("drifted then correct", [drifted, good]),
-            ("correct then drifted", [good, drifted]),
-        ):
-            with self.subTest(order=label):
-                api = self._full_api()
-                api["signatures"] = copy.deepcopy(pair)
-                v = self._run(public_api=api)
-                self.assertTrue(
-                    any("more than once" in x for x in v),
-                    f"{label}: the duplicate symbol was not refused: {v}")
+    def _run(self, cs_text: str, kind: str = "component") -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            cs = Path(tmp) / "controlled_spec.md"
+            cs.write_text(cs_text, encoding="utf-8")
+            return vps.published_surface_violations(cs, kind=kind, spec_id=self._SPEC_ID)
 
     def test_a_heading_shaped_line_inside_a_fence_does_not_end_the_section(self) -> None:
         """The OUTER section scan is fence-aware too — round 1 fixed only the inner one.
@@ -17464,7 +16470,7 @@ class ComponentPublicApiGateTests(unittest.TestCase):
         truncated the SUBSECTION and both gates reported the fenced block "missing" about a block
         plainly present. `_extract_controlled_spec_section` is one level up and had the same defect:
         `## 6. legacy note` written as a YAML comment ended §5 mid-fence, with the same symptom, the
-        same message, and the same unrepairability — `compile.generate` cannot edit
+        same message, and the same unrepairability — `test_contract.generate` cannot edit
         `controlled_spec.md`, so every retry is byte-identical and the node is uncertifiable until
         an operator deletes the comment.
 
@@ -17497,151 +16503,13 @@ class ComponentPublicApiGateTests(unittest.TestCase):
         self.assertIsNone(vps._extract_controlled_spec_section(
             "## 5. x\n```yaml\n## 2. not a heading\n```\n", "2"))
 
-    def test_an_unrecognised_spec_kind_is_refused_rather_than_skipping_the_gate(self) -> None:
-        """An unknown `spec_kind` spelling must not silently turn this gate off.
-
-        `spec_kind` is leaf-authored and decides whether this gate runs at all, so an unrecognised
-        spelling used to be a TOTAL NO-OP: measured, `Component` took an IR carrying a wrong
-        operation name and no `signatures`/`module_parameters` from 4 violations to 0.
-
-        Case-sensitivity is a deliberate repo-wide convention pinned elsewhere (folding case here is
-        refused by `ToolchainBackendGateTests`), so the repair is not to accept `Component` — it is
-        to refuse what the convention does not admit, instead of skipping.
-
-        What makes it expensive rather than merely wrong is the ASYMMETRY with its Generate twin,
-        which resolves the same decision from the conductor-authored `node_key` and whose docstring
-        says that is deliberate. A leaf writing `Component` cleared Compile.static and then met a
-        fail-closed `Generate.static` routed as a WARM RESUME to `generate.generate` — a substep
-        that cannot edit the certified IR — so every retry failed identically until the budget was
-        spent, and the operator paid a Generate loop for a defect authored at Compile.
-
-        The `problem` row is the control: that kind legitimately publishes no exact
-        surface, so it must still pass through untouched rather than being caught by a rule that
-        refuses everything it does not pin. `profile` used to sit beside it and has MOVED to the
-        refused side: issue #175 made a profile a host-resolved selection policy that no phase
-        runs, so no IR of that kind is authored and one claiming it is an unrecognised spelling
-        rather than a carve-out."""
-        # Issue #589 closed this at the root: the gate's kind is the CATALOG's (by spec_id), so the
-        # leaf's spelling no longer decides whether it runs. Each spelling below — an unrecognised
-        # one, another canonical kind, `profile` — against a registry that says `component`: the
-        # pin still fires on the broken surface, and the catalog gate refuses the label. Every
-        # canonical kind now pins (`problem` joined the set), so the old post-hoc control is gone.
-        broken = {"published_operations": [{"operation_id": f"{self._SPEC_ID}__wrong"}],
-                  "published_types": []}
-        for kind in ("Component", "COMPONENT", "Infrastructure", "compnent", "profile",
-                     "problem", "infrastructure"):
-            with self.subTest(leaf_label=kind), tempfile.TemporaryDirectory() as t:
-                tmp = Path(t)
-                ir_dir = self._seed(tmp, public_api=broken, spec_kind=kind)
-                _seed_catalog(tmp, "component", self._SPEC_ID, self._CS_REF)
-                v: list[str] = []
-                vps._validate_published_surface(tmp, ir_dir, v)
-                self.assertTrue(any(f"'{self._SPEC_ID}__wrong'" in x for x in v), (kind, v))
-                k: list[str] = []
-                vps._validate_catalog_spec_kind(tmp, ir_dir, k)
-                self.assertTrue(any(f"meta.spec_kind '{kind}' disagrees with the spec catalog, "
-                                    "which records spec_kind 'component'" in x for x in k),
-                                (kind, k))
-        for kind in vps._CANONICAL_SPEC_KINDS:
-            with self.subTest(pinned=kind):
-                v = self._run(public_api=broken, spec_kind=kind)
-                self.assertTrue(v, kind)
-
-    def test_the_controlled_spec_ref_may_not_name_a_document_the_leaf_can_author(self) -> None:
-        """The ABI pin must not become a self-comparison. Round 5, and the worst defect of the five.
-
-        `meta.source_refs.controlled_spec` is authored by the `compile.generate` LEAF, and
-        `<ir_ref>/` is that leaf's entire write root, so until this check the leaf could write its
-        own §5/§5.1 beside the IR, name it here, and be graded against its own document. MEASURED
-        before the fix: an IR publishing a ONE-argument operation against a spec pinning FOUR takes
-        1 violation with the real ref and 0 with a decoy. `Generate.static` re-reads the same
-        leaf-chosen ref, so the source was pinned to the decoy too, and `dependency_surface.json`
-        republished the decoy's names to consumers — a leaf reaches `compile.generate` AND
-        `generate.generate` done without transcribing §5.1 at all.
-
-        Two rows, both answered by IDENTITY (the registry knows this `(spec_kind, spec_id)`, and the
-        ref must be exactly the file it names): a decoy inside the IR directory, and one outside it.
-        (A separate CONTAINMENT refusal of the first went in issue #643; the identity check refuses
-        that decoy too, and the registry always answers by the time the pin runs.)
-
-        The control matters as much as the attack here: this fixture's own honest ref must still
-        pass, or the row would be green for a gate that refuses everything."""
-        import tempfile
-        drifted = self._full_api()
-        # Publish a one-argument ABI while the spec pins the full one.
-        sig = copy.deepcopy(drifted["signatures"][0])
-        sig["signature"]["args"] = sig["signature"]["args"][:1]
-        drifted["signatures"] = [sig]
-
-        # Control: the honest ref refuses the drift, which is what the decoy must not escape.
-        self.assertTrue(self._run(public_api=drifted), "the drift must be visible at all")
-
-        with self.subTest(check="containment"):
-            with tempfile.TemporaryDirectory() as tmpdir:
-                tmp = Path(tmpdir)
-                ir_dir = self._seed(tmp, public_api=drifted)
-                # The leaf writes its own §5/§5.1 beside the IR and points the ref at it.
-                decoy = ir_dir / "decoy.md"
-                decoy.write_text(
-                    self._controlled_spec(
-                        _structured_section51_from_fortran(
-                            "integer, parameter :: dp = real64\n"
-                            f"subroutine {self._SPEC_ID}__scale(n)\n"
-                            "  integer, intent(in) :: n\n"
-                            f"end subroutine {self._SPEC_ID}__scale\n")),
-                    encoding="utf-8")
-                ir = yaml.safe_load((ir_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
-                ir["meta"]["source_refs"]["controlled_spec"] = str(
-                    decoy.relative_to(tmp))
-                (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir), encoding="utf-8")
-                v: list[str] = []
-                vps._validate_published_surface(tmp, ir_dir, v)
-            self.assertTrue(
-                any("is not the controlled_spec the registry records" in x for x in v), v)
-
-        with self.subTest(check="identity"):
-            with tempfile.TemporaryDirectory() as tmpdir:
-                tmp = Path(tmpdir)
-                ir_dir = self._seed(tmp, public_api=drifted)
-                # A decoy OUTSIDE the IR directory — containment cannot see it, so only the
-                # registry can. Give the registry an entry naming the real document.
-                decoy = tmp / "elsewhere" / "controlled_spec.md"
-                decoy.parent.mkdir(parents=True, exist_ok=True)
-                decoy.write_text((tmp / self._CS_REF).read_text(encoding="utf-8"),
-                                 encoding="utf-8")
-                catalog = tmp / "spec" / "registry" / "spec_catalog.yaml"
-                catalog.parent.mkdir(parents=True, exist_ok=True)
-                catalog.write_text(yaml.safe_dump({"specs": [
-                    {"spec_kind": "component", "spec_id": self._SPEC_ID,
-                     "controlled_spec_path": self._CS_REF}]}), encoding="utf-8")
-                ir = yaml.safe_load((ir_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
-                ir["meta"]["source_refs"]["controlled_spec"] = str(decoy.relative_to(tmp))
-                (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir), encoding="utf-8")
-                v2: list[str] = []
-                vps._validate_published_surface(tmp, ir_dir, v2)
-            self.assertTrue(
-                any("is not the controlled_spec the registry records" in x for x in v2), v2)
-
-        with self.subTest(check="the registry's own path still passes"):
-            with tempfile.TemporaryDirectory() as tmpdir:
-                tmp = Path(tmpdir)
-                ir_dir = self._seed(tmp, public_api=self._full_api())
-                catalog = tmp / "spec" / "registry" / "spec_catalog.yaml"
-                catalog.parent.mkdir(parents=True, exist_ok=True)
-                catalog.write_text(yaml.safe_dump({"specs": [
-                    {"spec_kind": "component", "spec_id": self._SPEC_ID,
-                     "controlled_spec_path": self._CS_REF}]}), encoding="utf-8")
-                v3: list[str] = []
-                vps._validate_published_surface(tmp, ir_dir, v3)
-            self.assertEqual(v3, [], "the registry's own path must not be refused")
-
     def test_a_yaml_comment_inside_the_section51_fence_is_content(self) -> None:
         """Round 1's over-refusal. `_extract_subsection_51` ended the subsection at any `#`-led line,
         and §5.1's fence is YAML — where `# the published kind` is ordinary. MEASURED on the real
         boundary spec: a comment inside the fence, indented or not, truncated the subsection so
         `_FENCED_BLOCK_RE` found no complete block and both gates reported the block MISSING about a
-        block plainly present. `compile.generate` cannot edit `controlled_spec.md`, so every retry
-        failed identically. Zero occurrences in the corpus is why it was never hit — and this branch
+        block plainly present. `test_contract.generate` cannot edit `controlled_spec.md`, so no retry
+        could repair it. Zero occurrences in the corpus is why it was never hit — and this branch
         makes §5.1 required on every component, which multiplies the surface."""
         base = self._controlled_spec()
         for label, injected in (
@@ -17651,15 +16519,7 @@ class ComponentPublicApiGateTests(unittest.TestCase):
                 "  value: float64\n", "  value: float64\n  # IEEE double\n", 1)),
         ):
             with self.subTest(case=label):
-                with tempfile.TemporaryDirectory() as tmpdir:
-                    tmp = Path(tmpdir)
-                    cs = tmp / self._CS_REF
-                    cs.parent.mkdir(parents=True, exist_ok=True)
-                    cs.write_text(injected, encoding="utf-8")
-                    ir_dir = self._seed(tmp, public_api=self._full_api(), write_cs=False)
-                    v: list[str] = []
-                    vps._validate_published_surface(tmp, ir_dir, v)
-                self.assertEqual(v, [], label)
+                self.assertEqual(self._run(injected), [], label)
         # A REAL following heading still ends the subsection, so the fix did not simply stop looking.
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
@@ -17671,102 +16531,11 @@ class ComponentPublicApiGateTests(unittest.TestCase):
             self.assertIsNone(err)
             self.assertNotIn("prose.", body or "")
 
-    def test_component_without_section51_is_a_compile_fail(self) -> None:
+    def test_component_without_section51_fails_compile(self) -> None:
         """The reversal, from the spec side: a component §5 with no §5.1 no longer certifies.
         Before PR-2 this was the ONLY legal shape for a component."""
-        api = self._full_api()
-        v = self._run(public_api=api, section_51="")
+        v = self._run(self._controlled_spec(""))
         self.assertTrue(any("§5.1" in x and "missing" in x for x in v), v)
-
-    def test_missing_signatures_flagged(self) -> None:
-        api = self._full_api()
-        del api["signatures"]
-        v = self._run(public_api=api)
-        self.assertTrue(any("signatures" in x for x in v), v)
-
-    def test_missing_module_parameters_flagged_when_section51_declares_any(self) -> None:
-        api = self._full_api()
-        del api["module_parameters"]
-        v = self._run(public_api=api)
-        self.assertTrue(any("module_parameters" in x for x in v), v)
-
-    def test_signature_drift_between_ir_and_section51_flagged(self) -> None:
-        """The defect issue #153 cause A is about, caught at Compile: the IR publishes an ABI the
-        spec does not. Both directions of one argument — its ORDER and its TYPE — because the
-        boundary component's real drift was an order change and a `logical` -> `real` change."""
-        reordered = self._SECTION_51_FORTRAN.replace(
-            "subroutine dep_base__scale(n, x, y, guard_pass)",
-            "subroutine dep_base__scale(x, n, y, guard_pass)")
-        retyped = self._SECTION_51_FORTRAN.replace(
-            "  logical, intent(out) :: guard_pass",
-            "  real(dp), intent(out) :: guard_pass")
-        for label, block in (("reordered", reordered), ("retyped", retyped)):
-            api = self._full_api()
-            api["signatures"] = _structured_ir_signatures_from_fortran(block)
-            v = self._run(public_api=api)
-            self.assertTrue(v, f"{label} drift produced no violation")
-            self.assertTrue(any("signature" in x.lower() for x in v), (label, v))
-
-    def _refusal_shapes(self) -> dict[str, dict]:
-        """Every path on which the gate refuses, as `_run` kwargs. One entry per refusal, because the
-        rule under test — a refusal names the node's ACTUAL kind — lives in each message separately.
-        Round 0 drove ONE shape and found the other SIX unpinned (seven shapes here; the driven one
-        was the missing-`signatures` refusal). An earlier version of this docstring said five, which
-        disagreed with the commit that added it — the count was six. R4-a PR-3 (issue #284) removed
-        the seventh shape, "unsupported language": the IR is target-free, so this gate asks no
-        language question; the refusal is the generated-signature gate's, whose kind word
-        `InfrastructureGeneratedSignatureGateTests::test_the_no_backend_refusal_names_the_node_kind_it_was_given`
-        pins for both kinds."""
-        no_sigs = self._full_api()
-        del no_sigs["signatures"]
-        no_params = self._full_api()
-        del no_params["module_parameters"]
-        # "missing spec_id" left this family with issue #589: the kind is the catalog's, read by
-        # spec_id, so an IR naming none has no kind this gate could word a refusal with — the
-        # refusal is `_validate_catalog_spec_kind`'s, which names no kind
-        # (`InfrastructurePublicApiGateTests::test_missing_spec_id_fails_closed`).
-        return {
-            "missing controlled_spec ref": dict(public_api=self._full_api(), cs_ref=None),
-            "unresolvable controlled_spec": dict(public_api=self._full_api(), write_cs=False),
-            "missing public_api": dict(public_api=_OMIT),
-            "missing signatures": dict(public_api=no_sigs),
-            "missing module_parameters": dict(public_api=no_params),
-        }
-
-    def test_every_refusal_names_the_node_kind_it_was_given(self) -> None:
-        """One gate, not two that happen to agree — asserted over EVERY refusal path, not one.
-
-        `_EXACT_PUBLISHED_SURFACE_KINDS` decides membership, so driving the same tree under each kind
-        token must produce messages differing ONLY in the kind word. Round 0's sweep is why this is a
-        family: with a single shape driven, reverting `{kind}` to a hardcoded "infrastructure" in the
-        other SIX refusals survived the whole suite — so a `component` author could be sent to fix an
-        infrastructure node on any of six paths.
-
-        The §5-parse refusal is a deliberate exception with its own row below: its remedy names the §5
-        prose form, which genuinely differs per kind."""
-        def fresh(kwargs: dict) -> dict:
-            # Deepcopy the VALUES, never the `_OMIT` sentinel: copying it yields a new `object()`
-            # whose `is not _OMIT` is True, so the seeder would try to YAML-dump the sentinel
-            # instead of omitting `public_api`. Identity sentinels do not survive deepcopy.
-            return {k: (v if v is _OMIT else copy.deepcopy(v)) for k, v in kwargs.items()}
-
-        for label, kwargs in self._refusal_shapes().items():
-            with self.subTest(refusal=label):
-                def normalized(kind: str) -> list[str]:
-                    # Each `_run` builds its own tmp dir, so the leading path is noise; the kind
-                    # token is the only difference the messages may carry.
-                    return [x.split("spec.ir.yaml", 1)[-1].replace(kind, "<kind>")
-                            for x in self._run(spec_kind=kind, **fresh(kwargs))]
-
-                component = self._run(spec_kind="component", **fresh(kwargs))
-                self.assertTrue(component, f"{label}: expected a violation to compare")
-                self.assertEqual(normalized("component"), normalized("infrastructure"))
-                self.assertEqual(normalized("component"), normalized("problem"))
-                # Self-test per shape: the kind word really IS in this message, so the normalization
-                # is doing work. Without it, a message naming NO kind would pass this row silently.
-                self.assertTrue(
-                    any("component" in x for x in component),
-                    f"{label}: no message names the kind, so this row proves nothing: {component}")
 
     def test_the_section5_parse_refusal_names_the_form_that_kind_must_write(self) -> None:
         """`_SECTION5_FORM_HINT` is a per-kind DECISION, not an accident of the merge: the two kinds
@@ -17776,18 +16545,9 @@ class ComponentPublicApiGateTests(unittest.TestCase):
             "The only published `operation_id` is `dep_base__scale`.", "No operations here.")
         for kind in ("component", "infrastructure", "problem"):
             with self.subTest(kind=kind):
-                with tempfile.TemporaryDirectory() as tmpdir:
-                    tmp = Path(tmpdir)
-                    cs = tmp / self._CS_REF
-                    cs.parent.mkdir(parents=True, exist_ok=True)
-                    cs.write_text(spec, encoding="utf-8")
-                    ir_dir = self._seed(tmp, public_api=self._full_api(), spec_kind=kind,
-                                        write_cs=False)
-                    v: list[str] = []
-                    vps._validate_published_surface(tmp, ir_dir, v)
+                v = self._run(spec, kind)
                 self.assertEqual(len(v), 1, v)
                 self.assertIn("§5 parsed 0 published operation_ids", v[0])
-                self.assertIn(f"cannot pin {kind} public_api", v[0])
                 # Pin the ASSOCIATION by literal, not by indexing the same dict the subject indexes.
                 # Round 1 measured that `assertIn(vps._SECTION5_FORM_HINT[kind], v[0])` cannot see
                 # the two values SWAPPED — it reads whatever is bound to the kind and finds it — so
@@ -17808,23 +16568,9 @@ class ComponentPublicApiGateTests(unittest.TestCase):
         # literal here cannot drift away from the subject silently.
         self.assertEqual(dict(vps._SECTION5_FORM_HINT), hints)
         # Every pinned kind has a hint: a bare dict index would otherwise KeyError inside
-        # `Compile.static` the moment a third kind joins the set.
+        # Compile the moment a third kind joins the set.
         self.assertEqual(set(vps._SECTION5_FORM_HINT),
                          set(vps._EXACT_PUBLISHED_SURFACE_KINDS))
-
-    def test_non_component_is_noop(self) -> None:
-        # Issue #589 reversed this row's subject: a `problem` node publishes its `__step`, so the
-        # gate PINS it (it no-op'd here before). The remaining no-op is a kind the catalog answers
-        # that no phase runs on (`profile`, issue #175), which the catalog gate refuses.
-        self.assertTrue(any("public_api missing — a problem node" in x
-                            for x in self._run(spec_kind="problem", public_api=_OMIT)))
-        self.assertEqual(self._run(spec_kind="profile", public_api=_OMIT), [])
-
-    def test_unresolvable_controlled_spec_fail_closed(self) -> None:
-        v = self._run(public_api={"published_operations": [
-            {"operation_id": "dep_base__scale"}]}, write_cs=False)
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("unresolvable", v[0])
 
 
 class ProblemDependencyCallGateTests(unittest.TestCase):
@@ -17910,198 +16656,6 @@ class ProblemDependencyCallGateTests(unittest.TestCase):
         dependency-call gate. Whether the member's output is the committed state is the suite's
         question (the system tier's V-a / V-b), not this gate's."""
         self.assertEqual(self._run(self._SCRATCH), [])
-
-
-class RespelledDependencyKeyTests(unittest.TestCase):
-    """A direct-dependency token with whitespace around its kind or spec_id (review round 1 of
-    the system tier's PR-S1, sec-M1). The consistency gate (V4) reads it as the member through
-    `_versioned_node_key_token` (`_normalize_node_key_token` until issue #661); every gate that
-    asks what the member's `operations` are must then read it as the member too
-    (`_called_dep_key`). Before the fix `"problem /m@0.1.0"` (and
-    its `component /` twin, pre-existing at 0b22e6a5) passed V4 and was read by neither V4c-i nor
-    V4c-ii, so an empty or fabricated `operations` cleared Compile.static by respelling."""
-
-    SPELLINGS = ("{k} /{s}@0.1.0", "{k}/ {s}@0.1.0", " {k} / {s} @ 0.1.0 ", "{k}/{s}@0.1.0")
-
-    def _gates(self, kind: str, spelled: str, operations: object) -> dict[str, list[str]]:
-        with tempfile.TemporaryDirectory() as t:
-            ir_dir = Path(t) / "ir"
-            ir_dir.mkdir()
-            member = f"{kind}/m@0.1.0"
-            (ir_dir / "dependency_graph.json").write_text(json.dumps({
-                "node_key": "problem/top@0.1.0",
-                "all_nodes": [{"node_key": member, "topo_level": 0},
-                              {"node_key": "problem/top@0.1.0", "topo_level": 1}],
-                "transitive_deps": []}), encoding="utf-8")
-            (ir_dir / "dependency_surface.json").write_text(json.dumps({"dependencies": [
-                {"node_key": member, "published_operations": ["m__step"],
-                 "source": "ir_public_api"}]}), encoding="utf-8")
-            (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump({"dependency": {
-                "node_key": "problem/top@0.1.0",
-                "direct_deps": [{"node_key": spelled, "kind": kind,
-                                 "operations": operations}]}}), encoding="utf-8")
-            out: dict[str, list[str]] = {}
-            for name, gate in (("V4", vps._validate_compile_dependency_consistency),
-                               ("V4c-i", vps._validate_component_dep_operations),
-                               ("V4c-ii", vps._validate_component_dep_operations_membership)):
-                v: list[str] = []
-                gate(Path(t), ir_dir, v)
-                out[name] = v
-            return out
-
-    def test_a_respelled_member_key_is_read_by_every_dependency_gate(self) -> None:
-        for kind in ("problem", "component"):
-            for template in self.SPELLINGS:
-                spelled = template.format(k=kind, s="m")
-                with self.subTest(kind=kind, spelled=spelled):
-                    # V4 reads the respelled key as the member, so the IR is consistent.
-                    self.assertEqual(self._gates(kind, spelled, ["m__step"]),
-                                     {"V4": [], "V4c-i": [], "V4c-ii": []})
-                    empty = self._gates(kind, spelled, [])
-                    self.assertEqual(empty["V4"], [])
-                    self.assertEqual(len(empty["V4c-i"]), 1, empty)
-                    self.assertIn("empty `operations: []`", empty["V4c-i"][0])
-                    bogus = self._gates(kind, spelled, ["m__bogus"])
-                    self.assertEqual((bogus["V4"], bogus["V4c-i"]), ([], []))
-                    self.assertEqual(len(bogus["V4c-ii"]), 1, bogus)
-                    self.assertIn("m__bogus", bogus["V4c-ii"][0])
-
-    def test_the_called_dep_key_reads_as_the_consistency_gate_reads(self) -> None:
-        for raw, expected in (("problem /m@0.1.0", ("problem", "m", "problem/m@0.1.0")),
-                              (" component/ m @ 0.2.0 ", ("component", "m", "component/m@0.2.0")),
-                              ("problem/m", ("problem", "m", "problem/m")),
-                              # Two `@`: the id ends at the FIRST, as V4's `split("@", 1)` reads
-                              # it (review round 2, sec-L2: `rpartition` would hand the call
-                              # gate `m@a` for the member V4 accepts as `m`).
-                              ("problem/m@a@b", ("problem", "m", "problem/m@a@b")),
-                              ("infrastructure/h@0.1.0", None), ("profile/p@0.1.0", None),
-                              ("problem/@0.1.0", None), ("problem", None), (3, None)):
-            with self.subTest(raw=raw):
-                self.assertEqual(vps._called_dep_key(raw), expected)
-                if expected is not None:
-                    self.assertEqual(vps._normalize_node_key_token(raw),
-                                     f"{expected[0]}/{expected[1]}")
-                    # The key V4 compares (issue #661) is the key V4c-ii looks up.
-                    self.assertEqual(vps._versioned_node_key_token(raw), expected[2])
-
-    def test_a_key_the_consistency_gate_accepts_is_one_the_membership_gate_finds(self) -> None:
-        """Issue #661: for every spelling of the member's key, a fabricated operation is
-        refused by V4 or by V4c-ii — never by neither. Before the fix V4 read keys
-        version-agnostically and V4c-ii looked the sidecar up by the versioned key, so
-        `@0.9.9`, no version, a trailing `@` and a double `@` passed V4 and found no entry, and
-        `m__bogus` cleared both."""
-        templates = self.SPELLINGS + ("{k}/{s}@0.9.9", "{k}/{s}", "{k}/{s}@", "{k}/{s}@0.1.0@x")
-        for kind in ("problem", "component"):
-            for template in templates:
-                spelled = template.format(k=kind, s="m")
-                with self.subTest(kind=kind, spelled=spelled):
-                    bogus = self._gates(kind, spelled, ["m__bogus"])
-                    self.assertTrue(
-                        bogus["V4"] or any("m__bogus" in v for v in bogus["V4c-ii"]), bogus)
-
-    def test_a_drifted_key_is_refused_at_the_compile_static_entry(self) -> None:
-        """The same through `validate_compile_ir_dir`, the Compile.static entry (pin at the
-        handler, not the helper): a drifted `@version` with a fabricated operation is reported
-        by the consistency gate; the exact key's fabricated operation, by the membership gate —
-        the control that the entry runs both."""
-        def entry(spelled: str) -> list[str]:
-            with tempfile.TemporaryDirectory() as t:
-                root = Path(t)
-                ir_dir = root / "workspace" / "ir" / "problem__top__0.1.0" / "i_001"
-                ir_dir.mkdir(parents=True)
-                member = "component/m@0.1.0"
-                (ir_dir / "dependency_graph.json").write_text(json.dumps({
-                    "node_key": "problem/top@0.1.0",
-                    "all_nodes": [{"node_key": member, "topo_level": 0},
-                                  {"node_key": "problem/top@0.1.0", "topo_level": 1}],
-                    "transitive_deps": []}), encoding="utf-8")
-                (ir_dir / "dependency_surface.json").write_text(json.dumps({"dependencies": [
-                    {"node_key": member, "published_operations": ["m__step"],
-                     "source": "ir_public_api"}]}), encoding="utf-8")
-                (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump({
-                    "meta": {"spec_id": "top", "spec_kind": "problem"},
-                    "dependency": {"node_key": "problem/top@0.1.0", "direct_deps": [
-                        {"node_key": spelled, "kind": "component",
-                         "operations": ["m__bogus"]}]}}), encoding="utf-8")
-                return vps.validate_compile_ir_dir(root, ir_dir)
-        drifted = entry("component/m@0.9.9")
-        self.assertTrue(any("direct_deps disagrees" in v and "'component/m@0.9.9'" in v
-                            for v in drifted), drifted)
-        exact = entry("component/m@0.1.0")
-        self.assertFalse(any("direct_deps disagrees" in v for v in exact), exact)
-        self.assertTrue(any("m__bogus" in v for v in exact), exact)
-
-
-class ProblemDepOperationsEqualMemberSurfaceTests(unittest.TestCase):
-    """Issue #632 P3: a `problem/` direct dependency's `operations` EQUALS the member's §5.1
-    procedure set, read from the member's own spec file; what cannot be read is refused. Driven
-    through `validate_compile_ir_dir`, the Compile.static entry."""
-
-    MARK = "a `problem` member's `operations` must equal"
-    UNREAD = "procedure set cannot be read"
-
-    def _run(self, deps: list, *, member_names: tuple[str, ...] | None = ("m__step", "m__init"),
-             catalogued: bool = True) -> list[str]:
-        with tempfile.TemporaryDirectory() as t:
-            root = Path(t)
-            if catalogued:
-                cs_ref = "spec/problem/m/controlled_spec.md"
-                (root / cs_ref).parent.mkdir(parents=True)
-                if member_names is not None:
-                    procs = "".join(f"  - name: {n}\n    args: []\n" for n in member_names)
-                    (root / cs_ref).write_text(
-                        "# m\n\n## 5. Interface\n\n### 5.1 Canonical interface\n\n```yaml\n"
-                        f"procedures:\n{procs}```\n\n## 6. Tests\n", encoding="utf-8")
-                _seed_catalog(root, "problem", "m", cs_ref)
-            else:
-                _seed_catalog(root, "problem", "other")
-            ir_dir = root / "workspace" / "ir" / "problem__c__0.1.0" / "i_001"
-            ir_dir.mkdir(parents=True)
-            (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump({
-                "meta": {"spec_id": "c", "spec_kind": "problem"},
-                "dependency": {"direct_deps": deps}}), encoding="utf-8")
-            violations: list[str] = []
-            vps._validate_problem_dep_operations_equal_member_surface(root, ir_dir, violations)
-            full = vps.validate_compile_ir_dir(root, ir_dir)
-        # the handler's own finding is among what the Compile.static entry reports
-        for v in violations:
-            self.assertIn(v, full)
-        return violations
-
-    def test_equal_sets_pass_in_any_order(self) -> None:
-        for ops in (["m__step", "m__init"], ["m__init", "m__step"],
-                    ["m__init", "m__step", "m__init"]):
-            with self.subTest(ops=ops):
-                self.assertEqual(self._run([{"node_key": "problem/m@0.1.0", "operations": ops}]),
-                                 [])
-        self.assertEqual(self._run([{"node_key": "problem/m@0.1.0", "operations": ["m__step"]}],
-                                   member_names=("m__step",)), [])
-
-    def test_a_subset_or_superset_is_refused_with_the_set(self) -> None:
-        for ops in (["m__step"], ["m__init"], ["m__step", "m__init", "m__reset"],
-                    ["m__step", "M__init"]):
-            with self.subTest(ops=ops):
-                found = self._run([{"node_key": "problem/m@0.1.0", "operations": ops}])
-                self.assertEqual(len(found), 1, found)
-                self.assertIn(self.MARK, found[0])
-                self.assertIn("['m__init', 'm__step']", found[0])
-
-    def test_a_member_that_cannot_be_read_is_refused(self) -> None:
-        dep = [{"node_key": "problem/m@0.1.0", "operations": ["m__step"]}]
-        for kwargs in ({"member_names": None}, {"catalogued": False},
-                       {"member_names": ()}):
-            with self.subTest(**{k: str(v) for k, v in kwargs.items()}):
-                found = self._run(dep, **kwargs)
-                self.assertEqual(len(found), 1, found)
-                self.assertIn(self.UNREAD, found[0])
-
-    def test_components_and_malformed_entries_are_not_this_gates(self) -> None:
-        self.assertEqual(self._run([{"node_key": "component/k@0.1.0", "operations": ["k__x"]},
-                                    {"node_key": "problem/m@0.1.0", "operations": []},
-                                    {"node_key": "problem/m@0.1.0"}, "problem/m@0.1.0"]), [])
-        # the canonical spelling of the key is read, as by the consistency gate
-        found = self._run([{"node_key": " problem / m @0.1.0", "operations": ["m__step"]}])
-        self.assertEqual(len(found), 1, found)
 
 
 class ComposingInitPostGenerateTests(unittest.TestCase):
@@ -18327,147 +16881,6 @@ class ComposingFixturePostGenerateTests(unittest.TestCase):
                 self.assertNotEqual(text, model)
                 _ids, violations = self._violations(text)
                 self.assertTrue(any(needle in v for v in violations), violations)
-
-
-class ComponentDepOperationsMembershipGateTests(unittest.TestCase):
-    """`_validate_component_dep_operations_membership` (L3, compile stage): a `component` or
-    `problem` dep's non-empty declared `operations` must be a subset of the `dependency_surface.json` sidecar's
-    published surface, with the certified catalog embedded in the violation message."""
-
-    def _run(self, direct_deps: object, sidecar: object = _OMIT) -> list[str]:
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            ir_dir = tmp / "ir"
-            ir_dir.mkdir()
-            ir = {"dependency": {"direct_deps": direct_deps}}
-            (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir), encoding="utf-8")
-            if sidecar is not _OMIT:
-                (ir_dir / "dependency_surface.json").write_text(
-                    json.dumps(sidecar) if not isinstance(sidecar, str) else sidecar,
-                    encoding="utf-8")
-            v: list[str] = []
-            vps._validate_component_dep_operations_membership(tmp, ir_dir, v)
-            return v
-
-    _DEP = {"node_key": "component/dep_base@0.1.0", "kind": "component",
-            "operations": ["dep_base__scale"]}
-
-    def _surface(self, ops, source="ir_public_api", node_key="component/dep_base@0.1.0"):
-        return {"dependencies": [
-            {"node_key": node_key, "published_operations": ops, "source": source}]}
-
-    def test_subset_passes(self) -> None:
-        self.assertEqual(
-            self._run([self._DEP],
-                      self._surface(["dep_base__scale", "dep_base__shift"])), [])
-
-    def test_fabricated_name_flagged_with_catalog(self) -> None:
-        v = self._run(
-            [{"node_key": "component/dep_base@0.1.0", "kind": "component",
-              "operations": ["dep_base__apply"]}],
-            self._surface(["dep_base__scale"]))
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("dep_base__apply", v[0])
-        # The real catalog + source tag ride in the message (slim-repair lifeline).
-        self.assertIn("dep_base__scale", v[0])
-        self.assertIn("source: ir_public_api", v[0])
-
-    def test_no_sidecar_inert(self) -> None:
-        self.assertEqual(self._run([self._DEP]), [])
-
-    def test_a_problem_dependency_operation_outside_its_surface_is_refused(self) -> None:
-        """The system tier, Part 1 (D12): a `problem` member lists only operations of its
-        published surface, by the same gate as a component dependency."""
-        member = "problem/member@0.5.1"
-        sidecar = self._surface(["member__step"], node_key=member)
-        self.assertEqual(self._run(
-            [{"node_key": member, "kind": "problem", "operations": ["member__step"]}],
-            sidecar), [])
-        for ops in (["member__init"], ["member__step", "member__init"], ["Member__step"]):
-            with self.subTest(ops=ops):
-                v = self._run([{"node_key": member, "kind": "problem", "operations": ops}],
-                              sidecar)
-                self.assertEqual(len(v), 1, v)
-                self.assertIn(f"dependency {member!r} declares operation(s)", v[0])
-                self.assertIn("member__step", v[0])
-                # Not "component dependency" for a `problem` (review round 1, survivor @@ -8896).
-                self.assertNotIn("component dependency", v[0])
-
-    def test_public_api_block_in_a_sidecar_entry_is_not_read_by_the_gate(self) -> None:
-        # Issue #486 added the dep IR's `public_api` ABI to each resolved entry; the gate stays a
-        # names-only membership check: a malformed block neither fails a subset nor rescues a
-        # fabricated name.
-        def surface(ops: list[str], public_api: object) -> dict:
-            doc = self._surface(ops)
-            doc["dependencies"][0]["public_api"] = public_api
-            return doc
-        for pa in ("not a mapping", {"signatures": "nope", "interfaces": [None]},
-                   {"signatures": [{"symbol": "dep_base__apply"}]}):
-            with self.subTest(public_api=pa):
-                self.assertEqual(self._run([self._DEP], surface(["dep_base__scale"], pa)), [])
-                v = self._run(
-                    [{"node_key": "component/dep_base@0.1.0", "kind": "component",
-                      "operations": ["dep_base__apply"]}],
-                    surface(["dep_base__scale"], pa))
-                self.assertEqual(len(v), 1, v)
-                self.assertIn("dep_base__apply", v[0])
-
-    def test_unresolved_source_inert(self) -> None:
-        v = self._run(
-            [{"node_key": "component/dep_base@0.1.0", "kind": "component",
-              "operations": ["dep_base__apply"]}],
-            self._surface([], source="unresolved"))
-        self.assertEqual(v, [])
-
-    def test_missing_sidecar_entry_inert(self) -> None:
-        # A component dep with no sidecar entry at all is skipped here: such a key is not one of
-        # the graph's direct dependencies, which the consistency gate (run first) refuses
-        # (issue #661).
-        v = self._run(
-            [{"node_key": "component/dep_base@0.1.0", "kind": "component",
-              "operations": ["dep_base__apply"]}],
-            {"dependencies": []})
-        self.assertEqual(v, [])
-
-    def test_empty_operations_inert_here(self) -> None:
-        # Empty/absent operations is _validate_component_dep_operations' province, not L3's.
-        self.assertEqual(
-            self._run([{"node_key": "component/dep_base@0.1.0", "kind": "component",
-                        "operations": []}],
-                      self._surface(["dep_base__scale"])), [])
-
-    def test_malformed_published_operations_fail_closed(self) -> None:
-        v = self._run(
-            [self._DEP],
-            {"dependencies": [
-                {"node_key": "component/dep_base@0.1.0",
-                 "published_operations": "not-a-list", "source": "ir_public_api"}]})
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("malformed", v[0])
-
-    def test_unreadable_sidecar_fail_closed(self) -> None:
-        v = self._run([self._DEP], "{not json")
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("unreadable or malformed", v[0])
-
-    def test_empty_published_surface_inert(self) -> None:
-        # A resolved-but-empty published surface (degenerate dep publishing nothing) is inert,
-        # not a non-convergent fail (it matches the renderer's "use §5" treatment).
-        v = self._run([self._DEP], self._surface([], source="ir_public_api"))
-        self.assertEqual(v, [])
-
-    def test_membership_is_exact(self) -> None:
-        """Target-free, so no language's case rule is in scope (issue #469 PR-3): a name is
-        accepted only if every declared language would resolve it, and a case-sensitive one
-        resolves the published spelling only. A case-variant is refused here, naming the
-        published spelling to copy, rather than passing to a link failure on such a target."""
-        v = self._run(
-            [{"node_key": "component/dep_base@0.1.0", "kind": "component",
-              "operations": ["dep_base__Scale"]}],
-            self._surface(["dep_base__scale"]))
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("['dep_base__Scale'] that are NOT in its published surface", v[0])
-        self.assertIn("are exactly: [dep_base__scale]", v[0])
 
 
 class ComponentGeneratedSurfaceGateTests(unittest.TestCase):
@@ -18904,43 +17317,13 @@ class RegistryClauseReadersTests(unittest.TestCase):
             self.assertFalse(vps._make_quality_check_applies("zz_build_only", "fortran"))
             self.assertTrue(vps._make_quality_check_applies("make", "fortran"))
 
-    def test_the_published_surface_gate_refuses_a_spelling_it_does_not_recognise(self) -> None:
-        """`meta.spec_kind` decides whether the published-surface gate runs, so an unrecognised
-        spelling (`Infrastructure`) is a violation rather than a skip, and a padded canonical
-        one is read as the kind. (The half of this row that pinned the compile-stage language
-        refusal went with R4-a PR-3: the IR names no language, and the signature-backend
-        question is asked at `Generate.static` over the pipeline's target.)"""
-        # Issue #589: the gate's kind is the CATALOG's, so the leaf's spelling no longer decides
-        # whether it runs at all; a spelling that is not the catalog's is refused by the catalog
-        # gate, and the surface gate still pins under the registry's kind. A padded canonical
-        # spelling is read as the kind (no refusal).
-        import tempfile as _tf
-        for spelling, refused in (("Infrastructure", True), ("  infrastructure  ", False)):
-            with self.subTest(spelling=spelling), _tf.TemporaryDirectory() as td:
-                tmp = Path(td)
-                ir_dir = tmp / "ir"
-                ir_dir.mkdir()
-                (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump({
-                    "meta": {"spec_kind": spelling, "spec_id": "harness_c_cpu"}}))
-                _seed_catalog(tmp, "infrastructure", "harness_c_cpu")
-                v: list[str] = []
-                vps._validate_published_surface(tmp, ir_dir, v)
-                self.assertTrue(any("source_refs.controlled_spec missing (cannot pin "
-                                    "infrastructure public_api" in x for x in v), v)
-                self.assertFalse(any("signature pinning needs a language backend" in x
-                                     for x in v), v)
-                k: list[str] = []
-                vps._validate_catalog_spec_kind(tmp, ir_dir, k)
-                self.assertEqual(any(f"meta.spec_kind '{spelling.strip()}' disagrees with the "
-                                     "spec catalog" in x for x in k), refused, k)
-
 class OpenmpPresenceFloorGateTests(unittest.TestCase):
     """`_validate_parallel_presence_floor` (issue #22, generate stage): on a `component/`/`problem/`
     node built for an OpenMP-on-CPU Fortran TARGET (the pipeline's profile, issue #284) whose
     bundle's `target_lowering_plan` names OpenMP as its parallelization model, a model source with
     counted `do` loops must carry at least one `!$omp` directive. Presence floor only — which loops
     and which schedule stay a Generate.verify G6 finding. Fail-open in every ambiguous direction.
-    (Until R4-a PR-3 the claim was the IR's Compile-authored `impl_defaults.abstract` knob.)"""
+    (Until R4-a PR-3 the claim was the IR's TestContract-authored `impl_defaults.abstract` knob.)"""
 
     _FIRED = "counted `do` loop(s) and not one"
 
@@ -19685,7 +18068,7 @@ class MpiPresenceFloorGateTests(unittest.TestCase):
 
 
 class CaseIdGrammarGateTests(unittest.TestCase):
-    """`_validate_case_ids` (compile stage): a case_id becomes the per-case snapshot PATH
+    """`_validate_case_ids` (test_contract stage): a case_id becomes the per-case snapshot PATH
     (`raw/state_snapshots/<case_id>.json`) for EVERY node kind, so a `/` or `..` lets the run
     write outside its directory. Unlike the M3c render precondition, this gate applies to
     non-M3c nodes too (the infrastructure self-test, and any hand-crafted IR) — the wider
@@ -19719,15 +18102,15 @@ class CaseIdGrammarGateTests(unittest.TestCase):
 
 
 class HarnessRenderPreconditionsTests(unittest.TestCase):
-    """R1/M3c-β `_validate_harness_render_preconditions` (compile stage): mirror every
-    Compile-authored render precondition of an M3c physics node's host-rendered runner, so a
-    defect routes to compile.generate instead of render_runner's workflow-killing fail-close.
+    """R1/M3c-β `_validate_harness_render_preconditions` (test_contract stage): mirror every
+    TestContract-authored render precondition of an M3c physics node's host-rendered runner, so a
+    defect routes to test_contract.generate instead of render_runner's workflow-killing fail-close.
     The renderer-side unit `IrContentViolationsTest` pins the content surface exhaustively;
     these pin the M3c gating (no-op off M3c) and the compile-path wiring.
 
     Since issue #284 (R4-a PR-3) the IR is target-free, so the gate asks once per DECLARED target
     profile whose toolchain renders a runner, with that target's language and harness
-    (`_compile_render_targets`). `_run` declares the checked-in profile and registers its harness
+    (`_test_contract_render_targets`). `_run` declares the checked-in profile and registers its harness
     in the scratch catalog; `targets=` overrides the declared set."""
 
     def _baseline_ir(self, *, spec_kind="component") -> dict:
@@ -20197,7 +18580,7 @@ class IrFixtureShapeTests(unittest.TestCase):
         drop_tests_ref: bool = False,
         tests_md_body: str | None = None,
     ) -> list[str]:
-        """Drive the compile stage over the shared fixture with a real tests.md in place.
+        """Drive the test_contract stage over the shared fixture with a real tests.md in place.
 
         This is the state the revived gates actually run in: `meta.source_refs.tests` resolves, so
         `tests.md` is the canonical test-id set and `io_contract.tests` is pinned against it.
@@ -20224,7 +18607,7 @@ class IrFixtureShapeTests(unittest.TestCase):
         if drop_tests_ref:
             doc["meta"]["source_refs"].pop("tests", None)
         ir_path.write_text(json.dumps(doc), encoding="utf-8")
-        return validate_compile_stage(
+        return validate_test_contract_stage(
             repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent)
         )
 
@@ -20245,6 +18628,89 @@ class IrFixtureShapeTests(unittest.TestCase):
             [v for v in violations if "unknown test_id" in v and "t_ghost" in v], violations
         )
 
+    def test_a_derived_test_is_outside_the_tests_md_set(self) -> None:
+        """Issue #816: `origin: derived` with the clause it rests on admits an id tests.md does
+        not declare; it excuses no test tests.md does declare."""
+        def entry(test_id: str, **extra: object) -> dict:
+            return {"test_id": test_id, "expected_outcome": "pass", "target_cases": ["c1"],
+                    "quantities": ["mass_drift_rel", _MOCK_RESULT_QUANTITY], **extra}
+
+        for label, entries, refused in (
+                ("admitted", [entry("t1"), entry("d1", origin="derived", clause="§4: h > 0")],
+                 None),
+                ("no clause", [entry("t1"), entry("d1", origin="derived")],
+                 "a derived test names in `clause`"),
+                ("a test of tests.md", [entry("t1", origin="derived", clause="§4")],
+                 "origin derived on a test_id of tests.md"),
+                ("in place of one", [entry("d1", origin="derived", clause="§4")],
+                 "missing tests from tests.md"),
+                ("another origin", [entry("t1"), entry("d1", origin="other", clause="§4")],
+                 "unknown test_id")):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                repo_root = Path(tmp)
+                self._compile_with_tests_md(repo_root)
+                path = repo_root / _FIXTURE_IR_REL
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                doc["io_contract"]["tests"] = entries
+                path.write_text(json.dumps(doc), encoding="utf-8")
+                found = [v for v in validate_test_contract_stage(
+                    repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent))
+                    if "io_contract.tests" in v]
+                if refused is None:
+                    self.assertFalse([v for v in found if "values no case" not in v
+                                      and "d1" not in v], found)
+                    self.assertFalse([v for v in found if "unknown test_id" in v], found)
+                else:
+                    self.assertTrue([v for v in found if refused in v], found)
+
+    def test_the_authored_view_drops_what_only_a_derived_test_reads(self) -> None:
+        ir = {"case": {"test_case_set": [{"case_id": "c1"}, {"case_id": "c2"},
+                                         {"case_id": "g1"}]},
+              "io_contract": {"tests": [
+                  {"test_id": "t1", "target_cases": ["c1"]},
+                  {"test_id": "d1", "origin": "derived", "target_cases": ["c1", "g1"]},
+                  {"test_id": "d2", "origin": "derived", "target_cases": 3}],
+                  "predicates": [{"test_id": "t1"}, {"test_id": "d1"}]}}
+        view = vps._authored_view(ir)
+        self.assertEqual([c["case_id"] for c in view["case"]["test_case_set"]], ["c1", "c2"])
+        self.assertEqual([t["test_id"] for t in view["io_contract"]["tests"]], ["t1"])
+        self.assertEqual(view["io_contract"]["predicates"], [{"test_id": "t1"}])
+        self.assertEqual(len(ir["case"]["test_case_set"]), 3)
+        plain = {"io_contract": {"tests": [{"test_id": "t1"}]}}
+        self.assertIs(vps._authored_view(plain), plain)
+
+    def test_the_tests_md_line_gates_read_the_authored_view(self) -> None:
+        """A case only a derived test targets is in no line of tests.md, so the `history:`,
+        `restart:` and restart-required gates do not see it (issue #816)."""
+        seen: dict[str, list[str]] = {}
+
+        def recorder(name: str):
+            def gate(tests_path: Path, ir: dict, **_kw: object) -> list[str]:
+                seen[name] = [c["case_id"] for c in ir["case"]["test_case_set"]]
+                return []
+            return gate
+
+        names = ("_history_line_violations", "_restart_line_violations",
+                 "_restart_required_violations")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._compile_with_tests_md(repo_root)
+            path = repo_root / _FIXTURE_IR_REL
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            authored = [c["case_id"] for c in doc["case"]["test_case_set"]]
+            doc["case"]["test_case_set"].append(
+                {**doc["case"]["test_case_set"][0], "case_id": "g1"})
+            doc["io_contract"]["tests"].append(
+                {"test_id": "d1", "origin": "derived", "clause": "§4", "expected_outcome": "pass",
+                 "target_cases": ["g1"], "quantities": ["mass_drift_rel"]})
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            with contextlib.ExitStack() as stack:
+                for name in names:
+                    stack.enter_context(unittest.mock.patch.object(vps, name, recorder(name)))
+                validate_test_contract_stage(
+                    repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent))
+        self.assertEqual(seen, dict.fromkeys(names, authored))
+
     def test_tests_reject_a_duplicated_test_id(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             violations = self._compile_with_tests_md(Path(tmp), test_ids=("t1",),
@@ -20257,35 +18723,6 @@ class IrFixtureShapeTests(unittest.TestCase):
             violations = self._compile_with_tests_md(Path(tmp), test_ids=("t1",), tests=["t1"])
         self.assertFalse(
             [v for v in violations if "io_contract.tests" in v or "tests.md" in v], violations
-        )
-
-    def test_absent_tests_ref_fails_compile(self) -> None:
-        """The other branch of the ref gate: the key missing entirely, not merely unresolvable."""
-        with tempfile.TemporaryDirectory() as tmp:
-            violations = self._compile_with_tests_md(Path(tmp), drop_tests_ref=True)
-        self.assertTrue(
-            [v for v in violations if "meta.source_refs.tests missing" in v], violations
-        )
-
-    def test_tests_ref_naming_a_directory_is_a_violation_not_a_traceback(self) -> None:
-        """`meta.source_refs.tests` is LLM-authored: a ref naming the spec directory instead of
-        tests.md passes an existence check, and reading it would raise `IsADirectoryError` out of
-        the gate — a traceback where the compile leaf expects its repair findings."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._fixture_ir(repo_root)
-            spec_dir = repo_root / MOCK_SPEC_DIR
-            spec_dir.mkdir(parents=True, exist_ok=True)
-            ir_path = repo_root / _FIXTURE_IR_REL
-            doc = json.loads(ir_path.read_text(encoding="utf-8"))
-            doc["meta"]["source_refs"]["tests"] = MOCK_SPEC_DIR  # the directory, not tests.md
-            ir_path.write_text(json.dumps(doc), encoding="utf-8")
-            violations = validate_compile_stage(
-                repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent)
-            )
-        self.assertTrue(
-            [v for v in violations if "meta.source_refs.tests" in v and "unresolvable" in v],
-            violations,
         )
 
     def test_tests_md_that_parses_to_zero_test_ids_fails_compile(self) -> None:
@@ -20334,52 +18771,6 @@ class IrFixtureShapeTests(unittest.TestCase):
             "every other stage must demand the verdict",
         )
 
-    def test_unresolvable_tests_ref_fails_compile(self) -> None:
-        """The three tests.md pins all no-op silently when the ref does not resolve, so the ref
-        itself is gated at compile — otherwise a mistyped (or rename-orphaned) ref re-opens the
-        fail-open hole this change closed."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._fixture_ir(repo_root)  # factory points meta.source_refs.tests at MOCK_TESTS_REF
-            ir_ref = str(Path(_FIXTURE_IR_REL).parent)
-
-            without_tests_md = validate_compile_stage(repo_root, "workspace", ir_ref)
-            self.assertTrue(
-                [v for v in without_tests_md if "meta.source_refs.tests" in v and "unresolvable" in v],
-                without_tests_md,
-            )
-
-            (repo_root / MOCK_TESTS_REF).parent.mkdir(parents=True, exist_ok=True)
-            (repo_root / MOCK_TESTS_REF).write_text(
-                    "### 1-1. `t1`\n- quantities: mass_drift_rel\n", encoding="utf-8")
-            with_tests_md = validate_compile_stage(repo_root, "workspace", ir_ref)
-        self.assertFalse(
-            [v for v in with_tests_md if "meta.source_refs.tests" in v],
-            with_tests_md,
-        )
-
-    def test_over_long_tests_ref_is_a_violation_not_a_traceback(self) -> None:
-        """`Path.is_file()` is not total — an over-long path (ENAMETOOLONG) raises out of the probe
-        itself, so probing an LLM-authored ref with it would crash the validator before the leaf
-        gets its finding."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._fixture_ir(repo_root)
-            # The parent must EXIST, or the probe short-circuits on ENOENT and never reaches the
-            # over-long component — which is what ENAMETOOLONG needs to surface.
-            (repo_root / MOCK_SPEC_DIR).mkdir(parents=True, exist_ok=True)
-            ir_path = repo_root / _FIXTURE_IR_REL
-            doc = json.loads(ir_path.read_text(encoding="utf-8"))
-            doc["meta"]["source_refs"]["tests"] = f"{MOCK_SPEC_DIR}/{'a' * 300}.md"
-            ir_path.write_text(json.dumps(doc), encoding="utf-8")
-            violations = validate_compile_stage(  # must not raise
-                repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent)
-            )
-        self.assertTrue(
-            [v for v in violations if "meta.source_refs.tests" in v and "unresolvable" in v],
-            violations,
-        )
-
     def test_non_utf8_ir_is_a_violation_not_a_traceback(self) -> None:
         """A leaf-authored artifact need not be valid UTF-8. `_read_yaml` decoded strictly, so a
         `UnicodeDecodeError` escaped every caller (they guard `yaml.YAMLError` only) and reached the
@@ -20388,7 +18779,7 @@ class IrFixtureShapeTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._fixture_ir(repo_root)
             (repo_root / _FIXTURE_IR_REL).write_bytes(b"\xff\xfeschema_version: '1.0'\n")
-            violations = validate_compile_stage(  # must not raise
+            violations = validate_test_contract_stage(  # must not raise
                 repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent)
             )
         self.assertTrue(violations)
@@ -20417,7 +18808,7 @@ class IrFixtureShapeTests(unittest.TestCase):
 
     def _compile(self, repo_root: Path, ir_path: Path, body: bytes) -> list[str]:
         ir_path.write_bytes(body)
-        return validate_compile_stage(
+        return validate_test_contract_stage(
             repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent)
         )
 
@@ -20507,48 +18898,6 @@ class IrFixtureShapeTests(unittest.TestCase):
             self.assertIsNotNone(found)
             self.assertIsNone(_find_command_log_record(repo_root, "cmd_absent", log_ref))
 
-
-    def test_over_long_controlled_spec_ref_is_a_violation_not_a_traceback(self) -> None:
-        """`meta.source_refs.controlled_spec` is LLM-authored like the tests ref, and the two
-        infrastructure gates probe it. Without the total probe an over-long ref raises ENAMETOOLONG
-        out of the gate."""
-        from tools.validate_pipeline_semantics import (
-            _validate_generated_signatures,
-            _validate_published_surface,
-        )
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._fixture_ir(repo_root)
-            (repo_root / MOCK_SPEC_DIR).mkdir(parents=True, exist_ok=True)
-            ir_dir = repo_root / Path(_FIXTURE_IR_REL).parent
-            doc = json.loads((ir_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
-            doc["meta"]["spec_kind"] = "infrastructure"
-            doc["meta"]["spec_id"] = "harness_x"
-            doc["meta"]["source_refs"]["controlled_spec"] = (
-                f"{MOCK_SPEC_DIR}/{'a' * 300}.md"
-            )
-            (ir_dir / "spec.ir.yaml").write_text(json.dumps(doc), encoding="utf-8")
-            # The registry answers the kind (issue #589), so the surface gate reaches the ref.
-            _seed_catalog(repo_root, "infrastructure", "harness_x",
-                          f"{MOCK_SPEC_DIR}/controlled_spec.md")
-
-            for gate in (
-                _validate_published_surface,
-                _validate_generated_signatures,
-            ):
-                violations: list[str] = []
-                try:
-                    gate(repo_root, ir_dir, violations)  # must not raise
-                except TypeError:
-                    # signature gate takes the source dir; drive it through the compile stage below
-                    continue
-            compile_violations = validate_compile_stage(
-                repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent)
-            )
-        self.assertTrue(
-            [v for v in compile_violations if "controlled_spec" in v], compile_violations
-        )
 
     def test_unreadable_controlled_spec_degrades_to_an_empty_parse(self) -> None:
         """The controlled_spec ref is LLM-authored too: its probe is total, but the READ can still
@@ -21310,7 +19659,7 @@ class ValidatorExitCodeTests(unittest.TestCase):
 
     This class held the stale-certified-IR channel (exit code 4) until issue #643: PR-4 removed
     the type's two `post_generate` emit sites and PR-5 the code, the type and the marker. What
-    stays: an ordinary post_generate finding answers 1 through the real CLI, the compile stage
+    stays: an ordinary post_generate finding answers 1 through the real CLI, the test_contract stage
     returns the io_contract finding as a plain violation, and the exit-code constants are
     documented and distinct (``_help`` calls ``main(["--help"])`` in-process).
     """
@@ -21407,14 +19756,14 @@ class ValidatorExitCodeTests(unittest.TestCase):
         ir_path.write_text(json.dumps(doc), encoding="utf-8")
         return pipeline_dir, "workspace/ir/x"
 
-    def test_the_same_io_contract_finding_stays_rc_1_at_compile_stage(self) -> None:
-        """At `--stage compile` the IR is the artifact under repair, so an io_contract finding
-        is a plain violation (rc 1 → `compile_static_violation`
-        → a warm `compile.generate`), never the terminal type."""
+    def test_the_same_io_contract_finding_stays_rc_1_at_test_contract_stage(self) -> None:
+        """At `--stage test_contract` the IR is the artifact under repair, so an io_contract finding
+        is a plain violation (rc 1 → `test_contract_static_violation`
+        → a warm `test_contract.generate`), never the terminal type."""
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
             _, ir_ref = self._seed_io_contract_ir(tmp, artifact="execution_trace")
-            violations = vps.validate_compile_stage(tmp, "workspace", ir_ref)
+            violations = vps.validate_test_contract_stage(tmp, "workspace", ir_ref)
         hits = [v for v in violations
                 if "required_evidence[1].artifact 'execution_trace' must be one of" in v]
         self.assertEqual(1, len(hits), violations)
@@ -21517,11 +19866,11 @@ class WellFormednessSubsumesTheRetiredArtifactSyntaxGateTests(unittest.TestCase)
     asserted against the validator that answers for them alone.
 
     Until issue #180 a separate tool parsed each of these and checked its top-level type ahead
-    of the validator, at `compile.static` (`spec.ir.yaml` + `ir_meta.json`) and at
+    of the validator, at `test_contract.static` (`spec.ir.yaml` + `ir_meta.json`) and at
     `validate.execute` (`perf.json` / `quality_check.json`; `diagnostics.json` went with issue
     #582, which retired the file and its rows). It was retired
     because both stages already report the same shapes; this class is the enumeration behind
-    that claim, taken through the real `validate_compile_stage` / `validate` entrypoints.
+    that claim, taken through the real `validate_test_contract_stage` / `validate` entrypoints.
 
     THE GRID IS 4 FILES x 3 OF THE TOOL'S 4 FAILURE MODES (missing / unparsable / not the
     expected top-level type) = 12, AND THERE ARE 12 ROWS. The two run artifacts share ONE
@@ -21531,7 +19880,7 @@ class WellFormednessSubsumesTheRetiredArtifactSyntaxGateTests(unittest.TestCase)
 
     THE FOURTH MODE IS NOT COVERED HERE, AND IS NOT SUBSUMED. The retired tool also reported
     `<path>: not a file` and, from `except (OSError, ...)`, an unreadable file — for any of the
-    four. `--stage compile` / `--stage post_execute` let the `OSError` escape instead
+    four. `--stage test_contract` / `--stage post_execute` let the `OSError` escape instead
     (`IsADirectoryError`, `PermissionError`), and `_main_dispatch` catches only
     `FortranStructureUnavailableError` / `RuntimeError`, so the leaf receives a traceback where
     every mode above gives it a repairable violation. rc is 1 either way and the routing is
@@ -21571,7 +19920,7 @@ class WellFormednessSubsumesTheRetiredArtifactSyntaxGateTests(unittest.TestCase)
         return repo_root
 
     def _compile(self, repo_root: Path) -> list[str]:
-        return validate_compile_stage(repo_root, "workspace", self._IR_DIR)
+        return validate_test_contract_stage(repo_root, "workspace", self._IR_DIR)
 
     def _node_dir(self, repo_root: Path) -> Path:
         return (
@@ -21581,16 +19930,16 @@ class WellFormednessSubsumesTheRetiredArtifactSyntaxGateTests(unittest.TestCase)
             / "problem__shallow_water2d__0.3.0"
         )
 
-    # --- compile stage: spec.ir.yaml -------------------------------------------------
+    # --- test_contract stage: spec.ir.yaml -------------------------------------------------
 
-    def test_compile_stage_reports_a_missing_ir(self) -> None:
+    def test_test_contract_stage_reports_a_missing_ir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = self._tree(tmp)
             (repo_root / _FIXTURE_IR_REL).unlink()
             violations = self._compile(repo_root)
         self.assertTrue([v for v in violations if v.endswith("spec.ir.yaml: missing")], violations)
 
-    def test_compile_stage_reports_a_non_mapping_ir(self) -> None:
+    def test_test_contract_stage_reports_a_non_mapping_ir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = self._tree(tmp)
             (repo_root / _FIXTURE_IR_REL).write_text("- a\n- b\n", encoding="utf-8")
@@ -21599,14 +19948,14 @@ class WellFormednessSubsumesTheRetiredArtifactSyntaxGateTests(unittest.TestCase)
         self.assertTrue([v for v in violations if v.endswith(": must be mapping at top level")],
                         violations)
 
-    def test_compile_stage_reports_an_unparsable_ir(self) -> None:
+    def test_test_contract_stage_reports_an_unparsable_ir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = self._tree(tmp)
             (repo_root / _FIXTURE_IR_REL).write_text("a: [unclosed\n", encoding="utf-8")
             violations = self._compile(repo_root)  # must not raise
         self.assertTrue([v for v in violations if v.endswith(": invalid yaml")], violations)
 
-    def test_compile_stage_reports_an_empty_ir_once(self) -> None:
+    def test_test_contract_stage_reports_an_empty_ir_once(self) -> None:
         """`_try_load_optional_plan_yaml` is the only loader that distinguishes an EMPTY document
         from a non-mapping one, and issue #180 folded the three identical calls that used to make
         this violation appear three times. The count is the pin: a re-duplicated call is red."""
@@ -21652,16 +20001,15 @@ class WellFormednessSubsumesTheRetiredArtifactSyntaxGateTests(unittest.TestCase)
 
 class ProcedureTypedSurfaceGateTests(unittest.TestCase):
     """Issue #266: a §5.1 with an `interfaces` prototype and a `{type: procedure, interface}`
-    argument, through the three gates that read §5.1 — the `--stage compile` cross-check and IR
-    pin (`_validate_published_surface`), and the Generate.static source pin
+    argument, through the two gates that read §5.1 — Compile's §5 cross-check
+    (`published_surface_violations`) and the Generate.static source pin
     (`_validate_generated_signatures`). One fixture component (`hx`, `component` kind): the §5.1
     block is authored as readable Fortran and lowered by `parse_signatures_from_fortran`, the IR
-    is what Compile is contracted to transcribe, and the model source is the tracked
+    is what TestContract is contracted to transcribe, and the model source is the tracked
     `tools/tests/data/hx_procedure_typed_model.f90` (syntax-clean under `-std=f2008`, lint-clean
     under the declared rule set — both measured when the fixture was written).
 
-    PINNED: the pass on all three gates; for the IR pin each of missing / extra / drifted /
-    legacy-without-key-but-§5.1-declares / non-list; for the source pin missing prototype /
+    PINNED: the pass on both gates; for the source pin missing prototype /
     prototype drift / prototype defined instead of declared / a published procedure whose dummy
     references another prototype; and that the §5 cross-check does NOT report a prototype as an
     operation absent from §5. SAMPLED: the spellings of each drift."""
@@ -21710,94 +20058,24 @@ class ProcedureTypedSurfaceGateTests(unittest.TestCase):
             api["interfaces"] = interfaces
         return api
 
-    # --- the compile-stage gate --------------------------------------------------------------
-    def _compile(self, public_api: dict, section_51: str | None = None) -> list[str]:
+    # --- the Compile gate --------------------------------------------------------------------
+    def _compile(self, section_51: str | None = None) -> list[str]:
         with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            ir_dir = _seed_surface_tree(tmp, self._controlled_spec(section_51),
-                                        spec_kind="component")
-            _write_json(ir_dir / "spec.ir.yaml", {
-                "meta": {"spec_kind": "component", "spec_id": "hx",
-                         "source_refs": {"controlled_spec": _SURFACE_CS_REF}},
-                "public_api": public_api})
-            violations: list[str] = []
-            _validate_published_surface(tmp, ir_dir, violations)
-            return violations
+            cs = Path(t) / "controlled_spec.md"
+            cs.write_text(self._controlled_spec(section_51), encoding="utf-8")
+            return vps.published_surface_violations(cs, kind="component", spec_id="hx")
 
-    def test_compile_pin_passes_and_the_prototype_is_not_an_absent_operation(self) -> None:
-        self.assertEqual(self._compile(self._public_api()), [])
+    def test_compile_passes_and_the_prototype_is_not_an_absent_operation(self) -> None:
+        self.assertEqual(self._compile(), [])
         # The witness for the cross-check's scope (a prototype is not a §5 operation): with the
         # cross-check widened to the prototypes, the message below would appear.
         with self.subTest(control="the §5 cross-check still fires for a real extra procedure"):
             extra = self._SECTION_51_FORTRAN + (
                 "subroutine hx__extra(x)\n  real(dp), intent(in) :: x\nend subroutine hx__extra\n")
-            v = self._compile(self._public_api(),
-                              section_51=_structured_section51_from_fortran(extra))
+            v = self._compile(_structured_section51_from_fortran(extra))
             self.assertTrue(any("declares a procedure signature 'hx__extra' absent from the §5"
                                 in x for x in v), v)
             self.assertFalse(any("hx_rhs_1d" in x and "absent from the §5" in x for x in v), v)
-
-    def test_ir_missing_interfaces_key_is_refused_when_section51_declares_one(self) -> None:
-        v = self._compile(self._public_api(interfaces=_OMIT))
-        self.assertTrue(any("public_api.interfaces missing" in x and "hx_rhs_1d" in x
-                            for x in v), v)
-
-    def test_legacy_ir_without_the_key_passes_when_section51_declares_none(self) -> None:
-        # Today's whole corpus: no §5.1 declares a prototype and no IR carries the key.
-        plain = ("integer, parameter :: dp = real64\n"
-                 "subroutine hx__advance(u, dt, u_next)\n"
-                 "  real(dp), intent(in) :: u(:)\n  real(dp), intent(in) :: dt\n"
-                 "  real(dp), intent(out) :: u_next(:)\nend subroutine hx__advance\n")
-        struct = parse_signatures_from_fortran(plain)
-        api = {"published_operations": [{"operation_id": "hx__advance"}], "published_types": [],
-               "signatures": [{"symbol": "hx__advance", "signature": struct["procedures"][0]}],
-               "module_parameters": struct["module_parameters"]}
-        self.assertEqual(self._compile(api, section_51=_structured_section51_from_fortran(plain)),
-                         [])
-        with self.subTest(control="an IR that carries a prototype §5.1 does not declare"):
-            api2 = dict(api, interfaces=[{"name": "hx_rhs_1d",
-                                          "signature": self._STRUCT["interfaces"][0]}])
-            v = self._compile(api2, section_51=_structured_section51_from_fortran(plain))
-            self.assertTrue(any("declares a prototype 'hx_rhs_1d' absent" in x for x in v), v)
-
-    def test_ir_prototype_drift_is_refused(self) -> None:
-        api = self._public_api()
-        api["interfaces"][0]["signature"]["args"][0]["intent"] = "inout"   # was in
-        v = self._compile(api)
-        self.assertTrue(any("public_api.interfaces['hx_rhs_1d'] does not match" in x
-                            for x in v), v)
-        with self.subTest(drift="a different name"):
-            api = self._public_api()
-            api["interfaces"][0]["name"] = "other"
-            v = self._compile(api)
-            self.assertTrue(any("declares a different prototype name 'hx_rhs_1d'" in x
-                                for x in v), v)
-        with self.subTest(drift="the key is not a list"):
-            v = self._compile(self._public_api(interfaces="junk"))
-            self.assertTrue(any("public_api.interfaces must be a list" in x for x in v), v)
-        with self.subTest(drift="an entry with no signature"):
-            v = self._compile(self._public_api(interfaces=[{"name": "hx_rhs_1d"}]))
-            self.assertTrue(any("missing a mapping 'signature'" in x for x in v), v)
-        with self.subTest(drift="declared twice"):
-            api = self._public_api(); api["interfaces"].append(copy.deepcopy(api["interfaces"][0]))
-            v = self._compile(api)
-            self.assertTrue(any("more than once" in x for x in v), v)
-        # Round-2 census: the branches below were fail-closed by hand and unwitnessed.
-        with self.subTest(drift="an entry that is not a mapping"):
-            v = self._compile(self._public_api(interfaces=["junk"]))
-            self.assertTrue(any("interfaces[0] is not a mapping" in x for x in v), v)
-        with self.subTest(drift="a nameless entry"):
-            v = self._compile(self._public_api(interfaces=[{"name": " ", "signature": {"kind": "subroutine"}}]))
-            self.assertTrue(any("missing a non-empty 'name'" in x for x in v), v)
-        with self.subTest(drift="an unrenderable signature"):
-            api = self._public_api()
-            api["interfaces"][0]["signature"]["args"][0]["spec"] = {"type": "mystery"}
-            v = self._compile(api)
-            self.assertTrue(any("signature is not renderable" in x for x in v), v)
-        with self.subTest(drift="an empty list while §5.1 declares one"):
-            v = self._compile(self._public_api(interfaces=[]))
-            self.assertTrue(any("omits controlled_spec §5.1 prototype 'hx_rhs_1d'" in x
-                                for x in v), v)
 
     # --- the Generate.static gate ------------------------------------------------------------
     def _generate(self, source: str, *, public_api: dict | None = None) -> list[str]:
@@ -23113,8 +21391,8 @@ class SourceFingerprintTests(unittest.TestCase):
 
 
 class CompileIrDirTests(unittest.TestCase):
-    """`validate_compile_ir_dir` (issue #534 step 2): the `Compile.static` body over a directory
-    the caller names, which a `compile.generate` workshop lineage's `check_ir` runs on a scratch
+    """`validate_test_contract_ir_dir` (issue #534 step 2): the `TestContract.static` body over a directory
+    the caller names, which a `test_contract.generate` workshop lineage's `check_ir` runs on a scratch
     copy of the leaf's IR under its lineage home. MC1 of the step-2 plan: the same findings the
     gate gives for the same IR, from a wrapper handler THREAD."""
 
@@ -23126,14 +21404,14 @@ class CompileIrDirTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
             repo = Path(tmp)
             refs = _write_compile_node(repo, stage_ir=True)
-            gate = vps.validate_compile_stage(repo, "workspace", refs.ir_ref)
+            gate = vps.validate_test_contract_stage(repo, "workspace", refs.ir_ref)
             self.assertTrue(gate, "the fixture IR draws no finding; the comparison is vacuous")
             scratch = Path(other) / "check"
             shutil.copytree(repo / refs.ir_ref, scratch)
             found: list = []
 
             def work() -> None:
-                found.append(vps.validate_compile_ir_dir(repo, scratch))
+                found.append(vps.validate_test_contract_ir_dir(repo, scratch))
 
             worker = threading.Thread(target=work)
             worker.start()
@@ -23144,7 +21422,7 @@ class CompileIrDirTests(unittest.TestCase):
                              norm(gate, (repo / refs.ir_ref).resolve()))
             # The CLI path reads the directory it is named (its `workspace/ir` confinement went in
             # issue #643), so the scratch copy draws the same findings through it.
-            through_cli = vps.validate_compile_stage(repo, "workspace", str(scratch))
+            through_cli = vps.validate_test_contract_stage(repo, "workspace", str(scratch))
             self.assertEqual(norm(through_cli, scratch.resolve()), norm(result, scratch))
 
 
@@ -23490,7 +21768,7 @@ def _fast_read_yaml():
 
 def _seed_drive_repo(repo: Path, ir: dict, which: str, *, tests_md: str | None = None,
                      controlled_spec: str | None = None, catalog: object = None) -> Path:
-    """A temp repository the `Compile.static` body accepts the converted fixture ``which`` in:
+    """A temp repository the `TestContract.static` body accepts the converted fixture ``which`` in:
     its spec documents at its `meta.source_refs` (the fixture directory's copies, else the real
     ones), ``tests_md`` / ``controlled_spec`` replacing them when given, the catalog entry
     (``catalog``: None — the IR's own kind / spec_id / controlled_spec ref; a list — those
@@ -23531,7 +21809,7 @@ def _seed_drive_repo(repo: Path, ir: dict, which: str, *, tests_md: str | None =
 
 
 def _drive_stage(which: str, mutate=None, *, fast: bool = True, **seed) -> list[str]:
-    """`validate_compile_ir_dir` over the converted fixture ``which`` after ``mutate(ir)``, in a
+    """`validate_test_contract_ir_dir` over the converted fixture ``which`` after ``mutate(ir)``, in a
     temp repo (`_seed_drive_repo`); the IR directory prefix is cut from each finding. ``fast``
     reads the IR through `_fast_read_yaml`."""
     ir = _drive_fixture(which)
@@ -23541,10 +21819,10 @@ def _drive_stage(which: str, mutate=None, *, fast: bool = True, **seed) -> list[
         ir_dir = _seed_drive_repo(Path(tmp), ir, which, **seed)
         if fast:
             with unittest.mock.patch.object(vps, "_read_yaml", _fast_read_yaml()):
-                found = vps.validate_compile_ir_dir(Path(tmp), ir_dir)
+                found = vps.validate_test_contract_ir_dir(Path(tmp), ir_dir)
         else:
-            found = vps.validate_compile_ir_dir(Path(tmp), ir_dir)
-        assert not (ir_dir / "case_inputs").exists(), "Compile.static wrote case files"
+            found = vps.validate_test_contract_ir_dir(Path(tmp), ir_dir)
+        assert not (ir_dir / "case_inputs").exists(), "TestContract.static wrote case files"
         return [str(v).replace(str(ir_dir / "spec.ir.yaml"), "<ir>") for v in found]
 
 
@@ -23616,8 +21894,8 @@ def _coriolis_with_init(ir: dict) -> None:
 
 
 class DriveGateStageTests(unittest.TestCase):
-    """Issue #589 PR-1a: the drive gates (SHAPE §6 (a)-(m)) through `validate_compile_ir_dir`,
-    the `Compile.static` body, over the two hand-converted fixtures in a temp repository holding
+    """Issue #589 PR-1a: the drive gates (SHAPE §6 (a)-(m)) through `validate_test_contract_ir_dir`,
+    the `TestContract.static` body, over the two hand-converted fixtures in a temp repository holding
     their spec documents and a catalog (`_drive_stage`). Each clause in both polarities: the
     converted IR is clean, and one mutation draws that clause's own finding. `_drive_stage`
     also asserts, on every row, that the stage wrote no `case_inputs/` (the case inputs are
@@ -23635,7 +21913,7 @@ class DriveGateStageTests(unittest.TestCase):
                 ir = _drive_fixture(which)
                 with tempfile.TemporaryDirectory() as tmp:
                     ir_dir = _seed_drive_repo(Path(tmp), ir, which)
-                    self.assertEqual(vps.validate_compile_ir_dir(Path(tmp), ir_dir), [])
+                    self.assertEqual(vps.validate_test_contract_ir_dir(Path(tmp), ir_dir), [])
                     self.assertFalse((ir_dir / "case_inputs").exists())
                     self.assertEqual(sorted(p.name for p in ir_dir.iterdir()),
                                      ["dependency_graph.json", "ir_meta.json", "spec.ir.yaml"])
@@ -23644,7 +21922,7 @@ class DriveGateStageTests(unittest.TestCase):
         """Issue #643 PR-6 kept PE-156 arm 1 (`_evaluate_case`'s "initial_state.<key> is not a
         snapshot schema variable"): `predicate_schema_context` evaluates every IR's cases and
         catches `PrimaryEvidenceError` alone, and without that raise the unknown key reaches
-        `shapes[var]` and a `KeyError` escapes `validate_compile_ir_dir` in place of gate (f)'s
+        `shapes[var]` and a `KeyError` escapes `validate_test_contract_ir_dir` in place of gate (f)'s
         finding (verify/ver_f5.md, PE-156)."""
         def unknown_key(ir: dict) -> None:
             ir["case"]["test_case_set"][0].setdefault("initial_state", {})[
@@ -23788,27 +22066,16 @@ class DriveGateStageTests(unittest.TestCase):
                 {"spec_kind": "component", "spec_id": "shallow_water2d"}]}))
             ir_dir = _seed_drive_repo(Path(tmp), ir, "swe", catalog=[])
             with unittest.mock.patch.object(vps, "_read_yaml", _fast_read_yaml()):
-                v = vps.validate_compile_ir_dir(Path(tmp), ir_dir)
+                v = vps.validate_test_contract_ir_dir(Path(tmp), ir_dir)
             self.assertTrue(any("under more than one spec_kind (['component', 'problem'])" in x
                                 for x in v), v)
-        # the IR's label disagreeing with the registry is refused, and the drive gates run under
-        # the REGISTRY's kind: a component-labelled coriolis the catalog calls a problem is asked
-        # for the problem's `__step` (gate (a)), which a component's label would not be
-        def relabel(ir):
-            ir["meta"]["spec_kind"] = "component"
+        # the drive gates run under the REGISTRY's kind: a component-labelled coriolis the
+        # catalog calls a problem is asked for the problem's `__step` (gate (a)), which a
+        # component's label would not be
         cor_cs = _drive_fixture("coriolis")["meta"]["source_refs"]["controlled_spec"]
         v = _drive_stage("coriolis", catalog=[dict(spec_kind="problem", spec_id=_CORIOLIS_ID,
                                                    controlled_spec_path=cor_cs)])
-        self.assertTrue(self._hits(v, "meta.spec_kind 'component' disagrees with the spec "
-                                      "catalog, which records spec_kind 'problem'"), v)
         self.assertTrue(self._hits(v, f"(a) a problem publishes {_CORIOLIS_ID}__step"), v)
-        v = _drive_stage("swe", relabel, catalog=[dict(spec_kind="problem",
-                                                       spec_id="shallow_water2d",
-                                                       controlled_spec_path=_drive_fixture(
-                                                           "swe")["meta"]["source_refs"][
-                                                           "controlled_spec"])])
-        self.assertEqual(len(v), 1, v)
-        self.assertIn("meta.spec_kind 'component' disagrees", v[0])
 
     def test_an_infrastructure_node_carries_no_drive(self) -> None:
         """The catalog says `infrastructure`: `drive` is refused (its own runner runs its cases);
@@ -24640,7 +22907,7 @@ class ZeroExtentLineGateTests(unittest.TestCase):
 
 class DistributeLineGateTests(unittest.TestCase):
     """Gate (o) (issue #610, B14): the `tests.md` `distribute:` line against `drive.distribute`,
-    driven through the `Compile.static` body over the converted fixtures (`_drive_stage`); the
+    driven through the `TestContract.static` body over the converted fixtures (`_drive_stage`); the
     coriolis fixture is seeded with the REAL `tests.md`, whose line is `x = grid.nx, y =
     grid.ny`."""
 
@@ -24874,8 +23141,8 @@ class DistributeLineGateTests(unittest.TestCase):
                              "node: {axes: [...]} transcribes the tests.md `distribute:` line "
                              "(`axes: []` for `distribute: none`)"])
 
-    def test_a_block_first_binding_passes_the_compile_stage(self) -> None:
-        """`block.<axis>.first` through the whole `Compile.static` body (the §5.1 pin, the
+    def test_a_block_first_binding_passes_the_test_contract_stage(self) -> None:
+        """`block.<axis>.first` through the whole `TestContract.static` body (the §5.1 pin, the
         dry render of every declared target, gates (b), (n) and (o)): an integer `in` dummy
         added to §5.1 and to the IR, bound to a declared axis, is admitted; bound to an axis
         the line does not declare, gate (n) refuses it."""
@@ -24973,8 +23240,8 @@ class RestartLineGateTests(unittest.TestCase):
         self.assertIn("declares no loop", found[0])
         self.assertEqual(self._r("# none\n", self._ir(loop=False)), [])
 
-    def test_the_gate_runs_in_the_compile_stage(self) -> None:
-        """Through `validate_compile_ir_dir` over the converted swe fixture: its `tests.md` with a
+    def test_the_gate_runs_in_the_test_contract_stage(self) -> None:
+        """Through `validate_test_contract_ir_dir` over the converted swe fixture: its `tests.md` with a
         `restart:` line its IR does not transcribe draws the gate's own finding."""
         tests_md = (_DRIVE_FIXTURES["swe"][1] / "tests.md").read_text(encoding="utf-8")
         line = "- restart: swe2d_ref_n064_sx000_sy000_dts100_cont = swe2d_ref_n064_sx000_sy000_dts100 @ 90\n"
@@ -25066,7 +23333,7 @@ class RestartRequiredGateTests(unittest.TestCase):
         bad["drive"] = "loop"
         self.assertEqual(self._q("# x\n", bad, "problem"), [])
 
-    def test_the_gate_runs_in_the_compile_stage_under_the_catalog_kind(self) -> None:
+    def test_the_gate_runs_in_the_test_contract_stage_under_the_catalog_kind(self) -> None:
         tests_md = (_DRIVE_FIXTURES["swe"][1] / "tests.md").read_text(encoding="utf-8")
         self.assertEqual(tests_md.count(self._LINE), 1)
         self.assertFalse(any("(q)" in v for v in _drive_stage("swe")))

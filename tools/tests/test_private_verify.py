@@ -12,7 +12,7 @@ dependencies' current Validate (issue #788 §2 PR-3).
 - `BlockerTests`: `post_judge`'s three conditions (`_private_verify_blocker`).
 - `RunPhaseTests`: the real `run_phase("validate")` routing a failed record, and the aggregate
   blocked by a suite edited during the attempt.
-- `CalibrationStopTests`, `StartupCheckTests`: the stop right after Compile and the
+- `CalibrationStopTests`, `StartupCheckTests`: the stop right after TestContract and the
   `run_workflow` check before any phase.
 """
 from __future__ import annotations
@@ -586,7 +586,7 @@ class BlockerTests(unittest.TestCase):
 
 
 class CalibrationStopTests(pss._Calibrating):
-    """`_private_suite_calibration_stop`, asked right after a passing Compile."""
+    """`_private_suite_calibration_stop`, asked right after a passing TestContract."""
 
     def stop(self) -> tuple[str, str] | None:
         return self.conductor._private_suite_calibration_stop(self.refs, "c1")
@@ -617,7 +617,7 @@ class CalibrationStopTests(pss._Calibrating):
 
 
 class ConductStopTests(unittest.TestCase):
-    """`_conduct_phases` holds the run right after Compile, before Generate is launched, when
+    """`_conduct_phases` holds the run right after TestContract, before Generate is launched, when
     the stop answers; a run that does not reach Validate does not ask."""
 
     def conduct(self, until: str, stop: tuple[str, str] | None) -> tuple[str, Any, list]:
@@ -657,7 +657,7 @@ class ConductStopTests(unittest.TestCase):
         self.assertEqual(len(asked), 1)
         steps = [cap["--request-json"]["step"] for sub, cap in c.calls
                  if sub == "record-launch"]
-        self.assertEqual(set(steps), {"compile"})
+        self.assertEqual(set(steps), {"compile", "test_contract"})
         terminal = [cap for sub, cap in c.calls if sub == "set-status"][-1]
         self.assertEqual(terminal["--reason-code"], "conductor_phase_fail_closed")
         self.assertEqual(terminal["--reason-detail"], "validate_private_suite_invalid: bad case")
@@ -702,7 +702,7 @@ class StartupCheckTests(unittest.TestCase):
             self.assertEqual((refused["status"], refused["reason"], refused["spec_ref"]),
                              ("fail", "private_suite_invalid", SPEC))
             self.assertTrue(refused["detail"])
-            for until in ("compile", "generate", "build"):
+            for until in ("compile", "test_contract", "generate", "build"):
                 with self.subTest(until=until):
                     self.assertIsNone(verdict(until))
             self.assertIsNotNone(verdict("Validate"))

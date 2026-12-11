@@ -54,7 +54,7 @@ following hold. The pieces are this backend's `parallel_directives`
   is [GENERATE_RULES.md](../../language/fortran/GENERATE_RULES.md) §4.
 - **Declining.** The plan declines OpenMP when a model-bearing member of its `parallelization`
   object (`model`; `method`, `scheme` and `kind` are read too, the spellings the former
-  Compile-authored knob layer used) names no parallelism (`none`, `off`, `serial`, `sequential`,
+  TestContract-authored knob layer used) names no parallelism (`none`, `off`, `serial`, `sequential`,
   `false`, `disabled`) or another model, and no model-bearing member names OpenMP (a substring
   match, so `openmp+simd` names it). A plan with no `parallelization` object, no model-bearing
   member, or a value that is not a non-empty string declines nothing, and the floor applies: the

@@ -423,7 +423,7 @@ _IMPORTER_CALLS = frozenset({"import_module", "__import__"})
 
 def _declare_target_with_language(repo_root: Path, language: str) -> None:
     """Declare, in a fixture repository, the one target profile with `language` and a catalog
-    carrying its harness — what the Compile-stage render-precondition gate asks of since R4-a
+    carrying its harness — what the TestContract-stage render-precondition gate asks of since R4-a
     PR-3 (issue #284: it renders once per declared target, the IR naming none)."""
     from tools.tests.orchestration_fixtures import ensure_spec_entry
     from tools.tests.target_fixtures import FORTRAN_CPU, install_target_profile, profile_with
@@ -3059,7 +3059,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
             self.assertEqual([{"allowed": uses, "spec_id": "bx"}], seen)
 
             # (3) the render-precondition gate asks THIS language's renderer for its objections
-            # — the language of a declared target (the Compile is target-free, issue #284)
+            # — the language of a declared target (the TestContract is target-free, issue #284)
             with tempfile.TemporaryDirectory() as tmp:
                 ir_dir = Path(tmp)
                 _declare_target_with_language(ir_dir, "zz_second")
@@ -3145,7 +3145,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
         node, while the seam refuses. Three review rounds were spent claiming a rule had made
         this impossible; it cannot be made impossible, so what matters is that the gate reports
         it as a VIOLATION and never as an exception, since an uncaught raise inside
-        `_validate_compile_stage_impl` discards every violation its sibling gates collected.
+        `_validate_test_contract_stage_impl` discards every violation its sibling gates collected.
 
         Driven THROUGH the isolation gate, not through the seam: the seam's own refusal has its own
         witness, and dispatching correctly inside a gate is a different fact from dispatching
@@ -3227,7 +3227,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
         """The seam lets a broken import escape as itself — the GATES must not.
 
         Re-typing an `ImportError` at the seam would tell a leaf to implement what already
-        exists, so the seam deliberately does not. But inside `_validate_compile_stage_impl`
+        exists, so the seam deliberately does not. But inside `_validate_test_contract_stage_impl`
         there is no handler, and an escaping exception replaces the sibling gates' actionable
         list with a traceback. Both properties are wanted; the conversion belongs at the gate.
         """
@@ -3296,7 +3296,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
 
         A backend package that cannot be imported is a host fault. The seam lets it escape as
         itself — re-typing it would tell a leaf to implement what already exists — so each gate
-        converts it, and `_validate_compile_stage_impl` has no handler of its own: an escape
+        converts it, and `_validate_test_contract_stage_impl` has no handler of its own: an escape
         replaces the sibling gates' actionable list with a traceback. The copy in
         `_validate_harness_render_preconditions` had no witness; its twin did.
         """

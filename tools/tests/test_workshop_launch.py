@@ -535,8 +535,8 @@ class WorkshopRecordLaunchTests(_Env):
         with self.assertRaises(ValueError) as ctx:
             ort._validate_launch_request_payload(req)
         self.assertIn("leaf_mode=workshop is only valid for (build, diagnose), "
-                      "(compile, diagnose), (compile, generate), (compile, verify), "
                       "(generate, diagnose), (generate, generate), (generate, verify), "
+                      "(test_contract, diagnose), (test_contract, generate), (test_contract, verify), "
                       "(validate, diagnose);", str(ctx.exception))
 
     def test_a_workshop_diagnose_request_is_a_reading_launch(self) -> None:
@@ -554,7 +554,7 @@ class WorkshopRecordLaunchTests(_Env):
         )
         self.assertEqual(WORKSHOP_DIAGNOSE_PAIRS, ort.DIAGNOSE_LAUNCH_PAIRS)
         self.assertEqual({s for s, _ in WORKSHOP_DIAGNOSE_PAIRS},
-                         set(ort.STEP_REQUIRED_CHILD_AGENT))
+                         set(ort.STEP_REQUIRED_CHILD_AGENT) - {"compile"})
         for step, substep in sorted(WORKSHOP_DIAGNOSE_PAIRS):
             with self.subTest(step=step):
                 self.assertTrue(is_workshop_reading_pair(step, substep))

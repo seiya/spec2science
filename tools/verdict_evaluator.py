@@ -1,7 +1,7 @@
 """Deterministic per-test verdict evaluation.
 
 Pure functions shared by the conductor (``Validate.execute`` authors ``verdict.json`` in-process
-from these) and the Compile-stage gate (``validate_pipeline_semantics --stage compile`` validates
+from these) and the TestContract-stage gate (``validate_pipeline_semantics --stage test_contract`` validates
 ``io_contract.tests`` through the same schema check). No filesystem, no conductor dependency.
 
 A test is declared in the IR at ``io_contract.tests``, and the host predicates that judge it at
@@ -9,7 +9,7 @@ A test is declared in the IR at ``io_contract.tests``, and the host predicates t
 
     io_contract:
       tests:
-        - test_id: <str>                 # one per tests.md test_id (set equality gated at Compile)
+        - test_id: <str>                 # one per tests.md test_id (set equality gated at TestContract)
           expected_outcome: pass|xfail   # the certifying outcome when every predicate holds
           target_cases: [<case_id>, ...]  # the cases its predicates range over
           quantities: [<name>, ...]      # the judgments its tests.md definition lists
@@ -17,11 +17,11 @@ A test is declared in the IR at ``io_contract.tests``, and the host predicates t
 A test's ``status`` is its ``expected_outcome`` when every predicate of the test holds, else
 ``fail``; each record's value was computed by the host from the captures, with no generated code
 in the path but the captured arrays (issue #582; the capture's time is the driver's own since
-issue #589). ``xfail_condition`` is a case-construction fact (verified at Compile),
+issue #589). ``xfail_condition`` is a case-construction fact (verified at TestContract),
 never an evaluated runtime predicate: a guard test is judged by the predicates its ``tests.md``
 definition states in the failure direction.
 
-``evaluate_verdict`` re-checks, on the records it is handed, what the Compile gate states:
+``evaluate_verdict`` re-checks, on the records it is handed, what the TestContract gate states:
 a record ranges over its test's ``target_cases``; every test holds at least one record that is not
 cross-target, and those records value the state of every target case; and a record reading
 ``final.<s>`` of a one-call scalar ``s`` (the scalar a rank-0 real / integer ``out`` of a one-call
@@ -139,7 +139,7 @@ def scalar_pairs(cases: set[str], mine: dict[str, Any], other: dict[str, Any]) -
 
 
 def _check_scalar_pairing(test_id: str, records: list[dict[str, Any]]) -> None:
-    """The Compile gate's D7 (`primary_evidence.scalar_pairing_violations`), re-checked on the
+    """The TestContract gate's D7 (`primary_evidence.scalar_pairing_violations`), re-checked on the
     records by the same rule (`scalar_pairs`): a record that reads a one-call
     scalar in cases C needs ANOTHER record of the same quantity that reads it in every case of
     C, one of the two reading an array state the same operation writes beside it in each — a
@@ -201,7 +201,7 @@ def evaluate_verdict(tests: Any, records: Any, *,
     if run_id is not None:
         doc["run_id"] = run_id
     # An empty test set is never a legitimate PASS: a node with no evaluable test cannot certify.
-    # Fail structurally rather than reduce an empty per_test to `pass` (Compile forbids it, and
+    # Fail structurally rather than reduce an empty per_test to `pass` (TestContract forbids it, and
     # the conductor guards it; this is for any direct caller).
     if not isinstance(tests, list) or not tests:
         doc["self_verdict"] = "fail"
@@ -238,7 +238,7 @@ def evaluate_verdict(tests: Any, records: Any, *,
                     f"primary record for {test_id!r} quantity "
                     f"{rec.get('quantity')!r} is an evaluated cross-target comparison; the "
                     "verdict evaluates none (the cross-target agreement does)")
-            # The Compile gate pins this; re-checked here so a record over a subset of the
+            # The TestContract gate pins this; re-checked here so a record over a subset of the
             # test's cases never reads as a judgment of the whole test.
             if "target_cases" in rec and set(map(str, rec["target_cases"])) != targets:
                 raise PredicateError(
@@ -259,7 +259,7 @@ def evaluate_verdict(tests: Any, records: Any, *,
         per_test.append({"test_id": test_id, "status": expected if satisfied else "fail",
                          "basis": {"predicates": recs}})
     if by_test:
-        # A record for a test no entry carries would silently judge nothing; Compile pins
+        # A record for a test no entry carries would silently judge nothing; TestContract pins
         # predicate test_ids == tests[] test_ids, so this is an IR defect.
         raise PredicateError(
             f"predicates name test_id(s) with no io_contract.tests entry: {sorted(by_test)}")
@@ -293,7 +293,7 @@ def _reduce_statuses(statuses: list[str]) -> str:
 # --------------------------------------------------------------------------- schema
 
 def validate_tests_schema(tests: Any, *, case_ids: set[str], test_ids: list[str]) -> list[str]:
-    """Validate ``io_contract.tests`` at Compile. Returns human-readable violation strings (empty
+    """Validate ``io_contract.tests`` at TestContract. Returns human-readable violation strings (empty
     == valid), each prefixed with a stable token so the conductor's post-gate classifier can
     route it.
 

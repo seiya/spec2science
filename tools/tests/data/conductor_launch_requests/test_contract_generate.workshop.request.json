@@ -1,7 +1,7 @@
 {
   "agent_role": "substep",
   "node_key": "component/dynamics_shallow_water_time_update_2d_rk4@0.1.1",
-  "step": "compile",
+  "step": "test_contract",
   "orchestration_id": "orch_20261023T233910Z_159fd6eb",
   "agent_run_id": "6b4e2351-cb32-4724-8ce8-cb7f697a47e3",
   "parent_agent_run_id": "929fe3ac-786a-4c97-90a6-8229aa3e871a",
@@ -28,12 +28,13 @@
     "controlled_spec_document": "<redacted: 12621 bytes sha256:2074d01a9906a8171db99fbf4851989990b696c8a3df201ba5b719065d055b2c>",
     "tests_document": "<redacted: 18256 bytes sha256:ff9e2f34ca7a788b8a3ececcceefdfe48c026a1dbe697b1961588028e4c071f6>",
     "deps_document": "<redacted: 118 bytes sha256:2edc6e2ee0d7fa6c937c22780ae0e929f621f8d16c5c99184e8fe2cac69215a2>",
+    "interface_document": "<redacted: 2936 bytes sha256:0b2e767679308334ac28f5d84e505a54f762ba4e3b5fecf5e26a110fb404f6c2>",
     "dependency_graph_document": "<redacted: 287 bytes sha256:89cba14034e5dd891c5b0452ab4ae7d305de0dae1b777e6353a6927bc7fc3a98>",
     "profile_spec_document": "<redacted: 28 bytes sha256:d0e2c2aeff04517fe26606dfc60090c2573fc6cba5aefd22d55503c14fad09d5>",
     "phase_contract_document": "<redacted: 15491 bytes sha256:8d4d9a6e445b3dee5d11e6e787af0be1fceaff7ac3003e2247a1dd9b18539e51>",
     "ir_schema_document": "<redacted: 52230 bytes sha256:fae6f2d51431753955c843f26ff2c69e21a94c5542577774c56c3c375cd0f831>",
-    "compile_gates_document": "<redacted: 19193 bytes sha256:c0c44ef74072c5c54ff3236b21221f9546d3b47f86c820808e73f9b691736f73>",
-    "compile_verify_contract_document": "<redacted: 21752 bytes sha256:293d68edd6dc8a2806faefd4f9f59df999a2dfd6b5d064da8b718e15c75e9295>"
+    "test_contract_gates_document": "<redacted: 19193 bytes sha256:c0c44ef74072c5c54ff3236b21221f9546d3b47f86c820808e73f9b691736f73>",
+    "test_contract_verify_contract_document": "<redacted: 21752 bytes sha256:293d68edd6dc8a2806faefd4f9f59df999a2dfd6b5d064da8b718e15c75e9295>"
   },
   "derivation_key": "sha256:a7427d7f36cddca585fb7dad52975957b0dc7484491d87e4d22e6cdbea891387",
   "launch_prompt_full": "<redacted: 18734 bytes sha256:7716d56cae786571b89e2595f411d0d8a808ae7a30e75405b9899f195174a3ad>",

@@ -199,7 +199,7 @@ is an availability and reproducibility class — the "loss of reproducibility" f
 
 **Since issue #643 PR-4 the gate half of this episode is history.** That PR removed both
 `--stage post_generate` emit sites of rc 4 — the §5.1 surface guard and the io_contract wrap
-described below — because every route to `Generate` either just ran `Compile.static` on the IR or
+described below — because every route to `Generate` either just ran `TestContract.static` on the IR or
 skipped it through readiness, which runs the same validator. Issue #643 PR-5 then removed
 `StaleDependencyIRViolation`, the `STALE_DEPENDENCY_IR_MARKER` sentinel, the
 `STALE_DEPENDENCY_IR_EXIT_CODE` (4) and the conductor's arms,
@@ -220,11 +220,11 @@ that was never the cause (`orch_20260916T081200Z_5139f6c9`).
   has the same subject as the §5.1 guard's; it took the same TYPE (`_as_stale_certified_ir`, a
   suffix wrap, removed in issue #643 PR-4; positional attribution as `HostAuthoredArtifactViolation` documents it). No new exit
   code, no new category: the `terminal-set` drift guard and all three gate readers were untouched.
-- **The `--stage compile` call of the same reader stays plain.** There the IR IS the artifact under
-  repair, and rc 1 → `compile_static_violation` → warm `compile.generate` is right. Wrapping by
-  reader instead of by call site would have terminalized Compile's own repair loop.
+- **The `--stage test_contract` call of the same reader stays plain.** There the IR IS the artifact under
+  repair, and rc 1 → `test_contract_static_violation` → warm `test_contract.generate` is right. Wrapping by
+  reader instead of by call site would have terminalized TestContract's own repair loop.
 - **The earliest reliable detection was readiness, not the gate** (§"Once attribution is decided,
-  decide when it should surface"). `_ir_certification` now runs `validate_compile_stage` LAST, on an
+  decide when it should surface"). `_ir_certification` now runs `validate_test_contract_stage` LAST, on an
   otherwise-certified IR, and refuses `ir_rejected_by_current_validator:…`; the gate's rc 4 was the
   backstop for a rule change landing inside one run until issue #643 PR-4 removed it, so readiness
   is now the only reader. The compile-reopen arm the `GATE_FAILURE_TERMINAL`

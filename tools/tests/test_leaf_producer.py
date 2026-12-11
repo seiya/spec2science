@@ -152,7 +152,7 @@ def _write_node(repo: Path, *, ir_id="sw_20260715_001", source_id="src_20260715_
     ir = _node_ir(state_vars)
     import yaml
     (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir), encoding="utf-8")
-    # The target-free Compile's sidecar: no harness (the pipeline closure adds the target's).
+    # The target-free TestContract's sidecar: no harness (the pipeline closure adds the target's).
     sidecar = {
         "all_nodes": [
             {"node_key": _NODE, "topo_level": 0, "direct_deps": []},
@@ -1843,7 +1843,7 @@ class PureUsageLimitWaitTest(unittest.TestCase):
         `test_transport_usage_limit_waits_then_passes` already pinned, for a wait rather than a
         flake). Only a re-launch in the history separates `len(per_attempt)` from
         `attempt + 1`. Not pinned here: the count `write_artifacts` receives, which
-        `generate.generate`'s writer ignores and which reaches only `compile.generate`'s pending
+        `generate.generate`'s writer ignores and which reaches only `test_contract.generate`'s pending
         `ir_meta.json#attempt_count`."""
         flake = wc.ProcResult(1, "", "API Error: Connection closed mid-response.")
         with tempfile.TemporaryDirectory() as tmp:
@@ -2397,7 +2397,7 @@ class PureProducerExemplarTests(unittest.TestCase):
                     [_envelope(_valid_bundle())],
                     repair={"issue_severity": "major", "repair_strategy": strategy,
                             "repair_target_agent_run_id": "prior-arid",
-                            "repair_reason": f"build_{'make' if strategy == 'restart' else 'compile'}_error",
+                            "repair_reason": f"build_{'make' if strategy == 'restart' else 'test_contract'}_error",
                             "repair_findings": excerpt})
                 self.assertEqual(oc.status, "pass")
                 self.assertEqual(excerpt in c.prompts[0], carried)

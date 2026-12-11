@@ -29,7 +29,7 @@ def _conformant() -> dict:
 
 class StageMetaTypeViolationsTests(unittest.TestCase):
     def test_conformant_meta_has_no_violations(self) -> None:
-        for step in ("generate", "compile"):
+        for step in ("generate", "test_contract"):
             with self.subTest(step=step):
                 self.assertEqual(stage_meta_type_violations(_conformant(), step_token=step), [])
 
@@ -59,7 +59,7 @@ class StageMetaTypeViolationsTests(unittest.TestCase):
         meta = _conformant()
         meta["last_fail_reason"] = ["a", "b"]
         self.assertEqual(
-            stage_meta_type_violations(meta, step_token="compile"),
+            stage_meta_type_violations(meta, step_token="test_contract"),
             ["last_fail_reason must be string or null"],
         )
 
@@ -153,7 +153,7 @@ class StageMetaTypeViolationsTests(unittest.TestCase):
 
     def test_unknown_extra_keys_are_ignored(self) -> None:
         meta = dict(_conformant(), last_fail_severity="minor", ir_ref="workspace/ir/ir_001")
-        self.assertEqual(stage_meta_type_violations(meta, step_token="compile"), [])
+        self.assertEqual(stage_meta_type_violations(meta, step_token="test_contract"), [])
 
 
 class CertificationKeyTypeTests(unittest.TestCase):
@@ -174,14 +174,14 @@ class CertificationKeyTypeTests(unittest.TestCase):
         for bad in ({}, [], "sha256:abc", None):
             with self.subTest(value=bad):
                 meta = dict(_conformant(), artifact_hashes=bad)
-                self.assertEqual(stage_meta_type_violations(meta, step_token="compile"),
+                self.assertEqual(stage_meta_type_violations(meta, step_token="test_contract"),
                                  ["artifact_hashes must be a non-empty object"])
 
     def test_artifact_hash_values_must_carry_a_digest(self) -> None:
         for bad in ("sha256:", "abc123", "", 7, None):
             with self.subTest(value=bad):
                 meta = dict(_conformant(), artifact_hashes={"a/b.yaml": bad})
-                violations = stage_meta_type_violations(meta, step_token="compile")
+                violations = stage_meta_type_violations(meta, step_token="test_contract")
                 self.assertEqual(len(violations), 1)
                 self.assertIn("artifact_hashes values must be", violations[0])
                 self.assertIn("a/b.yaml", violations[0])
@@ -193,7 +193,7 @@ class CertificationKeyTypeTests(unittest.TestCase):
         for bad_key in ("   ", "", 1):
             with self.subTest(key=bad_key):
                 meta = dict(_conformant(), artifact_hashes={bad_key: "sha256:" + "a" * 64})
-                violations = stage_meta_type_violations(meta, step_token="compile")
+                violations = stage_meta_type_violations(meta, step_token="test_contract")
                 self.assertEqual(len(violations), 1)
                 self.assertIn("artifact_hashes values must be", violations[0])
 
@@ -203,14 +203,14 @@ class CertificationKeyTypeTests(unittest.TestCase):
         for bad in ("md5:deadbeef", "a" * 64, "SHA256:" + "a" * 64):
             with self.subTest(value=bad):
                 meta = dict(_conformant(), artifact_hashes={"a/b.f90": bad})
-                violations = stage_meta_type_violations(meta, step_token="compile")
+                violations = stage_meta_type_violations(meta, step_token="test_contract")
                 self.assertEqual(len(violations), 1)
                 self.assertIn("a/b.f90", violations[0])
 
     def test_the_keys_are_optional(self) -> None:
         """A meta that carries neither is type-clean. It is simply not CERTIFIED — which is
         the certification predicate's judgment to make, not this contract's."""
-        self.assertEqual(stage_meta_type_violations(_conformant(), step_token="compile"), [])
+        self.assertEqual(stage_meta_type_violations(_conformant(), step_token="test_contract"), [])
 
 
 

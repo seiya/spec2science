@@ -6,9 +6,9 @@ What each class pins:
 - `TargetKeyedCertificationTests` — the plan's verification row: a node certified for one
   target answers `certified` for it and `source_not_found` for a second target whose profile
   differs only in its id (`target_fixtures.SECOND_TARGET`), through `check-phase-certified`
-  and through dependency readiness; Compile, which is target-free, answers the same for both.
+  and through dependency readiness; TestContract, which is target-free, answers the same for both.
 - `DerivationKeyTargetTests` — the generate / build / validate keys carry the target, the
-  compile key does not read it.
+  test_contract key does not read it.
 - `StoreCoordinateTests` — the store coordinate: where a pipeline lives, how a path names its
   target, and that a pipeline directory from before the change is not a candidate.
 - `ReservationAndLaunchRefTests` — a pipeline reservation names its target and a launch's
@@ -96,7 +96,7 @@ class TargetKeyedCertificationTests(unittest.TestCase):
         """The plan's PR-2 verification row, through the CLI function the conductor calls."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._repo(tmp)
-            for step in ("compile", "generate", "build", "validate"):
+            for step in ("compile", "test_contract", "generate", "build", "validate"):
                 out = ort.check_phase_certified(
                     repo_root=repo, orchestration_id="o1", node_key=_NK, step=step,
                     record=False, target_id=FORTRAN_CPU.target_id)
@@ -106,9 +106,9 @@ class TargetKeyedCertificationTests(unittest.TestCase):
                 record=False, target_id=SECOND_TARGET_ID)
             self.assertFalse(second["certified"])
             self.assertEqual(second["reason"], "source_not_found")
-            # Compile is target-free: the IR stands for every target.
+            # TestContract is target-free: the IR stands for every target.
             compiled = ort.check_phase_certified(
-                repo_root=repo, orchestration_id="o1", node_key=_NK, step="compile",
+                repo_root=repo, orchestration_id="o1", node_key=_NK, step="test_contract",
                 record=False, target_id=SECOND_TARGET_ID)
             self.assertTrue(compiled["certified"], compiled["reason"])
 
@@ -119,7 +119,7 @@ class TargetKeyedCertificationTests(unittest.TestCase):
                 repo_root=repo, orchestration_id="o1", node_key=_NK, step="validate",
                 record=False)
             self.assertTrue(out["certified"], out["reason"])
-            # An orchestration that records no target is certified for nothing past Compile.
+            # An orchestration that records no target is certified for nothing past TestContract.
             meta_path = repo / "workspace/orchestrations/o1/orchestration_meta.json"
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             del meta["invocation"]["target"]
@@ -135,7 +135,7 @@ class TargetKeyedCertificationTests(unittest.TestCase):
             repo = self._repo(tmp)
             with self.assertRaises(tp.TargetProfileError):
                 ort.check_phase_certified(
-                    repo_root=repo, orchestration_id="o1", node_key=_NK, step="compile",
+                    repo_root=repo, orchestration_id="o1", node_key=_NK, step="test_contract",
                     record=False, target_id="no_such_target")
 
     def test_dependency_readiness_answers_per_target(self) -> None:
@@ -143,7 +143,7 @@ class TargetKeyedCertificationTests(unittest.TestCase):
             repo = self._repo(tmp)
             kind, rest = _NK.split("/", 1)
             sid, version = rest.split("@", 1)
-            for stage in ("ir_ref", "pipeline_ref", "aggregate_verdict"):
+            for stage in ("interface_ref", "pipeline_ref", "aggregate_verdict"):
                 ok, why = ort._verify_dep_stage_detail(
                     repo, kind, sid, version, stage, target=FORTRAN_CPU)
                 self.assertTrue(ok, (stage, why))
@@ -153,7 +153,7 @@ class TargetKeyedCertificationTests(unittest.TestCase):
             self.assertIn("source_not_found", str(why))
             # No target at all: the target-free stage answers, the others refuse by name.
             self.assertTrue(ort._verify_dep_stage_detail(
-                repo, kind, sid, version, "ir_ref")[0])
+                repo, kind, sid, version, "interface_ref")[0])
             ok, why = ort._verify_dep_stage_detail(repo, kind, sid, version, "pipeline_ref")
             self.assertFalse(ok)
             self.assertIn("target_unresolved", str(why))
@@ -168,7 +168,7 @@ class TargetKeyedCertificationTests(unittest.TestCase):
             pipe.rename(target_dir.parent / pipe.name)
             resolver = ort.DerivationResolver(repo, target=FORTRAN_CPU)
             self.assertEqual(resolver.select(_NK, "generate").reason, "source_not_found")
-            self.assertTrue(resolver.select(_NK, "compile").ok)
+            self.assertTrue(resolver.select(_NK, "test_contract").ok)
 
 
 class DerivationKeyTargetTests(unittest.TestCase):
@@ -182,7 +182,7 @@ class DerivationKeyTargetTests(unittest.TestCase):
             repo = Path(tmp)
             certify_node(repo, "o1", _NK, through="validate")
             resolver = ort.DerivationResolver(repo)
-            self.assertTrue(resolver.select(_NK, "compile").ok)
+            self.assertTrue(resolver.select(_NK, "test_contract").ok)
             for step in ("generate", "build", "validate"):
                 self.assertEqual(resolver.select(_NK, step).reason, "target_unresolved")
 
@@ -192,10 +192,12 @@ class DerivationKeyTargetTests(unittest.TestCase):
             refs = certify_node(repo, "o1", _NK, through="validate")
             spec_ref = ort.DerivationResolver(repo).spec_ref(_NK)
             compile_keys = {
-                ort.phase_derivation(repo, node_key=_NK, step="compile", spec_ref=spec_ref,
-                                     target=t)["derivation_key"]
-                for t in (None, FORTRAN_CPU, SECOND_TARGET)}
-            self.assertEqual(len(compile_keys), 1, "the compile key read the target")
+                (step, ort.phase_derivation(
+                    repo, node_key=_NK, step=step, spec_ref=spec_ref,
+                    interface_ref=refs["interface_ref"], target=t)["derivation_key"])
+                for t in (None, FORTRAN_CPU, SECOND_TARGET)
+                for step in ("compile", "test_contract")}
+            self.assertEqual(len(compile_keys), 2, "a target-free key read the target")
 
             generate = ort.phase_derivation_inputs(
                 repo, node_key=_NK, step="generate", spec_ref=spec_ref,
@@ -275,7 +277,7 @@ class ReservationAndLaunchRefTests(unittest.TestCase):
                 repo, step="generate", target_id=FORTRAN_CPU.target_id, **kw)
             self.assertEqual(out["target_id"], FORTRAN_CPU.target_id)
             self.assertNotIn(
-                "target_id", ort.reserve_phase_root(repo, step="compile", **kw))
+                "target_id", ort.reserve_phase_root(repo, step="test_contract", **kw))
             res_dir = repo / "workspace/orchestrations/o1/reservations" / _SAFE
             self.assertEqual(
                 ort._reserved_pipeline_dir(repo, res_dir),
@@ -300,10 +302,10 @@ class ReservationAndLaunchRefTests(unittest.TestCase):
                               / "generate.json").read_text(encoding="utf-8"))
             self.assertEqual(res["target_id"], FORTRAN_CPU.target_id)
             # An undeclared --target on check-phase-certified is refused with exit 1 (the
-            # profile is loaded whenever the flag is given, Compile included).
+            # profile is loaded whenever the flag is given, TestContract included).
             err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                rc = ort.main(["check-phase-certified", *base, "--step", "compile",
+                rc = ort.main(["check-phase-certified", *base, "--step", "test_contract",
                                "--no-record", "--target", "no_such_target"])
             self.assertEqual(rc, 1)
             self.assertIn("no_such_target", err.getvalue())

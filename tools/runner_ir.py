@@ -8,8 +8,8 @@ every renderer asks them (issue #289, R4-b PR-6). A renderer adds the refusals i
 imposes (an identifier grammar, a line width) in the hooks the readers take.
 
 Sharing them is what makes the compile gate's promise hold across targets: every target whose
-language renders a runner runs its `ir_content_violations` at Compile
-(`validate_pipeline_semantics._compile_render_targets`), so a refusal one renderer makes of a
+language renders a runner runs its `ir_content_violations` at TestContract
+(`validate_pipeline_semantics._test_contract_render_targets`), so a refusal one renderer makes of a
 neutral fact and another does not would fail one target's IR for a reason the other target's
 renderer shows is not a defect.
 
@@ -35,7 +35,7 @@ from tools.spec_input_gates import CASE_ID_TOKEN_RE
 #: Names a snapshot variable must not take (issue #644 O13): the driver's and the harness's own
 #: keys (`t`, `step`, `case_id`), the capture group words, and the words an output format's
 #: layout and the `tests.md` history lines spell beside a variable's name. The one copy:
-#: `primary_evidence`'s Compile gate imports it (the schema and `step_series` gates); a name
+#: `primary_evidence`'s TestContract gate imports it (the schema and `step_series` gates); a name
 #: containing `RESERVED_NAME_SEPARATOR` is refused with them, since a layout joins a group, a
 #: variable and a member with it.
 HARNESS_RESERVED_SNAPSHOT_KEYS = frozenset({
@@ -173,7 +173,7 @@ def case_ids(ir: dict[str, Any]) -> list[str]:
             "select-case would emit overlapping case labels that do not compile")
     # A case_id longer than the harness's `case_id_len` is truncated when `__parse_cases`
     # stores it, so it can never match the full-length literal the runner compares against.
-    # The result compiles and then error-stops on every run — fail closed at Compile instead,
+    # The result compiles and then error-stops on every run — fail closed at TestContract instead,
     # where a re-author can shorten the id.
     too_long = sorted({c for c in out if len(c) > CASE_ID_LEN})
     if too_long:
@@ -286,7 +286,7 @@ class Axis:
 
 def drive_distribute_axes(ir: dict[str, Any]) -> tuple[Axis, ...]:
     """The declared spatial axes in grid-dimension order (axis k is partitioned along grid
-    dimension k+1). An ABSENT `drive.distribute` reads as no axis: the requirement is the Compile
+    dimension k+1). An ABSENT `drive.distribute` reads as no axis: the requirement is the TestContract
     gate's (gate (n), `primary_evidence.drive_violations`), and every IR a render reaches has
     passed it. RenderError on a malformed block."""
     raw = drive_block(ir).get("distribute")
@@ -772,7 +772,7 @@ def restart_variables(ir: dict[str, Any]) -> frozenset[str]:
     every schema variable a `step` dummy writes (`out` / `inout`) that is neither a logical
     result nor a call record — the state a continuation case restores from its restart point.
     Empty on a node without `loop`. The ONE answer: the renderers' plan (`driver_plan`), the
-    Compile gate (p), the continuation writer and the host's start check all call it
+    TestContract gate (p), the continuation writer and the host's start check all call it
     (`primary_evidence.restart_variables`), and a test holds the four equal. A variable only
     `init` writes is no restart variable: `init` recomputes it from the case's inputs in the
     continuation's own process. Raises RenderError on a malformed `drive`."""

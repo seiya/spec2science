@@ -41,6 +41,7 @@ try:
     )
     from tools.derivation import (
         DERIVATION_STEPS,
+        TARGET_FREE_STEPS,
         canonical_json_bytes as _canonical_json_bytes,
         derivation_key as _derivation_key,
         output_hash as _output_hash,
@@ -67,9 +68,11 @@ try:
         WORKSHOP_CLI_ENDPOINTS,
         WORKSHOP_LAUNCH_PAIRS,
         WORKSHOP_READER_TOOL_SURFACE_TEXT,
+        WORKSHOP_SHELL_TOOL_SURFACE_TEXT,
         WORKSHOP_TOOL_SURFACE_TEXT,
         is_host_rendered_request as _leaf_contract_is_host_rendered_request,
         is_workshop_reading_pair as _leaf_contract_is_workshop_reading_pair,
+        is_workshop_shell_pair as _leaf_contract_is_workshop_shell_pair,
         is_workshop_request as _leaf_contract_is_workshop_request,
     )
 except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CLI execution
@@ -89,6 +92,7 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     )
     from tools.derivation import (
         DERIVATION_STEPS,
+        TARGET_FREE_STEPS,
         canonical_json_bytes as _canonical_json_bytes,
         derivation_key as _derivation_key,
         output_hash as _output_hash,
@@ -115,9 +119,11 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
         WORKSHOP_CLI_ENDPOINTS,
         WORKSHOP_LAUNCH_PAIRS,
         WORKSHOP_READER_TOOL_SURFACE_TEXT,
+        WORKSHOP_SHELL_TOOL_SURFACE_TEXT,
         WORKSHOP_TOOL_SURFACE_TEXT,
         is_host_rendered_request as _leaf_contract_is_host_rendered_request,
         is_workshop_reading_pair as _leaf_contract_is_workshop_reading_pair,
+        is_workshop_shell_pair as _leaf_contract_is_workshop_shell_pair,
         is_workshop_request as _leaf_contract_is_workshop_request,
     )
 
@@ -136,7 +142,7 @@ def _normalize_rel_posix(path_token: str) -> str:
 TERMINAL_STATUSES = {"pass", "fail", "blocked", "timeout", "cancel"}
 # Phases that run via substep agents (the orchestration agent aggregates and is the
 # step_result executor). Build is the only no-substep phase (step agent is the executor).
-SUBSTEP_AWARE_STEPS = frozenset({"compile", "generate", "validate"})
+SUBSTEP_AWARE_STEPS = frozenset({"test_contract", "generate", "validate"})
 # Idempotency target of `set-status`. A status once in this set rejects both a same-value and an
 # other-terminal transition, except for the permitted promotion (fail -> fail_closed). Appending the
 # failure narrative is done in failure_analysis.json.
@@ -145,7 +151,7 @@ IDEMPOTENT_TERMINAL_STATUSES = TERMINAL_STATUSES | {"fail_closed"}
 
 
 _DEPENDENCY_READINESS_STAGES: tuple[str, ...] = (
-    "ir_ref",
+    "interface_ref",
     "pipeline_ref",
     "aggregate_verdict",
 )
@@ -932,7 +938,7 @@ def _closure_signature(
     added or removed, a version bump renaming a node_key) always changes it. Two closures can
     still collide by reshaping edges DEEPER in the transitive subgraph while preserving every
     height — but that edit belongs to a deeper node's own `deps.yaml`, and it changes THAT
-    node's signature, which enters THAT node's compile key (every closure node's is
+    node's signature, which enters THAT node's test_contract key (every closure node's is
     recomputed under `--with-deps`).
 
     Sorting on `node_key` alone is total: a graph names each `(kind, spec_id)` at exactly one
@@ -985,7 +991,7 @@ def _closure_signature(
 # changes during it and the closure is a DAG in which the same member is reached many times.
 #
 # What the key does NOT decide is kept beside it and stated where it applies: the current
-# `--stage compile` validator's verdict on the selected IR (`_ir_certification`, issue #238,
+# `--stage test_contract` validator's verdict on the selected IR (`_ir_certification`, issue #238,
 # a rule-drift defense the key cannot carry because the rule is not an input), and the
 # reservation, which says where THIS orchestration writes and is no longer consulted for
 # whether an artifact is certified (`ir_not_latest` / `pipeline_not_latest` are gone with it).
@@ -1002,20 +1008,21 @@ def _closure_signature(
 
 #: The certifying phase each phase binds to, in the node's own chain.
 _UPSTREAM_STEP: dict[str, str | None] = {
-    "compile": None, "generate": "compile", "build": "generate", "validate": "build"}
+    "compile": None, "test_contract": "compile", "generate": "test_contract",
+    "build": "generate", "validate": "build"}
 
 #: The refusal reason when a phase has NO output at all (no stage directory carries its
 #: certifying meta), per phase.
 _NO_OUTPUT_REASON: dict[str, str] = {
-    "compile": "ir_not_found", "generate": "source_not_found",
+    "compile": "interface_not_found", "test_contract": "ir_not_found", "generate": "source_not_found",
     "build": "binary_not_found", "validate": "verdict_not_found"}
 
 
 class DerivationSelection:
     """The answer of `DerivationResolver.select` for ONE `(node_key, step)`: whether a
     certified output stands under the key recomputed now, which one, and — cumulatively —
-    the ids of every upstream phase's selected output (`ir_ref` for all, `pipeline_ref` /
-    `source_id` from generate, `binary_id` from build, `run_id` from validate).
+    the ids of every upstream phase's selected output (`interface_ref` for all, `ir_ref` from
+    test_contract, `pipeline_ref` / `source_id` from generate, `binary_id` from build, `run_id` from validate).
 
     `reason` is `None` when `ok`, else the FIRST clause that refused, spelled like the
     predicate's other reasons: an upstream's reason when the chain stops above this phase,
@@ -1028,9 +1035,10 @@ class DerivationSelection:
     `last_fail_reason` / `revocation_severity` / `revocation_repair_strategy`, which the
     conductor seeds a repair from."""
 
-    __slots__ = ("binary_id", "derivation_inputs", "derivation_key", "ir_id", "ir_ref",
-                 "last_fail_reason", "meta_path", "node_key", "ok", "output_hash",
-                 "pipeline_ref", "reason", "revocation_repair_strategy",
+    __slots__ = ("binary_id", "derivation_inputs", "derivation_key", "interface_id",
+                 "interface_ref", "ir_id", "ir_ref", "last_fail_reason", "meta_path",
+                 "node_key", "ok", "output_hash", "pipeline_ref", "reason",
+                 "revocation_repair_strategy",
                  "revocation_severity", "revoked", "run_id", "source_id", "step")
 
     def __init__(self, node_key: str, step: str) -> None:
@@ -1042,6 +1050,8 @@ class DerivationSelection:
         self.derivation_inputs: dict[str, Any] | None = None
         self.meta_path: Path | None = None
         self.output_hash: str | None = None
+        self.interface_ref: str | None = None
+        self.interface_id: str | None = None
         self.ir_ref: str | None = None
         self.ir_id: str | None = None
         self.pipeline_ref: str | None = None
@@ -1054,7 +1064,8 @@ class DerivationSelection:
         self.revocation_repair_strategy: str | None = None
 
     def inherit(self, upstream: DerivationSelection) -> None:
-        for name in ("ir_ref", "ir_id", "pipeline_ref", "source_id", "binary_id", "run_id"):
+        for name in ("interface_ref", "interface_id", "ir_ref", "ir_id", "pipeline_ref",
+                     "source_id", "binary_id", "run_id"):
             setattr(self, name, getattr(upstream, name))
 
     def stage_dir(self) -> Path | None:
@@ -1064,7 +1075,8 @@ class DerivationSelection:
         """The `detail` mapping `_phase_certified` returns (and `check-phase-certified`
         prints): the reason, the resolved refs, and the repair-seed fields."""
         return {
-            "reason": self.reason, "ir_ref": self.ir_ref, "ir_id": self.ir_id,
+            "reason": self.reason, "interface_ref": self.interface_ref,
+            "interface_id": self.interface_id, "ir_ref": self.ir_ref, "ir_id": self.ir_id,
             "pipeline_ref": self.pipeline_ref, "source_id": self.source_id,
             "binary_id": self.binary_id, "run_id": self.run_id,
             "derivation_key": self.derivation_key, "output_hash": self.output_hash,
@@ -1084,7 +1096,8 @@ def _stage_meta_candidates(
     not a tie. A directory whose name is not a canonical runtime id is not a candidate
     (the same rule `_select_max_by_id_extracted` applied).
 
-    Compile output is target-free (`workspace/ir/<safe>/<ir_id>/`); every later phase's is
+    Compile and TestContract output is target-free (`workspace/interface/<safe>/<interface_id>/`,
+    `workspace/ir/<safe>/<ir_id>/`); every later phase's is
     read from ONE target's tree, `workspace/pipelines/<safe>/<target_id>/<pipeline_id>/`
     (issue #284). A pipeline directory directly under `<safe>/` — the pre-R4-a layout — is
     never a candidate: nothing here lists `<safe>/` itself, and a target id cannot be spelled
@@ -1093,8 +1106,8 @@ def _stage_meta_candidates(
     safe = _node_key_to_safe(node_key)
     meta_name = CERTIFYING_META_FILENAME_BY_STEP[step]
     out: list[tuple[tuple[Any, ...], Path]] = []
-    if step == "compile":
-        root = repo_root / "workspace" / "ir" / safe
+    if step in TARGET_FREE_STEPS:
+        root = repo_root / "workspace" / ("interface" if step == "compile" else "ir") / safe
         if root.is_dir():
             for d in root.iterdir():
                 key = _freshness_key_from_id(d.name)
@@ -1128,10 +1141,15 @@ def _stage_meta_candidates(
 
 def _selection_refs_from_meta(sel: DerivationSelection, meta_path: Path, repo_root: Path) -> None:
     """Fill the ids of the SELECTED output into `sel` from where its meta lives:
+    `workspace/interface/<safe>/<interface_id>/interface_meta.json`,
     `workspace/ir/<safe>/<ir_id>/ir_meta.json`, `<pipeline>/source/<source_id>/...`,
     `<pipeline>/binary/<binary_id>/...`, `<pipeline>/runs/<run_id>/<safe>/...`."""
     rel = _normalize_rel_posix(str(meta_path.parent.relative_to(repo_root)))
     if sel.step == "compile":
+        sel.interface_ref = rel
+        sel.interface_id = meta_path.parent.name
+        return
+    if sel.step == "test_contract":
         sel.ir_ref = rel
         sel.ir_id = meta_path.parent.name
         return
@@ -1186,7 +1204,8 @@ class DerivationResolver:
     `target` is the target profile every pipeline phase is selected FOR (issue #284): a
     Generate / Build / Validate output is a `node_key × target` fact, read from that target's
     tree and keyed with its profile, and a closure member is selected for the same target as
-    its consumer (one run is one target). Compile is target-free and answers without one. A
+    its consumer (one run is one target). Compile and TestContract are target-free and answer
+    without one. A
     resolver with no target refuses every pipeline phase by name (`target_unresolved`) rather
     than guessing which target the caller meant.
 
@@ -1261,7 +1280,7 @@ class DerivationResolver:
             sel.reason = "node_key_invalid"
             return
         upstream_step = _UPSTREAM_STEP[step_token]
-        if upstream_step is not None and self.target is None:
+        if step_token not in TARGET_FREE_STEPS and self.target is None:
             sel.reason = "target_unresolved"
             return
         if upstream_step is not None:
@@ -1327,8 +1346,8 @@ class DerivationResolver:
         try:
             inputs = phase_derivation_inputs(
                 self.repo_root, node_key=node_key, step=step_token, spec_ref=spec_ref,
-                ir_ref=sel.ir_ref, source_ref=source_ref, binary_ref=binary_ref,
-                resolver=self)
+                interface_ref=sel.interface_ref, ir_ref=sel.ir_ref, source_ref=source_ref,
+                binary_ref=binary_ref, resolver=self)
         except DerivationInputsUnresolvable as exc:
             sel.reason = str(exc)
             return
@@ -1490,9 +1509,9 @@ def _certified_ir_dir(
     repo_root: Path, kind: str, spec_id: str, version: str,
     *, resolver: DerivationResolver | None = None,
 ) -> Path | None:
-    """The IR directory of the SELECTED certified Compile output of `(kind, id, version)` —
+    """The IR directory of the SELECTED certified TestContract output of `(kind, id, version)` —
     the IR every reader of a dependency's IR binds to (its published surface, its signature
-    pins, the harness pin). `None` when no Compile output is eligible under the key
+    pins, the harness pin). `None` when no TestContract output is eligible under the key
     recomputed now. Before issue #250 PR-2 this was the LATEST ir dir regardless of status."""
     if not (
         _is_identifier_token(kind)
@@ -1501,13 +1520,13 @@ def _certified_ir_dir(
     ):
         return None
     resolver = resolver or DerivationResolver(repo_root)
-    sel = resolver.select(f"{kind}/{spec_id}@{version}", "compile")
+    sel = resolver.select(f"{kind}/{spec_id}@{version}", "test_contract")
     return sel.stage_dir() if sel.ok else None
 
 
 #: The certifying phase each dependency-readiness stage asks of a dependency.
 _READINESS_STAGE_STEP: dict[str, str] = {
-    "ir_ref": "compile", "pipeline_ref": "build", "aggregate_verdict": "validate"}
+    "interface_ref": "compile", "pipeline_ref": "build", "aggregate_verdict": "validate"}
 
 
 def _verify_dep_stage_detail(
@@ -1523,11 +1542,11 @@ def _verify_dep_stage_detail(
     judgment.
 
     Since issue #250 PR-2 each stage is a derivation-key question of the dependency's own
-    chain (`DerivationResolver.select`): `ir_ref` — its Compile has an eligible output under
-    the key recomputed now; `pipeline_ref` — its Build has (which requires its Generate and
-    Compile to); `aggregate_verdict` — its Validate has. The key carries what the readiness
+    chain (`DerivationResolver.select`): `interface_ref` — its Compile has an eligible output
+    under the key recomputed now; `pipeline_ref` — its Build has (which requires its Generate,
+    TestContract and Compile to); `aggregate_verdict` — its Validate has. The key carries what the readiness
     stages used to compare beside the status — the dependency resolution (13a, now the
-    compile key's `dependency_graph`), the staged sources (13b, now the build
+    test_contract key's `dependency_graph`), the staged sources (13b, now the build
     key's `closure[].source`) — and what they could not see: the spec text, the IR content,
     the toolchain, the transformation version. A dependency whose Validate meta was written
     before PR-1 carries no key and is not ready (`derivation_key_missing`); the closure
@@ -1539,7 +1558,8 @@ def _verify_dep_stage_detail(
 
     `pipeline_ref` and `aggregate_verdict` are questions about ONE target (issue #284): the
     resolver's, or `target` when no resolver is passed. With neither, they answer
-    `target_unresolved` — never ready — and `ir_ref`, which is target-free, still answers.
+    `target_unresolved` — never ready — and `interface_ref`, which is target-free,
+    still answers.
 
     `aggregate_verdict` also asks the dependency's cross-target agreement once its Validate is
     certified (`cross_target_agreement`, issue #383): a dependency whose variant disagrees with
@@ -1710,31 +1730,42 @@ def _stage_meta_certification(repo_root: Path, meta_path: Path) -> tuple[bool, d
 
 
 def _certified_ir_violations(repo_root: Path, ir_ref: str) -> list[str]:
-    """The current `Compile.static` verdict on an already-certified IR: the violations the
-    deterministic compile-stage validator reports against `ir_ref` TODAY, `[]` when it passes.
+    """The current `TestContract.static` verdict on an already-certified IR: the violations the
+    deterministic test_contract-stage validator reports against `ir_ref` TODAY, `[]` when it passes.
 
-    This is the SAME function `Conductor._compile_static_inproc` runs through the validator's
-    CLI at the `compile.static` gate, so certification and the gate cannot disagree on the
+    This is the SAME function `Conductor._test_contract_static_inproc` runs through the validator's
+    CLI at the `test_contract.static` gate, so certification and the gate cannot disagree on the
     rule: an IR that the gate would reject is not one a skip may stand on. It is a READ of the
     IR directory only — nothing is written, nothing is revoked. Isolated here so a test can
     patch one name; the production body is one call. The import runs runtime → validator,
     the permitted direction (`validate_pipeline_semantics` must not import this module).
     """
-    from tools.validate_pipeline_semantics import validate_compile_stage
-    return validate_compile_stage(repo_root, "workspace", ir_ref)
+    from tools.validate_pipeline_semantics import validate_test_contract_stage
+    return validate_test_contract_stage(repo_root, "workspace", ir_ref)
+
+
+def _certified_interface_candidate(
+    repo_root: Path, node_key: str, *, spec_ref: str | None = None,
+) -> str | None:
+    """The interface_id of the SELECTED certified interface of `node_key`, else `None` — the
+    Compile twin of `_certified_ir_candidate`."""
+    sel = DerivationResolver(
+        repo_root, spec_refs={node_key: spec_ref} if spec_ref else None).select(
+            node_key, "compile")
+    return sel.interface_id if sel.ok else None
 
 
 def _certified_ir_candidate(
     repo_root: Path, node_key: str, *, spec_ref: str | None = None,
 ) -> str | None:
     """The ir_id of the SELECTED certified IR of `node_key` when it satisfies the compile
-    clause of `_phase_certified` (the key recomputed now, and the current `--stage compile`
+    clause of `_phase_certified` (the key recomputed now, and the current `--stage test_contract`
     validator), else `None`.
 
     Used by the conductor's `prepare_node` on a COLD run to ADOPT the standing IR instead of
     minting a new ir_id. Takes no orchestration: the artifacts, not this run's records,
     decide. An IR the current validator rejects is not adopted (issue #238): the cold run
-    mints a fresh ir_id and Compile re-derives, with no revocation record written.
+    mints a fresh ir_id and TestContract re-derives, with no revocation record written.
     `spec_ref` pins the subject's spec directory when the caller holds it."""
     resolver = DerivationResolver(
         repo_root, spec_refs={node_key: spec_ref} if spec_ref else None)
@@ -1745,23 +1776,23 @@ def _certified_ir_candidate(
 def _ir_certification(
     repo_root: Path, node_key: str, *, resolver: DerivationResolver,
 ) -> tuple[bool, dict[str, Any]]:
-    """The compile clause: the selected Compile output under the key recomputed now
-    (`DerivationResolver.select`), AND that IR passing the CURRENT `--stage compile`
+    """The compile clause: the selected TestContract output under the key recomputed now
+    (`DerivationResolver.select`), AND that IR passing the CURRENT `--stage test_contract`
     validator (issue #238).
 
     The validator clause is the one thing the key cannot carry: a `spec.ir.yaml` certified
     before a validator rule change keeps its `pass` status, its hashes and its key — the
-    rule is not an input — so key + hashes alone would skip Compile onto an IR that
+    rule is not an input — so key + hashes alone would skip TestContract onto an IR that
     `generate.gate` then rejects on every attempt, a verdict the Generate leaf cannot
     change, charged to its budget. It runs LAST, only on an otherwise-certified IR, once per
     evaluation (measured 1.4–2.9 s at issue #238, not memoised). A refusal here
     (`ir_rejected_by_current_validator:…`) is the readiness-side twin of the gate's
-    `compile_static_violation`; a validator exception is a refusal too
+    `test_contract_static_violation`; a validator exception is a refusal too
     (`ir_validator_raised:<type>`), never a raise — this is an evaluator whose callers hold
     no handler. A refused IR re-derives under the SAME key, and the selection policy then
     prefers the newer attempt.
     """
-    sel = resolver.select(node_key, "compile")
+    sel = resolver.select(node_key, "test_contract")
     detail = sel.detail()
     if not sel.ok:
         return (False, detail)
@@ -1783,7 +1814,7 @@ def _target_of_orchestration_meta(repo_root: Path, meta: Any) -> TargetProfile |
     (recorded by `run_workflow.py` since issue #284), loaded — or None when the record names
     none or its profile no longer loads. None is never a default: every pipeline-phase reader
     it reaches refuses it (`target_unresolved`), so an orchestration whose target cannot be
-    told is not certified for anything past Compile."""
+    told is not certified for anything past TestContract."""
     invocation = meta.get("invocation") if isinstance(meta, dict) else None
     record = invocation.get("target") if isinstance(invocation, dict) else None
     target_id = record.get("target_id") if isinstance(record, dict) else None
@@ -1842,7 +1873,7 @@ def _phase_certification(
 
     The chain is cumulative by construction of the key: `build` is certified only if
     `generate` is (the build key binds the selected generate's `output_hash`), which is
-    certified only if `compile` is. Re-deriving one phase to a different output changes
+    certified only if `test_contract` is, and that only if `compile` is. Re-deriving one phase to a different output changes
     every downstream key with no downstream bookkeeping; re-deriving it to a byte-identical
     output changes none.
 
@@ -1852,24 +1883,27 @@ def _phase_certification(
     certified, and where THIS run writes is not what makes an artifact certified. The
     `orchestration_id` is kept for the callers that record the answer per orchestration
     (`check_phase_certified`). For the IR, "certified" includes passing the current
-    `--stage compile` validator (`_ir_certification`, issue #238). `spec_ref` pins the
+    `--stage test_contract` validator (`_ir_certification`, issue #238). `spec_ref` pins the
     subject's spec directory when the caller holds it (the conductor does; `--with-deps`'s
     readiness reads the catalog).
 
-    Every phase past Compile is certified for ONE target (issue #284): `target`, else the
+    Every phase past TestContract is certified for ONE target (issue #284): `target`, else the
     target the orchestration was launched for (`_orchestration_target`). With neither, those
     phases answer `target_unresolved`.
     """
     step_token = step.strip().lower()
-    if target is None and step_token != "compile":
+    if target is None and step_token not in TARGET_FREE_STEPS:
         target = _orchestration_target(repo_root, orchestration_id)
     resolver = DerivationResolver(
         repo_root, spec_refs={node_key.strip(): spec_ref} if spec_ref else None,
         target=target)
+    if step_token == "compile":
+        sel = resolver.select(node_key.strip(), step_token)
+        return (sel.ok, sel.detail(), resolver)
     ok, detail = _ir_certification(repo_root, node_key.strip(), resolver=resolver)
     if not ok:
         return (False, detail, resolver)
-    if step_token == "compile":
+    if step_token == "test_contract":
         return (True, detail, resolver)
     sel = resolver.select(node_key.strip(), step_token)
     return (sel.ok, sel.detail(), resolver)
@@ -1985,8 +2019,8 @@ def _reserved_pipeline_dir(repo_root: Path, res_dir: Path) -> Path | None:
 
 
 def _reserved_id(res_dir: Path, step: str) -> str | None:
-    """The id this orchestration reserved for `step` (`compile.json` names the ir_id,
-    `generate.json` the pipeline_id), or `None` when no reservation was made.
+    """The id this orchestration reserved for `step` (`compile.json` names the
+    interface_id, `test_contract.json` the ir_id, `generate.json` the pipeline_id), or `None` when no reservation was made.
 
     `_read_json` RAISES on a missing file; a node whose reservation does not exist is an
     ordinary state (nothing has run yet, or the record belongs to another node_key), and
@@ -2084,7 +2118,12 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #
 # What each phase hashes (`inputs`; hashes and identifiers only, no bodies):
 #
-#   compile   spec.{controlled_spec,tests,deps} — the three spec files' bytes;
+#   compile   spec_ref — the node's spec directory, whose path the interface records;
+#             spec.{controlled_spec,deps} — the two spec files the interface is composed from;
+#             profiles[], dependency_graph, dependency_surface, libraries — as below.
+#   test_contract
+#             interface — this node's certified compile output hash (`interface.yaml`);
+#             spec.{controlled_spec,tests,deps} — the three spec files' bytes;
 #             profiles[] — each adopted profile's `controlled_spec.md`, as the compile
 #               producer is shown it (`_leaf_profile_spec_document`);
 #             dependency_graph — the derived closure's canonical signature
@@ -2093,12 +2132,12 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             dependency_surface — the published surface (`_published_surface`) of each
 #               direct dep a consumer calls, a `component` or a `problem`
 #               (`_component_direct_deps`). A closure member's IR or source body is not a member: no
-#               compile leaf reads one, and a dep's non-interface edit must not re-derive its
+#               test_contract leaf reads one, and a dep's non-interface edit must not re-derive its
 #               consumers (issue #574).
 #             Nothing here names a target: the graph is `deps.yaml`'s alone (no harness since
 #             R4-a PR-3), and the admissible-toolchain document the producer was shown until
 #             then is gone with the IR's `impl_defaults` (issue #284).
-#   generate  ir — this node's certified compile output hash (`spec.ir.yaml`: the case set,
+#   generate  ir — this node's certified test_contract output hash (`spec.ir.yaml`: the case set,
 #               the algorithm, the contracts);
 #             spec.{controlled_spec,tests} — the reviewer reads the spec, the producer the
 #               tests;
@@ -2140,7 +2179,7 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               a comparand resolver instead matches another target's Build under the values
 #               its own stamp carries (issue #345, `_comparand_candidate_key`).
 #   validate  binary — this node's certified build output hash;
-#             ir — the compile output hash (the case set and the predicates);
+#             ir — the test_contract output hash (the case set and the predicates);
 #             spec.tests — the `--stage pre_judge` gate `post_judge` runs reads `tests.md`
 #               (`_validate_tests_verdict_summary_consistency`);
 #             run_policy — the execution policy `_execute_inproc` imposes: `{target_id,
@@ -2163,8 +2202,8 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 # Generate, Build and Validate are `node_key × target` facts (issue #284): their outputs live
 # under `workspace/pipelines/<safe>/<target_id>/`, every closure member is selected for the
 # same target (`DerivationResolver.target`), and the target's id is in each of the three
-# keys. Compile is target-free in its store AND its key (R4-a PR-3): one Compile serves
-# every target.
+# keys. Compile and TestContract are target-free in their stores AND their keys (R4-a PR-3): one
+# of each serves every target.
 #
 # The transformation tuple's prompt contract is the READER's (`derivation.transformation_tuple`):
 # a producer's templates are advisory, because validity is decided by the gates and the readers.
@@ -2216,8 +2255,8 @@ def with_target_harness(
     `topo_level` 0, to `all_nodes`, each only where that list is present) unless the node is
     itself `infrastructure` or the block already names it (issue #284).
 
-    The target-free Compile writes blocks that no longer carry the harness (`deps.yaml` does
-    not declare it since R4-a PR-3); this is where every post-Compile reader of a node's
+    The target-free TestContract writes blocks that no longer carry the harness (`deps.yaml` does
+    not declare it since R4-a PR-3); this is where every post-TestContract reader of a node's
     dependency SET gets it back, so the dependency facts, `lineage.json`, the pre_judge DAG
     check, the derived `aggregate_verdict` and the validator's DAG-completeness gate ask about
     the harness exactly as they did when `deps.yaml` declared it. Without a target, or on a
@@ -2609,7 +2648,7 @@ def _spec_file_hash(repo_root: Path, spec_ref: str, name: str) -> str:
 def _derived_closure_graph(repo_root: Path, node_key: str, spec_ref: str) -> dict[str, Any]:
     """The dependency closure of `node_key` as the registry derives it NOW (the same pure
     builder the compile sidecar uses, without `via` paths). A
-    closure that does not build is unresolvable: the compile key cannot be computed for a
+    closure that does not build is unresolvable: the test_contract key cannot be computed for a
     node whose `deps.yaml` + catalog yield no valid closure."""
     from tools.dependency_graph import build_dependency_graph
     try:
@@ -2645,7 +2684,7 @@ def _published_surface(
 ) -> str | None:
     """What a consumer's compile and generate keys bind a dependency BY: the hash of the
     canonical structured form of §5.1 of the dependency's `controlled_spec.md`, the form
-    `Compile.static` pins its IR's `public_api` to. It rests on a file no leaf writes rather
+    its Compile composes its `public_api` from. It rests on a file no leaf writes rather
     than on what a leaf authored, so a re-derived dependency keeps its surface, and a prose edit
     outside §5.1 moves nothing. A dependency whose spec has no §5.1 answers `None`, which still
     pins its membership and its position; every `component` and `problem` spec of the corpus
@@ -2738,7 +2777,7 @@ def resolve_comparands(
     is certified — B's Build matched under the toolchain identity B was stamped with, so this
     host's probe of B's compiler (which a run of another target need not have, and which since
     issue #333 is not the compiler that built a site-built B) decides nothing (issue #345) —
-    and B's certified Compile output is `ir_hash` (the IR this Validate runs; Compile is
+    and B's certified TestContract output is `ir_hash` (the IR this Validate runs; TestContract is
     target-free, so a B built from the current IR shares it — the check keeps a B built from
     another IR out when this run's IR is not the standing one). Its comparand is the LATEST
     run (`_freshness_key_from_id`) under the selected pipeline's `runs/` whose node directory
@@ -2804,7 +2843,7 @@ def resolve_comparands(
         if not (build.ok and build.pipeline_ref and build.binary_id):
             absent.append({"target_id": tid, "reason": build.reason or "binary_not_found"})
             continue
-        if resolver.select(node_key, "compile").output_hash != ir_hash:
+        if resolver.select(node_key, "test_contract").output_hash != ir_hash:
             absent.append({"target_id": tid, "reason": "compile_ir_mismatch"})
             continue
         runs = repo_root / build.pipeline_ref / "runs"
@@ -2966,6 +3005,7 @@ def phase_derivation_inputs(
     ir_ref: str | None = None,
     source_ref: str | None = None,
     binary_ref: str | None = None,
+    interface_ref: str | None = None,
     resolver: DerivationResolver | None = None,
     target: TargetProfile | None = None,
 ) -> dict[str, Any]:
@@ -2973,9 +3013,9 @@ def phase_derivation_inputs(
     `tools.derivation.derivation_key` hashes and `_stamp_certification` records as
     `derivation_inputs`. The section comment above lists each phase's members.
 
-    `spec_ref` is the node's spec directory; `ir_ref` / `source_ref` / `binary_ref` name this
+    `spec_ref` is the node's spec directory; `interface_ref` / `ir_ref` / `source_ref` / `binary_ref` name this
     node's OWN upstream artifacts (the reserved or adopted ones) whose certified output hashes
-    the phase binds to — `generate` needs the IR, `build` the IR (for its closure and
+    the phase binds to — `test_contract` needs the interface, `generate` needs the IR, `build` the IR (for its closure and
     toolchain) and the source, `validate` the IR and the binary. A missing required ref, an
     upstream that is not certified, a dependency with no certified output and an unreadable
     spec file all raise `DerivationInputsUnresolvable`. `resolver` is the evaluation's
@@ -2996,7 +3036,7 @@ def phase_derivation_inputs(
                 f"needs {name}")
         return _normalize_rel_posix(value.strip())
 
-    if step_token == "compile":
+    if step_token in TARGET_FREE_STEPS:
         spec = need("spec_ref", spec_ref)
         graph = _derived_closure_graph(repo_root, node_key, spec)
         signature = _closure_signature(graph)
@@ -3010,12 +3050,22 @@ def phase_derivation_inputs(
                 "controlled_spec": _spec_file_hash(repo_root, profile_ref, "controlled_spec.md"),
             })
         profiles.sort(key=lambda p: p["node_key"])
-        compile_inputs: dict[str, Any] = {
-            "spec": {
-                "controlled_spec": _spec_file_hash(repo_root, spec, "controlled_spec.md"),
-                "tests": _spec_file_hash(repo_root, spec, "tests.md"),
-                "deps": _spec_file_hash(repo_root, spec, "deps.yaml"),
-            },
+        spec_files = {
+            "controlled_spec": _spec_file_hash(repo_root, spec, "controlled_spec.md"),
+            "deps": _spec_file_hash(repo_root, spec, "deps.yaml"),
+        }
+        target_free_inputs: dict[str, Any] = {}
+        if step_token == "compile":
+            # The interface records it (`meta.source_refs`), so a moved spec is another one.
+            target_free_inputs["spec_ref"] = spec
+        else:
+            spec_files["tests"] = _spec_file_hash(repo_root, spec, "tests.md")
+            interface = need("interface_ref", interface_ref)
+            target_free_inputs["interface"] = _certified_output_hash(
+                repo_root, repo_root / interface / "interface_meta.json",
+                what=f"{node_key} compile")
+        target_free_inputs |= {
+            "spec": spec_files,
             "profiles": profiles,
             "dependency_graph": _sha256_hex(_canonical_json_bytes(signature)),
             # Not the document the leaves are shown (`dependency_surface.json`, which copies each
@@ -3027,13 +3077,13 @@ def phase_derivation_inputs(
         }
         own_libraries = _own_library_declarations(repo_root, node_key, spec)
         if own_libraries is not None:
-            compile_inputs["libraries"] = own_libraries
-        return compile_inputs
+            target_free_inputs["libraries"] = own_libraries
+        return target_free_inputs
 
     ir = need("ir_ref", ir_ref)
     target = resolver.target
     ir_hash = _certified_output_hash(
-        repo_root, repo_root / ir / "ir_meta.json", what=f"{node_key} compile")
+        repo_root, repo_root / ir / "ir_meta.json", what=f"{node_key} test_contract")
     closure_nodes = _pipeline_closure_for_key(repo_root, ir, node_key, target)
     if step_token == "generate":
         spec = need("spec_ref", spec_ref)
@@ -3194,9 +3244,8 @@ def _validate_direct_deps(repo_root: Path, ir_ref: str, node_key: str,
                           target: TargetProfile) -> list[str]:
     """The direct dependencies a Validate key binds (issue #788 §2), sorted: the certified IR's
     `dependency.direct_deps` and the target's harness (`with_target_harness`, issue #284). An IR
-    with no `dependency` block lists none, as `_resolve_dependency_facts` reads it: Compile.static
-    pins the block to the host-derived graph (`_validate_compile_dependency_consistency`), so a
-    certified IR's block is the graph's. An IR that does not read is unresolvable."""
+    with no `dependency` block lists none, as `_resolve_dependency_facts` reads it: the host
+    composes the block from the graph (`interface_contract`), so a certified IR's block is the graph's. An IR that does not read is unresolvable."""
     try:
         ir_doc = yaml.safe_load((repo_root / ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
@@ -3334,11 +3383,12 @@ def _revocable_stage_meta_path(
         return None
     node_safe = _node_key_to_safe(node_key.strip())
     res_dir = _orchestration_root(repo_root, orchestration_id) / "reservations" / node_safe
-    if step_token == "compile":
-        ir_id = _reserved_id(res_dir, "compile")
-        if ir_id is None:
+    if step_token in TARGET_FREE_STEPS:
+        stage_id = _reserved_id(res_dir, step_token)
+        if stage_id is None:
             return None
-        return repo_root / "workspace" / "ir" / node_safe / ir_id / meta_filename
+        store = "interface" if step_token == "compile" else "ir"
+        return repo_root / "workspace" / store / node_safe / stage_id / meta_filename
     pipe_dir = _reserved_pipeline_dir(repo_root, res_dir)
     if pipe_dir is None:
         return None
@@ -3435,7 +3485,7 @@ def _revoke_stage_meta(
 
 def _certified_by_ref(step: str, detail: dict[str, Any]) -> str:
     """The one id that identifies what a skipped phase adopted, per phase."""
-    key = {"compile": "ir_ref", "generate": "source_id",
+    key = {"compile": "interface_ref", "test_contract": "ir_ref", "generate": "source_id",
            "build": "binary_id", "validate": "run_id"}[step]
     return str(detail.get(key) or "")
 
@@ -3513,6 +3563,8 @@ def check_phase_certified(
         "node_key": node_key.strip(),
         "step": step_token,
         "reason": detail.get("reason"),
+        "interface_ref": detail.get("interface_ref"),
+        "interface_id": detail.get("interface_id"),
         "ir_ref": detail.get("ir_ref"),
         "ir_id": detail.get("ir_id"),
         "pipeline_ref": detail.get("pipeline_ref"),
@@ -3715,12 +3767,12 @@ def _resolve_dependency_facts(
     declares no ``signatures`` gets no interfaces — never another language's reading of them.
 
     FALLBACK: when a ``component/`` or ``problem/`` dep's ``operations`` is empty / absent —
-    an IR authoring wobble the ``_validate_component_dep_operations`` compile gate is meant to
-    catch, but which a resume can still step over on an already-certified IR — the
+    the host composes the dependency's whole published set there (`interface_contract`), so only
+    an IR written before issue #816 can carry that — the
     interfaces of ALL ``<dep_spec_id>__``-prefixed public subroutines in the certified
     source are surfaced instead. Scoped to the called kinds (``_SURFACED_DEPENDENCY_KINDS``):
     a ``problem`` composed by a ``problem`` is called and lists its operations as a component
-    is (the system tier, Part 1), matching the ``_validate_component_dep_operations`` scope; an
+    is (the system tier, Part 1), the kinds a model calls; an
     ``infrastructure`` dep is never called. Without this, the ``use``/``call`` the generate-side
     gate unconditionally requires for such a dep has no facts to build against, and the
     pure closed-context leaf must invent symbol names / argument orders that ``Generate.gate``
@@ -3741,8 +3793,7 @@ def _resolve_dependency_facts(
 
     The dependency ``@version`` is taken from the IR ``direct_deps[].node_key`` (a well-
     formed IR pins the resolved version, consistent with how readiness resolves it from
-    ``deps.yaml`` + catalog). ``Compile.static`` refuses an IR whose ``direct_deps`` key differs
-    from the graph's, ``@version`` included (issue #661), so a certified IR carries the resolved
+    ``deps.yaml`` + catalog). The host composes ``direct_deps`` from the graph, so a certified IR carries the resolved
     version. This output decides no launch either way. It has two readers: the leaf's
     ``DEPENDENCIES.md`` (Generate), and the conductor's ``post_judge`` aggregate fold
     (``Conductor._author_derived_validate_artifacts``). The fold reads each fact's
@@ -3782,8 +3833,8 @@ def _resolve_dependency_facts(
             return []
         resolver = resolver or DerivationResolver(repo_root, target=target)
         # The target's harness is a direct dependency of the node (issue #284; the IR listed
-        # it until R4-a PR-3). The consumer's node_key is the IR's own, which the compile
-        # gate pins to the host-derived graph (`_validate_compile_dependency_consistency`).
+        # it until R4-a PR-3). The consumer's node_key is the IR's own, which the
+        # host composes.
         self_nk = dep.get("node_key") if isinstance(dep, dict) else None
         if isinstance(self_nk, str) and self_nk.strip():
             direct_deps = with_target_harness(
@@ -3875,7 +3926,7 @@ def _resolve_dependency_facts(
                                 # empty-ops fail_closed loop this closes is driven by the generate
                                 # gate over those kinds (the language's
                                 # `validate_dependency_operations`); an `infrastructure` dep is
-                                # never called. See `_validate_component_dep_operations`.
+                                # never called.
                                 op_names = consumer_signatures.prefixed_procedures(
                                     source_text, f"{dep_spec_id}__"
                                 )
@@ -3912,8 +3963,8 @@ def _resolve_dependency_facts(
                             # The interface a consumer is SHOWN is the one extracted from the
                             # certified SOURCE, because that is what Build stages and links (issue
                             # #153 PR-1 made the consumer's binding to those bytes durable); the
-                            # dependency's own §5.1 == IR == SOURCE is pinned by its Compile and
-                            # Generate gates (PR-2). The canary that re-reported a disagreement
+                            # dependency's own §5.1 == IR == SOURCE holds by its Compile, which
+                            # composes the IR's surface, and its Generate gate (PR-2). The canary that re-reported a disagreement
                             # between the IR pin and the source to the consumer went in issue #643.
                             published.append({"operation": op, **iface})
                         if published:
@@ -3942,7 +3993,7 @@ def _component_direct_deps(graph: Mapping[str, Any], node_key: str) -> list[str]
     """The direct dependencies of `node_key` in the derived graph whose kind publishes a surface a
     consumer calls (`_SURFACED_DEPENDENCY_KINDS`: `component` and `problem`), in `all_nodes`
     order: `all_nodes − {self} − transitive_deps`. A graph without a list of nodes has none.
-    The name predates `problem` dependencies; its two readers are the compile key's
+    The name predates `problem` dependencies; its two readers are the test_contract key's
     `dependency_surface` and `_resolve_component_dep_surface`."""
     all_nodes = graph.get("all_nodes")
     if not isinstance(all_nodes, list):
@@ -3977,8 +4028,8 @@ def _resolve_component_dep_surface(
     """Resolve, host-side at COMPILE phase start, the published surface (operation names and
     ``public_api`` ABI) of each direct dependency of ``node_key`` that a consumer calls — a
     ``component`` or a ``problem`` (``_component_direct_deps``) — for the consumer, whose own IR
-    does not yet exist, for the conductor to author into ``<ir_ref>/dependency_surface.json``
-    and inject into ``compile.generate``.
+    does not yet exist, for the conductor to author into
+    ``<interface_ref>/dependency_surface.json`` and inject into ``test_contract.generate``.
 
     The consumer's IR is absent at compile start, so the direct-dep set is read from the
     conductor-authored ``dependency_graph.json`` ``graph`` — ``all_nodes − {self} −
@@ -3991,24 +4042,22 @@ def _resolve_component_dep_surface(
     ``infrastructure`` dep is never called (the runner harness is host-rendered). Each entry is
     ``{node_key,
     published_operations: [op_name, ...], source}`` where ``source`` is:
-      - ``ir_public_api``   — names read from the dep's CERTIFIED IR
+      - ``interface``       — names read from the dep's CERTIFIED ``interface.yaml``
         ``public_api.published_operations[].operation_id`` (the L1 name pin), and the entry
-        also carries ``public_api``: that IR's ``module_parameters`` / ``interfaces`` /
-        ``signatures``, verbatim, only the keys the IR has (an IR whose §5.1 declares no
-        prototype has no ``interfaces``; one with no ``signatures`` yields names only);
-      - ``unresolved``      — no certified IR, or one with no ``public_api``
-        (``published_operations == []``, no ``public_api`` key). The ``certified_source``
-        fallback that read a dependency's model source went with issue #284: a source is a
-        per-target artifact, and this surface is target-free.
+        also carries ``public_api``: that interface's ``module_parameters`` / ``interfaces`` /
+        ``signatures``, verbatim, only the keys it has (one whose §5.1 declares no
+        prototype has no ``interfaces``);
+      - ``unresolved``      — no certified interface (``published_operations == []``, no
+        ``public_api`` key).
 
     This is the document the leaves READ. The keys bind `_published_surface` instead.
 
-    The ``public_api`` copy is how a consumer's Compile reads the contract its controlled_spec
+    The ``public_api`` copy is how a consumer's TestContract reads the contract its controlled_spec
     delegates to a dependency's §5.1 — a local procedure passed to a procedure-typed argument
     takes its arguments from the named prototype in ``interfaces`` (issue #486; before it the
     sidecar carried names only, and a leaf told to "match the prototype" was never shown it).
-    The truth source stays the dependency's IR, which its own ``Compile.static`` pins == its §5.1;
-    this is a snapshot of what the consumer's Compile was shown. Generate is unchanged: what a
+    The truth source stays the dependency's interface, composed from its §5.1; this is a snapshot
+    of what the consumer's TestContract was shown. Generate is unchanged: what a
     consumer is shown THERE is still the certified SOURCE interface, because that is what Build
     stages and links. Best-effort: NEVER raises; a malformed / missing graph yields ``[]``.
     """
@@ -4026,18 +4075,10 @@ def _resolve_component_dep_surface(
             except Exception:
                 out.append(entry)
                 continue
-            # The dep's certified IR public_api (the L1 name pin). A public_api that is PRESENT
-            # (even with an empty operation list) is authoritative. A dep IR with NO
-            # public_api is `unresolved`: the certified-SOURCE fallback that used to stand here
-            # read a Generate output, which is a per-target artifact (issue #284), and this
-            # surface must answer the same for every target.
-            # Measured when it went (R4-a PR-2): every keyed certified component IR under
-            # `workspace/ir/` carries `public_api.published_operations`, and the compile gate
-            # refuses a component IR without `public_api`, so no key it fed changes.
-            pa = _ir_public_api(repo_root, kind, spec_id, version, resolver=resolver)
+            pa = _interface_public_api(repo_root, kind, spec_id, version, resolver=resolver)
             if pa is not None:
                 entry["published_operations"] = _published_operation_names(pa)
-                entry["source"] = "ir_public_api"
+                entry["source"] = "interface"
                 entry["public_api"] = {
                     k: pa[k] for k in _SURFACE_PUBLIC_API_KEYS if k in pa}
             out.append(entry)
@@ -4047,32 +4088,24 @@ def _resolve_component_dep_surface(
 
 
 # The dependency `public_api` keys copied into a consumer's dependency surface, in render order
-# (issue #486): `published_types` repeats the type entries of `signatures`, and `exercised_by`
-# names test ids the consumer has no use for.
+# (issue #486): `published_types` repeats the type entries of `signatures`.
 _SURFACE_PUBLIC_API_KEYS = ("module_parameters", "interfaces", "signatures")
 
 
-def _ir_public_api(
+def _interface_public_api(
     repo_root: Path, kind: str, spec_id: str, version: str,
     *, resolver: DerivationResolver | None = None,
 ) -> dict[str, Any] | None:
-    """The ``public_api`` mapping of the CURRENT certified IR for ``(kind, spec_id, version)``,
-    or ``None`` when the IR is absent or has NO ``public_api`` block carrying a
-    ``published_operations`` key (a legacy IR — the caller reports the dependency
-    `unresolved`). A PRESENT ``published_operations`` that is empty/malformed is still a
-    ``public_api`` (authoritative empty names), NOT ``None``. NEVER raises."""
+    """The ``public_api`` mapping of the CURRENT certified interface of
+    ``(kind, spec_id, version)``, or ``None`` when there is none. NEVER raises."""
     try:
-        ir_dir = _certified_ir_dir(repo_root, kind, spec_id, version, resolver=resolver)
-        if ir_dir is None:
+        resolver = resolver or DerivationResolver(repo_root)
+        sel = resolver.select(f"{kind}/{spec_id}@{version}", "compile")
+        stage_dir = sel.stage_dir() if sel.ok else None
+        if stage_dir is None:
             return None
-        doc = yaml.safe_load(
-            (ir_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
-        if not isinstance(doc, dict):
-            return None
-        pa = doc.get("public_api")
-        if not isinstance(pa, dict) or "published_operations" not in pa:
-            return None
-        return pa
+        doc = yaml.safe_load((stage_dir / "interface.yaml").read_text(encoding="utf-8"))
+        return doc["public_api"]
     except Exception:
         return None
 
@@ -4355,10 +4388,10 @@ def _certify_and_collect_dep_artifacts(
         best_level = -1
         # matched is descending; iterate so ties prefer the higher version.
         for v in matched:
-            # Cumulative readiness level of this version (0 = no ir / ir fail, 1 = ir pass,
-            # 2 = ir + pipeline pass, 3 = ir + pipeline + verdict pass). The level is the INDEX
+            # Cumulative readiness level of this version (0 = no interface, 1 = interface,
+            # 2 = interface + pipeline pass, 3 = interface + pipeline + verdict pass). The level is the INDEX
             # of the first stage the primitive refuses, which relies on
-            # `_DEPENDENCY_READINESS_STAGES` being ordered (ir_ref, pipeline_ref,
+            # `_DEPENDENCY_READINESS_STAGES` being ordered (interface_ref, pipeline_ref,
             # aggregate_verdict) and on each stage's selection requiring the one before it.
             level = len(_DEPENDENCY_READINESS_STAGES)
             for idx, stage in enumerate(_DEPENDENCY_READINESS_STAGES):
@@ -4385,7 +4418,7 @@ def _compute_dep_readiness(
     ONE evaluation of the dependency set.
 
     Per-dep certified version is the HIGHEST matching catalog version that
-    achieved the max readiness level (ir → ir+pipeline → ir+pipeline+verdict).
+    achieved the max readiness level (interface → +pipeline → +verdict).
 
     Returns `(verified_dict, certified_deps, fail_reason)`:
       - `verified_dict`: None when verification cannot run. Else a dict of
@@ -4433,7 +4466,7 @@ def _compute_dep_readiness(
             certified_deps.append({"spec_kind": kind, "spec_id": spec_id, "spec_version": ""})
             continue
         if level < 1:
-            results["ir_ref_verified"] = False
+            results["interface_ref_verified"] = False
         if level < 2:
             results["pipeline_ref_verified"] = False
         if level < 3:
@@ -4475,7 +4508,7 @@ def _compute_initial_dependency_readiness(
             "direct_dependency_compile_readiness": False,
             "direct_dependency_execution_readiness": False,
             "detail": {
-                "ir_ref_verified": False,
+                "interface_ref_verified": False,
                 "pipeline_ref_verified": False,
                 "aggregate_verdict_verified": False,
             },
@@ -4484,7 +4517,7 @@ def _compute_initial_dependency_readiness(
         "direct_dependency_compile_readiness": True,
         "direct_dependency_execution_readiness": True,
         "detail": {
-            "ir_ref_verified": True,
+            "interface_ref_verified": True,
             "pipeline_ref_verified": True,
             "aggregate_verdict_verified": True,
         },
@@ -4496,7 +4529,7 @@ def _compute_initial_dependency_readiness(
         "direct_dependency_compile_readiness": False,
         "direct_dependency_execution_readiness": False,
         "detail": {
-            "ir_ref_verified": False,
+            "interface_ref_verified": False,
             "pipeline_ref_verified": False,
             "aggregate_verdict_verified": False,
         },
@@ -4602,6 +4635,7 @@ RUNNER_OUTPUT_CONTRACT_REF = "docs/workflow/RUNNER_OUTPUT_CONTRACT.md"
 # canonical reference mapping (readable under docs/, reaching no leaf).
 WORKFLOW_PHASE_DOC_BY_STEP: dict[str, str] = {
     "compile": "docs/workflow/phases/phase_01_compile.md",
+    "test_contract": "docs/workflow/phases/phase_01_test_contract.md",
     "generate": "docs/workflow/phases/phase_02_generate.md",
     "build": "docs/workflow/phases/phase_03_build.md",
     "validate": "docs/workflow/phases/phase_04_validate.md",
@@ -5365,7 +5399,8 @@ def _upsert_session_run_index_entry(
 # --- Phase 1: access policy / phase state artifact layout (Item 10) ---
 
 STEP_REQUIRED_CHILD_AGENT: dict[str, str] = {
-    "compile": "substep",
+    "compile": "step",
+    "test_contract": "substep",
     "generate": "substep",
     "build": "step",
     "validate": "substep",
@@ -5374,10 +5409,11 @@ STEP_REQUIRED_CHILD_AGENT: dict[str, str] = {
 # The escalate diagnostician's substep token. It is not a phase substep — no phase runs it,
 # `SUBSTEPS` does not list it — but a pure launch is keyed by `(step, substep)` in the launch tables
 # that key one, so the diagnostician of each escalatable phase gets its own pair rather than a branch
-# in the code path. The phases are exactly the ones that launch a child agent.
+# in the code path. The phases are the ones whose failure escalates: every one but
+# `compile`, whose failures are the operator's.
 DIAGNOSE_SUBSTEP = "diagnose"
 DIAGNOSE_LAUNCH_PAIRS: frozenset[tuple[str, str]] = frozenset(
-    (step, DIAGNOSE_SUBSTEP) for step in STEP_REQUIRED_CHILD_AGENT)
+    (step, DIAGNOSE_SUBSTEP) for step in STEP_REQUIRED_CHILD_AGENT if step != "compile")
 
 
 # The COMPLETE `agent_role` vocabulary of `agent_runs.jsonl`. Canonical prose:
@@ -5460,6 +5496,7 @@ def _record_until_phase_high_water(invocation_block: dict[str, Any]) -> None:
 
 STEP_KEYS_FOR_NODE_STATE: tuple[str, ...] = (
     "compile",
+    "test_contract",
     "generate",
     "build",
     "validate",
@@ -5893,7 +5930,7 @@ def _dependency_ready(
     if not meta_path.exists():
         return False, "orchestration_meta_missing"
     step_token = step.strip().lower()
-    if step_token not in {"compile", "generate", "build", "validate"}:
+    if step_token not in DERIVATION_STEPS:
         return False, f"unsupported_step_for_dependency_readiness:{step_token}"
     # Codex round 27 F2: serialize the read + recompute against meta writers under the same
     # exclusive lock that `mark_dependency_readiness` / `write_preflight` /
@@ -5953,12 +5990,12 @@ def _dependency_ready(
                 + " — " + "; ".join(remedies)
             )
 
-        if step_token == "compile":
-            if not recomputed.get("ir_ref_verified"):
+        if step_token in TARGET_FREE_STEPS:
+            if not recomputed.get("interface_ref_verified"):
                 return _reject("direct_dependency_compile_readiness_not_pass")
             return True, None
         # generate / build / validate
-        required = ("ir_ref_verified", "pipeline_ref_verified", "aggregate_verdict_verified")
+        required = ("interface_ref_verified", "pipeline_ref_verified", "aggregate_verdict_verified")
         for required_key in required:
             if not recomputed.get(required_key):
                 return _reject(f"dependency_readiness_detail_not_pass:{required_key}")
@@ -6133,7 +6170,7 @@ def _allowed_output_paths_for_launch(
 
     def _matches_phase_contract(path: str) -> bool:
         # NOTE: `tune` / `promote` step branches below are out-of-scope for the
-        # core 5-phase workflow. They remain to satisfy the optional flows' contract.
+        # core workflow. They remain to satisfy the optional flows' contract.
         if step_token == "tune":
             if not tune_prefix or not path.startswith(tune_prefix):
                 return False
@@ -8165,15 +8202,15 @@ _PROMPT_TEMPLATE_FILES = {
     "workshop generate.generate": "workshop_generate_generate.txt",
     "workshop generate.generate.harness": "workshop_generate_generate_harness.txt",
     "workshop bundle repair": "workshop_bundle_repair.txt",
-    # Step 2 of the same issue: the `compile.generate` producer authors the WHOLE IR in its tree,
+    # Step 2 of the same issue: the `test_contract.generate` producer authors the WHOLE IR in its tree,
     # and has its own repair turn.
-    "workshop compile.generate": "workshop_compile_generate.txt",
+    "workshop test_contract.generate": "workshop_test_contract_generate.txt",
     "workshop ir repair": "workshop_ir_repair.txt",
     # Step 3: the judging substeps as READING workshop leaves (adopted 2026-10-25; the third,
     # `validate.judge`, went with the substep in issue #724 PR-2). The reviewer's rules and
     # output contract verbatim, each document a seed file of its tree, and one output document
     # at the tree root. One repair turn for them.
-    "workshop compile.verify": "workshop_compile_verify.txt",
+    "workshop test_contract.verify": "workshop_test_contract_verify.txt",
     "workshop generate.verify": "workshop_generate_verify.txt",
     "workshop generate.verify.harness": "workshop_generate_verify_harness.txt",
     "workshop verdict repair": "workshop_verdict_repair.txt",
@@ -8198,43 +8235,31 @@ def _load_launch_prompt_templates() -> dict[str, str]:
 
 
 def _build_dependency_surface_facts(surface: Any) -> str:
-    """Render the L2 ``compile.generate`` dependency-surface catalog: for each direct dependency
-    the consumer calls (a ``component`` or a ``problem``), its published operation NAMES and, under each resolved one, a fenced YAML block
-    of its IR ``public_api`` ``module_parameters`` / ``interfaces`` / ``signatures`` (the keys the
-    entry carries; conductor-resolved into ``<ir_ref>/dependency_surface.json`` at compile-phase
-    start). The block is what lets a consumer's IR state a local procedure it passes to a
-    dependency's procedure-typed argument by the prototype its spec delegates to (issue #486).
-    This is the COMPILE view; at Generate a consumer is still shown the certified source
-    interface (``_published_operations_lines``), because that is what Build stages and links.
-
-    This is the authoring leaf's ONLY source of the real dependency op names. It must copy each
-    listed name VERBATIM into that dependency's ``direct_deps[].operations``; a name NOT in this
-    catalog is rejected by the deterministic L3 compile gate. For a dependency shown as
-    ``unresolved`` (its surface could not be resolved), the leaf uses the operation_id(s) that
-    dependency's controlled_spec §5 declares. Returns ``""`` when no surface was injected."""
+    """Render the ``test_contract.generate`` leaf's dependency facts: for each direct dependency
+    the consumer calls (a ``component`` or a ``problem``), its published operation NAMES and,
+    under each resolved one, a fenced YAML block of its interface's ``public_api``
+    ``module_parameters`` / ``interfaces`` / ``signatures`` (the keys the entry carries), from
+    ``dependency_surface.json``. The names are also in the node's own ``interface.yaml``; the
+    block is the one place this leaf reads a dependency's ABI, so a procedure its spec passes to
+    a dependency's procedure-typed argument follows the prototype (issue #486). At Generate a
+    consumer is shown the certified source interface instead (``_published_operations_lines``).
+    Returns ``""`` when no surface was injected."""
     if not isinstance(surface, list) or not surface:
         return ""
     lines = [
-        "**Published dependency operations (conductor-resolved from each direct dependency's "
-        "certified public API, `component` or `problem` — the AUTHORITATIVE op-name catalog):** "
-        "these are the ONLY valid operation names for your dependencies. Copy each listed name "
-        "VERBATIM into that dependency's `dependency.direct_deps[].operations`; a name NOT in this "
-        "catalog is rejected by a deterministic compile gate (never invent one). SEPARATELY, "
-        "author your OWN `public_api.published_operations` by transcribing YOUR controlled_spec "
-        "§5 operation_id(s) verbatim, AND its §5.1 signatures / module_parameters (a node pins "
-        "its full ABI, not only names). For a "
-        "dependency shown as `unresolved` below, use the operation_id(s) that dependency's "
-        "controlled_spec §5 declares, verbatim. Under each resolved dependency is its published "
-        "ABI, copied verbatim from its certified IR `public_api` (the §5.1 block that "
-        "dependency's own Compile pinned): `signatures` (each published operation's argument "
-        "list, in neutral form), `interfaces` (the named procedure prototypes an argument with "
-        "`spec: {type: procedure, interface: <name>}` refers to) and `module_parameters` (the "
-        "kinds those signatures name). Where YOUR controlled_spec passes a procedure of this "
-        "node to such a procedure-typed argument, that prototype IS its argument contract: the "
-        "IR step that defines the procedure states its arguments by the prototype (type, kind, "
-        "rank, explicit shape, `intent`; the names are yours). Read them here; do not infer "
-        "them from prose, and do not declare a `Compile fail` for their absence when they are "
-        "listed here.",
+        "**Published dependency operations (host-resolved from each direct dependency's "
+        "certified interface, `component` or `problem`):** reference. Each line lists the "
+        "operations one dependency publishes, the same names `interface.yaml` gives as that "
+        "dependency's `operations`; a name that is not listed does not exist. Under each resolved "
+        "dependency is its published ABI, copied verbatim from its interface's `public_api`: "
+        "`signatures` (each published operation's argument list, in neutral form), `interfaces` "
+        "(the named procedure prototypes an argument with `spec: {type: procedure, interface: "
+        "<name>}` refers to) and `module_parameters` (the kinds those signatures name). Where YOUR "
+        "controlled_spec passes a procedure of this node to such a procedure-typed argument, that "
+        "prototype IS the procedure's argument contract (type, kind, rank, explicit shape, "
+        "`intent`): whatever your document says of the procedure follows it. Read the prototypes "
+        "here; do not infer them from prose, and do not declare a `TestContract fail` for their "
+        "absence when they are listed here.",
     ]
     for entry in surface:
         if not isinstance(entry, dict):
@@ -8256,12 +8281,12 @@ def _build_dependency_surface_facts(surface: Any) -> str:
             if isinstance(pa, dict) else {})
         if source == "unresolved":
             lines.append(
-                f"- {node_key}: (surface unresolved — use the operation_id(s) this dependency's "
-                "controlled_spec §5 declares, verbatim)")
+                f"- {node_key}: (ABI not available — `interface.yaml` lists the operations "
+                "this dependency publishes)")
         elif not names:
             lines.append(
-                f"- {node_key}: (publishes no operation names — use the operation_id(s) this "
-                "dependency's controlled_spec §5 declares, verbatim"
+                f"- {node_key}: (no operation names here — `interface.yaml` lists the "
+                "operations this dependency publishes"
                 + ("; its ABI follows)" if block else ")"))
         else:
             lines.append(f"- {node_key}: {', '.join(names)} (source: {source})")
@@ -8285,12 +8310,10 @@ def _build_dependency_facts(request_payload: dict[str, Any]) -> str:
     formats it. The refs that list also carries are the lineage record's: a workshop leaf cannot
     open a workspace path, and a past id is not an input (issue #574).
 
-    For ``compile.generate`` the block is DIFFERENT: the consumer IR does not exist yet, so there
+    For ``test_contract.generate`` the block is DIFFERENT: the consumer IR does not exist yet, so there
     is no ``resolved_dependencies``. Instead the conductor injects ``dependency_surface`` — the
-    L2 published-surface catalog of the node's direct dependencies a consumer calls
-    (``component`` and ``problem``) — and this renderer
-    formats that: op names (an AUTHORING input: the deterministic L3 gate rejects any dep
-    ``operations`` name not in it) and each dependency's ``public_api`` ABI block (issue #486).
+    published surface of the node's direct dependencies a consumer calls (``component`` and
+    ``problem``) — and `_build_dependency_surface_facts` formats that.
 
     Returns ``""`` for deterministic requests and when no dependency facts are present
     (a leaf node, or a phase the conductor does not inject them for).
@@ -8299,7 +8322,7 @@ def _build_dependency_facts(request_payload: dict[str, Any]) -> str:
         return ""
     step = str(request_payload.get("step", "")).strip().lower()
     substep = str(request_payload.get("substep", "")).strip().lower()
-    if step == "compile" and substep == "generate":
+    if step == "test_contract" and substep == "generate":
         return _build_dependency_surface_facts(request_payload.get("dependency_surface"))
     deps = request_payload.get("resolved_dependencies")
     if not isinstance(deps, list) or not deps:
@@ -8585,13 +8608,14 @@ def _render_deterministic_launch_prompt(request_payload: dict[str, Any]) -> str:
 # host inlines for each. A pure request outside this map is rejected at validation
 # (`_validate_launch_request_payload`); a missing context key on a cold launch is rejected too.
 PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
-    ("compile", "generate"): ("controlled_spec_document", "tests_document", "deps_document",
-                              "profile_spec_document", "dependency_graph_document",
+    ("test_contract", "generate"): ("controlled_spec_document", "tests_document", "deps_document",
+                              "profile_spec_document", "interface_document",
+                              "dependency_graph_document",
                               "phase_contract_document", "ir_schema_document",
-                              "compile_gates_document", "compile_verify_contract_document"),
-    ("compile", "verify"): ("controlled_spec_document", "tests_document", "deps_document",
-                            "ir_document", "dependency_surface_document",
-                            "ir_schema_document", "compile_verify_contract_document"),
+                              "test_contract_gates_document", "test_contract_verify_contract_document"),
+    ("test_contract", "verify"): ("controlled_spec_document", "tests_document", "deps_document",
+                            "profile_spec_document", "interface_document", "ir_document", "dependency_surface_document",
+                            "ir_schema_document", "test_contract_verify_contract_document"),
     ("generate", "generate"): ("harness_capabilities", "target_profile",
                                "ir_document", "controlled_spec_document",
                                "tests_document", "runner_document"),
@@ -8918,7 +8942,7 @@ def _render_leaf_launch_prompt(request_payload: dict[str, Any]) -> str:
 # its document says. A first attempt at one persona-neutral sentence was measured to make two
 # reviewer routes WORSE than saying nothing, which is why this is a slot.
 PURE_VERDICT_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("generate", "verify"), ("compile", "verify"),
+    ("generate", "verify"), ("test_contract", "verify"),
 })
 
 #: The `<repair_scope>` text. States the invariant in BOTH directions, because either side of it
@@ -9002,11 +9026,15 @@ def _leaf_launch_body(request_payload: dict[str, Any]) -> str:
 def _workshop_tool_surface_table(request_payload: dict[str, Any]) -> dict[str, str]:
     """The `<tool_surface>` table a workshop request is rendered and validated against, by the
     KIND its pair is: a judging pair's reading lineage holds no wrapper
-    (`WORKSHOP_READER_TOOL_SURFACE_TEXT`), a producing pair's does (`WORKSHOP_TOOL_SURFACE_TEXT`).
+    (`WORKSHOP_READER_TOOL_SURFACE_TEXT`), a producing pair's does (`WORKSHOP_TOOL_SURFACE_TEXT`,
+    or `WORKSHOP_SHELL_TOOL_SURFACE_TEXT` for a pair whose claude launch holds a shell).
     Both are keyed by provider."""
     if _leaf_contract_is_workshop_reading_pair(request_payload.get("step"),
                                            request_payload.get("substep")):
         return WORKSHOP_READER_TOOL_SURFACE_TEXT
+    if _leaf_contract_is_workshop_shell_pair(request_payload.get("step"),
+                                           request_payload.get("substep")):
+        return WORKSHOP_SHELL_TOOL_SURFACE_TEXT
     return WORKSHOP_TOOL_SURFACE_TEXT
 
 
@@ -9017,7 +9045,7 @@ def _leaf_repair_template_name(request_payload: dict[str, Any]) -> str:
     if _leaf_contract_is_workshop_reading_pair(request_payload.get("step"),
                                            request_payload.get("substep")):
         return "workshop verdict repair"
-    if str(request_payload.get("step", "")).strip().lower() == "compile":
+    if str(request_payload.get("step", "")).strip().lower() == "test_contract":
         return "workshop ir repair"
     return "workshop bundle repair"
 
@@ -9971,7 +9999,7 @@ def _until_phase_index(repo_root: Path, orchestration_id: str) -> int:
 
 def _reserved_node_keys(repo_root: Path, orchestration_id: str) -> list[str]:
     """The node_keys this orchestration reserved a phase root for, read from
-    `reservations/<node_safe>/compile.json`.
+    `reservations/<node_safe>/test_contract.json`.
 
     `prepare_node` writes it before the first phase runs, on every route — so it is present
     whether the phases then ran or were skipped as certified, which is what makes it the
@@ -9981,7 +10009,7 @@ def _reserved_node_keys(repo_root: Path, orchestration_id: str) -> list[str]:
     if not res_root.is_dir():
         return []
     keys: list[str] = []
-    for path in sorted(res_root.glob("*/compile.json")):
+    for path in sorted(res_root.glob("*/test_contract.json")):
         doc = _read_json(path) if path.is_file() else None
         if not isinstance(doc, dict):
             continue
@@ -10214,7 +10242,8 @@ def _validate_orchestration_completion_for_pass(
 _STEP_META_FILENAME = STAGE_META_FILENAME_BY_STEP
 
 STEP_REQUIRED_VALIDATION_STAGES: dict[str, frozenset[str]] = {
-    "compile": frozenset({"compile"}),
+    # Compile has none: its document is the host's, and no validator stage checks it.
+    "test_contract": frozenset({"test_contract"}),
     # Generate accepts only `post_generate` (the validator stage that
     # checks generation outputs). `post_build` is Build's
     # responsibility — its semantics are "validation after the build
@@ -10381,7 +10410,7 @@ def _validate_step_result_payload(
     status = payload.get("status")
     status_token = status.strip().lower() if isinstance(status, str) else ""
 
-    # validation_stage check (at terminal of generate/build/validate)
+    # validation_stage check (at terminal of test_contract/generate/build/validate)
     if step_token in STEP_REQUIRED_VALIDATION_STAGES and status_token in TERMINAL_STATUSES:
         allowed = STEP_REQUIRED_VALIDATION_STAGES[step_token]
         validation_stage = payload.get("validation_stage")
@@ -13416,8 +13445,8 @@ def revoke_artifact(
         # selected (`docs/RUNBOOK.md`). Only the conductor holds the attempt's id, so it is the
         # one that decides; this answers the fact. A source / binary / run id is numbered per
         # pipeline, so `certified_pipeline_ref` names the pipeline it is one of (a forced
-        # Compile can open a fresh pipeline whose first source repeats the standing one's id).
-        # Compile names none — its `certified_by` is already a path, and its chain stops at the
+        # TestContract can open a fresh pipeline whose first source repeats the standing one's id).
+        # TestContract names none — its `certified_by` is already a path, and its chain stops at the
         # IR.
         certified, detail = _phase_certified(repo_root, orchestration_id, node_key, step_token)
         result["still_certified"] = bool(certified)
@@ -13924,7 +13953,7 @@ def mark_dependency_readiness(
 
     Codex round 6 F2 fix: every call performs a full re-verification of all
     three stages. Selective updates would let stale `true` flags survive
-    dependency regressions (an older `ir_ref_verified=true` could persist
+    dependency regressions (an older `interface_ref_verified=true` could persist
     even after a newer ir_meta.json went `verification_status=fail`). By
     overwriting all flags from current artifact state, the persisted booleans
     that `_dependency_ready` consumes always reflect the live workspace.
@@ -13934,14 +13963,14 @@ def mark_dependency_readiness(
     then asks each stage of `_verify_dep_stage_detail` — since issue #250 PR-2 a
     derivation-key question of the dependency's own chain:
 
-      - ir_ref: the dependency's Compile has an eligible output under its key recomputed now
-      - pipeline_ref: its Build has (which requires Generate and Compile to)
+      - interface_ref: the dependency's Compile has an eligible output under its key recomputed now
+      - pipeline_ref: its Build has (which requires Generate, TestContract and Compile to)
       - aggregate_verdict: its Validate has
 
     A stage flag is True only when EVERY direct dep passes its per-stage check
     (empty deps → trivially true). Top-level flags derived:
-      compile_readiness   = ir_ref_verified
-      execution_readiness = ir_ref_verified AND pipeline_ref_verified AND aggregate_verdict_verified
+      compile_readiness   = interface_ref_verified
+      execution_readiness = interface_ref_verified AND pipeline_ref_verified AND aggregate_verdict_verified
 
     The CLI is NOT a caller assertion — it triggers runtime artifact
     verification. A caller cannot mark deps "verified" unless the workspace
@@ -13970,7 +13999,7 @@ def mark_dependency_readiness(
                 "direct_dependency_compile_readiness": False,
                 "direct_dependency_execution_readiness": False,
                 "detail": {
-                    "ir_ref_verified": False,
+                    "interface_ref_verified": False,
                     "pipeline_ref_verified": False,
                     "aggregate_verdict_verified": False,
                 },
@@ -14016,13 +14045,13 @@ def mark_dependency_readiness(
                 "then re-run mark-dependency-readiness."
             )
         detail = {
-            "ir_ref_verified": bool(verified.get("ir_ref_verified", False)),
+            "interface_ref_verified": bool(verified.get("interface_ref_verified", False)),
             "pipeline_ref_verified": bool(verified.get("pipeline_ref_verified", False)),
             "aggregate_verdict_verified": bool(verified.get("aggregate_verdict_verified", False)),
         }
-        compile_ok = detail["ir_ref_verified"]
+        compile_ok = detail["interface_ref_verified"]
         execution_ok = (
-            detail["ir_ref_verified"]
+            detail["interface_ref_verified"]
             and detail["pipeline_ref_verified"]
             and detail["aggregate_verdict_verified"]
         )
@@ -14063,7 +14092,7 @@ def reserve_phase_root(
     reserved_by_agent_run_id: str,
     target_id: str | None = None,
 ) -> dict[str, Any]:
-    """Reserve the ir_id (`step=compile`) or the pipeline_id (`step=generate`) a node's run
+    """Reserve the interface_id (`step=compile`), the ir_id (`step=test_contract`) or the pipeline_id (`step=generate`) a node's run
     writes under. A pipeline reservation also records the `target_id` its pipeline is built
     for (issue #284), which the conductor passes for a generate one alone: a pipeline id names a
     directory only together with its target (`workspace/pipelines/<safe>/<target_id>/<id>`),
@@ -14339,11 +14368,11 @@ def main(argv: list[str] | None = None) -> int:
         "failed_substeps (list[str], optional), retry_decisions (list[object], optional). "
         "retry_decisions items require: issue_severity, repair_strategy, repair_target_agent_run_id, "
         "new_agent_run_id, repair_reason. "
-        "When step in {compile,generate,build,validate} and status is terminal "
+        "When step in {test_contract,generate,build,validate} and status is terminal "
         "(pass/fail/blocked/timeout/cancel), validation_stage is required: "
-        "compile=>compile|full, generate=>post_generate|full, "
+        "test_contract=>test_contract, generate=>post_generate|full, "
         "build=>post_build|full, validate=>post_execute|pre_judge|full. "
-        "For compile/generate pass, required_outputs must be covered by effective substep output_refs. "
+        "For test_contract/generate pass, required_outputs must be covered by effective substep output_refs. "
         "For status=pass, derivation ({derivation_key, derivation_inputs, transformation}, the "
         "record phase_derivation computed at phase start) is required and is stamped into the "
         "phase's certifying stage meta (issue #250)."
@@ -14521,19 +14550,20 @@ def main(argv: list[str] | None = None) -> int:
         help=_NODE_KEY_HELP,
     )
     launch_check_parser.add_argument("--step", required=True,
-                                     help="Workflow step name: compile, generate, build, validate, etc.")
+                                     help="Workflow step name: compile, test_contract, generate, build, validate, etc.")
     launch_check_parser.add_argument("--backend", default="claude",
                                      choices=sorted(SUPPORTED_BACKENDS))
 
     reserve_root_parser = subparsers.add_parser(
         "reserve-phase-root",
         description=(
-            "Reserve an ir_id or pipeline_id before the conductor creates the directory. "
-            "Writes a reservation marker only; does NOT create workspace/ir/ or "
-            "workspace/pipelines/ directories. "
-            "Use --step compile to reserve an ir_id; --step generate to reserve a pipeline_id. "
-            "Both reservations are typically needed before launching Compile substeps, "
-            "because record-launch requires a valid pipeline_ref even for Compile."
+            "Reserve an interface_id, ir_id or pipeline_id before the conductor creates the directory. "
+            "Writes a reservation marker only; does NOT create workspace/interface/, "
+            "workspace/ir/ or workspace/pipelines/ directories. "
+            "Use --step compile to reserve an interface_id; --step test_contract to reserve an "
+            "ir_id; --step generate to reserve a pipeline_id. "
+            "All three are typically needed before launching TestContract substeps, "
+            "because record-launch requires a valid pipeline_ref even for TestContract."
         ),
     )
     reserve_root_parser.add_argument("--repo-root", required=True)
@@ -14543,11 +14573,11 @@ def main(argv: list[str] | None = None) -> int:
         help=_NODE_KEY_HELP,
     )
     reserve_root_parser.add_argument("--step", required=True,
-                                     help="'compile' to reserve an ir_id; 'generate' to reserve a pipeline_id.")
+                                     help="'compile' to reserve an interface_id, 'test_contract' an ir_id, 'generate' a pipeline_id.")
     reserve_root_parser.add_argument(
         "--reserved-id", required=True,
         help=(
-            "The ir_id or pipeline_id to reserve. "
+            "The interface_id, ir_id or pipeline_id to reserve. "
             "Format: <slug>_<YYYYMMDD>_<seq3> where slug is hyphen-separated lowercase alphanumeric "
             "(regex: ^[a-z0-9]+(?:-[a-z0-9]+)*_[0-9]{8}_[0-9]{3}$). "
             "Example: 'flux-rsn-p0_20260425_001'. "

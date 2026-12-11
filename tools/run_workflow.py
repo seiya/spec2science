@@ -97,11 +97,12 @@ DEFAULT_LLM_COMMANDS = {
 }
 PHASE_ALIASES = {
     "compile": "Compile",
+    "test_contract": "Test_contract",
     "generate": "Generate",
     "build": "Build",
     "validate": "Validate",
 }
-PHASE_ORDER = ["Compile", "Generate", "Build", "Validate"]
+PHASE_ORDER = ["Compile", "Test_contract", "Generate", "Build", "Validate"]
 
 # CLI tools the workflow runtime depends on (used internally by orchestration_runtime
 # subcommands, and by git-based status probes
@@ -341,7 +342,7 @@ def _normalize_phase(token: str) -> str:
 
 
 #: The phase tokens `--rederive` accepts: the conductor's phase names, lower-case.
-_REDERIVE_PHASES: tuple[str, ...] = ("compile", "generate", "build", "validate")
+_REDERIVE_PHASES: tuple[str, ...] = ("compile", "test_contract", "generate", "build", "validate")
 
 
 def _validated_jobs(raw: Any) -> int:
@@ -391,7 +392,7 @@ def _validated_closure_member(args: argparse.Namespace, repo_root: Path) -> dict
 
 
 def _parse_rederive(raw: str | None) -> frozenset[str]:
-    """`--rederive compile,generate` -> `{"compile", "generate"}`. An unknown token is a
+    """`--rederive test_contract,generate` -> `{"test_contract", "generate"}`. An unknown token is a
     usage error named as such; an empty value is no forced phase."""
     out: set[str] = set()
     for token in (raw or "").split(","):
@@ -615,7 +616,7 @@ def _refuse_non_certifiable_target(repo_root: Path, spec_ref: str) -> None:
 
     Today that is exactly one kind: a ``profile`` is a compile-time component-selection policy
     the host resolves at Compile (issue #175), so it generates no code, no closure schedules it
-    and no verdict can be reached for it. Without this the four phases would run on it and
+    and no verdict can be reached for it. Without this every phase would run on it and
     produce a certified artifact nothing consumes — billed work in the wrong direction.
 
     It also refuses a ``problem`` target whose ``problems:`` member is not admitted (the system
@@ -1625,7 +1626,7 @@ def _spec_claim_key(spec_ref: str, target_profile: TargetProfile | None) -> str:
     """The key of a `("spec", …)` claim: the spec AND the target it is run for (issue #284).
     Two runs of one spec for two targets write two per-target pipeline trees
     (`workspace/pipelines/<safe>/<target_id>/`), so they are not serialized against each
-    other. Their Compile output is target-free, so the conductor serializes the node's Compile
+    other. Their TestContract output is target-free, so the conductor serializes the node's TestContract
     across targets with a claim of its own, `("compile", node_key)` (issue #374,
     `Conductor.conduct`): the second target waits, then adopts the IR the first certified,
     instead of deriving a second IR that leaves one target's chain standing on a stale one. A
@@ -1670,7 +1671,7 @@ def _exclusive_claim(repo_root: Path, kind: str, key: str, *,
     `orchestration_agent_run_id`, sharing one `workspace/tmp/<arid>` that either one's
     cleanup then deletes;
     `kind="compile"` (taken by the conductor, blocking, issue #374) serializes one node's
-    Compile across the targets it is run for, whose IR is target-free.
+    TestContract across the targets it is run for, whose IR is target-free.
 
     **THIS IS THE CONCURRENCY GATE, not a strengthener of one.** Issue #177's PR-3 deleted the
     driver-liveness probe that used to stand behind it — the probe read a recorded pid through
@@ -2213,7 +2214,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "until_phase",
         nargs="?",
         help=(
-            "Final phase to execute (compile/generate/build/validate). "
+            "Final phase to execute (compile/test_contract/generate/build/validate). "
             "Optional with --resume (recovered from the resumed orchestration)."
         ),
     )
@@ -2271,7 +2272,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
             "Before running the target, resolve its transitive dependency closure "
             "(deps.yaml + spec_catalog.yaml) and run each not-yet-ready dependency "
             "node's workflow bottom-up (dependency order), one orchestration per "
-            "node. Dependency nodes run to Compile when the target ends at compile, "
+            "node. Dependency nodes run to Compile when the target ends at compile or "
+            "test_contract, "
             "else to Validate (matching compile / execution readiness). Already-ready "
             "dependencies are skipped. On --resume the closure is re-derived and "
             "continued automatically from the recorded invocation (no need to re-pass "
@@ -2308,7 +2310,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         metavar="PHASE[,PHASE]",
         help=(
             "Run the named phase(s) of the TARGET node even when they are certified "
-            "(compile, generate, build, validate; comma-separated). The certified output is "
+            "(compile, test_contract, generate, build, validate; comma-separated). The certified output is "
             "left in place and stays eligible; the new attempt, once it passes, is the "
             "selected output, and every later phase re-derives exactly when its key moved "
             "(the forced phase's output changed) and skips when it did not. Dependencies of a "
@@ -2535,7 +2537,7 @@ def _run_main(
 
     # Redirect THIS host interpreter's bytecode cache out of the repo SOURCE tree, as early as
     # repo_root allows, so every module imported from here on (notably the conductor's
-    # lazy tools.build_runtime during compile.static / generate.gate)
+    # lazy tools.build_runtime during test_contract.static / generate.gate)
     # compiles into workspace/.pycache/ instead of tools/__pycache__/ etc. Those in-repo
     # writes used to land in a child window's FS-diff and be misattributed as an
     # unauthorized write (issue #171 PR-2 deleted that diff); what they still are is bytecode
@@ -2704,7 +2706,7 @@ def _run_main(
         # All three closure fields are co-written by _build_invocation_record, so
         # require all three: if any is missing (corrupt/partial block), fall back to
         # single-node resume rather than driving the closure with a wrong until_phase
-        # (the recovered dep until_phase, e.g. Compile, is NOT the target's).
+        # (the recovered dep until_phase, e.g. TestContract, is NOT the target's).
         if (
             closure_id_recovered
             and closure_target_recovered
@@ -2931,7 +2933,7 @@ def _run_main(
     # miss malformed JSON, invalid regex, and structural-classifier failures.
     #
     # Kept on a measurement (issue #705, X7): without it a damaged copy is not found before
-    # `Compile.generate`'s first leaf turn has started, which is billed.
+    # `TestContract.generate`'s first leaf turn has started, which is billed.
     required_schema = FRAMEWORK_ROOT / "spec" / "schema" / "ir" / "shape_expr.schema.json"
     try:
         from tools.validate_pipeline_semantics import (
@@ -3025,17 +3027,17 @@ def _run_main(
         return 2
     # The parallel backend's compiler wrapper resolves; whether it is the one this backend's
     # nodes can be built with is asked next (issue #316), still before anything is billed.
+    from tools.derivation import TARGET_FREE_STEPS
     from tools.host_prerequisites import parallel_toolchain_problems
+    from tools.target_profile import NON_EXECUTING_PHASES
 
     # The launch half is asked of a run that starts the binary under the launcher: one that
     # reaches `Validate`, or drives a dependency there — a `--with-deps` run, or the resume of
     # one (`resume_is_closure`, which takes no `--with-deps`), drives every member to
-    # `Validate` unless it stops at `Compile` (`_run_with_dependency_closure`).
-    from tools.target_profile import NON_EXECUTING_PHASES
-
+    # `Validate` unless it stops at `Compile` or `TestContract` (`_run_with_dependency_closure`).
     phase = str(until_phase or "").strip().lower()
     drives_closure = bool(getattr(args, "with_deps", False)) or resume_is_closure
-    launches = phase not in NON_EXECUTING_PHASES or (drives_closure and phase != "compile")
+    launches = phase not in NON_EXECUTING_PHASES or (drives_closure and phase not in TARGET_FREE_STEPS)
     toolchain_problems = parallel_toolchain_problems(
         _host_probe_selection(target_profile), launches=launches, ranks=target_profile.ranks)
     if toolchain_problems:
@@ -3071,8 +3073,8 @@ def _run_main(
     base_env["SPEC2SCIENCE_WORKFLOW_MODE"] = "1"
     base_env["SPEC2SCIENCE_WORKFLOW_EXEC_MODE"] = workflow_mode
     # Warm-resume minor-fix repairs are ALWAYS active (claude only; no env gate): a
-    # generate.gate / compile.static finding (and the build->generate reuse
-    # repairs) re-run the phase's producer substep (generate.generate / compile.generate) by
+    # generate.gate / test_contract.static finding (and the build->generate reuse
+    # repairs) re-run the phase's producer substep (generate.generate / test_contract.generate) by
     # resuming the prior leaf's session with context intact, instead of a cold restart —
     # avoiding the cold-start re-read cost. `restart` repairs stay cold (anchoring avoidance).
     # The conductor falls back to a cold launch if the producer session transcript is gone.
@@ -4818,10 +4820,10 @@ def _private_suite_verdict(repo_root: Path, spec_ref: str,
     (`workflow_conductor.private_suite_unconfined`), else `private_suite_invalid` when the
     declaration does not load, else None. Confinement is asked first (issue #813): on an
     unconfined target no declaration can be scored, so a load finding would point the
-    operator at a fix that only leads to `private_suite_unconfined` after Compile is billed.
+    operator at a fix that only leads to `private_suite_unconfined` after TestContract is billed.
     What needs the IR — the suite's check against it and its calibration — is asked right
-    after Compile (`Conductor._private_suite_calibration_stop`). Breakage without it: either
-    refusal would be reported only after Compile is billed."""
+    after TestContract (`Conductor._private_suite_calibration_stop`). Breakage without it: either
+    refusal would be reported only after TestContract is billed."""
     from tools import private_suite
     from tools.workflow_conductor import private_suite_unconfined
     if (target_profile is None or _normalize_phase(until_phase).lower() != "validate"
@@ -4846,14 +4848,14 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
     """Whether the external libraries `spec_ref`'s closure declares can be used by a run for
     `target_profile` (issue #644), decided before any phase from the declarations, the target
     and the operator's `sites.yaml` alone — no leaf runs before it, and no leaf output is among
-    its inputs. None when the run stops at Compile (target-free), when no target is resolved,
+    its inputs. None when the run stops at TestContract (target-free), when no target is resolved,
     when the closure declares no library, or when every library resolves.
 
     Otherwise an event: `status: "library_unavailable"` (the library is for another language,
     `library_language_mismatch`, or the site does not list it, `library_not_at_site`), or
     `status: "fail"` for a spec-input or configuration defect the run is refused on (exit 2):
     a declaration that is missing or malformed (`library_declaration_invalid`, on every run,
-    a Compile-only one included), a
+    a TestContract-only one included), a
     remote site (`library_at_remote_site`), a compiler without the library capabilities
     (`library_capability_missing`), a site entry whose files do not resolve
     (`site_library_unresolved`), an unreadable `sites.yaml`, or a host without the programs
@@ -4870,12 +4872,13 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
     from tools.execution_sites import SitesConfigError
     ordered, error = _resolve_dependency_closure(repo_root, spec_ref, target_profile)
     if error is not None:
-        # The declarations are a spec-input bound, refused on every run, a Compile-only one
+        # The declarations are a spec-input bound, refused on every run, a TestContract-only one
         # included; any other closure defect is left to the gates that report it.
         if error.get("reason") == "library_declaration_invalid":
             return {"status": "fail", **error, "spec_ref": spec_ref}
         return None
-    if target_profile is None or _normalize_phase(until_phase).lower() == "compile":
+    from tools.derivation import TARGET_FREE_STEPS
+    if target_profile is None or _normalize_phase(until_phase).lower() in TARGET_FREE_STEPS:
         return None
     try:
         ids = xl.closure_library_ids(repo_root, spec_ref, [n["spec_ref"] for n in ordered])
@@ -4885,9 +4888,9 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
                 "spec_ref": spec_ref}
     # The oracles (issue #680), each where the target's language is its own: a member with an
     # oracle cannot be certified without it, and a node cannot be certified without its members.
-    # A closure member's is read by every run past Compile, since its members are driven to
+    # A closure member's is read by every run past TestContract, since its members are driven to
     # Validate (`_required_dependency_stages`) and their Build keys carry it; the node's own only
-    # by a run that reaches Build, since no Compile or Generate key carries it.
+    # by a run that reaches Build, since no TestContract or Generate key carries it.
     from tools.target_profile import NON_BUILDING_PHASES
     language = str(target_profile.toolchain["language"])
     reaches_build = _normalize_phase(until_phase).lower() not in NON_BUILDING_PHASES
@@ -4903,7 +4906,7 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
     if oracles:
         # An oracle is built and run at the local site only, whatever it links. Breakage
         # without it: the run would stop at Build (which builds the oracle, issue #680) after
-        # Compile and Generate were billed. `_sites_rejection` has
+        # TestContract and Generate were billed. `_sites_rejection` has
         # already loaded this sites.yaml, so it does not raise here.
         site = xl.site_for_target(repo_root, target_profile.target_id)
         if not site.is_local:
@@ -4955,10 +4958,16 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
     return None
 
 
+def _dependency_until_phase(until_phase: str) -> str:
+    """The phase a closure member is run to for a target that ends at `until_phase`: a target
+    that stops before Generate reads its dependencies' interfaces alone."""
+    return "Compile" if until_phase in ("Compile", "Test_contract") else "Validate"
+
+
 def _required_dependency_stages(dep_until_phase: str) -> list[str]:
     """The readiness a closure member must reach for the closure's `dep_until_phase`:
-    Compile-only when the target stops at Compile, else full execution readiness."""
-    return ["ir_ref"] if dep_until_phase == "Compile" else ["ir_ref", "pipeline_ref", "aggregate_verdict"]
+    Compile-only when the target stops before Generate, else full execution readiness."""
+    return ["interface_ref"] if dep_until_phase == "Compile" else ["interface_ref", "pipeline_ref", "aggregate_verdict"]
 
 
 def _target_resume_rejection(
@@ -5093,7 +5102,7 @@ def _run_closure_member(
     # that does run would run to its old phase. The sequential loop refreshes both the
     # same way (`until_phase=dep_until_phase`, `closure_until_phase=until_phase`). Found
     # by round 1 of the review.
-    until_phase = "Compile" if closure_until_phase == "Compile" else "Validate"
+    until_phase = _dependency_until_phase(closure_until_phase)
     with contextlib.ExitStack() as claim:
         if not resume_mode:
             # Blocking: the only False this can yield is the degraded-host arms' "proceed"
@@ -5722,8 +5731,8 @@ def _run_with_dependency_closure(
         return 2
 
     # Dependency depth follows the target: Compile-only readiness when the
-    # target stops at Compile, else full execution readiness (Build+Validate).
-    dep_until_phase = "Compile" if until_phase == "Compile" else "Validate"
+    # target stops before Generate, else full execution readiness (Build+Validate).
+    dep_until_phase = _dependency_until_phase(until_phase)
     required_stages = _required_dependency_stages(dep_until_phase)
 
     # This driver's identity, so the per-node cold-start guard below can tell the

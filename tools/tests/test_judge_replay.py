@@ -289,7 +289,7 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
     def test_a_repeated_replay_appends_one_row_per_repetition(self) -> None:
         """Issue #544: a `--repeat 2` replay appends two rows to `replay_result.jsonl`, one JSON
         document per line, and every `*.json` it leaves is one document. (Under the `.json` name
-        the file was two JSON documents, which the whole-workspace scan of Compile.static and
+        the file was two JSON documents, which the whole-workspace scan of TestContract.static and
         Generate.gate refused; that scan went with issue #746.)"""
         rc, out = self._main("--repeat", "2")
         self.assertEqual(rc, 0, out)
@@ -827,7 +827,7 @@ class SourceRefusalTests(unittest.TestCase):
 
     def test_only_a_judging_pair_with_its_current_context_is_replayed(self) -> None:
         # The two verify pairs are the judging pairs since issue #724 PR-2 deleted the third.
-        self.assertEqual(jr.JUDGING_PAIRS, (("compile", "verify"), ("generate", "verify")))
+        self.assertEqual(jr.JUDGING_PAIRS, (("test_contract", "verify"), ("generate", "verify")))
         jr.check_source(self._source())
         jr.check_source(self._source(leaf_mode="workshop"))
         # A record of the retired pure leaf is admitted on the same checks (issue #534 PR-J4-b).

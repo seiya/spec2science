@@ -184,7 +184,7 @@ def _times_out_after(name: str, doc):
 
 
 class _Base(unittest.TestCase):
-    PHASE = "compile"
+    PHASE = "test_contract"
     SUBSTEP = "verify"
     OUTPUT = "verdict.json"
     #: What the provider-specific parts of a launch are on this class's entry: the provider,
@@ -230,7 +230,7 @@ class _Base(unittest.TestCase):
 
     def attempt_meta(self) -> dict:
         return json.loads((self.repo / self.refs.ir_ref
-                           / "compile_verify_meta.json").read_text())
+                           / "test_contract_verify_meta.json").read_text())
 
     def assert_projected_pass(self) -> None:
         meta = json.loads((self.repo / self.refs.ir_ref / "ir_meta.json").read_text())
@@ -372,7 +372,7 @@ class CompileVerifyTests(_Base):
     def test_the_tree_holds_every_context_document_under_its_seed_name(self) -> None:
         self.run_substep()
         tree = self.paths("child-1").tree
-        context = self.c._build_leaf_compile_verify_context(self.refs)
+        context = self.c._build_leaf_test_contract_verify_context(self.refs)
         for key, name in self.seeds().items():
             with self.subTest(key=key):
                 self.assertEqual((tree / name).read_text(), _terminated(
@@ -985,7 +985,7 @@ class _CodexCutReadRows:
         through `classify_failure`."""
         prior = [wc.SubstepOutcome("x", "pass", [])] * 2
         decision = self.c.classify_failure(self.refs, self.PHASE, [*prior, outcome])
-        prefix = (wc.COMPILE_VERDICT_REASON_PREFIX if self.PHASE == "compile"
+        prefix = (wc.TEST_CONTRACT_VERDICT_REASON_PREFIX if self.PHASE == "test_contract"
                   else wc.GENERATE_VERDICT_REASON_PREFIX)
         self.assertEqual((decision.action, decision.target_phase, decision.repair_strategy,
                           decision.reason),
@@ -1110,7 +1110,7 @@ class _CodexCutReadRows:
 
 
 class CodexCompileVerifyTests(_CodexCutReadRows, CompileVerifyTests):
-    """Every `compile.verify` row, and the cut-read rows, on a `codex_cli` reading entry."""
+    """Every `test_contract.verify` row, and the cut-read rows, on a `codex_cli` reading entry."""
 
 
 class CodexGenerateVerifyTests(_CodexCutReadRows, GenerateVerifyTests):
@@ -1277,7 +1277,7 @@ class JsonSeedLayoutTests(unittest.TestCase):
         repo = Path(tmp.name)
         c = _PureFakeConductor(repo_root=repo, orchestration_id=_ORCH,
                                orchestration_agent_run_id="orch",
-                               llm_config=_config(repo, "compile", "verify"), env={})
+                               llm_config=_config(repo, "test_contract", "verify"), env={})
         doc = {"per_case": {f"case_{i:03d}": {"metrics": {"x": i * 0.5, "ok": True}}
                             for i in range(3000)}}
         one_line = json.dumps(doc, separators=(",", ":"))
@@ -1337,7 +1337,7 @@ class JsonSeedLayoutTests(unittest.TestCase):
 class LaunchShapeTests(unittest.TestCase):
     """The argv and the recorded setting surface of a reading launch."""
 
-    def _conductor(self, phase: str = "compile", substep: str = "verify") -> wc.Conductor:
+    def _conductor(self, phase: str = "test_contract", substep: str = "verify") -> wc.Conductor:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         repo = Path(tmp.name)
@@ -1347,7 +1347,7 @@ class LaunchShapeTests(unittest.TestCase):
 
     def test_a_reading_argv_carries_no_endpoint_and_no_wrapper_grant(self) -> None:
         c = self._conductor()
-        entry = c.entry_for("compile", "verify")
+        entry = c.entry_for("test_contract", "verify")
         argv = c.leaf_command(entry, session_id="a", reading=True)
         self.assertNotIn("--mcp-config", argv)
         self.assertNotIn("--allowedTools", argv)
@@ -1358,7 +1358,7 @@ class LaunchShapeTests(unittest.TestCase):
 
     def test_the_kind_and_the_endpoint_must_agree(self) -> None:
         c = self._conductor()
-        entry = c.entry_for("compile", "verify")
+        entry = c.entry_for("test_contract", "verify")
         mcp = leaf_contract.workshop_mcp_config_json("http://127.0.0.1:5/mcp")
         with self.assertRaises(ValueError):
             c.leaf_command(entry, session_id="a", reading=True, mcp_config_json=mcp)
@@ -1367,31 +1367,31 @@ class LaunchShapeTests(unittest.TestCase):
 
     def test_the_recorded_surface_of_a_reading_launch_names_no_endpoint(self) -> None:
         c = self._conductor()
-        entry = c.entry_for("compile", "verify")
+        entry = c.entry_for("test_contract", "verify")
         surface = c._launch_setting_surface(
-            "a", {"step": "compile", "substep": "verify"}, entry)
+            "a", {"step": "test_contract", "substep": "verify"}, entry)
         self.assertEqual(surface, {"claude_tools": ["Read,Write,Edit,Glob,Grep"]})
 
     def _codex_conductor(self) -> wc.Conductor:
-        """Codex on `compile.verify` as a reading workshop entry (step 3 PR-J2)."""
+        """Codex on `test_contract.verify` as a reading workshop entry (step 3 PR-J2)."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         repo = Path(tmp.name)
         return _PureFakeConductor(repo_root=repo, orchestration_id=_ORCH,
                                   orchestration_agent_run_id="orch",
-                                  llm_config=_codex_config(repo, "compile", "verify"), env={})
+                                  llm_config=_codex_config(repo, "test_contract", "verify"), env={})
 
     def test_the_recorded_surface_of_a_codex_reading_launch_names_no_endpoint(self) -> None:
         c = self._codex_conductor()
         surface = c._launch_setting_surface(
-            "a", {"step": "compile", "substep": "verify"}, c.entry_for("compile", "verify"))
+            "a", {"step": "test_contract", "substep": "verify"}, c.entry_for("test_contract", "verify"))
         self.assertEqual(surface, {})
 
     def test_a_codex_reading_argv_is_shaped_without_the_wrapper(self) -> None:
         """The codex reading argv (the lineage a codex judging entry launches) names no
         wrapper server and no approval for its tools, cold and on resume."""
         c = self._codex_conductor()
-        entry = c.entry_for("compile", "verify")
+        entry = c.entry_for("test_contract", "verify")
         for resume in (None, "thread-1"):
             with self.subTest(resume=resume):
                 argv = c.leaf_command(entry, resume_session_id=resume, reading=True)
@@ -1433,7 +1433,7 @@ class RenderTests(unittest.TestCase):
         req.update(extra)
         return req
 
-    PAIRS = (("compile", "verify", ""), ("generate", "verify", ""),
+    PAIRS = (("test_contract", "verify", ""), ("generate", "verify", ""),
              ("generate", "verify", "harness"))
 
     #: The claude paging rule, which the reading templates do not carry since `workshop-5`:
@@ -1476,7 +1476,7 @@ class RenderTests(unittest.TestCase):
         normalize it (issue #548): this pins the premise that every workshop template,
         producing and reading, the three repair templates included, on every provider, renders
         a text ending in `\n`."""
-        pairs = (("compile", "generate", ""), ("generate", "generate", ""),
+        pairs = (("test_contract", "generate", ""), ("generate", "generate", ""),
                  ("generate", "generate", "harness"), *self.PAIRS)
         repair = {"repair_strategy": "reuse", "repair_findings": "bad shape",
                   "repair_target_agent_run_id": "ar_w"}
@@ -1498,7 +1498,7 @@ class RenderTests(unittest.TestCase):
                                      "workshop verdict repair"})
 
     def test_a_reading_request_on_a_provider_with_no_reader_row_is_refused(self) -> None:
-        req = self._request("compile", "verify", workshop_provider="codex_cli")
+        req = self._request("test_contract", "verify", workshop_provider="codex_cli")
         ort.prepare_launch_request_payload(dict(req))
         claude_only = {"claude_cli": leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["claude_cli"]}
         with (mock.patch.dict(leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT, claude_only,
@@ -1589,7 +1589,7 @@ class ReaderTemplateTests(unittest.TestCase):
     #: The reading kind's launch templates. (Their pure twins, and the row that held each to
     #: its twin's rules verbatim, went with the pure leaf in issue #534 PR-J4-b: there is no
     #: second copy of a rule left to drift from.)
-    _TEMPLATES = ("workshop_compile_verify.txt", "workshop_generate_verify.txt",
+    _TEMPLATES = ("workshop_test_contract_verify.txt", "workshop_generate_verify.txt",
                   "workshop_generate_verify_harness.txt", "workshop_escalate_diagnose.txt")
 
     def test_no_document_is_inlined(self) -> None:
@@ -1653,8 +1653,8 @@ class SeedNewlineTests(unittest.TestCase):
     read `src/`."""
 
     #: Every workshop spec `_workshop_seeds` seeds a lineage by: (phase, substep, shape).
-    SPECS = (("compile", "generate", ""), ("generate", "generate", ""),
-             ("generate", "generate", "harness"), ("compile", "verify", ""),
+    SPECS = (("test_contract", "generate", ""), ("generate", "generate", ""),
+             ("generate", "generate", "harness"), ("test_contract", "verify", ""),
              ("generate", "verify", ""), ("generate", "verify", "harness"))
     #: The host sources the fixture places: one unterminated `src/` file and an unterminated
     #: interface header, beside the runner `_write_node` stages.

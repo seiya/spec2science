@@ -4,7 +4,7 @@
 A spec's `spec_version` is written in `controlled_spec.md` §0, in `tests.md` §0
 (`spec_ref.spec_version`) and in `spec/registry/spec_catalog.yaml`; its `test_profile_version`
 in `tests.md` §0 and in the `controlled_spec.md` tests-reference sentence ("with
-`test_profile_version` of `X`", `docs/CONTROLLED_SPEC.md`). The Compile leaves are handed both
+`test_profile_version` of `X`", `docs/CONTROLLED_SPEC.md`). The TestContract leaves are handed both
 files, so a bump that reaches one and not the other hands them a contradiction. R4-d PR-2 bumped
 fifteen `tests.md` and first left all fifteen tests-reference sentences behind.
 """
@@ -66,7 +66,7 @@ def profile_selection_on_non_adopters(entries: list[dict], root: Path) -> list[s
     The key is declared exactly when the node adopts a profile (the phase_01 schema block,
     issue #358); a node whose `deps.yaml` `dependencies.profiles` is empty declares none, so
     its `tests.md` has no reason to name it — the harness `tests.md` did, and gave the key a
-    second, runtime meaning a Compile.verify then graded against."""
+    second, runtime meaning a TestContract.verify then graded against."""
     out: list[str] = []
     for e in entries:
         tp, dp = e.get("tests_path"), e.get("deps_path")
@@ -139,7 +139,7 @@ _RETIRED_TEST_TOKENS = ("pass_when", "required_raw_variables", "diagnostics.json
 _RETIRED_CHECK_REF = re.compile(r"\bchecks\.\S")
 _OPERATION_ID_LINE = re.compile(r"^\s*-\s*`?operation_id`?\s*:\s*`?([A-Za-z0-9_]+)`?")
 #: A logical `out` of a procedure that is state a test judges, never the guard result: the
-#: saturation adjustment's `converged` (`docs/workflow/phases/phase_01_compile_ir_schema.md`, gate (d)).
+#: saturation adjustment's `converged` (`docs/workflow/phases/phase_01_test_contract_ir_schema.md`, gate (d)).
 _NON_RESULT_FLAGS = frozenset({"converged"})
 
 
@@ -160,12 +160,12 @@ def _section_51_results(controlled_spec: str) -> dict[str, list[str]]:
 
 
 def flag_rule_findings(sid: str, controlled_spec: str, tests_path: Path) -> list[str]:
-    """`docs/TESTS.md` requirement 9 and §Description format, the names the Compile gate requires
+    """`docs/TESTS.md` requirement 9 and §Description format, the names the TestContract gate requires
     on a `quantities` line, over a physics node's own documents (a harness has no `drive`): a
     `pass` test of a node with no time loop lists the result of its `operation_id`; a `pass` test
     of a time-marching node lists `run.n_step`, and the `__init` result when one is published;
     no test lists the retired `input_guard`. The gate refuses these only after a billed
-    `Compile.generate`. This reads names, not what the prose judges."""
+    `TestContract.generate`. This reads names, not what the prose judges."""
     results = _section_51_results(controlled_spec)
     tests = tests_path.read_text(encoding="utf-8")
     parsed = _parse_test_quantities_from_tests_md(tests_path)
@@ -192,7 +192,7 @@ def flag_rule_findings(sid: str, controlled_spec: str, tests_path: Path) -> list
 
 
 def suites_unmigrated(entries: list[dict], root: Path) -> list[str]:
-    """Every `tests.md` naming a retired token, or that the Compile gate refuses: a test with no
+    """Every `tests.md` naming a retired token, or that the TestContract gate refuses: a test with no
     `quantities` line, with two, or with a non-name entry; and a suite whose CATALOG `spec_kind` is `problem` with no `history:` line
     (a problem runs a time loop, issue #589 gate (m); a component's line — rk4's — is admitted and
     pinned by gate (m) alone). The gate refuses those only after the leaf has spent its cost. This
@@ -356,7 +356,7 @@ class SpecCorpusVersionTest(unittest.TestCase):
 
     def test_each_physics_node_has_a_transcription(self) -> None:
         """Issue #589 PR-3: `data/drive_ir/pr3_evidence/ir/` holds one hand-written IR per physics
-        node — exactly those — and a `test_transcription_compile_static_accepts_<spec_id>` row
+        node — exactly those — and a `test_transcription_test_contract_static_accepts_<spec_id>` row
         is generated for each, so the rows cover every physics node and nothing else. The SCALE
         fixture's three nodes keep theirs under its own `ir/` (issue #705 PR-3)."""
         physics = {e["spec_id"] for e in self._entries()
@@ -372,7 +372,7 @@ class SpecCorpusVersionTest(unittest.TestCase):
         read: dict[str, str] = {}
         for name in dir(type(self)):
             if name.startswith(_TRANSCRIPTION_ROW):
-                with mock.patch.object(type(self), "_transcription_compile_static_accepts",
+                with mock.patch.object(type(self), "_transcription_test_contract_static_accepts",
                                        lambda _self, spec_id, n=name: read.setdefault(n, spec_id)):
                     getattr(self, name)()
         self.assertEqual({n.removeprefix(_TRANSCRIPTION_ROW): v for n, v in read.items()},
@@ -382,7 +382,7 @@ class SpecCorpusVersionTest(unittest.TestCase):
         """System tier PR-S2: tests.md 5-5 of `shallow_water2d_rotating` carries its two band
         tables as `build_ir.band_tables` renders them from `bands.yaml`, which `calibrate.py
         --write` writes and the bench reads. A recalibration that moves a band without the table
-        regenerated (or a hand edit of either) is red here: the Compile leaf reads tests.md, the
+        regenerated (or a hand edit of either) is red here: the TestContract leaf reads tests.md, the
         bench reads bands.yaml, and nothing else compares the two."""
         import importlib.util
         evidence = Path(__file__).parent / "data/drive_ir/system_tier_evidence"
@@ -418,7 +418,7 @@ class SpecCorpusVersionTest(unittest.TestCase):
         `shallow_water2d_channel_subcycled` names composite cases and carries, cell for cell, the
         member's row of the member case each of them equals (`build_ir.CASES`), and its order
         table is, row for row, the member's `chan_tc4_ref` order rows. The bench reads the bands
-        from the member's IR and the Compile leaf reads them from this document: a member band or
+        from the member's IR and the TestContract leaf reads them from this document: a member band or
         order bound moved without these tables (or these tables edited by hand) is red here. The
         scalar bounds of 5-5's bullets (the pairs, the symmetry residuals, the decay band, the
         extrema) are not compared: nothing checks them against the IR but the bench's run."""
@@ -461,10 +461,10 @@ class SpecCorpusVersionTest(unittest.TestCase):
         self.assertEqual(mine_orders,
                          orders(root / f"{build_ir.MEMBER}/tests.md", "`chan_tc4_ref`, "))
 
-    def _transcription_compile_static_accepts(self, spec_id: str) -> None:
-        """`Compile.static` reads the node's hand-written IR against the real `tests.md` (the
+    def _transcription_test_contract_static_accepts(self, spec_id: str) -> None:
+        """`TestContract.static` reads the node's hand-written IR against the real `tests.md` (the
         quantities and outcome lines, the history line, the host's case evaluation). A `tests.md`
-        change that moves those reddens this row: update the transcription, or a billed `Compile`
+        change that moves those reddens this row: update the transcription, or a billed `TestContract`
         finds out instead. This says the document can be transcribed, not that a leaf will.
 
         One row per node rather than one loop over all of them: the validator takes about 1-30 s
@@ -473,7 +473,7 @@ class SpecCorpusVersionTest(unittest.TestCase):
         import json
         import tempfile
 
-        from tools.validate_pipeline_semantics import validate_compile_ir_dir
+        from tools.validate_pipeline_semantics import validate_test_contract_ir_dir
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as proj:
             if (_PR3_EVIDENCE / f"{spec_id}.yaml").exists():
                 evidence, root = _PR3_EVIDENCE, SAMPLE_ROOT
@@ -493,7 +493,7 @@ class SpecCorpusVersionTest(unittest.TestCase):
             (ir_dir / "ir_meta.json").write_text(json.dumps({
                 "attempt_count": 1, "verification_status": "pass",
                 "last_fail_reason": None, "debug_mode": False, "context_isolated": True}))
-            self.assertEqual(validate_compile_ir_dir(root, ir_dir), [])
+            self.assertEqual(validate_test_contract_ir_dir(root, ir_dir), [])
 
     def test_each_declared_axis_set_distributes_a_pass_case(self) -> None:
         """Issue #610 (B6, §10 approval (a)): for every bench IR whose `distribute:` line
@@ -624,8 +624,8 @@ _SCALE_EVIDENCE = SCALE_FIXTURE_ROOT / "ir"
 
 def _scale_project_with_sample_targets(root: Path) -> Path:
     """A Project at ``root``: the SCALE fixture's nodes and library declarations beside the
-    sample's target profiles and harnesses, with one catalog of both. `Compile.static` renders a
-    runner for every target the root declares (`_compile_render_targets`), and the fixture
+    sample's target profiles and harnesses, with one catalog of both. `TestContract.static` renders a
+    runner for every target the root declares (`_test_contract_render_targets`), and the fixture
     declares none, so a transcription row run at the fixture root alone renders nothing; at
     this root it renders for the sample's five targets, as it did while the nodes were the
     sample's (issue #705 PR-3)."""
@@ -639,13 +639,13 @@ def _scale_project_with_sample_targets(root: Path) -> Path:
     (root / "spec/registry/spec_catalog.yaml").write_text(yaml.safe_dump(catalog))
     return root
 
-_TRANSCRIPTION_ROW = "test_transcription_compile_static_accepts_"
+_TRANSCRIPTION_ROW = "test_transcription_test_contract_static_accepts_"
 
 def _transcription_row(spec_id: str):
     """The row for one node: a function of `spec_id` rather than a lambda in the loop, so the
     row does not close over the loop variable."""
     def row(self) -> None:
-        self._transcription_compile_static_accepts(spec_id)
+        self._transcription_test_contract_static_accepts(spec_id)
     return row
 
 

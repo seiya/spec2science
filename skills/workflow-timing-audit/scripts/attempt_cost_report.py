@@ -40,7 +40,7 @@ no readable request, or none carrying it, is the substep's own. Across the issue
 
 CAUSE: a retry is attributed to the most recent non-`pass` substep row of the same node in the
 same segment that precedes it -- the proximate failure that sent the run back, not necessarily
-the root. The deterministic substeps (`compile.static`, `generate.gate`, ...) are counted here
+the root. The deterministic substeps (`test_contract.static`, `generate.gate`, ...) are counted here
 as causes even though they carry no usage of their own.
 
 CUMULATIVE ROWS: a claude leaf's recorded usage comes from the result envelope's `modelUsage`

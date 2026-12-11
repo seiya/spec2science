@@ -37,17 +37,17 @@ document slice needs the same argument made for it — that the host pastes it i
 and that the leaf's decision depends on it — not this precedent alone.
 
 DELIBERATELY NOT PINNED, and this is a REFUSAL rather than an omission: the documents the Z1
-compile pair inlines IN FULL (`docs/workflow/phases/phase_01_compile.md`, which issue #750 PR-3
+test_contract pair inlines IN FULL (`docs/workflow/phases/phase_01_test_contract.md`, which issue #750 PR-3
 split into four parts — the producer is seeded all four, the reviewer
-`phase_01_compile_ir_schema.md` and `phase_01_compile_verify.md`; they are pinned under
-`COMPILE_INLINED_DOCUMENTS_VERSION` by `test_derivation_transformation_drift.py`; the two
+`phase_01_test_contract_ir_schema.md` and `phase_01_test_contract_verify.md`; they are pinned under
+`TEST_CONTRACT_INLINED_DOCUMENTS_VERSION` by `test_derivation_transformation_drift.py`; the two
 `docs/examples/spec_ir_algorithm*` files were members until issue #737 deleted them with the IR
 `algorithm` section, and `spec/schema/ir/impl_defaults.schema.json` the fourth until R4-a PR-3,
 issue #284, deleted it with the `impl_defaults` section). They meet
 the "host pastes it into the leaf's prompt" half of the bar above and fail the "stable" half:
-`phase_01_compile.md` has taken 61 commits over 30 distinct days all-time, 43 of them over 16
+`phase_01_test_contract.md` has taken 61 commits over 30 distinct days all-time, 43 of them over 16
 days in the seven weeks to 2026-09-07 — measured at `04a7b75` with
-`git log --oneline -- docs/workflow/phases/phase_01_compile.md | wc -l` and the same log with
+`git log --oneline -- docs/workflow/phases/phase_01_test_contract.md | wc -l` and the same log with
 `--date=short --format=%ad | sort -u | wc -l`, the second run again with
 `--since=2026-07-19 --until=2026-09-08`. (An earlier version of this sentence said 59 commits
 over 12 days. That figure was carried in from the planning session rather than re-measured here,
@@ -60,10 +60,10 @@ also refused a `--resume` across it, in the launch-record audit.) Editing a phas
 then break the generate side's exemplar selection. Those documents are treated as the leaf's INPUT DATA — the same
 category as `controlled_spec.md` and `tests.md`, which are inlined and unpinned for the same
 reason — not as its contract. The known cost is stated rather than argued away: an edit to the
-phase document DOES change what a compile leaf is told, and this pin will not see it.
+phase document DOES change what a test_contract leaf is told, and this pin will not see it.
 
 The narrower alternative was raised and declined at PR time: `#### Severity of a finding` (in
-`phase_01_compile.md` then, in `phase_01_compile_verify.md` since issue #750 PR-3) sits under the same anchors `_generate_verify_severity_rubric_section`
+`phase_01_test_contract.md` then, in `phase_01_test_contract_verify.md` since issue #750 PR-3) sits under the same anchors `_generate_verify_severity_rubric_section`
 matches in `phase_02_generate.md`, so that ONE subsection could be sliced and hashed the way the
 generate rubric is (issue #143's precedent — the reviewer's `issue_severity` decides routing).
 The operator chose the whole-document, unhashed disposition for PR-1 (issue #168). If a review
@@ -113,8 +113,8 @@ from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
 #: tuple with the directory, so a template added without joining the pin is a red row.
 _TEMPLATE_FILES = (
     "workshop_bundle_repair.txt",
-    "workshop_compile_generate.txt",
-    "workshop_compile_verify.txt",
+    "workshop_test_contract_generate.txt",
+    "workshop_test_contract_verify.txt",
     "workshop_escalate_diagnose.txt",
     "workshop_generate_generate.txt",
     "workshop_generate_generate_harness.txt",
@@ -1291,6 +1291,10 @@ PINNED: dict[str, str] = {
     # shipped with at 61b1391c:
     "leaf-122@61b1391c": "066cfabae616c97b70f89e9ecbb0993139404fafd4f5face045e033b25ec0116",
     "leaf-122": "29644f14dd5dbbc5a9bf19d13ae77472e9cacfed5ff7b3bf3d9258779add4a67",
+    # leaf-123 (issue #816, W-1): `test_contract.generate` authors the contract sections alone and
+    # has a shell in place of `run_script`; both its leaves are seeded `interface.yaml` and told
+    # of derived tests.
+    "leaf-123": "34fe8235fb7b19dbd6daecbf97bab3328a2520b5e910a5959dc5f9a7c3c3d5b6",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1319,6 +1323,9 @@ PINNED_READER: dict[str, str] = {
     # `phase_01_compile_ir_schema.md`, and says the gates' checks are in a part it is not seeded.
     "compile-verify-9@61b1391c": "821d47d73a75adb229ac867418ca7f320ea521b74dac709fd3a4c4805292c9f5",
     "compile-verify-9": "273d0da0321325cd71e058ccaefd1776287dcb87184097f0a362e498a862ff41",
+    # compile-verify-10 (issue #816, W-1): the interface sections are the host's, and a derived
+    # test is under review.
+    "compile-verify-10": "7abc229299d52ee4898b261fd65879e7ed78c7c38220607a80ba137b49fd9d49",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
@@ -1455,6 +1462,8 @@ PINNED_READER: dict[str, str] = {
     # element count is no stated-refusal finding.
     "harness:generate-verify-harness-21@61b1391c": "8caed7104022cdd9e0a2273cdcfdf0abc573ccc61570f8f12347afe6b6208763",
     "harness:generate-verify-harness-21": "1de16de0d8f53f7976faa7092b1781b436f00f12189e9314cfaeb8bc5091c513",
+    # generate-verify-harness-22 (issue #816, W-1): a phase's name in the runner-output contract.
+    "harness:generate-verify-harness-22": "519b508ef08d8d946d8964ef519e77a3f1ae22ef5f676c7af24acb8e8340bb4d",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",
@@ -1476,7 +1485,7 @@ PINNED_READER: dict[str, str] = {
     # The `validate-judge-*` entries are history since issue #724 PR-2 deleted `validate.judge`
     # and its constant: no reader set names them, and they stay for the uniqueness check.
 }
-_READER_CONSTANTS = {"compile": "COMPILE_VERIFY_CONTRACT_VERSION",
+_READER_CONSTANTS = {"test_contract": "TEST_CONTRACT_VERIFY_CONTRACT_VERSION",
                      "generate": "GENERATE_VERIFY_CONTRACT_VERSION",
                      "generate.harness": "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION"}
 
@@ -1512,10 +1521,13 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # The two system prompts a workshop leaf runs under (`--system-prompt` on claude),
         # by kind.
         "system_prompts": {"producing": leaf_contract.WORKSHOP_SYSTEM_PROMPT,
+                           "producing_shell": leaf_contract.WORKSHOP_SHELL_SYSTEM_PROMPT,
                            "reading": leaf_contract.WORKSHOP_READER_SYSTEM_PROMPT},
         # The `<tool_surface>` rows, per provider and kind: the one sentence of a launch prompt
         # that differs by transport.
         "tool_surface_text": {"producing": leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT,
+                              "producing_shell":
+                                  leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT,
                               "reading": leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT},
         # A cut-read repair turn's `<repair_scope>` paragraph and the verdict repair's
         # instruction-slot tables: reading-leaf contract text that lives in the runtime.
@@ -1547,7 +1559,7 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # issue #724 PR-2.)
         #
         # This is the one document treated as a leaf CONTRACT rather than as leaf INPUT DATA
-        # (the disposition `phase_01_compile.md` and `controlled_spec.md` take above), and the
+        # (the disposition `phase_01_test_contract.md` and `controlled_spec.md` take above), and the
         # churn measurement is why: 11 commits over 8 distinct days all-time, 3 since
         # 2026-07-19 — measured at `ed36c77` with
         # `git log --oneline -- docs/workflow/RUNNER_OUTPUT_CONTRACT.md | wc -l`, the same log
@@ -1607,7 +1619,7 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
                        for detailed in (True, False)]
             for language in _prompt_languages()
         },
-        # The fixed text of the `compile.generate` dependency-surface catalog (the system tier's
+        # The fixed text of the `test_contract.generate` dependency-surface catalog (the system tier's
         # Part 1): the producer reads it in its `DEPENDENCIES.md` seed, rendered by
         # `_build_dependency_surface_facts` over a payload whose every varying field is this
         # tuple's constant, one entry per form the renderer has (resolved with names and an ABI
@@ -1628,15 +1640,15 @@ def _external_library_facts_render() -> str:
 
 
 def _dependency_surface_payload() -> dict[str, object]:
-    """A `compile.generate` payload driving each entry form `_build_dependency_surface_facts` has."""
-    return {"step": "compile", "substep": "generate", "dependency_surface": [
+    """A `test_contract.generate` payload driving each entry form `_build_dependency_surface_facts` has."""
+    return {"step": "test_contract", "substep": "generate", "dependency_surface": [
         {"node_key": "component/dep@0.1.0", "published_operations": ["dep__op"],
-         "source": "ir_public_api", "public_api": {
+         "source": "interface", "public_api": {
              "module_parameters": [{"name": "dp", "value": "float64"}],
              "signatures": [{"symbol": "dep__op", "signature": {
                  "kind": "subroutine", "name": "dep__op", "args": []}}]}},
         {"node_key": "problem/member@0.1.0", "published_operations": [],
-         "source": "ir_public_api", "public_api": {}},
+         "source": "interface", "public_api": {}},
         {"node_key": "component/gone@0.1.0", "published_operations": [], "source": "unresolved"},
     ]}
 
@@ -1690,7 +1702,7 @@ _EVERY_GENERATE_READER: frozenset[str] = frozenset({
     "external_library_facts_render",
 })
 READER_MEMBERS: dict[str, frozenset[str]] = {
-    "compile": _EVERY_READER | {"templates/workshop_compile_verify.txt"},
+    "test_contract": _EVERY_READER | {"templates/workshop_test_contract_verify.txt"},
     "generate": _EVERY_READER | _EVERY_GENERATE_READER | {
         "templates/workshop_generate_verify.txt",
     },
@@ -1705,13 +1717,15 @@ READER_MEMBERS: dict[str, frozenset[str]] = {
 }
 ADVISORY_MEMBERS: frozenset[str] = frozenset({
     "templates/workshop_bundle_repair.txt",
-    "templates/workshop_compile_generate.txt",
+    "templates/workshop_test_contract_generate.txt",
     "templates/workshop_escalate_diagnose.txt",
     "templates/workshop_generate_generate.txt",
     "templates/workshop_generate_generate_harness.txt",
     "templates/workshop_ir_repair.txt",
     "system_prompts/producing",
+    "system_prompts/producing_shell",
     "tool_surface_text/producing",
+    "tool_surface_text/producing_shell",
     "gate_guards_section",
     "exemplar_gate_drift_note",
     "dependency_surface_render",
@@ -1867,7 +1881,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
         """Done-when 3 at the pin: the whole digest moves, so a `leaf-N` is owed, and no reader
         digest does, so no certification is lost. A reader's own template is the control."""
         readers = {reader: _reader_digest(reader) for reader in READER_MEMBERS}
-        for relative in ("workshop_compile_generate.txt", "workshop_generate_generate.txt",
+        for relative in ("workshop_test_contract_generate.txt", "workshop_generate_generate.txt",
                          "workshop_escalate_diagnose.txt", "workshop_bundle_repair.txt",
                          "workshop_ir_repair.txt",
                          "backends/language/fortran/generate_generate.txt",
@@ -1885,7 +1899,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
             self.assertEqual(readers, {phase: _reader_digest(phase) for phase in readers})
         # Each reviewer's own text moves its reader alone (issue #750 O20).
         for relative, reader in (
-                ("workshop_compile_verify.txt", "compile"),
+                ("workshop_test_contract_verify.txt", "test_contract"),
                 ("workshop_generate_verify.txt", "generate"),
                 ("backends/language/fortran/generate_verify.txt", "generate"),
                 ("parallel_combination/generate_verify.txt", "generate"),
