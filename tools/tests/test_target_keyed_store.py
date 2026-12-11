@@ -96,7 +96,7 @@ class TargetKeyedCertificationTests(unittest.TestCase):
         """The plan's PR-2 verification row, through the CLI function the conductor calls."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._repo(tmp)
-            for step in ("test_contract", "generate", "build", "validate"):
+            for step in ("compile", "test_contract", "generate", "build", "validate"):
                 out = ort.check_phase_certified(
                     repo_root=repo, orchestration_id="o1", node_key=_NK, step=step,
                     record=False, target_id=FORTRAN_CPU.target_id)

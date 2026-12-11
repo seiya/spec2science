@@ -7080,7 +7080,7 @@ class PhaseCertificationTests(unittest.TestCase):
             repo = Path(tmp)
             self._preflight(repo)
             refs = self._certified(repo, through="validate")
-            for step in ("test_contract", "generate", "build", "validate"):
+            for step in ("compile", "test_contract", "generate", "build", "validate"):
                 ort.check_phase_certified(repo_root=repo, orchestration_id="o1",
                                           node_key=self._NK, step=step)
             log = [json.loads(x) for x in (
@@ -7088,6 +7088,7 @@ class PhaseCertificationTests(unittest.TestCase):
             ).read_text("utf-8").splitlines() if x.strip()]
             reasons = {e["step"]: e["reason"] for e in log if e.get("event") == "skip_certified"}
             self.assertEqual(reasons, {
+                "compile": f"certified:{refs['interface_ref']}",
                 "test_contract": f"certified:{refs['ir_ref']}",
                 "generate": f"certified:{refs['source_id']}",
                 "build": f"certified:{refs['binary_id']}",
@@ -7103,7 +7104,7 @@ class PhaseCertificationTests(unittest.TestCase):
             self._preflight(repo)
             self._certified(repo, through="validate")
             resume_orchestration(repo, "o1")
-            for step in ("test_contract", "generate", "build", "validate"):
+            for step in ("compile", "test_contract", "generate", "build", "validate"):
                 with self.subTest(step=step):
                     out = ort.check_phase_certified(
                         repo_root=repo, orchestration_id="o1", node_key=self._NK, step=step)
@@ -7220,7 +7221,7 @@ class PhaseCertificationTests(unittest.TestCase):
             repo = Path(tmp)
             self._preflight(repo)
             self._certified(repo, through="validate")
-            for step in ("test_contract", "generate", "build", "validate"):
+            for step in ("compile", "test_contract", "generate", "build", "validate"):
                 out = ort.check_phase_certified(
                     repo_root=repo, orchestration_id="o1", node_key=self._NK, step=step)
                 self.assertTrue(out["certified"], out)
@@ -7512,7 +7513,7 @@ class PhaseCertificationTests(unittest.TestCase):
                 doc = json.loads(path.read_text("utf-8"))
                 doc[field] = "some-other_20250101_099"
                 path.write_text(json.dumps(doc), encoding="utf-8")
-            for step in ("test_contract", "generate", "build"):
+            for step in ("compile", "test_contract", "generate", "build"):
                 self.assertTrue(ort._phase_certified(repo, "o1", self._NK, step, target=_TP)[0], step)
             certify_node(repo, "o1", self._NK, through="test_contract", ir_id="spec-x_20260101_002",
                          ir_text=f"node_key: {self._NK}\n# re-derived\n", reserve=False)
@@ -7988,7 +7989,8 @@ class PhaseCertificationTests(unittest.TestCase):
             self._preflight(repo)
             refs = self._certified(repo, through="build", ir_id="ir_A",
                                    pipeline_id="pipe_B", source_id="src_C", binary_id="bin_D")
-            expected = {"test_contract": refs["ir_meta"], "generate": refs["source_meta"],
+            expected = {"compile": refs["interface_meta"], "test_contract": refs["ir_meta"],
+                        "generate": refs["source_meta"],
                         "build": refs["binary_meta"]}
             for step, meta_ref in expected.items():
                 with self.subTest(step=step):
@@ -7996,9 +7998,9 @@ class PhaseCertificationTests(unittest.TestCase):
                                                  reason="r", trigger_agent_run_id="t")
                     self.assertEqual(result["status"], "revoked")
                     self.assertEqual(result["meta_ref"], meta_ref)
-            # The three refs are genuinely distinct, so the assertions above cannot be
+            # The four refs are genuinely distinct, so the assertions above cannot be
             # satisfied by one path standing in for another.
-            self.assertEqual(len(set(expected.values())), 3)
+            self.assertEqual(len(set(expected.values())), 4)
 
     def test_a_second_revocation_does_not_destroy_the_audit_trail(self) -> None:
         """`prior_verification_status` exists so that WHAT was revoked stays visible, not
@@ -16833,7 +16835,7 @@ class LaunchGateLiveRecomputeTests(unittest.TestCase):
                 (d / name).write_text(json.dumps({"verification_status": "fail",
                                                   "node_key": "component/dep_a@0.1.0"}),
                                       encoding="utf-8")
-            for step in ("test_contract", "generate", "build", "validate"):
+            for step in ("compile", "test_contract", "generate", "build", "validate"):
                 self.assertEqual(_dependency_ready(repo_root, "fp_gate", step=step), (True, None),
                                  step)
             resolver = DerivationResolver(repo_root, target=_TP)
@@ -19488,7 +19490,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
-            for step in ("test_contract", "generate", "build", "validate"):
+            for step in ("compile", "test_contract", "generate", "build", "validate"):
                 ok, detail = self._certified(repo_root, self.USER, step)
                 self.assertTrue(ok, (step, detail))
                 self.assertIsNone(detail["reason"])
@@ -19737,7 +19739,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             self._recertify_dep(repo_root, model_text="module dep_a_model\nend module\n")
-            for step in ("test_contract", "generate", "build", "validate"):
+            for step in ("compile", "test_contract", "generate", "build", "validate"):
                 self.assertTrue(self._certified(repo_root, self.USER, step)[0], step)
             self.assertEqual(self._ready(repo_root, "aggregate_verdict"), (True, None))
 
@@ -19799,7 +19801,7 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             with mock.patch.object(leaf_contract, "LEAF_PROMPT_CONTRACT_VERSION", "leaf-999"):
-                for step in ("test_contract", "generate", "build", "validate"):
+                for step in ("compile", "test_contract", "generate", "build", "validate"):
                     self.assertTrue(self._certified(repo_root, self.USER, step)[0], step)
             for constant, step in (("TEST_CONTRACT_VERIFY_CONTRACT_VERSION", "test_contract"),
                                    ("GENERATE_VERIFY_CONTRACT_VERSION", "generate")):
@@ -21914,7 +21916,7 @@ class DerivationInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            before = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate", "build")}
+            before = {s: self._inputs(repo, refs, s) for s in ("compile", "test_contract", "generate", "build")}
             # A later attempt of dep_a: new ids, different bytes, certified as such.
             certify_node(repo, "o2", self._DEP, through="validate",
                          ir_id="dep-a_20260102_001", pipeline_id="dep-a_20260102_001",
@@ -21922,7 +21924,8 @@ class DerivationInputsTests(unittest.TestCase):
                          run_id="run_20260102_001",
                          ir_text=f"node_key: {self._DEP}\n# v2\n",
                          model_text="module dep_a_model\n! v2\nend module\n")
-            after = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate", "build")}
+            after = {s: self._inputs(repo, refs, s) for s in ("compile", "test_contract", "generate", "build")}
+            self.assertEqual(before["compile"], after["compile"])
             self.assertEqual(before["test_contract"], after["test_contract"])
             self.assertEqual(tools_derivation.first_differing_input(
                 before["generate"], after["generate"]), "closure[1].source")
@@ -21942,10 +21945,12 @@ class DerivationInputsTests(unittest.TestCase):
             repo = Path(tmp)
             refs = self._seed(repo)
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            before = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
+            before = {s: self._inputs(repo, refs, s) for s in ("compile", "test_contract", "generate")}
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_B)
-            after = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
+            after = {s: self._inputs(repo, refs, s) for s in ("compile", "test_contract", "generate")}
             self.assertEqual(before["generate"]["ir"], after["generate"]["ir"])
+            self.assertEqual(tools_derivation.first_differing_input(before["compile"], after["compile"]),
+                             "dependency_surface")
             self.assertEqual(tools_derivation.first_differing_input(before["test_contract"], after["test_contract"]),
                              "dependency_surface")
             self.assertEqual(tools_derivation.first_differing_input(before["generate"], after["generate"]),
@@ -21958,12 +21963,13 @@ class DerivationInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            before = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
+            before = {s: self._inputs(repo, refs, s) for s in ("compile", "test_contract", "generate")}
             self._publish(repo, "infrastructure", "harness_fortran_cpu", self._HARNESS,
                           self._SURFACE_B)
             # `dep_a` stands on the harness too, and re-derives before its consumer.
             certify_node(repo, "o-publish", self._DEP, through="validate")
-            after = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
+            after = {s: self._inputs(repo, refs, s) for s in ("compile", "test_contract", "generate")}
+            self.assertEqual(before["compile"], after["compile"])
             self.assertEqual(before["test_contract"], after["test_contract"])
             self.assertEqual(before["generate"]["harness"], after["generate"]["harness"])
             self.assertEqual(tools_derivation.first_differing_input(before["generate"], after["generate"]),
@@ -22006,11 +22012,11 @@ class DerivationInputsTests(unittest.TestCase):
             repo = Path(tmp)
             refs = self._seed(repo)
             self._publish(repo, "component", "dep_a", self._DEP, self._SURFACE_A)
-            before = {s: self._inputs(repo, refs, s) for s in ("test_contract", "generate")}
+            before = {s: self._inputs(repo, refs, s) for s in ("compile", "test_contract", "generate")}
             self._publish(repo, "component", "dep_a", self._DEP,
                           "# a comment\n" + self._SURFACE_A, prose="other words of the spec")
             self.assertEqual(before, {s: self._inputs(repo, refs, s)
-                                      for s in ("test_contract", "generate")})
+                                      for s in ("compile", "test_contract", "generate")})
 
     def test_a_section_51_edit_of_each_top_key_moves_the_surface(self) -> None:
         """One row per key of the structured form, derived from its constant."""
@@ -22041,7 +22047,7 @@ class DerivationInputsTests(unittest.TestCase):
             for name, body in cases.items():
                 with self.subTest(name):
                     self._publish(repo, "component", "dep_a", self._DEP, body)
-                    for step in ("test_contract", "generate"):
+                    for step in ("compile", "test_contract", "generate"):
                         with self.assertRaisesRegex(
                                 ort.DerivationInputsUnresolvable,
                                 "dependency component/dep_a@0.1.0 publishes no readable surface"):
@@ -22199,13 +22205,13 @@ class DerivationInputsTests(unittest.TestCase):
     def test_a_dependency_re_certified_with_identical_bytes_moves_nothing(self) -> None:
         """The other half of the same fact: a NEWER certified attempt of `dep_a` whose IR and
         source come out byte-identical binds identically, whatever its ids — the consumer's
-        compile, generate and build keys do not move (13b's "invalidates nobody", and the
+        compile, test_contract, generate and build keys do not move (13b's "invalidates nobody", and the
         property the output hash's stage-relative paths exist for)."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
             before = {s: ort.phase_derivation(repo, node_key=self._NK, step=s, target=_TP, **self._own(refs))
-                      for s in ("test_contract", "generate", "build")}
+                      for s in ("compile", "test_contract", "generate", "build")}
             certify_node(repo, "o2", self._DEP, through="validate",
                          ir_id="dep-a_20260102_001", pipeline_id="dep-a_20260102_001",
                          source_id="src_20260102_001", binary_id="bin_20260102_001",
@@ -22216,7 +22222,7 @@ class DerivationInputsTests(unittest.TestCase):
                 "dep-a_20260102_001")
             # ... and every key stayed.
             after = {s: ort.phase_derivation(repo, node_key=self._NK, step=s, target=_TP, **self._own(refs))
-                     for s in ("test_contract", "generate", "build")}
+                     for s in ("compile", "test_contract", "generate", "build")}
             self.assertEqual(before, after)
 
     # --- refusals ---------------------------------------------------------------------
@@ -26098,7 +26104,7 @@ class CrossTargetAgreementTests(unittest.TestCase):
         self.assertEqual(out["cross_target"]["comparands"][0]["pipeline_ref"],
                          b["pipeline_ref"])
         self.assertEqual(json.loads(json.dumps(out))["cross_target"], out["cross_target"])
-        for step in ("test_contract", "generate", "build"):
+        for step in ("compile", "test_contract", "generate", "build"):
             with self.subTest(step=step):
                 self.assertIsNone(ask(step)["cross_target"])
         # not certified: no agreement is reported

@@ -702,7 +702,7 @@ class StartupCheckTests(unittest.TestCase):
             self.assertEqual((refused["status"], refused["reason"], refused["spec_ref"]),
                              ("fail", "private_suite_invalid", SPEC))
             self.assertTrue(refused["detail"])
-            for until in ("test_contract", "generate", "build"):
+            for until in ("compile", "test_contract", "generate", "build"):
                 with self.subTest(until=until):
                     self.assertIsNone(verdict(until))
             self.assertIsNotNone(verdict("Validate"))

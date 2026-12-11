@@ -1867,16 +1867,18 @@ class RevocationNotLandedTerminalTest(unittest.TestCase):
 
     def test_the_attempt_id_is_the_phases_own_id(self) -> None:
         """`_attempt_id` per phase, in the form the runtime's `certified_by` takes (a path for
-        compile, the stage id otherwise). Every id distinct, so a swapped row is red."""
+        a target-free phase, the stage id otherwise). Every id distinct, so a swapped row is red."""
         refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
-                           spec_path="spec/component/spec_x", ir_id="ir_1", pipeline_id="p_1",
+                           spec_path="spec/component/spec_x", interface_id="i_1", ir_id="ir_1",
+                           pipeline_id="p_1",
                            source_id="src_1", binary_id="bin_1", run_id="run_1",
                            source_binary_id="bin_1")
         self.assertEqual({p: wc.Conductor._attempt_id(refs, p)
-                          for p in ("test_contract", "generate", "build", "validate")},
-                         {"test_contract": refs.ir_ref, "generate": "src_1", "build": "bin_1",
+                          for p in ("compile", "test_contract", "generate", "build", "validate")},
+                         {"compile": refs.interface_ref, "test_contract": refs.ir_ref, "generate": "src_1", "build": "bin_1",
                           "validate": "run_1"})
         self.assertEqual(refs.ir_ref, f"workspace/ir/{refs.safe}/ir_1")
+        self.assertEqual(refs.interface_ref, f"workspace/interface/{refs.safe}/i_1")
 
 
 
@@ -7776,12 +7778,12 @@ class NodeAllocationTest(unittest.TestCase):
         SAME path `phase_required_outputs` declares — the validate one was wrong (it omitted
         the `<node_key_safe>/` segment) and matched nothing (correctness round 2, F1)."""
         refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
-                           ir_id="x_1_001", pipeline_id="p_1_001", source_id="src_1",
-                           binary_id="bin_1", run_id="run_1", source_binary_id="bin_1")
-        cert = {"ir_ref": refs.ir_ref, "pipeline_ref": refs.pipeline_ref,
-                "source_id": refs.source_id, "binary_id": refs.binary_id,
-                "run_id": refs.run_id}
-        for phase in ("test_contract", "generate", "build", "validate"):
+                           interface_id="i_1_001", ir_id="x_1_001", pipeline_id="p_1_001",
+                           source_id="src_1", binary_id="bin_1", run_id="run_1", source_binary_id="bin_1")
+        cert = {"interface_ref": refs.interface_ref, "ir_ref": refs.ir_ref,
+                "pipeline_ref": refs.pipeline_ref, "source_id": refs.source_id,
+                "binary_id": refs.binary_id, "run_id": refs.run_id}
+        for phase in ("compile", "test_contract", "generate", "build", "validate"):
             with self.subTest(phase=phase):
                 declared = wc.phase_required_outputs(
                     refs, phase, exe_name="spec_x_runner", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
@@ -7789,13 +7791,13 @@ class NodeAllocationTest(unittest.TestCase):
                 self.assertIn(ref, declared)
 
     def test_certified_by_label_names_each_phases_own_artifact(self) -> None:
-        """The run log's `certified_by` — per PHASE. Only the compile value was asserted
+        """The run log's `certified_by` — per PHASE. Only the first value was asserted
         anywhere (witness census), so a table collapsed to one key was invisible."""
-        cert = {"ir_ref": "IR", "source_id": "SRC", "binary_id": "BIN", "run_id": "RUN"}
+        cert = {"interface_ref": "IF", "ir_ref": "IR", "source_id": "SRC", "binary_id": "BIN", "run_id": "RUN"}
         self.assertEqual(
             {p: wc.Conductor._certified_by_label(p, cert)
-             for p in ("test_contract", "generate", "build", "validate")},
-            {"test_contract": "IR", "generate": "SRC", "build": "BIN", "validate": "RUN"})
+             for p in ("compile", "test_contract", "generate", "build", "validate")},
+            {"compile": "IF", "test_contract": "IR", "generate": "SRC", "build": "BIN", "validate": "RUN"})
 
     def test_prepare_node_adopts_the_newest_pipeline_bound_to_the_certified_ir(self) -> None:
         """Two pipelines bound to the adopted IR: the run must take the NEWEST, or it would

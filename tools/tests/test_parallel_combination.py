@@ -114,7 +114,7 @@ class ProfileCombinationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             install_target_profile(tmp, HYBRID)
             self._catalog(Path(tmp))
-            for phase in ("test_contract", "validate"):
+            for phase in ("compile", "test_contract", "validate"):
                 with self.subTest(phase=phase):
                     self.assertEqual(
                         [v for v in tp.target_profile_violations(

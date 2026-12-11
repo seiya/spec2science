@@ -326,6 +326,7 @@ class RunWorkflowTests(unittest.TestCase):
             run_workflow._validate_source_dependency_ref("workspace/ir/x/spec.ir.yaml")
 
     def test_normalize_phase_accepts_known_values(self) -> None:
+        self.assertEqual(run_workflow._normalize_phase("compile"), "Compile")
         self.assertEqual(run_workflow._normalize_phase("test_contract"), "Test_contract")
         self.assertEqual(run_workflow._normalize_phase("VALIDATE"), "Validate")
 
@@ -487,6 +488,7 @@ class RunWorkflowTests(unittest.TestCase):
         self.assertEqual(run_workflow._parse_rederive(""), frozenset())
         self.assertEqual(run_workflow._parse_rederive(None), frozenset())
         self.assertEqual(run_workflow._parse_rederive("build"), frozenset({"build"}))
+        self.assertEqual(run_workflow._parse_rederive("Compile"), frozenset({"compile"}))
         self.assertEqual(run_workflow._parse_rederive(" Test_Contract, validate ,"),
                          frozenset({"test_contract", "validate"}))
         with self.assertRaises(ValueError) as ctx:
@@ -530,7 +532,8 @@ class RunWorkflowTests(unittest.TestCase):
         # The resume extractor must recover until_phase/mode/spec_ref from the
         # exact text emitted by _build_orchestration_prompt(). This pins the two
         # functions together so a prompt wording change that breaks resume fails here.
-        for until_phase, mode in (("Build", "dev"), ("Validate", "prod"), ("Test_contract", "dev")):
+        for until_phase, mode in (("Build", "dev"), ("Validate", "prod"), ("Compile", "dev"),
+                                  ("Test_contract", "dev")):
             prompt = run_workflow._build_orchestration_prompt(
                 orchestration_id="orch_x",
                 orchestration_agent_run_id="arid_x",
@@ -3684,11 +3687,11 @@ class RunWorkflowTests(unittest.TestCase):
     def test_a_closure_resume_is_asked_the_launch_half_of_the_toolchain_probe(self) -> None:
         """Issue #316 round 3: the resume of a `--with-deps` run takes no `--with-deps`, and the
         closure driver still takes every member to Validate unless the closure stops at
-        TestContract — so the startup probe must be told the run launches, as the fresh
+        Compile or TestContract — so the startup probe must be told the run launches, as the fresh
         `--with-deps` run it resumes was."""
         from tools import host_prerequisites
         for closure_until, expected in (("Build", True), ("Validate", True),
-                                        ("Test_contract", False)):
+                                        ("Test_contract", False), ("Compile", False)):
             seen: list[bool] = []
 
             def problems(selection, *, launches, ranks, seen=seen):
@@ -4421,7 +4424,7 @@ class RunWorkflowTests(unittest.TestCase):
                                else real_find_spec(name, *a, **k)), \
                 mock.patch.object(run_workflow, "_runtime_command", fake_runtime), \
                 redirect_stdout(buf):
-            code = run_workflow.main(["spec/problem/dummy.md", "Test_contract",
+            code = run_workflow.main(["spec/problem/dummy.md", "Compile",
                                       "--stdout-format", "jsonl"])
         self.assertEqual(code, 2)
         self.assertFalse(observed_calls)
@@ -4748,7 +4751,7 @@ class RunWorkflowTests(unittest.TestCase):
             with redirect_stdout(buf):
                 code = run_workflow.main([
                     "spec/problem/dummy.md",
-                    "Test_contract",
+                    "Compile",
                     "--stdout-format",
                     "jsonl",
                 ])
@@ -4795,7 +4798,7 @@ class RunWorkflowTests(unittest.TestCase):
             with redirect_stdout(buf):
                 code = run_workflow.main([
                     "spec/problem/dummy.md",
-                    "Test_contract",
+                    "Compile",
                     "--stdout-format",
                     "jsonl",
                 ])
@@ -11093,7 +11096,7 @@ class ExecutionSiteLaunchTests(unittest.TestCase):
 
     def test_a_run_that_stops_before_build_contacts_no_site(self) -> None:
         self._remote()
-        for until in ("test_contract", "generate"):
+        for until in ("compile", "test_contract", "generate"):
             with self.subTest(until=until):
                 code, events, _calls = self._main(until=until, SHIM_SSH_FAIL="spec2science-probe")
                 self.assertEqual(code, 0, events)

@@ -130,7 +130,7 @@ class CheckedInProfileTests(unittest.TestCase):
             self.assertEqual(len(violations), 1, (phase, violations))
             self.assertTrue(violations[0].startswith("hardware.class: gpu is not executed"),
                             violations)
-        for phase in sorted(tp.NON_BUILDING_PHASES):
+        for phase in ("compile", "test_contract", "generate"):
             self.assertEqual(site_violations(no_file, profile, until_phase=phase), [], phase)
         self.assertLess(tp.NON_BUILDING_PHASES, tp.NON_EXECUTING_PHASES)
         # A physics node of this language passes too since R4-b PR-6 (the language renders its
@@ -1082,7 +1082,7 @@ class LauncherTargetAdmissionTests(unittest.TestCase):
 
     _PHYSICS = (None, "problem/shallow_water2d@0.4.7", "component/advect@0.1.0",
                 "component/harness_y@0.7.0")
-    _PHASES = (None, "test_contract", "Test_contract", "generate", "build", "validate", "Validate")
+    _PHASES = (None, "compile", "Compile", "test_contract", "Test_contract", "generate", "build", "validate", "Validate")
 
     def _resolve(self, repo: _ScratchRepo, **kwargs: object) -> tp.TargetProfile:
         return tp.resolve_run_target(repo.root, "t1", **kwargs)
@@ -1123,7 +1123,7 @@ class LauncherTargetAdmissionTests(unittest.TestCase):
         # asked (the toolchain's harness half), which may carry this machine's tool reasons.
         profile = tp.load_target_profile(SAMPLE_ROOT, "fortran_cpu_mpi")
         harness = tp.harness_node_key_for_target(SAMPLE_ROOT, profile)
-        for phase in ("test_contract", "validate"):
+        for phase in ("compile", "test_contract", "validate"):
             for node_key in (None, "problem/shallow_water2d@0.4.7"):
                 with self.subTest(phase=phase, node_key=node_key):
                     physics = tp.target_profile_violations(SAMPLE_ROOT, profile,

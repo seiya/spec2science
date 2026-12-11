@@ -34,8 +34,9 @@ class FakeLeafTests(unittest.TestCase):
                              "--target", "fortran_cpu", "--with-deps")
         self.assertEqual(done.returncode, 0, done.stdout[-8000:])
         leaves = [line for line in done.stdout.splitlines() if line.startswith("[fake leaf]")]
-        # Every operation a leaf called passed (`check_ir` judges the merged IR), and the author
-        # of the test contract alone was launched with a shell.
+        # Every operation a leaf called passed (`check_ir` judges the merged IR), and the launch
+        # of the test contract's author alone asked for a shell (the launch's `shell` argument;
+        # the argv it becomes is not composed here).
         self.assertTrue(leaves)
         self.assertEqual([line for line in leaves if "False" in line], [])
         for line in leaves:
@@ -62,12 +63,24 @@ class FakeLeafTests(unittest.TestCase):
                 encoding="utf-8"))
         self.assertEqual(record["status"], "pass", record)
 
+    def test_a_run_that_ends_at_compile_passes(self) -> None:
+        """Compile is certified on its own: no leaf, and no IR."""
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "compile",
+                             "--target", "fortran_cpu", "--with-deps")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertNotIn("[fake leaf]", done.stdout)
+        meta = json.loads(self._one(f"interface/{SAFE}/*/interface_meta.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(meta["verification_status"], "pass", meta)
+        self.assertEqual(sorted((self.project / "workspace").glob(f"ir/{SAFE}/*/spec.ir.yaml")), [])
+
     def test_a_spec_with_no_readable_interface_stops_at_compile(self) -> None:
-        """Compile fails closed, for the operator: no leaf is launched."""
+        """Compile fails closed, for the operator: no leaf is launched, the one the next phase
+        of this run would have launched included."""
         path = self.project / "spec" / CORIOLIS / "controlled_spec.md"
         text = path.read_text(encoding="utf-8")
         path.write_text(text.replace("### 5.1 ", "### 5.9 "), encoding="utf-8")
-        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "compile",
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "test_contract",
                              "--target", "fortran_cpu", "--with-deps")
         self.assertNotEqual(done.returncode, 0)
         self.assertNotIn("[fake leaf]", done.stdout)
