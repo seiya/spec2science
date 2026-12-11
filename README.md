@@ -13,12 +13,13 @@ Spec2Science generates, validates, and certifies weather and climate compute ker
 
 ## Workflow
 
-The core workflow is five phases. Each phase produces exactly one kind of primary artifact. `docs/WORKFLOW.md` is the entry point of the contract, and `docs/workflow/WORKFLOW_CORE.md` is the canonical source for the common invariants and the per-phase I/O contract.
+The core workflow is six phases. Each phase produces exactly one kind of primary artifact. `docs/WORKFLOW.md` is the entry point of the contract, and `docs/workflow/WORKFLOW_CORE.md` is the canonical source for the common invariants and the per-phase I/O contract.
 
 | # | phase | role | primary artifact |
 |---|-------|------|------------------|
 | 0 | Spec | manual authoring of the natural-language specification | `controlled_spec.md` / `tests.md` / `deps.yaml` (a `profile` has no `tests.md`) |
-| 1 | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
+| 1-a | Compile | specification → interface (deterministic) | `interface.yaml` |
+| 1-b | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
 | 2 | Generate | IR → source code | `source/<source_id>/` |
 | 3 | Build | source → binary (deterministic) | `binary/<binary_id>/bin/` |
 | 4 | Validate | execution and pass/fail judgment | `verdict.json` / `aggregate_verdict.json` |
@@ -63,7 +64,7 @@ python3 ../tools/run_workflow.py <spec_ref> <until_phase> --target <target_id> [
 python3 ../tools/run_workflow.py spec/problem/dynamics/advection_diffusion/advdiff1d_linear validate --with-deps --target fortran_cpu
 ```
 
-`<spec_ref>` is the `spec` directory of the target node, relative to the Project root, and `<until_phase>` is one of `compile` / `generate` / `build` / `validate`. `--llm-config` defaults to `./llm.yaml`; a missing default stops the run with `llm_config_default_missing` rather than being filled in. `python3 ../tools/run_workflow.py --help` is canonical for the full option set (`docs/CLI_REFERENCE.md` §Information-acquisition policy); the options a first run needs are:
+`<spec_ref>` is the `spec` directory of the target node, relative to the Project root, and `<until_phase>` is one of `compile` / `test_contract` / `generate` / `build` / `validate`. `--llm-config` defaults to `./llm.yaml`; a missing default stops the run with `llm_config_default_missing` rather than being filled in. `python3 ../tools/run_workflow.py --help` is canonical for the full option set (`docs/CLI_REFERENCE.md` §Information-acquisition policy); the options a first run needs are:
 
 | option | effect |
 |---|---|

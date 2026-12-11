@@ -9,7 +9,8 @@ The contract body of the workflow is split and placed under `docs/workflow/`. Th
 | # | phase | role | primary artifact |
 |---|-------|------|----------|
 | 0 | Spec | manual writing of the natural-language specification | `controlled_spec.md` / `tests.md` / `deps.yaml` |
-| 1 | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
+| 1-a | Compile | specification → interface (deterministic) | `interface.yaml` |
+| 1-b | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
 | 2 | Generate | IR → source code | `source/<source_id>/` |
 | 3 | Build | source → binary (deterministic) | `binary/<binary_id>/bin/` |
 | 4 | Validate | execution + pass/fail judgment | `verdict.json` / `aggregate_verdict.json` |
@@ -27,7 +28,8 @@ Optimization (`Tune`) and promotion (`Promote`) are removed from the required pa
 ## Phase contract details (canonical source)
 
 - [workflow/phases/phase_00_spec.md](workflow/phases/phase_00_spec.md): 0 Spec (manual)
-- [workflow/phases/phase_01_test_contract.md](workflow/phases/phase_01_test_contract.md): 1 TestContract
+- [workflow/phases/phase_01_compile.md](workflow/phases/phase_01_compile.md): 1-a Compile
+- [workflow/phases/phase_01_test_contract.md](workflow/phases/phase_01_test_contract.md): 1-b TestContract
   - [workflow/phases/phase_01_test_contract_ir_schema.md](workflow/phases/phase_01_test_contract_ir_schema.md): the `spec.ir.yaml` schema
   - [workflow/phases/phase_01_test_contract_gates.md](workflow/phases/phase_01_test_contract_gates.md): the `TestContract.static` gates
   - [workflow/phases/phase_01_test_contract_verify.md](workflow/phases/phase_01_test_contract_verify.md): `TestContract.verify` and the severity rubric

@@ -371,7 +371,7 @@ def _gate_categories_canonical(categories: list[str]) -> list[str]:
 # test_contract.generate and BEFORE test_contract.verify; a structural IR violation re-runs
 # test_contract.generate with a warm resume (reuse), exactly like a generate.gate finding, so the
 # same leaf fixes its own IR with context intact. Like the generate gate this is a SAME-PHASE reopen
-# handled specially by conduct(). TestContract is the first phase, so the target is necessarily the
+# handled specially by conduct(). The phase before it is the host's own, so the target is the
 # current phase.
 TEST_CONTRACT_STATIC_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "test_contract_static_violation": ("test_contract", "reuse"),

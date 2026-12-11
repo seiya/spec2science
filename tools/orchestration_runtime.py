@@ -1731,7 +1731,7 @@ def _stage_meta_certification(repo_root: Path, meta_path: Path) -> tuple[bool, d
 
 def _certified_ir_violations(repo_root: Path, ir_ref: str) -> list[str]:
     """The current `TestContract.static` verdict on an already-certified IR: the violations the
-    deterministic compile-stage validator reports against `ir_ref` TODAY, `[]` when it passes.
+    deterministic test_contract-stage validator reports against `ir_ref` TODAY, `[]` when it passes.
 
     This is the SAME function `Conductor._test_contract_static_inproc` runs through the validator's
     CLI at the `test_contract.static` gate, so certification and the gate cannot disagree on the

@@ -20,7 +20,7 @@ This document defines the reference conventions for the `skills` used in the pro
 
 ## Scope
 - The conductor (`tools/workflow_conductor.py`) that drives the whole `workflow`
-- The core workflow phases `TestContract` / `Generate` / `Build` / `Validate`
+- The core workflow phases `Compile` / `TestContract` / `Generate` / `Build` / `Validate`
 - The launch template each core phase's leaf is rendered from, and the `skills/<skill_name>/SKILL.md` of each operator flow
 - The SKILL of the optional flows `Tune` / `Promote` is handled separately from the core workflow.
 - OUT OF SCOPE: the skills under `.claude/skills/`. Those are dev-only procedures for an operator's
@@ -55,7 +55,8 @@ This document defines the reference conventions for the `skills` used in the pro
 Every row is host-side: a `workshop leaf` reading one template and its `seed` files, or a deterministic substep the conductor runs in-process. No row
 names a `SKILL`.
 
-- `TestContract generate`: a producing `workshop leaf` authoring the whole IR, rendered from `tools/prompt_templates/workshop_test_contract_generate.txt` with the four files of the phase contract (`phase_01_test_contract.md`, `_ir_schema.md`, `_gates.md`, `_verify.md`) and the node's `spec` documents as `seed` files (`_build_leaf_test_contract_context`), its repair turns from `workshop_ir_repair.txt` (`docs/ORCHESTRATION.md` §workshop leaf). Until [issue #534](https://github.com/seiya/spec2science/issues/534) PR-J4-b a `pure-function leaf` authored the IR core and then the verification entries per group of `tests.md` tests (issue #526).
+- `Compile`: conductor in-process (deterministic; `docs/workflow/phases/phase_01_compile.md`)
+- `TestContract generate`: a producing `workshop leaf` authoring the contract sections of the IR, rendered from `tools/prompt_templates/workshop_test_contract_generate.txt` with the four files of the phase contract (`phase_01_test_contract.md`, `_ir_schema.md`, `_gates.md`, `_verify.md`) and the node's `spec` documents as `seed` files (`_build_leaf_test_contract_context`), its repair turns from `workshop_ir_repair.txt` (`docs/ORCHESTRATION.md` §workshop leaf). Until [issue #534](https://github.com/seiya/spec2science/issues/534) PR-J4-b a `pure-function leaf` authored the IR core and then the verification entries per group of `tests.md` tests (issue #526).
 - `TestContract static`: conductor in-process (deterministic `validate_pipeline_semantics --stage test_contract`, see `docs/workflow/phases/phase_01_test_contract_gates.md`)
 - `TestContract verify`: a reading `workshop leaf` rendered from `tools/prompt_templates/workshop_test_contract_verify.txt` (`_build_leaf_test_contract_verify_context`)
 - `Generate generate`: a producing `workshop leaf` rendered from `tools/prompt_templates/workshop_generate_generate.txt` on the `m3c` bundle shape, `workshop_generate_generate_harness.txt` on the `harness` shape, its repair turns from `workshop_bundle_repair.txt`
