@@ -262,8 +262,8 @@ In this section, the input of each phase is described separately as `execution i
 - output: `interface.yaml`, `dependency_graph.json`, `dependency_surface.json`, `interface_meta.json`
 
 ### 1-b. TestContract
-- execution input: `controlled_spec.md`, `tests.md`, `deps.yaml`, `interface.yaml`
-- verification input: `controlled_spec.md`, `tests.md`, `deps.yaml`, `interface.yaml`, the generated `spec.ir.yaml`
+- execution input: `controlled_spec.md`, the `controlled_spec.md` of each adopted `profile`, `tests.md`, `deps.yaml`, `interface.yaml`
+- verification input: `controlled_spec.md`, the `controlled_spec.md` of each adopted `profile`, `tests.md`, `deps.yaml`, `interface.yaml`, the generated `spec.ir.yaml`
 - output: `spec.ir.yaml`, `ir_meta.json`
 
 ### 2. Generate

@@ -1,6 +1,6 @@
 # Phase 1: TestContract — the `spec.ir.yaml` schema
 
-The IR schema of the `TestContract` phase contract (`phase_01_test_contract.md` §The parts of this contract). It is seeded to both `TestContract` leaves. The producer's obligations are `phase_01_test_contract.md` §1-1, the reviewer's checks `phase_01_test_contract_verify.md`, and the deterministic gates `phase_01_test_contract_gates.md`; where this schema names V1-V9, those are the verification items of `phase_01_test_contract_verify.md`, whose deterministic neighbours are stated in `phase_01_test_contract_gates.md`. A `spec` document that cites `docs/workflow/phases/phase_01_test_contract.md` for a grammar function, a gate letter or a block of the schema cites what this file states: the contract was one file when it was written.
+The IR schema of the `TestContract` phase contract (`phase_01_test_contract.md` §The parts of this contract). It is seeded to both `TestContract` leaves. The producer's obligations are `phase_01_test_contract.md` §1-1, the reviewer's checks `phase_01_test_contract_verify.md`, and the deterministic gates `phase_01_test_contract_gates.md`; where this schema names V1-V9, those are the verification items of `phase_01_test_contract_verify.md`, whose deterministic neighbours are stated in `phase_01_test_contract_gates.md`. A `spec` document that cites `docs/workflow/phases/phase_01_compile.md` for a grammar function, a gate letter or a block of the schema cites what this file states: the contract was one file of that name when it was written.
 
 ## `spec.ir.yaml` schema
 
