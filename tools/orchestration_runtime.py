@@ -2118,7 +2118,8 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #
 # What each phase hashes (`inputs`; hashes and identifiers only, no bodies):
 #
-#   compile   spec.{controlled_spec,deps} — the two spec files the interface is composed from;
+#   compile   spec_ref — the node's spec directory, whose path the interface records;
+#             spec.{controlled_spec,deps} — the two spec files the interface is composed from;
 #             profiles[], dependency_graph, dependency_surface, libraries — as below.
 #   test_contract
 #             interface — this node's certified compile output hash (`interface.yaml`);
@@ -3054,7 +3055,10 @@ def phase_derivation_inputs(
             "deps": _spec_file_hash(repo_root, spec, "deps.yaml"),
         }
         target_free_inputs: dict[str, Any] = {}
-        if step_token == "test_contract":
+        if step_token == "compile":
+            # The interface records it (`meta.source_refs`), so a moved spec is another one.
+            target_free_inputs["spec_ref"] = spec
+        else:
             spec_files["tests"] = _spec_file_hash(repo_root, spec, "tests.md")
             interface = need("interface_ref", interface_ref)
             target_free_inputs["interface"] = _certified_output_hash(

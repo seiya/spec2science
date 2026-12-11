@@ -21444,6 +21444,29 @@ class DerivationInputsTests(unittest.TestCase):
         return {nk: resolver.select(nk, "generate").output_hash
                 for nk in (self._HARNESS, self._DEP)}
 
+    def test_a_moved_spec_directory_re_derives_the_interface(self) -> None:
+        """`interface.yaml` records the spec's path, so a move of the same bytes is another
+        interface (issue #816): the old one is no longer selected. One directory spelled two
+        ways is one key."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._seed(repo)
+            resolver = ort.DerivationResolver(repo)
+            before = resolver.select(self._NK, "compile")
+            self.assertTrue(before.ok, before.reason)
+            old = self._spec_dir("problem", "spec_x")
+            self.assertEqual(
+                ort.DerivationResolver(repo, spec_refs={self._NK: old + "/"})
+                .select(self._NK, "compile").derivation_key, before.derivation_key)
+            new = old.replace("/fam/", "/fam2/")
+            (repo / new).parent.mkdir(parents=True)
+            (repo / old).rename(repo / new)
+            catalog = repo / "spec/registry/spec_catalog.yaml"
+            catalog.write_text(catalog.read_text().replace(old + "/", new + "/"))
+            after = ort.DerivationResolver(repo).select(self._NK, "compile")
+            self.assertFalse(after.ok)
+            self.assertNotEqual(after.derivation_key, before.derivation_key)
+
     # --- the input SET of each phase ---------------------------------------------------
 
     def test_each_phase_hashes_exactly_its_contract_inputs(self) -> None:
@@ -21455,7 +21478,8 @@ class DerivationInputsTests(unittest.TestCase):
             refs = self._seed(repo)
             expected = {
                 # Target-free since issue #284: no `toolchain_document`, no harness anywhere.
-                "compile": {"spec", "profiles", "dependency_graph", "dependency_surface"},
+                "compile": {"spec_ref", "spec", "profiles", "dependency_graph",
+                            "dependency_surface"},
                 "test_contract": {"interface", "spec", "profiles", "dependency_graph",
                                   "dependency_surface"},
                 "generate": {"ir", "spec", "target", "harness", "closure"},
