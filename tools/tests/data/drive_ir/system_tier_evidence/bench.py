@@ -22,7 +22,7 @@ the patch file (default `mutants.yaml`, written against the hand-written model;
 patch does not apply is reported `NOT APPLICABLE` rather than stopping the table; it, and a
 mutant that does not build, is NOT MEASURED, and the run exits 1 when any mutant is.
 
-1. (`--gate`) `validate_compile_ir_dir` with the sample Project as root: Compile.static's gates,
+1. (`--gate`) `validate_test_contract_ir_dir` with the sample Project as root: TestContract.static's gates,
    including the `quantities` / `expected_outcome` / `history` / `distribute` lines against the
    real `tests.md`.
 2. Render the Fortran driver, compile the closure and the model, run every case in ONE process
@@ -248,7 +248,7 @@ def gate(ir: dict[str, Any]) -> list[str]:
         (d / "ir_meta.json").write_text(json.dumps({
             "attempt_count": 1, "verification_status": "pass", "last_fail_reason": None,
             "debug_mode": False, "context_isolated": True}))
-        return vps.validate_compile_ir_dir(PROJECT, d)
+        return vps.validate_test_contract_ir_dir(PROJECT, d)
 
 
 def _indent(block: str, n: int) -> str:

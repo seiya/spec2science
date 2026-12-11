@@ -28,7 +28,7 @@ from the repository root:
       [--cases <id>,...] [--show-values]
   PYTHONPATH=. python3 <this file> --all-mutants [--jobs N] [--json <file>]
 
-1. (`--gate`) `validate_compile_ir_dir` with the sample Project as root: Compile.static's gates,
+1. (`--gate`) `validate_test_contract_ir_dir` with the sample Project as root: TestContract.static's gates,
    including the `quantities` / `expected_outcome` / `history` / `restart` / `distribute` lines
    against the real `tests.md`, and the member's published set read from its spec file.
 2. The model gates of `Generate.gate` over the composing model (`model_source_gates` with the
@@ -49,7 +49,7 @@ tests that moved, the failed predicate records and the run's exit code. Exit 1 w
 unmutated model is caught (the baseline moving makes no row a measurement); a
 `declared_unobservable` row is caught (a surprise to record); a row's declared catchers did not
 all catch it (recorded as `UNEXPECTED CATCHER`); a row was not measured; or `--gate` found a
-Compile.static violation. The baseline, a control and a declared_unobservable row count as
+TestContract.static violation. The baseline, a control and a declared_unobservable row count as
 caught on ANY movement (a test moved by an absent capture, a non-zero exit, a build error:
 `moved_any`); a must_catch row is credited only by value (`catchers`). The flags are the
 certified build's (`-std=f2008 -O2 -fopenmp`): a bounds-check abort is not a catch.
