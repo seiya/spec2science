@@ -111,7 +111,7 @@ class DerivationKeyTests(unittest.TestCase):
                     # Issue #788 §1 PR-3: the self-test contract the output was accepted under.
                     "generate": (d.RENDER_VERSION, f"self-test-{SELF_TEST_VERSION}"),
                     "source_review": (reader,),
-                    "build": (d.BUILD_VERSION,),
+                    "build": (d.BUILD_VERSION, d.RENDER_VERSION),
                     # Issue #724 PR-2 (decision O10): the judge's contract version and its
                     # raw-excerpt policy left the tuple with `validate.judge`.
                     "validate": (d.EXECUTE_VERSION, d.VERDICT_VERSION),

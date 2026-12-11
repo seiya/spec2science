@@ -1404,14 +1404,13 @@ def derive_build_graph(doc: Mapping[str, Any], *,
     members = optimization_unit_members(doc)
     files = [entry for entry in (doc.get("files") or []) if isinstance(entry, dict)]
 
-    # The closure is node_keys (`_dependency_closure_nodes`), NOT bare spec_ids (the shape the
-    # older `_dependency_closure` returns). A bare id would derive an empty spec_id and emit a
-    # corrupt `staged:_model.f90` / `_model.o`; fail closed on a malformed entry instead.
+    # The closure is node_keys (`_dependency_closure_nodes`), NOT bare spec_ids. A bare id
+    # would derive an empty spec_id and emit a corrupt `staged:_model.f90` / `_model.o`; fail closed on a malformed entry instead.
     malformed = [nk for nk in dependency_closure if not _is_node_key(nk)]
     if malformed:
         raise RuntimeError(
             f"dependency_closure entries must be node_keys, got malformed {malformed} — pass "
-            "`_dependency_closure_nodes` (node_keys), not `_dependency_closure` (bare spec_ids)")
+            "`_dependency_closure_nodes`, not bare spec_ids")
 
     # A dependency absorbed into this optimization unit as a member is generated INSIDE the
     # bundle (its own model file), so it must NOT also be staged from the closure: staging it

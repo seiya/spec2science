@@ -151,11 +151,11 @@ class KeyMemberTests(unittest.TestCase):
         fixture's whole chain, so they are read off the member; the calibration version, which
         nothing else reads, is moved."""
         from tools import self_test
-        from tools.derivation import RENDER_VERSION, transformation_tuple
+        from tools.derivation import transformation_tuple
         _write_suite(self.repo, _KEY_SPEC)
         before = self.inputs()
         self.assertEqual(before["private_scoring"], [
-            RENDER_VERSION, *transformation_tuple("build"),
+            *transformation_tuple("build"),
             f"self-test-{self_test.SELF_TEST_VERSION}", f"calibration-{ps.CALIBRATION_VERSION}"])
         with mock.patch.object(ps, "CALIBRATION_VERSION", ps.CALIBRATION_VERSION + 1):
             moved = self.inputs()

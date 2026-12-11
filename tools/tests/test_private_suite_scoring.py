@@ -221,16 +221,17 @@ class ScoreTests(_Node):
         self.assertEqual([(r["test_id"], r["origin"], r["status"]) for r in outcome["tests"]],
                          [("p_u", ps.ORIGIN, "pass")])
         self.assertEqual([c["tool_name"] for c in outcome["commands"]], ["compile", "run"])
-        # The run was handed the suite's case alone, from an IR directory of its own, and
+        # The run was handed the suite's case alone, from a directory of its own that holds no IR, and
         # nothing it could read there names the reference.
         argv = self.runs[0]["command"]
         self.assertEqual(argv[argv.index("--cases") + 2:], ["d0"])
-        ir_dir = Path(argv[argv.index("--cases") + 1]).parent
-        for path in ir_dir.rglob("*"):
+        case_dir = Path(argv[argv.index("--cases") + 1]).parent
+        self.assertEqual([p.name for p in case_dir.iterdir()], ["case_inputs"])
+        for path in case_dir.rglob("*"):
             if path.is_file():
                 self.assertNotIn("u_cap", path.read_text().replace("inputs.u_cap", ""), path)
                 self.assertNotIn(str(SECRET), path.read_text(), path)
-        case_file = json.loads((ir_dir / "case_inputs" / "d0.json").read_text())
+        case_file = json.loads((case_dir / "case_inputs" / "d0.json").read_text())
         self.assertNotIn("inputs.u_cap", case_file)
 
     def test_the_reference_decides_the_verdict(self) -> None:
@@ -244,7 +245,7 @@ class ScoreTests(_Node):
         work = self.repo / "work"
         self.assertEqual((build["rw"], build["ro"], build["judged"]),
                          ([work / "build", work / "bin"], [work / "src"], False))
-        self.assertEqual((run["rw"], run["ro"]), ([work / "run"], [work / "bin", work / "ir"]))
+        self.assertEqual((run["rw"], run["ro"]), ([work / "run"], [work / "bin", work / "cases"]))
         self.assertTrue(run.get("confined", True))
         # The run directory the evaluation reads is scanned as a judged run's is.
         self.assertTrue(run.get("judged", True))
@@ -612,7 +613,7 @@ class CalibrationInputsTests(unittest.TestCase):
             "target": {"target_id": FORTRAN_CPU.target_id, "profile": FORTRAN_CPU.sha256},
             "closure": [{"node_key": "component/h@1", "surface": "f", "source": "s1"}],
             "toolchain": {"v": 1},
-            "transformation": [d.RENDER_VERSION, d.BUILD_VERSION, d.EXECUTE_VERSION,
+            "transformation": [d.BUILD_VERSION, d.RENDER_VERSION, d.EXECUTE_VERSION,
                                d.VERDICT_VERSION, f"self-test-{self_test.SELF_TEST_VERSION}"],
             "calibration_version": ps.CALIBRATION_VERSION})
         self.assertEqual(self.inputs(libraries=[{"id": "l"}])["libraries"], [{"id": "l"}])

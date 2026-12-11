@@ -5,8 +5,8 @@ Submodules, by capability. Each capability submodule is imported below so a call
 this package through `registry.capability_module` finds it as an attribute rather than composing
 a module name:
 
-* `control_file` — the `control_file` capability: the renderers of the host-authored
-  `src/Makefile` and the deterministic gates over a Makefile, plus the file name make reads.
+* `control_file` — the `control_file` capability: the renderer of the host-authored
+  Makefile and the deterministic gates over a Makefile, plus the file name make reads.
 * `parse` — the GNU-make sublanguage reader the gates stand on.
 * `gates` — the Makefile gates themselves (re-exported through `control_file`).
 * `failure` — the mechanical classification of a failed build's output.

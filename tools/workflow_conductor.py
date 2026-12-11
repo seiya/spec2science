@@ -1467,6 +1467,18 @@ def stage_syntax_inputs(src_dir: Path, stage_dir: Path, staged_suffixes: tuple[s
             shutil.copy2(path, target)
 
 
+def copy_source_files(src_dir: Path, dest: Path) -> None:
+    """Copy every file of `src_dir` but the audit logs into `dest` (created), at the same relative
+    path: the sources of a build that runs over its own copy of them."""
+    from tools.orchestration_runtime import AUDIT_LOG_BASENAMES
+    dest.mkdir(parents=True, exist_ok=True)
+    for path in sorted(src_dir.rglob("*")):
+        if path.is_file() and path.name not in AUDIT_LOG_BASENAMES:
+            target = dest / path.relative_to(src_dir)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+
+
 def spec_id_of(node_key: str) -> str:
     kind_rest, _, _ = node_key.partition("@")
     _, _, spec_id = kind_rest.partition("/")
@@ -5732,7 +5744,7 @@ class Conductor:
 
         Asked of the registry (`control_file`, of both axes) instead of comparing against a pair
         spelled here, so the fact has one owner. The capability — not membership, and not
-        "implemented" — is the question, because `_write_makefile` emits GNU make syntax with
+        "implemented" — is the question, because the writer emits GNU make syntax with
         Fortran compile rules: a predicate that answered "is this value implemented?" would
         answer True the day a second build system is implemented as a backend and would route
         its nodes into the make writer. A value that does not declare `control_file` gets False,
@@ -5746,10 +5758,10 @@ class Conductor:
                    for axis, value in (("build_system", build_system), ("language", language)))
 
     def _conductor_authors_makefile(self, refs: NodeRefs) -> bool:
-        """The conductor authors `src/Makefile` iff the neutral core has a control-file writer
+        """The conductor authors the build control file iff the neutral core has a control-file writer
         for the node's (build_system, language) — today make with fortran or cuda_cpp, asked of the registry via
         `_core_authors_control_file`;
-        exactly the scope of `_write_makefile`, for BOTH leaf and dependency nodes. The
+        for BOTH leaf and dependency nodes. The
         dependency Makefile is as deterministic as the leaf one (the closure + per-dep object
         rules come from the conductor-authored `dependency_graph.json` sidecar's `all_nodes`;
         Model B), so the conductor
@@ -5846,15 +5858,14 @@ class Conductor:
     def _control_file_basename(self, refs: NodeRefs) -> str:
         """The basename of the build control file the host writes for this node: the target
         build system's `control_file` backend's (`CONTROL_FILE_BASENAME`, issue #424 PR-2; it
-        was one spelling here until then). Asked for every generate result
-        (`phase_required_outputs`) as well as by the writers; a build system that declares no
+        was one spelling here until then). A build system that declares no
         `control_file` is refused as a host precondition (`_control_file_module`), which the
         launch gate already refuses at launch (`target_profile.toolchain_servable_reasons`)."""
         build_system = self._read_toolchain(refs)["build_system"]
         return str(self._control_file_module(build_system).CONTROL_FILE_BASENAME)
 
     def _conductor_authors_runner(self, refs: NodeRefs) -> bool:
-        """The conductor host-renders `src/<spec_id>_runner.f90` (R1/M3c-β) iff the node is a
+        """The conductor host-renders the driver (R1/M3c-β) iff the node is a
         PHYSICS node whose target toolchain the neutral core both writes a control file for and
         renders a runner for (today make with fortran or cuda_cpp — asked of the registry, see
         `_core_authors_control_file`). On such a node the runner is glue over the plumbing of
@@ -5867,8 +5878,7 @@ class Conductor:
         branch here is a fail-safe rather than a live path. Until R4-a PR-3 this also required
         exactly one `infrastructure` direct dependency in the IR; the harness is the target's
         now, so no dependency count enters it. Single source of truth for the live render call
-        (`_write_runner`) and the write-authorization swap (`build_launch_request` /
-        `phase_required_outputs`), so they cannot disagree."""
+        (`_runner_text`) and what reads its answer, so they cannot disagree."""
         ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
         if not isinstance(ir, dict):
             return False
@@ -5979,123 +5989,18 @@ class Conductor:
             return False
         return self._bundle_shape(refs) is not None
 
-    def _write_runner(self, refs: NodeRefs) -> None:
-        """Host-render `src/<spec_id>_runner.f90` for an M3c node (see `_conductor_authors_runner`).
-
-        Resolves the TARGET's CERTIFIED harness (`_leaf_harness_node_key`) — the exact
-        `<harness>_model.f90` Build stages/links (`_certified_model_source`, the harness's
-        SELECTED certified Generate output under its derivation key) and the IR
-        `public_api.signatures` that source was certified against (`_certified_ir_dir`, its
-        selected certified TestContract output) — runs the signature pin (`assert_harness_pin`),
-        then renders the runner from the IR alone (`render_runner`). The two selections are
-        one generation by construction: the source's generate key binds the selected IR's
-        output hash, so the IR the pin reads is byte-identical to the IR the source was
-        generated from (issue #250 PR-2; the `binary_meta.source_ir_id` binding and the
-        latest-IR fallback this used to carry went with the id chain).
-
-        Raises RuntimeError on an unresolvable/unbuilt harness (a build precondition — run
-        `--with-deps` first), a harness-interface drift (the pin), or an unrenderable IR (the
-        render-error matrix). run_phase routes the raise to transport fail_closed (operator
-        `--resume`), NOT a Generate content retry. Mirrors `_write_makefile` (host-authored,
-        runtime-owned, before the substeps run so the write is outside the FS-diff window)."""
-        ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
-        path = self.repo_root / refs.source_dir() / "src" / self._runner_basename(refs)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self._runner_text(refs, ir), encoding="utf-8")
+    def _node_ir(self, refs: NodeRefs) -> Any:
+        """The node's certified IR, as the host renders and evaluates from it."""
+        return _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
 
     def _runner_text(self, refs: NodeRefs, ir: Any) -> str:
-        """The runner `_write_runner` writes, rendered from `ir` — the node's IR, or the IR a
-        private-suite scoring runs with (issue #788 §2: its cases added) — against the target's
-        certified harness, after the signature pin. Raises as `_write_runner` documents."""
-        from tools.host_render import (
-            render_runner, assert_harness_pin, RunnerRenderUnavailable)
-        from tools.target_profile import harness_capabilities
-        from tools.orchestration_runtime import _certified_ir_dir, _certified_model_source
-        # The target's language decides WHICH backend renders the glue. Read through the SAME
-        # helper `_conductor_authors_runner` uses, so the predicate that decided to author and
-        # the seam that authors cannot disagree about the value — a mismatch would fail-close a
-        # render the predicate had just approved. That predicate has already required this value
-        # to provide `runner_render` — but that is a DECLARATION question, and the seam asks
-        # whether it can actually dispatch: whether the record's package really carries the
-        # capability. Nothing can make those identical, because the registry must not import a
-        # backend at declaration time, so a declaration that outruns its package is only
-        # discovered when something loads it. This is handled below rather than declared
-        # impossible; two earlier versions of this comment declared it impossible and were
-        # wrong.
-        language = self._read_toolchain(refs)["language"]
-        harness_nk = self._leaf_harness_node_key(refs.node_key)
-        harness_sid = spec_id_of(harness_nk)
-        safe = node_key_safe(harness_nk)
-        # ONE resolver for both selections, so the source and the IR come from one evaluation
-        # — for this run's target: the harness source linked is the one built for it.
-        resolver = self._resolver()
-        model_src = _certified_model_source(self.repo_root, harness_nk, resolver=resolver)
-        if model_src is None:
-            raise RuntimeError(
-                f"harness dependency {harness_nk}: cannot resolve certified "
-                f"{self._language_facts().model_basename(harness_sid)} under "
-                f"{pipelines_dir(safe, self.target.target_id)} "
-                f"({resolver.select(harness_nk, 'generate').reason}; harness not built ready — "
-                f"run_workflow.py --with-deps first)")
-        source_text = model_src.read_text(encoding="utf-8")
-        kind_rest, _, harness_ver = harness_nk.partition("@")
-        harness_kind = kind_rest.partition("/")[0]
-        harness_ir_dir = _certified_ir_dir(
-            self.repo_root, harness_kind, harness_sid, harness_ver, resolver=resolver)
-        ir_meta = _read_json(harness_ir_dir / "ir_meta.json") \
-            if harness_ir_dir is not None else None
-        if not (isinstance(ir_meta, dict)
-                and str(ir_meta.get("verification_status", "")).strip().lower() == "pass"):
-            # A build precondition, NOT interface drift: no certified IR to pin against.
-            raise RuntimeError(
-                f"harness dependency {harness_nk}: no certified IR (ir_meta.json "
-                f"verification_status=pass) bound to the linked source under workspace/ir/{safe} "
-                f"to pin {self._runner_basename(refs)} against — run_workflow.py --with-deps "
-                f"first")
-        harness_ir = _read_yaml(harness_ir_dir / "spec.ir.yaml") or {}
-        pub = harness_ir.get("public_api") if isinstance(harness_ir, dict) else None
-        harness_signatures: Any = pub.get("signatures") if isinstance(pub, dict) else None
-        # "Usable" mirrors assert_harness_pin's ir_iface build: at least one entry
-        # with a NON-BLANK str `symbol` and a NON-EMPTY mapping `signature` (the language-neutral
-        # structured form — Objective B; a blank/absent field is malformed under that contract, not
-        # a real signature). A missing / empty / all-malformed list is an incomplete certified
-        # artifact (a build precondition), routed here as RuntimeError so the pin's RenderError stays
-        # reserved for genuine interface drift (a present, usable signature that no longer matches).
-        if not (isinstance(harness_signatures, list) and any(
-                isinstance(e, dict)
-                and isinstance(e.get("symbol"), str) and e["symbol"].strip()
-                and isinstance(e.get("signature"), dict) and e["signature"]
-                for e in harness_signatures)):
-            raise RuntimeError(
-                f"harness dependency {harness_nk}: certified IR under "
-                f"{self._rel(harness_ir_dir)} carries no usable public_api.signatures to pin "
-                f"against (re-certify the harness)")
-        # The interface block the driver is written against is the one for the capabilities the
-        # run's target implies (issue #690); the pin and the render take the same set.
-        harness_provides = harness_capabilities(self.target)
-        try:
-            assert_harness_pin(
-                language, ir, refs.spec_id, harness_sid, harness_signatures, source_text,
-                harness_provides=harness_provides)
-        except RunnerRenderUnavailable as e:
-            # The declaration/tree gap, named where it lands. `_conductor_authors_runner`
-            # approved authorship on a DECLARATION and the seam cannot dispatch on it — a
-            # registry record that outruns its package, which nothing can catch at declaration
-            # time. Routed to transport fail_closed as a build precondition (the operator fixes
-            # the record or the package), NOT to a Generate content retry: no re-authored model
-            # would change the answer. Without this clause it reached the conductor's generic
-            # handler and was reported as a render failure, which points a reader at the IR.
-            raise RuntimeError(
-                f"host render for {refs.node_key}: the registry says this repository renders a "
-                f"runner for language {language!r}, but the backend cannot be dispatched to: "
-                f"{e}") from e
-        # No `RunnerRenderUnavailable` clause here, deliberately: `assert_harness_pin` above is
-        # the FIRST entry into the seam and is unconditional, so a backend that cannot be
-        # dispatched to has already raised. A second clause was written here and measured
-        # unreachable — deleting it left the suite green — and an unreachable duplicate of an
-        # error path is worse than none: it reads as a second live guard.
-        return render_runner(language, ir, refs.spec_id, harness_sid,
-                             target=self.target.doc, harness_provides=harness_provides)
+        """The driver of an M3c node (see `_conductor_authors_runner`), rendered from `ir` — the
+        node's IR, or the IR a private-suite scoring runs with (issue #788 §2: its cases added) —
+        by `host_render.node_runner_text`, which the build key hashes too. A raise is a
+        precondition the operator repairs, never a Generate retry."""
+        from tools.host_render import node_runner_text
+        return node_runner_text(self.repo_root, node_key=refs.node_key, ir=ir,
+                                target=self.target, resolver=self._resolver())
 
     def _dependency_closure_nodes(self, refs: NodeRefs) -> list[str]:
         """Dependency node_keys in compile order (deepest first): the PIPELINE closure of this
@@ -6109,7 +6014,7 @@ class Conductor:
         replaces the old union of the IR's `direct_deps[]` + `transitive_deps[]` (the derived
         graph no longer lives in the IR). The node_keys carry the resolved `@<version>`, so the
         staging path (`_stage_dependency_sources`) and the control file's object names
-        (`_dependency_closure` -> spec_ids) derive from a single ordered list and cannot disagree
+        (`derive_build_graph`) derive from a single ordered list and cannot disagree
         on which dep / which version. The spec_id basenames must nonetheless be unique across the
         closure (the staged model source and its object rule are keyed on the bare spec_id);
         a same-spec_id clash (diamond) raises here (L6)."""
@@ -6215,75 +6120,6 @@ class Conductor:
         from tools.orchestration_runtime import with_target_harness
         return with_target_harness(block, self.repo_root, refs.node_key, self.target)
 
-    def _dependency_closure(self, refs: NodeRefs) -> list[str]:
-        """Dependency spec_ids in compile order (deepest first) — the `<dep>_model.o`/`.f90`
-        basenames the deterministic dependency Makefile (`_write_makefile` non-leaf branch)
-        compiles + links. Derived from `_dependency_closure_nodes` so the Makefile object
-        names and the staged source filenames stay in lockstep."""
-        return [spec_id_of(nk) for nk in self._dependency_closure_nodes(refs)]
-
-    def _write_makefile(self, refs: NodeRefs) -> None:
-        """Author the `src/Makefile` host-side (runtime-owned), deterministically.
-
-        For a leaf node (no dependencies) the Makefile is a pure function of the IR and the
-        target: the pinned `<spec_id>_model/runner.f90` names, the fixed runner->model
-        `use`-graph, and the target profile's toolchain / parallel-backend flags
-        (`_read_toolchain`, issue #284). Authoring it here removes a
-        class of generate regenerate-loops (Makefile-shape failures) and the long Makefile
-        contract the generate leaf would otherwise internalize, and makes the build
-        reproducible. Mirrors `_write_lineage` (runtime-owned artifact). Scoped to a toolchain
-        whose build system and language both declare `control_file` (make with fortran or
-        cuda_cpp today); the caller (`_conductor_authors_makefile`) and the
-        launch gate decide that a node's toolchain has a control-file writer. The
-        post_generate validators still run against this file as a safety net.
-
-        Imposes `BIN ?= <spec_id>_runner` (overridable so Build/Validate.execute can pin the
-        canonical binary name) and FFLAGS derived from the profile's toolchain.standard +
-        parallel.backend. The backend is the TARGET's for every node, the `infrastructure`
-        harness included: until R4-a PR-2 it was each IR's `target.backend`, so a harness IR
-        declaring `serial` compiled its objects without the flag its consumers' objects, linked
-        into the same executable, were compiled with. Measured 2026-09-24 over the 124
-        `workspace/ir/**/spec.ir.yaml`: 4 declare `serial`, all of them harness IRs of
-        2026-09-17/18, and 120 declare `openmp`. The flag enables the directives a source
-        carries and adds none; the harness IRs of 2026-09-17..19 claim
-        `abstract.parallelization: none`, and two harness pipelines built with the flag
-        passed Validate (`harness-fortran-cpu_20260917_001`,
-        `harness-fortran-cpu_20260919_001`, both under `workspace/pipelines/`).
-
-        A non-empty dependency closure (Model B, docs/design) emits per-dep object rules +
-        a `DEP_OBJS` link list; the conductor stages each `<dep>_model.f90` into `$(OBJDIR)`
-        before `make` (`_stage_dependency_sources`, called from `_build_inproc`). `run_phase`
-        authors this for every node (leaf or dependency) whose toolchain has a control-file
-        writer — see
-        `_conductor_authors_makefile`.
-        """
-        tc = self._read_toolchain(refs)
-        language = tc["language"]
-        build_system = tc["build_system"]
-        # The optional toolchain.compiler pins the compiler (another compiler's build only needs
-        # this profile field plus a run_syntax_check adapter); unset keeps the language's default.
-        # A parallel backend's compiler wrapper replaces both (issue #316).
-        compiler = build_compiler(tc)
-        # CASES default baked from the IR; Validate.execute overrides CASES/SPEC via the env so
-        # `make test` invokes the runner identically to run_program (`--cases <spec>
-        # <case_id>...`). The runner does not read the spec, and it reads `case_inputs/` beside the
-        # spec path it is given, so a local `make test` needs SPEC pointed at an IR directory the
-        # host has written the case files into: the `SPEC ?=` default finds none and stops.
-        template = self._control_file_module(build_system).render_node(
-            rules=self._control_file_rules(tc, self._target_architecture()),
-            compiler=compiler,
-            bin_name=self._resolve_exe_name(refs),  # canonical <spec_id>_runner
-            cases_default=" ".join(self.read_base_case_ids(refs)),
-            model_stem=f"{refs.spec_id}_model",
-            runner_stem=f"{refs.spec_id}_runner",
-            # Dependency closure (Model B). Empty for leaf nodes -> the leaf template.
-            closure=self._dependency_closure(refs),
-            capture_dirs=self._run_raw_dirs(refs),
-        )
-        path = self.repo_root / refs.source_dir() / "src" / self._control_file_basename(refs)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(template, encoding="utf-8")
-
     # -- Z2 pure-function CodegenBundle producer (M-C) ------------------------
     # The pure `generate.generate` producer returns one CodegenBundle JSON document; the host
     # validates it, assembles it against the IR + the certified harness, and writes the files +
@@ -6305,7 +6141,7 @@ class Conductor:
         host's own identity for the node, never off the IR's self-declared `meta.spec_kind`;
         see `_bundle_shape`.
 
-        The SINGLE resolution shared by the runner render (`_write_runner`), the context
+        The SINGLE resolution shared by the runner render (`_runner_text`), the context
         assembly (`_build_leaf_context`, which shows the leaf that harness's manifest) and the
         acceptance layer (`_leaf_bundle_violations`, which negotiates `capability_requirements`
         against it). One source, so the capabilities the leaf is shown are by construction the
@@ -6339,29 +6175,13 @@ class Conductor:
         The runner is injected VERBATIM (no interface extraction): it is the consumer of the
         operations the leaf must publish. Injecting the rendered artifact rather than a distilled
         restatement keeps what the driver calls (which names it imports, with which actuals) exact
-        by construction. `run_phase` renders it before any generate substep runs, so it is always
-        on disk here."""
+        by construction."""
         from tools.codegen_bundle import harness_capability_manifest_document_for
         from tools.target_profile import harness_capabilities
         ir_text = self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir")
         controlled_spec_text = self._leaf_node_document(
             f"{refs.spec_path}/controlled_spec.md", "controlled_spec")
         tests_text = self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests")
-        # The runner RAISES on an unreadable file, as the ir/tests reads above do.
-        # MEASURED in review (issue #169): a blank value does NOT reach the leaf — `_validate_leaf_launch_request_payload` counts a whitespace-only `pure_context` value as missing and raises — so what degrading buys is a refusal one frame later, out of `record_launch`, escaping the loop's named `pure_context_assembly_failed` branch and aborting the conductor. The reason recorded here until then —
-        # that the blank would reach the leaf and ship a prompt with an empty section — was
-        # false, for this site and for every other pure pair. The caller converts the raise
-        # into a fail_closed transport outcome (no leaf spawned). The ir/tests reads degraded to
-        # `""` under that same false rationale until issue #467 closed them.
-        runner_path = self.repo_root / refs.source_dir() / "src" / self._runner_basename(refs)
-        try:
-            runner_text = runner_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
-            # UnicodeError too: a corrupt/tampered runner raises UnicodeDecodeError, which is a
-            # ValueError — NOT an OSError — so catching OSError alone would let it escape as a
-            # bare decode error instead of this named, fail-closed contract.
-            raise RuntimeError(
-                f"pure_runner_document_missing: {runner_path}: {exc}") from exc
         return {
             "harness_capabilities": json.dumps(
                 harness_capability_manifest_document_for(
@@ -6372,7 +6192,9 @@ class Conductor:
             "ir_document": ir_text,
             "controlled_spec_document": controlled_spec_text,
             "tests_document": tests_text,
-            "runner_document": runner_text,
+            # A render that raises is a fail_closed transport outcome, as the reads above are
+            # (the caller's `pure_context_assembly_failed`).
+            "runner_document": self._runner_text(refs, self._node_ir(refs)),
         }
 
     def _leaf_target_profile_document(self) -> str:
@@ -6546,14 +6368,10 @@ class Conductor:
                 "host_glue_sources": host_glue, "dependency_edges": edges or None}
 
     def _render_leaf_makefile_from_graph(self, refs: NodeRefs, graph: dict[str, Any]) -> str:
-        """Render `src/Makefile` from a bundle's derived build graph (`derive_build_graph`).
+        """Render the build control file from a bundle's derived build graph (`derive_build_graph`).
 
-        Unlike the IR-shaped `_write_makefile` (which assumes a fixed model/runner set —
-        still the live Makefile author for Model B dependencies and non-M3c agentic leaves), this
-        compiles EXACTLY the graph's `compile_units` — so a bundle that declares a helper /
-        internal_module file is built too. The overridable FC/OBJDIR/BINDIR/RUNDIR/BIN/
-        SPEC/CASES surface and the test/clean targets match the IR-shaped Makefile so Build
-        (`compile_project`) and Validate.execute (`run_quality_checks`) drive it identically.
+        It compiles EXACTLY the graph's `compile_units` — so a bundle that declares a helper /
+        internal_module file is built too.
         Source paths: a `staged:` dep is `$(OBJDIR)/<name>` (staged by `_stage_dependency_sources`
         before make), a `bundle:` / `glue:` source is a filename in the src/ cwd. Objects live
         under `$(OBJDIR)`; the conservative total prerequisite order comes from the graph."""
@@ -6594,18 +6412,15 @@ class Conductor:
         standard, parallel backend and hardware architecture."""
         module = backend_registry.capability_module("language", tc["language"], "control_file")
         return module.rules(standard=tc["standard"], parallel_backend=tc["backend"],
-                            architecture=architecture,
-                            compiler_wrapper=compiler_wrapper(tc["backend"]))
+                            architecture=architecture)
 
-    def _write_leaf_bundle_artifacts(self, refs: NodeRefs, doc: dict[str, Any],
-                                     graph: dict[str, Any]) -> list[str]:
+    def _write_leaf_bundle_artifacts(self, refs: NodeRefs, doc: dict[str, Any]) -> list[str]:
         """Write a validated bundle's artifacts host-side, AFTER the producer's child window
         closes: each `files[]` entry to `src/<logical_path>`, the canonical `codegen_bundle.json`
-        (the accepted document, for provenance + verify's input), and the bundle-derived
-        `src/Makefile`. The host holds every path and runs unconfined, so these writes are not
+        (the accepted document, for provenance + verify's input) and the node's interface header.
+        The driver and the build control file are Build's (`_lay_out_build_tree`). The host holds every path and runs unconfined, so these writes are not
         leaf-attributed (finalize_child already closed the FS-diff window). Returns the written
-        source paths (repo-relative) for logging. The runner glue is host-rendered separately
-        (`_write_runner`, at phase start)."""
+        source paths (repo-relative) for logging."""
         src_dir = self.repo_root / refs.source_dir() / "src"
         src_dir.mkdir(parents=True, exist_ok=True)
         written: list[str] = []
@@ -6623,11 +6438,40 @@ class Conductor:
         bundle_path = self.repo_root / refs.source_dir() / "codegen_bundle.json"
         bundle_path.write_text(
             json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        makefile = (self.repo_root / refs.source_dir() / "src"
-                    / self._control_file_basename(refs))
-        makefile.write_text(self._render_leaf_makefile_from_graph(refs, graph), encoding="utf-8")
         self._write_interface_header(refs)
         return written
+
+    def _write_host_build_files(self, refs: NodeRefs, doc: Mapping[str, Any], ir: Any,
+                                src: Path) -> None:
+        """Write beside the sources of bundle `doc` in `src` what the host adds to build them:
+        the driver, rendered from `ir`, on a node whose driver the host renders, and the control
+        file derived from the bundle's build graph. A raise is a host precondition."""
+        if self._conductor_authors_runner(refs):
+            (src / self._runner_basename(refs)).write_text(
+                self._runner_text(refs, ir), encoding="utf-8")
+        (src / self._control_file_basename(refs)).write_text(
+            self._render_leaf_makefile_from_graph(refs, self._build_leaf_bundle_graph(refs, doc)),
+            encoding="utf-8")
+
+    def _build_tree(self, refs: NodeRefs, binary_id: str | None = None) -> Path:
+        """`binary/<binary_id>/src`: the tree a Build compiled, and `Validate.execute` re-runs
+        the quality check in (its control file)."""
+        return self.repo_root / refs.binary_dir(binary_id) / "src"
+
+    def _lay_out_build_tree(self, refs: NodeRefs) -> Path:
+        """Lay out `_build_tree` afresh — a copy of the certified source's `src/`, then the host's
+        driver and control file over it — and return it. The bundle's acceptance refuses a leaf
+        file at either name."""
+        doc = _read_json(self.repo_root / refs.source_dir() / "codegen_bundle.json")
+        if not isinstance(doc, dict):
+            raise RuntimeError(f"{refs.source_dir()}/codegen_bundle.json does not read as a "
+                               f"bundle: the build control file is derived from it")
+        tree = self._build_tree(refs)
+        if tree.exists():
+            shutil.rmtree(tree)
+        copy_source_files(self.repo_root / refs.source_dir() / "src", tree)
+        self._write_host_build_files(refs, doc, self._node_ir(refs), tree)
+        return tree
 
     def _interface_header_module(self, refs: NodeRefs) -> Any | None:
         """The target language's `interface_header` module, or `None` when the language declares
@@ -7653,12 +7497,10 @@ class Conductor:
 
     def _write_leaf_bundle_artifacts_from_doc(self, refs: NodeRefs, doc: dict[str, Any], *,
                                               attempts: int) -> None:
-        """The producer-spec shape of `_write_leaf_bundle_artifacts`: derive the build graph the
-        bundle-derived control file needs and write the bundle's artifacts. `attempts` is unused for
+        """The producer-spec shape of `_write_leaf_bundle_artifacts`. `attempts` is unused for
         the bundle (its per-attempt record is `bundle_meta.json`), and is in the signature because
         the IR producer's writer needs it for `ir_meta.json#attempt_count`."""
-        self._write_leaf_bundle_artifacts(
-            refs, doc, self._build_leaf_bundle_graph(refs, doc))
+        self._write_leaf_bundle_artifacts(refs, doc)
 
 
     # --- the workshop producer (issue #534) -------------------------------------
@@ -7765,9 +7607,9 @@ class Conductor:
         is not among them: `_spawn_workshop_turn` writes it once the prompt is rendered).
 
         On a lineage whose spec seeds host sources (`generate`): every file the host has placed
-        in the node's `src/` at this point (the runner, each closure member's
-        interface header — what `run_phase` writes before any generate substep) plus the node's
-        own interface header, which the host gates read beside the bundle
+        in the node's `src/` at this point (each closure member's
+        interface header — what `run_phase` writes before any generate substep), the rendered
+        driver, and the node's own interface header, which the host gates read beside the bundle
         (`Conductor._freeze_wrapper_context`: a wrapper view without one of them disagrees with
         the gate). Then, on every lineage, each document of the pure context under the spec's
         `workshop_document_seeds` — or, for a key the spec EXPANDS (`workshop_seed_expanders`:
@@ -7787,21 +7629,22 @@ class Conductor:
         seeds: dict[str, str] = {}
         host_sources: set[str] = set()
         if spec.workshop_seeds_host_sources:
-            control = self._control_file_basename(refs)
             src = self.repo_root / refs.source_dir() / "src"
             if src.is_dir():
                 for path in sorted(src.iterdir()):
-                    if path.name == control or path.is_symlink() or not path.is_file():
+                    if path.is_symlink() or not path.is_file():
                         continue
                     seeds[path.name] = path.read_text(encoding="utf-8")
+            if self._conductor_authors_runner(refs):
+                seeds[self._runner_basename(refs)] = self._runner_text(
+                    refs, self._node_ir(refs))
             header = self._interface_header_text(refs)
             if header is not None:
                 seeds[header[0]] = header[1]
             host_sources = set(seeds)
         for key, value in pure_context.items():
             if key == "runner_document":
-                # Seeded from `src/` above: the context builder read the same file
-                # (`pure_runner_document_missing` when it is absent).
+                # Seeded above, from the same render.
                 continue
             expand = spec.workshop_seed_expanders.get(key)
             if expand is not None:
@@ -10208,8 +10051,8 @@ class Conductor:
                                 and _fresh_deliverables_written(allowed_output_paths)) else "fail"
         elif phase == "build":
             # Deterministic build: the conductor-authored binary_meta records the compile
-            # + post_build-gate verdict. A content failure (compile/link error, post_build
-            # violation) is verification_status=fail with rc 0, so the substep fails here
+            # + library-symbol-check verdict. A content failure (compile/link error, library
+            # symbol violation) is verification_status=fail with rc 0, so the substep fails here
             # and classify_build_failure routes it to Generate (not transport fail_closed).
             meta = _read_json(self.repo_root / refs.binary_dir() / "binary_meta.json") or {}
             status = "pass" if (meta.get("verification_status") == "pass"
@@ -10425,8 +10268,8 @@ class Conductor:
     def _stage_dependency_sources(self, refs: NodeRefs, obj_dir: Path, *,
                                   phase: str) -> list[dict[str, Any]]:
         """Model B (docs/design): stage each dependency-closure `<dep>_model.f90` into the
-        per-run build tmp `$(OBJDIR)` so the conductor-authored dependency Makefile
-        (`_write_makefile` non-leaf branch) compiles + links the closure. Never touches the
+        per-run build tmp `$(OBJDIR)` so the conductor-authored control file
+        compiles + links the closure. Never touches the
         canonical `src/` — phase_02 §41 carve-out: a transient `$(OBJDIR)` stage is not a
         canonical-tree copy, so it is not the forbidden dependency mix-in.
 
@@ -10460,8 +10303,7 @@ class Conductor:
 
         No-op (returns []) unless the host authors the node's control file (`_conductor_authors_
         makefile`: the target's build system and language both declare `control_file`) —
-        staging is paired with the conductor-authored control file (`_write_makefile` non-leaf
-        branch), which is the only consumer of the staged dependency model sources. A node whose
+        staging is paired with the conductor-authored control file, which is the only consumer of the staged dependency model sources. A node whose
         control file the host does not author has no pure path (`_leaf_substep`), so
         nothing would compile what was staged."""
         if not self._conductor_authors_makefile(refs):
@@ -10471,7 +10313,7 @@ class Conductor:
             # Defense-in-depth: a genuine leaf has empty `direct_deps`. If `direct_deps` is
             # non-empty yet the closure (the direct+transitive union) still resolves empty, the
             # `direct_deps` entries have no resolvable `node_key` — a malformed IR violating the
-            # compile closure contract (phase_01 §V4). The Makefile would have been authored
+            # compile closure contract (phase_01 §V4). The control file would be rendered
             # leaf-shaped (no DEP_OBJS) and the node's `use <dep>_model` would fail Build as a
             # missing-module compile error that misroutes to a Generate retry it cannot fix.
             # Fail closed here with a clear cause instead.
@@ -10917,11 +10759,11 @@ class Conductor:
         return result
 
     def _build_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
-        """Deterministic Build: compile_project + binary_meta + post_build gate.
+        """Deterministic Build: post_build gate + compile_project + binary_meta.
 
         WHERE it builds is the execution site's (issue #333): a binary is built at the site that
         runs it. At the local site `compile_project` runs in-process, as before; at a remote
-        one the node's `src/` and the staged dependency sources are shipped, the same argv runs
+        one the build tree and the staged dependency sources are shipped, the same argv runs
         as one job (`tools/remote_execution.py`), the binary is collected into this node's
         `bin/`, and the job's output names the local paths it stands for.
         `binary_meta.json#environment` records where it was built, and `Validate.execute`
@@ -10943,7 +10785,7 @@ class Conductor:
         # file it reads and where it logs are its `control_file`'s.
         execute = self._require_build_execute(build_system, "build")
         control_file = self._control_file_module(build_system)
-        # Every command log below is placed at <src>/command_log.jsonl, which holds for a build
+        # Every command log below is placed at <source>/src/command_log.jsonl, for a build
         # system that builds in its source tree. Where one that does not would log is
         # undecided, so it is refused here, before anything runs, rather than assumed
         # (`orchestration_runtime._builds_in_source` answers the same question for the
@@ -10953,7 +10795,10 @@ class Conductor:
                 f"build_system {build_system!r} does not build in its source tree, and no "
                 f"command-log placement is decided for an out-of-source build")
 
-        src_dir = self.repo_root / refs.source_dir() / "src"
+        # The log is the certified source's; what is compiled is the build's own copy of it, with
+        # the host's driver and control file (issue #816).
+        command_log = self.repo_root / refs.source_dir() / "src" / "command_log.jsonl"
+        src_dir = self._lay_out_build_tree(refs)
         bin_dir = self.repo_root / refs.binary_dir() / "bin"
         obj_dir = self.repo_root / "workspace" / "tmp" / child_arid / "build"
         exe = self._resolve_exe_name(refs)
@@ -10964,9 +10809,8 @@ class Conductor:
         # A compiler that declares no flags builds none (`checked_build: null`); one that does
         # not declare the capability is refused (`CheckedBuildUnavailable`, a host-side
         # declaration defect: transport fail_closed). `Validate.execute` runs the binary as
-        # the quality check's `checked` row (phase_04 §4-2). It is a Build-phase build of the
-        # Generate-authored control file under command-line variables, not a control file a
-        # downstream phase adds (`WORKFLOW_CORE.md` rule 34).
+        # the quality check's `checked` row (phase_04 §4-2). It is a build of the same control
+        # file under command-line variables.
         from tools.checked_build import checked_flags_for
 
         checked_flags = checked_flags_for(self.target)
@@ -10992,10 +10836,22 @@ class Conductor:
             # site that does not execute the class is refused (`LaunchUnavailable`, a
             # `deterministic_build_error`).
             launch_shape(self.target, site)
+        # Before the compile, whose failure is routed to Generate: the stage reads the two files
+        # the host just wrote, and no re-authored source clears a violation in them.
+        gate = subprocess.run(
+            ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "post_build",
+             "--pipeline-root", refs.pipeline_ref, "--binary-id", refs.binary_id or ""],
+            cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
+        if gate.returncode != 0:
+            # The output first and the verdict last: the run's failure summary keeps the tail.
+            raise RuntimeError(
+                f"{gate.stdout}{gate.stderr}\nhost_build_files_invalid: the driver or the "
+                f"build control file the host wrote for {refs.node_key} breaks a "
+                f"`--stage post_build` rule; fix its renderer, then --resume")
         # DEPENDENCY BUILD (Model B, docs/design): for a node with dependencies whose control
         # file the host authors, stage each closure model source into obj_dir (the build's
-        # object directory) BEFORE compile, so the conductor-authored dependency control file
-        # (_write_makefile non-leaf branch) compiles + links the closure. Self-gated: a no-op
+        # object directory) BEFORE compile, so the conductor-authored control file
+        # compiles + links the closure. Self-gated: a no-op
         # for a leaf node (empty closure) and for a node whose control file a leaf authors. A staging
         # failure raises -> _run_deterministic_substep catches it as a transport fail_closed
         # (build precondition: the dependency must be built ready first). The transient OBJDIR
@@ -11015,7 +10871,6 @@ class Conductor:
             self._stage_dependency_sources(refs, obj_checked, phase="build")
         from tools.host_execution import LOCAL_SITE, local_platform_record
         from tools.orchestration_runtime import (
-            AUDIT_LOG_BASENAMES,
             _target_toolchain_identity,
             toolchain_version_argv,
         )
@@ -11042,7 +10897,7 @@ class Conductor:
         attribution = {"orchestration_id": self.orchestration_id, "agent_run_id": child_arid}
         checked_result: dict[str, Any] | None = None
         if site is None or site.is_local:
-            # Confined (issue #764): each build sees `src/` read-only and writes its own object
+            # Confined (issue #764): each build sees the build tree read-only and writes its own object
             # and binary directories alone (`_host_run`).
             roots = self._host_run_roots(tc, libraries)
             result = self._host_run(tool_compile_project, {
@@ -11050,6 +10905,7 @@ class Conductor:
                 "language": language,
                 "build_system": build_system,
                 "extra_args": build_args(str(obj_dir), str(bin_dir)),
+                "command_log_path": str(command_log),
                 "capture_limit": _FULL_CAPTURE_LIMIT,
                 **attribution,
             }, rw=[obj_dir, bin_dir], ro=[src_dir], roots=roots, judged=False)
@@ -11061,6 +10917,7 @@ class Conductor:
                     "language": language,
                     "build_system": build_system,
                     "extra_args": checked_args(str(obj_checked), str(bin_checked)),
+                    "command_log_path": str(command_log),
                     "capture_limit": _FULL_CAPTURE_LIMIT,
                     **attribution,
                 }, rw=[obj_checked, bin_checked], ro=[src_dir], roots=roots, judged=False)
@@ -11072,8 +10929,7 @@ class Conductor:
             # The same host and the same probe as the key's.
             built_compiler_version = toolchain_identity["compiler_version"]
         else:
-            # The same argv at a remote site: the node's whole `src/` (minus the audit logs,
-            # which the build appends to and nothing reads there) and the staged dependency
+            # The same argv at a remote site: the build tree and the staged dependency
             # sources shipped to a fresh job directory, one command, the binary collected. The
             # command's `command_log.jsonl` entry is written here by the library's own writer at
             # the placement the local path uses, with the LOCAL argv as `command`. A transport
@@ -11093,8 +10949,7 @@ class Conductor:
             for root, prefix in ((src_dir, "src"), (obj_dir, "build"),
                                  *(((obj_checked, "build_checked"),) if checked_flags else ())):
                 for path in sorted(root.rglob("*")):
-                    if path.is_file() and not (prefix == "src"
-                                               and path.name in AUDIT_LOG_BASENAMES):
+                    if path.is_file():
                         ship[f"{prefix}/{path.relative_to(root).as_posix()}"] = path
             jobs = default_build_jobs()
             # The launch canary (issue #337): for a launcher target of more than one rank, the
@@ -11121,7 +10976,7 @@ class Conductor:
                         str(obj_checked), str(bin_checked)))),
                     cwd=f"{jdir}/src", record_cwd=str(src_dir), env={},
                     timeout_sec=COMPILE_PROJECT_TIMEOUT_SEC,
-                    command_log_path=src_dir / "command_log.jsonl",
+                    command_log_path=command_log,
                     capture_limit=_FULL_CAPTURE_LIMIT),) if checked_flags else ()
                 canary_commands = canary.commands(jdir) if canary is not None else ()
                 return JobRequest(
@@ -11134,7 +10989,7 @@ class Conductor:
                             build_system, None, jobs, build_args(str(obj_dir), str(bin_dir)))),
                         cwd=f"{jdir}/src", record_cwd=str(src_dir), env={},
                         timeout_sec=COMPILE_PROJECT_TIMEOUT_SEC,
-                        command_log_path=src_dir / "command_log.jsonl",
+                        command_log_path=command_log,
                         capture_limit=_FULL_CAPTURE_LIMIT), *checked_commands),
                     dirs=("bin", "build", *(("bin_checked", "build_checked") if checked_flags
                                             else ())),
@@ -11201,8 +11056,7 @@ class Conductor:
         stderr = result.get("stderr", "") or ""
         # A compile that reports success but did NOT produce the binary at the imposed
         # bin/<spec_id>_runner (Build passes BIN=<spec_id>_runner) means the Makefile's
-        # build rule does not honor $(BIN). Treat as a build failure that regenerates the
-        # Makefile rather than writing a pass binary_meta pointing at a missing file (which
+        # build rule does not honor $(BIN). Treat as a build failure rather than writing a pass binary_meta pointing at a missing file (which
         # desyncs from determine_substep_status -> inconsistent escalate/fail_closed).
         binary_missing = ok and not (bin_dir / exe).is_file()
         if binary_missing:
@@ -11253,14 +11107,14 @@ class Conductor:
         # code's, and is routed as today. An oracle build that fails raises (a transport
         # fail_closed, `oracle_build_failed`): no re-authored model changes it.
         oracle_record = (self._build_oracle(
-            refs, child_arid, oracle, src_dir=src_dir, exe=exe, language=language,
+            refs, child_arid, oracle, src_dir=src_dir, command_log=command_log, exe=exe,
+            language=language,
             build_system=build_system, execute=execute,
             closure_libraries=libraries) if ok and oracle is not None else None)
         # `command_log_ref` from the handler is cwd-relative (`_path_to_ref` uses
         # Path.cwd()), which is unreliable for the in-process caller — derive it from
-        # our repo_root + the known canonical placement instead (`BUILDS_IN_SOURCE`, checked
-        # above: the log is <src>/command_log.jsonl, project_dir = src_dir).
-        command_log_ref = self._rel(src_dir / "command_log.jsonl")
+        # the placement every build command above was handed.
+        command_log_ref = self._rel(command_log)
 
         # Full (untrimmed) per-step compiler logs in the binary dir (build has no
         # canonical stdout/stderr.log otherwise — only the lean command_log audit).
@@ -11275,9 +11129,7 @@ class Conductor:
         # (issue #284; the IR listed it until R4-a PR-3).
         direct_deps = self._pipeline_dependency_block(refs, dep).get("direct_deps") or []
         dep_keys = [d.get("node_key") if isinstance(d, dict) else d for d in direct_deps]
-        # The dependency-encapsulation contract (phase_03 §23-25,53) is enforced by the
-        # post_build gate below (`validate_pipeline_semantics --stage post_build` →
-        # validate_post_build_violation); binary_meta.dependency_check is metadata.
+        # binary_meta.dependency_check is metadata.
         # `resolved` is "match" only when the build itself succeeded.
 
         binary_meta: dict[str, Any] = {
@@ -11380,42 +11232,22 @@ class Conductor:
         meta_path.write_text(
             json.dumps(binary_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-        # A content failure (compile/link error, post_build violation) is recorded in
+        # A content failure (compile/link error, library symbol violation) is recorded in
         # binary_meta (verification_status=fail + failure_category) and returns rc 0 so
         # run_phase routes it via classify_build_failure -> Generate (NOT transport
         # fail_closed). determine_substep_status reads binary_meta.verification_status,
-        # so a gate failure on an otherwise-built binary still fails the substep.
-        if ok:
-            gate = subprocess.run(
-                ["python3", framework_tool("validate_pipeline_semantics.py"), "--stage", "post_build",
-                 "--pipeline-root", refs.pipeline_ref, "--source-id", refs.source_id or ""],
-                cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
-            # NO terminal-exit-code branch here, unlike the post_generate / post_execute /
-            # pre_judge gates. The post_build stage runs only the three build-control-file rules
-            # over `src/`, which read source through the regex/logical-line helpers and never
-            # through the structure front end — so rc 3 cannot arrive. Every non-zero code here is a
-            # control-file violation the leaf repairs by re-authoring: Generate, cold
-            # (`BUILD_FAILURE_ROUTING` routes `validate_post_build_violation` to `restart`).
-            if gate.returncode != 0:
-                binary_meta.update({
-                    "verification_status": "fail", "status": "fail",
-                    "failure_category": "validate_post_build_violation",
-                    "failure_excerpt": "\n".join((gate.stdout + gate.stderr).splitlines()[-50:]),
-                })
-                meta_path.write_text(
-                    json.dumps(binary_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-                stderr += "\n[post_build gate fail]\n" + gate.stdout + gate.stderr
+        # so a symbol violation on an otherwise-built binary still fails the substep.
         return {"returncode": 0, "stdout": stdout, "stderr": stderr}
 
     def _build_oracle(self, refs: NodeRefs, child_arid: str, oracle: Any, *, src_dir: Path,
-                      exe: str,
+                      command_log: Path, exe: str,
                       language: str, build_system: str, execute: Any,
                       closure_libraries: Sequence[Any]) -> dict[str, Any]:
         """Build each of the oracle's builds (issue #680, `docs/workflow/phases/phase_03_build.md`
         §I/O contract, "The oracle builds") into `binary/<binary_id>/bin_oracle/<build_id>/<exe>`, and return the
         `binary_meta.json#oracle` record.
 
-        Each build compiles a copy of the node's `src/` in which the adapter takes the model
+        Each build compiles a copy of the build tree `src_dir` in which the adapter takes the model
         source's name, so the certified driver and control file are built unchanged around it;
         the closure is staged into an object directory of its own. It is handed ONE pair of
         library variables over the closure's libraries and then this build's: the harness's
@@ -11428,7 +11260,6 @@ class Conductor:
         from tools import external_library as xl
         from tools import oracle as oracle_mod
         from tools.build_runtime import tool_compile_project
-        from tools.orchestration_runtime import AUDIT_LOG_BASENAMES
 
         model = self._language_facts().model_basename(refs.spec_id)
         adapter = oracle_mod.oracle_dir(self.repo_root, refs.spec_path) / oracle.source
@@ -11444,13 +11275,8 @@ class Conductor:
             # agent-run id, so nothing is there before.)
             if bin_oracle.exists():
                 shutil.rmtree(bin_oracle)
-            # Every file of `src/` but the audit logs, then the adapter over the model source.
-            for path in sorted(src_dir.rglob("*")):
-                if path.is_file() and path.name not in AUDIT_LOG_BASENAMES:
-                    target_path = build_src / path.relative_to(src_dir)
-                    target_path.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(path, target_path)
-            build_src.mkdir(parents=True, exist_ok=True)
+            # The build tree, then the adapter over the model source.
+            copy_source_files(src_dir, build_src)
             shutil.copy2(adapter, build_src / model)
             self._stage_dependency_sources(refs, build_obj, phase="build")
             own = xl.resolve_closure(self.repo_root, self.target, build.libraries)
@@ -11465,7 +11291,7 @@ class Conductor:
                                *execute.build_overrides(str(build_obj), str(bin_oracle), exe)],
                 # The node's log, as every other Build command's: the project directory is
                 # under `workspace/tmp/`, and the library's default would log there.
-                "command_log_path": str(src_dir / "command_log.jsonl"),
+                "command_log_path": str(command_log),
                 "orchestration_id": self.orchestration_id,
                 "agent_run_id": child_arid,
             }, rw=[build_obj, bin_oracle], ro=[build_src],
@@ -11522,7 +11348,7 @@ class Conductor:
         files are not a member: a calibration reads none of them (#788 Q7 a). Raises
         `DerivationInputsUnresolvable` as a derivation does."""
         from tools import private_suite, self_test
-        from tools.derivation import RENDER_VERSION, transformation_tuple
+        from tools.derivation import transformation_tuple
         from tools.orchestration_runtime import (
             _certified_output_hash,
             _closure_libraries_member,
@@ -11542,7 +11368,7 @@ class Conductor:
             "target": {"target_id": self.target.target_id, "profile": self.target.sha256},
             "closure": [_generate_closure_entry(self.repo_root, nk, resolver) for nk in nodes],
             "toolchain": _target_toolchain_identity(self.target, probe=True),
-            "transformation": [RENDER_VERSION, *transformation_tuple("build"),
+            "transformation": [*transformation_tuple("build"),
                                *transformation_tuple("validate"),
                                f"self-test-{self_test.SELF_TEST_VERSION}"],
             "calibration_version": private_suite.CALIBRATION_VERSION,
@@ -11559,17 +11385,13 @@ class Conductor:
         the host renders beside them — the runner, rendered from `run_ir` (the IR the scoring
         runs, its cases among them) on a node whose runner the host renders; the node's
         interface header; each closure member's, from the bindings staged under
-        `PRIVATE_SUITE_PHASE` — and the control file derived from the bundle's build graph,
-        as `_write_leaf_bundle_artifacts` writes it. Raises as those writers do (a host
+        `PRIVATE_SUITE_PHASE` — and the control file (`_write_host_build_files`). Raises as those writers do (a host
         precondition)."""
         src.mkdir(parents=True, exist_ok=True)
         for entry in doc["files"]:
             path = src / entry["logical_path"]
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(entry["content"], encoding="utf-8")
-        if self._conductor_authors_runner(refs):
-            (src / self._runner_basename(refs)).write_text(
-                self._runner_text(refs, run_ir), encoding="utf-8")
         header = self._interface_header_text(refs)
         if header is not None:
             (src / header[0]).write_text(header[1], encoding="utf-8")
@@ -11580,9 +11402,7 @@ class Conductor:
                         refs, self.PRIVATE_SUITE_PHASE, str(binding["node_key"]),
                         binding["interface_header_ref"], binding["interface_header_sha256"],
                         src / Path(binding["interface_header_ref"]).name)
-        (src / self._control_file_basename(refs)).write_text(
-            self._render_leaf_makefile_from_graph(refs, self._build_leaf_bundle_graph(refs, doc)),
-            encoding="utf-8")
+        self._write_host_build_files(refs, doc, run_ir, src)
 
     def _private_suite_score(self, refs: NodeRefs, child_arid: str, *, src: Path, work: Path,
                              run_ir: Mapping[str, Any], judging_ir: Mapping[str, Any],
@@ -11596,7 +11416,7 @@ class Conductor:
 
         Build and run are `_host_run`'s, confined: the build sees `src/` read-only and writes
         its own object and binary directories; the run writes its run directory and reads only
-        the binary's directory and the IR directory under `work`, whose IR and case files
+        the binary's directory and the case files under `work`, which
         carry no reference value. A run that cannot be confined is refused before anything
         is staged (`PrivateSuiteUnconfined`). The suite's cases are no continuation
         (`self_test.check_case_subset`), so there is no second pass.
@@ -11609,7 +11429,7 @@ class Conductor:
         from tools import private_suite, self_test
         from tools.build_runtime import tool_compile_project, tool_run_program
         from tools.host_execution import launch_shape
-        from tools.primary_evidence import write_case_inputs
+        from tools.primary_evidence import CASES_ARGUMENT_BASENAME, write_case_inputs
         from tools.workshop_wrapper import wrapper_base_env
 
         why = self._private_suite_unconfined()
@@ -11648,12 +11468,8 @@ class Conductor:
         if not built.get("ok") or not (bin_dir / exe).is_file():
             return failed("build", built, "the build failed" if not built.get("ok")
                           else f"the build left no {exe}")
-        ir_dir = work / "ir"
-        ir_dir.mkdir(parents=True, exist_ok=True)
-        spec = ir_dir / "spec.ir.yaml"
-        spec.write_text(yaml.safe_dump(dict(run_ir), sort_keys=False, allow_unicode=True),
-                        encoding="utf-8")
-        write_case_inputs(dict(run_ir), ir_dir)
+        case_dir = work / "cases"
+        write_case_inputs(dict(run_ir), case_dir)
         run_dir = work / "run"
         for raw_dir in self._run_raw_dirs(refs):
             run_dir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
@@ -11661,13 +11477,13 @@ class Conductor:
                                 wrapper_base_env(self.env))
         ran = self._host_run(tool_run_program, {
             "project_dir": str(run_dir),
-            "command": launch.command([str(bin_dir / exe), "--cases", str(spec),
+            "command": launch.command([str(bin_dir / exe), "--cases", str(case_dir / CASES_ARGUMENT_BASENAME),
                                        *case_ids]),
             "env": {**launch.env, **lib_env},
             "command_log_path": str(command_log),
             "capture_limit": _FULL_CAPTURE_LIMIT,
             **attribution,
-        }, rw=[run_dir], ro=[bin_dir, ir_dir], roots=self._host_run_roots(tc, libraries, launch))
+        }, rw=[run_dir], ro=[bin_dir, case_dir], roots=self._host_run_roots(tc, libraries, launch))
         commands.append({"tool_name": "run", "command_id": ran.get("command_id"),
                          "case_ids": list(case_ids), "ok": bool(ran.get("ok"))})
         if not ran.get("ok"):
@@ -11918,9 +11734,8 @@ class Conductor:
             return failed("private_suite_error", f"scoring: {refs.source_dir()}/"
                                                  f"codegen_bundle.json does not read as a bundle")
         # The bundle names the files; their content is read from `src/`, which Generate
-        # certified and Build compiled (`phase_required_outputs`) — the bundle document itself
-        # is not among Generate's hashed outputs, so a copy of it that differs is not what the
-        # public tests ran (Codex, #788 §2 PR-3 round 2).
+        # certified and Build compiled (`phase_required_outputs`); the copies in the
+        # bundle document are not what the public tests ran (#788 §2 PR-3).
         certified = self.repo_root / refs.source_dir() / "src"
         try:
             doc = {**doc, "files": [
@@ -12176,6 +11991,8 @@ class Conductor:
             from tools.external_library import include_dirs as library_include_dirs
             syntax_include_dirs = list(library_include_dirs(self._closure_libraries(refs)))
 
+            driver = (self._runner_text(refs, self._node_ir(refs))
+                      if self._conductor_authors_runner(refs) else None)
             raw = self.env.get("SPEC2SCIENCE_SYNTAX_COMPILERS", mandatory)
             compilers = [c.strip().lower() for c in raw.split(",") if c.strip()]
             # The mandatory stage runs regardless of the env list's content/order: it is the one
@@ -12223,6 +12040,10 @@ class Conductor:
                              / "syntax" / compiler)
                 stage_dir.mkdir(parents=True, exist_ok=True)
                 stage_syntax_inputs(src_dir, stage_dir, staged_suffixes)
+                # The driver that calls the model is checked with it, as Build compiles it.
+                if driver is not None:
+                    (stage_dir / self._runner_basename(refs)).write_text(
+                        driver, encoding="utf-8")
                 for p in dep_files:
                     shutil.copy2(p, stage_dir / p.name)
 
@@ -12446,8 +12267,8 @@ class Conductor:
                     # A future adapter with a different diagnostic format needs no change here.
                     #
                     # Residual: the OTHER staged file the leaf cannot write is the M3c
-                    # host-rendered `<spec_id>_runner.f90` — it sits inside src/ (so it is a
-                    # node source here) yet outside allowed_output_paths. It gets no probe:
+                    # host-rendered `<spec_id>_runner.f90`, written into the stage above.
+                    # It gets no probe:
                     # it `use`s the leaf-authored model, so it is not self-contained
                     # and cannot be compiled alone. It is held clean at the source instead —
                     # tools/tests/test_fortran_runner.py compiles the rendered runner under
@@ -12552,7 +12373,8 @@ class Conductor:
             # TERMINAL conditions the leaf cannot repair by re-authoring its source:
             # `static_frontend_unavailable` is an absent parser on the machine running the
             # gate, without which the Fortran gates read NOTHING; `host_authored_artifact_
-            # violation` is a finding about a file this repository authors.
+            # violation` is a finding about a file this repository authors (the source holds
+            # none since issue #816 W-2b, so this stage reports none).
             # classify_gate_failure fail_closes any union verdict carrying either
             # (GATE_FAILURE_TERMINAL). (rc 4, a stale certified IR, went with issue #643
             # PR-5; no gate emitted it after PR-4.)
@@ -13200,6 +13022,13 @@ class Conductor:
             local_platform_record,
             serial_execution_env,
         )
+        from tools.primary_evidence import (
+            CASE_INPUTS_DIRNAME,
+            CASES_ARGUMENT_BASENAME,
+            base_case_ids,
+            continuation_cases,
+            write_case_inputs,
+        )
 
         target = self.target
         target_class = target.hardware_class
@@ -13212,7 +13041,7 @@ class Conductor:
         ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
 
         node_dir = self.repo_root / refs.run_node_dir()
-        src_dir = self.repo_root / refs.source_dir() / "src"
+        src_dir = self._build_tree(refs, refs.source_binary_id)
         bin_dir = self.repo_root / refs.binary_dir(refs.source_binary_id) / "bin"
         exe = self._resolve_exe_name(refs)
         binary = (bin_dir / exe).resolve()
@@ -13243,18 +13072,22 @@ class Conductor:
                                 wrapper_base_env(self.env) if confined else os.environ)
         checked_env = {**serial_execution_env(target.parallel_backend, target.block_size),
                        **lib_env}
-        ir_spec = (self.repo_root / refs.ir_ref / "spec.ir.yaml").resolve()
+        # What every run of the binary is handed (issue #816): the case files alone, in a
+        # directory of this launch. `--cases` takes a path in that directory, which names where
+        # the case files are; no file is there — the IR holds the judging values, and the
+        # program reads none of it (`RUNNER_OUTPUT_CONTRACT.md` §6).
+        case_dir = self.repo_root / "workspace" / "tmp" / child_arid / "cases"
+        cases_arg = case_dir / CASES_ARGUMENT_BASENAME
         run_tmp = self.repo_root / "workspace" / "tmp" / child_arid / "run"
         qc_tmp = self.repo_root / "workspace" / "tmp" / child_arid / "qc_run"
         sweep_tmp = self.repo_root / "workspace" / "tmp" / child_arid / "sweep"
         obj_tmp = self.repo_root / "workspace" / "tmp" / child_arid / "build"
         cmd_log = node_dir / "command_log.jsonl"
-        qc_cmd_log = src_dir / "command_log.jsonl"
+        qc_cmd_log = self.repo_root / refs.source_dir() / "src" / "command_log.jsonl"
         case_ids = list(self.read_case_ids(refs))
         # The continuation cases (issue #632) run in a second pass, each in a process of its
         # own, from a restart point the first pass wrote; the first pass runs the base cases.
         # Every case id still owes its captures (`_snapshot_deliverable_gap` asks for all).
-        from tools.primary_evidence import base_case_ids, continuation_cases
         bases = set(base_case_ids(ir))
         conts = continuation_cases(ir)
         base_ids = [c for c in case_ids if c in bases]
@@ -13331,18 +13164,10 @@ class Conductor:
         # decides nothing from them (the capability gate went with issue #171).
         attribution = {"orchestration_id": self.orchestration_id, "agent_run_id": child_arid}
 
-        # The case files, rewritten at EVERY execute (issue #589 D2): a repaired attempt rewrites
-        # the IR in place and a writer fix must reach a reused IR. Each file is replaced through a
-        # temporary name of its own and the directory is never removed, since one IR directory
-        # serves every target's pipeline and they run in parallel. TestContract.static evaluated every
+        # The case files of this execute (issue #589 D2). TestContract.static evaluated every
         # case, so a refusal here is the host's inconsistency, not the kernel's: it raises to the
         # deterministic substep's transport `fail_closed`.
-        from tools.primary_evidence import (
-            CASE_INPUTS_DIRNAME,
-            write_case_inputs,
-        )
-
-        case_files = write_case_inputs(_read_yaml(ir_spec) or {}, ir_spec.parent)
+        case_files = write_case_inputs(ir, case_dir)
 
         # The runner opens raw/ paths relatively (cwd=RUNDIR); its run directory carries the
         # contract's pre-created set (RUNNER_OUTPUT_CONTRACT.md §3; `_run_raw_dirs`): the capture
@@ -13380,10 +13205,10 @@ class Conductor:
             """The second pass's command of continuation ``cid`` in each shape (issue #632):
             label -> (argv, env), under the shape's `restart/` directory (``shape_path(label)``,
             local or the site's): the same binary, launch shape and environment as the shape's
-            first pass, one case, `--cases <shape>/restart/spec.ir.yaml <cid>`; the quality
+            first pass, one case, `--cases <shape>/restart/<cases argument> <cid>`; the quality
             check's build-system re-run with that one case and its run directory there."""
             out: dict[str, tuple[list[str], dict[str, str]]] = {}
-            spec = f"{shape_path('run')}/spec.ir.yaml"
+            spec = f"{shape_path('run')}/{CASES_ARGUMENT_BASENAME}"
             # `lib_env` on every continuation command as on the first pass's; the first
             # pass's are pinned (test_external_library.ExecuteLoaderPathTests), these are not.
             out["run"] = (launch.command([binary_path, "--cases", spec, cid]),
@@ -13392,14 +13217,14 @@ class Conductor:
             out["qc_run"] = ([], {
                 **serial_execution_env(target.parallel_backend, target.block_size),
                 **execute.quality_check_env(obj_path, bin_path, qc_dir, str(exe),
-                                            f"{qc_dir}/spec.ir.yaml", [cid]),
+                                            f"{qc_dir}/{CASES_ARGUMENT_BASENAME}", [cid]),
                 **lib_env})
             for shape, shape_launch in sweep:
-                spec = f"{shape_path(shape.label)}/spec.ir.yaml"
+                spec = f"{shape_path(shape.label)}/{CASES_ARGUMENT_BASENAME}"
                 out[shape.label] = (shape_launch.command([binary_path, "--cases", spec, cid]),
                                     {**shape_launch.env, **lib_env})
             if checked is not None:
-                spec = f"{shape_path(checked.label)}/spec.ir.yaml"
+                spec = f"{shape_path(checked.label)}/{CASES_ARGUMENT_BASENAME}"
                 out[checked.label] = ([checked_path, "--cases", spec, cid], dict(checked_env))
             return out
 
@@ -13421,7 +13246,7 @@ class Conductor:
             """Write the shape's continuation files and lay out its `restart/` directory
             (`case_execution.prepare_restart`), and keep what it wrote and refused."""
             files, refused = case_execution.prepare_restart(
-                ir, ir_spec, shape_dirs[label], run_raw_dirs, target.output_format)
+                ir, shape_dirs[label], run_raw_dirs, target.output_format)
             restart_files[label] = files
             restart_refused[label] = refused
             return files
@@ -13442,21 +13267,20 @@ class Conductor:
                 run_tmp.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
             qc_tmp.mkdir(parents=True, exist_ok=True)
             run_argv, qc_env, sweep_argvs, checked_argv = commands(
-                str(binary), str(ir_spec), str(bin_dir), str(qc_tmp), str(obj_tmp),
+                str(binary), str(cases_arg), str(bin_dir), str(qc_tmp), str(obj_tmp),
                 str(checked_binary))
             # Each command below through `_host_run` (issue #764): it sees its own shape
             # directory read-write, and read-only only the binary's own directory (`bin/`, or
             # `bin_checked/` for the checked row — never `binary/<id>/` whole, which holds the
-            # oracle) and the IR directory (the verdict's other input, handed by argument).
+            # oracle) and the case files' directory (the first pass's other input).
             # The libraries' directories as the closure resolves them (with every hop of a
             # link chain), and as the Build that linked the binary recorded them.
             roots = (*self._host_run_roots(self._read_toolchain(refs),
                                            self._closure_libraries(refs) if library_dirs else (),
                                            launch),
                      *library_dirs)
-            ir_dir = ir_spec.parent
             checked_dir_ro = checked_binary.parent
-            # 1. run_program (primary evidence) — include spec.ir.yaml.case per phase_04 §4-1.
+            # 1. run_program (primary evidence) (phase_04 §4-1).
             res_run = self._host_run(tool_run_program, {
                 "project_dir": str(run_tmp),
                 "command": run_argv,
@@ -13464,7 +13288,7 @@ class Conductor:
                 "command_log_path": str(cmd_log),
                 "capture_limit": _FULL_CAPTURE_LIMIT,
                 **attribution,
-            }, rw=[run_tmp], ro=[binary.parent, ir_dir], roots=roots, confined=confined)
+            }, rw=[run_tmp], ro=[binary.parent, case_dir], roots=roots, confined=confined)
             # 1b. The device trace's summary (issue #307), in the run's cwd, after a run that
             #     succeeded and before the quality check — the order the remote job runs them in.
             res_trace = tool_run_program({
@@ -13484,7 +13308,7 @@ class Conductor:
                 "command_log_path": str(qc_cmd_log),
                 "capture_limit": _FULL_CAPTURE_LIMIT,
                 **attribution,
-            }, rw=[qc_tmp], ro=[src_dir, binary.parent, ir_dir], roots=roots,
+            }, rw=[qc_tmp], ro=[src_dir, binary.parent, case_dir], roots=roots,
                 confined=confined,
             ) if res_run.get("ok") and (res_trace is None or res_trace.get("ok")) else None
             # 3. Each sweep shape (issue #512): the same binary and cases once more per shape,
@@ -13507,7 +13331,7 @@ class Conductor:
                     "command_log_path": str(cmd_log),
                     "capture_limit": _FULL_CAPTURE_LIMIT,
                     **attribution,
-                }, rw=[shape_dir], ro=[binary.parent, ir_dir], roots=roots, confined=confined,
+                }, rw=[shape_dir], ro=[binary.parent, case_dir], roots=roots, confined=confined,
                 ) if res_qc is not None and res_qc.get("ok") else None)
             # 4. The checked binary (issue #589 PR-0), last — so an abort cannot suppress a
             #    sweep shape — and only while every earlier command succeeded.
@@ -13524,7 +13348,7 @@ class Conductor:
                     "command_log_path": str(cmd_log),
                     "capture_limit": _FULL_CAPTURE_LIMIT,
                     **attribution,
-                }, rw=[checked_dir], ro=[checked_dir_ro, ir_dir], roots=roots,
+                }, rw=[checked_dir], ro=[checked_dir_ro, case_dir], roots=roots,
                     confined=confined)
             # 5. The second pass (issue #632): per shape whose first pass succeeded, one process
             #    per continuation, in sorted order, from that shape's own samples.
@@ -13535,7 +13359,7 @@ class Conductor:
                         str(binary), str(bin_dir), str(obj_tmp), str(checked_binary),
                         lambda lab: str(shape_dirs[lab] / RESTART_DIRNAME), cf.case_id)[label]
                     # The second pass sees its shape's `restart/` alone (issue #764): its own
-                    # copy of the IR and case files are there, and a continuation that read its
+                    # case files are there, and a continuation that read its
                     # base's end state from the parent would pass the restart test without
                     # restarting.
                     rdir = shape_dirs[label] / RESTART_DIRNAME
@@ -13565,7 +13389,7 @@ class Conductor:
             site_record: dict[str, Any] = _local_site_record()
         else:
             # The same two commands at a remote site (`tools/remote_execution.py`): one job,
-            # the binary, the IR and the build control file shipped to a fresh job directory,
+            # the binary, the case files and the build control file shipped to a fresh job directory,
             # the evidence copied back, and each command's `command_log.jsonl` entry written
             # here by the library's own writer, at the placement the local path uses. A transport
             # failure raises `RemoteExecutionError`, which `_run_deterministic_substep` turns
@@ -13578,8 +13402,8 @@ class Conductor:
             )
 
             control_file = str(self._control_file_module(build_system).CONTROL_FILE_BASENAME)
-            ship = {f"bin/{exe}": binary, "ir/spec.ir.yaml": ir_spec,
-                    **{f"ir/{CASE_INPUTS_DIRNAME}/{path.name}": path for path in case_files},
+            ship = {f"bin/{exe}": binary,
+                    **{f"cases/{CASE_INPUTS_DIRNAME}/{path.name}": path for path in case_files},
                     f"src/{control_file}": src_dir / control_file,
                     **({f"bin_checked/{exe}": checked_binary} if checked is not None else {})}
 
@@ -13588,7 +13412,7 @@ class Conductor:
                 directory a recorded job ran in, and adopts that job when it is the same
                 (`execute_or_adopt_job`, issue #696)."""
                 run_argv, qc_env, sweep_argvs, checked_argv = commands(
-                    f"{jdir}/bin/{exe}", f"{jdir}/ir/spec.ir.yaml", f"{jdir}/bin",
+                    f"{jdir}/bin/{exe}", f"{jdir}/cases/{CASES_ARGUMENT_BASENAME}", f"{jdir}/bin",
                     f"{jdir}/qc_run", f"{jdir}/build", f"{jdir}/bin_checked/{exe}")
                 # The checked binary runs as the job's last command (issue #589 PR-0), shipped
                 # beside the certified one.
@@ -13672,7 +13496,7 @@ class Conductor:
             # directories came home and the continuation files were written here from them. Its
             # own job directory and local directory, so neither job's refusal of an existing one
             # depends on the other's cleanup. It re-ships the binaries and the control file, and
-            # each shape's `restart/` case files and IR under the shape's own relative path; it
+            # each shape's `restart/` case files under the shape's own relative path; it
             # runs on the machine the first job ran on, or the run fails.
             labels = restart_labels(res_sweep, res_checked)
             if labels:
@@ -13687,8 +13511,6 @@ class Conductor:
                 for label in labels:
                     files = prepare_restart(label)
                     rel = f"{remote_rel(label)}/{RESTART_DIRNAME}"
-                    ship2[f"{rel}/spec.ir.yaml"] = shape_dirs[label] / RESTART_DIRNAME / \
-                        "spec.ir.yaml"
                     for cf in files:
                         ship2[f"{rel}/{CASE_INPUTS_DIRNAME}/{cf.path.name}"] = cf.path
                         order2.append((label, cf))
@@ -13948,7 +13770,7 @@ class Conductor:
             "pipeline_id": refs.pipeline_id,
             "source_source_id": refs.source_id,
             "source_binary_id": refs.source_binary_id,
-            "runner_command": shlex.join([exe, "--cases", self._rel(ir_spec), *base_ids]),
+            "runner_command": shlex.join([exe, "--cases", self._rel(cases_arg), *base_ids]),
             # The second pass (issue #632): per shape, each continuation's command and whether
             # it started at its restart point; absent on a node with no continuation case.
             **({"restart_pass": restart_record} if cont_ids else {}),
@@ -14064,7 +13886,7 @@ class Conductor:
                     f"\n[execute fail: quality_check] the {execute.QUALITY_CHECK_PRESET} re-run "
                     f"captured no state while run_program's did — the "
                     f"{self._control_file_basename(refs)} quality-check target must invoke the "
-                    f"runner with the argv run_program uses, `<binary> --cases <spec> "
+                    f"runner with the argv run_program uses, `<binary> --cases <path> "
                     f"<case_id>...` (the runner requires `--cases`); the binding is "
                     f"docs/backends/build_system/{build_system}/CONTROL_FILE.md §2, and see "
                     f"docs/workflow/RUNNER_OUTPUT_CONTRACT.md §5 / phase_04_validate.md §4-1.")
@@ -14102,10 +13924,8 @@ class Conductor:
             # the three warm categories route identically: a gate report is the most specific,
             # a snapshot gap next, quality_check last.
             #
-            # rc 5 is UNREACHABLE from this stage today: the host-authored wrap has one
-            # construction site, in the post_generate caller — post_execute reaches the runner
-            # gates through `_validate_runner_outputs`, which is a different caller and does not
-            # wrap (issue #112). It is wired here anyway so that the day this stage reports one,
+            # rc 5 is UNREACHABLE from this stage today: the host-authored wrap is constructed in
+            # `--stage post_build` alone (issue #112, issue #816 W-2b). It is wired here anyway so that the day this stage reports one,
             # it fails closed rather than arriving as a warm retry the leaf cannot converge on.
             # rc 3 IS reachable: the front-end error is raised from the `problem` model gates
             # that post_execute runs. (rc 4, a stale certified IR, went with issue #643 PR-5; no
@@ -14154,7 +13974,7 @@ class Conductor:
         if oracle is not None:
             check = self._compare_with_oracle(
                 refs, child_arid, ir, oracle, reference_dir=qc_tmp, bin_dir=bin_dir, exe=exe,
-                library_dirs=library_dirs, ir_spec=ir_spec, cmd_log=cmd_log,
+                library_dirs=library_dirs, case_dir=case_dir, cmd_log=cmd_log,
                 run_raw_dirs=run_raw_dirs, confined=confined)
             self._write_run_node_meta(refs, oracle_mod.CHECK_RECORD, check)
             if check["status"] == "disagree":
@@ -14188,7 +14008,7 @@ class Conductor:
 
     def _compare_with_oracle(self, refs: NodeRefs, child_arid: str, ir: dict[str, Any],
                              oracle: Any, *, reference_dir: Path, bin_dir: Path, exe: str,
-                             library_dirs: Sequence[str], ir_spec: Path, cmd_log: Path,
+                             library_dirs: Sequence[str], case_dir: Path, cmd_log: Path,
                              run_raw_dirs: Sequence[tuple[str, ...]],
                              confined: bool) -> dict[str, Any]:
         """Run the node's oracle (issue #680) on the cases the IR's cross-target predicates
@@ -14211,13 +14031,14 @@ class Conductor:
         message ends with its reason and remedy: the run's failure summary keeps the tail.
 
         Each run goes through `_host_run` (issue #764), `confined` as the node's own runs are:
-        it sees its own run directory, its binary's directory and the IR directory. Its build
-        (`_build_oracle`) copies the node's `src/` and stages the closure's sources, which
+        it sees its own run directory, its binary's directory and the case files' directory. Its build
+        (`_build_oracle`) copies the build tree and stages the closure's sources, which
         leaves wrote, so the oracle binary is confined as any built binary is."""
         from tools import external_library as xl
         from tools import oracle as oracle_mod
         from tools.build_runtime import tool_run_program
         from tools.host_execution import serial_execution_env
+        from tools.primary_evidence import CASES_ARGUMENT_BASENAME
         from tools.workshop_wrapper import wrapper_base_env
 
         target = self.target
@@ -14261,7 +14082,7 @@ class Conductor:
                          if dirs and confined else [])
             res = self._host_run(tool_run_program, {
                 "project_dir": str(run_dir),
-                "command": [str(binary), "--cases", str(ir_spec), *cases],
+                "command": [str(binary), "--cases", str(case_dir / CASES_ARGUMENT_BASENAME), *cases],
                 "env": {**serial_execution_env(target.parallel_backend, target.block_size),
                         **xl.loader_env(target, dirs, wrapper_base_env(self.env)
                                         if confined else os.environ)},
@@ -14269,7 +14090,7 @@ class Conductor:
                 "capture_limit": _FULL_CAPTURE_LIMIT,
                 "orchestration_id": self.orchestration_id,
                 "agent_run_id": child_arid,
-            }, rw=[run_dir], ro=[binary.parent, ir_spec.parent],
+            }, rw=[run_dir], ro=[binary.parent, case_dir],
                 roots=(*self._host_run_roots(self._read_toolchain(refs), libraries), *dirs)
                 if confined else (), confined=confined)
             entry["command_id"] = res.get("command_id")
@@ -15641,8 +15462,8 @@ class Conductor:
         # could be graded `unknown` (escalate) over what is really a machine, producer or device
         # problem. The violations are still recorded, for observation only.
         #
-        # rc 5 is UNREACHABLE from this stage today: it has a single construction site, reached
-        # only from post_generate. It is wired so that the day a pre_judge gate reports one, it
+        # rc 5 is UNREACHABLE from this stage today: it is constructed in `--stage post_build`
+        # alone. It is wired so that the day a pre_judge gate reports one, it
         # fails closed rather than being graded by the bullet rules. (rc 4, a stale certified
         # IR, went with issue #643 PR-5; no gate emitted it after PR-4.) rc 3 IS
         # reachable: `--stage pre_judge` runs gates that read source through the front end.
@@ -15756,32 +15577,12 @@ class Conductor:
         dep_surface: tuple[dict[str, Any], ...] = ()
         if phase not in TARGET_FREE_STEPS:
             dep_facts = tuple(self._write_lineage(refs))
-        # The conductor authors the build control file deterministically (runtime-owned, like
-        # lineage.json) for every node whose build system and language both declare
-        # `control_file`, BEFORE the substeps run: the generate leaf
-        # must not author it, and generate.gate's static (post_generate) checker inspects it. The
-        # template encodes the fixed runner->model use-graph and, for a dependency node, the
-        # closure object rules (Model B); the dep sources are staged at build (see
-        # _stage_dependency_sources). A toolchain with no control-file writer never reaches
-        # this line: the launch gate requires `control_file` of both axes.
-        # A pure producer authors the bundle-DERIVED Makefile after the producer returns
-        # (`_write_leaf_bundle_artifacts`), so it compiles exactly the bundle's file set — skip
-        # the IR-shaped pre-authoring here for a pure node (the runner glue below is still
-        # host-rendered from the IR, independent of the bundle).
-        if (phase == "generate" and self._conductor_authors_makefile(refs)
-                and not self._leaf_substep(refs, "generate", "generate")):
-            self._write_makefile(refs)
-        # R1/M3c-β: for a physics node with a harness dependency the conductor host-renders
-        # src/<spec_id>_runner.f90 (the driver over the certified harness plumbing and the
-        # leaf-authored model), BEFORE the substeps run — so, like the Makefile, the write is
-        # the host's own and is never mistaken for a leaf's (it was outside the substep FS-diff
-        # window while that diff existed; issue #171 PR-2 deleted it) and re-renders on
-        # each attempt after the source_id rotate (_ensure_fresh_producer_id, above). An
-        # unresolvable/unbuilt harness, a harness-interface drift (signature pin), or an
-        # unrenderable IR is a fail_closed precondition (operator --resume), NOT a Generate retry.
+        # A driver that does not render (an unbuilt harness, an interface drift the pin finds, an
+        # IR the renderer refuses) is a fail_closed precondition no Generate retry repairs, found
+        # here before a leaf is launched against it. Build writes the driver.
         if phase == "generate" and self._conductor_authors_runner(refs):
             try:
-                self._write_runner(refs)
+                self._runner_text(refs, self._node_ir(refs))
             except Exception as exc:  # RuntimeError/RenderError -> transport fail_closed
                 self.emit("generate_runner_render_failed", node_key=node_key,
                           detail=str(exc)[:200])
@@ -15814,7 +15615,7 @@ class Conductor:
         # (`record_launch`, so each attempt row in `agent_runs.jsonl` names its key), on the
         # terminal step_result, and by `write_step_result` into the certifying stage meta on a
         # pass. Placed after the host pre-authoring above so that a pre-authoring failure
-        # (a graph that does not build, a runner that does not render) keeps its own
+        # (a driver that does not render) keeps its own
         # fail_closed reason — the resolvers read the registry and the certified upstream
         # artifacts, never the runner or the control file — and after
         # `_ensure_fresh_producer_id` because `refs` must name THIS attempt's ids. An
@@ -15886,9 +15687,7 @@ class Conductor:
                 checked_build=(phase == "build" and self._builds_checked()),
                 oracle_builds=(self._oracle_build_ids(refs) if phase == "build" else ()),
                 bundle_sources=(self._bundle_source_names(refs) if phase == "generate" else ()),
-                bundle_facts=(self._language_facts() if phase == "generate" else None),
-                control_file_basename=(self._control_file_basename(refs)
-                                       if phase == "generate" else None)),
+                bundle_facts=(self._language_facts() if phase == "generate" else None)),
             "executor_agent_run_id": executor,
             "substep_agent_run_ids": substep_arids,
             "failed_substeps": failed,
@@ -17136,17 +16935,14 @@ def phase_required_outputs(refs: NodeRefs, phase: str, exe_name: str | None = No
                            *, checked_build: bool = False,
                            oracle_builds: Sequence[str] = (),
                            bundle_sources: Sequence[str] = (),
-                           bundle_facts: Any = None,
-                           control_file_basename: str | None = None) -> list[str]:
+                           bundle_facts: Any = None) -> list[str]:
     """The deliverables a phase's terminal step_result declares — and, on a pass, the set
     `_stamp_certification` byte-pins into the certifying meta and hashes into the phase's
     output hash (issue #250). So this is the definition of what a phase's OUTPUT is.
 
     `bundle_facts` (generate only, REQUIRED there) is the target language's `bundle_facts`
-    module, which names the model and runner sources (issue #289, R4-b PR-3; this
-    function spelled one language's names until then). `control_file_basename` (generate only,
-    REQUIRED there) is the basename of the build control file the host writes
-    (`Conductor._control_file_basename`, issue #424 PR-2), for the same reason.
+    module, which names the model source (issue #289, R4-b PR-3; this
+    function spelled one language's names until then).
 
     `bundle_sources` (generate only) is every `files[].logical_path` of the ACCEPTED bundle,
     as `Conductor._bundle_source_names` reads it off `codegen_bundle.json`: the model and, on a
@@ -17168,34 +16964,19 @@ def phase_required_outputs(refs: NodeRefs, phase: str, exe_name: str | None = No
         return [f"{refs.ir_ref}/spec.ir.yaml", f"{refs.ir_ref}/ir_meta.json"]
     if phase == "generate":
         src = refs.source_dir()
-        # Every source Build compiles is a Generate deliverable, whoever wrote it: the model,
-        # the runner itself, every other bundle file, and the build control file. Until issue #250 the
-        # host-authored runner and `src/Makefile` were left out because a required output had
-        # to be covered by a leaf's `output_refs`; every generate leaf is pure now and the
-        # phase's outputs are vouched by on-disk existence (`_validate_step_result_payload`),
-        # and leaving them out meant the generate output hash — what Build's derivation key
-        # binds to — did not see the glue and the control file Build actually compiles.
-        # lineage.json stays out: it is a pipeline-root record, not a source.
+        # The bundle: each of its files, and the document itself, whose manifest Build derives
+        # the control file from. What the host renders to build it is Build's.
         if bundle_facts is None:
             raise ValueError(
                 "phase_required_outputs(generate) needs the target language's bundle_facts: "
                 "the source names it declares are the language's, not this function's")
-        if not control_file_basename:
-            raise ValueError(
-                "phase_required_outputs(generate) needs the build control file's basename: it "
-                "is the target build system's, not this function's")
-        fixed = [
+        return list(dict.fromkeys([
             f"{src}/src/{bundle_facts.model_basename(refs.spec_id)}",
-            f"{src}/src/{bundle_facts.runner_basename(refs.spec_id)}",
-        ]
-        extra = [f"{src}/src/{name.strip()}" for name in bundle_sources
-                 if isinstance(name, str) and name.strip()]
-        return [
-            *fixed,
-            *[ref for ref in dict.fromkeys(extra) if ref not in fixed],
-            f"{src}/src/{control_file_basename}",
+            *[f"{src}/src/{name.strip()}" for name in bundle_sources
+              if isinstance(name, str) and name.strip()],
+            f"{src}/codegen_bundle.json",
             f"{src}/source_meta.json",
-        ]
+        ]))
     if phase == "source_review":
         return [f"{refs.review_ref}/source_review.json", f"{refs.review_ref}/review_meta.json"]
     if phase == "build":

@@ -39,8 +39,8 @@ BUILD_ARTIFACT_SUFFIXES: tuple[str, ...] = (".o", ".a", ".so")
 
 #: `(failure_category, excerpt)` of a build that reported success and left no binary at the
 #: imposed `$(BINDIR)/$(BIN)`: the control file's build rule does not honour `BIN`. The category
-#: routes to a Generate restart (`workflow_conductor.BUILD_FAILURE_ROUTING`), which re-renders a
-#: host-authored control file from the same template.
+#: routes to a Generate restart (`workflow_conductor.BUILD_FAILURE_ROUTING`), whose
+#: bundle the control file is derived from.
 BINARY_MISSING: tuple[str, str] = (
     "make_error", "the Makefile build rule must produce $(BINDIR)/$(BIN)")
 
@@ -100,8 +100,8 @@ def quality_check_env(obj_dir: str, bin_dir: str, run_dir: str, exe: str, spec_p
     `BIN` is imposed to the canonical `<spec_id>_runner` so the test target's
     `$(BINDIR)/$(BIN)` guard resolves the binary Build produced; the preset passes overrides
     through the environment only, which overrides the Makefile's `BIN ?=` form (enforced by
-    post_generate). `SPEC` / `CASES` are imposed so `make test` invokes the runner as
-    `run_program` does (`--cases <spec.ir.yaml> <case_id>…`) — without them the test target's
+    post_build). `SPEC` / `CASES` are imposed so `make test` invokes the runner as
+    `run_program` does (`--cases <path> <case_id>…`) — without them the test target's
     `--cases $(SPEC) $(CASES)` would fall back to the Makefile's baked defaults, and pinning them
     to the run's spec and case set keeps the quality check a true value comparison (the runner
     requires `--cases`). No dependency source is staged for it: the `test:` target has no build

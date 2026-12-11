@@ -108,7 +108,7 @@ def _value_digest_of_column_limit() -> str:
 
 def render_tuple() -> dict[str, str]:
     """The host-rendered runner and control file: the language backend's runner renderer, the
-    host render module, the IR-shaped and the bundle-derived control-file writers."""
+    host render module, the bundle-derived control-file writer."""
     import tools.codegen_bundle as cb
     return {
         "tools/host_render.py": _file_digest("tools/host_render.py"),
@@ -132,18 +132,14 @@ def render_tuple() -> dict[str, str]:
         # issue #424 until then, the same value). The module is digested above; the VALUE is
         # digested here as well, so the row names what it pins.
         "fortran runner column limit": _value_digest_of_column_limit(),
-        "Conductor._write_runner": _source_digest(wc.Conductor._write_runner),
-        # The render `_write_runner` writes since issue #788 §2 PR-2, split off it so a private
-        # suite's scoring renders the runner from the IR its cases are added to.
         "Conductor._runner_text": _source_digest(wc.Conductor._runner_text),
         # The control file's text is the build system's renderer composing the language's
-        # rules since issue #289 (R4-b PR-3); the two conductor writers below only call them.
+        # rules since issue #289 (R4-b PR-3); the conductor only calls them.
         "tools/backends/build_system/make/control_file.py":
             _file_digest("tools/backends/build_system/make/control_file.py"),
         "tools/backends/language/fortran/control_file.py":
             _file_digest("tools/backends/language/fortran/control_file.py"),
-        "Conductor._write_makefile": _source_digest(wc.Conductor._write_makefile),
-        # What the two writers hand the renderer, and which renderer: the language's rules are
+        # What the writer hands the renderer, and which renderer: the language's rules are
         # built from the target's toolchain here (the flags, `-fopenmp` among them) — logic the
         # writers held inline until R4-b PR-3, when it left the digested sources above.
         "Conductor._control_file_rules": _source_digest(wc.Conductor._control_file_rules),
@@ -167,6 +163,9 @@ def render_tuple() -> dict[str, str]:
         "Conductor.read_base_case_ids": _source_digest(wc.Conductor.read_base_case_ids),
         "Conductor._write_leaf_bundle_artifacts":
             _source_digest(wc.Conductor._write_leaf_bundle_artifacts),
+        # Which driver and control file are written beside a bundle's sources (issue #816 W-2b).
+        "Conductor._write_host_build_files":
+            _source_digest(wc.Conductor._write_host_build_files),
         # The second language's host renders (issue #289, R4-b PR-4): its control-file rules,
         # its `bundle_facts`, the published-surface header the host writes beside its bundle (and the
         # lowering it renders with),
@@ -233,7 +232,7 @@ def render_tuple() -> dict[str, str]:
         "codegen_bundle._projected_toolchain": _source_digest(cb._projected_toolchain),
         "codegen_bundle.language_facts": _source_digest(cb.language_facts),
         # The directories the `test` recipe creates before the runner runs (issue #644, Part 3
-        # P3): the conductor's answer, which both writers hand the renderer, and the capture
+        # P3): the conductor's answer, which the writer hands the renderer, and the capture
         # store it asks.
         "Conductor._run_raw_dirs": _source_digest(wc.Conductor._run_raw_dirs),
         **{f"capture store: {k}": v for k, v in capture_store_members().items()},
@@ -381,6 +380,9 @@ def build_tuple() -> dict[str, str]:
         "build_runtime.COMPILE_PROJECT_TIMEOUT_SEC":
             str(server.COMPILE_PROJECT_TIMEOUT_SEC),
         "Conductor._build_inproc": _source_digest(wc.Conductor._build_inproc),
+        # The tree it compiles (issue #816 W-2b): a copy of the source and the host's files.
+        "Conductor._lay_out_build_tree": _source_digest(wc.Conductor._lay_out_build_tree),
+        "workflow_conductor.copy_source_files": _source_digest(wc.copy_source_files),
         # Where it builds (issue #333): the remote executor a build at a site runs through, the
         # launch seam its site refusal and the local platform record come from, the site
         # record, and the version argv the job's toolchain probe runs.
@@ -699,7 +701,11 @@ PINNED_CALIBRATION: dict[str, str] = {
     # calibration-1 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "calibration-1@20ab94c0": "21275f6a808cdf9b1a869aa2d071d06d493627042bcdc43fc327114e36f8e341",
-    "calibration-1": "576e56d3623ad59b0c57042647414b06c7869c27f8c3f329f4321717b00332dd",
+    # calibration-1 re-pinned in place by issue #816 (W-2b): a scoring writes the driver and the control
+    # file as Build does, and its run is handed the case files and no IR; what it records is the
+    # same. The digest at f7576d7b:
+    "calibration-1@f7576d7b": "576e56d3623ad59b0c57042647414b06c7869c27f8c3f329f4321717b00332dd",
+    "calibration-1": "a0585ca6bbe5d9c50a5fefacb8989d5677d363134b0ef864eaed7d4c40c2803a",
 }
 
 
@@ -719,7 +725,10 @@ PINNED_SELF_TEST: dict[str, str] = {
     # self-test-1 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "self-test-1@20ab94c0": "d535a55228c6a768fea583d384a17a027105ecb1c510dffbb3b36aee668f73b3",
-    "self-test-1": "3fd9d84a07beda8fc25dbe42dcbaa0f78124acf1e3baf7490ef9ce37dcb465f8",
+    # self-test-1 re-pinned in place by issue #816 (W-2b): a self-test run is handed the case files
+    # and no IR, so what it computes is the same. The digest at f7576d7b:
+    "self-test-1@f7576d7b": "3fd9d84a07beda8fc25dbe42dcbaa0f78124acf1e3baf7490ef9ce37dcb465f8",
+    "self-test-1": "7cd170df2ffe2ecf629a8f7a987aab2c8374a1801e6356a94250d81da6b4b176",
 }
 
 PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
@@ -1865,7 +1874,11 @@ PINNED_RENDER: dict[str, str] = {
     # render-23 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "render-23@20ab94c0": "e0fd6577c0030c46899a7c5b1406993b8becf8d9a39142ae416a31e4a6d54e2d",
-    "render-23": "f7fa4a518ac9cfd836e1d43e6da424499495efd33a34dac0bda97e1511111b0c",
+    # render-23 re-pinned in place by issue #816 (W-2b): the driver and the control file are written
+    # by Build, the IR-shaped control-file writer is deleted, and the bundle-derived one loses a
+    # comment line; no driver byte moves. The digest at f7576d7b:
+    "render-23@f7576d7b": "f7fa4a518ac9cfd836e1d43e6da424499495efd33a34dac0bda97e1511111b0c",
+    "render-23": "51f4eade23f4ab402a9db6d2d60f19a7e10cdbf14d3e1d652f1cde8344daee2c",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2243,6 +2256,9 @@ PINNED_BUILD: dict[str, str] = {
     # The digest at 6518d36b:
     "build-6@6518d36b": "3c080b5a893c92bd60f14729af9c1732b777a9e7f18b69bb5d10bff5be1b70c0",
     "build-6": "c7cd0cd4a58f98a7210eafa93298ac56e1845bf9096366b4eb9ba219a6645914",
+    # build-7 (issue #816, W-2b): Build compiles `binary/<binary_id>/src`, a copy of the source with
+    # the driver and the control file the host writes there.
+    "build-7": "5dc60a97b0e4864f78d10767179169717a25b901b1de87c6852b4d2cd354402c",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2876,6 +2892,9 @@ PINNED_EXECUTE: dict[str, str] = {
     # The digest at 6518d36b:
     "execute-28@6518d36b": "9956d4b5819485d193e5fd2dfaf7c8ff47cecafa867174ac6efbce293d7cdf74",
     "execute-28": "778b05b89d794ddc26e529d0675aeec1fd3352fd22b8922cc8caf4dbbacdfe28",
+    # execute-29 (issue #816, W-2b): a run is handed the case files and no IR, and the quality check
+    # runs in the build tree.
+    "execute-29": "02113eea14f43d24784b40c51573438b6b7687b5bf152ee43d4f3e7854ca92b8",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3245,7 +3264,10 @@ PINNED_VERDICT: dict[str, str] = {
     # verdict-25 re-pinned in place by issue #816 (W-1): a phase's new name in comments, docstrings
     # and a message; what the transformation produces is the same. The digest at 20ab94c0:
     "verdict-25@20ab94c0": "fa46594ef2add22bb7d46cedd24d31597dbbe1e0d61a68c696e2d67cd067b4a9",
-    "verdict-25": "a62f9aefb859a8e03717127e7c7c545b1342a88ddd27030d7ae41264cf6c5ccb",
+    # verdict-25 re-pinned in place by issue #816 (W-2b): `tools/primary_evidence.py` writes the case
+    # files a run is handed; the verdict half is untouched. The digest at f7576d7b:
+    "verdict-25@f7576d7b": "a62f9aefb859a8e03717127e7c7c545b1342a88ddd27030d7ae41264cf6c5ccb",
+    "verdict-25": "aac58bcd429260d6f97f30beeb9c1116aef63de26b9f1730b105bd1fd489a3b9",
 }
 
 

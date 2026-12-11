@@ -498,16 +498,9 @@ class DeterministicBuildGraphTest(unittest.TestCase):
         self.assertEqual(len(set(objects)), len(objects))
         self.assertIn("core__util.o", objects)
 
-    def test_m3c_parity_with_the_conductor_authored_makefile(self) -> None:
-        """The derived object order for an M3c-shape bundle equals the object order of the
-        Makefile the conductor renders on the `legacy` executor (`_write_makefile`).
-
-        Z2 landed WITHOUT replacing `_write_makefile`: the pure executor renders from this
-        graph via its own `_render_leaf_makefile_from_graph`, and `_write_makefile` is
-        unchanged. So the two renders are NOT byte-identical (header comments differ, and
-        legacy carries `MODEL_SRC`/`MODEL_OBJ` variables where pure inlines per-compile-unit
-        paths). What must agree is the derived build graph — the object set and its order —
-        which is what this test pins. Canonical: `CODEGEN_BUNDLE_CONTRACT.md` §Parity."""
+    def test_the_m3c_object_order_is_closure_model_driver(self) -> None:
+        """An `m3c` bundle's objects: the pipeline closure (the target's harness first, then the
+        sidecar's, deepest first), the model, the host's driver."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="problem/adv1d@0.1.0", spec_path="spec/problem/adv1d",
@@ -544,48 +537,14 @@ class DeterministicBuildGraphTest(unittest.TestCase):
             # derive_build_graph takes node_keys (deepest-first); the conductor maps the same
             # ordered node list to the spec_id object basenames the Makefile uses.
             closure = tuple(conductor._dependency_closure_nodes(refs))
-            conductor._write_makefile(refs)
-            makefile = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
 
         graph = cb.derive_build_graph(
             _minimal_bundle(), dependency_closure=closure,
             toolchain={"language": "fortran", "build_system": "make"},
             host_glue_sources=("adv1d_runner.f90",))
-        self.assertEqual(graph["link"]["objects"],
-                         self._makefile_link_objects(makefile))
-        # ...and the two renderers' `test:` recipes are one recipe, pre-creating the store's
-        # directories (issue #644 P4: on every node, which reversed issue #368's
-        # host-rendered-only `initial/`).
-        from tools.backends.build_system.make import control_file
-        rules = conductor._control_file_rules(conductor._read_toolchain(refs),
-                                              conductor._target_architecture())
-        common = dict(rules=rules, compiler="fc", bin_name="b", cases_default="c")
-        node = control_file.render_node(
-            **common, model_stem="m", runner_stem="r", closure=(),
-            capture_dirs=capture_store.run_dirs("json"))
-        pure = control_file.render_from_graph(
-            **common, graph=graph, capture_dirs=capture_store.run_dirs("json"))
-        self.assertEqual(self._test_recipe(node), self._test_recipe(pure))
-        for sub in ("initial", "history", "restart_point", "series"):
-            self.assertIn(f"/raw/state_snapshots/{sub}", self._test_recipe(node))
-
-    @staticmethod
-    def _test_recipe(text: str) -> str:
-        return re.search(r"^test:\n((?:\t.*\n)+)", text, flags=re.MULTILINE).group(1)
-
-    @staticmethod
-    def _makefile_link_objects(text: str) -> list[str]:
-        """The ordered object basenames of the Makefile's link prerequisites, resolved
-        through the variable declarations in the same file."""
-        variables = dict(re.findall(r"^([A-Z_]+)\s*=\s*(.+)$", text, flags=re.MULTILINE))
-        link = re.search(r"^\$\(BINDIR\)/\$\(BIN\):(.*?)(?:\||$)", text, flags=re.MULTILINE)
-        assert link is not None
-        objects: list[str] = []
-        for token in link.group(1).split():
-            expanded = variables.get(token[2:-1], token) if token.startswith("$(") else token
-            for obj in expanded.split():
-                objects.append(obj.replace("$(OBJDIR)/", ""))
-        return objects
+        self.assertEqual(graph["link"]["objects"], [
+            f"{HARNESS.split('/')[1].split('@')[0]}_model.o",
+            f"{FLUX.split('/')[1].split('@')[0]}_model.o", "adv1d_model.o", "adv1d_runner.o"])
 
 
 class CompileAfterTest(unittest.TestCase):
@@ -2808,54 +2767,6 @@ class RunnerRoleTest(unittest.TestCase):
         self.assertEqual([unit["object"] for unit in graph["compile_units"]],
                          ["harness_fortran_cpu_model.o", "hfc_types.o",
                           "harness_fortran_cpu_runner.o"])
-
-    def test_a_private_file_that_imports_the_model_passes_the_host_rendered_gate(self) -> None:
-        """Issue #415: the measured refusal. A harness whose private file `use`s the model (its
-        kinds and types — the file serves the runner) and whose runner `use`s both is the
-        shape the contract asks for; the HOST renders its control file from the derived graph,
-        and the host's own module-prerequisite gate must accept it. Before the fix
-        `ROLE_BUILD_PRECEDENCE` put every private role before the model, so the rendered
-        control file gave the private object no prerequisite and this gate refused the host's
-        own file (`missing prerequisite for used module`). Drives the production chain:
-        `derive_build_graph` -> the build system's `render_from_graph` -> `validate_src_dir`."""
-        from tools.backends import registry
-        from tools.backends.build_system.make import gates
-        from tools.backends.language.fortran import source as fortran_source
-        doc = self._harness_bundle()
-        contents = {
-            "harness_fortran_cpu_model.f90":
-                "module harness_fortran_cpu_model\nimplicit none\n"
-                "integer, parameter :: dp = kind(1.0d0)\n"
-                "end module harness_fortran_cpu_model\n",
-            "hfc_selftest.f90":
-                "module hfc_selftest\nuse harness_fortran_cpu_model, only: dp\nimplicit none\n"
-                "end module hfc_selftest\n",
-            "harness_fortran_cpu_runner.f90":
-                "program harness_fortran_cpu_runner\nuse harness_fortran_cpu_model\n"
-                "use hfc_selftest\nimplicit none\nend program harness_fortran_cpu_runner\n",
-        }
-        doc["files"].insert(0, _file("hfc_selftest.f90", "internal_module", HARNESS,
-                                     modules=["hfc_selftest"]))
-        for entry in doc["files"]:
-            entry["content"] = contents[entry["logical_path"]]
-        self.assertEqual(cb.validate_bundle(doc), [])
-        graph = cb.derive_build_graph(doc, toolchain={"build_system": "make", "language": "fortran"})
-        rules = registry.capability_module("language", "fortran", "control_file").rules(
-            standard="f2008", parallel_backend="none")
-        makefile = registry.capability_module("build_system", "make", "control_file") \
-            .render_from_graph(rules=rules, compiler="gfortran",
-                               bin_name="harness_fortran_cpu_runner", cases_default="c1",
-                               graph=graph,
-                               capture_dirs=capture_store.run_dirs("json"))
-        with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp)
-            for entry in doc["files"]:
-                (src / entry["logical_path"]).write_text(entry["content"], encoding="utf-8")
-            (src / "Makefile").write_text(makefile, encoding="utf-8")
-            violations: list[str] = []
-            gates.validate_src_dir(src, violations, source_reading=fortran_source,
-                                   language="fortran")
-        self.assertEqual(violations, [])
 
     def test_a_bundle_runner_colliding_with_host_glue_fails_assembly(self) -> None:
         # The structural guarantee that a runner role cannot be smuggled onto an M3c node

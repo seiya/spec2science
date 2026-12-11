@@ -545,11 +545,12 @@ class BuildAndRunTests(_Fixture):
 
     def _build(self, work: Path) -> Path:
         from tools.backends.language.fortran import control_file as fortran_rules
+        from tools.tests.control_file_fixture import render_model_and_runner
         src = work / "src"
         src.mkdir(parents=True)
         (src / "m_model.f90").write_text(_MODEL_BOTH)
         (src / "r_runner.f90").write_text(_RUNNER)
-        (src / "Makefile").write_text(make_control_file.render_node(
+        (src / "Makefile").write_text(render_model_and_runner(
             rules=fortran_rules.rules(standard="f2008", parallel_backend="openmp"),
             compiler="gfortran", bin_name="r_runner", cases_default="c", model_stem="m_model",
             runner_stem="r_runner", closure=[],
@@ -653,13 +654,6 @@ class ControlFileAndSyntaxTests(_Fixture):
         self.assertIn("LIBS    ?=", lines)
         self.assertIn("\t$(FC) $(FFLAGS) $(OBJDIR)/m.o -o $(BINDIR)/$(BIN) $(LIBS)", lines)
         self.assertIn("$(LIBINC)", next(l for l in lines if l.startswith("FFLAGS")))
-        node = make_control_file.render_node(
-            rules=fortran_rules.rules(standard="f2008", parallel_backend="openmp"),
-            compiler="gfortran", bin_name="x", cases_default="c", model_stem="m",
-            runner_stem="r", closure=[],
-            capture_dirs=capture_store.run_dirs("json")).splitlines()
-        self.assertIn("LIBINC  ?=", node)
-        self.assertIn("LIBS    ?=", node)
 
     def test_the_syntax_stage_finds_a_library_module_through_include_dirs(self) -> None:
         from tools.build_runtime import tool_run_syntax_check
@@ -1083,6 +1077,8 @@ class KeyMemberTests(_Fixture):
 
         def inputs(step: str, declared: tuple[str, ...]) -> dict:
             self._member(probe=False, declared=declared)   # writes the deps.yaml
+            (self.repo / "workspace/i").mkdir(parents=True, exist_ok=True)
+            (self.repo / "workspace/i/spec.ir.yaml").write_text("{}\n")
             resolver = DerivationResolver(self.repo, target=FORTRAN_CPU,
                                           spec_refs={"component/n@0.1.0": "spec/component/n"})
             with mock.patch.object(ort, "_derived_closure_graph", return_value={}), \
@@ -1111,6 +1107,8 @@ class KeyMemberTests(_Fixture):
 
         def inputs(declared: tuple[str, ...]) -> dict:
             self._member(probe=False, declared=declared)   # writes the deps.yaml
+            (self.repo / "workspace/i").mkdir(parents=True, exist_ok=True)
+            (self.repo / "workspace/i/spec.ir.yaml").write_text("{}\n")
             resolver = DerivationResolver(self.repo, target=FORTRAN_CPU,
                                           spec_refs={"component/n@0.1.0": "spec/component/n"})
             with mock.patch.object(ort, "_certified_output_hash", return_value="h"), \

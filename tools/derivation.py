@@ -105,9 +105,9 @@ TEST_CONTRACT_INLINED_DOCUMENTS_VERSION = "compile-docs-43"
 #: functions / files that implement it; an edit there fails that test until a maintainer
 #: either re-pins (behaviour-preserving) or bumps the constant (every key of that phase moves).
 INTERFACE_VERSION = "interface-1"  # `tools/interface_contract.py`: the interface Compile composes
-RENDER_VERSION = "render-23"     # host-rendered runner + build control file (Generate)
-BUILD_VERSION = "build-6"        # build-runtime library `compile_project` + the in-process build
-EXECUTE_VERSION = "execute-28"   # `run_program` / `run_quality_checks` + the in-process execute + private_verify
+RENDER_VERSION = "render-23"     # host-rendered driver + build control file (Generate, Build)
+BUILD_VERSION = "build-7"        # build-runtime library `compile_project` + the in-process build
+EXECUTE_VERSION = "execute-29"   # `run_program` / `run_quality_checks` + the in-process execute + private_verify
 VERDICT_VERSION = "verdict-25"   # `tools/verdict_evaluator.py` + `tools/primary_evidence.py` + the derived-artifact author
 
 #: The phases that ARE derivations, in pipeline order.
@@ -158,7 +158,8 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
         return (SOURCE_REVIEW_HARNESS_CONTRACT_VERSION if harness
                 else SOURCE_REVIEW_CONTRACT_VERSION,)
     if step == "build":
-        return (BUILD_VERSION,)
+        # the driver and the control file Build writes into the tree it compiles
+        return (BUILD_VERSION, RENDER_VERSION)
     if step == "validate":
         # no reader contract since issue #724 PR-2 deleted `Validate.judge`
         return (EXECUTE_VERSION, VERDICT_VERSION)

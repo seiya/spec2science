@@ -94,7 +94,7 @@ never refused by the harness.
 
 - **`final`** — when `state_snapshots` is required, **exactly one record per case**: the state
   after the case's last call. A case is a `case_id` the runner receives on argv
-  (`--cases <spec.ir.yaml> <case_id>...`, one positional per case the invocation runs: a
+  (`--cases <path> <case_id>...`, one positional per case the invocation runs: a
   continuation case runs alone, below); a case whose `final` record the host does not find fails
   `Validate.execute`'s per-case deliverable gate. Each record must
   hold **every** declared state variable, in every case and on every node (a harness
@@ -188,24 +188,24 @@ to this document wherever this document is seeded whole.
 - The `runner` writes its output paths **relatively** so a `cd $(RUNDIR)` in the
   `make test`/`check` target redirects them under the run dir (see the build
   system's control-file document, `docs/backends/build_system/<id>/CONTROL_FILE.md` §2).
-- The `runner` is **always** invoked with `--cases <spec.ir.yaml> <case_id>...`:
+- The `runner` is **always** invoked with `--cases <path> <case_id>...`:
   by `run_program` directly and by the `make test`/`check` target (which forwards
   the same argv, so the re-run writes the same captures as `run_program`'s). It
   may treat a missing `--cases` as a hard error (no no-argv mode needed); it takes
-  the spec path positionally and need not read the spec file. The directory of that
+  the path positionally; no file need be there. The directory of that
   path is where the case files are (§6).
 
 ## 6. The case file
 
 - The host evaluates each case's inputs and writes the result to
-  `case_inputs/<case_id>.json` beside `spec.ir.yaml`, before the program runs, for every
-  case of the IR that is no continuation: at every `Validate.execute`, and in a `workshop leaf`'s
-  `run` operation beside the IR the host seeded in its tree (a continuation's: `phase_04_validate.md` §4-1). The `runner` opens this file through the certified harness's `__read_case`
-  and reads each value through the typed getters; it parses neither the file nor
-  `spec.ir.yaml` itself.
+  `case_inputs/<case_id>.json` in the directory of the `--cases` path, before the program runs, for every
+  case of the IR that is no continuation: at every `Validate.execute`, where it is all the program is handed, and in a `workshop leaf`'s
+  `run` operation beside the IR the host seeded in its tree (a continuation's: `phase_04_validate.md` §4-1).
+  The `runner` opens this file through the certified harness's `__read_case`
+  and reads each value through the typed getters; it does not parse the file itself.
 - The file is one flat JSON object, which the host writes on one line with sorted keys. A reader admits JSON
   whitespace (LF, CR included) wherever JSON does, in any key order. A key is
-  a name: `inputs.<path>` for an input, `derived.<name>` for a host-evaluated derived value,
+  a name: `inputs.<path>` for an input, `derived.<name>` for a host-evaluated derived value the case's `drive` reads,
   a state variable's name for its initial content, and on a `loop` node `restart.step`, with a continuation's `restart.<v>` (§3). On an
   `infrastructure` node it holds every numeric `inputs.*` leaf of the case, a boolean written as
   `1` or `0`.
@@ -214,7 +214,7 @@ to this document wherever this document is seeded whole.
   grammar is not §4's: a number is spelled as the host's serializer spells it (`3`, `0.1`,
   `1e-30`), and no non-finite token occurs, because the host refuses a non-finite input.
 - The certified harness's reading operations are the only reader:
-  - `__parse_cases` keeps the spec path when it returns `ok = true`, and a call that returns
+  - `__parse_cases` keeps the path when it returns `ok = true`, and a call that returns
     `ok = false` leaves the kept path as it is. The token array holds that path whole, so its width
     is not `case_id_len`.
   - `__read_case(case_id, ok)` reads the file of `case_id` from `case_inputs/` in the directory of

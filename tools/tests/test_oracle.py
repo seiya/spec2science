@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -230,6 +231,8 @@ class OracleKeyTest(_OracleFixture):
 
     def inputs(self, step: str, target=FORTRAN_CPU) -> dict[str, Any]:
         import tools.orchestration_runtime as ort
+        (self.repo / "workspace/i").mkdir(parents=True, exist_ok=True)
+        (self.repo / "workspace/i/spec.ir.yaml").write_text("{}\n")
         with mock.patch.object(ort, "_derived_closure_graph", return_value={}), \
                 mock.patch.object(ort, "_closure_signature", return_value=[]), \
                 mock.patch.object(ort, "_spec_file_hash", return_value="t"), \
@@ -605,19 +608,28 @@ class OracleBuildTest(_OracleFixture):
             d.mkdir()
             (d / oracle.DECLARATION_FILE).write_text(oracle_text)
             (d / ADAPTER).write_text(adapter)
-        c = _TargetedConductor(repo_root=repo, orchestration_id="t",
-                               orchestration_agent_run_id="x",
-                               llm_config=sample_config_with("claude"), env={},
-                               target_profile=FORTRAN_CPU)
+
+        class _WritesTheHostFiles(_TargetedConductor):
+            """The source holds the model alone; the host's two files are in the build tree."""
+            driver_text = _DRIVER
+
+            def _lay_out_build_tree(self, refs: Any) -> Path:
+                tree = super()._lay_out_build_tree(refs)
+                (tree / "Makefile").write_text(_MAKEFILE)
+                (tree / "spec_x_runner.f90").write_text(self.driver_text)
+                return tree
+
+        c = _WritesTheHostFiles(repo_root=repo, orchestration_id="t",
+                                orchestration_agent_run_id="x",
+                                llm_config=sample_config_with("claude"), env={},
+                                target_profile=FORTRAN_CPU)
         refs = wc.NodeRefs(target_id=FORTRAN_CPU.target_id, node_key=_BUILD_NODE,
                            spec_path=_BUILD_SPEC, ir_id="x_1", pipeline_id="x_1",
                            source_id="src_1", binary_id="bin_1")
         (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
         src = repo / refs.source_dir() / "src"
         src.mkdir(parents=True)
-        (src / "Makefile").write_text(_MAKEFILE)
         (src / "spec_x_model.f90").write_text(model)
-        (src / "spec_x_runner.f90").write_text(_DRIVER)
         return repo, c, refs
 
     def build(self, c: Any, refs: Any, *, closure: tuple[str, ...] = (),
@@ -758,7 +770,7 @@ class OracleBuildTest(_OracleFixture):
         calls: list[dict] = []
         result = self.build(c, refs, closure=("foo",), record=calls)
         self.assertEqual(result.returncode, 0, result.stderr)
-        src = str(repo / refs.source_dir() / "src")
+        src = str(repo / refs.binary_dir() / "src")
         certified = [k for k in calls if k["project_dir"] == src]
         # The certified build and the checked one (the fixture target's compiler declares
         # checked flags).
@@ -1338,11 +1350,12 @@ class OracleExecuteTest(unittest.TestCase):
         refs = self.refs()
         runs = seen["oracle_runs"]
         child = seen["child"]
-        ir_spec = str((self.repo / refs.ir_ref / "spec.ir.yaml").resolve())
+        case_dir = self.repo / "workspace" / "tmp" / child / "cases"
+        cases_arg = str(case_dir / "cases")
         self.assertEqual(
             [r["command"] for r in runs],
             [[str((self.repo / refs.binary_dir() / "bin_oracle" / b / "spec_x_runner")
-                  .resolve()), "--cases", ir_spec, case]
+                  .resolve()), "--cases", cases_arg, case]
              for b, case in (("default", "c_alpha"), ("alt", "c_beta"))])
         target = seen["conductor"].target
         from tools.workshop_wrapper import wrapper_base_env
@@ -1353,12 +1366,12 @@ class OracleExecuteTest(unittest.TestCase):
                                                                target.block_size)})
             self.assertEqual(r["command_log_path"],
                              str(self.node_file("command_log.jsonl")))
-            # Its own run directory read-write; its binary's directory and the IR's read-only
-            # (issue #764).
+            # Its own run directory read-write; its binary's directory and the case files'
+            # read-only (issue #764); the IR's is not bound (issue #816).
             from tools.tests.test_workflow_conductor import _head_binds
             self.assertEqual(_head_binds(r["sandbox_argv_prefix"]),
                              ({str(Path(r["project_dir"]).resolve())},
-                              {str(Path(r["command"][0]).parent), str(Path(ir_spec).parent)}))
+                              {str(Path(r["command"][0]).parent), str(case_dir.resolve())}))
         merged = (self.repo / "workspace" / "tmp" / child / "oracle_run" / "merged" / "raw"
                   / "state_snapshots")
         self.assertEqual(sorted(p.name for p in merged.glob("*.json")),
@@ -1753,8 +1766,10 @@ class OracleExecuteTest(unittest.TestCase):
             self.execute()
             for name in ("quality_check.json", "trial_meta.json", "verdict.json"):
                 with self.subTest(name=name):
-                    self.assertEqual(self.node_file(name).read_bytes(),
-                                     self.node_file(name, plain).read_bytes())
+                    # The one launch-specific value is the launch's own directory.
+                    texts = {re.sub(r"workspace/tmp/child-\d+/", "", p.read_text())
+                             for p in (self.node_file(name), self.node_file(name, plain))}
+                    self.assertEqual(len(texts), 1, texts)
             self.assertIsNone(self.read(oracle.CHECK_RECORD, plain))
 
     def test_no_record_on_a_target_of_another_language(self) -> None:
@@ -1840,9 +1855,10 @@ class OracleEndToEndTest(OracleBuildTest):
                 "builds:\n  - id: default\n    libraries: [foo]\n")
         repo, c, refs = self.node(oracle_text=text, adapter=_VALUE_ADAPTER,
                                   model=_VALUE_MODULE.format(body=model_body))
-        (repo / refs.source_dir() / "src" / "spec_x_runner.f90").write_text(_CAPTURE_DRIVER)
-        ir_spec = repo / refs.ir_ref / "spec.ir.yaml"
-        ir_spec.write_text(_E2E_IR)
+        c.driver_text = _CAPTURE_DRIVER
+        (repo / refs.ir_ref / "spec.ir.yaml").write_text(_E2E_IR)
+        case_dir = repo / "workspace" / "tmp" / "child-2" / "cases"
+        case_dir.mkdir(parents=True)
         ir = yaml.safe_load(_E2E_IR)
         result = self.build(c, refs)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1852,14 +1868,14 @@ class OracleEndToEndTest(OracleBuildTest):
         reference = repo / "reference"
         for raw in raw_dirs:
             reference.joinpath(*raw).mkdir(parents=True, exist_ok=True)
-        subprocess.run([str(bin_dir / "spec_x_runner"), "--cases", str(ir_spec), "c_alpha",
+        subprocess.run([str(bin_dir / "spec_x_runner"), "--cases", str(case_dir / "cases"), "c_alpha",
                         "c_beta"], cwd=reference, check=True)
         declared = oracle.load(repo, _BUILD_SPEC, "fortran")
         cmd_log = repo / refs.run_node_dir() / "command_log.jsonl"
         cmd_log.parent.mkdir(parents=True)
         return c._compare_with_oracle(
             refs, "child-2", ir, declared, reference_dir=reference, bin_dir=bin_dir,
-            exe="spec_x_runner", library_dirs=(), ir_spec=ir_spec, cmd_log=cmd_log,
+            exe="spec_x_runner", library_dirs=(), case_dir=case_dir, cmd_log=cmd_log,
             run_raw_dirs=raw_dirs, confined=True)
 
     def test_the_correct_model_agrees(self) -> None:

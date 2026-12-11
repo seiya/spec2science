@@ -551,8 +551,8 @@ def _seeded_continuations(ctx: WrapperContext) -> frozenset[str]:
 
 
 def _write_case_files(ctx: WrapperContext) -> None:
-    """Write `case_inputs/` beside the tree's IR, as `Validate.execute` writes it beside the
-    certified one (`docs/workflow/RUNNER_OUTPUT_CONTRACT.md` §6), from the IR the host SEEDED: a
+    """Write `case_inputs/` beside the tree's IR, as `Validate.execute` writes it in a
+    directory of the run's (`docs/workflow/RUNNER_OUTPUT_CONTRACT.md` §6), from the IR the host SEEDED: a
     `cases_file` the leaf names selects cases, never what a case holds. The IR came through
     `TestContract.static`, which evaluated every case."""
     from tools.primary_evidence import write_case_inputs
@@ -724,8 +724,8 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
         failed = _self_test_build(ctx, root / "view", doc, control, None, row, on_spawn)
         if failed is not None:
             return failed
-        failed = _self_test_pass(ctx, root, "public", public_ir, seeds[SEEDED_IR_NAME],
-                                 public_ids, row, tests, causes, on_spawn)
+        failed = _self_test_pass(ctx, root, "public", public_ir, public_ids, row, tests,
+                                 causes, on_spawn)
         if failed is not None:
             return failed
     if dev is not None:
@@ -738,7 +738,7 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
                                       on_spawn)
             if failed is not None:
                 return failed
-        failed = _self_test_pass(ctx, root, "dev", dev_ir, None, dev.case_ids, row, tests,
+        failed = _self_test_pass(ctx, root, "dev", dev_ir, dev.case_ids, row, tests,
                                  causes, on_spawn,
                                  judging_ir=self_test.dev_judging_ir(dev_ir, dev))
         if failed is not None:
@@ -791,18 +791,19 @@ def _self_test_build(ctx: WrapperContext, view: Path, doc: Mapping[str, Any], co
     return None
 
 
-def _self_test_run(ctx: WrapperContext, run_dir: Path, spec_path: Path, ids: list[str],
+def _self_test_run(ctx: WrapperContext, run_dir: Path, cases_arg: Path, ids: list[str],
                    row: dict[str, Any], origin: str, on_spawn: Any) -> dict[str, Any]:
-    """Run the built binary on `ids` of the IR at `spec_path`, in `run_dir` (its one
-    read-write bind; the binary and the IR's directory read-only — a continuation's IR is in
-    its own `restart/` directory, as in `Validate.execute`), and refuse the run when it leaves
+    """Run the built binary on `ids`, whose case files are in `cases_arg`'s directory, in
+    `run_dir` (its one read-write bind; the binary and that directory read-only — a
+    continuation's case file is in its own `restart/` directory, as in `Validate.execute`), and
+    refuse the run when it leaves
     an entry other than a regular file or a directory there."""
     from tools.build_runtime import tool_run_program
     from tools.workflow_conductor import _run_dir_entry_refusal
 
     env = run_env(ctx)
     command = [*ctx.launch_argv_prefix, str(ctx.paths.staged_bin / ctx.exe_name),
-               "--cases", str(spec_path), *ids]
+               "--cases", str(cases_arg), *ids]
     result = tool_run_program({
         "command": command,
         "project_dir": str(run_dir),
@@ -813,7 +814,7 @@ def _self_test_run(ctx: WrapperContext, run_dir: Path, spec_path: Path, ids: lis
         "sandbox_argv_prefix": _sandbox(
             ctx, project_dir=run_dir, rw=[run_dir],
             ro=[ctx.paths.staged_bin,
-                *((spec_path.parent,) if spec_path.parent != run_dir else ())], env=env),
+                *((cases_arg.parent,) if cases_arg.parent != run_dir else ())], env=env),
         "on_spawn": on_spawn,
         **_attribution(ctx),
     })
@@ -827,40 +828,37 @@ def _self_test_run(ctx: WrapperContext, run_dir: Path, spec_path: Path, ids: lis
 
 
 def _self_test_pass(ctx: WrapperContext, root: Path, origin: str, ir: dict[str, Any],
-                    ir_text: str | None, ids: list[str], row: dict[str, Any],
+                    ids: list[str], row: dict[str, Any],
                     tests: list[dict[str, Any]], causes: dict[str, str],
                     on_spawn: Any, judging_ir: dict[str, Any] | None = None
                     ) -> dict[str, Any] | None:
-    """One origin's runs and evaluation: the IR (`ir_text` as the host seeded it, else `ir`
-    serialized) and its case files in `ir_<origin>/`, the first pass in `run_<origin>/`, the
+    """One origin's runs and evaluation: the case files of `ir` in `cases_<origin>/`, which alone
+    `Validate.execute` hands a run too, the first pass in `run_<origin>/`, the
     public continuation cases' second pass under its `restart/`, then the verdict, with
     `judging_ir` when given (the development tests alone) else `ir`. Appends the origin's test
     rows and continuation causes; None, or the feedback of a run that failed."""
     from tools import case_execution, self_test
     from tools.primary_evidence import (
+        CASES_ARGUMENT_BASENAME,
         RESTART_DIRNAME,
         continuation_cases,
         write_case_inputs,
     )
 
-    ir_dir = _fresh_dir(root / f"ir_{origin}")
-    spec_path = ir_dir / SEEDED_IR_NAME
-    spec_path.write_text(ir_text if ir_text is not None
-                         else yaml.safe_dump(ir, sort_keys=False, allow_unicode=True),
-                         encoding="utf-8")
-    write_case_inputs(ir, ir_dir)
+    case_dir = _fresh_dir(root / f"cases_{origin}")
+    write_case_inputs(ir, case_dir)
     run_dir = _fresh_dir(root / f"run_{origin}")
     for raw_dir in ctx.run_raw_dirs:
         run_dir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
-    result = _self_test_run(ctx, run_dir, spec_path, ids, row, origin, on_spawn)
+    result = _self_test_run(ctx, run_dir, case_dir / CASES_ARGUMENT_BASENAME, ids, row, origin, on_spawn)
     if not result.get("ok"):
         return _result(False, category=CATEGORY_SELF_TEST_FAILED, stage=f"run_{origin}",
                        case_ids=ids, run=_command_feedback(result))
     if origin == "public" and continuation_cases(ir):
         files, refused = case_execution.prepare_restart(
-            ir, spec_path, run_dir, ctx.run_raw_dirs, ctx.output_format)
+            ir, run_dir, ctx.run_raw_dirs, ctx.output_format)
         rdir = run_dir / RESTART_DIRNAME
-        results = [_self_test_run(ctx, rdir, rdir / SEEDED_IR_NAME, [cf.case_id], row,
+        results = [_self_test_run(ctx, rdir, rdir / CASES_ARGUMENT_BASENAME, [cf.case_id], row,
                                   "continuation", on_spawn) for cf in files]
         outcome = case_execution.fold_continuation(
             ir, run_dir, files, refused, results, ctx.output_format)

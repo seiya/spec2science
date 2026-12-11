@@ -1914,6 +1914,16 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         run_dir = self.paths.staged / "selftest" / "run_public"
         self.assertTrue((run_dir / "restart" / "escape_attempted").exists())
         self.assertFalse((run_dir / "escape").exists())
+        # What the run may read: its binary and its case files, and no IR among them (issue #816).
+        from tools.tests.test_workflow_conductor import _head_binds
+        cases = run_dir.parent / "cases_public"
+        self.assertEqual([p.name for p in cases.iterdir()], ["case_inputs"])
+        # The first of the two runs: the continuation's follows it.
+        run, _ = [e for e in map(json.loads, self.paths.command_log.read_text().splitlines())
+                  if "--cases" in (e.get("command") or [])]
+        rw, ro = _head_binds(run["sandbox_argv_prefix"])
+        self.assertEqual((rw & {str(run_dir), str(cases)}, str(cases) in ro), ({str(run_dir)}, True))
+        self.assertFalse({str(p) for p in cases.parents} & ro, ro)
 
     def test_the_operations_build_and_run_a_bundle_that_reaches_nothing_else(self) -> None:
         import socket

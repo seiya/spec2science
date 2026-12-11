@@ -14,7 +14,7 @@ could mutate ``topo_level``, drop a ``transitive`` edge, or diverge the closure
 from ``deps.yaml``. The IR keeps only the low-mutation directly-read
 ``direct_deps`` (with the semantic ``operations``); the derived structure is
 correct-by-construction host output. This is the sister of the other host-author
-precedents (``lineage.json`` / ``src/Makefile`` / D5 published-interface
+precedents (``lineage.json`` / the build control file / D5 published-interface
 injection); see ``docs/design/deterministic_followups.md``.
 
 The builder deliberately does NOT carry ``direct_deps[].operations`` (a semantic

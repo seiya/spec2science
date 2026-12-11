@@ -13,7 +13,7 @@ compiler wrapper, and it runs under the runtime's launcher at `Validate.execute`
 
 ```
 mpif90 <the compiler's own flags> ...                               # Generate.gate syntax stage and Build
-mpirun -n <ranks> <binary> --cases <spec.ir.yaml> <case_id>...      # Validate.execute, the run
+mpirun -n <ranks> <binary> --cases <path> <case_id>...      # Validate.execute, the run
 make test                                                           # the quality check: the same binary, one process
 ```
 

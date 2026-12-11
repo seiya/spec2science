@@ -161,6 +161,19 @@ def netcdf_harness_lib_dir() -> str:
     return netcdf_harness.resolved().lib_dir
 
 
+def certify_harness(repo: Path) -> None:
+    """A certified harness the toy node's driver renders against: these rows run the tool as a
+    process of its own, which computes the build key — the driver's hash in it — for real."""
+    from tools.tests.orchestration_fixtures import FIXTURE_HARNESS_VERSION
+    from tools.tests.test_fortran_runner import _HARNESS_STUB, _harness_signatures
+    certify_node(repo, "orch_harness",
+                 f"infrastructure/harness_fortran_cpu@{FIXTURE_HARNESS_VERSION}",
+                 ir_id="harness-fortran-cpu_20260101_001",
+                 pipeline_id="harness-fortran-cpu_20260101_001", reserve=False,
+                 ir_text=yaml.safe_dump({"public_api": {"signatures": _harness_signatures()}}),
+                 model_text=_HARNESS_STUB)
+
+
 def tearDownModule() -> None:
     # The cache goes with its directory: xdist's worksteal can bring this module back into the
     # same worker, whose next build would otherwise make its directory under the removed one.
@@ -186,6 +199,7 @@ class RunConfigurationTest(unittest.TestCase):
     def certify(self, kind: str = "loop", *, restart_read: bool = True,
                 exe_bytes: bytes | None = None, build_site: Any = "local") -> dict[str, str]:
         ir, binary = _Built.get(kind, restart_read)
+        certify_harness(self.repo)
         refs = certify_node(self.repo, "orch_seed", NODE,
                             ir_text="# certified\n" + yaml.safe_dump(ir),
                             exe_bytes=exe_bytes if exe_bytes is not None else binary,
@@ -435,7 +449,13 @@ class RunConfigurationTest(unittest.TestCase):
             with self.subTest(kind=kind):
                 shutil.rmtree(self.repo, ignore_errors=True)
                 self.repo.mkdir()
-                self.certify(kind)
+                # A value only a predicate reads is in no case file, the first run's included
+                # (issue #816).
+                ir, binary = _Built.get(kind)
+                ir = copy.deepcopy(ir)
+                for case in ir["case"]["test_case_set"]:
+                    case.setdefault("derived", {})["only_judged"] = "inputs.unused * 2.0"
+                self._certify_ir(ir, binary)
                 full, cont, chain = f"{kind}_full", f"{kind}_cont", f"{kind}_chain"
                 self.assertEqual(self.run_tool({"base_case": "m0"}, full), 0)
                 self.assertEqual(self._continue(full, 1, cont), 0)

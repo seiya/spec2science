@@ -2527,7 +2527,7 @@ class RegistryConsistencyTests(unittest.TestCase):
             "model_harness_isolation_violations",
             "validate_dependency_operations", "validate_runner_json_serialization",
             "validate_runner_snapshot_filenames", "published_subroutines", "counted_loops",
-            "source_module_deps", "MODULE_SOURCE_SUFFIXES", "MODULE_ARTIFACT_SUFFIX",
+            "MODULE_SOURCE_SUFFIXES", "MODULE_ARTIFACT_SUFFIX",
             # R4-b PR-4: the component-surface gate's remedies.
             "published_operation_missing", "published_operation_extra",
             # Issue #469 PR-4: the Python modules a launch for this language must find.
@@ -2550,7 +2550,7 @@ class RegistryConsistencyTests(unittest.TestCase):
     _OTHER_CAPABILITY_CONTRACT: ClassVar[dict[tuple[str, str], tuple[str, ...]]] = {
         ("build_system", "control_file"): (
             "CONTROL_FILE_BASENAME", "CONTROL_FILE_BASENAMES", "BUILDS_IN_SOURCE",
-            "render_node", "render_from_graph",
+            "render_from_graph",
             "classify_build_failure", "validate_src_dir", "validate_test_no_relink",
             "validate_test_invokes_cases", "object_name"),
         # Issue #424 PR-2: what the in-process Build / Validate.execute bodies, the server's

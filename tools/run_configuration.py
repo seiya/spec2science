@@ -282,7 +282,7 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
     from tools.primary_evidence import (
         PrimaryEvidenceError,
         _cases_by_id,
-        evaluate_case_inputs,
+        case_file_payloads,
         is_continuation,
     )
     cases = _cases_by_id(ir)
@@ -297,7 +297,7 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
 
     def payload(chosen: dict[str, Any]) -> dict[str, Any]:
         ir2 = _with_case(ir, apply_overrides(original, chosen))
-        return evaluate_case_inputs(ir2)[base]
+        return case_file_payloads(ir2)[base]
 
     try:
         evaluated = payload(overrides)

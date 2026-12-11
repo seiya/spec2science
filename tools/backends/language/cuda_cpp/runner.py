@@ -17,7 +17,7 @@ Split of authorship on a physics node:
 - ``<spec_id>_model.cu`` — the physics kernel + the published operations   (LLM leaf)
 - ``<spec_id>_runner.cu`` — this renderer                                  (host)
 - ``<spec_id>_model.cuh`` — the published-surface header (`header.py`)     (host)
-- ``src/Makefile`` — the build system's control-file renderer              (host)
+- ``Makefile`` — the build system's control-file renderer              (host)
 
 Every snapshot variable is a namespace-scope variable of the driver, ``st_<var>``: a scalar is a
 ``double``, a rank-1 array a ``std::vector<double>``, a rank-R array a ``spec2science::Array<double, R>``

@@ -13,11 +13,11 @@ site that executes the run (this host for the local site, the job directory's `r
 remote one), in this order:
 
 ```
-nsys profile -t cuda -o kernel_trace --force-overwrite=true <binary> --cases <spec.ir.yaml> <case_id>...
+nsys profile -t cuda -o kernel_trace --force-overwrite=true <binary> --cases <path> <case_id>...
 sh -c '<frame>' kernel-trace-summary kernel_trace_cuda_gpu_kern_sum.csv kernel_trace.sqlite \
   nsys stats -r cuda_gpu_kern_sum -f csv -o kernel_trace --force-export=true --force-overwrite=true kernel_trace.nsys-rep
 make test    # the quality check, unchanged and untraced
-<binary> --cases <spec.ir.yaml> <case_id>...   # once per block size of execution.sweep, untraced
+<binary> --cases <path> <case_id>...   # once per block size of execution.sweep, untraced
 ```
 
 Every run of the binary carries `SPEC2SCIENCE_CUDA_BLOCK` (issue #512): the profiled run and

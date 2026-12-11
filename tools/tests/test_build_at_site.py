@@ -121,6 +121,8 @@ class _Node:
         (self.src / "Makefile").write_text(_MAKEFILE.format(
             compiler=self.compiler,
             flags_variable=control_file_rules(self.target)["flags_variable"]), encoding="utf-8")
+        # The tree the build compiles: `src/` copied beside the binary.
+        self.tree = self.repo / self.refs.binary_dir() / "src"
         (self.src / "kernel.f90").write_text("! the node's source\n", encoding="utf-8")
         # An audit log an earlier phase appended to: not shipped.
         (self.src / "command_log.jsonl").write_text('{"earlier": true}\n', encoding="utf-8")
@@ -212,7 +214,7 @@ class BuildAtARemoteSiteTests(unittest.TestCase):
         # name the local directories they stand for.
         log = (n.repo / n.refs.binary_dir() / "compile.stdout.log").read_text()
         checked_out = log.split("checked flags]\n", 1)[1]
-        self.assertIn(f"compiling {n.src}/kernel.f90", checked_out)
+        self.assertIn(f"compiling {n.tree}/kernel.f90", checked_out)
         self.assertNotIn(n.job, checked_out)
 
     def test_the_log_entry_is_the_local_one_and_names_the_site_argv(self) -> None:
@@ -221,7 +223,7 @@ class BuildAtARemoteSiteTests(unittest.TestCase):
         earlier, entry, checked = n.log_entries()
         self.assertEqual(earlier, {"earlier": True})
         self.assertEqual(entry["tool_name"], "compile_project")
-        self.assertEqual(entry["cwd"], str(n.src))
+        self.assertEqual(entry["cwd"], str(n.tree))
         # `command` is what the local server would have run: the local paths.
         jobs = _build_runtime().default_build_jobs()
         self.assertEqual(entry["command"], _build_runtime().build_command(
@@ -328,17 +330,17 @@ class BuildAtARemoteSiteTests(unittest.TestCase):
         self.assertIsNotNone(meta["failure_category"])
         # The excerpt the Generate repair receives names the node's local source, not the job
         # directory's copy (issue #464: it is the repair's diagnosis now).
-        self.assertIn(f"{n.src}/kernel.f90", meta["failure_excerpt"])
+        self.assertIn(f"{n.tree}/kernel.f90", meta["failure_excerpt"])
         self.assertNotIn(n.job, meta["failure_excerpt"])
         # The diagnostics name the node's local source, not the job directory's copy — on both
         # streams.
         log = (n.repo / n.refs.binary_dir() / "compile.stderr.log").read_text()
-        self.assertIn(f"{n.src}/kernel.f90:3:1: Error", log)
+        self.assertIn(f"{n.tree}/kernel.f90:3:1: Error", log)
         self.assertNotIn(n.job, log)
         out = (n.repo / n.refs.binary_dir() / "compile.stdout.log").read_text()
-        self.assertIn(f"compiling {n.src}/kernel.f90", out)
+        self.assertIn(f"compiling {n.tree}/kernel.f90", out)
         self.assertNotIn(n.job, out)
-        self.assertIn(f"{n.src}/kernel.f90", meta["failure_excerpt"])
+        self.assertIn(f"{n.tree}/kernel.f90", meta["failure_excerpt"])
         self.assertNotIn(n.job, meta["failure_excerpt"])
         # Still recorded as built (and failed) at the site.
         self.assertEqual(meta["environment"]["build_site"]["site"], "box")
@@ -527,7 +529,7 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
         meta = n.meta()
         self.assertEqual(meta["verification_status"], "fail")
         self.assertEqual(meta["failure_category"], "compile_error", meta)
-        self.assertIn(f"{n.src}/kernel.f90:3:1: Error", meta["failure_excerpt"])
+        self.assertIn(f"{n.tree}/kernel.f90:3:1: Error", meta["failure_excerpt"])
         self.assertEqual(len(self.canary_entries(n)), 3)
         build_entry = n.log_entries()[1]
         self.assertEqual(build_entry["tool_name"], "compile_project")
@@ -717,7 +719,7 @@ class BuildAdoptedAtABatchSiteTests(unittest.TestCase):
         self.assertEqual(meta["environment"]["build_site"]["remote_dir"], n.job)
         # The first attempt's job directory is what the diagnostics name at the site; the
         # excerpt the Generate repair receives names the node's own `src/` instead.
-        self.assertIn(f"{n.src}/kernel.f90", meta["failure_excerpt"])
+        self.assertIn(f"{n.tree}/kernel.f90", meta["failure_excerpt"])
         self.assertNotIn(str(n.workdir), meta["failure_excerpt"])
         for log in ("compile.stdout.log", "compile.stderr.log"):
             self.assertNotIn(str(n.workdir), (n.repo / n.refs.binary_dir() / log).read_text())
@@ -777,7 +779,7 @@ class BuildAtTheLocalSiteTests(unittest.TestCase):
                     with mock.patch.object(_build_runtime(), "tool_compile_project",
                                            fake_compile):
                         n.build()
-                    self.assertEqual(fake_compile.args["project_dir"], str(n.src))
+                    self.assertEqual(fake_compile.args["project_dir"], str(n.tree))
                     meta = n.meta()
                     env = meta["environment"]
                     self.assertEqual(env["build_site"], wc._local_site_record())

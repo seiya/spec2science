@@ -870,7 +870,7 @@ class BundleWriteStaysInsideTheSourceTreeTests(unittest.TestCase):
                 ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1",
                 run_id="run_1", source_binary_id="bin_1")
             doc = {"files": [{"logical_path": "x_model.f90", "content": "module m\nend module\n"}]}
-            written = c._write_leaf_bundle_artifacts(refs, doc, {})
+            written = c._write_leaf_bundle_artifacts(refs, doc)
             self.assertTrue(any(w.endswith("src/x_model.f90") for w in written), written)
 
 

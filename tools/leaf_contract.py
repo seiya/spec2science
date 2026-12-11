@@ -81,7 +81,9 @@ from typing import Any, NamedTuple
 # and told of derived tests.
 # `leaf-124` (issue #816, W-2a): the source reviewer is `source_review.verify`, and the
 # diagnostician's phase order names the phase.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-124"
+# `leaf-125` (issue #816, W-2b): the runner-output contract names the `--cases` path by what it
+# is, a path whose directory holds the case files.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-125"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

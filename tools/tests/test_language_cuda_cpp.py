@@ -1319,7 +1319,6 @@ class SourceGateTests(unittest.TestCase):
         out: list[str] = []
         cpp_source.validate_dependency_operations([Path("m.cu")], [], out, views={})
         self.assertEqual([], out)
-        self.assertEqual({"a": set()}, cpp_source.source_module_deps([Path("a.cu")]))
         self.assertEqual(["h__run", "h__emit"],
                          cpp_source.published_subroutines(_GOOD_MODEL, "h"))
 
@@ -3268,33 +3267,7 @@ class MakeGateTests(unittest.TestCase):
             (src / "h_runner.cu").write_text('#include "h_model.cu"\nint main() { return 0; }\n')
             (src / "Makefile").write_text(self._MAKEFILE)
             out: list[str] = []
-            gates.validate_src_dir(src, out, source_reading=cpp_source, language="cuda_cpp")
-            self.assertEqual([], out)
-
-    def test_with_no_artifact_an_edge_requires_the_object(self) -> None:
-        from tools.backends.build_system.make import gates
-
-        class Reader:
-            MODULE_SOURCE_SUFFIXES = (".cu",)
-            MODULE_ARTIFACT_SUFFIX = None
-
-            @staticmethod
-            def source_module_deps(files):
-                return {"h_runner": {"h_model"}, "h_model": set()}
-
-        with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp)
-            (src / "h_model.cu").write_text("")
-            (src / "h_runner.cu").write_text("")
-            (src / "Makefile").write_text(self._MAKEFILE)
-            out: list[str] = []
-            gates.validate_src_dir(src, out, source_reading=Reader, language="cuda_cpp")
-            self.assertTrue(any("h_runner.o missing prerequisite for used module (h_model.o)" in v
-                                for v in out), out)
-            (src / "Makefile").write_text(self._MAKEFILE.replace(
-                "h_runner.cu h_model.cu", "h_runner.cu $(OBJDIR)/h_model.o"))
-            out = []
-            gates.validate_src_dir(src, out, source_reading=Reader, language="cuda_cpp")
+            gates.validate_src_dir(src, out, source_reading=cpp_source)
             self.assertEqual([], out)
 
     def test_the_cuda_compiler_variable_relinks(self) -> None:

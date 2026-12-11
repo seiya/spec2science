@@ -7105,6 +7105,17 @@ class ContinuationGateTest(unittest.TestCase):
             self.assertEqual(doc["restart.w"], [1.5, 2.5, 3.5])
             self.assertNotIn("restart.ok", doc)
 
+    def test_a_continuation_s_file_holds_no_value_only_a_predicate_reads(self) -> None:
+        ir = _continuation_ir()
+        for case in ir["case"]["test_case_set"]:
+            case.setdefault("derived", {})["judged_by"] = "8675309.0"
+        self.assertIn("derived.judged_by", pe.evaluate_case_inputs(ir)["m0"])
+        with tempfile.TemporaryDirectory() as tmp:
+            self._sample(Path(tmp))
+            (cf,), _ = pe.write_continuation_inputs(
+                ir, Path(tmp), pe.restart_point_reader(Path(tmp), "json"))
+            self.assertNotIn("derived.judged_by", json.loads(cf.path.read_text()))
+
     def test_the_writer_refuses_each_bad_restart_point(self) -> None:
         for label, edit, want in (
                 ("absent", None, "no restart point"),

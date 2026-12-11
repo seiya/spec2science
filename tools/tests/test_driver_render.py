@@ -1909,13 +1909,13 @@ def rotating_closure(graph: dict[str, Any]) -> list[str]:
 
 
 def render_rotating_makefile(closure: list[str]) -> str:
-    """The make control file the conductor renders for the composite (`render_node`), over
+    """The make control file Build writes for the composite, over
     `closure` (spec_ids, deepest first), for the fortran_cpu toolchain."""
     from tools.backends import registry
-    from tools.backends.build_system.make import control_file
+    from tools.tests.control_file_fixture import render_model_and_runner
     rules = registry.capability_module("language", "fortran", "control_file").rules(
         standard="f2008", parallel_backend="openmp")
-    return control_file.render_node(
+    return render_model_and_runner(
         rules=rules, compiler="gfortran", bin_name=f"{ROTATING}_runner", cases_default="c",
         model_stem=f"{ROTATING}_model", runner_stem=f"{ROTATING}_runner", closure=closure,
         capture_dirs=capture_store.run_dirs("json"))
@@ -2006,15 +2006,18 @@ class ProblemOverProblemEndToEndTest(unittest.TestCase):
         member = closure.index("shallow_water2d")
         self.assertTrue(all(closure.index(c) < member for c in SW2D_COMPONENTS), closure)
         makefile = render_rotating_makefile(closure)
-        dep_objs = re.search(r"^DEP_OBJS = (.*)$", makefile, re.MULTILINE).group(1).split()
-        self.assertEqual(dep_objs, [f"$(OBJDIR)/{d}_model.o" for d in closure])
+        dep_objs = [f"$(OBJDIR)/{d}_model.o" for d in closure]
+        linked = re.search(r"^\$\(BINDIR\)/\$\(BIN\): (.*) \|", makefile, re.MULTILINE)
+        self.assertEqual(linked.group(1).split(), [
+            *dep_objs, f"$(OBJDIR)/{ROTATING}_model.o", f"$(OBJDIR)/{ROTATING}_runner.o"])
         member_rule = re.search(r"^\$\(OBJDIR\)/shallow_water2d_model\.o: (.*)$", makefile,
                                 re.MULTILINE).group(1).split()
         for component in SW2D_COMPONENTS:
             self.assertIn(f"$(OBJDIR)/{component}_model.o", member_rule)
         self.assertNotIn(f"$(OBJDIR)/{ROTATING}_model.o", member_rule)
-        model_rule = re.search(r"^\$\(MODEL_OBJ\): (.*)$", makefile, re.MULTILINE).group(1)
-        self.assertIn("$(DEP_OBJS)", model_rule)
+        model_rule = re.search(rf"^\$\(OBJDIR\)/{ROTATING}_model\.o: (.*)$", makefile,
+                               re.MULTILINE).group(1).split()
+        self.assertLessEqual(set(dep_objs), set(model_rule))
 
         if shutil.which("make") is None or shutil.which("gfortran") is None:
             self.skipTest("make or gfortran is not on PATH: the rendered file is not run")

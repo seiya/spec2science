@@ -28,8 +28,7 @@
   (`workflow_conductor._write_dependency_headers`); Build stages the same bytes beside each
   member's source in the object directory (`_stage_dependency_sources`), which is on the include
   path.
-  No object of one source is a prerequisite of another's compile (`source.source_module_deps`
-  states no edge). The rendered control file does not name the header as a prerequisite either:
+  No compile of one source needs another's object. The rendered control file does not name the header as a prerequisite either:
   Build compiles into a fresh object directory, and the header is rewritten with every accepted
   bundle.
 - **`modules`.** A module is a C++ namespace. The model file declares the namespace
@@ -126,7 +125,7 @@ program the compiler builds.
   (`DEFAULT_COMPILER`).
 - **Module artifacts.** Compiling a CUDA C++ source leaves none beside its object
   (`source.MODULE_ARTIFACT_SUFFIX` is `None`).
-- **Control file.** The host authors every node's `src/Makefile` (the language half of
+- **Control file.** The host writes every node's `Makefile` at `Build` (the language half of
   `control_file`, `tools/backends/language/cuda_cpp/control_file.py`): `NVCC` pinned, `NVCCFLAGS`
   `-std=<toolchain.standard> -O2 -rdc=true -arch=<hardware.architecture> -I$(OBJDIR)`, one object
   per `.cu`, one link.

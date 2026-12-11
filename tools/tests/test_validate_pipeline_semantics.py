@@ -72,8 +72,7 @@ def _targeted_pipeline(root: Path, node_key_safe: str = "node", pipeline_id: str
 
 
 def _validate_fortran_makefile_src_dir(src_dir, violations):
-    make_gates.validate_src_dir(src_dir, violations, source_reading=fortran_source,
-                                language="fortran")
+    make_gates.validate_src_dir(src_dir, violations, source_reading=fortran_source)
 
 
 def _validate_makefile_test_no_relink(src_dir, violations, build_system=None, language=None):
@@ -556,6 +555,16 @@ def _seed_mock_spec(repo_root: Path) -> None:
     if not cs.exists():
         cs.parent.mkdir(parents=True, exist_ok=True)
         cs.write_text(_mock_controlled_spec(), encoding="utf-8")
+
+
+def _post_build(repo_root: Path) -> list[str]:
+    """`--stage post_build` over the minimal tree's `src/`, copied to a build tree as Build
+    lays one out."""
+    pipe = (repo_root / "workspace/pipelines/problem__shallow_water2d__0.3.0/fortran_cpu"
+            / "shallow-water2d_20260415_001")
+    shutil.copytree(pipe / "source" / "src_20260415_001" / "src", pipe / "binary/bin_pb/src")
+    return validate_post_build_stage(
+        repo_root, str(pipe.relative_to(repo_root)), "bin_pb")
 
 
 def _create_minimal_execution_tree(
@@ -3382,210 +3391,6 @@ end program shallow_water2d_runner
             violations = validate(repo_root=repo_root, workspace_root="workspace")
             self.assertTrue(
                 any("metric-only scalar kernel" in v for v in violations)
-            )
-
-    def test_detects_makefile_missing_fortran_module_dependency(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            dep_spec_id = "dynamics_shallow_water_flux_2d_rusanov_p0"
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-use shallow_water2d_model
-implicit none
-logical :: flag
-call solve(flag)
-write(*,*) flag
-end program shallow_water2d_runner
-"""
-            dep_model_text = """module dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-  logical, intent(out) :: flag
-  flag = .true.
-end subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
-end module dynamics_shallow_water_flux_2d_rusanov_p0_model
-"""
-            makefile_text = """FC ?= gfortran
-OBJS = dynamics_shallow_water_flux_2d_rusanov_p0_model.o shallow_water2d_model.o shallow_water2d_runner.o
-
-simulate: $(OBJS)
-\t$(FC) -o $@ $(OBJS)
-
-dynamics_shallow_water_flux_2d_rusanov_p0_model.o dynamics_shallow_water_flux_2d_rusanov_p0_model.mod: dynamics_shallow_water_flux_2d_rusanov_p0_model.f90
-\t$(FC) -c $<
-
-shallow_water2d_model.o shallow_water2d_model.mod: shallow_water2d_model.f90
-\t$(FC) -c $<
-
-shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
-\t$(FC) -c $<
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id=dep_spec_id,
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                extra_sources={
-                    "dynamics_shallow_water_flux_2d_rusanov_p0_model.f90": dep_model_text
-                },
-                makefile_text=makefile_text,
-            )
-
-            violations = validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertTrue(
-                any("missing prerequisite for used module" in v for v in violations)
-            )
-
-    def test_accepts_makefile_variable_resolved_fortran_module_dependency(self) -> None:
-        # Mirrors the real generated Makefile: the runner object rule declares
-        # its used-module prerequisite via a variable ($(MODEL_OBJ)) defined as
-        # $(OBJDIR)/..._model.o. This is valid Make and must not be flagged as a
-        # missing prerequisite (regression guard against the false positive).
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            dep_spec_id = "dynamics_shallow_water_flux_2d_rusanov_p0"
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-use shallow_water2d_model
-implicit none
-logical :: flag
-call solve(flag)
-write(*,*) flag
-end program shallow_water2d_runner
-"""
-            dep_model_text = """module dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-  logical, intent(out) :: flag
-  flag = .true.
-end subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
-end module dynamics_shallow_water_flux_2d_rusanov_p0_model
-"""
-            makefile_text = """FC ?= gfortran
-OBJDIR ?= .
-DEP_OBJ = $(OBJDIR)/dynamics_shallow_water_flux_2d_rusanov_p0_model.o
-MODEL_OBJ = $(OBJDIR)/shallow_water2d_model.o
-RUNNER_OBJ = $(OBJDIR)/shallow_water2d_runner.o
-OBJS = $(DEP_OBJ) $(MODEL_OBJ) $(RUNNER_OBJ)
-
-simulate: $(OBJS)
-\t$(FC) -o $@ $(OBJS)
-
-$(DEP_OBJ): dynamics_shallow_water_flux_2d_rusanov_p0_model.f90 | $(OBJDIR)
-\t$(FC) -J$(OBJDIR) -c $< -o $@
-
-$(MODEL_OBJ): shallow_water2d_model.f90 $(DEP_OBJ) | $(OBJDIR)
-\t$(FC) -J$(OBJDIR) -I$(OBJDIR) -c $< -o $@
-
-$(RUNNER_OBJ): shallow_water2d_runner.f90 $(MODEL_OBJ) | $(OBJDIR)
-\t$(FC) -I$(OBJDIR) -c $< -o $@
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id=dep_spec_id,
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                extra_sources={
-                    "dynamics_shallow_water_flux_2d_rusanov_p0_model.f90": dep_model_text
-                },
-                makefile_text=makefile_text,
-            )
-
-            violations = validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertFalse(
-                any("missing prerequisite for used module" in v for v in violations),
-                f"variable-resolved prerequisite should be accepted; got: {violations}",
-            )
-
-    def test_detects_makefile_forward_referenced_prereq_variable(self) -> None:
-        # A prerequisite variable referenced *before* its definition expands to
-        # empty in GNU make (rule prerequisites are expanded at read time), so
-        # the dependency is genuinely absent and must still be flagged.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            dep_spec_id = "dynamics_shallow_water_flux_2d_rusanov_p0"
-            model_text = """module shallow_water2d_model
-use dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine solve(flag)
-  logical, intent(out) :: flag
-  call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-end subroutine solve
-end module shallow_water2d_model
-"""
-            runner_text = """program shallow_water2d_runner
-use shallow_water2d_model
-implicit none
-logical :: flag
-call solve(flag)
-write(*,*) flag
-end program shallow_water2d_runner
-"""
-            dep_model_text = """module dynamics_shallow_water_flux_2d_rusanov_p0_model
-implicit none
-contains
-subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(flag)
-  logical, intent(out) :: flag
-  flag = .true.
-end subroutine dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
-end module dynamics_shallow_water_flux_2d_rusanov_p0_model
-"""
-            # MODEL_OBJ is used in the runner rule's prerequisites but defined
-            # only afterwards -> make sees an empty prerequisite -> violation.
-            makefile_text = """FC ?= gfortran
-OBJDIR ?= .
-DEP_OBJ = $(OBJDIR)/dynamics_shallow_water_flux_2d_rusanov_p0_model.o
-
-$(DEP_OBJ): dynamics_shallow_water_flux_2d_rusanov_p0_model.f90 | $(OBJDIR)
-\t$(FC) -J$(OBJDIR) -c $< -o $@
-
-shallow_water2d_model.o: shallow_water2d_model.f90 $(DEP_OBJ) | $(OBJDIR)
-\t$(FC) -J$(OBJDIR) -I$(OBJDIR) -c $< -o $@
-
-shallow_water2d_runner.o: shallow_water2d_runner.f90 $(MODEL_OBJ) | $(OBJDIR)
-\t$(FC) -I$(OBJDIR) -c $< -o $@
-
-MODEL_OBJ = $(OBJDIR)/shallow_water2d_model.o
-"""
-            _create_minimal_execution_tree(
-                repo_root,
-                dep_spec_id=dep_spec_id,
-                model_text=model_text,
-                runner_text=runner_text,
-                run_command=["./simulate", "workspace/spec.ir.yaml", "workspace/outdir"],
-                extra_sources={
-                    "dynamics_shallow_water_flux_2d_rusanov_p0_model.f90": dep_model_text
-                },
-                makefile_text=makefile_text,
-            )
-
-            violations = validate(repo_root=repo_root, workspace_root="workspace")
-            self.assertTrue(
-                any("missing prerequisite for used module" in v for v in violations),
-                f"forward-referenced prereq variable should be flagged; got: {violations}",
             )
 
     def test_detects_dependency_call_outputs_not_used_in_out_dataflow(self) -> None:
@@ -9780,14 +9585,7 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
                 },
                 makefile_text=makefile_text,
             )
-            violations = validate_post_build_stage(
-                repo_root,
-                "workspace",
-                "workspace/pipelines/problem__shallow_water2d__0.3.0/fortran_cpu/"
-                "shallow-water2d_20260415_001",
-                source_id="src_20260415_001",
-            )
-            self.assertEqual(violations, [])
+            self.assertEqual(_post_build(repo_root), [])
 
     def test_shape_expr_schema_load_is_lazy_and_errors_are_structured(self) -> None:
         """Regression: a missing or malformed shape_expr schema must NOT crash
@@ -10335,7 +10133,7 @@ class ControlFileDispatchTest(unittest.TestCase):
             (src / "Makefile").write_text(self._BAD, encoding="utf-8")
             violations: list[str] = []
             vps._validate_control_file(src, violations, build_system=build_system,
-                                       language=language, report_language_refusal=True)
+                                       language=language)
             return violations
 
     def test_the_make_gates_run_for_make(self) -> None:
@@ -10636,6 +10434,20 @@ class FortranMakefileObjdirPrefixTest(unittest.TestCase):
             f"bare object prereq on the link rule must be flagged; got: {violations}",
         )
 
+    def test_an_order_against_the_sources_uses_is_not_a_host_file_s_defect(self) -> None:
+        # The order is the bundle's, so a wrong one is the leaf's: the compile refuses it and
+        # Build routes that to Generate. A finding here would end the run as the host's
+        # (`--stage post_build`, issue #816 W-2b).
+        makefile = (
+            "FC ?= gfortran\n"
+            "OBJDIR ?= .\n"
+            "$(OBJDIR)/swm_runner.o: swm_runner.f90\n"
+            "\t$(FC) -c $< -o $@\n"
+            "$(OBJDIR)/swm_model.o: swm_model.f90 $(OBJDIR)/swm_runner.o\n"
+            "\t$(FC) -c $< -o $@\n"
+        )
+        self.assertEqual([], self._run(makefile))
+
     def test_in_source_bare_makefile_is_accepted(self) -> None:
         # Fully in-source (no $(OBJDIR) in targets): bare prerequisites are
         # legitimate and must not be flagged by the directory-aware check.
@@ -10650,93 +10462,6 @@ class FortranMakefileObjdirPrefixTest(unittest.TestCase):
         self.assertEqual(
             [], violations, f"in-source bare Makefile must stay valid; got: {violations}"
         )
-
-    def _run_without_makefile(self, sources: dict[str, str]) -> list[str]:
-        with tempfile.TemporaryDirectory() as tmp:
-            src_dir = Path(tmp)
-            for name, text in sources.items():
-                (src_dir / name).write_text(text, encoding="utf-8")
-            violations: list[str] = []
-            _validate_fortran_makefile_src_dir(src_dir, violations)
-            return violations
-
-    def test_a_labelled_use_statement_still_requires_a_makefile(self) -> None:
-        # The same fail-open as the wrapped `use` below, reached by a different spelling: a
-        # statement LABEL. `100 use dep_model` compiles clean under `-std=f2008`, and anchoring
-        # `^\s*use` at the start of the joined line missed it, emptying `required_object_deps` and
-        # switching the module-dependency build contract off for the directory. The label is now
-        # stripped in the shared view, so every reader of it is covered at once rather than this
-        # one being patched.
-        violations = self._run_without_makefile(
-            {
-                "swm_model.f90": self._MODEL,
-                "swm_runner.f90": (
-                    "program swm_runner\n"
-                    "100 use swm_model\n"
-                    "implicit none\n"
-                    "logical :: flag\n"
-                    "call solve(flag)\n"
-                    "write(*,*) flag\n"
-                    "end program swm_runner\n"
-                ),
-            }
-        )
-        self.assertTrue(
-            any("missing for fortran module dependency build" in v for v in violations),
-            f"a labelled `use` must still create the dependency edge; got: {violations}",
-        )
-
-    def test_a_wrapped_use_statement_still_requires_a_makefile(self) -> None:
-        # The fail-open this closes: `_fortran_source_module_deps` anchored `^\s*use` at a
-        # PHYSICAL line start, so a continuation between `use` and the module name matched
-        # nothing. With no edges, `required_object_deps` is empty and
-        # `_validate_fortran_makefile_src_dir` returns before requiring a Makefile at all — one
-        # wrapped `use` switched the module-dependency build contract off for the directory.
-        violations = self._run_without_makefile(
-            {
-                "swm_model.f90": self._MODEL,
-                "swm_runner.f90": (
-                    "program swm_runner\n"
-                    "use &\n"
-                    "  swm_model\n"
-                    "implicit none\n"
-                    "logical :: flag\n"
-                    "call solve(flag)\n"
-                    "write(*,*) flag\n"
-                    "end program swm_runner\n"
-                ),
-            }
-        )
-        self.assertTrue(
-            any("missing for fortran module dependency build" in v for v in violations),
-            f"a wrapped `use` must still create the dependency edge; got: {violations}",
-        )
-
-    def test_a_wrapped_module_statement_is_registered_as_the_provider(self) -> None:
-        # The other half of the same fail-open, one layer earlier: an unregistered provider
-        # deletes every edge INTO it, so the consumer's perfectly ordinary `use swm_model`
-        # resolves to nothing and the directory again escapes the Makefile requirement.
-        violations = self._run_without_makefile(
-            {
-                "swm_model.f90": (
-                    "module &\n"
-                    "  swm_model\n"
-                    "implicit none\n"
-                    "contains\n"
-                    "subroutine solve(flag)\n"
-                    "  logical, intent(out) :: flag\n"
-                    "  flag = .true.\n"
-                    "end subroutine solve\n"
-                    "end module swm_model\n"
-                ),
-                "swm_runner.f90": self._RUNNER,
-            }
-        )
-        self.assertTrue(
-            any("missing for fortran module dependency build" in v for v in violations),
-            f"a wrapped `module` must still register the provider; got: {violations}",
-        )
-
 
 class WrappedLiteralMetricAssignmentTest(unittest.TestCase):
     """The literal-metric floor was escapable by wrapping the assignments.
@@ -16668,7 +16393,6 @@ class ComposingInitPostGenerateTests(unittest.TestCase):
 
     def _stage(self, root: Path, model_text: str, *, member_51: str | None) -> NodeExecution:
         from tools.backends import registry
-        from tools.backends.build_system.make import control_file
         from tools.tests import test_driver_render as drv
         ir = drv.cmp_ir(drv.CMP_SUB, [drv.cmp_case("a1", 1, 1)])
         member_ir = drv.cmp_ir(drv.CMP_MEM, [drv.cmp_case("a1", 1)])
@@ -16698,7 +16422,8 @@ class ComposingInitPostGenerateTests(unittest.TestCase):
                 harness_provides=provides_for("harness_fortran_cpu")), encoding="utf-8")
         rules = registry.capability_module("language", "fortran", "control_file").rules(
             standard="f2008", parallel_backend="openmp")
-        (src / "Makefile").write_text(control_file.render_node(
+        from tools.tests.control_file_fixture import render_model_and_runner
+        (src / "Makefile").write_text(render_model_and_runner(
             rules=rules, compiler="gfortran", bin_name=f"{drv.CMP_SUB}_runner",
             cases_default="a1", model_stem=f"{drv.CMP_SUB}_model",
             runner_stem=f"{drv.CMP_SUB}_runner", closure=["harness_fortran_cpu", drv.CMP_MEM],
@@ -19420,30 +19145,19 @@ class DirectExecutionBootstrapTests(unittest.TestCase):
 class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
     """The terminal classification channel for a violation about a file THIS REPOSITORY authors.
 
-    Issue #112. On an M3c node `src/<spec_id>_runner.f90` is host-rendered and removed from the
-    Generate leaf's `allowed_output_paths`, so a post_generate finding against it cannot be
-    repaired by re-authoring the leaf's own source. Routed as an ordinary content failure it warm-
-    resumes `generate.generate` up to the retry budget and converges on nothing — measured in
-    issue #110 as four launches ending `generate exceeded 3`.
+    Issue #112. On an M3c node the driver is host-rendered, so a finding against it cannot be
+    repaired by re-authoring the leaf's source; routed as an ordinary content failure it spent
+    the Generate retry budget and converged on nothing (issue #110: four launches ending
+    `generate exceeded 3`). Build writes the driver (issue #816 W-2b), so the finding is
+    `--stage post_build`'s, over the build tree; `--stage post_generate` reads the leaf's files
+    alone.
 
-    Every row here drives the REAL CLI in a REAL subprocess, for the same reason
-    the stale-IR channel's rows did (issue #643 removed that channel): the channel is the
-    violation's Python TYPE, so a
-    helper-level assertion would stay green while an unwrapped `violations.append` or a list
-    rebuild degraded production to exit code 1.
+    Every row here drives the REAL CLI in a REAL subprocess: the channel is the violation's
+    Python TYPE, so a helper-level assertion would stay green while an unwrapped
+    `violations.append` or a list rebuild degraded production to exit code 1.
 
     THE FIXTURE IS DELIBERATELY DIRTY. Its model opens a file and its IR names no
-    `controlled_spec`, so two plain-`str` (rc 1) violations ALWAYS co-occur with the
-    host-authored one — which is what makes the precedence rows real rather than hypothetical.
-    Only the first of the two is leaf-repairable; the second (`_fail_closed_if_pinned`: the
-    certified IR names no `controlled_spec`) has the IR as its subject and is left plain — the
-    same subject-not-rule class issue #238 moved for the io_contract reader. It is unreachable
-    on a real node past readiness (the compile-stage validator requires the ref), so it is
-    recorded here rather than wrapped; if it is ever wrapped, every row here changes its answer.
-    Its IR DOES carry a valid `io_contract`: before issue #238 the dirt was a missing one, and
-    #238 made an IR-subject io_contract finding at post_generate the stale-IR class (rc 4, which
-    outranked rc 5 until issue #643 removed both), so that dirt decided every row here for the
-    wrong reason.
+    `controlled_spec`, so a post_generate row always has ordinary (rc 1) violations.
     """
 
     _NODE_KEY = "component/advx@0.1.0"
@@ -19451,7 +19165,8 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
 
     def _seed(self, tmp: Path, *, spec_kind: str,
               runner_finding: bool = True, stray_runner: bool = False) -> Path:
-        """A post_generate tree whose runner carries a forbidden-output finding.
+        """A tree whose runner carries a forbidden-output finding, in `source/` and, as Build
+        lays it out, in `binary/`.
 
         `spec_kind` is the only lever: `component` makes the node M3c (a physics node with
         exactly one infrastructure dependency on a make+fortran toolchain), so the host renders
@@ -19505,15 +19220,18 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
         (pipeline_dir / "lineage.json").write_text(
             json.dumps({"ir_ref": ir_ref, "node_key": self._NODE_KEY,
                         "pipeline_id": "advx_20260415_001"}), encoding="utf-8")
+        shutil.copytree(src_dir, pipeline_dir / "binary" / "bin_1" / "src")
         return pipeline_dir
 
-    def _run_cli(self, tmp: Path, pipeline_dir: Path) -> subprocess.CompletedProcess[str]:
+    def _run_cli(self, tmp: Path, pipeline_dir: Path,
+                 stage: str = "post_generate") -> subprocess.CompletedProcess[str]:
         repo_root = Path(vps.__file__).resolve().parent.parent
         return subprocess.run(
             [sys.executable, str(Path(vps.__file__).resolve()),
              "--repo-root", str(tmp), "--workspace-root", "workspace",
-             "--stage", "post_generate", "--pipeline-root", str(pipeline_dir),
-             "--source-id", self._SOURCE_ID],
+             "--stage", stage, "--pipeline-root", str(pipeline_dir),
+             *(("--source-id", self._SOURCE_ID) if stage == "post_generate"
+               else ("--binary-id", "bin_1"))],
             cwd=str(repo_root), capture_output=True, text=True, check=False)
 
     @staticmethod
@@ -19524,32 +19242,15 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
             self) -> None:
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
-            proc = self._run_cli(tmp, self._seed(tmp, spec_kind="component"))
+            proc = self._run_cli(tmp, self._seed(tmp, spec_kind="component"), "post_build")
         self.assertEqual(proc.returncode, vps.HOST_AUTHORED_ARTIFACT_EXIT_CODE,
                          (proc.stdout, proc.stderr))
         # The marker and the producer's name stay in the message for a human reader; neither
         # carries a decision.
         self.assertIn(vps.HOST_AUTHORED_ARTIFACT_MARKER, proc.stdout, proc.stdout)
         self.assertIn("host_render.render_runner", proc.stdout, proc.stdout)
+        self.assertIn("forbidden runner output write detected", proc.stdout, proc.stdout)
         self.assertIn("Re-running Generate cannot change this finding", proc.stdout)
-
-    def test_cooccurring_host_and_leaf_violations_answer_the_host_exit_code(self) -> None:
-        """Hoisting `return 1` above the isinstance check would degrade this to 1.
-
-        The leaf cannot clear the host-authored finding, so the warm retry its own co-findings
-        would have earned could only spend the budget and fail anyway. The accepted cost is that
-        those co-findings lose their warm repair — they are still PRINTED, so they reach
-        `gate_meta.failure_excerpt` and the operator."""
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            proc = self._run_cli(tmp, self._seed(tmp, spec_kind="component"))
-        self.assertTrue(
-            [b for b in self._bullets(proc.stdout)
-             if vps.HOST_AUTHORED_ARTIFACT_MARKER not in b],
-            f"fixture no longer produces an ordinary violation to co-occur: {proc.stdout}")
-        self.assertTrue([b for b in self._bullets(proc.stdout) if "file I/O" in b],
-                        f"the leaf-repairable co-finding is gone: {proc.stdout}")
-        self.assertEqual(proc.returncode, vps.HOST_AUTHORED_ARTIFACT_EXIT_CODE, proc.stdout)
 
     def test_a_leaf_authored_runner_keeps_the_generic_exit_code(self) -> None:
         """THE FALSE-POSITIVE GUARD. The same finding on a node whose runner the leaf authors.
@@ -19564,34 +19265,25 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
         self.assertNotIn(vps.HOST_AUTHORED_ARTIFACT_MARKER, proc.stdout, proc.stdout)
         self.assertEqual(proc.returncode, 1, proc.stdout)
 
-    def test_a_clean_runner_on_an_m3c_node_does_not_reach_the_terminal_code(self) -> None:
-        """The wrap must follow the FINDING, not the node shape.
-
-        Without the injected finding the same M3c node still fails on its ordinary violations,
-        and those are the leaf's — so a wrap keyed on "this node is M3c" rather than on "this
-        violation came from the runner sink" would show up here as a terminal verdict on a
-        warm-repairable source."""
+    def test_a_clean_driver_is_not_reported(self) -> None:
+        """The wrap follows the FINDING: without the injected one, no driver bullet."""
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
             proc = self._run_cli(
-                tmp, self._seed(tmp, spec_kind="component", runner_finding=False))
-        self.assertTrue(self._bullets(proc.stdout),
-                        f"fixture must still fail on ordinary violations: {proc.stdout}")
-        self.assertNotIn(vps.HOST_AUTHORED_ARTIFACT_MARKER, proc.stdout, proc.stdout)
-        self.assertEqual(proc.returncode, 1, proc.stdout)
+                tmp, self._seed(tmp, spec_kind="component", runner_finding=False), "post_build")
+        self.assertNotIn("host_render.render_runner", proc.stdout, proc.stdout)
+
+    def test_a_harness_runner_is_not_the_host_s(self) -> None:
+        """An `infrastructure` node's runner in the build tree is the leaf's, which
+        `--stage post_generate` judged."""
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            proc = self._run_cli(tmp, self._seed(tmp, spec_kind="infrastructure"), "post_build")
+        self.assertNotIn("forbidden runner output", proc.stdout, proc.stdout)
 
     def test_a_stray_runner_on_an_m3c_node_stays_the_leafs(self) -> None:
-        """THE OVER-WRAP THIS FIX REPAIRS, found in review.
-
-        `_write_runner` renders exactly `<spec_id>_runner.f90`. The gate's file list is a wider
-        glob ON PURPOSE, because its NAME GATE is what catches a leaf that wrote some other
-        `*_runner.f90`. Wrapping the whole glob reported that gate's own finding — a leaf naming
-        mistake, warm-repairable, and the single thing the gate exists for — as this repository's
-        defect and terminalized the node (measured: exit 5).
-
-        So the node here carries a CLEAN host-rendered runner and a dirty stray one: exit 1, no
-        marker, and the naming violation present. If the split regresses, the marker appears and
-        the code goes to 5."""
+        """A `*_runner.f90` under another name than the driver's, which the host never renders:
+        the name gate's finding is the leaf's, exit 1 with no marker."""
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
             proc = self._run_cli(tmp, self._seed(
@@ -19599,26 +19291,6 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
         self.assertIn("runner source must be named advx_runner.f90", proc.stdout, proc.stdout)
         self.assertNotIn(vps.HOST_AUTHORED_ARTIFACT_MARKER, proc.stdout, proc.stdout)
         self.assertEqual(proc.returncode, 1, proc.stdout)
-
-    def test_a_stray_runner_does_not_borrow_the_host_runners_attribution(self) -> None:
-        """Both dirty at once: the host one is marked, the stray one is not.
-
-        The pair matters because terminal dominates — exit 5 alone would be satisfied by wrapping
-        everything, which is exactly the defect. What this row pins is the COUNT: one marked
-        bullet, not two."""
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            proc = self._run_cli(tmp, self._seed(
-                tmp, spec_kind="component", runner_finding=True, stray_runner=True))
-        marked = [b for b in self._bullets(proc.stdout)
-                  if vps.HOST_AUTHORED_ARTIFACT_MARKER in b]
-        unmarked_runner = [b for b in self._bullets(proc.stdout)
-                           if "bogus_runner.f90" in b
-                           and vps.HOST_AUTHORED_ARTIFACT_MARKER not in b]
-        self.assertEqual(proc.returncode, vps.HOST_AUTHORED_ARTIFACT_EXIT_CODE, proc.stdout)
-        self.assertEqual(len(marked), 1, proc.stdout)
-        self.assertIn("advx_runner.f90", marked[0])
-        self.assertTrue(unmarked_runner, proc.stdout)
 
     def test_the_wrapped_violation_is_string_equal_to_its_message(self) -> None:
         """`str` subclassing is what keeps every existing message pin and formatter working.
@@ -23420,16 +23092,12 @@ class HostInvariantRaiseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"source: no source directory$"):
             validate_post_generate_stage(repo_root, "workspace", self._PIPE, None)
 
-    def test_post_build_raises_on_no_source_id_or_no_src_dir(self) -> None:
+    def test_post_build_raises_on_no_build_tree(self) -> None:
         repo_root = self._tree()
-        # the source the fixture wrote passes, so the raises below are about the id alone
-        self.assertEqual(
-            validate_post_build_stage(repo_root, "workspace", self._PIPE, "src_20260415_001"), [])
-        with self.assertRaisesRegex(ValueError, r"source: no source directory 'src_absent'"):
-            validate_post_build_stage(repo_root, "workspace", self._PIPE, "src_absent")
-        shutil.rmtree(repo_root / self._PIPE / "source")
-        with self.assertRaisesRegex(ValueError, r"source: no source directory None"):
-            validate_post_build_stage(repo_root, "workspace", self._PIPE, None)
+        # the tree the fixture's source makes passes, so the raise below is about the id alone
+        self.assertEqual(_post_build(repo_root), [])
+        with self.assertRaisesRegex(ValueError, r"bin_absent/src: no build tree"):
+            validate_post_build_stage(repo_root, self._PIPE, "bin_absent")
 
     def test_post_execute_raises_on_an_absent_snapshot_schema_the_run_requires(self) -> None:
         repo_root = self._tree()

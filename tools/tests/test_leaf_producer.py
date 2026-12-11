@@ -137,10 +137,14 @@ def _node_ir(state_vars=("h", "u", "v")) -> dict:
     }
 
 
+def _the_rendered_driver():
+    """The render of this module's fixture node (`_runner_text`), as the node's driver."""
+    return mock.patch("tools.host_render.node_runner_text", return_value=_runner_text())
+
+
 def _write_node(repo: Path, *, ir_id="sw_20260715_001", source_id="src_20260715_001",
-                state_vars=("h", "u", "v"), stage_runner=True) -> wc.NodeRefs:
-    """Write a minimal M3c IR + dependency-graph sidecar + tests.md for the node, and stage the
-    host-rendered runner the way `run_phase` does before any generate substep runs."""
+                state_vars=("h", "u", "v")) -> wc.NodeRefs:
+    """Write a minimal M3c IR + dependency-graph sidecar + tests.md for the node."""
     # The target the pipeline is built for (issue #284): a reader holding only a path loads it.
     from tools.tests.orchestration_fixtures import ensure_spec_entry
     from tools.tests.target_fixtures import install_target_profile
@@ -168,10 +172,7 @@ def _write_node(repo: Path, *, ir_id="sw_20260715_001", source_id="src_20260715_
     refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=_NODE, spec_path=_SPEC_PATH, ir_id=ir_id,
                        pipeline_id="sw_20260715_001", source_id=source_id)
     refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260715_001"
-    if stage_runner:
-        src_dir = repo / refs.source_dir() / "src"
-        src_dir.mkdir(parents=True, exist_ok=True)
-        (src_dir / f"{_SPEC_ID}_runner.f90").write_text(_runner_text(), encoding="utf-8")
+    (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
     return refs
 
 
@@ -504,14 +505,18 @@ class PureContextRunnerInjectionTests(unittest.TestCase):
     """The producer is shown the host-rendered driver that will call its model, as a document,
     so the calls and the module name it must satisfy are in what it reads (`runner_document`)."""
 
-    def test_runner_document_is_the_staged_file_verbatim(self) -> None:
+    def test_runner_document_is_the_driver_build_writes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _write_node(repo)
-            ctx = _conductor(repo)._build_leaf_context(refs)
-            staged = (repo / refs.source_dir() / "src"
-                      / f"{_SPEC_ID}_runner.f90").read_text(encoding="utf-8")
-            self.assertEqual(ctx["runner_document"], staged)
+            c = _conductor(repo)
+            with _the_rendered_driver():
+                ctx = c._build_leaf_context(refs)
+                c._write_host_build_files(
+                    refs, _valid_bundle(), c._node_ir(refs), repo / refs.source_dir() / "src")
+            built = (repo / refs.source_dir() / "src"
+                     / f"{_SPEC_ID}_runner.f90").read_text(encoding="utf-8")
+            self.assertEqual(ctx["runner_document"], built)
             # What the leaf must author against is reachable in what it is shown: the driver
             # imports the model's module and the published operation by name.
             self.assertIn(f"use {_SPEC_ID}_model, only:", ctx["runner_document"])
@@ -531,31 +536,6 @@ class PureContextRunnerInjectionTests(unittest.TestCase):
             self.assertEqual(
                 wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["generate"][
                     "controlled_spec_document"], "controlled_spec.md")
-
-    def test_non_utf8_runner_raises_the_named_contract_not_a_bare_decode_error(self) -> None:
-        # UnicodeDecodeError is a ValueError, not an OSError: catching OSError alone let it escape
-        # unnamed. The caller recovers any exception, so this is about the diagnosis an operator
-        # reads, not about containment.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = _write_node(repo)
-            (repo / refs.source_dir() / "src" / f"{_SPEC_ID}_runner.f90").write_bytes(
-                b"program p\n  use x_model, only: \xff\xfe bar\nend program\n")
-            with self.assertRaises(RuntimeError) as cm:
-                _conductor(repo)._build_leaf_context(refs)
-            self.assertIn("pure_runner_document_missing", str(cm.exception))
-
-    def test_missing_runner_raises_rather_than_shipping_a_blank_abi(self) -> None:
-        # Raises, as the ir/tests reads do since issue #467. Measured in issue #169's review: a
-        # whitespace-only `pure_context` value never reaches the leaf — the launch
-        # validator counts it missing and raises — so degrading only defers the refusal
-        # one frame, into `record_launch`, where it escapes the loop's named branch.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = _write_node(repo, stage_runner=False)
-            with self.assertRaises(RuntimeError) as cm:
-                _conductor(repo)._build_leaf_context(refs)
-            self.assertIn("pure_runner_document_missing", str(cm.exception))
 
 
 class PureHarnessManifestNarrowingTests(unittest.TestCase):
@@ -1040,8 +1020,7 @@ class PureProducerSubstepTests(unittest.TestCase):
         self.assertTrue((base / "bundle_meta.json").exists())
         self.assertTrue((base / "src" / f"{_SPEC_ID}_model.f90").exists())
         self.assertEqual(sorted(p.name for p in (base / "src").iterdir()),
-                         sorted([f"{_SPEC_ID}_model.f90", f"{_SPEC_ID}_runner.f90", "Makefile"]))
-        self.assertTrue((base / "src" / "Makefile").exists())
+                         [f"{_SPEC_ID}_model.f90"])
         meta = json.loads((base / "bundle_meta.json").read_text())
         self.assertEqual(meta["result"], "pass")
         self.assertEqual(meta["prompt_contract_version"], LEAF_PROMPT_CONTRACT_VERSION)
@@ -1340,12 +1319,12 @@ class PureProducerSubstepTests(unittest.TestCase):
         for category in ("bundle_checks_abi_violation", "bundle_state_binding_mismatch"):
             self.assertNotIn(category, wc.GENERATE_BUNDLE_FAILURE_ROUTING)
 
-    def test_missing_runner_fails_closed_before_any_leaf_spawn(self) -> None:
+    def test_a_driver_that_does_not_render_fails_closed_before_any_leaf_spawn(self) -> None:
         # A host artifact the conductor itself renders is not something a generate retry can fix:
         # fail_closed (operator --resume), and no leaf is spawned to burn tokens on it.
         self._tmp = tempfile.TemporaryDirectory()
         repo = Path(self._tmp.name)
-        refs = _write_node(repo, stage_runner=False)
+        refs = _write_node(repo)
         c = _conductor(repo)
         c.envelopes = [_envelope(_valid_bundle())]
         events: list = []
@@ -1354,7 +1333,9 @@ class PureProducerSubstepTests(unittest.TestCase):
             events.append({"event": event, **fields})
             _real_emit(event, **fields)
         c.emit = _emit  # type: ignore[assignment,method-assign]
-        oc = _run_producer(c, refs)
+        with mock.patch("tools.host_render.node_runner_text",
+                        side_effect=RuntimeError("the driver does not render")):
+            oc = _run_producer(c, refs)
         self.assertEqual(oc.status, "fail")
         self.assertEqual(oc.leaf_returncode, 1)
         self.assertEqual(oc.infra_error[0], "pure_context_assembly_failed")
@@ -1366,7 +1347,7 @@ class PureProducerSubstepTests(unittest.TestCase):
         rows = [e for e in events if e["event"] == "pure_context_assembly_failed"]
         self.assertEqual(len(rows), 1, events)
         self.assertEqual(rows[0]["node_key"], refs.node_key)
-        self.assertIn("pure_runner_document_missing", rows[0]["detail"])
+        self.assertIn("the driver does not render", rows[0]["detail"])
 
     def test_a_missing_node_artifact_fails_closed_before_any_leaf_spawn(self) -> None:
         """Issue #467: the IR and tests reads degraded to `""`, and the blank was refused one
@@ -2830,7 +2811,7 @@ class PureHarnessProducerEndToEndTests(unittest.TestCase):
         self.assertEqual([sub for sub, _ in getattr(self.c, "calls", [])
                           if sub == "record-launch"], [])
 
-    def test_one_accepted_turn_writes_the_declared_sources_and_the_control_file(self) -> None:
+    def test_one_accepted_turn_writes_the_sources_build_compiles(self) -> None:
         self.c.envelopes = [_envelope(_harness_bundle())]
         oc = _run_producer(self.c, self.refs)
         self.assertEqual(oc.status, "pass", getattr(oc, "failure_excerpt", None))
@@ -2838,7 +2819,11 @@ class PureHarnessProducerEndToEndTests(unittest.TestCase):
         for entry in _harness_bundle()["files"]:
             self.assertEqual((src / entry["logical_path"]).read_text(encoding="utf-8"),
                              entry["content"])
-        control = (src / self.c._control_file_basename(self.refs)).read_text(encoding="utf-8")
+        tree = self.c._lay_out_build_tree(self.refs)
+        for entry in _harness_bundle()["files"]:   # the runner is the leaf's, as it wrote it
+            self.assertEqual((tree / entry["logical_path"]).read_text(encoding="utf-8"),
+                             entry["content"])
+        control = (tree / self.c._control_file_basename(self.refs)).read_text(encoding="utf-8")
         self.assertIn(f"$(OBJDIR)/{_HARNESS_SPEC_ID}_model.o", control)
         self.assertIn(f"$(OBJDIR)/{_HARNESS_SPEC_ID}_runner.o", control)
         self.assertIn(f"BIN ?= {_HARNESS_SPEC_ID}_runner", control)
@@ -3236,7 +3221,7 @@ class CudaCppHarnessTests(unittest.TestCase):
         self.assertEqual("harness", self.c._bundle_shape(self.refs))
         self.assertTrue(self.c._leaf_substep(self.refs, "generate", "generate"))
 
-    def test_the_bundle_write_renders_the_header_and_an_nvcc_makefile(self) -> None:
+    def test_the_bundle_write_renders_the_header_and_build_an_nvcc_makefile(self) -> None:
         from tools.backends.language.cuda_cpp import header as cpp_header
         doc = {
             "bundle_schema_version": "1.2.0",
@@ -3251,13 +3236,14 @@ class CudaCppHarnessTests(unittest.TestCase):
                  "content": "int main() { return 0; }\n", "modules": []},
             ],
         }
-        graph = self.c._build_leaf_bundle_graph(self.refs, doc)
-        self.c._write_leaf_bundle_artifacts(self.refs, doc, graph)
+        self.c._write_leaf_bundle_artifacts(self.refs, doc)
         src = self.repo / self.refs.source_dir() / "src"
         self.assertEqual(cpp_header.render(_HARNESS_SPEC_ID, self.public_api,
                                            spec_kind="infrastructure"),
                          (src / f"{_HARNESS_SPEC_ID}_model.cuh").read_text(encoding="utf-8"))
-        makefile = (src / "Makefile").read_text(encoding="utf-8")
+        tree = self.c._lay_out_build_tree(self.refs)
+        self.assertTrue((tree / f"{_HARNESS_SPEC_ID}_model.cuh").is_file())
+        makefile = (tree / "Makefile").read_text(encoding="utf-8")
         self.assertIn("NVCC    := nvcc", makefile)
         self.assertIn("-std=c++17 -O2 -rdc=true -arch=sm_90 -I$(OBJDIR)", makefile)
         self.assertIn(f"$(OBJDIR)/{_HARNESS_SPEC_ID}_model.o: {_HARNESS_SPEC_ID}_model.cu", makefile)

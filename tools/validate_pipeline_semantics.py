@@ -1249,16 +1249,12 @@ def _validate_generate_outputs(
     """Run the structural source gates over one ``src/`` directory.
 
     The single definition of the scan-and-gate sequence: the model-file lookup, the
-    ``index(case_id)`` / literal-metric floors, the three ``problem`` model gates, and the
-    Makefile checks. Both entry points reach the gates through here — this one is called with
+    ``index(case_id)`` / literal-metric floors and the three ``problem`` model gates. Both entry points reach the gates through here — this one is called with
     an already-resolved ``src_dir`` (see ``_execution_in_scope_src_dir``), and
     ``_validate_generate_outputs_for_generation`` resolves its own from a ``source_id``.
 
-    Scoped claim: "single definition" covers the model scans and the ``problem`` gates. The
-    control-file gates at the end are ALSO run by ``_validate_post_build_stage_impl`` for the
-    ``post_build`` stage, on a ``src_dir`` it resolves itself — both through the one dispatch
-    ``_validate_control_file`` (issue #289, R4-b PR-3), so a rule lives in the build system's
-    backend once.
+    What the host writes to build the source — the driver and the control file — is not read
+    here: ``--stage post_build`` reads it, in the build tree.
 
     Returns the scanned ``(model_files, dep_spec_ids, language)`` for a caller that continues with further
     checks over the same source (the post_generate sibling list does), or ``None`` when the model
@@ -1272,9 +1268,7 @@ def _validate_generate_outputs(
     already reported by ``_validate_pipeline_targets_resolve`` — and a language missing either
     capability is refused (``_language_module``).
     """
-    _build_system, _language = _target_toolchain_from_pipeline_dir(
-        repo_root, execution.pipeline_dir
-    )
+    _language = _target_toolchain_from_pipeline_dir(repo_root, execution.pipeline_dir)[1]
     bundle = _language_module(_language, "bundle_facts", src_dir, violations)
     source_reading = _language_source_reading(_language, src_dir, violations)
     if bundle is None or source_reading is None:
@@ -1310,7 +1304,6 @@ def _validate_generate_outputs(
                 **views.kwargs,
             )
 
-    _validate_control_file(src_dir, violations, build_system=_build_system, language=_language)
     return model_files, dep_spec_ids, _language
 
 
@@ -1549,65 +1542,14 @@ def _validate_generate_outputs_for_generation(
     if views.refusals:
         return
 
-    # The cheap deterministic runner backstops (name / forbidden-output / json-serialization
-    # / snapshot-filename) run against every runner — leaf-authored (the `infrastructure`
-    # harness self-test) or host-rendered (M3c). (The two LLM-fabrication heuristics —
-    # constant-heavy diagnostics and non-physical case_path input — were removed in M3d: they
-    # were unreliable `problem/`-scoped guesses with a known false-positive history, and once
-    # the physics nodes host-render there is little leaf-authored physics-runner surface left
-    # for them to police. NOTE they are NOT a full no-op: the leaf-authored-runner path stays
-    # live for the harness self-test. What used to make it live for physics nodes too — a node
-    # without an infra dep, or a non-`(fortran, make)` toolchain — is now pinned shut: the
-    # harness is the target's (issue #284), and a target whose toolchain the host cannot render
-    # a runner for is refused at launch (`target_profile.target_profile_violations`).
-    # Removing the heuristics accepts that fabrication in the harness self-test runner is caught
-    # by the LLM verify + these deterministic backstops, not by the two deleted ones.)
-    # The isolation gate over the leaf's sources applies only on an M3c node. Read
-    # ONCE, and read here rather than below, because the runner gates underneath need the same
-    # answer: on an M3c node the runner is HOST-RENDERED and every finding against it is this
-    # repository's defect (issue #112). One reader, `_execution_m3c_language`, which is already
-    # the validator's kept-in-lockstep mirror of `workflow_conductor._conductor_authors_runner` —
-    # a fourth spelling of the predicate is exactly how this pair drifted before (see its
-    # docstring).
+    # The deterministic runner backstops (name / forbidden-output / json-serialization /
+    # snapshot-filename) over a runner the leaf wrote: an `infrastructure` node's self-test, or a
+    # stray `*_runner` file of a physics node, which the name rule refuses. A physics node's own
+    # driver is the host's, written into the build tree and read by `--stage post_build`.
     m3c_language = _execution_m3c_language(repo_root, execution)
     is_m3c = m3c_language is not None
-    runner_files = sorted(src_dir.glob(bundle.runner_basename("*")))
-    # ATTRIBUTION IS POSITIONAL: `_validate_runner_source_files` is handed nothing but the file
-    # list it is called with, so every string it appends is about a member of that list. The sink
-    # it writes into therefore carries the attribution, and no violation string is inspected to
-    # decide it.
-    #
-    # THE LIST MUST BE THE HOST-RENDERED FILE, NOT THE GLOB. `_write_runner` renders exactly the
-    # basename `bundle.runner_basename` gives; the glob above is deliberately wider, because the
-    # NAME GATE inside `_validate_runner_source_files` exists to catch a leaf that wrote a runner
-    # under some other name. Wrapping the whole glob therefore took that gate's own finding — a
-    # leaf naming mistake, warm-repairable, and the one thing the gate is for — and reported it
-    # as this repository's defect, terminalizing the node (measured: exit 5 on a node carrying a
-    # stray runner beside a clean host-rendered one; found in review). The split below is what
-    # keeps "positional" true: one call per author, each with its own sink.
-    #
-    # A non-M3c node puts everything on the leaf side: its runner is the `infrastructure`
-    # harness self-test, which the leaf really does author. So does a node whose `spec_id` will
-    # not resolve — the name of the host-rendered file is then unknown, and the safe direction
-    # for an unknown is the WARM one, because over-wrapping is what this fix repairs.
-    expected_runner = None
-    if is_m3c:
-        runner_spec_id = _spec_id_from_node_key(execution.node_key)
-        if runner_spec_id is not None:
-            expected_runner = bundle.runner_basename(runner_spec_id)
-    host_runner_files = [p for p in runner_files if p.name == expected_runner]
-    leaf_runner_files = [p for p in runner_files if p.name != expected_runner]
-    if host_runner_files:
-        host_runner_violations: list[str] = []
-        # The host-rendered runner is the host's file, read as written.
-        _validate_runner_source_files(
-            execution, host_runner_files, host_runner_violations,
-            bundle=bundle, source_reading=source_reading, views=_RAW_TEXT_VIEWS,
-        )
-        violations.extend(
-            _as_host_authored(v, "tools/host_render.render_runner, via "
-                                 "workflow_conductor.Conductor._write_runner")
-            for v in host_runner_violations)
+    spec_id = _spec_id_from_node_key(execution.node_key)
+    leaf_runner_files = sorted(src_dir.glob(bundle.runner_basename("*")))
     if leaf_runner_files:
         _validate_runner_source_files(
             execution, leaf_runner_files, violations,
@@ -2078,32 +2020,26 @@ def _validate_control_file(
     *,
     build_system: str | None,
     language: str | None,
-    report_language_refusal: bool = False,
 ) -> None:
     """The deterministic gates over `src_dir`'s build control file, run by the TARGET's build
-    system backend (`control_file`, issue #289 R4-b PR-3): the prerequisite rule (with the
-    language's module-dependency facts), then the quality-check rules — no relink in the test
+    system backend (`control_file`, issue #289 R4-b PR-3): the overridable-name and out-of-source
+    prerequisite rules, then the quality-check rules — no relink in the test
     target, the test target invokes the runner as `run_program` does — which bind only where
     `_make_quality_check_applies` says the quality-check contract does.
 
-    The single definition both entry points use: `_validate_generate_outputs` (post_generate,
-    and the structural scan of the full stages) and `_validate_post_build_stage_impl`. A
-    pipeline whose target does not resolve runs none of them — it is reported by
+    A pipeline whose target does not resolve runs none of them — it is reported by
     `_validate_pipeline_targets_resolve` — and neither does a build system whose control file
-    this repository has no gate for. A language without `source_reading` is refused where it is
-    first met: `_validate_generate_outputs` has already said so on the same `src_dir`, so only
-    the post_build entry, which runs alone, reports it here (``report_language_refusal``)."""
+    this repository has no gate for. A language without `source_reading` is refused."""
     if build_system is None or language is None:
         return
     if not backend_registry.provides("build_system", build_system, "control_file"):
         return
     control_file = backend_registry.capability_module("build_system", build_system,
                                                       "control_file")
-    source_reading = _language_source_reading(
-        language, src_dir, violations if report_language_refusal else [])
+    source_reading = _language_source_reading(language, src_dir, violations)
     if source_reading is not None:
         control_file.validate_src_dir(
-            src_dir, violations, source_reading=source_reading, language=language)
+            src_dir, violations, source_reading=source_reading)
     applies = _make_quality_check_applies(build_system, language)
     control_file.validate_test_no_relink(src_dir, violations, applies=applies)
     control_file.validate_test_invokes_cases(src_dir, violations, applies=applies)
@@ -5199,14 +5135,14 @@ def _validate_harness_render_preconditions(
 
     This gate mirrors those preconditions at TestContract (cheap, pre-Generate) by delegating to
     ``host_render.ir_content_violations``, which INVOKES the backend's renderer itself with the
-    same ``(ir, spec_id, harness_spec_id)`` the conductor's ``_write_runner`` uses — an exact
+    same ``(ir, spec_id, harness_spec_id)`` the conductor's ``_runner_text`` uses — an exact
     mirror by construction, so a defect routes back to ``test_contract.generate`` (warm re-author)
     instead. The renderer keeps every assertion as a defense-in-depth backstop.
 
     The TestContract is target-free (issue #284, R4-a PR-3), so the question is asked once per
     declared target whose toolchain the host renders a runner for (``_test_contract_render_targets``),
     each with that target's language and harness — the ``(language, harness_spec_id)`` the
-    conductor's ``_write_runner`` passes for a run of that target. A message found for one target
+    conductor's ``_runner_text`` passes for a run of that target. A message found for one target
     only names the target; one found for every target is reported once. Until PR-3 the language
     was the IR's ``impl_defaults.toolchain.language`` and the harness the IR's single
     ``infrastructure`` direct dependency.
@@ -5236,7 +5172,7 @@ def _validate_harness_render_preconditions(
     if str(meta.get("spec_kind") or "").strip() not in M3C_SPEC_KINDS:
         return  # the same kind question `_m3c_language` asks
     # Derive the node's spec_id from its node IDENTITY — the same source the conductor's
-    # `_write_runner` uses (`refs.spec_id`, from the node key), NOT the optional `meta.spec_id`.
+    # `_runner_text` uses (`refs.spec_id`, from the node key), NOT the optional `meta.spec_id`.
     # Gating on `meta.spec_id` was a defect: a harness-backed IR with `meta.spec_id` absent or
     # stale skipped this gate while the conductor still host-rendered (using the node key) and
     # fail-closed at render on the very content errors this gate must hoist (time_variable,
@@ -5496,8 +5432,8 @@ SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE = 3
 HOST_AUTHORED_ARTIFACT_MARKER = "[host-authored-artifact]"
 
 #: `main`'s exit code when a violation's SUBJECT is a file this repository authors rather than the
-#: Generate leaf — today the host-rendered runner glue (`tools/host_render.render_runner`, through
-#: `workflow_conductor._write_runner`). The leaf has no write authority over it, so a warm
+#: Generate leaf — the host-rendered driver and the build control file
+#: (`workflow_conductor._write_host_build_files`), which `--stage post_build` reads. The leaf has no write authority over it, so a warm
 #: `generate.generate` retry re-authors the files that were never the cause and meets the identical
 #: verdict: issue #110 measured four launches ending in `generate exceeded 3`. Distinct from
 #: 0/1/2/3/4, so a caller tells all six apart without reading the output. (Issue #112.)
@@ -6195,35 +6131,41 @@ def _validate_post_generate_stage_impl(
 
 def validate_post_build_stage(
     repo_root: Path,
-    workspace_root: str,
     pipeline_ref: str,
-    source_id: str | None,
+    binary_id: str,
 ) -> list[str]:
-    return _validate_post_build_stage_impl(
-        repo_root, workspace_root, pipeline_ref, source_id
-    )
-
-
-def _validate_post_build_stage_impl(
-    repo_root: Path,
-    workspace_root: str,
-    pipeline_ref: str,
-    source_id: str | None,
-) -> list[str]:
+    """The rules over what the host wrote into a Build's tree (`binary/<binary_id>/src`): the
+    build control file and, on a node whose driver it renders, the driver. Every violation is
+    this repository's (`HostAuthoredArtifactViolation`): no leaf writes either file."""
     violations: list[str] = []
     pipeline_dir = _resolve_cli_path(repo_root, pipeline_ref)
 
     _validate_pipeline_targets_resolve(repo_root, [pipeline_dir], violations)
-    gen_id = source_id or _latest_source_id(pipeline_dir)
-    src_dir = pipeline_dir / "source" / gen_id / "src" if gen_id else None
-    if src_dir is None or not src_dir.is_dir():
-        # Host invariant broken: the conductor passes `--source-id` for the source it built
-        # (issue #643, D7: a raise, not a silent pass — the control-file gates read nothing
-        # from an absent directory).
-        raise ValueError(f"{pipeline_dir / 'source'}: no source directory {gen_id!r}")
-    _build_system, _language = _target_toolchain_from_pipeline_dir(repo_root, pipeline_dir)
-    _validate_control_file(src_dir, violations, build_system=_build_system, language=_language,
-                           report_language_refusal=True)
+    src_dir = pipeline_dir / "binary" / binary_id / "src"
+    if not src_dir.is_dir():
+        # Host invariant broken: the conductor passes the `--binary-id` it built (issue #643,
+        # D7: a raise, not a silent pass — the rules read nothing from an absent directory).
+        raise ValueError(f"{src_dir}: no build tree")
+    build_system, language = _target_toolchain_from_pipeline_dir(repo_root, pipeline_dir)
+    control: list[str] = []
+    _validate_control_file(src_dir, control, build_system=build_system, language=language)
+    violations.extend(_as_host_authored(
+        v, "the build system's control_file renderer, via "
+           "workflow_conductor.Conductor._write_host_build_files") for v in control)
+    node_key = _lineage_node_key(pipeline_dir)
+    spec_id = _spec_id_from_node_key(node_key) if node_key else None
+    execution = _stub_execution(pipeline_dir, node_key or "")
+    bundle = _language_module(language, "bundle_facts", src_dir, [])
+    source_reading = _language_source_reading(language, src_dir, [])
+    if (spec_id is not None and bundle is not None and source_reading is not None
+            and _execution_m3c_language(repo_root, execution) is not None):
+        driver: list[str] = []
+        _validate_runner_source_files(
+            execution, [src_dir / bundle.runner_basename(spec_id)], driver,
+            bundle=bundle, source_reading=source_reading, views=_RAW_TEXT_VIEWS)
+        violations.extend(_as_host_authored(
+            v, "tools/host_render.render_runner, via "
+               "workflow_conductor.Conductor._write_host_build_files") for v in driver)
     return violations
 
 
@@ -6517,7 +6459,9 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help=(
             "test_contract: validate IR directory only (spec.ir.yaml structure invariants). "
-            "post_generate / post_build: validate one pipeline source tree (requires --pipeline-root). "
+            "post_generate: validate one pipeline source tree (requires --pipeline-root). "
+            "post_build: validate what the host wrote into one build tree (requires "
+            "--pipeline-root and --binary-id). "
             "post_execute: full validation, orchestration optional, verdict.json not yet "
             "required. "
             "pre_judge: full validation with orchestration and verdict.json required (the "
@@ -6533,9 +6477,14 @@ def main(argv: list[str] | None = None) -> int:
         "--source-id",
         default=None,
         help=(
-            "source/<source_id> under the pipeline (optional for post_generate/post_build; "
+            "source/<source_id> under the pipeline (optional for post_generate; "
             "defaults to latest lexicographic directory name)."
         ),
+    )
+    parser.add_argument(
+        "--binary-id",
+        default=None,
+        help="binary/<binary_id> under the pipeline (required for post_build).",
     )
     parser.add_argument(
         "--pipeline-root",
@@ -6611,12 +6560,14 @@ def _main_dispatch(args: argparse.Namespace, repo_root: Path) -> int:
                     args.source_id,
                 )
             else:
+                if not args.binary_id:
+                    print(
+                        "pipeline semantic validation: FAIL\n"
+                        "- --stage post_build requires --binary-id"
+                    )
+                    return 1
                 violations = validate_post_build_stage(
-                    repo_root,
-                    args.workspace_root,
-                    pipeline_ref,
-                    args.source_id,
-                )
+                    repo_root, pipeline_ref, args.binary_id)
         else:
             pipeline_roots = _resolve_pipeline_roots(repo_root, args.pipeline_root)
 
