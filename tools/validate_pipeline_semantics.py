@@ -1545,14 +1545,11 @@ def _validate_generate_outputs_for_generation(
     # The deterministic runner backstops (name / forbidden-output / json-serialization /
     # snapshot-filename) over a runner the leaf wrote: an `infrastructure` node's self-test, or a
     # stray `*_runner` file of a physics node, which the name rule refuses. A physics node's own
-    # driver is the host's, written into the build tree and read by `--stage post_build`; a source
-    # certified before issue #816 W-2b holds one, and it is not the leaf's.
+    # driver is the host's, written into the build tree and read by `--stage post_build`.
     m3c_language = _execution_m3c_language(repo_root, execution)
     is_m3c = m3c_language is not None
     spec_id = _spec_id_from_node_key(execution.node_key)
-    host_driver = bundle.runner_basename(spec_id) if is_m3c and spec_id is not None else None
-    leaf_runner_files = [p for p in sorted(src_dir.glob(bundle.runner_basename("*")))
-                         if p.name != host_driver]
+    leaf_runner_files = sorted(src_dir.glob(bundle.runner_basename("*")))
     if leaf_runner_files:
         _validate_runner_source_files(
             execution, leaf_runner_files, violations,

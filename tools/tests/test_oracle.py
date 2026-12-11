@@ -608,19 +608,28 @@ class OracleBuildTest(_OracleFixture):
             d.mkdir()
             (d / oracle.DECLARATION_FILE).write_text(oracle_text)
             (d / ADAPTER).write_text(adapter)
-        c = _TargetedConductor(repo_root=repo, orchestration_id="t",
-                               orchestration_agent_run_id="x",
-                               llm_config=sample_config_with("claude"), env={},
-                               target_profile=FORTRAN_CPU)
+
+        class _WritesTheHostFiles(_TargetedConductor):
+            """The source holds the model alone; the host's two files are in the build tree."""
+            driver_text = _DRIVER
+
+            def _lay_out_build_tree(self, refs: Any) -> Path:
+                tree = super()._lay_out_build_tree(refs)
+                (tree / "Makefile").write_text(_MAKEFILE)
+                (tree / "spec_x_runner.f90").write_text(self.driver_text)
+                return tree
+
+        c = _WritesTheHostFiles(repo_root=repo, orchestration_id="t",
+                                orchestration_agent_run_id="x",
+                                llm_config=sample_config_with("claude"), env={},
+                                target_profile=FORTRAN_CPU)
         refs = wc.NodeRefs(target_id=FORTRAN_CPU.target_id, node_key=_BUILD_NODE,
                            spec_path=_BUILD_SPEC, ir_id="x_1", pipeline_id="x_1",
                            source_id="src_1", binary_id="bin_1")
         (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
         src = repo / refs.source_dir() / "src"
         src.mkdir(parents=True)
-        (src / "Makefile").write_text(_MAKEFILE)
         (src / "spec_x_model.f90").write_text(model)
-        (src / "spec_x_runner.f90").write_text(_DRIVER)
         return repo, c, refs
 
     def build(self, c: Any, refs: Any, *, closure: tuple[str, ...] = (),
@@ -1846,7 +1855,7 @@ class OracleEndToEndTest(OracleBuildTest):
                 "builds:\n  - id: default\n    libraries: [foo]\n")
         repo, c, refs = self.node(oracle_text=text, adapter=_VALUE_ADAPTER,
                                   model=_VALUE_MODULE.format(body=model_body))
-        (repo / refs.source_dir() / "src" / "spec_x_runner.f90").write_text(_CAPTURE_DRIVER)
+        c.driver_text = _CAPTURE_DRIVER
         (repo / refs.ir_ref / "spec.ir.yaml").write_text(_E2E_IR)
         case_dir = repo / "workspace" / "tmp" / "child-2" / "cases"
         case_dir.mkdir(parents=True)

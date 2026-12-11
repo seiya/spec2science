@@ -38,6 +38,8 @@ class PrepareRestartTests(unittest.TestCase):
                 rdir = shape / "restart"
                 for parts in raw_dirs:
                     self.assertTrue(rdir.joinpath(*parts).is_dir(), parts)
+                # ... and nothing else of the IR: the program may read all of it (issue #816).
+                self.assertEqual({p.name for p in rdir.iterdir()}, {p[0] for p in raw_dirs})
 
 
 class FoldContinuationTests(unittest.TestCase):

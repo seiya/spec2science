@@ -97,10 +97,10 @@
       "make-control-file": 2
     },
     "tools/orchestration_runtime.py": {
-      "fortran": 5,
+      "fortran": 3,
       "fortran-subroutine": 2,
       "fortran-suffix": 5,
-      "make-control-file": 3
+      "make-control-file": 2
     },
     "tools/structured_signatures.py": {
       "fortran-subroutine": 6

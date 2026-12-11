@@ -96,6 +96,19 @@ class JudgingValuesTest(unittest.TestCase):
         self.assertEqual(pe._derived_names(block, [entry]), {"arg", "proc", "step"})
 
 
+    def test_a_case_s_file_holds_the_derived_names_of_its_own_bindings(self) -> None:
+        def entry(name):
+            return mock.Mock(arguments={"a": mock.Mock(kind="derived", ref=name)})
+        block = mock.Mock(loop=None, entries_for=lambda cid: [entry(cid)])
+        values = {"inputs.n": 1, "derived.c1": 1.0, "derived.c2": 2.0}
+        with mock.patch.object(pe, "drive_model", return_value=mock.Mock(block=block)), \
+                mock.patch.object(pe, "evaluate_case_inputs",
+                                  return_value={"c1": values, "c2": values}):
+            self.assertEqual(pe.case_file_payloads({"drive": {}}),
+                             {"c1": {"inputs.n": 1, "derived.c1": 1.0},
+                              "c2": {"inputs.n": 1, "derived.c2": 2.0}})
+
+
 class BuildTreeTest(unittest.TestCase):
 
     def setUp(self) -> None:

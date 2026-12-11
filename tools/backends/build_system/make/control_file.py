@@ -42,9 +42,8 @@ CONTROL_FILE_BASENAME = "Makefile"
 #: build system that declares `control_file`).
 CONTROL_FILE_BASENAMES: tuple[str, ...] = ("GNUmakefile", "makefile", "Makefile")
 
-#: `make` builds in the source tree it is run in (`compile_project` / `run_quality_checks` take
-#: `project_dir=<pipeline>/source/<source_id>/src/`), so its command logs land beside the control
-#: file — the one cross-phase log placement the runtime grants
+#: `make` builds in the tree it is run in, so its command logs are placed beside the certified
+#: source — the one cross-phase log placement the runtime grants
 #: (`orchestration_runtime._builds_in_source`).
 BUILDS_IN_SOURCE = True
 

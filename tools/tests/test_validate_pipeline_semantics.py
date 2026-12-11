@@ -19530,17 +19530,6 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
         self.assertIn("forbidden runner output write detected", proc.stdout, proc.stdout)
         self.assertIn("Re-running Generate cannot change this finding", proc.stdout)
 
-    def test_post_generate_does_not_read_a_host_driver(self) -> None:
-        """A source certified before issue #816 W-2b carries the driver of its day. It is not
-        the leaf's file, and not what Build compiles: the same finding is not reported there."""
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            proc = self._run_cli(tmp, self._seed(tmp, spec_kind="component"))
-        self.assertTrue([b for b in self._bullets(proc.stdout) if "file I/O" in b],
-                        f"the gate did not read the leaf's source: {proc.stdout}")
-        self.assertNotIn("advx_runner.f90", proc.stdout, proc.stdout)
-        self.assertEqual(proc.returncode, 1, proc.stdout)
-
     def test_a_leaf_authored_runner_keeps_the_generic_exit_code(self) -> None:
         """THE FALSE-POSITIVE GUARD. The same finding on a node whose runner the leaf authors.
 

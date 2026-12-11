@@ -2188,7 +2188,8 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             driver — on a physics node, the hash of the driver Build renders
 #               (`host_render.node_runner_text`): an IR edit that moves the driver and
 #               leaves the source's bytes as they were must rebuild. The control file is a
-#               function of the bundle, the closure, the toolchain and `RENDER_VERSION`;
+#               function of the bundle, the closure, the toolchain and `RENDER_VERSION`, but for its
+#               default case list, which every host run overrides;
 #             closure[] — the certified generate output hash of every pipeline closure node
 #               Build stages (`_stage_dependency_sources` copies exactly these sources);
 #             toolchain — `_target_toolchain_identity`: `{target_id, language, standard,
@@ -6376,12 +6377,9 @@ def _canonical_command_log_paths(
       - build:    `<pipeline_ref>/binary/<binary_id>/command_log.jsonl`
       - validate.execute (in-phase): `<pipeline_ref>/runs/<run_id>/<node_safe>/command_log.jsonl`
       - validate.execute (cross-phase quality_check): `<pipeline_ref>/source/<source_id>/src/command_log.jsonl`
-        — `run_quality_checks` runs with `project_dir=source/<source_id>/src/`
-        for `toolchain.build_system=make` + Fortran/C-family pipelines per
-        `docs/workflow/phases/phase_04_validate.md`, so the build-runtime library's
-        default `command_log_path` (resolved as
-        `project_dir/command_log.jsonl`) lands in the source tree even
-        though the substep is `validate.execute`.
+        — the conductor passes this `command_log_path` for the quality check, which runs in
+        the build tree, so the log lands in the source tree even though the substep is
+        `validate.execute`.
 
     Only paths matching these structures are returned. A path like
     `<source_id>/src/notes/command_log.jsonl` is **not** canonical and is
@@ -6414,10 +6412,9 @@ def _canonical_command_log_paths(
             if parts:
                 canonical.add(f"{prefix}{parts[0]}/{_COMMAND_LOG_BASENAME}")
         # Cross-phase placement is reserved for in-source Make builds
-        # (Fortran/C-family per docs/workflow/phases/phase_03_build.md): compile_project runs
-        # with `project_dir=<pipeline>/source/<source_id>/src/` (where the
-        # Makefile lives), so the build-runtime library's default command_log_path
-        # resolves under the source tree. Gate on a build system that builds IN SOURCE
+        # (Fortran/C-family per docs/workflow/phases/phase_03_build.md): the
+        # conductor compiles the build tree and passes a `command_log_path` under the
+        # source tree. Gate on a build system that builds IN SOURCE
         # (`_builds_in_source`; `make` is the one today) —
         # CMake/Meson/Ninja and other out-of-source toolchains do not
         # legitimately write into the source tree, and unconditional
@@ -12681,7 +12678,7 @@ def record_launch(
         # Validate cross-phase canonical placements:
         #   - Execute → source/<source_id>/ for run_quality_checks
         #   - Build → source/<source_id>/ for in-source compile_project
-        #     (Make for Fortran/C-family runs project_dir=<source_id>/src/)
+        #     (their logs are placed under <source_id>/src/)
         # The `source_id` from the request payload is otherwise free-form
         # and could authorize writes to an unrelated generation's audit log
         # under the same pipeline. Require the referenced generate run to
@@ -14446,7 +14443,7 @@ def main(argv: list[str] | None = None) -> int:
         "ir_id/pipeline_id format: <slug>_<YYYYMMDD>_<seq3> where slug uses hyphens only "
         "(e.g. 'flux-rsn-p0_20260425_001'); an id of another form is never selected by the readers. "
         "Execute step extra-required fields: run_id, "
-        "source_id (the source whose <source_id>/src/ run_quality_checks uses; record_launch verifies "
+        "source_id (the source whose <source_id>/src/ holds run_quality_checks' command log; record_launch verifies "
         "verification_status=pass), and source_binary_id (the binary_id whose binary execute uses; "
         "record_launch reads <pipeline_ref>/binary/<source_binary_id>/binary_meta.json and verifies "
         "source_source_id == request.source_id to prevent mixed-build forge). "

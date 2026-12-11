@@ -6461,8 +6461,8 @@ class Conductor:
 
     def _lay_out_build_tree(self, refs: NodeRefs) -> Path:
         """Lay out `_build_tree` afresh — a copy of the certified source's `src/`, then the host's
-        driver and control file over it — and return it. The host's files replace any of their
-        names in the copy: a source certified before issue #816 W-2b carries its own."""
+        driver and control file over it — and return it. The bundle's acceptance refuses a leaf
+        file at either name."""
         doc = _read_json(self.repo_root / refs.source_dir() / "codegen_bundle.json")
         if not isinstance(doc, dict):
             raise RuntimeError(f"{refs.source_dir()}/codegen_bundle.json does not read as a "
@@ -12278,8 +12278,8 @@ class Conductor:
                     # A future adapter with a different diagnostic format needs no change here.
                     #
                     # Residual: the OTHER staged file the leaf cannot write is the M3c
-                    # host-rendered `<spec_id>_runner.f90` — it sits inside src/ (so it is a
-                    # node source here) yet outside allowed_output_paths. It gets no probe:
+                    # host-rendered `<spec_id>_runner.f90`, written into the stage above.
+                    # It gets no probe:
                     # it `use`s the leaf-authored model, so it is not self-contained
                     # and cannot be compiled alone. It is held clean at the source instead —
                     # tools/tests/test_fortran_runner.py compiles the rendered runner under
@@ -12384,7 +12384,8 @@ class Conductor:
             # TERMINAL conditions the leaf cannot repair by re-authoring its source:
             # `static_frontend_unavailable` is an absent parser on the machine running the
             # gate, without which the Fortran gates read NOTHING; `host_authored_artifact_
-            # violation` is a finding about a file this repository authors.
+            # violation` is a finding about a file this repository authors (the source holds
+            # none since issue #816 W-2b, so this stage reports none).
             # classify_gate_failure fail_closes any union verdict carrying either
             # (GATE_FAILURE_TERMINAL). (rc 4, a stale certified IR, went with issue #643
             # PR-5; no gate emitted it after PR-4.)
@@ -13934,10 +13935,8 @@ class Conductor:
             # the three warm categories route identically: a gate report is the most specific,
             # a snapshot gap next, quality_check last.
             #
-            # rc 5 is UNREACHABLE from this stage today: the host-authored wrap has one
-            # construction site, in the post_generate caller — post_execute reaches the runner
-            # gates through `_validate_runner_outputs`, which is a different caller and does not
-            # wrap (issue #112). It is wired here anyway so that the day this stage reports one,
+            # rc 5 is UNREACHABLE from this stage today: the host-authored wrap is constructed in
+            # `--stage post_build` alone (issue #112, issue #816 W-2b). It is wired here anyway so that the day this stage reports one,
             # it fails closed rather than arriving as a warm retry the leaf cannot converge on.
             # rc 3 IS reachable: the front-end error is raised from the `problem` model gates
             # that post_execute runs. (rc 4, a stale certified IR, went with issue #643 PR-5; no
@@ -15474,8 +15473,8 @@ class Conductor:
         # could be graded `unknown` (escalate) over what is really a machine, producer or device
         # problem. The violations are still recorded, for observation only.
         #
-        # rc 5 is UNREACHABLE from this stage today: it has a single construction site, reached
-        # only from post_generate. It is wired so that the day a pre_judge gate reports one, it
+        # rc 5 is UNREACHABLE from this stage today: it is constructed in `--stage post_build`
+        # alone. It is wired so that the day a pre_judge gate reports one, it
         # fails closed rather than being graded by the bullet rules. (rc 4, a stale certified
         # IR, went with issue #643 PR-5; no gate emitted it after PR-4.) rc 3 IS
         # reachable: `--stage pre_judge` runs gates that read source through the front end.

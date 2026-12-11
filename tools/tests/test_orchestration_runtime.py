@@ -193,6 +193,7 @@ from tools.tests.test_bwrap_simulation import _bwrap_usable
 
 
 _MODULE_CREDENTIALS: list = []
+_MODULE_PATCHES: list = []
 
 
 def setUpModule() -> None:
@@ -205,7 +206,7 @@ def setUpModule() -> None:
     from tools.tests.orchestration_fixtures import driver_or_stand_in
     driver = mock.patch("tools.host_render.node_runner_text", driver_or_stand_in())
     driver.start()
-    unittest.addModuleCleanup(driver.stop)
+    _MODULE_PATCHES.append(driver)
     # A claude `workshop leaf` lineage home binds the operator's credentials file
     # (`_prepare_claude_workshop_home`, issue #534), which `record_launch` re-checks on every
     # workshop launch. The fixtures here launch claude workshop leaves as SETUP for something
@@ -222,6 +223,8 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
+    while _MODULE_PATCHES:  # pytest runs no `addModuleCleanup`
+        _MODULE_PATCHES.pop().stop()
     while _MODULE_CREDENTIALS:
         tmp, patcher = _MODULE_CREDENTIALS.pop()
         patcher.stop()
