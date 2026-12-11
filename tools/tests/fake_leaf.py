@@ -1,0 +1,143 @@
+"""The fake-leaf testbench (issue #816): the real workflow with a scripted leaf and no model.
+
+`run(project, ...)` starts `tools/run_workflow.py` on a temporary Project in a process of its own
+(`main` below), where one thing is replaced: the launch of a leaf process. In its place `reply`
+writes the document the substep's leaf would have written into the work tree the host seeded,
+calling the wrapper's operations on the endpoint the launch names, and reports a clean exit.
+Everything else runs: the key computation, the seeds and prompts, the gates, the builds and the
+runs under the sandbox, the certification.
+
+The documents are `fixtures/fake_leaf/<spec_id>/`: `contract.yaml`, the sections
+`test_contract.generate` authors, and `bundle.json`, the codegen bundle of `generate.generate`
+(both of nodes the sample Project certified; the component's contract carries one derived test
+beside those of its tests.md). A reviewer passes.
+
+The `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
+nor the operator's login is needed or reached.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import site
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+FRAMEWORK = Path(__file__).resolve().parents[2]
+if __name__ == "__main__":
+    sys.path.insert(0, str(FRAMEWORK))
+DOCUMENTS = FRAMEWORK / "tools/tests/fixtures/fake_leaf"
+
+#: What the preflight asks the CLI: its version, and to refuse an empty prompt.
+_CLAUDE_STUB = """#!/bin/sh
+[ "$1" = --version ] && { echo "0.0.0 (fake)"; exit 0; }
+echo "Input must be provided through stdin" >&2
+exit 1
+"""
+
+
+def make_project(root: Path, *spec_dirs: str) -> Path:
+    """A Project under `root` with the sample's registry, target profiles and libraries, the
+    spec nodes named, and the claude sample configuration."""
+    project = root / "project"
+    sample = FRAMEWORK / "sample" / "spec"
+    for rel in ("registry", "targets", "schema", "libraries", *spec_dirs):
+        if (sample / rel).is_dir():
+            shutil.copytree(sample / rel, project / "spec" / rel)
+    shutil.copy(FRAMEWORK / "docs/examples/llm_claude.example.yaml", project / "llm.yaml")
+    home = root / "home" / ".claude"
+    home.mkdir(parents=True)
+    (home / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {
+        "accessToken": "fake", "refreshToken": "fake", "expiresAt": 99999999999999}}))
+    stub = root / "bin" / "claude"
+    stub.parent.mkdir()
+    stub.write_text(_CLAUDE_STUB)
+    stub.chmod(0o755)
+    return project
+
+
+def run(project: Path, *args: str, timeout: float = 900) -> subprocess.CompletedProcess[str]:
+    """`run_workflow.py <args>` on `project` with scripted leaves."""
+    root = project.parent
+    env = {**os.environ, "HOME": str(root / "home"), "PYTHONUSERBASE": site.getuserbase(),
+           "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
+           "SPEC2SCIENCE_WORKFLOW_HOMES_ROOT": str(root / "homes"),
+           "SPEC2SCIENCE_START_CLAIM_ROOT": str(root / "claims")}
+    return subprocess.run(
+        [sys.executable, __file__, *args, "--repo-root", "."], cwd=project, env=env, check=False,
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+
+
+def call(url: str, operation: str) -> dict[str, Any]:
+    """One wrapper operation, as a leaf's CLI calls it: the result document."""
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": operation, "arguments": {}}}).encode()
+    request = urllib.request.Request(url, body, {
+        "Content-Type": "application/json", "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=600) as response:
+        answer = json.loads(response.read())
+    return json.loads(answer["result"]["content"][0]["text"])
+
+
+def reply(step: str, node_key: str, tree: Path, url: str | None) -> list[dict[str, Any]]:
+    """Write `step`'s document into `tree`; the results of the operations it called."""
+    from tools.workshop_tree import expand_bundle_document
+    documents = DOCUMENTS / node_key.split("/", 1)[1].split("@", 1)[0]
+    operations: tuple[str, ...] = ()
+    if step == "test_contract.generate":
+        files = {"spec.ir.yaml": (documents / "contract.yaml").read_text(encoding="utf-8")}
+        operations = ("check_ir",)
+    elif step == "generate.generate":
+        files = expand_bundle_document(
+            json.loads((documents / "bundle.json").read_text(encoding="utf-8")))
+        operations = ("derive", "compile", "syntax_check", "self_test")
+    elif step in ("test_contract.verify", "generate.verify"):
+        files = {"verdict.json": json.dumps({
+            "verification_status": "pass", "issue_severity": "none",
+            "last_fail_reason": None, "findings": []})}
+    else:
+        raise AssertionError(f"no scripted reply for {step}")
+    for name, text in files.items():
+        (tree / name).parent.mkdir(parents=True, exist_ok=True)
+        (tree / name).write_text(text, encoding="utf-8")
+    assert url is not None or not operations, step
+    return [call(url, operation) for operation in operations]  # type: ignore[arg-type]
+
+
+def main(argv: list[str]) -> int:
+    from tools import run_workflow
+    from tools import workflow_conductor as wc
+
+    current: dict[str, Any] = {}
+    spawn_turn = wc.Conductor._spawn_workshop_turn
+
+    def turn(self, refs, request, entry, lineage, **kw):  # type: ignore[no-untyped-def]
+        current.update(node=refs.node_key, tree=Path(lineage.paths.tree),
+                       step=f"{kw['phase']}.{kw['substep']}")
+        return spawn_turn(self, refs, request, entry, lineage, **kw)
+
+    def spawn_leaf(self, prompt, env, entry=None, **kw):  # type: ignore[no-untyped-def]
+        config = kw.get("mcp_config_json")
+        url = json.loads(config)["mcpServers"]["wrapper"]["url"] if config else None
+        results = reply(current["step"], current["node"], current["tree"], url)
+        print("[fake leaf]", current["node"], current["step"],
+              [r.get("ok") for r in results], flush=True)
+        for result in results:
+            if not result.get("ok"):
+                print(result, flush=True)
+        return wc.ProcResult(0, json.dumps({
+            "type": "result", "subtype": "success", "is_error": False, "result": "done",
+            "session_id": kw.get("session_id"), "usage": {}, "num_turns": 1}), "")
+
+    wc.Conductor._spawn_workshop_turn = turn  # type: ignore[method-assign]
+    wc.Conductor.spawn_leaf = spawn_leaf  # type: ignore[method-assign]
+    return run_workflow.main(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
