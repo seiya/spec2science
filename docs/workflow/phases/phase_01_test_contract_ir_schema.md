@@ -107,7 +107,7 @@ io_contract:
       expected_outcome: "pass"             # pass | xfail: its tests.md `expected_outcome:` line (gated); certified if every predicate holds
       target_cases: ["<case_id>", ...]     # non-empty, case.test_case_set case_ids; the cases this test's judgment reads, and every case it reads
       quantities: ["<name>", ...]          # non-empty, distinct (`[a-z][a-z0-9_.]*`): EXACTLY the names of the `quantities:` line of the test's tests.md definition (gated)
-      # A test added from a guard of the specification carries `origin: derived` and `clause: "<document and clause>"` beside these keys, under a
+      # On a `problem` or `component` node, a test added from a guard of the specification carries `origin: derived` and `clause: "<document and clause>"` beside these keys, under a
       # test_id tests.md does not declare. The set equality with tests.md is over the other entries; a case only derived tests target is absent from tests.md.
   guard_coverage: ["<one line per guard, operation and guarded argument>", ...]   # optional, with derived tests: the degenerate values considered, and for each the test that exercises it or the reason no case can
   spec_findings: ["<a clause that leaves an input's outcome undefined>", ...]   # optional

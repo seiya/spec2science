@@ -1025,7 +1025,7 @@ class PureRenderTests(unittest.TestCase):
         #     contract (a section of the main file, which the reviewer is not seeded). READ
         #     against 1-9: every bullet, both tie-breaks and the phase_02 §2-2 pointer are
         #     byte-identical; no value moved.
-        "test_contract": "117d4fc2dfa123273c80f104f50ec20218556dd174b2e1b88e8a6bcd0c16d83f",
+        "test_contract": "972539253c7bd7fe358343232573549a14b3b330c2622c56ef1def994a2bbcd7",
         #   - issue #589 PR-1b, generate only: the `major` case "`spec.ir.yaml` contradicts the
         #     checks-module contract" and the bullet about a claim the contract overrules go with
         #     the module. READ: the axis, the tie-breaks and the pointer are byte-identical, the
@@ -1616,7 +1616,7 @@ class PureRenderTests(unittest.TestCase):
         # only; nothing assigned.
         # Re-keyed for issue #816 (W-1): the phase is `TestContract`. READ: nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #960b265b7393"),
+         " #827244eb8b95"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
