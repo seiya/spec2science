@@ -63,13 +63,15 @@ class FakeLeafTests(unittest.TestCase):
                              "--target", "fortran_cpu", "--with-deps")
         self.assertEqual(done.returncode, 0, done.stdout[-8000:])
         leaves = [line for line in done.stdout.splitlines() if line.startswith("[fake leaf]")]
-        # Every operation a leaf called passed (`check_ir` judges the merged IR), and the launch
-        # of the test contract's author alone asked for a shell (the launch's `shell` argument;
-        # the argv it becomes is not composed here).
+        # Every operation a leaf called passed (`check_ir` judges the merged IR), and the launches
+        # of the two producers alone asked for a shell (the launch's `shell` argument; the argv
+        # it becomes is not composed here): the source's author tests it itself (W-2c).
         self.assertTrue(leaves)
         self.assertEqual([line for line in leaves if "False" in line], [])
         for line in leaves:
-            self.assertEqual(line.endswith(" shell"), "test_contract.generate" in line, line)
+            self.assertEqual(line.endswith(" shell"),
+                             "test_contract.generate" in line or "generate.generate" in line,
+                             line)
         interface = yaml.safe_load(
             self._one(f"interface/{SAFE}/*/interface.yaml").read_text(encoding="utf-8"))
         ir = yaml.safe_load(
@@ -124,6 +126,84 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
         self.assertEqual(len(self._metas("source/*/source_meta.json")), 1)
 
+    def _tree(self, out: str, node_key: str = NODE_KEY,
+              step: str = "generate.generate") -> list[str]:
+        """The files the first `step` launch of `node_key` found in its tree."""
+        prefix = f"[fake tree] {node_key} {step} "
+        return json.loads(next(line for line in out.splitlines()
+                               if line.startswith(prefix))[len(prefix):])
+
+    def test_the_generator_is_shown_neither_the_test_contract_nor_tests_md(self) -> None:
+        """Row (e) of issue #816 W-2c: the default generator's tree holds the interface, the
+        Controlled Spec and the dependency's compiled artifacts, and none of `tests.md`, the IR,
+        the driver or an exemplar; its answer carries no development cases."""
+        code, _, out = self._run("generate")
+        self.assertEqual(code, 0, out[-8000:])
+        tree = self._tree(out)
+        for name in ("interface.yaml", "controlled_spec.md", "target_profile.json",
+                     "harness_capabilities.json", "CONTRACT.md",
+                     "deps/harness_fortran_cpu_model.o", "deps/harness_fortran_cpu_model.mod"):
+            self.assertIn(name, tree)
+        for name in tree:
+            self.assertNotIn(name, ("tests.md", "spec.ir.yaml", "EXEMPLAR.md", "dev_cases.yaml"))
+            self.assertNotIn("_runner", name)
+            # The dependency's compiled artifacts, not its source.
+            self.assertFalse(name.startswith("deps/") and name.endswith(".f90"), name)
+        (source,) = sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/source/*"))
+        self.assertFalse((source / "dev_cases.yaml").exists())
+        meta = json.loads((source / "bundle_meta.json").read_text(encoding="utf-8"))
+        self.assertNotIn("dev_cases", json.dumps(meta))
+        # The harness producer is shown its IR and tests, and holds no `deps/` (it has no
+        # dependency).
+        harness_tree = self._tree(out, HARNESS_KEY)
+        self.assertIn("spec.ir.yaml", harness_tree)
+        self.assertFalse([name for name in harness_tree if name.startswith("deps/")])
+
+    def test_a_tests_md_edit_reuses_the_certified_source(self) -> None:
+        """Row (b): an edit of `tests.md` re-derives the test contract, reviews the standing
+        source against it and validates it again; no generator is launched."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
+                         encoding="utf-8")
+        code, leaves, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
+                                  "source_review.verify"])
+        self.assertEqual(len(self._metas("source/*/source_meta.json")), 1)
+        self.assertEqual(len(self._metas("review/*/review_meta.json")), 2)
+        self.assertEqual(len(sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
+
+    def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(self) -> None:
+        """Row (c): the harness's source is regenerated (its `tests.md` moved, and its producer
+        writes other bytes); the component is built and validated again, and no leaf of the
+        component is launched."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / HARNESS / "tests.md"
+        tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
+                         encoding="utf-8")
+        code, leaves, out = self._run("validate", append={HARNESS_KEY: "\n! regenerated\n"})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn(f"[fake leaf] {HARNESS_KEY} generate.generate", out)
+        self.assertEqual(leaves, [])
+        self.assertEqual(len(self._metas("source/*/source_meta.json")), 1)
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 2)
+        self.assertEqual(len(sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
+
+    def test_a_harness_source_is_not_accepted_without_its_self_test(self) -> None:
+        """Row (d): the harness shape still self-tests, and a producer that never ran
+        `self_test` is refused (`self_test_unmet`)."""
+        code, _, out = self._run("generate", no_self_test=[HARNESS_KEY])
+        self.assertNotEqual(code, 0)
+        self.assertIn("self_test_unmet", out)
+        self.assertIn(f"[fake leaf] {HARNESS_KEY} generate.generate [True, True, True]", out)
+        self.assertNotIn(f"[fake leaf] {NODE_KEY} generate.generate", out)
+
     def test_a_minor_finding_repairs_the_source_and_reviews_it_again(self) -> None:
         """In `dev`, whose other reopens of an earlier phase end the run."""
         code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("minor")]})
@@ -167,20 +247,6 @@ class FakeLeafTests(unittest.TestCase):
         _first, last = sorted(self._repairs(), key=lambda r: r["source_id"])
         self.assertIn("the factor is doubled", last["repair_findings"])
         self.assertNotIn("the sign of the v term", last["repair_findings"])
-
-    def test_a_remeasured_source_is_reviewed(self) -> None:
-        """The harness is generated again to other bytes under the same surface: Generate
-        re-measures the source it certified, with no producer, and the review runs."""
-        code, _, out = self._run("generate")
-        self.assertEqual(code, 0, out[-8000:])
-        done = fake_leaf.run(self.project, f"spec/{HARNESS}", "validate", "--target",
-                             "fortran_cpu", "--rederive", "generate",
-                             script={"append": {HARNESS_KEY: "! regenerated\n"}})
-        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
-        code, leaves, out = self._run("build")
-        self.assertEqual(code, 0, out[-8000:])
-        self.assertIn("generate_remeasured", out)
-        self.assertEqual(leaves, ["source_review.verify"])
 
     def test_a_finding_about_an_earlier_run_s_source_reaches_the_producer(self) -> None:
         """The review stands on a source another orchestration generated, so the repair has no
