@@ -7750,6 +7750,9 @@ class Conductor:
                 # builds in its shell need too (issue #816 W-2c): `record_launch` binds them
                 # into the leaf's sandbox read-only.
                 request["toolchain_ro_roots"] = list(ctx.toolchain_ro_roots)
+                # Why the target's binaries cannot run there, if they cannot: the prompt then
+                # asks for a build and a link alone (`WORKSHOP_RUN_UNAVAILABLE_SENTENCE`).
+                request["run_unavailable"] = ctx.run_unavailable
         calls_before = int(read_lineage_record(paths).get("wrapper_calls_used") or 0)
         if not reading:
             cancel = threading.Event()
@@ -10277,7 +10280,7 @@ class Conductor:
         else:
             objects = self._control_file_module(tc["build_system"]).OBJECTS_TARGET
             shape_fields = {
-                "ops": SOURCE_OPS, "build_target": objects,
+                "ops": SOURCE_OPS, "build_target": objects, "run_unavailable": run_unavailable,
                 "dependency_artifacts_overrides": (
                     *self._library_build_args(libraries, execute),
                     *execute.build_overrides(

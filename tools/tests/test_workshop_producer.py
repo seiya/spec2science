@@ -116,7 +116,7 @@ class _WorkshopFakeConductor(_PureFakeConductor):
                 lineage_deadline=float(kw["lineage_deadline"]),
                 self_test_unavailable=unavailable, **getattr(self, "frozen_extra", {}))
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id,
-                               self_test_unavailable=unavailable, toolchain_ro_roots=(),
+                               self_test_unavailable=unavailable, toolchain_ro_roots=(), run_unavailable=None,
                                **getattr(self, "frozen_extra", {}))
 
     def _start_wrapper_endpoint(self, ctx, on_end):  # type: ignore[override]

@@ -1310,8 +1310,9 @@ PINNED: dict[str, str] = {
     # shipped): the producer is told that `compile` links nothing, so an unresolved reference
     # fails the host's build, and to link a program of its own to find one (round 1, R1-3);
     # each language's `deps/` fragment points at the control file the host built `deps/` with
-    # and gives no command of its own (round 2, Cluster 2).
-    "leaf-126": "7d0171e7bd48234e3bbe23a92b21ce54d51a8e1dcdd25d300dea053d95d43005",
+    # and gives no command of its own, and the producer whose sandbox cannot run the target's
+    # binaries is asked to build and link alone (round 2, Cluster 2).
+    "leaf-126": "6a3e5edcc4372843d2f1cd5624139e15e615fe3511e972288bed29dba4c9f971",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1564,6 +1565,8 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # A cut-read repair turn's `<repair_scope>` paragraph and the verdict repair's
         # instruction-slot tables: reading-leaf contract text that lives in the runtime.
         "cut_read_scope_paragraph": ort.WORKSHOP_CUT_READ_SCOPE_PARAGRAPH,
+        # The default generator's `<run_unavailable>` sentence (issue #816 W-2c).
+        "run_unavailable_sentence": ort.WORKSHOP_RUN_UNAVAILABLE_SENTENCE,
         # A schema-repair turn's `<repair_scope>` paragraph (the one that forbids repairing a
         # verdict's substance) and the data-only fence the repair prompt puts around a quoted
         # document: rendered into every reading leaf's repair turn.
@@ -1755,6 +1758,7 @@ ADVISORY_MEMBERS: frozenset[str] = frozenset({
     "tool_surface_text/producing_shell",
     "gate_guards_section",
     "dependency_surface_render",
+    "run_unavailable_sentence",
 })
 _MEMBERS_READ_BY_KEY = ("templates", "system_prompts", "tool_surface_text")
 

@@ -468,6 +468,8 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
         request = self._generator_request()
         profile = json.loads((self.project / request["sandbox_profile_ref"]).read_text(
             encoding="utf-8"))
+        # This class's binaries run where the leaf runs: no build-only sentence.
+        self.assertIsNone(request["run_unavailable"])
         for root in (self.include, self.lib):
             self.assertIn(str(root), request["toolchain_ro_roots"])
             self.assertIn(str(root), profile["runtime_ro_bind_paths"])

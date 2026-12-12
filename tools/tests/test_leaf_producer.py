@@ -339,7 +339,7 @@ class _WorkshopLeafFake(_PureFakeConductor):
         # Not self-tested (issue #788 §1): these rows are about the producer loop; the
         # submission check is `test_workshop_producer.SelfTestSubmissionTests`'.
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id,
-                               self_test_unavailable="a fixture target", toolchain_ro_roots=())
+                               self_test_unavailable="a fixture target", toolchain_ro_roots=(), run_unavailable=None)
 
     def _freeze_ir_check_context(self, refs, paths, *, agent_run_id, **kw):  # type: ignore
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id)
@@ -876,16 +876,21 @@ class WorkshopWrapperContextTests(unittest.TestCase):
     def test_a_device_class_is_not_run_by_the_wrapper(self) -> None:
         # A wrapper run binds no device node, so a class whose launch names a device probe is
         # declared unavailable rather than run to a failure the leaf cannot repair.
+        # The default shape freezes the reason too: its prompt asks for a build and a link
+        # alone (issue #816 W-2c, review round 2).
         import tools.host_execution as he
-        self._on_the_harness()
 
         real = he.launch_shape(self.c.target)
         device = he.LaunchShape(argv_prefix=real.argv_prefix, env=real.env,
                                 platform_probe=("probe",))
-        with mock.patch.object(he, "launch_shape", return_value=device):
-            ctx = self._freeze()
-        self.assertIsNone(ctx.launch_argv_prefix)
-        self.assertIn("binds no device node", ctx.run_unavailable)
+        for harness in (False, True):
+            if harness:
+                self._on_the_harness()
+            with self.subTest(harness=harness):
+                with mock.patch.object(he, "launch_shape", return_value=device):
+                    ctx = self._freeze()
+                self.assertIsNone(ctx.launch_argv_prefix)
+                self.assertIn("binds no device node", ctx.run_unavailable)
 
     def test_the_syntax_compiler_and_the_launcher_are_bound(self) -> None:
         import tools.host_execution as he
@@ -2520,6 +2525,9 @@ class PureColdRepairPromptTests(unittest.TestCase):
                 for line in (ln.strip() for ln in body.splitlines()):
                     if not line or self._IDENTITY_LINE_RE.match(line):
                         continue
+                    # The generator's in-line `<run_unavailable>`, empty for a request with no
+                    # reason (issue #816 W-2c).
+                    line = line.replace("<run_unavailable>", "")
                     self.assertIsNone(ort._LEAF_PLACEHOLDER_RE.fullmatch(line), line)
                     self.assertEqual(cold.count(line), 1, f"{line[:70]!r} not exactly once")
                     at = cold.index(line)
@@ -2545,6 +2553,29 @@ class PureColdRepairPromptTests(unittest.TestCase):
                 self.assertNotIn(persona, cold)
                 for marker in ("Target node_key: ", "agent_run_id: ", "prompt_contract_version: "):
                     self.assertEqual(cold.count(marker), 1, marker)
+
+    def test_the_generator_is_asked_to_build_alone_where_its_binaries_cannot_run(self) -> None:
+        """The default generator's launch, and its cold repair, carry one sentence when its
+        sandbox cannot run the target's binaries (a device class), with the reason, and none
+        when it can (issue #816 W-2c, review round 2, Cluster 2: Codex P2, GPU)."""
+        req = {"leaf_mode": "workshop", "step": "generate", "substep": "generate",
+               "node_key": _NODE, "orchestration_id": "o", "agent_run_id": "c",
+               "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION,
+               "workshop_lineage_id": "c", "workshop_provider": "claude_cli",
+               "repair_findings": "x is missing", "pure_language": "fortran",
+               "pure_parallel": "openmp", "pure_context": {
+                   k: f"<{k} body>" for k in ort.PURE_CONTEXT_REQUIRED_KEYS[
+                       ("generate", "generate")]}}
+        sentence = "This sandbox cannot run the target's binaries"
+        for reason in (None, "no device node"):
+            with self.subTest(reason=reason):
+                payload = {**req, "run_unavailable": reason}
+                for prompt in (ort._render_leaf_launch_prompt(payload),
+                               ort._render_leaf_repair_prompt(payload)):
+                    self.assertNotIn("<run_unavailable>", prompt)
+                    self.assertEqual(prompt.count(sentence), 1 if reason else 0)
+                    if reason:
+                        self.assertIn(f"do not run them: {reason}.", prompt)
 
     def test_cold_repair_keeps_rule_text_that_mentions_placeholders(self) -> None:
         # Only a line that is nothing but a slot is a slot (`_LEAF_PLACEHOLDER_RE` is a

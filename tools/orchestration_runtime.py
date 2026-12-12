@@ -8745,7 +8745,20 @@ def _render_leaf_launch_prompt(request_payload: dict[str, Any]) -> str:
             f"workshop launch request must name its provider in workshop_provider, one of "
             f"{', '.join(sorted(surface))}; got {provider!r}")
     subs["tool_surface"] = surface[provider]
+    # The one sentence of the default generator's testing paragraph the target decides (issue
+    # #816 W-2c): where its sandbox cannot run the target's binaries, it builds and links.
+    reason = request_payload.get("run_unavailable")
+    subs["run_unavailable"] = (WORKSHOP_RUN_UNAVAILABLE_SENTENCE.format(reason=reason)
+                               if isinstance(reason, str) and reason.strip() else "")
     return _substitute_leaf_placeholders(template, subs)
+
+
+#: `<run_unavailable>` of `workshop_generate_generate.txt`, filled with the wrapper context's
+#: `run_unavailable` when the launch's target binaries cannot run where the leaf runs (a device
+#: class: its sandbox binds no device node).
+WORKSHOP_RUN_UNAVAILABLE_SENTENCE = (
+    " This sandbox cannot run the target's binaries, so build and link your tests and do not "
+    "run them: {reason}.")
 
 
 # The pure pairs whose leaf returns a VERDICT — a conclusion about someone else's artifact —
