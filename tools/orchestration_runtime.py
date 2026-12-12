@@ -8906,7 +8906,8 @@ WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH = (
     "move the finding to `findings` without its test and record the `fail` that it then calls "
     "for. Keep every finding you made, with its `clause`, `input_condition` and "
     "`affected_output` as they were: a finding of your earlier verdict that is not in this one "
-    "stands as an open finding. A test that was admitted is admitted again unchanged."
+    "stands as an open finding. A test that was admitted for a finding is admitted again "
+    "unchanged while it stays with that finding; attached to another, it is decided again."
 )
 
 #: The `<repair_scope>` text of a cut-read repair turn: the refusal is about the leaf's READING,

@@ -8893,7 +8893,8 @@ class Conductor:
         #: a schema exhaustion, an unassemblable context).
         failed: SubstepOutcome | None = None
         #: Every test is already a review test of the contract (an earlier review of this
-        #: node admitted it): nothing is added and nothing is published.
+        #: node admitted it) and the test reviewer admitted each for the finding it is attached
+        #: to now: nothing is added and nothing is published.
         in_contract: bool = False
 
     #: How many of the static gate's findings a revision turn is told; the rest are counted.
@@ -8903,7 +8904,8 @@ class Conductor:
     def _review_test_key(finding: dict[str, Any]) -> str:
         """What identifies a proposed test across the reviewer's turns: the four
         `FINDING_FIELDS` and the test, canonically. A test admitted once is not put to the
-        test reviewer again while none of them changes."""
+        test reviewer again while none of them changes; the same test attached to another
+        finding is put to it again (review round 3)."""
         from tools.leaf_contract import FINDING_FIELDS
         return json.dumps({**{k: finding[k] for k in FINDING_FIELDS}, "test": finding["test"]},
                           sort_keys=True, ensure_ascii=False)
@@ -8986,20 +8988,23 @@ class Conductor:
         base_dir = self.repo_root / refs.ir_ref
         base = yaml.safe_load((base_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
         # A test the contract already holds was admitted by an earlier review of this node: it
-        # is not checked, put to the test reviewer, or published again.
+        # is not checked or published again. It is still put to the test reviewer with the
+        # finding it is attached to now, which may not be the one it was admitted for: without
+        # that, a reviewer passes a source by attaching an admitted test to a new finding the
+        # test does not show (review round 3).
         present = {number for number, finding in enumerate(tested, start=1)
                    if self._review_test_in(base, finding["test"])}
-        if len(present) == len(tested):
-            return self._ReviewTestsGate(in_contract=True)
         contract = self._contract_with_review_tests(base, tested)
-        with tempfile.TemporaryDirectory(prefix="review_tests_") as tmp:
-            for name in ("dependency_graph.json", "dependency_surface.json"):
-                if (base_dir / name).is_file():
-                    shutil.copy2(base_dir / name, Path(tmp) / name)
-            (Path(tmp) / "spec.ir.yaml").write_text(self._leaf_ir_yaml(contract),
-                                                    encoding="utf-8")
-            static = [str(v).replace(f"{tmp}/", "") for v in
-                      validate_test_contract_ir_dir(self.repo_root, Path(tmp))]
+        static: list[str] = []
+        if len(present) < len(tested):
+            with tempfile.TemporaryDirectory(prefix="review_tests_") as tmp:
+                for name in ("dependency_graph.json", "dependency_surface.json"):
+                    if (base_dir / name).is_file():
+                        shutil.copy2(base_dir / name, Path(tmp) / name)
+                (Path(tmp) / "spec.ir.yaml").write_text(self._leaf_ir_yaml(contract),
+                                                        encoding="utf-8")
+                static = [str(v).replace(f"{tmp}/", "") for v in
+                          validate_test_contract_ir_dir(self.repo_root, Path(tmp))]
         if static:
             named = static[:self._REVIEW_TEST_FINDINGS_NAMED]
             rest = len(static) - len(named)
@@ -9008,7 +9013,7 @@ class Conductor:
                 + "\n".join(f"- {line}" for line in named)
                 + (f"\n- and {rest} more" if rest else "")))
         pending = [(number, finding) for number, finding in enumerate(tested, start=1)
-                   if number not in present and self._review_test_key(finding) not in admitted]
+                   if self._review_test_key(finding) not in admitted]
         if pending:
             holder: dict[str, Any] = {}
             proposals = [{"finding": number, **{k: finding[k] for k in FINDING_FIELDS},
@@ -9034,10 +9039,12 @@ class Conductor:
                 return self._ReviewTestsGate(refused=(
                     "The test reviewer, who reads the specification and your tests but not the "
                     "source, refused these tests:\n" + "\n".join(refused)))
+        if len(present) == len(tested):
+            return self._ReviewTestsGate(in_contract=True)
         return self._ReviewTestsGate(
             contract=contract,
-            admissions=tuple({"in_contract": refs.ir_id} if number in present
-                             else admitted[self._review_test_key(f)]
+            admissions=tuple({**admitted[self._review_test_key(f)], "in_contract": refs.ir_id}
+                             if number in present else admitted[self._review_test_key(f)]
                              for number, f in enumerate(tested, start=1)))
 
     @staticmethod

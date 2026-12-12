@@ -65,8 +65,9 @@ def _review_test(expr: str = "maxabs(is_hv * (final.S + f_cell * roll(initial.U,
     }
 
 
-def _tested(*tests: dict) -> str:
-    """A review whose every finding carries a test: a `pass`, with `tested_findings`."""
+def _tested(*tests: dict, **finding: str) -> str:
+    """A review whose every finding carries a test: a `pass`, with `tested_findings`. `finding`
+    replaces fields of the finding the tests are attached to."""
     return json.dumps({
         "verification_status": "pass", "issue_severity": "none", "last_fail_reason": None,
         "findings": [], "tested_findings": [{
@@ -75,7 +76,16 @@ def _tested(*tests: dict) -> str:
             "input_condition": "a nonzero f and a nonzero hu",
             "affected_output": "the hv component of S",
             "predicted_observation": "S_3 = +f hu",
+            **finding,
             "test": test} for test in tests]})
+
+
+#: Another finding than `_tested`'s (review round 3): the hu component, on a zero f.
+_OTHER_FINDING = {"summary": "the hu source is nonzero where f is zero",
+                  "clause": "controlled_spec.md §3, S_2 = f hv",
+                  "input_condition": "f = 0 and a nonzero hv",
+                  "affected_output": "the hu component of S",
+                  "predicted_observation": "S_2 = hv"}
 
 
 class FakeLeafTests(unittest.TestCase):
@@ -726,8 +736,8 @@ class FakeLeafTests(unittest.TestCase):
     def test_a_review_resumed_after_its_tests_were_published_keeps_them(self) -> None:
         """Review round 2 (U1): the driver dies right after the revision is published and
         before the review is recorded. The resumed review, over the revision, proposes the same
-        test; the contract already holds it, so it is neither put to the test reviewer nor
-        published again, and the source it already passes is not sent to repair."""
+        test; the contract already holds it, so it is not published again, and the source it
+        already passes is not sent to repair."""
         test = _review_test(case=False)
         code, _, out = self._run("source_review", die_after_publication=True,
                                  reviews={NODE_KEY: [_tested(test)]})
@@ -736,7 +746,9 @@ class FakeLeafTests(unittest.TestCase):
         code, leaves, out = self._run("validate", "--resume",
                                       reviews={NODE_KEY: [_tested(test)]})
         self.assertEqual(code, 0, out[-8000:])
-        self.assertEqual(leaves, ["source_review.verify"])
+        # The held test is decided again for the finding it is attached to (review round 3);
+        # the test reviewer admits it, and nothing else runs.
+        self.assertEqual(leaves, ["source_review.verify", "source_review.confirm"])
         self.assertEqual(self._repairs(), [])
         metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
             (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
@@ -768,6 +780,47 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(meta.get("status"), "fail", meta)
         self.assertTrue(str(meta.get("reason_detail")).startswith(
             "--resume re-derives what the newer IR moves"), meta)
+
+    def test_an_admitted_test_on_another_finding_is_decided_for_it(self) -> None:
+        """Review round 3: a test the contract holds for one finding, attached to another, is
+        put to the test reviewer with that finding. Without that the review passed with no
+        decision and Validate ran a test that does not show the second finding. Here the test
+        reviewer refuses it on every submission, so the finding reopens and the source is
+        repaired."""
+        from tools.leaf_contract import MAX_PROPOSAL_REVISIONS
+        test = _review_test(case=False)
+        code, _, out = self._run("source_review", reviews={NODE_KEY: [_tested(test)]})
+        self.assertEqual(code, 0, out[-8000:])
+        turns = MAX_PROPOSAL_REVISIONS + 1
+        code, leaves, out = self._run(
+            "validate", "--rederive", "source_review",
+            reviews={NODE_KEY: [_tested(test, **_OTHER_FINDING)] * turns},
+            confirms={NODE_KEY: [["refuse"]] * turns})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["source_review.verify", "source_review.confirm"] * turns
+                         + ["generate.generate", "source_review.verify"])
+        self.assertTrue([r for r in self._repairs() if "the hu source is nonzero" in json.dumps(r)],
+                        self._repairs())
+
+    def test_a_refused_test_replaced_by_an_admitted_one_is_decided_again(self) -> None:
+        """Review round 3: the second finding's own test is refused, and its revision attaches
+        the test the contract already holds for the first finding; that is put to the test
+        reviewer too."""
+        from tools.leaf_contract import MAX_PROPOSAL_REVISIONS
+        held = _review_test(case=False)
+        code, _, out = self._run("source_review", reviews={NODE_KEY: [_tested(held)]})
+        self.assertEqual(code, 0, out[-8000:])
+        own = _review_test(case=False, test_id="review_hu_source_pass")
+        turns = MAX_PROPOSAL_REVISIONS + 1
+        code, leaves, out = self._run(
+            "validate", "--rederive", "source_review",
+            reviews={NODE_KEY: [_tested(own, **_OTHER_FINDING)]
+                     + [_tested(held, **_OTHER_FINDING)] * (turns - 1)},
+            confirms={NODE_KEY: [["refuse"]] * turns})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["source_review.verify", "source_review.confirm"] * turns
+                         + ["generate.generate", "source_review.verify"])
+        self.assertTrue(self._repairs())
 
     def test_a_malformed_verdict_reviews_the_same_source_again(self) -> None:
         from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS

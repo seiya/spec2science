@@ -2172,11 +2172,17 @@ class TestedFindingContractTests(unittest.TestCase):
         proposal = self._FINDING["test"]
         self.assertTrue(wc.Conductor._review_test_in(once, proposal))
         self.assertFalse(wc.Conductor._review_test_in(base, proposal))
-        # Another clause on the same test is the same test.
-        again = {**self._FINDING, "clause": "§3 (reworded)"}
+        # The same test attached to another finding is not added twice; whether it shows that
+        # finding is the test reviewer's to decide (review round 3): the admission's key holds
+        # the finding, so it is put to the test reviewer again.
+        again = {**self._FINDING, "clause": "§4", "predicted_observation": "S_3 = 0"}
         self.assertEqual(wc.Conductor._contract_with_review_tests(once, [again]), once)
         self.assertEqual(
             wc.Conductor._contract_with_review_tests(base, [self._FINDING, again]), once)
+        for key in ("clause", "input_condition", "affected_output", "predicted_observation"):
+            with self.subTest(admission_key=key):
+                self.assertNotEqual(wc.Conductor._review_test_key({**self._FINDING, key: "x"}),
+                                    wc.Conductor._review_test_key(self._FINDING))
         # A changed predicate, an extra one, or a test of tests.md under the id is not it.
         for label, contract in (
                 ("predicate", {**once, "io_contract": {**once["io_contract"], "predicates": [
