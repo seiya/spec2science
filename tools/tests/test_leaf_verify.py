@@ -2079,6 +2079,19 @@ class TestedFindingContractTests(unittest.TestCase):
         # The judging reviewers' own contract still refuses the key.
         self.assertTrue(verify_verdict_violations(self._verdict(tested_findings=[])))
 
+    def test_an_open_finding_s_identity_fields_are_strings(self) -> None:
+        """Review round 2: the host matches findings across revision turns on these three; a
+        list there raised in `_carry_forward` (`conductor_error`) instead of going back to the
+        reviewer as a schema repair."""
+        from tools.leaf_contract import source_review_verdict_violations
+        for key in ("clause", "input_condition", "affected_output"):
+            with self.subTest(key=key):
+                bad = {"summary": "s", key: ["f != 0"]}
+                self.assertEqual(source_review_verdict_violations(self._verdict(
+                    verification_status="fail", issue_severity="minor",
+                    last_fail_reason="r", findings=[bad])),
+                    [f"findings[0].{key} must be a string"])
+
     def test_a_tested_finding_names_its_four_fields_and_a_closed_test(self) -> None:
         from tools.leaf_contract import FINDING_FIELDS, source_review_verdict_violations
         for key in ("summary", *FINDING_FIELDS):

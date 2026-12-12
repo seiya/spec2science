@@ -1048,6 +1048,17 @@ def source_review_verdict_violations(doc: Any) -> list[str]:
     tested = doc.get("tested_findings", [])
     violations = verify_verdict_violations(
         {k: v for k, v in doc.items() if k != "tested_findings"})
+    # An open finding's `clause`, `input_condition` and `affected_output`, when given, are
+    # strings: the host matches a revision turn's findings to the earlier ones on them
+    # (`Conductor._carry_forward`), and a list there would end the run in a host exception
+    # rather than send the verdict back to its producer (review round 2).
+    open_findings = doc.get("findings")
+    for index, finding in enumerate(open_findings if isinstance(open_findings, list) else []):
+        if not isinstance(finding, dict):
+            continue
+        violations += [f"findings[{index}].{key} must be a string"
+                       for key in ("clause", "input_condition", "affected_output")
+                       if key in finding and not isinstance(finding[key], str)]
     if not isinstance(tested, list):
         return [*violations, "tested_findings must be an array"]
     for index, finding in enumerate(tested):
