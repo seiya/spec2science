@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `dynamics_shallow_water_flux_2d_rusanov_p0`
-- `spec_version`: `0.2.2`
+- `spec_version`: `0.2.3`
 - `status`: `controlled_draft`
 - `spec_kind`: `component`
 - `domain`: `dynamics`
@@ -44,7 +44,7 @@ $$
 each velocity and wave speed being evaluated from the state on its own side.
 
 ## 4. Failure conditions and constraints
-Treat `h<=0` as invalid input and an error.
+Treat `h<=0` in any one of the four supplied states `U_L`, `U_R`, `U_B`, `U_T` as invalid input and an error: `guard_ok` is false, whichever state it is and whether its `h` is zero or negative. The guard is evaluated before any division by `h`. On a valid input `guard_ok` is true.
 
 The order in which the operations of §3 (products, quotients and sums) are evaluated is not specified. For an input whose every supplied `h` is positive (the guard above passes), and at which an intermediate result of that evaluation whose exact value is nonzero rounds to zero or to a subnormal, or overflows, the outputs `F_star`, `G_star`, `a_x` and `a_y` are not constrained by this spec; `guard_ok` is. An output that differs from the exact formula there, a zero $gh^2/2$ term for example, is not a defect.
 

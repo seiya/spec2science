@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `dynamics_shallow_water_time_update_2d_ssprk2`
-- `spec_version`: `0.4.1`
+- `spec_version`: `0.4.2`
 - `status`: `controlled_draft`
 - `spec_kind`: `component`
 - `domain`: `dynamics`
@@ -41,7 +41,7 @@ Per-stage re-evaluation of $L_{flux}(U)$ / $S_b(U,z_b)$ and `z_b` source couplin
 Implementations **MUST NOT** introduce arithmetic no-ops (e.g. `0*U`, `0*z_b`) to reference unused inputs. The accepted-but-inert input (`z_b`) is kept as a live `intent(in)` dummy and referenced through a benign name binding (e.g. an `associate (unused_z_b => z_b); end associate` block) so it neither participates in the computation nor triggers a compiler unused-argument warning. Do **not** add an `! allow(...)` lint pragma for `z_b`, or for anything else: the lint gate imposes its rule set with `--ignore-allow-comments`, so a pragma suppresses nothing whatever it names. The idiom is reserved for nothing — an earlier version of this paragraph reserved it for the `implicit none` / F2008 `C003` conflict, which is no longer a conflict the gate can see, because `C003` is not in the declared rule set.
 
 ## 4. Failure conditions and constraints
-Treat `dt<=0`, `dx<=0`, and `dy<=0` as invalid input and an error.
+Treat `dt<=0`, `dx<=0`, and `dy<=0` as invalid input and an error. `ncomp` is not fixed at the three shallow water components: the update holds for every `ncomp` of at least `1` and writes each of the `ncomp` components by the same closed form, and `ncomp` is no condition of the input guard. No positive `dt`, `dx` or `dy` is refused for being small.
 
 ### 4.1 Invariants (L0)
 - **zero-rhs invariance:** when `L_flux=0` and `S_b=0`, `U^{n+1}` equals `U^n`.
