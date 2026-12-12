@@ -2202,13 +2202,13 @@ class TestedFindingContractTests(unittest.TestCase):
                          "case": {"case_id": "review_c"}}, None),
                 ("a predicate on a test of tests.md",
                  {"test": own, "predicates": [{"test_id": "review_t"}, {"test_id": "t1"}]},
-                 "tested_findings[0].test.predicates[1].test_id must be the proposal's own "
-                 "test_id 'review_t'"),
+                 ("tested_findings[0].test.predicates[1].test_id must be the proposal's own "
+                  "test_id 'review_t'")),
                 ("a case the test does not target",
                  {"test": own, "predicates": [{"test_id": "review_t"}],
                   "case": {"case_id": "review_z"}},
-                 "tested_findings[0].test.case: a new case's case_id starts with `review_` "
-                 "and is one of the proposal's own target_cases"),
+                 ("tested_findings[0].test.case: a new case's case_id starts with `review_` "
+                  "and is one of the proposal's own target_cases")),
                 ("a case outside the prefix",
                  {"test": {**own, "target_cases": ["zz"]},
                   "predicates": [{"test_id": "review_t"}], "case": {"case_id": "zz"}},
