@@ -725,6 +725,10 @@ WORKSHOP_ROLLOUT_UNREADABLE = "workshop_rollout_unreadable"
 # (verdict_meta.json) for provenance and A/B metering (M-E), mirroring bundle_meta.json.
 SOURCE_REVIEW_VERDICT_REASON_PREFIX = "source_review_verdict_"
 SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION = "verdict_schema_violation"
+#: The host steps of a source review's tests (issue #816 W-3) that end its phase fail_closed:
+#: the contract the review's tests were written against is no longer the selected one, or a
+#: host step of the gate or the publication raised. Neither is a leaf's transport.
+_HOST_STEP_FAILURE_TAGS = frozenset({"test_revision_superseded", "source_review_tests_failed"})
 SOURCE_REVIEW_VERDICT_FAILURE_CATEGORIES: tuple[str, ...] = (
     "pure_response_unparseable",
     "pure_response_truncated",
@@ -15924,6 +15928,11 @@ class Conductor:
             # one operator-facing fact for another. Reserving it costs the evidence a dozen
             # characters and keeps both.
             infra = transport.infra_error
+            if infra and infra[0] in _HOST_STEP_FAILURE_TAGS:
+                # A host step of the source review's tests failed, not the leaf's transport: a
+                # `leaf_transport_error` head would send the operator after the provider.
+                return PhaseOutcome(phase, status, substep_arids, failed, RouteDecision(
+                    "fail_closed", reason=f"{infra[0]}: {infra[1]}"[:_PHASE_REASON_DETAIL_MAX_CHARS]))
             attempts_marker = (f" [attempts={transport.attempts}]"
                                if transport.attempts > 1 else "")
             if infra:

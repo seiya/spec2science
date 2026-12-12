@@ -4363,6 +4363,19 @@ class TransportFailureTest(unittest.TestCase):
         # reason_detail is truncated at 200 chars by set_status; the tag must survive that.
         self.assertLessEqual(len(reason), 200)
 
+    def test_a_host_step_of_the_review_s_tests_is_not_named_a_transport_failure(self) -> None:
+        """Issue #816 W-3 review round 1: `test_revision_superseded` and
+        `source_review_tests_failed` are host steps; a `leaf_transport_error` head would send
+        the operator after the provider."""
+        for tag in sorted(wc._HOST_STEP_FAILURE_TAGS):
+            with self.subTest(tag=tag):
+                c = self._conductor()
+                outcome = wc.SubstepOutcome("arid-1", "fail", [], 1, (tag, "the detail"))
+                with mock.patch.object(c, "run_substep", return_value=outcome):
+                    oc = c.run_phase(self._refs(), "source_review")
+                self.assertEqual(oc.decision.action, "fail_closed")
+                self.assertEqual(oc.decision.reason, f"{tag}: the detail")
+
     def test_transport_failure_reason_is_unchanged_without_an_infra_marker(self) -> None:
         """Negative twin: an ordinary crash carries no tag, so the reason keeps its current form.
         Vehicle: `test_contract.verify` (was `validate.judge` until issue #724 PR-2)."""
