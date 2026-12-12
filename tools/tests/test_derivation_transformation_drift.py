@@ -2914,7 +2914,13 @@ PINNED_EXECUTE: dict[str, str] = {
     "execute-28": "778b05b89d794ddc26e529d0675aeec1fd3352fd22b8922cc8caf4dbbacdfe28",
     # execute-29 (issue #816, W-2b): a run is handed the case files and no IR, and the quality check
     # runs in the build tree.
-    "execute-29": "02113eea14f43d24784b40c51573438b6b7687b5bf152ee43d4f3e7854ca92b8",
+    # execute-29 re-pinned in place by issue #816 (W-2c): `trial_meta.json` records the run's
+    # `ir_ref`, which the semantic validator reads in place of the pipeline's lineage. What a run
+    # computes and its verdict are the same, and a run that records none is read as before: a
+    # pipeline holds the runs of more than one contract only under the W-2c generate key, which
+    # no earlier source carries. The digest at 617b2288:
+    "execute-29@617b2288": "02113eea14f43d24784b40c51573438b6b7687b5bf152ee43d4f3e7854ca92b8",
+    "execute-29": "dbe71fb5e8baca25e06337316935e7aa2c455269e761f418c1191002882b089f",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

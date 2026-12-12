@@ -208,6 +208,11 @@ class FakeLeafTests(unittest.TestCase):
             lineage = json.loads((pipe / "lineage.json").read_text(encoding="utf-8"))
             self.assertEqual({k: lineage[k] for k in ("ir_ref", "review_ref", "run_id")},
                              {k: cert[k] for k in ("ir_ref", "review_ref", "run_id")})
+            # The run records the contract it was executed against: the lineage names only
+            # the last (review round 2, Cluster 1).
+            trial = json.loads((pipe / "runs" / cert["run_id"] / SAFE / "trial_meta.json")
+                               .read_text(encoding="utf-8"))
+            self.assertEqual(trial["ir_ref"], cert["ir_ref"])
             for step, meta in (
                     ("source_review", self.project / cert["review_ref"] / "review_meta.json"),
                     ("validate", pipe / "runs" / cert["run_id"] / SAFE / "validate_meta.json")):

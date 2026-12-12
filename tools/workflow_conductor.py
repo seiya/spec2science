@@ -13476,6 +13476,9 @@ class Conductor:
             "node_key": refs.node_key,
             **test_profile,
             "pipeline_id": refs.pipeline_id,
+            # The contract this run was executed against (issue #816 W-2c): a pipeline holds
+            # the runs of every contract its source served, so the run records its own.
+            "ir_ref": refs.ir_ref,
             "source_source_id": refs.source_id,
             "source_binary_id": refs.source_binary_id,
             "runner_command": shlex.join([exe, "--cases", self._rel(cases_arg), *base_ids]),
