@@ -7802,7 +7802,8 @@ class NodeAllocationTest(unittest.TestCase):
             refs = wc.prepare_node(c, "component/spec_x@0.1.0", "spec/component/spec_x")
             self.assertNotEqual(refs.ir_id, on_disk["ir_id"])
             self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-            self.assertTrue(refs.source_id.startswith("src_"))
+            # The source the producing phase mints: none is guessed (review round 2).
+            self.assertIsNone(refs.source_id)
 
     def test_prepare_node_mints_when_compile_is_rederived_and_adopts_otherwise(self) -> None:
         """`--rederive compile` forces a fresh ir_id: the standing certified IR is NOT adopted
@@ -7831,7 +7832,7 @@ class NodeAllocationTest(unittest.TestCase):
                     else:
                         self.assertNotEqual(refs.ir_id, on_disk["ir_id"])
                         self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-                        self.assertTrue(refs.source_id.startswith("src_"))
+                        self.assertIsNone(refs.source_id)
                     # Either way the ir the run stands on is the one it reserved.
                     reserved = {cap["--step"]: cap["--reserved-id"]
                                 for s, cap in c.calls if s == "reserve-phase-root"}
@@ -7857,7 +7858,7 @@ class NodeAllocationTest(unittest.TestCase):
             refs = wc.prepare_node(c, "component/spec_x@0.1.0", "spec/component/spec_x")
             self.assertEqual(refs.ir_id, on_disk["ir_id"])
             self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-            self.assertTrue(refs.source_id.startswith("src_"))
+            self.assertIsNone(refs.source_id)
 
     def test_certified_meta_ref_matches_the_phase_contract_outputs(self) -> None:
         """The ref is matched against a step_result's `required_outputs`, so it has to be the
@@ -9495,8 +9496,8 @@ class SubstepStatusAndResumeTest(unittest.TestCase):
             self.assertEqual(refs.source_id, "src_20260101_003")
             self.assertEqual(refs.binary_id, "bin_20260101_004")
             self.assertEqual(refs.source_binary_id, "bin_20260101_004")
-            # run not yet produced -> freshly allocated
-            self.assertTrue(refs.run_id.startswith("run_"))
+            # run not yet produced -> none: Validate mints it (no guessed id, review round 2)
+            self.assertIsNone(refs.run_id)
             self.assertEqual(refs.target_id, _TARGET_ID)
             # A pipeline reservation for another target (or, from before issue #284, for
             # none) names no directory this run can resume into.

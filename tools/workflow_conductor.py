@@ -14514,6 +14514,11 @@ class Conductor:
                 with contextlib.suppress(OSError):
                     (self.repo_root / refs.pipeline_ref).rmdir()
                 refs.pipeline_id = pipeline_id
+                # The ids the run held name the pipeline it left; the certificate supplies
+                # those of the chain it adopts (below), and a later phase mints the rest
+                # rather than inherit another contract's (review round 2).
+                refs.source_id = refs.review_ref = None
+                refs.binary_id = refs.source_binary_id = refs.run_id = None
                 self.reserve_root(refs.node_key, "generate", refs.pipeline_id,
                                   self.orchestration_agent_run_id)
                 self._repointed_nodes.add(refs.node_key)
@@ -14672,7 +14677,9 @@ class Conductor:
                 self.reserve_root(refs.node_key, "test_contract", refs.ir_id,
                                   self.orchestration_agent_run_id)
         elif phase == "generate":
-            if not self._claim_artifact_dir(self.repo_root / refs.source_dir()):
+            # An id `None` (none adopted) is minted, as is one whose directory is not free.
+            if refs.source_id is None or not self._claim_artifact_dir(
+                    self.repo_root / refs.source_dir()):
                 seq = self._mint_dir(self.repo_root / refs.pipeline_ref / "source", f"src_{date}")
                 refs.source_id = f"src_{date}_{seq}"
         elif phase == "source_review":
@@ -14681,13 +14688,14 @@ class Conductor:
             seq = self._mint_dir(self.repo_root / refs.pipeline_ref / "review", f"rev_{date}")
             refs.review_ref = f"{refs.pipeline_ref}/review/rev_{date}_{seq}"
         elif phase == "build":
-            if not self._claim_artifact_dir(self.repo_root / refs.binary_dir()):
+            if refs.binary_id is None or not self._claim_artifact_dir(
+                    self.repo_root / refs.binary_dir()):
                 seq = self._mint_dir(self.repo_root / refs.pipeline_ref / "binary", f"bin_{date}")
                 refs.binary_id = f"bin_{date}_{seq}"
                 refs.source_binary_id = refs.binary_id
         elif phase == "validate":
-            if not self._claim_artifact_dir(
-                    self.repo_root / refs.pipeline_ref / "runs" / str(refs.run_id)):
+            if refs.run_id is None or not self._claim_artifact_dir(
+                    self.repo_root / refs.pipeline_ref / "runs" / refs.run_id):
                 seq = self._mint_dir(self.repo_root / refs.pipeline_ref / "runs", f"run_{date}")
                 refs.run_id = f"run_{date}_{seq}"
 
@@ -17022,11 +17030,9 @@ def resume_node_refs(conductor: "Conductor", node_key: str, spec_path: str) -> N
         value = lineage.get(key)
         return value.strip() if isinstance(value, str) and value.strip() else None
 
+    # An id the lineage does not name stays `None`: the producing phase mints it
+    # (`_ensure_fresh_producer_id`), since a guessed one may be another contract's artifact.
     source_id, binary_id, run_id = _seed("source_id"), _seed("binary_id"), _seed("run_id")
-    date = _today()
-    source_id = source_id or f"src_{date}_001"
-    binary_id = binary_id or f"bin_{date}_001"
-    run_id = run_id or f"run_{date}_001"
     return NodeRefs(
         node_key=node_key, spec_path=spec_path,
         ir_id=ir_id, pipeline_id=pipeline_id, target_id=conductor.target.target_id,
@@ -17097,18 +17103,21 @@ def prepare_node(conductor: "Conductor", node_key: str, spec_path: str) -> NodeR
         pipeline_id = f"{slug}_{date}_{conductor._mint_dir(pipe_root, f'{slug}_{date}')}"
     lineage = _read_json(pipe_root / str(pipeline_id) / "lineage.json") or {}
 
-    def _adopted(key: str, fallback: str) -> str:
+    def _adopted(key: str) -> str | None:
+        # An id the lineage does not name stays `None` and the producing phase mints it
+        # (`_ensure_fresh_producer_id`): in a pipeline several contracts share, a guessed
+        # `<prefix>_<date>_001` may name another contract's artifact (review round 2).
         value = lineage.get(key)
-        return value.strip() if isinstance(value, str) and value.strip() else fallback
+        return value.strip() if isinstance(value, str) and value.strip() else None
 
     refs = NodeRefs(
         node_key=node_key, spec_path=spec_path,
         ir_id=ir_id, pipeline_id=str(pipeline_id), target_id=target_id,
-        source_id=_adopted("source_id", f"src_{date}_001"),
-        binary_id=_adopted("binary_id", f"bin_{date}_001"),
-        run_id=_adopted("run_id", f"run_{date}_001"),
-        source_binary_id=_adopted("binary_id", f"bin_{date}_001"),
-        review_ref=_adopted("review_ref", "") or None,
+        source_id=_adopted("source_id"),
+        binary_id=_adopted("binary_id"),
+        run_id=_adopted("run_id"),
+        source_binary_id=_adopted("binary_id"),
+        review_ref=_adopted("review_ref"),
         interface_id=interface_id,
     )
     by = conductor.orchestration_agent_run_id

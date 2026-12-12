@@ -258,6 +258,27 @@ class FakeLeafTests(unittest.TestCase):
         self.assertNotIn("conductor_error", out)
         self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
 
+    def test_a_run_stopped_before_build_names_no_other_contract_s_binary(self) -> None:
+        """A certified node's `tests.md` is edited and the run stops at `source_review`: it
+        re-points to the pipeline the source was certified in, and that pipeline's lineage
+        names no binary and no run, because both are the other contract's; so a revocation of
+        the validation resolves nothing (review round 2, Cluster 1)."""
+        import re
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
+                         encoding="utf-8")
+        code, _, out = self._run("source_review")
+        self.assertEqual(code, 0, out[-8000:])
+        orch = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+        (pipe,) = sorted((self.project / "workspace").glob(f"pipelines/{SAFE}/fortran_cpu/*"))
+        lineage = json.loads((pipe / "lineage.json").read_text(encoding="utf-8"))
+        self.assertEqual((lineage.get("binary_id"), lineage.get("run_id")), (None, None),
+                         lineage)
+        self.assertIsNone(ort._revocable_stage_meta_path(
+            self.project, orch, node_key=NODE_KEY, step="validate"))
+
     def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(self) -> None:
         """Row (c): the harness's source is regenerated (its `tests.md` moved, and its producer
         writes other bytes); the component is built and validated again, and no leaf of the
