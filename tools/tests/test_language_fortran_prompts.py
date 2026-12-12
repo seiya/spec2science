@@ -27,6 +27,21 @@ class FragmentGrammarTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertTrue(prompts.fragments(path.stem))
 
+    def test_a_private_name_is_said_to_fail_the_host_s_build_not_the_gate(self) -> None:
+        """The default generator's gate stages no consumer with its source (issue #816 W-2c,
+        decision 4), so a name left private passes it and fails the host's build: rule (1) says
+        that, and no fragment promises the gate's syntax check finds it (round 4, fix 1)."""
+        rule = prompts.fragments("generate_generate")["authoring_rules_1_to_4"]
+        self.assertIn("The `Generate.gate` syntax check stages no such consumer with your "
+                      "source, so that error surfaces only at the host's build after you "
+                      "finish, and fails it; a driver of your own that uses the operation "
+                      "finds it first.", rule)
+        for path in sorted(prompts.FRAGMENT_DIR.glob("*.txt")):
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("fails the `Generate.gate` syntax check where a consumer", text)
+                self.assertNotIn("consumer staged alongside you", text)
+
     def test_a_template_with_no_fragment_file_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             prompts.fragments("no_such_template")

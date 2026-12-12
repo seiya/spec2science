@@ -86,7 +86,8 @@ from typing import Any, NamedTuple
 # `leaf-126` (issue #816, W-2c): the default-shape generator reads `interface.yaml` and
 # `controlled_spec.md`, not the IR, `tests.md` or the driver; it holds a shell and three
 # operations (no `run`, no `self_test`, no `dev_cases.yaml`), tests its source itself against
-# `deps/` (an unresolved reference, which `compile` does not link, fails the host's build),
+# `deps/` (an unresolved reference, which `compile` does not link, and a name its model left
+# private, which no consumer staged at the gate uses, both fail the host's build),
 # and its repair turn names no self-test (the harness shape keeps its own); the certified
 # sibling exemplar is gone.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-126"

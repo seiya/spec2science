@@ -1311,8 +1311,9 @@ PINNED: dict[str, str] = {
     # fails the host's build, and to link a program of its own to find one (round 1, R1-3);
     # each language's `deps/` fragment points at the control file the host built `deps/` with
     # and gives no command of its own, and the producer whose sandbox cannot run the target's
-    # binaries is asked to build and link alone (round 2, Cluster 2).
-    "leaf-126": "6a3e5edcc4372843d2f1cd5624139e15e615fe3511e972288bed29dba4c9f971",
+    # binaries is asked to build and link alone (round 2, Cluster 2); the Fortran rule (1) says a
+    # name left private fails the host's build, not the gate, which stages no consumer (round 4).
+    "leaf-126": "49c89a2ce5c654ed1409aea4829dec76e723b3229a62435edca2b61fab172101",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
