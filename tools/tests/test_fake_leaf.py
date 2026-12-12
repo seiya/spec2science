@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 
 from tools import orchestration_runtime as ort
+from tools import workflow_conductor as wc
 from tools.target_profile import load_target_profile
 from tools.tests import fake_leaf
 
@@ -544,8 +545,10 @@ class FakeLeafTests(unittest.TestCase):
                 encoding="utf-8"))
         status = {t["test_id"]: t["status"] for t in verdict["per_test"]}
         self.assertEqual(status["review_hv_source_sign_pass"], "pass")
-        # (i) The private suite is calibrated and scored against the revision: its ids and the
-        # reserved `review_` prefix do not meet.
+        # The private suite is calibrated and scored against the revision. Row (i), that a
+        # suite id can never take the `review_` prefix, is `private_suite.check`'s refusal,
+        # pinned in `test_private_suite` (no suite of the corpus holds such an id, so a run
+        # cannot show it).
         record = json.loads(self._one(
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/private_verify.json").read_text(
                 encoding="utf-8"))
@@ -588,8 +591,19 @@ class FakeLeafTests(unittest.TestCase):
                                        "source_review.verify", "source_review.confirm"])
         (turn,) = [r for r in self._requests()
                    if r.get("repair_reason") == ort.SOURCE_REVIEW_PROPOSAL_REPAIR_REASON]
-        # The reason the test reviewer gave reaches the reviewer.
+        # The reason the test reviewer gave reaches the reviewer, under the revision turn's
+        # own scope paragraph, not the schema repair's.
         self.assertIn("scripted refuse", turn["repair_findings"])
+        self.assertIn(ort.WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH, turn["launch_prompt_full"])
+        self.assertNotIn(ort.PURE_REPAIR_SCOPE_PARAGRAPH, turn["launch_prompt_full"])
+        # The test reviewer is not shown the finding's summary (Q3), which quotes the source.
+        confirms = [r for r in self._requests() if r.get("substep") == "confirm"]
+        self.assertEqual(len(confirms), 2)
+        for request in confirms:
+            proposals = json.loads(request["pure_context"]["proposals_document"])
+            self.assertEqual([sorted(p) for p in proposals],
+                             [["affected_output", "clause", "finding", "input_condition",
+                               "predicted_observation", "test"]])
         self._revision()
         (confirm,) = self._metas("review/*/confirm_meta.json")
         self.assertEqual([d["decision"] for d in confirm["decisions"]],
@@ -631,6 +645,26 @@ class FakeLeafTests(unittest.TestCase):
         self.assertTrue(repairs, out[-8000:])
         self.assertIn("the hv source takes the sign of the hu source",
                       json.dumps(repairs[0]["repair_findings"]))
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual([m for m in metas if m.get("revision_of")], [])
+
+    def test_a_test_reviewer_with_no_valid_decisions_reviews_the_source_again(self) -> None:
+        """The test reviewer's document never passes its schema: the review is not concluded,
+        its record says `source_review_verdict_schema_violation`, and the review runs again
+        (that category's route) rather than publishing or passing."""
+        code, leaves, out = self._run(
+            "source_review", reviews={NODE_KEY: [_tested(_review_test())]},
+            confirms={NODE_KEY: ["not a decisions document"] * 8})
+        self.assertEqual(code, 0, out[-8000:])
+        first = leaves.index("source_review.confirm")
+        self.assertIn("source_review.verify", leaves[first:])
+        # The failed review's record names the category whose route runs the review again.
+        self.assertEqual(
+            [(m["result"], m["failure_category"])
+             for m in self._metas("review/*/verdict_meta.json")],
+            [("fail", wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION), ("pass", None)])
+        self.assertIn("[phase   ] source_review (attempt 2)", out)
         metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
             (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
         self.assertEqual([m for m in metas if m.get("revision_of")], [])
