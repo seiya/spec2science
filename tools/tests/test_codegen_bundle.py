@@ -504,7 +504,8 @@ class DeterministicBuildGraphTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="problem/adv1d@0.1.0", spec_path="spec/problem/adv1d",
-                               ir_id="i1", pipeline_id="p1", source_id="s1", binary_id="b1")
+                               ir_id="i1", pipeline_id="p1", source_id="s1", binary_id="b1",
+                               interface_id="if1")
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             # Target-free since R4-a PR-3 (issue #284): the IR and its sidecar carry no harness;
@@ -518,7 +519,9 @@ class DeterministicBuildGraphTest(unittest.TestCase):
                 encoding="utf-8")
             from tools.tests.orchestration_fixtures import ensure_spec_entry
             ensure_spec_entry(repo, HARNESS)
-            (ir_dir / "dependency_graph.json").write_text(json.dumps({
+            # The closure is read off the interface's graph (issue #816 W-2c).
+            (repo / refs.interface_ref).mkdir(parents=True, exist_ok=True)
+            (repo / refs.interface_ref / "dependency_graph.json").write_text(json.dumps({
                 "node_key": ADV,
                 "all_nodes": [
                     {"node_key": FLUX, "topo_level": 0},
@@ -2859,16 +2862,16 @@ class PureContractLayersTests(unittest.TestCase):
 
     def test_the_conductor_hands_the_contract_the_harness_and_the_published_surface(self) -> None:
         """The conductor's acceptance entry, driven with its real input derivation: the harness's
-        node key, the set its target implies and the IR's published operations reach the
-        contract."""
+        node key, the set its target implies and the interface's published operations reach the
+        contract (a Generate reads the node through its interface, issue #816 W-2c)."""
         from types import SimpleNamespace
 
         import yaml
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)
-            ir_ref = "workspace/ir/problem__bx__0.1.0/ir_1"
-            (root / ir_ref).mkdir(parents=True)
-            (root / ir_ref / "spec.ir.yaml").write_text(yaml.safe_dump({"public_api": {
+            interface_ref = "workspace/interface/problem__bx__0.1.0/if_1"
+            (root / interface_ref).mkdir(parents=True)
+            (root / interface_ref / "interface.yaml").write_text(yaml.safe_dump({"public_api": {
                 "published_operations": [{"operation_id": "bx__step"}]}}))
             holder = SimpleNamespace(
                 repo_root=root,
@@ -2878,9 +2881,10 @@ class PureContractLayersTests(unittest.TestCase):
                 _runner_basename=lambda refs: "bx_runner.f90",
                 _build_leaf_bundle_graph=lambda refs, d: None,
                 target=tp.load_target_profile(SAMPLE_ROOT, "fortran_cpu_mpi"))
+            holder._node_interface = lambda refs: wc.Conductor._node_interface(holder, refs)
             holder._leaf_bundle_violation_inputs = (
                 lambda refs: wc.Conductor._leaf_bundle_violation_inputs(holder, refs))
-            refs = SimpleNamespace(ir_ref=ir_ref, node_key=self._NK, spec_id="bx")
+            refs = SimpleNamespace(interface_ref=interface_ref, node_key=self._NK, spec_id="bx")
             with mock.patch.object(cb, "pure_bundle_contract_violation",
                                    autospec=True, return_value=None) as spy:
                 wc.Conductor._leaf_bundle_violations(holder, refs, {})

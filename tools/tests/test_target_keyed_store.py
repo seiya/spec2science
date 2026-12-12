@@ -15,7 +15,7 @@ What each class pins:
   `pipeline_ref` carries it.
 - `ClaimKeyTests` — the start claim is per spec AND target.
 - `ConductorReadsTheTargetTests` / `ValidatorReadsTheTargetTests` / `RunnerRenderTargetTests` —
-  the host reads the toolchain, the fixed layer a generate producer is shown, the exemplar, the
+  the host reads the toolchain, the fixed layer a generate producer is shown, the
   pipeline a validator stage accepts and the runner's perf record off the target, never off
   the IR.
 - `EveryStageRefusesAnUnresolvableTargetTests` — the resolve check is wired into post_generate,
@@ -28,7 +28,7 @@ Round 0's mutation sweep over this branch found these rows missing; the rows els
 added are in `test_run_workflow` (claim keys at the closure driver's two sites, the host
 probes), `test_workflow_conductor` (`--target` on the reservation and the certification
 question), `test_orchestration_runtime` (the per-target release path, the audit-log build
-system, no exemplar without a target) and `test_validate_pipeline_semantics` (the OpenMP
+system) and `test_validate_pipeline_semantics` (the OpenMP
 floor's and the quality-check commands' toolchain).
 """
 
@@ -201,7 +201,7 @@ class DerivationKeyTargetTests(unittest.TestCase):
 
             generate = ort.phase_derivation_inputs(
                 repo, node_key=_NK, step="generate", spec_ref=spec_ref,
-                ir_ref=refs["ir_ref"], target=FORTRAN_CPU)
+                interface_ref=refs["interface_ref"], target=FORTRAN_CPU)
             self.assertEqual(generate["target"], {"target_id": FORTRAN_CPU.target_id,
                                                   "profile": FORTRAN_CPU.sha256})
             build = ort.phase_derivation_inputs(
@@ -374,17 +374,6 @@ class ConductorReadsTheTargetTests(unittest.TestCase):
                 "build_system": tc["build_system"], "compiler": str(tc.get("compiler") or ""),
                 "backend": FORTRAN_CPU.parallel_backend})
             self.assertEqual(refs.pipeline_ref, pipe_ref(_SAFE, "spec-x_20260101_001"))
-
-    def test_the_exemplar_is_selected_for_the_conductors_target(self) -> None:
-        """Without the target the selector offers nothing (a sibling is certified per
-        target), so a conductor that stopped passing it would silently lose every exemplar."""
-        from unittest import mock
-        with mock.patch("tools.orchestration_runtime._resolve_exemplar_source",
-                        autospec=True, return_value={"node_key": "x"}) as select:
-            c = self._conductor(Path("/nonexistent"))
-            self.assertEqual(c._resolve_exemplar(self._refs()), {"node_key": "x"})
-        select.assert_called_once_with(Path("/nonexistent"), self._refs().ir_ref,
-                                       target=FORTRAN_CPU)
 
     def test_the_generate_producer_is_shown_the_whole_profile(self) -> None:
         from tools.tests.target_fixtures import profile_with

@@ -1,8 +1,10 @@
 """The wrapper of a `workshop leaf`: the operations it may ask the host to run.
 
 `docs/design/producer_workshop_leaf.md` §Tool surface (issue #534): a `generate.generate`
-`workshop leaf` derives, compiles, syntax-checks, runs and self-tests (issue #788 §1) through
-the host, never by itself (`WRAPPER_OPS`); a `test_contract.generate` one has its IR checked the way
+`workshop leaf` derives, compiles and syntax-checks through the host (`SOURCE_OPS`, the default
+shape since issue #816 W-2c, whose compile builds objects and links nothing), and on the
+`harness` shape also runs and self-tests (issue #788 §1; `WRAPPER_OPS`); a
+`test_contract.generate` one has its IR checked the way
 `TestContract.static` will check it (`IR_OPS`, step 2). Each operation here runs in the conductor's process, from a `WrapperContext` the conductor freezes in its main thread
 before the leaf is launched (`Conductor._freeze_wrapper_context` / `_freeze_ir_check_context`),
 so a call — served on a transport thread while the leaf runs — reads no conductor state. The
@@ -48,9 +50,13 @@ import yaml
 from tools import capture_store, workshop_tree
 from tools.workshop_tree import AssemblyFailure, LineagePaths
 
-#: The operations of a bundle (`generate.generate`) lineage, in the order the leaf is told them.
-#: `self_test` (issue #788 §1) is the one whose record a submission is checked against.
+#: The operations of a `harness`-shape bundle (`generate.generate`) lineage, in the order the
+#: leaf is told them. `self_test` (issue #788 §1) is the one whose record a submission is
+#: checked against.
 WRAPPER_OPS: tuple[str, ...] = ("derive", "compile", "syntax_check", "run", "self_test")
+#: The operations of a default-shape bundle lineage (issue #816 W-2c): the leaf holds no case,
+#: so nothing is run or self-tested; its own tests run in its shell.
+SOURCE_OPS: tuple[str, ...] = WRAPPER_OPS[:3]
 #: The operations of an IR (`test_contract.generate`) lineage, in the order the leaf is told them:
 #: `check_ir` checks the IR of the leaf's tree.
 IR_OPS: tuple[str, ...] = ("check_ir",)
@@ -147,6 +153,12 @@ class WrapperContext:
     build_system: str = ""
     #: The build system's command-line overrides for the staged object / binary directories.
     build_overrides: tuple[str, ...] = ()
+    #: The control file's target `compile` builds: None for its default goal (a program),
+    #: the build system's objects target on the default shape (issue #816 W-2c).
+    build_target: str | None = None
+    #: The overrides of the build that places the dependency artifacts in `<tree>/deps`
+    #: (`place_dependency_artifacts`), or empty: nothing is placed.
+    dependency_artifacts_overrides: tuple[str, ...] = ()
     syntax_compiler: str = ""
     syntax_std: str = ""
     syntax_architecture: str | None = None
@@ -180,12 +192,6 @@ class WrapperContext:
     output_format: str = ""
     #: The basename of the binary a build of the bundle links.
     exe_name: str = ""
-    #: The seed name of the host-rendered runner, and (ir=...) -> the runner's text rendered
-    #: from an IR: a development case runs on a runner rendered from the IR it is added to.
-    #: Both absent on a lineage whose leaf authors the runner (it reads the case ids it is
-    #: handed).
-    runner_seed_name: str | None = None
-    render_dev_runner: Callable[..., str] | None = None
     # --- an IR lineage (`IR_OPS`) -----------------------------------------------------------
     #: (tree, reserved names) -> the document, or an `AssemblyFailure`:
     #: `workshop_tree.assemble_ir_document`.
@@ -398,28 +404,65 @@ def _built_binaries(ctx: WrapperContext) -> list[str]:
 def _compile_view(ctx: WrapperContext, view: Path, on_spawn: Any) -> dict[str, Any]:
     """Build the source view `view` into an emptied object directory holding the staged
     closure and an emptied binary directory; the build-runtime library's result."""
-    from tools.build_runtime import tool_compile_project
-
     _fresh_dir(ctx.paths.staged_obj)
     _fresh_dir(ctx.paths.staged_bin)
+    return _compile_into(ctx, view, ctx.paths.staged_obj, ctx.build_overrides, on_spawn)
+
+
+def _compile_into(ctx: WrapperContext, view: Path, obj_dir: Path, overrides: tuple[str, ...],
+                  on_spawn: Any) -> dict[str, Any]:
+    """Build the control file's `ctx.build_target` in `view`, with the staged closure copied
+    into `obj_dir`, under `overrides`; the build-runtime library's result."""
+    from tools.build_runtime import tool_compile_project
+
     for name in ctx.closure_file_names:
-        shutil.copy2(ctx.paths.staged_closure / name, ctx.paths.staged_obj / name)
+        shutil.copy2(ctx.paths.staged_closure / name, obj_dir / name)
     env = dict(ctx.base_env)
     return tool_compile_project({
         "project_dir": str(view),
         "language": ctx.language,
         "build_system": ctx.build_system,
-        "extra_args": list(ctx.build_overrides),
+        "target": ctx.build_target,
+        "extra_args": list(overrides),
         "env": env,
         "command_log_path": str(ctx.paths.command_log),
         "capture_limit": ctx.capture_limit,
         "timeout_sec": _bounded_timeout(ctx, ctx.compile_timeout_sec),
         "sandbox_argv_prefix": _sandbox(
-            ctx, project_dir=view, rw=[view, ctx.paths.staged_obj, ctx.paths.staged_bin],
-            env=env),
+            ctx, project_dir=view, rw=[view, obj_dir, ctx.paths.staged_bin], env=env),
         "on_spawn": on_spawn,
         **_attribution(ctx),
     })
+
+
+def place_dependency_artifacts(ctx: WrapperContext, node_key: str) -> None:
+    """Compile the staged closure into `<tree>/deps` (issue #816 W-2c): the objects and module
+    files a default-shape generator builds its own tests against, through the same control-file
+    renderer and objects target as the wrapper's `compile`, and nothing else — the closure's
+    sources and headers are removed once it is built (the headers are seeds at the tree root).
+    A no-op when the context places none (`dependency_artifacts_overrides` empty), when the
+    closure is empty, and when the tree already holds the directory (a warm launch). Raises
+    `RuntimeError` when the certified closure does not compile: a host precondition."""
+    target = ctx.paths.tree / workshop_tree.DEPENDENCY_ARTIFACTS_DIR
+    if (not ctx.dependency_artifacts_overrides or not ctx.closure_file_names
+            or target.exists() or target.is_symlink()):
+        return
+    assert ctx.build_graph is not None and ctx.render_control_file is not None
+    graph = ctx.build_graph({"optimization_unit": {"members": [node_key]}, "files": []})
+    view = _fresh_dir(ctx.paths.syntax / "_deps")
+    workshop_tree.write_host_file(view, ctx.control_file_basename,
+                                  ctx.render_control_file(graph=graph))
+    _fresh_dir(ctx.paths.staged_bin)
+    target.mkdir()
+    result = _compile_into(ctx, view, target, ctx.dependency_artifacts_overrides, None)
+    for name in ctx.closure_file_names:
+        (target / name).unlink(missing_ok=True)
+    if not result.get("ok"):
+        shutil.rmtree(target)
+        raise RuntimeError(
+            "the dependency closure did not compile into the tree's "
+            f"{workshop_tree.DEPENDENCY_ARTIFACTS_DIR}/: "
+            + str(result.get("stderr") or result.get("error") or "")[-2000:])
 
 
 def _source_view(ctx: WrapperContext, name: str,
@@ -721,7 +764,7 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
     tests: list[dict[str, Any]] = []
     causes: dict[str, str] = {}
     if public_ids:
-        failed = _self_test_build(ctx, root / "view", doc, control, None, row, on_spawn)
+        failed = _self_test_build(ctx, root / "view", doc, control, row, on_spawn)
         if failed is not None:
             return failed
         failed = _self_test_pass(ctx, root, "public", public_ir, public_ids, row, tests,
@@ -730,12 +773,10 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
             return failed
     if dev is not None:
         dev_ir = self_test.run_ir(public_ir, dev)
-        runner = None
-        if ctx.render_dev_runner is not None and ctx.runner_seed_name is not None:
-            runner = (ctx.runner_seed_name, ctx.render_dev_runner(ir=dev_ir))
-        if runner is not None or not public_ids:
-            failed = _self_test_build(ctx, root / "view_dev", doc, control, runner, row,
-                                      on_spawn)
+        # The harness authors its own runner, which reads the case ids it is handed: the
+        # public build runs the development cases too.
+        if not public_ids:
+            failed = _self_test_build(ctx, root / "view_dev", doc, control, row, on_spawn)
             if failed is not None:
                 return failed
         failed = _self_test_pass(ctx, root, "dev", dev_ir, dev.case_ids, row, tests,
@@ -760,18 +801,15 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
 
 
 def _self_test_build(ctx: WrapperContext, view: Path, doc: Mapping[str, Any], control: str,
-                     runner: tuple[str, str] | None, row: dict[str, Any],
-                     on_spawn: Any) -> dict[str, Any] | None:
+                     row: dict[str, Any], on_spawn: Any) -> dict[str, Any] | None:
     """Build the candidate from what the call read: the bundle files of `doc`, the host's
-    seeds, the control file and — for the development binary — the runner `runner` in the
-    host's runner's place. None when the binary was built, else the feedback."""
+    seeds and the control file. None when the binary was built, else the feedback."""
     _fresh_dir(view)
     for entry in doc.get("files") or []:
         rel = workshop_tree.plain_relative_path(entry["logical_path"])
         (view / rel).parent.mkdir(parents=True, exist_ok=True)
         (view / rel).write_text(entry["content"], encoding="utf-8")
-    for name, text in (*ctx.seed_texts, (ctx.control_file_basename, control),
-                       *((runner,) if runner is not None else ())):
+    for name, text in (*ctx.seed_texts, (ctx.control_file_basename, control)):
         rel = workshop_tree.plain_relative_path(name)
         if rel is None:
             continue

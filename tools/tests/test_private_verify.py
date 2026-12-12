@@ -82,17 +82,18 @@ class KeyMemberTests(unittest.TestCase):
         return ort._phase_certified(self.repo, "o1", node_key, "validate",
                                     target=FORTRAN_CPU)
 
-    def test_a_node_without_a_suite_binds_its_source_and_its_dependencies(self) -> None:
+    def test_a_node_without_a_suite_binds_its_source_and_no_dependency_member(self) -> None:
+        """Each direct dependency's current certified Validate is required, not hashed (issue
+        #816 W-2c): the key has no `dependencies` member."""
         inputs = self.inputs()
         self.assertNotIn("private_suite", inputs)
         self.assertNotIn("private_scoring", inputs)
+        self.assertNotIn("dependencies", inputs)
         stamp = json.loads((self.repo / self.refs["binary_meta"]).read_text())
         self.assertEqual(inputs["source"], stamp["derivation_inputs"]["source"])
         harness_key = ort.DerivationResolver(self.repo, target=FORTRAN_CPU).select(
             self.harness, "validate").derivation_key
         self.assertTrue(harness_key)
-        self.assertEqual(inputs["dependencies"],
-                         [{"node_key": self.harness, "validate": harness_key}])
         self.assertTrue(self.certified()[0])
 
     def test_the_source_member_moves_the_key(self) -> None:
@@ -107,9 +108,8 @@ class KeyMemberTests(unittest.TestCase):
 
     def test_a_dependency_s_implementation_alone_re_validates_the_parent(self) -> None:
         """The harness re-certified over another source, its suite and surface unchanged: the
-        node's certification is not adopted. The pipeline closure's `source` names the change
-        first; the `dependencies` member moves with it (the harness's Validate key holds its
-        source), and is the only member that moves on the suite-only update below."""
+        node's certification is not adopted. The Build key's closure `source` names the change
+        (the Validate key itself holds no `dependencies` member since issue #816 W-2c)."""
         slug = self.harness.split("/", 1)[1].split("@", 1)[0].replace("_", "-")
         certify_node(self.repo, "o1", self.harness, ir_id=f"{slug}_20260101_001",
                      pipeline_id=f"{slug}_20260101_001", source_id="src_20260102_001",
@@ -119,11 +119,7 @@ class KeyMemberTests(unittest.TestCase):
         self.assertTrue(self.certified(self.harness)[0])
         ok, detail = self.certified()
         self.assertFalse(ok)
-        self.assertIn("derivation_key_mismatch", str(detail.get("reason")))
-        harness_key = ort.DerivationResolver(self.repo, target=FORTRAN_CPU).select(
-            self.harness, "validate").derivation_key
-        self.assertEqual(self.inputs()["dependencies"],
-                         [{"node_key": self.harness, "validate": harness_key}])
+        self.assertEqual(detail.get("reason"), "derivation_key_mismatch:closure[0].source")
 
     def test_a_build_stamp_without_a_source_is_unresolvable(self) -> None:
         path = self.repo / self.refs["binary_meta"]
@@ -192,8 +188,9 @@ class KeyMemberTests(unittest.TestCase):
         """The harness's suite alone is edited. Until the harness is re-certified, the node's
         key does not resolve — so normal adoption and `--resume` (`_phase_certified`) and
         readiness refuse it, rather than adopting the node over a harness Validate no longer
-        current. Once the harness passes under its new key, the node is judged against the
-        current one: its certification, stamped over the old harness key, is not adopted."""
+        current. Once the harness passes under its new key, the node's certification stands
+        again: the dependency's Validate is required, not hashed (issue #816 W-2c), and a
+        suite-only edit moves none of the node's own inputs."""
         harness_spec = ort.DerivationResolver(self.repo, target=FORTRAN_CPU).spec_ref(
             self.harness)
         _write_suite(self.repo, str(harness_spec))
@@ -214,8 +211,7 @@ class KeyMemberTests(unittest.TestCase):
                      reserve=False, spec_entry=False)
         self.assertTrue(self.certified(self.harness)[0])
         ok, detail = self.certified()
-        self.assertFalse(ok)
-        self.assertIn("dependencies", str(detail.get("reason")))
+        self.assertTrue(ok, detail)
 
 
 class PrivateVerifyRecordTests(pss._Calibrating):

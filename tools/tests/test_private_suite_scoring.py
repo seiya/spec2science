@@ -595,7 +595,7 @@ class CalibrationInputsTests(unittest.TestCase):
         rt = "tools.orchestration_runtime"
         with mock.patch(f"{rt}._pipeline_closure_for_key", return_value=["component/h@1"]), \
                 mock.patch(f"{rt}._certified_output_hash", return_value=values["ir"]), \
-                mock.patch(f"{rt}._generate_closure_entry",
+                mock.patch(f"{rt}._closure_member_entry",
                            side_effect=lambda root, nk, resolver: {
                                "node_key": nk, "surface": "f", "source": values["source"]}), \
                 mock.patch(f"{rt}._target_toolchain_identity", side_effect=toolchain), \

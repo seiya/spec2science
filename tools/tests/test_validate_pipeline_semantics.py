@@ -18874,9 +18874,8 @@ class PureLaunchRecordSweepTest(unittest.TestCase):
                 "allowed_output_paths": [], "pure_language": "fortran",
                 "pure_parallel": "openmp",
                 "pure_context": {"harness_capabilities": "{}", "target_profile": "t",
-                                 "ir_document": "i", "tests_document": "t",
-                                 "controlled_spec_document": "c",
-                                 "runner_document": "r"}}))
+                                 "interface_document": "i",
+                                 "controlled_spec_document": "c"}}))
             (root / "launches" / f"{self._ARID}.prompt.txt").write_text(prompt,
                                                                        encoding="utf-8")
         home = f"/tmp/homes/{self._ORCH}/claude/{self._ARID}"

@@ -51,6 +51,12 @@ BUILDS_IN_SOURCE = True
 #: The suffix of an object the control file's rules compile a source to.
 OBJECT_SUFFIX = ".o"
 
+#: The target that compiles every compile unit of the graph to its object (and module files)
+#: and links nothing (issue #816 W-2c). A `generate.generate` lineage of the default shape
+#: builds this one: its bundle has no program to link until Build adds the driver, and the
+#: dependency artifacts the host places in the tree (`deps/`) are the closure's objects.
+OBJECTS_TARGET = "objects"
+
 
 def object_name(logical_path: str) -> str:
     """The object basename a source compiles to. A flat `<name>.<ext>` yields `<name>.o`; a
@@ -133,6 +139,7 @@ def render_from_graph(
             f"\t{cc} -c {src} -o {obj}")
     link_objs = " ".join(
         f"$(OBJDIR)/{o}" for o in (graph.get("link") or {}).get("objects") or [])
+    unit_objs = " ".join(f"$(OBJDIR)/{unit.get('object')}" for unit in compile_units)
     rules_block = "\n\n".join(unit_rules)
     return f"""\
 # Deterministic Makefile authored by the conductor from the CodegenBundle build graph
@@ -148,10 +155,12 @@ BIN ?= {bin_name}
 SPEC ?= spec.ir.yaml
 CASES ?= {cases_default}
 
-.PHONY: all test clean
+.PHONY: all {OBJECTS_TARGET} test clean
 .DEFAULT_GOAL := all
 
 all: $(BINDIR)/$(BIN)
+
+{OBJECTS_TARGET}: {unit_objs}
 
 {rules_block}
 

@@ -1,5 +1,5 @@
-"""The `generate.generate` producer's self-test (issue #788 §1): what it measures, what it
-reads, and what makes a submission acceptable.
+"""The `generate.generate` producer's self-test (issue #788 §1) — the harness shape's alone
+since issue #816 W-2c: what it measures, what it reads, and what makes a submission acceptable.
 
 A `workshop leaf` producing a bundle asks the host to `self_test` its tree
 (`workshop_wrapper._op_self_test`): the host reads the tree ONCE, builds the candidate from
@@ -14,7 +14,7 @@ inputs equal the inputs the submitted snapshot gives (`self_test_inputs`, comput
 function from the same members both times). The leaf gets closer to reporting its task done by
 each of these, which is what the check closes: submitting without building or testing; passing
 a subset of the cases; testing a binary or captures of an earlier tree; editing after the test;
-and not re-measuring after the host's own inputs (the IR it seeded, the staged dependency
+and not testing again after the host's own inputs (the IR it seeded, the staged dependency
 closure, the toolchain) moved.
 
 What this module reads is data the conductor froze (`WrapperContext`); it calls no conductor

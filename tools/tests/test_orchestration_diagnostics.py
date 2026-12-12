@@ -942,22 +942,6 @@ class SummarizePureLeafMetasTest(unittest.TestCase):
         self.assertEqual(row["attempts"], 0)
         self.assertEqual(row["repair_turns"], 0)
 
-    def test_a_host_measurement_is_not_counted_as_a_repair_turn(self) -> None:
-        # Issue #788 §1 PR-3: the host's re-measurement of an earlier output is an attempt with
-        # no leaf; the producer's first launch after it is its first turn, not a repair.
-        measured = {"remeasured_from": "workspace/pipelines/x/source/s/source_meta.json",
-                    "failure_category": "self_test_unmet"}
-        row = diag._summarize_one_pure_meta({
-            "result": "pass", "attempts": 2, "per_attempt": [measured, {}]})
-        self.assertEqual((row["attempts"], row["repair_turns"]), (2, 0))
-        row = diag._summarize_one_pure_meta({
-            "result": "pass", "attempts": 3,
-            "per_attempt": [measured, {"failure_category": "self_test_unmet"}, {}]})
-        self.assertEqual(row["repair_turns"], 1)
-        row = diag._summarize_one_pure_meta({
-            "result": "pass", "attempts": 1, "per_attempt": [dict(measured, failure_category=None)]})
-        self.assertEqual(row["repair_turns"], 0)
-
     def test_usage_wait_rows_are_not_counted_as_repair_turns(self) -> None:
         # A non-terminal `pure_transport` row is a re-launch in place — a `--wait-usage-reset`
         # wait or a transient retry — not a repair turn. `attempts` counts every launch, so

@@ -40,10 +40,6 @@ from tools.tests.llm_samples import workshop_yaml
 from tools.tests.orchestration_fixtures import netns_socket_dir, network_block
 from tools.tests.test_leaf_producer import _PureFakeConductor
 from tools.tests.test_leaf_wiring import (
-    _DEP_REF,
-    _IR_REF,
-    _NODE,
-    _PIPE_REF,
     _mark_dependencies_ready,
     _preflight,
     _pure_request,
@@ -55,11 +51,11 @@ _REAL_TEMPLATE_LOADER = ort._load_launch_prompt_templates
 _REAL_TEMPLATE_FILES = dict(ort._PROMPT_TEMPLATE_FILES)
 
 #: A stand-in for `workshop_generate_generate.txt`: the identity block the validators
-#: bind, under the workshop sentinel, and the five document slots of the default shape.
+#: bind, under the workshop sentinel, and the four document slots of the default shape.
 _TEST_TEMPLATE = (
     f"{WORKSHOP_PROMPT_SENTINEL}: stand-in template (issue #534 PR-2 tests).\n\n"
-    "<harness_capabilities>\n<target_profile>\n<ir_document>\n<tests_document>\n"
-    "<runner_document>\n\n"
+    "<harness_capabilities>\n<target_profile>\n<interface_document>\n"
+    "<controlled_spec_document>\n\n"
     "Target node_key: <node_key>\nTarget step: <step>\nTarget substep: <substep>\n"
     "orchestration_id: <orchestration_id>\nagent_run_id: <agent_run_id>\n"
     "prompt_contract_version: <prompt_contract_version>\n")
@@ -368,105 +364,6 @@ class WorkshopRecordLaunchTests(_Env):
         import tools.validate_pipeline_semantics as vps
         self.assertEqual(vps._workshop_profile_violations(profile), [])
 
-    def test_the_hosts_remeasurement_records_an_in_process_launch(self) -> None:
-        """Issue #788 §1 PR-3: the host's re-measurement of an earlier Generate output is a
-        `generate.generate` attempt with no leaf (`build_launch_request(host_measure=True)`),
-        recorded as the deterministic substeps are — in-process, no sandbox profile, no lineage
-        home, the deterministic prompt."""
-        refs = wc.NodeRefs(target_id="fortran_cpu", node_key=_NODE, spec_path="spec/x",
-                           ir_id=_IR_REF.rsplit("/", 1)[-1], pipeline_id="p",
-                           source_id="src_20260415_001")
-        req = wc.build_launch_request(
-            refs, step="generate", substep="generate", orchestration_id=_ORCH,
-            orchestration_agent_run_id="orch_run_001", child_agent_run_id="ar_measure",
-            agent_model="opus", workflow_mode="dev", host_measure=True)
-        req.update(ir_ref=_IR_REF, pipeline_ref=_PIPE_REF, dependency_ref=_DEP_REF)
-        self.assertIs(req["deterministic"], True)
-        src = refs.source_dir()
-        self.assertEqual(req["allowed_output_paths"],
-                         [f"{src}/codegen_bundle.json", f"{src}/bundle_meta.json"])
-        req["remeasure_lineage_id"] = "ar_measure"
-        self._launch("ar_measure", req)
-        response = json.loads(
-            (self._base() / "launches/ar_measure.response.json").read_text())
-        self.assertEqual(response["leaf_transport"], "in_process")
-        self.assertEqual(response["sandbox_runtime"], "none")
-        self.assertNotIn("workshop_lineage_id", response)
-        self.assertFalse((self._base() / "sandbox_profiles/ar_measure.json").exists())
-        prompt = (self._base() / "launches/ar_measure.prompt.txt").read_text()
-        self.assertTrue(prompt.startswith(ort.DETERMINISTIC_PROMPT_SENTINEL), prompt[:80])
-        # A measurement that is accepted finalizes as a deterministic pass row, publishing
-        # the bundle it produces: the terminal-run validator refuses an empty pass row that
-        # is not host-rendered, and this one is not.
-        row = {
-            "agent_run_id": "ar_measure", "agent_role": "substep", "agent_backend": "claude",
-            "agent_model": "opus", "parent_agent_run_id": "orch_run_001", "status": "pass",
-            "started_at": "2026-10-27T00:00:00Z", "finished_at": "2026-10-27T00:01:00Z",
-            "agent_session_id": "ar_measure", "context_id": "ar_measure",
-            "context_isolated": True, "node_key": _NODE, "step": "generate",
-            "substep": "generate", "result_summary": "workshop_generate_pass"}
-        with self.assertRaisesRegex(ValueError, "requires non-empty output_refs"):
-            ort._validate_terminal_run_payload(
-                self.repo, _ORCH, dict(row, output_refs=[]))
-        ort._validate_terminal_run_payload(
-            self.repo, _ORCH, dict(row, output_refs=list(req["allowed_output_paths"])))
-
-    def test_an_accepted_remeasurement_certifies_through_the_real_records(self) -> None:
-        """Issue #788 §1 PR-3, end to end on the runtime's own records (round 2 of PR-3's
-        review): a Generate whose `generate.generate` row is the host's accepted measurement,
-        then `generate.gate` and a workshop `generate.verify`, finalizes each row, passes the
-        step-result validator, and leaves the orchestration hierarchy audit clean."""
-        import tools.validate_pipeline_semantics as vps
-
-        def det_request(arid: str, substep: str, **kw: object) -> dict:
-            refs = wc.NodeRefs(target_id="fortran_cpu", node_key=_NODE, spec_path="spec/x",
-                               ir_id=_IR_REF.rsplit("/", 1)[-1], pipeline_id="p",
-                               source_id="src_20260415_001")
-            req = wc.build_launch_request(
-                refs, step="generate", substep=substep, orchestration_id=_ORCH,
-                orchestration_agent_run_id="orch_run_001", child_agent_run_id=arid,
-                agent_model="opus", workflow_mode="dev", **kw)
-            req.update(ir_ref=_IR_REF, pipeline_ref=_PIPE_REF, dependency_ref=_DEP_REF)
-            return req
-
-        def finalize(arid: str, substep: str, output_refs: list[str]) -> None:
-            row = {"agent_run_id": arid, "agent_role": "substep", "agent_backend": "claude",
-                   "status": "pass", "started_at": "2026-10-27T00:00:00Z",
-                   "finished_at": "2026-10-27T00:01:00Z", "agent_session_id": arid,
-                   "context_id": arid, "context_isolated": True, "node_key": _NODE,
-                   "step": "generate", "substep": substep, "output_refs": output_refs,
-                   "result_summary": f"workshop_generate_pass: {substep}"}
-            ort.finalize_child(self.repo, _ORCH, agent_run_id=arid,
-                               reply_text="status: pass", agent_run_payload=row)
-
-        measure = det_request("ar_measure", "generate", host_measure=True)
-        measure["remeasure_lineage_id"] = "ar_measure"
-        self._launch("ar_measure", measure)
-        finalize("ar_measure", "generate", list(measure["allowed_output_paths"]))
-        gate = det_request("ar_gate", "gate")
-        _clear_active_child(self.repo)
-        self._launch("ar_gate", gate)
-        finalize("ar_gate", "gate", list(gate["allowed_output_paths"]))
-        _clear_active_child(self.repo)
-        from tools.tests.test_leaf_wiring import _workshop_request as wiring_request
-        self._launch("ar_verify", wiring_request("verify", agent_run_id="ar_verify"))
-        finalize("ar_verify", "verify", [])
-        meta_ref = f"{_PIPE_REF}/source/src_20260415_001/source_meta.json"
-        (self.repo / meta_ref).parent.mkdir(parents=True, exist_ok=True)
-        (self.repo / meta_ref).write_text(json.dumps({
-            "attempt_count": 1, "verification_status": "pass", "last_fail_reason": None,
-            "debug_mode": False, "context_isolated": True}))
-        ort._validate_step_result_payload(
-            self.repo, _ORCH, node_key=_NODE, step="generate", agent_run_id="orch_run_001",
-            payload={"status": "pass", "required_outputs": [meta_ref],
-                     "executor_agent_run_id": "orch_run_001",
-                     "substep_agent_run_ids": ["ar_measure", "ar_gate", "ar_verify"],
-                     "failed_substeps": [], "retry_decisions": None,
-                     "validation_stage": "post_generate"})
-        violations: list[str] = []
-        vps._validate_orchestration_hierarchy(self.repo / "workspace", violations, _ORCH)
-        self.assertEqual(violations, [])
-
     def test_a_warm_launch_resumes_the_lineage_home_it_names(self) -> None:
         self._launch("ar_ws_cold", _workshop_request("ar_ws_cold"))
         _clear_active_child(self.repo)
@@ -687,7 +584,10 @@ class LeafCommandTests(unittest.TestCase):
             mcp_config_json=self.mcp)
         self.assertEqual(surface["claude_mcp_config"],
                          [{"server": "wrapper", "url": "http://127.0.0.1:4242/mcp"}])
-        self.assertEqual(surface["claude_tools"], ["Read,Write,Edit,Glob,Grep"])
+        # A `generate.generate` launch holds a shell since issue #816 W-2c (it tests its own
+        # source), so the recorded tool list is the shell set.
+        self.assertEqual(surface["claude_tools"], [",".join(leaf_contract.WORKSHOP_SHELL_TOOLS)])
+        self.assertIn("Bash", leaf_contract.WORKSHOP_SHELL_TOOLS)
         reader = wc.Conductor._launch_setting_surface(
             self.c, "child", {"step": "source_review", "substep": "verify"},
             self.c.entry_for("source_review", "verify"))

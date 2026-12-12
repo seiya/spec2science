@@ -54,10 +54,11 @@ over 12 days. That figure was carried in from the planning session rather than r
 and no counting of this file's history reproduces it; the argument it supports is unaffected,
 but a refusal's own justification has to be checkable.) So hashing it would bump
 `LEAF_PROMPT_CONTRACT_VERSION` on most edits to it — and a bump
-has a side effect that reaches work this pin has nothing to do with: `_resolve_exemplar_source`
-stops offering every sibling exemplar certified at an earlier version. (Until issue #643 a bump
-also refused a `--resume` across it, in the launch-record audit.) Editing a phase document would
-then break the generate side's exemplar selection. Those documents are treated as the leaf's INPUT DATA — the same
+had a side effect that reached work this pin has nothing to do with: the certified sibling
+exemplar's selector stopped offering every sibling exemplar certified at an earlier version, so
+editing a phase document would have broken the generate side's exemplar selection. (Until issue
+#643 a bump also refused a `--resume` across it, in the launch-record audit; the exemplar went in
+issue #816 W-2c.) Those documents are treated as the leaf's INPUT DATA — the same
 category as `controlled_spec.md` and `tests.md`, which are inlined and unpinned for the same
 reason — not as its contract. The known cost is stated rather than argued away: an edit to the
 phase document DOES change what a test_contract leaf is told, and this pin will not see it.
@@ -114,6 +115,7 @@ from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
 #: tuple with the directory, so a template added without joining the pin is a red row.
 _TEMPLATE_FILES = (
     "workshop_bundle_repair.txt",
+    "workshop_bundle_repair_harness.txt",
     "workshop_test_contract_generate.txt",
     "workshop_test_contract_verify.txt",
     "workshop_escalate_diagnose.txt",
@@ -1302,6 +1304,10 @@ PINNED: dict[str, str] = {
     # leaf-125 (issue #816, W-2b): the runner-output contract names the `--cases` path by what it
     # is, a path whose directory holds the case files.
     "leaf-125": "2e0d6c9fbf7af8ad56c1d72ab487b10789735ac5c30ba95d02a6ad40747bc38a",
+    # leaf-126 (issue #816, W-2c): the default-shape generator is blind to the test contract —
+    # seeded `interface.yaml`, a shell, three operations and `deps/`, no exemplar, no self-test,
+    # and a repair turn of its own shape.
+    "leaf-126": "d970991cd2b74a966889e4e82260b26d5bfdcd8b86c929dad6aead8d95f1b78b",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1589,9 +1595,9 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # with `--date=short --format=%ad | sort -u | wc -l`, and again with `--since=2026-07-19`.
         # A document that stable does not make the bump a churn magnet, and it additionally
         # carries a size ceiling (`test_orchestration_runtime.ChildContextDocSizeTests`), so it
-        # is edited deliberately. The known cost is the usual pair: a bump stops
-        # `_resolve_exemplar_source` offering earlier-version exemplars and refuses `--resume`
-        # across it.
+        # is edited deliberately. (The known cost was the usual pair — a bump stopped the
+        # certified sibling exemplar offering earlier-version exemplars and refused `--resume`
+        # across it; neither remains, since issue #643 and issue #816 W-2c.)
         "runner_output_contract_document": (
             Path(wc.__file__).resolve().parents[1]
             / "docs" / "workflow" / "RUNNER_OUTPUT_CONTRACT.md").read_text(encoding="utf-8"),
@@ -1611,16 +1617,9 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
             language: wc._gate_guards_section(_generate_rules_text(language))
             for language in _prompt_languages()
         },
-        # The exemplar gate-drift note each language appends to the exemplar block
-        # (`orchestration_runtime._build_exemplar`): text a `generate` leaf reads, authored in the
-        # language backend rather than a template, so it was outside this pin until issue #424 —
-        # an edit to it reached the leaf with the version unmoved.
-        "exemplar_gate_drift_note": {
-            language: _registry.capability_module(
-                "language", language, "prompt_fragments").EXEMPLAR_GATE_DRIFT_NOTE
-            for language in _prompt_languages()
-        },
-        # ... and the runner-output binding, inlined after the whole runner-output contract in
+        # (The exemplar gate-drift note each language appended to the exemplar block was a
+        # member from issue #424 until the certified sibling exemplar went in issue #816 W-2c.)
+        # The runner-output binding, inlined after the whole runner-output contract in
         # the `harness` shape's two prompts on the same ground as that document.
         "runner_output_binding_document": {
             language: _registry.capability_module(
@@ -1740,6 +1739,7 @@ READER_MEMBERS: dict[str, frozenset[str]] = {
 }
 ADVISORY_MEMBERS: frozenset[str] = frozenset({
     "templates/workshop_bundle_repair.txt",
+    "templates/workshop_bundle_repair_harness.txt",
     "templates/workshop_test_contract_generate.txt",
     "templates/workshop_escalate_diagnose.txt",
     "templates/workshop_generate_generate.txt",
@@ -1750,7 +1750,6 @@ ADVISORY_MEMBERS: frozenset[str] = frozenset({
     "tool_surface_text/producing",
     "tool_surface_text/producing_shell",
     "gate_guards_section",
-    "exemplar_gate_drift_note",
     "dependency_surface_render",
 })
 _MEMBERS_READ_BY_KEY = ("templates", "system_prompts", "tool_surface_text")
@@ -1833,7 +1832,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
             "prompt_templates/backends/, the two workshop system prompts, a <tool_surface> row, "
             "the cut-read or schema-repair scope paragraph, the document fence, the "
             "verdict-repair slots, the codex reading helper, the language backends' gate-guard section, "
-            "runner-output binding or exemplar note, or an inlined document slice — "
+            "runner-output binding, or an inlined document slice — "
             "phase_02_source_review.md's severity rubric, "
             "the whole of RUNNER_OUTPUT_CONTRACT.md, or the fixed text of "
             "DEPENDENCIES.md).\n"
@@ -1988,8 +1987,7 @@ class PurePromptContractDriftTests(unittest.TestCase):
                 ("gate guards", prompts, "generate_rules_document",
                  lambda: _with_a_gate_guard(prompts.GENERATE_RULES_DOCUMENT.read_text(
                      encoding="utf-8"))),
-                ("runner-output binding", prompts, "runner_output_document", lambda: "changed"),
-                ("exemplar gate-drift note", prompts, "EXEMPLAR_GATE_DRIFT_NOTE", "changed")):
+                ("runner-output binding", prompts, "runner_output_document", lambda: "changed")):
             with self.subTest(label=label), mock.patch.object(target, attribute, value):
                 self.assertNotEqual(base, _digest())
 

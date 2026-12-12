@@ -1474,8 +1474,8 @@ class RenderTests(unittest.TestCase):
         """`CONTRACT.md` is the rendered launch prompt of every launch that is not warm — a
         cold reuse's repair prompt included — written as it is, and `_workshop_seeds` does not
         normalize it (issue #548): this pins the premise that every workshop template,
-        producing and reading, the three repair templates included, on every provider, renders
-        a text ending in `\n`."""
+        producing and reading, the four repair templates included (the bundle repair is split by
+        shape since issue #816 W-2c), on every provider, renders a text ending in `\n`."""
         pairs = (("test_contract", "generate", ""), ("generate", "generate", ""),
                  ("generate", "generate", "harness"), *self.PAIRS)
         repair = {"repair_strategy": "reuse", "repair_findings": "bad shape",
@@ -1495,6 +1495,7 @@ class RenderTests(unittest.TestCase):
                         self.assertTrue(text.startswith(leaf_contract.WORKSHOP_PROMPT_SENTINEL))
                         self.assertTrue(text.endswith("\n"))
         self.assertEqual(templates, {"workshop ir repair", "workshop bundle repair",
+                                     "workshop bundle repair.harness",
                                      "workshop verdict repair"})
 
     def test_a_reading_request_on_a_provider_with_no_reader_row_is_refused(self) -> None:
@@ -1760,15 +1761,25 @@ class SeedNewlineTests(unittest.TestCase):
                         self.assertTrue(seeds[name].endswith("\n"), name)
 
     def test_the_generate_producer_s_ir_seed_is_the_ir_file(self) -> None:
-        """`spec.ir.yaml` is read by the wrapper's `run` while Validate reads
-        `<ir_ref>/spec.ir.yaml`: the normalization is a no-op on it, asserted rather than
-        relied on."""
-        from tools.tests.test_leaf_producer import _write_node
+        """The harness producer's `spec.ir.yaml` is read by the wrapper's `run` while Validate
+        reads `<ir_ref>/spec.ir.yaml`, and the default producer's `interface.yaml` is the
+        interface byte-exact (issue #816 W-2c): the normalization is a no-op on both, asserted
+        rather than relied on."""
+        from tools.tests.test_leaf_producer import _write_harness_node, _write_node
         refs = _write_node(self.repo)
         spec = self.c._leaf_producer_spec("generate", "m3c")
         seeds = self.c._workshop_seeds(refs, self.c._build_leaf_context(refs), {}, spec)
+        self.assertNotIn("spec.ir.yaml", seeds)
+        self.assertEqual(seeds["interface.yaml"],
+                         (self.repo / refs.interface_ref / "interface.yaml").read_text(
+                             encoding="utf-8"))
+        harness = _write_harness_node(self.repo)
+        spec = self.c._leaf_producer_spec("generate", "harness")
+        seeds = self.c._workshop_seeds(harness, self.c._build_leaf_harness_context(harness), {},
+                                       spec)
         self.assertEqual(seeds["spec.ir.yaml"],
-                         (self.repo / refs.ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
+                         (self.repo / harness.ir_ref / "spec.ir.yaml").read_text(
+                             encoding="utf-8"))
 
     def test_the_real_contracts_count_every_line(self) -> None:
         """Through the real slicers on the repository's documents: a seed's newline count is its

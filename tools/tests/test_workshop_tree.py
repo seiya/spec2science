@@ -1539,27 +1539,6 @@ class WrapperSelfTestTests(_LineageCase):
                 self.assertIn(needle, out["findings"])
                 self.assertEqual(self.builds, [])
 
-    def test_a_list_form_drive_runs_development_cases_on_a_runner_rendered_for_them(
-            self) -> None:
-        rendered: list[dict] = []
-
-        def render(*, ir):
-            rendered.append(ir)
-            return "the development runner\n"
-
-        self.tree(dev=_dev_cases())
-        # A list-form `drive.step` is a one-call node's, so `drive_violations` would refuse
-        # this loop IR; the row is about the render, and asks no kind.
-        ctx = self.context(_self_test_ir(list_form=True), runner_seed_name="x_runner.f90",
-                           render_dev_runner=render, spec_kind=None)
-        out = self.self_test(ctx)
-        self.assertTrue(out["ok"], out)
-        (ir,) = rendered
-        self.assertEqual(ir["drive"]["step"][0]["cases"], ["m0", "m0_cont", "d0"])
-        public, dev = self.builds
-        self.assertEqual(public["texts"]["x_runner.f90"], _SEEDS["x_runner.f90"])
-        self.assertEqual(dev["texts"]["x_runner.f90"], "the development runner\n")
-
     def test_an_ir_with_no_public_case_needs_development_cases(self) -> None:
         ir = _self_test_ir()
         ir["case"]["test_case_set"] = []

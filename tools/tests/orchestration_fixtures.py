@@ -253,7 +253,8 @@ def stamp_derivation(
 
     if spec_ref is None:
         spec_ref = DerivationResolver(repo_root).spec_ref(node_key) or spec_ref_of(node_key)
-    if step == "test_contract" and interface_ref is None:
+    if step in ("test_contract", "generate") and interface_ref is None:
+        # A default-shape generate is keyed on the interface too (issue #816 W-2c).
         interface_ref = certified_interface_ref(repo_root, node_key, spec_ref=spec_ref)
     record = phase_derivation(
         repo_root, node_key=node_key, step=step,
@@ -458,7 +459,9 @@ def certify_node(
     refs = {"safe": safe, "ir_id": ir_id, "ir_ref": ir_ref,
             "ir_meta": f"{ir_ref}/ir_meta.json", **interface}
     if stamp:
-        write_dependency_graph_sidecar(repo_root, node_key, ir_ref)
+        graph = write_dependency_graph_sidecar(repo_root, node_key, ir_ref)
+        # The Compile output holds the same graph: a default-shape generate reads it there.
+        _write_json(repo_root / interface["interface_ref"] / "dependency_graph.json", graph)
     _stamp("test_contract", refs["ir_meta"], interface_ref=interface.get("interface_ref"))
     if idx == 1:
         return refs
@@ -488,7 +491,8 @@ def certify_node(
     refs |= {"pipeline_id": pipeline_id, "pipeline_ref": pipe_ref, "source_id": source_id,
              "source_meta": f"{pipe_ref}/source/{source_id}/source_meta.json",
              "model_ref": model_ref}
-    _stamp("generate", refs["source_meta"], ir_ref=ir_ref)
+    _stamp("generate", refs["source_meta"], ir_ref=ir_ref,
+           interface_ref=interface.get("interface_ref"))
     if idx == 2:
         return refs
 

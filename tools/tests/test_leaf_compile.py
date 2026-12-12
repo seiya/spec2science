@@ -989,7 +989,8 @@ class PureCompileProducerTests(_Fixture):
         # One launch: the leaf authored the whole IR in its tree.
         self.assertEqual(gmeta["attempts"], 1)
         self.assertEqual(meta["attempt_count"], 1)
-        self.assertEqual(gmeta["prompt_contract_version"], ort.LEAF_PROMPT_CONTRACT_VERSION)
+        from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
+        self.assertEqual(gmeta["prompt_contract_version"], LEAF_PROMPT_CONTRACT_VERSION)
         self.assertEqual(gmeta["leaf_mode"], "workshop")
 
     def test_the_pending_status_is_not_read_as_a_certified_dependency(self) -> None:
@@ -1319,15 +1320,6 @@ class PureCompileSpecValueTests(_Fixture):
         self.assertEqual(
             _finalized(c)[-1]["result_summary"],
             f"workshop_test_contract_fail: {wc.TEST_CONTRACT_DECLARED_FAIL}: {reason}")
-
-    def test_the_producer_carries_no_exemplar(self) -> None:
-        """`wants_exemplar=False`. `_resolve_exemplar` reads an IR that does not exist yet at
-        `test_contract.generate` time, and `build_launch_request` attaches an exemplar only to
-        `(generate, generate)` — so the request is where the property is observable."""
-        c = self.conductor(_envelope(_doc()))
-        c.run_substep(self.refs, "test_contract", "generate")
-        req = [cap["--request-json"] for s, cap in c.calls if s == "record-launch"][0]
-        self.assertNotIn("exemplar", req)
 
 
 class PureCompileReviewerSpecValueTests(_Fixture):

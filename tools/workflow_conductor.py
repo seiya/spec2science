@@ -44,7 +44,7 @@ import time
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from collections.abc import Callable, Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, ClassVar, NamedTuple
@@ -1580,7 +1580,6 @@ def build_launch_request(
     repair: dict[str, str] | None = None,
     resolved_dependencies: tuple[dict[str, str], ...] = (),
     dependency_surface: tuple[dict[str, Any], ...] = (),
-    exemplar: dict[str, Any] | None = None,
     warm_resume: bool = False,
     pure_leaf: bool = False,
     pure_context: dict[str, str] | None = None,
@@ -1589,7 +1588,6 @@ def build_launch_request(
     pure_parallel: str = "",
     workshop_lineage_id: str | None = None,
     workshop_provider: str | None = None,
-    host_measure: bool = False,
 ) -> dict[str, Any]:
     """Construct the record-launch --request-json payload for one substep.
 
@@ -1614,9 +1612,6 @@ def build_launch_request(
     oracle_check says the node declares an oracle for the target's language (validate.execute
     only, issue #680), so execute delivers `oracle_check.json`. A record, like
     `quality_check.json`: `phase_required_outputs` does not list it.
-    host_measure says the `generate.generate` attempt is the host's re-measurement of an
-    earlier output (issue #788 §1 PR-3, `Conductor._host_remeasure_turn`): it runs in-process
-    with no leaf, so it is recorded as a deterministic launch that writes nothing.
     """
     spec = refs.spec_path
     role = child_agent_role(step)
@@ -1639,8 +1634,7 @@ def build_launch_request(
     # while its diagnostician is not. (A request that is both is refused by the pure
     # validator, which is where the omission showed up.)
     deterministic = not diagnose and (
-        (host_measure and step == "generate" and substep == "generate")
-        or step in ("compile", "build")
+        step in ("compile", "build")
         or (step == "validate" and substep in SUBSTEPS["validate"])
         or (step == "generate" and substep == "gate")
         or (step == "test_contract" and substep == "static"))
@@ -1717,14 +1711,6 @@ def build_launch_request(
                 f"{src}/gate_meta.json",
                 f"{src}/source_meta.json",
                 f"{src}/src/command_log.jsonl",
-            ]
-        elif deterministic:
-            # The host's re-measurement (`host_measure`): a deterministic row publishes what
-            # it produces (`_validate_terminal_run_payload` refuses an empty pass row that is
-            # not host-rendered), and what an accepted re-measurement produces is the bundle.
-            req["allowed_output_paths"] = [
-                f"{src}/codegen_bundle.json",
-                f"{src}/bundle_meta.json",
             ]
     elif step == "source_review":
         req["source_id"] = refs.source_id
@@ -1832,13 +1818,6 @@ def build_launch_request(
     # `dependency_surface.json` file itself (`dependency_surface_document`), not through this.
     if dependency_surface and step == "test_contract" and substep == "generate":
         req["dependency_surface"] = list(dependency_surface)
-    # R5: a conductor-resolved certified sibling exemplar, injected ONLY for the sole authoring
-    # leaf (generate.generate). Prior art to raise first-attempt pass rate; the `<exemplar>`
-    # renderer drops it for any other (step, substep). Not attached to warm-resume slim prompts
-    # (the resumed leaf already saw it) — build_launch_request's slim branch below empties the
-    # must-read but the slim renderer never reads `exemplar`, so it is naturally absent there.
-    if exemplar and step == "generate" and substep == "generate":
-        req["exemplar"] = exemplar
     req.update(rep)
     # Slim warm-resume repair turn: when the conductor has decided the producer session is
     # resumable (warm_resume) AND this is a reuse repair carrying findings, mark the request
@@ -3434,9 +3413,9 @@ _LEAF_INFRA_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # The plain-English forms are load-bearing, not decoration: the CLI often renders a 4xx with no
     # status code at all (`API Error: prompt is too long: 235000 tokens > 200000 maximum`), and
     # without them the `^api error` catch-all below would take it and RETRY it. `prompt is too
-    # long` is the second failure this repo can inflict on itself — the conductor injects the R5
-    # exemplar, the dependency facts and the must-read docs into a cold generate prompt, and an
-    # oversized prompt reproduces byte-for-byte on every re-launch.
+    # long` is the second failure this repo can inflict on itself — the conductor places the
+    # dependency facts and the documents of a cold launch's contract, and an oversized prompt
+    # reproduces byte-for-byte on every re-launch.
     ("llm_client_error", re.compile(
         rf"{_API_STATUS_CONTEXT}\b4(?!08\b|29\b)\d\d\b"
         r"|\binvalid_request_error\b|\bauthentication_error\b|\bpermission_error\b"
@@ -4074,9 +4053,6 @@ class Conductor:
     #: submission check to the `bundle_meta.json` it writes (issue #788 §1).
     _self_test_accepted: dict[str, dict[str, Any]] = field(
         default_factory=dict, init=False, repr=False)
-    #: The earlier output a `generate` attempt started from by re-measuring it, by node, for
-    #: the `bundle_meta.json` it writes (issue #788 §1 PR-3).
-    _remeasured_from: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.llm_config is None:
@@ -5546,8 +5522,7 @@ class Conductor:
             # A deterministic substep is recorded through `record_launch` like any other, but
             # it runs IN-PROCESS (`_run_deterministic_substep`) and spawns no CLI at all.
             # Describing it with the argv a leaf WOULD have had is the very thing this field
-            # exists to prevent — a record of a launch that did not happen. The request's own stamp too: the host's re-measurement of a Generate output is a
-            # `generate.generate` attempt with no leaf (`host_measure`, issue #788 §1 PR-3).
+            # exists to prevent — a record of a launch that did not happen.
             return {}
         # `session_id=child_arid` because the claude argv carries it (`--session-id`), and this
         # field records the surface of the launch that HAPPENED: re-deriving it with the id
@@ -5879,9 +5854,6 @@ class Conductor:
         exactly one `infrastructure` direct dependency in the IR; the harness is the target's
         now, so no dependency count enters it. Single source of truth for the live render call
         (`_runner_text`) and what reads its answer, so they cannot disagree."""
-        ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
-        if not isinstance(ir, dict):
-            return False
         tc = self._read_toolchain(refs)
         language = tc["language"]
         # The runner is BUILT by the host-authored control file and RENDERED by the host's
@@ -5891,14 +5863,14 @@ class Conductor:
             return False
         if not backend_registry.provides("language", language, "runner_render"):
             return False
-        # A physics kind the IR states (`M3C_SPEC_KINDS`). An IR stating none, or another kind,
-        # declines — the fail-safe the dependency count used to give; the pure producer's
-        # document is refused unless `meta.spec_kind` is the node's own kind
-        # (`_leaf_ir_document_violations`), so no certified IR reaches here without one. The
-        # validator's twin (`validate_pipeline_semantics._m3c_language`) asks the same.
+        # A physics kind (`M3C_SPEC_KINDS`), read off the node key as `_bundle_shape` reads
+        # `infrastructure` (issue #816 W-2c: a Generate reads no IR, and the kind is no
+        # document's to state). The IR's `meta.spec_kind` equals it on every certified IR —
+        # the producer's document is refused otherwise (`_leaf_ir_document_violations`) —
+        # so the validator's twin (`validate_pipeline_semantics._m3c_language`), which asks
+        # the IR, answers the same.
         from tools.spec_input_gates import M3C_SPEC_KINDS
-        meta = ir.get("meta") if isinstance(ir.get("meta"), dict) else {}
-        return str(meta.get("spec_kind") or "").strip() in M3C_SPEC_KINDS
+        return refs.node_key.split("/", 1)[0].strip() in M3C_SPEC_KINDS
 
     def _shape_for_spec(self, refs: NodeRefs, phase: str) -> str | None:
         """`_bundle_shape` for the phase that has one, None otherwise.
@@ -5993,6 +5965,12 @@ class Conductor:
         """The node's certified IR, as the host renders and evaluates from it."""
         return _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
 
+    def _node_interface(self, refs: NodeRefs) -> Any:
+        """The node's certified interface (`<interface_ref>/interface.yaml`): what a Generate
+        reads of the node in place of the IR (issue #816 W-2c). Its `meta`, `dependency` and
+        `public_api` are the ones `merge_ir` gives the IR."""
+        return _read_yaml(self.repo_root / refs.interface_ref / "interface.yaml") or {}
+
     def _runner_text(self, refs: NodeRefs, ir: Any) -> str:
         """The driver of an M3c node (see `_conductor_authors_runner`), rendered from `ir` — the
         node's IR, or the IR a private-suite scoring runs with (issue #788 §2: its cases added) —
@@ -6024,7 +6002,7 @@ class Conductor:
         # sidecar and the same target. What stays here is this caller's own policy: the L6
         # guard below.
         closure = pipeline_closure_nodes(
-            self.repo_root, refs.ir_ref, refs.node_key, self.target)
+            self.repo_root, refs.interface_ref, refs.node_key, self.target)
         # L6 guard: the Model B staged source basename (the target language's
         # `model_basename(<spec_id>)`), its object rule in the control file, and the module
         # the dep's generated source publishes are all keyed on the bare spec_id
@@ -6156,32 +6134,20 @@ class Conductor:
         return harness_node_key_for(self.repo_root, node_key, self.target)
 
     def _build_leaf_context(self, refs: NodeRefs) -> dict[str, str]:
-        """Assemble the closed context a pure `generate.generate` leaf sees, each value a plain
-        string the renderer data-fences. All data is host-resolved from disk here (the leaf has
-        no filesystem): the harness capability manifest (A6), the target profile
-        (`_leaf_target_profile_document`), the lowered IR, the node's `controlled_spec.md`, the
-        tests, and the host-rendered runner.
+        """Assemble the closed context a `generate.generate` leaf of the default shape sees, each
+        value a plain string seeded as a file of its tree: the harness capability manifest (A6),
+        the target profile (`_leaf_target_profile_document`), the node's interface
+        (`<interface_ref>/interface.yaml`, byte-exact) and its `controlled_spec.md`.
 
         Per phase_02 §2-1 the producer reads controlled_spec.md as the authority for the
-        algorithm — what is computed, its guards and refusals included — and the IR for the
-        calling interface, the cases and the I/O contract (issue #724 change 1). History: a pure-5
-        interim carve-out once inlined controlled_spec.md here; it was removed at pure-10, when
-        the IR was made the sole algorithm carrier behind the lowering rule and the
-        `Compile.static` local-op lowering presence floor. #724 measured that an IR-only
-        producer and an IR-relative review let a guard-ordering defect through and rejected most
-        correct sources, and reversed the removal; the IR's `algorithm` section, the rule and the
-        floor then left with issue #737.
-
-        The runner is injected VERBATIM (no interface extraction): it is the consumer of the
-        operations the leaf must publish. Injecting the rendered artifact rather than a distilled
-        restatement keeps what the driver calls (which names it imports, with which actuals) exact
-        by construction."""
+        algorithm — what is computed, its guards and refusals included — and the interface for
+        the calling surface. It reads neither the test contract nor tests.md, and is shown no
+        driver (issue #816 W-2c, Design Policy 1): the source is judged by tests derived without
+        sight of it, and a generator that holds them can write to them. The history of the
+        controlled_spec.md read is issue #724 change 1 (an IR-only producer let a
+        guard-ordering defect through)."""
         from tools.codegen_bundle import harness_capability_manifest_document_for
         from tools.target_profile import harness_capabilities
-        ir_text = self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir")
-        controlled_spec_text = self._leaf_node_document(
-            f"{refs.spec_path}/controlled_spec.md", "controlled_spec")
-        tests_text = self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests")
         return {
             "harness_capabilities": json.dumps(
                 harness_capability_manifest_document_for(
@@ -6189,12 +6155,10 @@ class Conductor:
                     harness_capabilities(self.target)),
                 indent=2, ensure_ascii=False),
             "target_profile": self._leaf_target_profile_document(),
-            "ir_document": ir_text,
-            "controlled_spec_document": controlled_spec_text,
-            "tests_document": tests_text,
-            # A render that raises is a fail_closed transport outcome, as the reads above are
-            # (the caller's `pure_context_assembly_failed`).
-            "runner_document": self._runner_text(refs, self._node_ir(refs)),
+            "interface_document": self._leaf_node_document(
+                f"{refs.interface_ref}/interface.yaml", "interface"),
+            "controlled_spec_document": self._leaf_node_document(
+                f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
         }
 
     def _leaf_target_profile_document(self) -> str:
@@ -6314,7 +6278,7 @@ class Conductor:
         so the contract a wrapper's `derive` reports against is the one the hand-off applies."""
         from tools.codegen_bundle import published_operations_from_ir
         from tools.target_profile import harness_capabilities
-        ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
+        interface = self._node_interface(refs)
         # Capability negotiation against the set the run's target implies for its harness
         # (issue #690), the same set the manifest the leaf is SHOWN lists — so a capability the
         # context advertises is always one this layer accepts. The harness is resolved by the
@@ -6327,7 +6291,7 @@ class Conductor:
             "language": self._read_toolchain(refs)["language"],
             "runner_basename": self._runner_basename(refs),
             "harness_provided": provided, "harness_label": harness_nk,
-            "ir_published_operations": published_operations_from_ir(ir),
+            "ir_published_operations": published_operations_from_ir(interface),
         }
 
     def _build_leaf_bundle_graph(self, refs: NodeRefs, doc: Any) -> dict[str, Any]:
@@ -6339,9 +6303,11 @@ class Conductor:
         from tools.codegen_bundle import derive_build_graph
         return derive_build_graph(doc, **self._leaf_bundle_graph_inputs(refs))
 
-    def _leaf_bundle_graph_inputs(self, refs: NodeRefs) -> dict[str, Any]:
+    def _leaf_bundle_graph_inputs(self, refs: NodeRefs, *, glue: bool = True) -> dict[str, Any]:
         """The host-owned keyword arguments of `derive_build_graph` for this node (everything
-        but the document), for the reason `_leaf_bundle_violation_inputs` gives."""
+        but the document), for the reason `_leaf_bundle_violation_inputs` gives. `glue=False`
+        leaves the host's driver out: a default-shape generator's graph (issue #816 W-2c),
+        whose compile links nothing, so no driver is compiled against its bundle before Build."""
         from tools.validate_pipeline_semantics import _read_dependency_graph_sidecar
         tc = self._read_toolchain(refs)
         toolchain = {
@@ -6353,7 +6319,7 @@ class Conductor:
         closure_nodes = self._dependency_closure_nodes(refs)
         # Dependency edges from the conductor-authored sidecar, so a staged dep depending on an
         # absorbed member is rejected (a v1 single-node unit has none, but the check is honest).
-        sidecar = _read_dependency_graph_sidecar(self.repo_root, refs.ir_ref) or {}
+        sidecar = _read_dependency_graph_sidecar(self.repo_root, refs.interface_ref) or {}
         edges: dict[str, list[str]] = {}
         for entry in sidecar.get("all_nodes") or []:
             edges[entry["node_key"]] = [d.get("node_key") if isinstance(d, dict) else d
@@ -6363,7 +6329,7 @@ class Conductor:
         # that decides the render (`_conductor_authors_runner`), so the graph can never declare
         # a glue object the host does not write, nor omit one it does.
         host_glue = ((self._runner_basename(refs),)
-                     if self._conductor_authors_runner(refs) else ())
+                     if glue and self._conductor_authors_runner(refs) else ())
         return {"dependency_closure": tuple(closure_nodes), "toolchain": toolchain,
                 "host_glue_sources": host_glue, "dependency_edges": edges or None}
 
@@ -6378,17 +6344,18 @@ class Conductor:
         render, inputs = self._control_file_render_inputs(refs)
         return render(graph=graph, **inputs)
 
-    def _control_file_render_inputs(self, refs: NodeRefs) -> tuple[Callable[..., str],
-                                                                    dict[str, Any]]:
+    def _control_file_render_inputs(self, refs: NodeRefs, *, cases: bool = True,
+                                    ) -> tuple[Callable[..., str], dict[str, Any]]:
         """`(render_from_graph, its host-owned keyword arguments)` for this node: everything
         the control file says but the graph, for the reason `_leaf_bundle_violation_inputs`
-        gives."""
+        gives. `cases=False` names no case (a default-shape generator's control file, issue
+        #816 W-2c: the case ids are the test contract's, which that leaf does not read)."""
         tc = self._read_toolchain(refs)
         return self._control_file_module(tc["build_system"]).render_from_graph, {
             "rules": self._control_file_rules(tc, self._target_architecture()),
             "compiler": build_compiler(tc),
             "bin_name": self._resolve_exe_name(refs),
-            "cases_default": " ".join(self.read_base_case_ids(refs)),
+            "cases_default": " ".join(self.read_base_case_ids(refs)) if cases else "",
             "capture_dirs": self._run_raw_dirs(refs),
         }
 
@@ -6503,8 +6470,8 @@ class Conductor:
         if module is None:
             return None
         spec_id = spec_id_of(refs.node_key)
-        ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
-        public_api = ir.get("public_api") if isinstance(ir, dict) else None
+        interface = self._node_interface(refs)
+        public_api = interface.get("public_api") if isinstance(interface, dict) else None
         text = module.render(spec_id, public_api if isinstance(public_api, dict) else {},
                              spec_kind=refs.node_key.partition("/")[0].strip())
         return module.basename(spec_id), text
@@ -6556,23 +6523,10 @@ class Conductor:
         # The self-test the accepted bundle was checked against (issue #788 §1), or why the
         # target is not self-tested; a failed substep records none.
         accepted = self._self_test_accepted.pop(refs.node_key, None)
-        remeasured = self._remeasured_from.pop(refs.node_key, None)
         path = self.repo_root / refs.source_dir() / "bundle_meta.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         if result == "pass" and accepted is not None:
-            accepted = dict(accepted)
-            dev_text = accepted.pop("dev_cases_text", None)
             meta["self_test"] = accepted
-            if dev_text is not None:
-                # Beside the bundle, not of it: no deliverable, so not in the output hash. A
-                # later re-measurement of this output runs these cases again
-                # (`_generate_remeasure_prior`).
-                from tools.self_test import DEV_CASES_NAME
-                (path.parent / DEV_CASES_NAME).write_text(dev_text, encoding="utf-8")
-        if result == "pass" and remeasured is not None:
-            # The earlier output this one re-measured and accepted without a producer launch,
-            # or repaired from (issue #788 §1 PR-3).
-            meta["remeasured_from"] = remeasured
         path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     # --- Z1 pure-function IR producer / reviewer (issue #168) -----------------
@@ -6816,7 +6770,7 @@ class Conductor:
     #: lowering knobs until R4-a PR-3 (issue #284). `algorithm` restated the `Controlled Spec`'s
     #: algorithm until issue #737; `Generate` reads it from `controlled_spec.md`, and no gate or
     #: reader of the IR is left for the section. The refusal is repair guidance for the change,
-    #: not a defense: a producer that writes the section from an earlier exemplar gains nothing
+    #: not a defense: a producer that writes the section from an earlier IR gains nothing
     #: toward done by it, and the refusal points it at the deletion in one warm repair rather
     #: than leaving an unchecked restatement in the document `generate.generate` is seeded
     #: whole (the same text under another key is an unknown key and passes).
@@ -7141,8 +7095,6 @@ class Conductor:
         accept_noun: str
         #: The transport fail_closed reason a host write after the window raises under.
         host_write_failed_reason: str
-        #: A certified sibling exemplar is resolved and attached only where a template renders it.
-        wants_exemplar: bool
         #: refs -> `runner_host_authored` for the launch request. The request's stamp HAD a
         #: reader (deleted in Z4, issue #171), so it must carry the node's real value, not the
         #: shape the phase happened to have when it went pure.
@@ -7182,6 +7134,9 @@ class Conductor:
         #: (refs, paths) -> the staged closure's basenames, or None for a lineage that stages
         #: none.
         workshop_stage_closure: Callable[..., tuple[str, ...]] | None = None
+        #: The tree directories the host places and owns (reserved as `<name>/`, never
+        #: snapshotted): `deps/` on a default-shape `generate` lineage (issue #816 W-2c).
+        workshop_reserved_dirs: tuple[str, ...] = ()
         #: context key -> (document text -> {tree name: text}): a context document seeded as
         #: SEVERAL files rather than one (the reviewer's bundle under review). Empty here.
         workshop_seed_expanders: Mapping[str, Callable[[str], dict[str, str]]] = (
@@ -7241,6 +7196,7 @@ class Conductor:
         workshop_assemble: Callable[..., Any] | None = None
         workshop_freeze_context: Callable[..., Any] | None = None
         workshop_stage_closure: Callable[..., tuple[str, ...]] | None = None
+        workshop_reserved_dirs: tuple[str, ...] = ()
 
     def _leaf_producer_spec(self, phase: str,
                             shape: str | None = None) -> "Conductor._LeafProducerSpec":
@@ -7267,7 +7223,6 @@ class Conductor:
                 attempt_failed_event="pure_ir_document_attempt_failed",
                 accept_noun="IR",
                 host_write_failed_reason="pure_test_contract_host_write_failed",
-                wants_exemplar=False,
                 runner_host_authored=_runner_host_authored_m3c,
                 declared_fail=self._leaf_ir_declared_fail,
                 write_declared_fail=self._write_declared_compile_fail,
@@ -7281,9 +7236,7 @@ class Conductor:
             )
         if shape == "harness":
             # The harness self-test: the leaf authors the model AND the executable entry, so it
-            # is shown the runner-output contract in place of the host-rendered runner, and no
-            # sibling exemplar is resolved (a harness has no family sibling, and
-            # `_resolve_exemplar_source` excludes the node itself — see `_build_exemplar`).
+            # is shown the runner-output contract in place of the host-rendered runner.
             return self._LeafProducerSpec(
                 build_context=self._build_leaf_harness_context,
                 violations=self._leaf_bundle_violations,
@@ -7297,7 +7250,6 @@ class Conductor:
                 attempt_failed_event="pure_bundle_attempt_failed",
                 accept_noun="bundle",
                 host_write_failed_reason="pure_host_write_failed",
-                wants_exemplar=False,
                 runner_host_authored=self._node_runner_host_authored,
                 pure_shape="harness",
                 workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME, DEV_CASES_NAME),
@@ -7322,16 +7274,15 @@ class Conductor:
             attempt_failed_event="pure_bundle_attempt_failed",
             accept_noun="bundle",
             host_write_failed_reason="pure_host_write_failed",
-            wants_exemplar=True,
             runner_host_authored=_runner_host_authored_m3c,
-            workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME, DEV_CASES_NAME),
+            workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME,),
             workshop_document_seeds=self._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["generate"],
             workshop_seeds_host_sources=True,
             workshop_control_file=True,
             workshop_assemble=workshop_tree.assemble_bundle_document,
             workshop_freeze_context=self._freeze_wrapper_context,
             workshop_stage_closure=self._stage_workshop_closure,
-            submission_gate=self._self_test_submission,
+            workshop_reserved_dirs=(workshop_tree.DEPENDENCY_ARTIFACTS_DIR,),
         )
 
     def _self_test_submission(self, refs: NodeRefs, document: dict[str, Any],
@@ -7369,131 +7320,8 @@ class Conductor:
         row = self_test.last_row(paths.record_dir) or {}
         self._self_test_accepted[refs.node_key] = {
             "applied": True, "self_test_id": row.get("self_test_id"),
-            "lineage_id": paths.lineage_id, "inputs": inputs,
-            # Not a member of the meta: `_write_bundle_meta` writes it beside the bundle, where
-            # a later re-measurement (`_generate_remeasure_prior`) reads it back.
-            "dev_cases_text": dev_text}
+            "lineage_id": paths.lineage_id, "inputs": inputs}
         return None
-
-    #: Where `_generate_remeasure_prior` expands an earlier output for the lineage that
-    #: re-measures it: `<orchestration>/remeasure/<node safe>/<source_id>/snapshot`.
-    _REMEASURE_DIR = "remeasure"
-
-    class _RemeasurePrior(NamedTuple):
-        """An earlier Generate output, expanded as a lineage snapshot (`snapshot`: the manifest,
-        the bundle files and its `dev_cases.yaml`), and the certifying meta it came from: what
-        `_open_workshop_lineage` seeds the re-measuring lineage with, as it seeds a cold reuse
-        from an ended lineage's snapshot."""
-
-        snapshot: Path
-        meta_ref: str
-
-    def _generate_remeasure_prior(self, refs: NodeRefs, phase: str, substep: str | None,
-                                  repair: dict[str, str] | None,
-                                  spec: "Conductor._LeafProducerSpec"
-                                  ) -> "Conductor._RemeasurePrior | None":
-        """The earlier output a fresh `generate.generate` attempt re-measures instead of
-        launching the producer (issue #788 §1 PR-3), or None.
-
-        Only a fresh attempt asks — no repair carried (a repair is about the output this run
-        produced), the phase not forced by `--rederive`, a self-tested spec — and the answer is
-        `generate_remeasure_candidate`'s: a certified output whose derivation differs from this
-        attempt's (`_phase_derivations`, computed at phase start) in the dependencies'
-        implementations alone. Its `codegen_bundle.json` is expanded back into the producer's
-        tree form (`workshop_tree.expand_bundle_document`) beside the `dev_cases.yaml` its
-        acceptance kept. A bundle that does not expand is no candidate: the attempt launches the
-        producer as it would have."""
-        from tools.orchestration_runtime import generate_remeasure_candidate
-        from tools.self_test import DEV_CASES_NAME
-        from tools.workshop_tree import expand_bundle_document, read_regular_file_under
-        if (phase != "generate" or substep != "generate" or repair
-                or phase in self.rederive or spec.submission_gate is None):
-            return None
-        derivation = self._phase_derivations.get((refs.node_key, phase))
-        if derivation is None:
-            return None
-        meta_ref = generate_remeasure_candidate(
-            self.repo_root, node_key=refs.node_key, target_id=self.target.target_id,
-            derivation=derivation)
-        if meta_ref is None:
-            return None
-        stage = (self.repo_root / meta_ref).parent
-        try:
-            files = expand_bundle_document(json.loads(
-                (stage / "codegen_bundle.json").read_text(encoding="utf-8")))
-        except (OSError, ValueError) as exc:
-            self.emit("generate_remeasure_unavailable", node_key=refs.node_key,
-                      source=meta_ref, detail=str(exc)[:200])
-            return None
-        raw, _why = read_regular_file_under(stage, PurePosixPath(DEV_CASES_NAME))
-        if raw is not None:
-            files[DEV_CASES_NAME] = raw.decode("utf-8", errors="replace")
-        snapshot = (self.repo_root / "workspace" / "orchestrations" / self.orchestration_id
-                    / self._REMEASURE_DIR / refs.safe / str(refs.source_id) / "snapshot")
-        if snapshot.exists():
-            shutil.rmtree(snapshot)
-        for name, text in files.items():
-            (snapshot / name).parent.mkdir(parents=True, exist_ok=True)
-            (snapshot / name).write_text(text, encoding="utf-8")
-        return self._RemeasurePrior(snapshot=snapshot, meta_ref=meta_ref)
-
-    def _host_remeasure_turn(self, refs: NodeRefs, request: dict[str, Any], entry: Any,
-                             lineage: "Conductor._WorkshopLineage", *, child_arid: str,
-                             spec: "Conductor._LeafProducerSpec", record_entry: Any,
-                             ) -> tuple["Conductor._WorkshopTurn", dict[str, Any]]:
-        """The host's re-measurement of an earlier output (issue #788 §1 PR-3): one attempt of
-        the producer loop with no leaf. The lineage's tree holds the current seeds and the
-        earlier bundle (`_generate_remeasure_prior`); the host freezes the wrapper context a
-        leaf's launch would, records the attempt as a deterministic launch (`host_measure`),
-        runs `self_test` on the tree in this process (`workshop_wrapper.run_wrapper_op`: the
-        record row the submission check reads is written as a leaf's call writes it), and
-        snapshots the tree. Returns the turn, read by the loop like a leaf's, and the
-        operation's result. Raises `WorkshopSetupFailed` when the context cannot be frozen."""
-        from tools import workshop_wrapper
-        from tools.workshop_tree import snapshot_tree
-        assert spec.workshop_freeze_context is not None
-        paths = lineage.paths
-        try:
-            ctx = spec.workshop_freeze_context(
-                refs, paths, agent_run_id=child_arid, seed_names=lineage.seed_names,
-                reserved_names=lineage.reserved, closure_file_names=lineage.closure_file_names,
-                max_wrapper_calls=int(entry.max_wrapper_calls),
-                lineage_deadline=lineage.deadline, seed_texts=lineage.seeds)
-        except Exception as exc:  # noqa: BLE001 — a host precondition, before any launch
-            raise WorkshopSetupFailed(f"{type(exc).__name__}: {exc}") from exc
-        # Recorded under `record_entry`, the entry a deterministic substep is (`defaults`, as
-        # `run_substep` resolves `generate.gate`), because no leaf runs here. `entry` bounds the wrapper context, as a leaf's launch would.
-        from tools.workshop_tree import read_lineage_record
-        # Read before the launch is recorded, as a leaf's turn reads it.
-        calls_before = int(read_lineage_record(paths).get("wrapper_calls_used") or 0)
-        self.record_launch(child_arid, request, record_entry)
-        started = time.monotonic()
-        # Through the wrapper's own entry point, as a leaf's call is: it holds the lineage's
-        # lock, writes the same record row and returns a failure as a result ("never raises").
-        outcome = workshop_wrapper.run_wrapper_op(ctx, "self_test")
-        snapshot_tree(paths, lineage.host_placed)
-        proc = ProcResult(0, json.dumps(outcome, ensure_ascii=False), "")
-        self._persist_leaf_output(child_arid, proc, prefix="deterministic")
-        self.emit("generate_remeasured", node_key=refs.node_key, agent_run_id=child_arid,
-                  lineage_id=paths.lineage_id, ok=bool(outcome.get("ok")))
-        return self._WorkshopTurn(
-            proc, None, None, None,
-            _leaf_usage_row(proc, record_entry, deterministic=True),
-            # The wrapper calls the lineage record counted for it, as for a leaf's turn.
-            started, None, False,
-            int(read_lineage_record(paths).get("wrapper_calls_used") or 0) - calls_before,
-            None,
-            leaf_wall_s=round(time.monotonic() - started, 3), wrapper_context=ctx), outcome
-
-    @staticmethod
-    def _remeasure_findings(meta_ref: str, outcome: Mapping[str, Any]) -> str:
-        """The repair findings of a re-measurement that failed: what the tree holds, why it was
-        measured again, and the operation's result as the leaf's own call would return it."""
-        return (f"Your tree holds the bundle certified earlier at {meta_ref}. The dependencies "
-                "it builds against have been re-derived since, and the host's self_test of the "
-                "bundle against them did not return ok. Repair the bundle so that self_test "
-                "returns ok on the tree you submit. The self_test result:\n"
-                + json.dumps(dict(outcome), ensure_ascii=False, indent=1))
 
     def _write_leaf_bundle_artifacts_from_doc(self, refs: NodeRefs, doc: dict[str, Any], *,
                                               attempts: int) -> None:
@@ -7514,16 +7342,18 @@ class Conductor:
     # only "parse one reply" with "assemble the snapshot".
 
     #: The tree name each `pure_context` document is seeded under, by phase (the producer
-    #: spec's `workshop_document_seeds`). `runner_document` has none: the runner is in the
-    #: node's `src/` and is seeded from there under its own name.
+    #: spec's `workshop_document_seeds`).
     _WORKSHOP_DOCUMENT_SEEDS_BY_PHASE: ClassVar[dict[str, Mapping[str, str]]] = {
         "generate": MappingProxyType({
             "harness_capabilities": "harness_capabilities.json",
             "target_profile": "target_profile.json",
+            # The harness producer alone carries these two keys.
             "ir_document": "spec.ir.yaml",
-            # The default shape's producer alone carries this key (issue #724 change 1).
-            "controlled_spec_document": "controlled_spec.md",
             "tests_document": "tests.md",
+            # The default shape's producer alone carries these two (issue #724 change 1; issue
+            # #816 W-2c).
+            "controlled_spec_document": "controlled_spec.md",
+            "interface_document": "interface.yaml",
             # The harness producer alone carries this key (`_build_leaf_harness_context`).
             "controlled_spec_sections_document": "controlled_spec_sections.md",
             "runner_output_contract_document": "runner_output_contract.md",
@@ -7544,7 +7374,6 @@ class Conductor:
     }
     #: The host-composed orientation the pure template splices in, seeded as files.
     _WORKSHOP_DEPENDENCIES_SEED: ClassVar[str] = "DEPENDENCIES.md"
-    _WORKSHOP_EXEMPLAR_SEED: ClassVar[str] = "EXEMPLAR.md"
     #: The rendered launch prompt of the lineage's latest COLD launch, so the leaf can re-read
     #: its contract after the CLI compacts the conversation. Written after `record_launch`
     #: renders it, never re-placed by a warm launch (whose prompt is a repair turn).
@@ -7608,15 +7437,14 @@ class Conductor:
 
         On a lineage whose spec seeds host sources (`generate`): every file the host has placed
         in the node's `src/` at this point (each closure member's
-        interface header — what `run_phase` writes before any generate substep), the rendered
-        driver, and the node's own interface header, which the host gates read beside the bundle
+        interface header — what `run_phase` writes before any generate substep) and the node's
+        own interface header, which the host gates read beside the bundle
         (`Conductor._freeze_wrapper_context`: a wrapper view without one of them disagrees with
         the gate). Then, on every lineage, each document of the pure context under the spec's
         `workshop_document_seeds` — or, for a key the spec EXPANDS (`workshop_seed_expanders`:
         a reviewer's bundle under review, or a reviewer's JSON document laid out one value per
         line), the file(s) it expands into — and the
-        dependency facts and the exemplar the pure template
-        splices in, when there are any. Every seed but the host sources ends in a newline: a
+        dependency facts, when there are any. Every seed but the host sources ends in a newline: a
         non-empty one that lacks it gets one `\n` appended and nothing is stripped (issue #548:
         a context value need not end in one — the pure slicers strip it for the template's
         splice — and a file tool or `wc -l` that counts newline characters misses an
@@ -7625,7 +7453,7 @@ class Conductor:
         read `src/`. Raises `RuntimeError` on a context key with no seed
         name, on a seed named after one of the spec's output files, and on two seeds of one
         name: a host defect, routed like an unassemblable context."""
-        from tools.orchestration_runtime import _build_dependency_facts, _build_exemplar
+        from tools.orchestration_runtime import _build_dependency_facts
         seeds: dict[str, str] = {}
         host_sources: set[str] = set()
         if spec.workshop_seeds_host_sources:
@@ -7635,17 +7463,11 @@ class Conductor:
                     if path.is_symlink() or not path.is_file():
                         continue
                     seeds[path.name] = path.read_text(encoding="utf-8")
-            if self._conductor_authors_runner(refs):
-                seeds[self._runner_basename(refs)] = self._runner_text(
-                    refs, self._node_ir(refs))
             header = self._interface_header_text(refs)
             if header is not None:
                 seeds[header[0]] = header[1]
             host_sources = set(seeds)
         for key, value in pure_context.items():
-            if key == "runner_document":
-                # Seeded above, from the same render.
-                continue
             expand = spec.workshop_seed_expanders.get(key)
             if expand is not None:
                 # One document seeded as the file(s) its expander writes (the reviewer's bundle
@@ -7664,12 +7486,11 @@ class Conductor:
         dependency_facts = "\n\n".join(
             t for t in (_build_dependency_facts(request).strip(),
                         self._external_library_facts(refs)) if t)
-        for name, text in ((self._WORKSHOP_DEPENDENCIES_SEED, dependency_facts),
-                           (self._WORKSHOP_EXEMPLAR_SEED, _build_exemplar(request))):
-            if text.strip():
-                if name in seeds:
-                    raise RuntimeError(f"workshop seeds: two seeds named {name!r}")
-                seeds[name] = text.strip() + "\n"
+        if dependency_facts.strip():
+            name = self._WORKSHOP_DEPENDENCIES_SEED
+            if name in seeds:
+                raise RuntimeError(f"workshop seeds: two seeds named {name!r}")
+            seeds[name] = dependency_facts.strip() + "\n"
         if self._WORKSHOP_CONTRACT_SEED in seeds:
             raise RuntimeError(
                 f"workshop seeds: two seeds named {self._WORKSHOP_CONTRACT_SEED!r}")
@@ -7764,7 +7585,7 @@ class Conductor:
         names = tuple(sorted([*seeds, self._WORKSHOP_CONTRACT_SEED]))
         reserved = reserved_tree_names(
             names, self._control_file_basename(refs) if spec.workshop_control_file else None,
-            spec.workshop_outputs)
+            spec.workshop_outputs, spec.workshop_reserved_dirs)
         return self._WorkshopLineage(
             paths=paths, seeds=dict(seeds), seed_names=names, reserved=reserved,
             host_placed=frozenset(reserved - set(spec.workshop_outputs)),
@@ -8045,7 +7866,7 @@ class Conductor:
         cold decision, the bound check, the supersede rule and the snapshot carry are written
         once. What it holds is three values: the OPEN `lineage` the next launch may resume, the
         `resume_session_id` it resumes, and the ended lineage `prior` whose snapshot seeds the
-        next cold one. Producer-only state — the outer reopen, the exemplar, the declared-fail
+        next cold one. Producer-only state — the outer reopen and the declared-fail
         exit — stays in the producer loop, which hands its reopen result in as the constructor's
         initial three values; a reviewer starts empty and accepts no external lineage or session
         (persona separation: its lineage is its own cold launch's, `_open_workshop_lineage`).
@@ -8153,15 +7974,6 @@ class Conductor:
             end_lineage(self.lineage.paths, "superseded")
             self.prior, self.lineage, self.resume_session_id = None, None, None
 
-        def after_host_measure(self) -> None:
-            """The host's re-measurement failed (`Conductor._host_remeasure_turn`): the producer
-            repairs the measured tree in a NEW lineage seeded from its snapshot, a cold reuse —
-            no session holds the measured lineage's tree to continue warm."""
-            assert self.lineage is not None
-            from tools.workshop_tree import end_lineage
-            end_lineage(self.lineage.paths, "superseded")
-            self.prior, self.lineage, self.resume_session_id = self.lineage.paths, None, None
-
         def after_repair(self, turn: "Conductor._WorkshopTurn", child_arid: str) -> None:
             """A repair turn follows: warm over this lineage while it is open, else (checked by
             `next_launch`) a cold reuse from its snapshot — the document under repair."""
@@ -8176,7 +7988,7 @@ class Conductor:
         def attempt_row(self, turn: "Conductor._WorkshopTurn", warm: bool, child_arid: str,
                         **leading: Any) -> dict[str, Any]:
             """The `per_attempt` row of one workshop launch. `leading` are the loop's own
-            fields, placed after `usage` (the producer's `exemplar_ref`)."""
+            fields, placed after `usage`."""
             assert self.lineage is not None
             return {
                 "agent_run_id": child_arid, "model": turn.model,
@@ -8269,7 +8081,6 @@ class Conductor:
                 self.new_agent_run_id(), "fail", [], 1,
                 ("pure_context_assembly_failed", _leaf_assembly_detail(exc)), 1)
         runner_host_authored = spec.runner_host_authored(refs)
-        exemplar = self._resolve_exemplar(refs) if spec.wants_exemplar else None
         warm_capable = entry.supports(CAP_WARM_RESUME)
         per_attempt: list[dict[str, Any]] = []
         #: The open lineage the next turn resumes, and the session it resumes.
@@ -8279,9 +8090,6 @@ class Conductor:
         prior: Any | None = None
         repair_target: str | None = None
         last_excerpt: str | None = None
-        #: The earlier output a reopened host measurement started from: a repair that
-        #: continues its tree started from that output too.
-        reopened_from: str | None = None
         if repair and str(repair.get("repair_strategy", "")).strip() == "reuse":
             seed = str(repair.get("repair_findings", "")).strip() or None
             target_arid = str(repair.get("repair_target_agent_run_id") or "").strip()
@@ -8298,22 +8106,12 @@ class Conductor:
             if record is not None and is_workshop_request(record):
                 located = self._locate_workshop_lineage(
                     entry, str(record.get("workshop_lineage_id")))
-            elif (record is not None and record.get("deterministic") is True
-                  and record.get("remeasure_lineage_id")):
-                # The host's re-measurement of an earlier output (issue #788 §1 PR-3): no
-                # leaf ran, but its lineage holds the bundle the findings are about.
-                located = self._locate_workshop_lineage(
-                    entry, str(record.get("remeasure_lineage_id")))
             if located is not None and located[1].get("node_key") != refs.node_key:
                 # A lineage is one node's: a record naming another node is not continued, and
                 # its snapshot does not seed this one (PR-2 left this to the loop).
                 located = None
             if located is not None:
                 paths, lineage_record = located
-                if (record is not None and not is_workshop_request(record)
-                        and isinstance(record.get("remeasured_from"), str)):
-                    # The host measurement's lineage, located: this turn continues its tree.
-                    reopened_from = record["remeasured_from"]
                 # The session a warm launch resumes: the target's own id on claude, the thread
                 # its launch emitted on codex (`_session_id_for_child`).
                 target_session = self._session_id_for_child(target_arid, entry)
@@ -8327,7 +8125,7 @@ class Conductor:
                     try:
                         lineage = self._reattach_workshop_lineage(
                             refs, entry, paths, lineage_record, phase, substep,
-                            resolved_dependencies, exemplar, runner_host_authored,
+                            resolved_dependencies, runner_host_authored,
                             pure_context, spec, dependency_surface)
                     except Exception as exc:  # noqa: BLE001 — a host precondition
                         self.emit("workshop_lineage_setup_failed", node_key=refs.node_key,
@@ -8346,19 +8144,6 @@ class Conductor:
             self.emit("workshop_reopen", node_key=refs.node_key, substep=substep or "",
                       target=target_arid, mode=mode,
                       findings_carried=last_excerpt is not None)
-        # A fresh attempt whose key moved by the dependencies' implementations alone starts from
-        # the earlier output rather than from an empty tree (issue #788 §1 PR-3): its first
-        # attempt is the host's re-measurement of it (`_host_remeasure_turn`), and a failing
-        # measurement is repaired by the producer from that tree, as a cold reuse.
-        remeasure: Conductor._RemeasurePrior | None = None
-        self._remeasured_from.pop(refs.node_key, None)
-        if reopened_from is not None:
-            self._remeasured_from[refs.node_key] = reopened_from
-        if lineage is None and prior is None:
-            remeasure = self._generate_remeasure_prior(refs, phase, substep, repair, spec)
-            if remeasure is not None:
-                prior = remeasure
-                self._remeasured_from[refs.node_key] = remeasure.meta_ref
         # The lineage state from here on is the machine's, started from the reopen's answer.
         machine = self._WorkshopLineageMachine(
             self, refs, entry, spec, lineage=lineage, prior=prior,
@@ -8392,10 +8177,6 @@ class Conductor:
                 runner_host_authored=runner_host_authored,
                 repair=repair_payload,
                 resolved_dependencies=resolved_dependencies,
-                # Every attempt's tree holds the exemplar seed (a repair turn's included: the
-                # lineage carries it, or the cold reuse re-seeds it), so every request records
-                # it; no workshop template splices it into the prompt.
-                exemplar=exemplar,
                 warm_resume=warm,
                 pure_leaf=True,
                 pure_shape=spec.pure_shape,
@@ -8418,36 +8199,11 @@ class Conductor:
                         max(1, len(per_attempt)))
             lineage = machine.lineage
             assert lineage is not None
-            measured: dict[str, Any] | None = None
-            #: The entry this attempt is recorded and finalized under: a host measurement is
-            #: a deterministic launch, recorded as `run_substep` records `generate.gate`.
-            record_entry = entry
-            host_request: dict[str, Any] | None = None
-            if remeasure is not None:
-                record_entry = self.entry_for(None, None)
-                host_request = build_launch_request(
-                    refs, step=phase, substep=substep,
-                    orchestration_id=self.orchestration_id,
-                    orchestration_agent_run_id=self.orchestration_agent_run_id,
-                    child_agent_run_id=child_arid, agent_model=record_entry.model,
-                    workflow_mode=self.workflow_mode,
-                    runner_host_authored=runner_host_authored, host_measure=True)
-                # The lineage the measurement ran in, so a later reopen that names this launch
-                # as its repair target continues from that tree (see the reopen above).
-                host_request["remeasure_lineage_id"] = lineage.paths.lineage_id
-                host_request["remeasured_from"] = remeasure.meta_ref
             try:
-                if remeasure is not None:
-                    # The first attempt only; nothing after it re-measures.
-                    assert host_request is not None
-                    turn, measured = self._host_remeasure_turn(
-                        refs, host_request, entry, lineage, child_arid=child_arid, spec=spec,
-                        record_entry=record_entry)
-                else:
-                    turn = self._spawn_workshop_turn(
-                        refs, request, entry, lineage, child_arid=child_arid, phase=phase,
-                        substep=substep, resume_session_id=machine.resume_session_id,
-                        warm=warm, spec=spec)
+                turn = self._spawn_workshop_turn(
+                    refs, request, entry, lineage, child_arid=child_arid, phase=phase,
+                    substep=substep, resume_session_id=machine.resume_session_id,
+                    warm=warm, spec=spec)
             except WorkshopSetupFailed as exc:
                 # Nothing was launched or recorded: a host precondition (a warm lineage's
                 # preparation refused, the wrapper's context could not be frozen, or the launch's
@@ -8474,42 +8230,10 @@ class Conductor:
                 machine.home_gone()
                 continue
             proc = turn.proc
-            # What THIS attempt's tree held: the lineage's exemplar seed, if it has one.
-            attempt_record = machine.attempt_row(
-                turn, warm, child_arid,
-                exemplar_ref=(exemplar.get("source_ref")
-                              if (self._WORKSHOP_EXEMPLAR_SEED in lineage.seeds
-                                  and isinstance(exemplar, dict)) else None))
-            if remeasure is not None:
-                attempt_record["remeasured_from"] = remeasure.meta_ref
+            attempt_record = machine.attempt_row(turn, warm, child_arid)
             per_attempt.append(attempt_record)
             accepted_doc: dict[str, Any] | None = None
             category, findings, assembled, infra_error = machine.assemble(turn)
-            host_fault = False
-            if measured is not None:
-                from tools.workshop_wrapper import CATEGORY_WRAPPER_ERROR
-                host_fault = measured.get("category") == CATEGORY_WRAPPER_ERROR
-            if host_fault:
-                # The measurement itself failed on the host (the wrapper's own error, not the
-                # bundle's result): nothing a repair turn can fix, so it is not sent to the
-                # producer. The substep fails closed like an unfreezable context.
-                assert measured is not None
-                category = "workshop_lineage_setup_failed"
-                findings = str(measured.get("findings") or "")
-                assembled = None
-                infra_error = (category, findings[:200])
-            elif (measured is not None and assembled is not None and not measured.get("ok")
-                    and measured.get("applied") is not False):
-                # The earlier output does not stand on the new dependencies: the producer
-                # repairs it, with the measurement as its findings. A target that is not
-                # self-tested (`applied: false`) re-measures nothing: its earlier bundle goes
-                # through the checks a submission does, and `Generate.gate` compiles it
-                # against the new dependencies.
-                from tools.self_test import SELF_TEST_UNMET
-                assert remeasure is not None
-                category, findings, assembled = (
-                    SELF_TEST_UNMET, self._remeasure_findings(remeasure.meta_ref, measured),
-                    None)
             if assembled is not None:
                 result = spec.violations(refs, assembled)
                 if result is None and spec.submission_gate is not None:
@@ -8555,15 +8279,10 @@ class Conductor:
             else:
                 result_summary = (f"{summary}_pass: {spec.accept_noun} accepted "
                                   f"(attempts={len(per_attempt)})")
-            # A host measurement is a deterministic row: on a pass it publishes what it
-            # produces (the bundle the host writes below), as `generate.gate` does.
             self.finalize_child(
                 child_arid, reply,
-                self._agent_run_json(refs, phase, substep, child_arid, status,
-                                     (list(host_request["allowed_output_paths"])
-                                      if (host_request is not None and status == "pass")
-                                      else []),
-                                     result_summary, entry=record_entry,
+                self._agent_run_json(refs, phase, substep, child_arid, status, [],
+                                     result_summary, entry=entry,
                                      agent_model_override=turn.model,
                                      usage=turn.usage, resume_mode=proc.resume_mode))
             if declared_fail is not None:
@@ -8640,7 +8359,7 @@ class Conductor:
                     machine.after_transport()
                     continue
             can_repair = (category is not None and category != "pure_transport"
-                          and not host_fault and attempt < MAX_BUNDLE_REPAIR_TURNS)
+                          and attempt < MAX_BUNDLE_REPAIR_TURNS)
             if not can_repair:
                 try:
                     spec.write_meta(
@@ -8652,21 +8371,11 @@ class Conductor:
                         child_arid, "fail", [], 1,
                         (spec.host_write_failed_reason, f"{type(exc).__name__}: {exc}"),
                         len(per_attempt))
-                # A host fault fails closed: `run_phase` reads a non-zero return code as the
-                # substep's own failure, as the sibling setup-failure returns pass `1`; the
-                # measurement's own `0` would route the phase to a producer restart.
-                return SubstepOutcome(child_arid, "fail", [],
-                                      1 if host_fault else proc.returncode,
+                return SubstepOutcome(child_arid, "fail", [], proc.returncode,
                                       infra_error, len(per_attempt))
             # The repair turn: warm over this lineage while it is open, else (checked at the
-            # top of the loop) a cold reuse from its snapshot. After the host's re-measurement
-            # always the cold reuse (no session holds the tree), and the repair turn it starts
-            # is the producer's first: the measurement spends none of its turns.
+            # top of the loop) a cold reuse from its snapshot.
             repair_target = child_arid
-            if remeasure is not None:
-                machine.after_host_measure()
-                remeasure = None
-                continue
             machine.after_repair(turn, child_arid)
             attempt += 1
 
@@ -8674,7 +8383,7 @@ class Conductor:
                                    lineage_record: Mapping[str, Any], phase: str,
                                    substep: str | None,
                                    resolved_dependencies: tuple[dict[str, str], ...],
-                                   exemplar: dict[str, Any] | None, runner_host_authored: bool,
+                                   runner_host_authored: bool,
                                    pure_context: dict[str, str],
                                    spec: "Conductor._LeafProducerSpec",
                                    dependency_surface: tuple[dict[str, Any], ...] = ()
@@ -8685,16 +8394,16 @@ class Conductor:
         precondition."""
         seeds = self._workshop_seeds(
             refs, pure_context, self._workshop_seed_request(
-                refs, phase, substep, entry, resolved_dependencies, exemplar,
+                refs, phase, substep, entry, resolved_dependencies,
                 runner_host_authored, pure_context, paths.lineage_id, spec,
                 dependency_surface), spec)
-        # An orientation seed the lineage was created with and the host no longer resolves (the
-        # certified siblings moved under the run) is removed, not left behind as a leaf file:
-        # the tree then holds what this launch's seeds and record say.
-        for name in (self._WORKSHOP_DEPENDENCIES_SEED, self._WORKSHOP_EXEMPLAR_SEED):
-            stale = Path(paths.tree) / name
-            if name not in seeds and (stale.is_symlink() or stale.is_file()):
-                stale.unlink()
+        # An orientation seed the lineage was created with and the host no longer resolves is
+        # removed, not left behind as a leaf file: the tree then holds what this launch's seeds
+        # and record say.
+        stale = Path(paths.tree) / self._WORKSHOP_DEPENDENCIES_SEED
+        if (self._WORKSHOP_DEPENDENCIES_SEED not in seeds
+                and (stale.is_symlink() or stale.is_file())):
+            stale.unlink()
         started = _parse_iso_utc(str(lineage_record.get("started_at_utc") or ""))
         return self._workshop_lineage_from_seeds(
             refs, paths, seeds,
@@ -8703,20 +8412,20 @@ class Conductor:
 
     def _workshop_seed_request(self, refs: NodeRefs, phase: str, substep: str | None,
                                entry: Any, resolved_dependencies: tuple[dict[str, str], ...],
-                               exemplar: dict[str, Any] | None, runner_host_authored: bool,
+                               runner_host_authored: bool,
                                pure_context: dict[str, str], lineage_id: str,
                                spec: "Conductor._LeafProducerSpec",
                                dependency_surface: tuple[dict[str, Any], ...] = ()
                                ) -> dict[str, Any]:
         """A request carrying what `_workshop_seeds` renders the orientation seeds from (the
-        dependency facts and the exemplar), for a lineage the loop re-attaches to without a
+        dependency facts), for a lineage the loop re-attaches to without a
         cold launch to build it from. Built, never recorded."""
         request = build_launch_request(
             refs, step=phase, substep=substep, orchestration_id=self.orchestration_id,
             orchestration_agent_run_id=self.orchestration_agent_run_id,
             child_agent_run_id=lineage_id, agent_model=entry.model,
             workflow_mode=self.workflow_mode, runner_host_authored=runner_host_authored,
-            resolved_dependencies=resolved_dependencies, exemplar=exemplar, pure_leaf=True,
+            resolved_dependencies=resolved_dependencies, pure_leaf=True,
             pure_shape=spec.pure_shape, pure_language=self._leaf_language(phase),
             pure_parallel=self._leaf_parallel(phase), pure_context=pure_context,
             dependency_surface=dependency_surface, workshop_lineage_id=lineage_id,
@@ -9836,16 +9545,6 @@ class Conductor:
         ir = _read_yaml(self.repo_root / refs.ir_ref / "spec.ir.yaml") or {}
         return tuple(self._required_evidence_artifacts(ir))
 
-    def _resolve_exemplar(self, refs: NodeRefs) -> dict[str, Any] | None:
-        """R5: host-resolve a certified sibling exemplar (model+runner source) for the
-        generate.generate leaf, or None. Best-effort — the selector never raises, and any
-        failure simply omits the exemplar (Generate proceeds without it)."""
-        from tools.orchestration_runtime import _resolve_exemplar_source
-        try:
-            return _resolve_exemplar_source(self.repo_root, refs.ir_ref, target=self.target)
-        except Exception:
-            return None
-
     def _launch_instant(self, child_arid: str) -> float:
         """The freshness gate's reference instant, read from the clock that STAMPS FILES.
 
@@ -10498,14 +10197,25 @@ class Conductor:
         from tools.codegen_bundle import derive_build_graph, pure_bundle_contract_violation
         from tools.host_execution import LaunchUnavailable, launch_shape
         from tools.orchestration_runtime import wrapper_toolchain_ro_roots
-        from tools.workshop_wrapper import WrapperContext, wrapper_base_env
+        from tools.workshop_tree import DEPENDENCY_ARTIFACTS_DIR
+        from tools.workshop_wrapper import (
+            SOURCE_OPS,
+            WrapperContext,
+            place_dependency_artifacts,
+            wrapper_base_env,
+        )
 
         tc = self._read_toolchain(refs)
         language = tc["language"]
-        build_graph = partial(derive_build_graph, **self._leaf_bundle_graph_inputs(refs))
+        # The default shape (issue #816 W-2c): its leaf holds no case and no driver, so its
+        # compile builds the bundle and the closure to objects and links nothing, its control
+        # file names no case, and nothing is run or self-tested.
+        harness = self._bundle_shape(refs) == "harness"
+        build_graph = partial(derive_build_graph,
+                              **self._leaf_bundle_graph_inputs(refs, glue=harness))
         violations = partial(pure_bundle_contract_violation,
                              **self._leaf_bundle_violation_inputs(refs), build_graph=build_graph)
-        render, render_inputs = self._control_file_render_inputs(refs)
+        render, render_inputs = self._control_file_render_inputs(refs, cases=harness)
         syntax_facts = backend_registry.capability_module(
             "language", language, "syntax_promotions")
         syntax_compiler = str(backend_registry.capability_module(
@@ -10546,8 +10256,19 @@ class Conductor:
             str(adapter.EXECUTABLE) if wrapper is None else str(wrapper.COMPILER_WRAPPER),
             *(launch_prefix[:1] if launch_prefix else ()),
         ]
-        self_test = self._self_test_facts(refs, libraries, run_unavailable, seed_texts or {})
-        return WrapperContext(
+        if harness:
+            shape_fields: dict[str, Any] = {
+                **self._self_test_facts(refs, libraries, run_unavailable),
+                "run_unavailable": run_unavailable}
+        else:
+            objects = self._control_file_module(tc["build_system"]).OBJECTS_TARGET
+            shape_fields = {
+                "ops": SOURCE_OPS, "build_target": objects,
+                "dependency_artifacts_overrides": (
+                    *self._library_build_args(libraries, execute),
+                    *execute.build_overrides(
+                        str(paths.tree / DEPENDENCY_ARTIFACTS_DIR), str(paths.staged_bin), exe))}
+        ctx = WrapperContext(
             paths=paths,
             repo_root=self.repo_root,
             orchestration_id=self.orchestration_id,
@@ -10577,10 +10298,9 @@ class Conductor:
             launch_argv_prefix=launch_prefix,
             launch_env=launch_env,
             library_env=library_env,
-            run_unavailable=run_unavailable,
             run_raw_dirs=self._run_raw_dirs(refs),
             exe_name=exe,
-            **self_test,
+            **shape_fields,
             base_env=tuple(sorted(wrapper_base_env(self.env).items())),
             toolchain_ro_roots=(*wrapper_toolchain_ro_roots(executables, self.repo_root),
                                 *xl.bind_roots(libraries)),
@@ -10588,10 +10308,13 @@ class Conductor:
             lineage_deadline=lineage_deadline,
             seed_texts=tuple(sorted((seed_texts or {}).items())),
         )
+        # The closure's objects and module files in `<tree>/deps` (issue #816 W-2c), on the
+        # lineage's first launch and on a later one whose tree lost them.
+        place_dependency_artifacts(ctx, refs.node_key)
+        return ctx
 
     def _self_test_facts(self, refs: NodeRefs, libraries: Sequence[Any],
-                         run_unavailable: str | None,
-                         seed_texts: Mapping[str, str]) -> dict[str, Any]:
+                         run_unavailable: str | None) -> dict[str, Any]:
         """The `WrapperContext` fields `self_test` reads (issue #788 §1), frozen with the rest.
 
         A target is not self-tested when the wrapper cannot run its binaries here
@@ -10599,14 +10322,9 @@ class Conductor:
         reason is the field, and such a lineage is accepted on the producer's other conditions.
         The environment is what the build key probes of this host — the toolchain identity and
         the closure's external libraries — so a toolchain or library that moved makes an earlier
-        self-test stale. A node whose runner the host renders gets the renderer, bound, so a
-        development case runs on a runner rendered from the IR it is added to."""
-        from functools import partial
-
+        self-test stale. Only the harness shape self-tests, and it authors its own runner."""
         from tools import external_library as xl
-        from tools.host_render import render_runner
         from tools.orchestration_runtime import _target_toolchain_identity
-        from tools.target_profile import harness_capabilities
         from tools.validate_pipeline_semantics import _ir_catalog_spec_kind
 
         unavailable = run_unavailable
@@ -10618,20 +10336,12 @@ class Conductor:
             {"toolchain": _target_toolchain_identity(self.target, probe=True),
              "libraries": xl.identity(list(libraries)) if libraries else None},
             sort_keys=True, ensure_ascii=False)
-        runner = self._runner_basename(refs)
-        renders = (self._conductor_authors_runner(refs) and runner in seed_texts)
         return {
             "self_test_unavailable": unavailable,
             "self_test_environment": environment,
             "spec_kind": _ir_catalog_spec_kind(self.repo_root, ir) if isinstance(ir, dict)
             else None,
             "output_format": self.target.output_format,
-            "runner_seed_name": runner if renders else None,
-            "render_dev_runner": (partial(
-                render_runner, self._read_toolchain(refs)["language"], spec_id=refs.spec_id,
-                harness_spec_id=spec_id_of(self._leaf_harness_node_key(refs.node_key)),
-                target=self.target.doc, harness_provides=harness_capabilities(self.target))
-                if renders else None),
         }
 
     #: The host's `<ir_ref>` sidecars a `check_ir` call's scratch IR directory holds beside the
@@ -11340,7 +11050,7 @@ class Conductor:
         """What a calibration of `suite` for this node and target depends on, the members its
         key hashes: the suite (its digest), the certified IR it is checked against and runs
         with, the target (its profile), the dependency closure the controls are built against
-        (each member's published surface and certified source, `_generate_closure_entry` — the
+        (each member's published surface and certified source, `_closure_member_entry` — the
         harness the runner is rendered against among them), the toolchain and the closure's
         external libraries as this host probes them, the versions of the transformations a
         scoring runs — the render of the runner and control file, the build, the run, the
@@ -11352,7 +11062,7 @@ class Conductor:
         from tools.orchestration_runtime import (
             _certified_output_hash,
             _closure_libraries_member,
-            _generate_closure_entry,
+            _closure_member_entry,
             _pipeline_closure_for_key,
             _target_toolchain_identity,
         )
@@ -11366,7 +11076,7 @@ class Conductor:
                                          self.repo_root / refs.ir_ref / "ir_meta.json",
                                          what=f"{refs.node_key} compile"),
             "target": {"target_id": self.target.target_id, "profile": self.target.sha256},
-            "closure": [_generate_closure_entry(self.repo_root, nk, resolver) for nk in nodes],
+            "closure": [_closure_member_entry(self.repo_root, nk, resolver) for nk in nodes],
             "toolchain": _target_toolchain_identity(self.target, probe=True),
             "transformation": [*transformation_tuple("build"),
                                *transformation_tuple("validate"),
@@ -11991,8 +11701,6 @@ class Conductor:
             from tools.external_library import include_dirs as library_include_dirs
             syntax_include_dirs = list(library_include_dirs(self._closure_libraries(refs)))
 
-            driver = (self._runner_text(refs, self._node_ir(refs))
-                      if self._conductor_authors_runner(refs) else None)
             raw = self.env.get("SPEC2SCIENCE_SYNTAX_COMPILERS", mandatory)
             compilers = [c.strip().lower() for c in raw.split(",") if c.strip()]
             # The mandatory stage runs regardless of the env list's content/order: it is the one
@@ -12039,11 +11747,9 @@ class Conductor:
                 stage_dir = (self.repo_root / "workspace" / "tmp" / child_arid
                              / "syntax" / compiler)
                 stage_dir.mkdir(parents=True, exist_ok=True)
+                # The source alone: no driver is compiled with it before Build (issue #816
+                # W-2c), so the gate judges what the generator was given, not the test contract.
                 stage_syntax_inputs(src_dir, stage_dir, staged_suffixes)
-                # The driver that calls the model is checked with it, as Build compiles it.
-                if driver is not None:
-                    (stage_dir / self._runner_basename(refs)).write_text(
-                        driver, encoding="utf-8")
                 for p in dep_files:
                     shutil.copy2(p, stage_dir / p.name)
 
@@ -15577,17 +15283,6 @@ class Conductor:
         dep_surface: tuple[dict[str, Any], ...] = ()
         if phase not in TARGET_FREE_STEPS:
             dep_facts = tuple(self._write_lineage(refs))
-        # A driver that does not render (an unbuilt harness, an interface drift the pin finds, an
-        # IR the renderer refuses) is a fail_closed precondition no Generate retry repairs, found
-        # here before a leaf is launched against it. Build writes the driver.
-        if phase == "generate" and self._conductor_authors_runner(refs):
-            try:
-                self._runner_text(refs, self._node_ir(refs))
-            except Exception as exc:  # RuntimeError/RenderError -> transport fail_closed
-                self.emit("generate_runner_render_failed", node_key=node_key,
-                          detail=str(exc)[:200])
-                return PhaseOutcome(phase, "fail", decision=RouteDecision(
-                    "fail_closed", reason="generate_runner_render_failed"))
         # Author the dependency-graph sidecar host-side at Compile start: the derived
         # closure/topo graph is a pure function of deps.yaml + spec_catalog.yaml. Mirrors the
         # lineage/Makefile host-author blocks above.
