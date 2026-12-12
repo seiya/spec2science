@@ -168,6 +168,13 @@ class FakeLeafTests(unittest.TestCase):
         tests = self.project / "spec" / CORIOLIS / "tests.md"
         tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
                          encoding="utf-8")
+        # The default Generate binds the interface, not the test contract: it stays certified
+        # while the contract is not (review round 1, R1-5).
+        resolver = ort.DerivationResolver(
+            self.project, target=load_target_profile(self.project, "fortran_cpu"))
+        self.assertEqual([resolver.select(NODE_KEY, step).ok
+                          for step in ("compile", "test_contract", "generate")],
+                         [True, False, True])
         code, leaves, out = self._run("validate")
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
@@ -246,6 +253,16 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 2)
         self.assertEqual(len(sorted((self.project / "workspace").glob(
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
+
+    def test_the_wrapper_s_compile_compiles_the_model(self) -> None:
+        """The default-shape wrapper's `compile` builds the bundle's model to objects, so a
+        model that does not compile is not ok there (review round 1, R1-5)."""
+        code, _, out = self._run("generate", append={NODE_KEY: "\nthis is not a statement\n"})
+        self.assertNotEqual(code, 0)
+        prefix = f"[fake leaf] {NODE_KEY} generate.generate "
+        first = next(line for line in out.splitlines() if line.startswith(prefix))
+        self.assertEqual(json.loads(first[len(prefix):].split("]")[0].lower() + "]")[1], False,
+                         first)
 
     def test_a_harness_source_is_not_accepted_without_its_self_test(self) -> None:
         """Row (d): the harness shape still self-tests, and a producer that never ran
