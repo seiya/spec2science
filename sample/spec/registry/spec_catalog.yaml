@@ -145,7 +145,7 @@ specs:
 
   - spec_kind: component
     spec_id: dynamics_shallow_water_source_2d_coriolis
-    spec_version: 0.2.0
+    spec_version: 0.2.1
     status: controlled_draft
     domain: dynamics
     family: shallow_water

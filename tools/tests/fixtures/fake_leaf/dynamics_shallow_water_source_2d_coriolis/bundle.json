@@ -2,7 +2,7 @@
  "bundle_schema_version": "2.0.0",
  "optimization_unit": {
   "members": [
-   "component/dynamics_shallow_water_source_2d_coriolis@0.2.0"
+   "component/dynamics_shallow_water_source_2d_coriolis@0.2.1"
   ]
  },
  "files": [
@@ -10,7 +10,7 @@
    "logical_path": "dynamics_shallow_water_source_2d_coriolis_model.f90",
    "role": "model",
    "language": "fortran",
-   "member_node_key": "component/dynamics_shallow_water_source_2d_coriolis@0.2.0",
+   "member_node_key": "component/dynamics_shallow_water_source_2d_coriolis@0.2.1",
    "modules": [
     "dynamics_shallow_water_source_2d_coriolis_model"
    ],
@@ -21,7 +21,7 @@
   {
    "symbol": "dynamics_shallow_water_source_2d_coriolis__apply",
    "kind": "operation",
-   "node_key": "component/dynamics_shallow_water_source_2d_coriolis@0.2.0",
+   "node_key": "component/dynamics_shallow_water_source_2d_coriolis@0.2.1",
    "defined_in": "dynamics_shallow_water_source_2d_coriolis_model.f90",
    "module": "dynamics_shallow_water_source_2d_coriolis_model"
   }

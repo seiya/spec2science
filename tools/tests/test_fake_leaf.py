@@ -19,8 +19,8 @@ HARNESS = "infrastructure/infra/harness/harness_fortran_cpu"
 HARNESS_KEY = "infrastructure/harness_fortran_cpu@0.11.0"
 NODE = "dynamics_shallow_water_source_2d_coriolis"
 CORIOLIS = f"component/dynamics/shallow_water/{NODE}"
-SAFE = f"component__{NODE}__0.2.0"
-NODE_KEY = f"component/{NODE}@0.2.0"
+SAFE = f"component__{NODE}__0.2.1"
+NODE_KEY = f"component/{NODE}@0.2.1"
 
 
 def _fail(severity: str) -> str:

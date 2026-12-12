@@ -2,11 +2,11 @@
 
 ## 0. Meta information
 - `test_profile_id`: `dynamics_shallow_water_source_2d_coriolis_l0`
-- `test_profile_version`: `0.5.0`
+- `test_profile_version`: `0.5.1`
 - `status`: `draft`
 - `spec_ref.spec_kind`: `component`
 - `spec_ref.spec_id`: `dynamics_shallow_water_source_2d_coriolis`
-- `spec_ref.spec_version`: `0.2.0`
+- `spec_ref.spec_version`: `0.2.1`
 - `spec_ref.controlled_spec_path`: `spec/component/dynamics/shallow_water/dynamics_shallow_water_source_2d_coriolis/controlled_spec.md`
 
 ## 1. Test purpose
@@ -24,6 +24,7 @@ The symmetry pairs (`docs/TESTS.md` §Symmetry pairs) are the **axis exchange** 
 - The abnormal cases `l0_ncomp2` and `l0_ncomp4` each violate one clause of the Controlled Spec §4, with the row-dependent `f`, `nx=4`, `ny=3`. The below-three case uses `ncomp=2` and a state of two components; the above-three case uses `ncomp=4` and a state of four components (the fourth component `0`). The extent cases `l0_nx0` (`nx=0`, `ny=3`) and `l0_ny0` (`nx=4`, `ny=0`) each violate one extent clause alone at its boundary, with `ncomp=3` and the general `f`; their state has zero cells.
 - `l0_min_extent` is the smallest valid grid, `nx=1`, `ny=1`, with `ncomp=3` and the state and the general `f` above at that one cell (`f = 1.0e-4`): a guard written `nx>1` or `ny>1` refuses it, and an extent guard written `nx>=0` or `ny>=0` accepts `l0_nx0` or `l0_ny0`.
 - Before the call the state holds `U` as above and `S` holds the literal `-999` at every element, its pre-call content: `S` is an operation-only output, so an element the `operation` does not write is captured as `-999` and fails every judgment of §6 over `S`.
+- The names every case uses, which the node's private verification suite reads as well (`docs/SPEC.md` requirement 18): the extents are the case inputs `grid.ncomp`, `grid.nx` and `grid.ny`; the three coefficients are the case inputs `f_0`, `f_j` and `f_i`, at the top level of `inputs`; `f` reaches the `operation` as the case's `derived` value `f`, an `nx` × `ny` array, and is no state variable; the captured state is `U`, `S` and `guard_pass` (§5) and nothing else; the grid coordinates of the `ncomp` × `nx` × `ny` state are `c`, `x` and `y`, along its first, second and third axis.
 
 ## 3. Execution-control rules
 `N/A`: this `component` evaluates a pointwise source at a supplied state and defines no time-stepping or iteration. Execution control belongs to the `problem` that composes this `operation`.
