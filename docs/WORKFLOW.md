@@ -11,7 +11,7 @@ The contract body of the workflow is split and placed under `docs/workflow/`. Th
 | 0 | Spec | manual writing of the natural-language specification | `controlled_spec.md` / `tests.md` / `deps.yaml` |
 | 1-a | Compile | specification → interface (deterministic) | `interface.yaml` |
 | 1-b | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
-| 2 | Generate | IR → source code | `source/<source_id>/` |
+| 2 | Generate | Controlled Spec + interface → source code (the IR and `tests.md` on an `infrastructure` node only) | `source/<source_id>/` |
 | 3 | Build | source → binary (deterministic) | `binary/<binary_id>/bin/` |
 | 4 | Validate | execution + pass/fail judgment | `verdict.json` / `aggregate_verdict.json` |
 

@@ -62,8 +62,8 @@
 # expensive ones.
 #
 # `test_contract.verify` is where it goes: the smallest leaf, re-run in 3 of 93 nodes, reading an IR
-# the deterministic `test_contract.static` gate has already proved clean — and the `generate.generate`
-# producer reads that same IR afterwards (as the harness reviewer does).
+# the deterministic `test_contract.static` gate has already proved clean — and an `infrastructure`
+# node's `generate.generate` producer reads that same IR afterwards (as the harness reviewer does).
 #
 # Raising `generate.generate` above `medium` is the obvious next question and is deliberately
 # left open. Each notch costs on every attempt, so it only pays if it lifts the first-try rate,
@@ -80,8 +80,9 @@
 # refused with `llm_config_capability_insufficient_for_substep`. No sample sets the key.
 #
 # A workshop leaf works in a host-seeded tree. The two producing substeps, `test_contract.generate`
-# and `generate.generate`, edit that tree: `generate.generate` asks the host to derive, test_contract,
-# syntax-check and run its bundle; `test_contract.generate` writes the WHOLE IR in its tree and
+# and `generate.generate`, edit that tree: `generate.generate` asks the host to derive, compile and
+# syntax-check its bundle and tests it with drivers of its own in its shell (on an `infrastructure`
+# node the host also runs and self-tests it); `test_contract.generate` writes the WHOLE IR in its tree and
 # asks the host to check it the way `TestContract.static` will. Their entries state both bounds,
 # `max_wrapper_calls` (wrapper calls per lineage: its cold launch and resumes) and
 # `lineage_timeout_s` (seconds per lineage, from its cold launch). The two judging substeps,
@@ -122,8 +123,8 @@ phases:
         lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
       # The IR reviewer. Semantic cross-reference (V1/V3/V5) over a deterministically-clean IR
       # seeded in its tree, written as one verdict document, `verdict.json`. The cheapest leaf
-      # to be wrong in: 3 of 93 nodes re-ran it, and the `generate.generate` producer reads the
-      # same IR afterwards. The only leaf this file economises, and it does so by model tier —
+      # to be wrong in: 3 of 93 nodes re-ran it, and an `infrastructure` node's
+      # `generate.generate` producer reads the same IR afterwards. The only leaf this file economises, and it does so by model tier —
       # effort stays at the generation default here as everywhere else.
       verify:
         provider: claude_cli
@@ -133,8 +134,9 @@ phases:
 
   generate:
     substeps:
-      # The CodegenBundle producer: writes the bundle's files and `bundle.yaml` in its tree and
-      # builds and runs them through the host's operations. 45.3% of all tokens and the
+      # The CodegenBundle producer: writes the bundle's files and `bundle.yaml` in its tree,
+      # compiles them through the host's operations and tests them with drivers of its own in
+      # its shell (an `infrastructure` node's has the host self-test it). 45.3% of all tokens and the
       # only leaf that routinely re-runs (30.2% of its spend is re-runs, tail to 7 attempts).
       # The last leaf to economise.
       generate:

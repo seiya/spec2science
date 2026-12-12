@@ -239,8 +239,11 @@ asks the registry nothing.
   - **A remedy or prompt paragraph a leaf reads that names a language's statements is stated by
     that language's backend**, whichever neutral gate decides the finding (issue #289, the R4-b
     PR-4 preconditions): the component-surface remedies by `source_reading`, the dependency-operation
-    guidance by `signatures`, the exemplar's gate-drift caveat and the neutral templates'
-    language-shaped clauses by `prompt_fragments`. A target-free remedy (TestContract's) names no
+    guidance by `signatures`, and the neutral templates' language-shaped clauses by
+    `prompt_fragments` (among them `dependency_artifacts_use`, how a default-shape
+    `Generate.generate` leaf builds its own tests against the dependency artifacts the host
+    places in its tree, issue #816 W-2c; the exemplar's gate-drift caveat went with the
+    exemplar in that change). A target-free remedy (TestContract's) names no
     language's statements. R4-b PR-4 cleared the leftovers a `cuda_cpp` leaf would read (the TestContract
     phase contract's statement spellings, the `harness` template's import keyword); the two residues of that
     change are `TODO.md`'s "Residues of the `cuda_cpp` physics change (R4-b PR-6)" entry.

@@ -63,7 +63,7 @@
       "fortran-subroutine": 1
     },
     "docs/workflow/phases/phase_02_generate.md": {
-      "fortran": 22,
+      "fortran": 20,
       "fortran-subroutine": 1,
       "parallel-directive": 1
     },
@@ -97,9 +97,8 @@
       "make-control-file": 2
     },
     "tools/orchestration_runtime.py": {
-      "fortran": 3,
+      "fortran": 2,
       "fortran-subroutine": 2,
-      "fortran-suffix": 5,
       "make-control-file": 2
     },
     "tools/structured_signatures.py": {

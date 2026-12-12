@@ -191,7 +191,7 @@ median that did not move, because a concurrent scope increase grew two other sub
 21% and 36%.
 
 Retries are a separate figure, not noise to be averaged in. A retry's cost is decided by whether
-the first launch passed, which is a different lever (contract clarity, exemplar reach) from what
+the first launch passed, which is a different lever (contract clarity, what the leaf is shown) from what
 a first launch costs (leaf internals, prompt size). Report the two separately:
 
 ```bash
