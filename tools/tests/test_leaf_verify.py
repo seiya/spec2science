@@ -2190,7 +2190,11 @@ class TestedFindingContractTests(unittest.TestCase):
                 ("extra predicate", {**once, "io_contract": {**once["io_contract"], "predicates": [
                     *once["io_contract"]["predicates"], {"test_id": "review_t_pass", "x": 1}]}}),
                 ("origin", {**once, "io_contract": {**once["io_contract"], "tests": [
-                    {"test_id": "t0"}, {"test_id": "review_t_pass"}]}})):
+                    {"test_id": "t0"}, {"test_id": "review_t_pass"}]}}),
+                # Review round 3: the same id and predicates over another test entry.
+                ("entry", {**once, "io_contract": {**once["io_contract"], "tests": [
+                    {"test_id": "t0"}, {"test_id": "review_t_pass", "origin": "review",
+                                        "clause": "§3", "expected_outcome": "xfail"}]}})):
             with self.subTest(label):
                 self.assertFalse(wc.Conductor._review_test_in(contract, proposal))
         with_case = {**proposal, "case": {"case_id": "review_c"}}
