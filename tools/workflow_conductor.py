@@ -7745,6 +7745,11 @@ class Conductor:
                     lineage_deadline=lineage.deadline, seed_texts=lineage.seeds)
             except Exception as exc:  # noqa: BLE001 — a host precondition, before any launch
                 raise WorkshopSetupFailed(f"{type(exc).__name__}: {exc}") from exc
+            if (phase, substep) == ("generate", "generate"):
+                # The install roots its wrapper runs are bound, which the generator's own
+                # builds in its shell need too (issue #816 W-2c): `record_launch` binds them
+                # into the leaf's sandbox read-only.
+                request["toolchain_ro_roots"] = list(ctx.toolchain_ro_roots)
         calls_before = int(read_lineage_record(paths).get("wrapper_calls_used") or 0)
         if not reading:
             cancel = threading.Event()

@@ -23065,6 +23065,33 @@ class LeafEnvClosureTests(unittest.TestCase):
                 self.assertIn(field, profile)
                 self.assertEqual(profile[field], [])
 
+    def test_the_generator_s_install_roots_are_bound_read_only(self) -> None:
+        """The install roots a generator's wrapper runs are bound (a compiler and a library
+        outside the system directories) are bound into its own sandbox read-only, ahead of the
+        checkout's tmpfs; a virtualenv directory of the checkout is bound back over the tmpfs
+        and any other root inside the checkout is refused, as in a wrapper run's head (issue
+        #816 W-2c, review round 2, Cluster 2)."""
+        d = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, d, True)
+        repo, compiler, library = d / "repo", d / "opt" / "cc", d / "opt" / "netcdf" / "lib"
+        for path in (repo / ".venv", repo / "tools", compiler, library):
+            path.mkdir(parents=True)
+        kwargs = dict(repo_root=repo, orchestration_id="o", agent_run_id="A",
+                      backend_command="claude", backend_type="claude",
+                      **_workshop_build_kwargs(self), network=network_block("claude"))
+        profile = ort.build_lineage_bwrap_profile(
+            **kwargs, toolchain_ro_roots=[str(compiler), str(library), str(repo / ".venv")])
+        argv = ort.render_bwrap_command(profile=profile, command_argv=["claude"])
+        tmpfs = argv.index(str(repo), argv.index("--tmpfs", argv.index("--chdir")))
+        for root, after in ((compiler, False), (library, False), (repo / ".venv", True)):
+            with self.subTest(root=root):
+                at = [i for i, tok in enumerate(argv)
+                      if tok == "--ro-bind" and argv[i + 1] == argv[i + 2] == str(root)]
+                self.assertEqual(len(at), 1, argv)
+                self.assertEqual(at[0] > tmpfs, after)
+        with self.assertRaisesRegex(ValueError, "lies in the checkout"):
+            ort.build_lineage_bwrap_profile(**kwargs, toolchain_ro_roots=[str(repo / "tools")])
+
     def test_the_rendered_setenv_set_is_exactly_the_profile_env(self) -> None:
         """Set identity, not containment: a `--setenv` the profile does not name is a
         name the record does not describe, which is the whole failure being closed."""

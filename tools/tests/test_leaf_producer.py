@@ -339,7 +339,7 @@ class _WorkshopLeafFake(_PureFakeConductor):
         # Not self-tested (issue #788 §1): these rows are about the producer loop; the
         # submission check is `test_workshop_producer.SelfTestSubmissionTests`'.
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id,
-                               self_test_unavailable="a fixture target")
+                               self_test_unavailable="a fixture target", toolchain_ro_roots=())
 
     def _freeze_ir_check_context(self, refs, paths, *, agent_run_id, **kw):  # type: ignore
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id)

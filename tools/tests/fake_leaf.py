@@ -11,7 +11,9 @@ The documents are `fixtures/fake_leaf/<spec_id>/`: `contract.yaml`, the sections
 `test_contract.generate` authors, and `bundle.json`, the codegen bundle of `generate.generate`.
 They were taken from the sample Project's certified outputs of 2026-12-08, ids
 `harness-fortran-cpu_20261208_001` (bundle `src_20261208_004`) and
-`dynamics-shallow-water-source-2d-coriolis_20261208_001` (bundle `src_20261208_009`). The derived
+`dynamics-shallow-water-source-2d-coriolis_20261208_001` (bundle `src_20261208_009`), and, for the
+`fortran_cpu_netcdf` rows, `harness-fortran-cpu-netcdf_20261208_001` (bundle `src_20261208_001`).
+The derived
 test of the Coriolis contract (test, case, predicate and guard-coverage line) is written by hand.
 To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take

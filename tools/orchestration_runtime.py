@@ -6974,6 +6974,7 @@ def build_lineage_bwrap_profile(
     leaf_mode: str | None = None,
     credential_rw_mapping: tuple[str, str] | None = None,
     network: Mapping[str, Any] | None = None,
+    toolchain_ro_roots: Sequence[str] = (),
 ) -> dict[str, Any]:
     """The bwrap profile of a `workshop leaf` lineage (issue #534) — the one profile any leaf
     runs under since issue #534 PR-J4-b. (The function keeps the name of the READ-ONLY profile
@@ -6998,6 +6999,15 @@ def build_lineage_bwrap_profile(
     then on (issue #616; the conductor detects it by the file's identity and re-launches once,
     `Conductor._stale_credential_relaunch`).
     `Conductor.spawn_leaf` admits it only with exactly those two rw paths.
+
+    `toolchain_ro_roots` (issue #816 W-2c) are the install roots the launch's wrapper runs are
+    bound (`Conductor._freeze_wrapper_context`: the build tool, the compiler, the launcher and
+    the closure's external libraries), bound read-only by the rule a wrapper run's head binds
+    them by (`_render_sandbox_prefix`): a root outside both hidden roots beside the backend's,
+    under the alias refusal; a virtualenv directory of a hidden root after its tmpfs
+    (`toolchain_checkout_ro_roots`); any other root inside one is refused. A generator builds
+    its own tests in its shell with what the host builds with; it reads compilers and
+    libraries, nothing that judges it.
 
     `network` (issue #534 step 4) is the leaf's network namespace, `leaf_netns.network_block`:
     required, recorded as the profile's `network`, and the reason the builder authors the
@@ -7029,6 +7039,19 @@ def build_lineage_bwrap_profile(
     child_env["TMPDIR"] = str(workspace_tmp_host)
     backend_ro, backend_rw_desired = _backend_runtime_bind_paths(backend_type, backend_command)
     backend_ro.extend(str(p) for p in backend_ro_extra)
+    hidden_roots = [Path(h) for h in sandbox_hidden_roots(Path(repo_root).resolve())]
+    checkout_toolchain: list[str] = []
+    for raw in toolchain_ro_roots:
+        root = Path(os.path.normpath(str(raw)))
+        holders = [h for h in hidden_roots if root.is_relative_to(h) and root != h]
+        if not holders:
+            backend_ro.append(str(root))
+        elif _bindable_checkout_root(root, max(holders, key=lambda h: len(h.parts))):
+            checkout_toolchain.append(str(root))
+        else:
+            raise ValueError(
+                f"leaf install root {str(raw)!r} lies in the checkout and is not one of its "
+                f"virtualenv directories {sorted(WRAPPER_CHECKOUT_TOOL_DIRS)}")
     system_ro = _runtime_ro_bind_paths()
     for hidden in sandbox_hidden_roots(repo_root):
         _refuse_backend_ro_alias_of_repo(Path(hidden), backend_ro, system_ro)
@@ -7048,6 +7071,8 @@ def build_lineage_bwrap_profile(
     # detected by the conductor); codex reads `auth.json`, remounted read-only (`codex_workshop_profile_
     # kwargs`), and binds no credential read-write.
     profile_extra: dict[str, Any] = {"leaf_mode": leaf_mode, "network": dict(network)}
+    if checkout_toolchain:
+        profile_extra["toolchain_checkout_ro_roots"] = checkout_toolchain
     if credential_rw_mapping is not None:
         profile_extra["runtime_rw_credential_mapping"] = [str(credential_rw_mapping[0]),
                                                           str(credential_rw_mapping[1])]
@@ -7307,6 +7332,11 @@ def render_bwrap_command(
     # root (`sandbox_hidden_roots`): the gates under its `tools/` are the gain named above.
     for hidden in sandbox_hidden_roots(repo_root):
         cmd.extend(["--tmpfs", hidden])
+    # A virtualenv directory of a hidden root holding an install root (issue #816 W-2c), bound
+    # back over its tmpfs as a wrapper run's head binds it.
+    for item in profile.get("toolchain_checkout_ro_roots", []):
+        if isinstance(item, str) and item.strip():
+            cmd.extend(["--ro-bind", item.strip(), item.strip()])
     # Writable runtime binds (backend config/credential home) — emitted AFTER the tmpfs
     # at repo_root. A home INSIDE repo_root is
     # refused by `_resolve_backend_rw_binds`, and for a home outside it the order is
@@ -12477,6 +12507,13 @@ def record_launch(
                     backend_type=_resp_backend if isinstance(_resp_backend, str) else "",
                     child_env=child_env,
                     network=network,
+                    # The generator's install roots (issue #816 W-2c): its own builds in its
+                    # shell read the toolchain and libraries its wrapper runs are bound.
+                    toolchain_ro_roots=(
+                        [str(r) for r in request_payload.get("toolchain_ro_roots") or []]
+                        if (str(request_payload.get("step") or "").strip().lower(),
+                            str(request_payload.get("substep") or "").strip().lower())
+                        == ("generate", "generate") else []),
                     **profile_kwargs,
                 )
                 command_argv = [backend_command]

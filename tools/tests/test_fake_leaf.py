@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -419,6 +420,57 @@ class FakeLeafTests(unittest.TestCase):
         meta = json.loads(self._one(f"interface/{SAFE}/*/interface_meta.json").read_text(
             encoding="utf-8"))
         self.assertEqual(meta["verification_status"], "fail", meta)
+
+
+
+class NetcdfTargetFakeLeafTests(unittest.TestCase):
+    """The Coriolis component on `fortran_cpu_netcdf`, whose harness declares the netcdf-fortran
+    library, located by the Project's `sites.yaml` in a directory outside the system ones
+    (a copy of the system's files): what the default generator is handed to build its own
+    tests with (issue #816 W-2c, review round 2, Cluster 2)."""
+
+    NETCDF_HARNESS = "infrastructure/infra/harness/harness_fortran_cpu_netcdf"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.project = fake_leaf.make_project(root, self.NETCDF_HARNESS, CORIOLIS)
+        self.include, self.lib = root / "netcdf" / "include", root / "netcdf" / "lib"
+        self.include.mkdir(parents=True)
+        self.lib.mkdir()
+        shutil.copy("/usr/include/netcdf.mod", self.include)
+        for name in ("libnetcdff.so", "libnetcdff.so.7", "libnetcdff.so.7.2.0"):
+            shutil.copy(f"/usr/lib/x86_64-linux-gnu/{name}", self.lib, follow_symlinks=False)
+        (self.project / "sites.yaml").write_text(yaml.safe_dump({
+            "sites_version": 1, "sites": {"local": {"executes": ["cpu"], "libraries": {
+                "netcdf_fortran": {"include": str(self.include), "lib": str(self.lib)}}}}}),
+            encoding="utf-8")
+
+    def _generate(self) -> tuple[int, str]:
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "generate",
+                             "--target", "fortran_cpu_netcdf", "--with-deps")
+        return done.returncode, done.stdout
+
+    def _generator_request(self) -> dict:
+        (request,) = [r for r in (
+            json.loads(path.read_text(encoding="utf-8")) for path in
+            (self.project / "workspace").glob("orchestrations/*/launches/*.request.json"))
+            if r.get("node_key") == NODE_KEY
+            and (r.get("step"), r.get("substep")) == ("generate", "generate")]
+        return request
+
+    def test_the_generator_s_sandbox_binds_the_library_roots(self) -> None:
+        """The directories the library is linked and its module read from are bound into the
+        generator's own sandbox read-only, as into its wrapper's runs."""
+        code, out = self._generate()
+        self.assertEqual(code, 0, out[-8000:])
+        request = self._generator_request()
+        profile = json.loads((self.project / request["sandbox_profile_ref"]).read_text(
+            encoding="utf-8"))
+        for root in (self.include, self.lib):
+            self.assertIn(str(root), request["toolchain_ro_roots"])
+            self.assertIn(str(root), profile["runtime_ro_bind_paths"])
 
 
 if __name__ == "__main__":
