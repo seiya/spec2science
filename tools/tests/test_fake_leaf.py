@@ -34,6 +34,13 @@ class FakeLeafTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.project = fake_leaf.make_project(Path(tmp.name), HARNESS, CORIOLIS)
+        # The rows that recompute a key in this process (`_phase_certified`,
+        # `DerivationResolver`) ask the compiler's version through a per-process cache, which a
+        # row of another file run earlier in the same worker may have filled under a mocked
+        # `subprocess.run` (`test_build_runtime.RunSyntaxCheckTests`): the key then moves at
+        # `toolchain.compiler_version` against what the workflow's own process stamped.
+        from tools import build_runtime
+        build_runtime._syntax_compiler_version.cache_clear()
 
     def _one(self, pattern: str) -> Path:
         found = sorted((self.project / "workspace").glob(pattern))
