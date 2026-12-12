@@ -2577,6 +2577,23 @@ class PureColdRepairPromptTests(unittest.TestCase):
                     if reason:
                         self.assertIn(f"do not run them: {reason}.", prompt)
 
+    def test_the_one_off_build_rule_leaves_the_generator_s_own_tests_to_it(self) -> None:
+        """The default generator is told to build its own tests in its shell, so every copy of
+        the rule against one-off compiler builds is stated for the workflow's builds and leaves
+        the generator's own to it (review round 2, B F6)."""
+        from tools.framework_root import FRAMEWORK_ROOT
+        launch = (FRAMEWORK_ROOT / "tools/prompt_templates/workshop_generate_generate.txt"
+                  ).read_text(encoding="utf-8")
+        self.assertIn("test your source in your shell", launch)
+        for rel in ("AGENTS.md", "README.md", "docs/BUILD_RUNTIME.md", "docs/IMPL_PLAN_SPEC.md"):
+            with self.subTest(document=rel):
+                lines = [line for line in (FRAMEWORK_ROOT / rel).read_text(
+                    encoding="utf-8").splitlines() if "one-off" in line
+                         and ("`gcc`" in line or "compiler directly" in line)]
+                self.assertTrue(lines)
+                for line in lines:
+                    self.assertIn("generator's builds of its own tests", line)
+
     def test_cold_repair_keeps_rule_text_that_mentions_placeholders(self) -> None:
         # Only a line that is nothing but a slot is a slot (`_LEAF_PLACEHOLDER_RE` is a
         # `fullmatch`). Rule text quoting a `<...>` metavariable — `use <module>, only:

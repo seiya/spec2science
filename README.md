@@ -82,7 +82,7 @@ python3 ../tools/run_workflow.py spec/problem/dynamics/advection_diffusion/advdi
 
 ## Build runtime
 
-The conductor calls the build-runtime library `tools/build_runtime.py` in-process for every `compile`, `run`, `quality check`, and `syntax check`; no leaf imports it (a `Generate.generate` `workshop leaf` reaches its three operations — five on an `infrastructure` node — only through the host-served wrapper, which composes every argument), and one-off `gcc` / `clang` / `gfortran` builds are forbidden. Its entry points, the validation each applies, and the `command_log.jsonl` record each writes are specified in `docs/BUILD_RUNTIME.md`.
+The conductor calls the build-runtime library `tools/build_runtime.py` in-process for every `compile`, `run`, `quality check`, and `syntax check`; no leaf imports it (a `Generate.generate` `workshop leaf` reaches its three operations — five on an `infrastructure` node — only through the host-served wrapper, which composes every argument), and no build of the workflow (the host's certification build, a wrapper operation) is a one-off `gcc` / `clang` / `gfortran` call; a default-shape generator's builds of its own tests in its work tree are its own. Its entry points, the validation each applies, and the `command_log.jsonl` record each writes are specified in `docs/BUILD_RUNTIME.md`.
 
 ## Artifacts
 
