@@ -2365,6 +2365,20 @@ class ContractRevisionPublicationTests(unittest.TestCase):
         self.assertEqual(taken, [("compile", refs.node_key, True)])
 
 
+class VerifyVerdictSummaryTests(unittest.TestCase):
+    """Review round 4: a `pass` whose findings carry tests is not the review's outcome yet, and
+    the verify row's summary says so."""
+
+    def test_a_pass_with_tested_findings_names_what_is_pending(self) -> None:
+        summary = wc.Conductor._verify_verdict_summary(None, "verify")  # type: ignore[arg-type]
+        doc = {"verification_status": "pass", "issue_severity": "none",
+               "tested_findings": [{}, {}]}
+        self.assertTrue(summary(doc, 1).endswith(
+            "; 2 tested finding(s) go to the test reviewer, and the review's outcome is "
+            "review_meta.json's"))
+        self.assertNotIn("test reviewer", summary({**doc, "tested_findings": []}, 1))
+
+
 class CarryForwardTests(unittest.TestCase):
     """`_carry_forward` (issue #816 W-3, review round 1): a finding of the earlier submission
     that the revision turn's verdict drops stands as an open finding."""

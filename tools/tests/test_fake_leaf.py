@@ -606,6 +606,9 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("scripted refuse", turn["repair_findings"])
         self.assertIn(ort.WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH, turn["launch_prompt_full"])
         self.assertNotIn(ort.PURE_REPAIR_SCOPE_PARAGRAPH, turn["launch_prompt_full"])
+        # And the proposal turn's own instruction slot (review round 4).
+        self.assertIn(ort.WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS["repair_instruction"],
+                      turn["launch_prompt_full"])
         # The test reviewer is not shown the finding's summary (Q3), which quotes the source.
         confirms = [r for r in self._requests() if r.get("substep") == "confirm"]
         self.assertEqual(len(confirms), 2)
