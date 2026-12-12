@@ -7509,14 +7509,19 @@ class PhaseCertificationTests(unittest.TestCase):
             self.assertEqual(detail["source_id"], refs["source_id"])
 
     def test_the_chain_binds_by_output_hash_not_by_id(self) -> None:
-        """`source_ir_id` / `source_source_id` are RECORDS since issue #250 PR-2 — editing
-        them changes nothing, because the binding is the upstream output hash inside the key.
+        """`source_ir_id` is a RECORD since issue #250 PR-2 — editing it changes nothing,
+        because the binding is the upstream output hash inside the key. `source_source_id`
+        binds a build to the chain of its own pipeline (issue #816 W-2c, R1-1): a byte-identical
+        source regenerated there has the build's key and is not its source, so a build naming
+        another source is not selected (`binary_not_found`) and Build runs again.
         What DOES move the chain is the upstream output: a re-certified IR with different
         bytes makes Build's key mismatch (the driver is rendered from it), and Validate's falls
         with it. The default-shape Generate, keyed by the interface (issue #816 W-2c), stands."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._certified(repo, through="build")
+            binary_meta = repo / refs["binary_meta"]
+            standing = binary_meta.read_text("utf-8")
             for meta_ref, field in ((refs["source_meta"], "source_ir_id"),
                                     (refs["binary_meta"], "source_source_id"),
                                     (refs["binary_meta"], "source_ir_id")):
@@ -7524,6 +7529,10 @@ class PhaseCertificationTests(unittest.TestCase):
                 doc = json.loads(path.read_text("utf-8"))
                 doc[field] = "some-other_20250101_099"
                 path.write_text(json.dumps(doc), encoding="utf-8")
+            self.assertEqual(self._reason(repo, "build"), "binary_not_found")
+            doc = json.loads(standing)
+            doc["source_ir_id"] = "some-other_20250101_099"
+            binary_meta.write_text(json.dumps(doc), encoding="utf-8")
             for step in ("compile", "test_contract", "generate", "build"):
                 self.assertTrue(ort._phase_certified(repo, "o1", self._NK, step, target=_TP)[0], step)
             certify_node(repo, "o1", self._NK, through="test_contract", ir_id="spec-x_20260101_002",

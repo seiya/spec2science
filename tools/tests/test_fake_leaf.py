@@ -177,6 +177,28 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(sorted((self.project / "workspace").glob(
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
 
+    def test_a_source_regenerated_byte_identical_is_built_again(self) -> None:
+        """A certified node's `tests.md` is edited and the review of the standing source finds a
+        `major`: the resume regenerates the same bytes in the same pipeline. The old source's
+        build has the same key, but it is not this source's, so the build runs again and the
+        validation launches over the binary of the source it names (review round 1, R1-1)."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
+                         encoding="utf-8")
+        code, _, out = self._run("validate", reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("dev_verify_major", out)
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+        first, second = self._metas("source/*/source_meta.json")
+        self.assertEqual(first["output_hash"], second["output_hash"])
+        binaries = self._metas("binary/*/binary_meta.json")
+        self.assertEqual([b["source_source_id"] for b in binaries],
+                         [first["source_id"], second["source_id"]])
+
     def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(self) -> None:
         """Row (c): the harness's source is regenerated (its `tests.md` moved, and its producer
         writes other bytes); the component is built and validated again, and no leaf of the
