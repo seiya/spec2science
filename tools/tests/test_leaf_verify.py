@@ -2220,3 +2220,24 @@ class CarryForwardTests(unittest.TestCase):
         self.assertNotIn("test", out["findings"][0])
         from tools.leaf_contract import source_review_verdict_violations
         self.assertEqual(source_review_verdict_violations(out), [])
+
+    def test_each_of_the_three_fields_names_the_finding(self) -> None:
+        """Review round 2: a revision that changes the clause, the input condition or the
+        affected output carries another finding, and the earlier one reopens."""
+        verdict = {"verification_status": "pass", "issue_severity": "none",
+                   "last_fail_reason": None, "findings": [], "tested_findings": []}
+        for field_name in ("clause", "input_condition", "affected_output"):
+            with self.subTest(field_name):
+                moved = {**self._F, field_name: f"another {field_name}"}
+                out = wc.Conductor._carry_forward({**verdict, "findings": [moved]}, [self._F])
+                bare = {k: v for k, v in self._F.items() if k != "test"}
+                self.assertEqual(out["findings"], [moved, bare])
+
+    def test_two_earlier_findings_of_one_identity_are_two(self) -> None:
+        """Review round 2: the match is one-to-one; a revision that carries one of two findings
+        of one identity drops the other."""
+        verdict = {"verification_status": "pass", "issue_severity": "none",
+                   "last_fail_reason": None, "findings": [self._F], "tested_findings": []}
+        out = wc.Conductor._carry_forward(verdict, [self._F, self._F])
+        self.assertEqual(len(out["findings"]), 2)
+        self.assertIs(wc.Conductor._carry_forward(verdict, [self._F]), verdict)

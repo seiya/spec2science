@@ -45,6 +45,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, ClassVar, NamedTuple
@@ -9011,10 +9012,17 @@ class Conductor:
         test was refused passes the source by dropping the finding: the shortest route to a
         `pass` (issue #816 W-3 review round 1). A finding put back fails the review `minor`,
         which repairs the source."""
-        kept = {cls._finding_identity(f)
-                for f in [*verdict["findings"], *verdict.get("tested_findings", [])]}
-        dropped = [{k: v for k, v in f.items() if k != "test"} for f in earlier
-                   if cls._finding_identity(f) not in kept]
+        # A multiset (review round 2): two earlier findings of one identity are two findings, and
+        # a revision that carries one of them drops the other.
+        kept = Counter(cls._finding_identity(f)
+                       for f in [*verdict["findings"], *verdict.get("tested_findings", [])])
+        dropped = []
+        for f in earlier:
+            identity = cls._finding_identity(f)
+            if kept[identity] > 0:
+                kept[identity] -= 1
+            else:
+                dropped.append({k: v for k, v in f.items() if k != "test"})
         if not dropped:
             return verdict
         out = {**verdict, "findings": [*verdict["findings"], *dropped]}
