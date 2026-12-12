@@ -343,7 +343,7 @@ class FakeLeafTests(unittest.TestCase):
         reason on the generator's launch request, whose prompt then asks for a build and a
         link alone (issue #816 W-2c, review round 3). The first run certifies the closure
         under the default site: a run that reaches Validate is refused before any phase on such
-        a host (`private_suite_unconfined`)."""
+        a host (`target_profile_invalid`: the class is not executed at the site)."""
         code, _, out = self._run("generate")
         self.assertEqual(code, 0, out[-8000:])
         (self.project / "sites.yaml").write_text(yaml.safe_dump({
