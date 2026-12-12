@@ -18414,7 +18414,12 @@ class IrFixtureShapeTests(unittest.TestCase):
                  "a review test names in `clause`"),
                 ("a review test on a test of tests.md",
                  [entry("t1", origin="review", clause="§4")],
-                 "origin review on a test_id of tests.md")):
+                 "origin review on a test_id of tests.md"),
+                # Review round 2: only a contract revision holds a review test; a contract the
+                # TestContract phase writes (no `revision_of`) does not.
+                ("a review test outside a revision",
+                 [entry("t1"), entry("review_d1", origin="review", clause="§4")],
+                 "origin review is written by the host into a contract revision")):
             with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
                 repo_root = Path(tmp)
                 self._compile_with_tests_md(repo_root)
@@ -18422,6 +18427,9 @@ class IrFixtureShapeTests(unittest.TestCase):
                 doc = json.loads(path.read_text(encoding="utf-8"))
                 doc["io_contract"]["tests"] = entries
                 path.write_text(json.dumps(doc), encoding="utf-8")
+                if label != "a review test outside a revision":
+                    (path.parent / "ir_meta.json").write_text(
+                        json.dumps({"revision_of": "base"}), encoding="utf-8")
                 found = [v for v in validate_test_contract_stage(
                     repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent))
                     if "io_contract.tests" in v]

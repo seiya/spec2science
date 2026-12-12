@@ -8951,6 +8951,10 @@ class Conductor:
                     shutil.copy2(base_dir / name, Path(tmp) / name)
             (Path(tmp) / "spec.ir.yaml").write_text(self._leaf_ir_yaml(contract),
                                                     encoding="utf-8")
+            # The candidate is a revision of the base, as static asks of a contract that holds
+            # tests of `origin: review`.
+            (Path(tmp) / "ir_meta.json").write_text(
+                json.dumps({"revision_of": refs.ir_id}), encoding="utf-8")
             static = [str(v).replace(f"{tmp}/", "") for v in
                       validate_test_contract_ir_dir(self.repo_root, Path(tmp))]
         if static:

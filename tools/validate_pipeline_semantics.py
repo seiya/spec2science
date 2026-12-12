@@ -5661,6 +5661,17 @@ ADDED_TEST_ORIGINS: tuple[str, ...] = ("derived", "review")
 REVIEW_ID_PREFIX = "review_"
 
 
+def _is_contract_revision(ir_dir: Path) -> bool:
+    """Whether the IR directory is a contract revision (issue #816 W-3): its `ir_meta.json`
+    names the contract it revises. The host's scratch check of a review's proposed tests writes
+    the same field."""
+    try:
+        meta = json.loads((Path(ir_dir) / "ir_meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(meta, dict) and isinstance(meta.get("revision_of"), str)
+
+
 def _added_tests(ir: dict) -> dict[str, dict]:
     """The `io_contract.tests` entries of an origin in `ADDED_TEST_ORIGINS` (issue #816), by
     test id."""
@@ -5823,6 +5834,18 @@ def _validate_tests_and_predicates(
                 f"{entry['origin']!r} is none of {list(ADDED_TEST_ORIGINS)}; a test of tests.md "
                 "carries no origin")
     added = _added_tests(ir)
+    # A test of `origin: review` is written by the host alone, into a contract revision (issue
+    # #816 W-3), whose `ir_meta.json` names the contract it revises (`revision_of`). Without
+    # this a TestContract producer could label a test it invented `review`, and static would
+    # admit it outside the rule that every test is one of tests.md's: a contract shaped to pass.
+    if not _is_contract_revision(ir_dir):
+        for tid, entry in sorted(added.items()):
+            if entry["origin"] == "review":
+                violations.append(
+                    f"{derived_path}:io_contract.tests entry '{tid}': origin review is written "
+                    "by the host into a contract revision a source review published; a test "
+                    "contract the TestContract phase writes holds tests of tests.md and "
+                    "`derived` tests only")
     for tid in sorted(set(added) & set(test_ids)) if readable else []:
         violations.append(f"{derived_path}:io_contract.tests entry '{tid}': origin "
                           f"{added[tid]['origin']} on a test_id of tests.md: a test of tests.md "
