@@ -4367,7 +4367,8 @@ class TransportFailureTest(unittest.TestCase):
         """Issue #816 W-3 review round 1: `test_revision_superseded` and
         `source_review_tests_failed` are host steps; a `leaf_transport_error` head would send
         the operator after the provider."""
-        for tag in sorted(wc._HOST_STEP_FAILURE_TAGS):
+        # Named literally (review round 2): iterating the constant would pass on an empty one.
+        for tag in ("source_review_tests_failed", "test_revision_superseded"):
             with self.subTest(tag=tag):
                 c = self._conductor()
                 outcome = wc.SubstepOutcome("arid-1", "fail", [], 1, (tag, "the detail"))
