@@ -14179,8 +14179,9 @@ def main(argv: list[str] | None = None) -> int:
         "Execute step extra-required fields: run_id, "
         "source_id (the source whose <source_id>/src/ holds run_quality_checks' command log; record_launch verifies "
         "verification_status=pass), and source_binary_id (the binary_id whose binary execute uses; "
-        "record_launch reads <pipeline_ref>/binary/<source_binary_id>/binary_meta.json and verifies "
-        "source_source_id == request.source_id to prevent mixed-build forge). "
+        "record_launch reads <pipeline_ref>/binary/<source_binary_id>/binary_meta.json and verifies it "
+        "records source_source_id; that id is a record, not compared with request.source_id, because "
+        "the build key binds the source's output hash). "
         "The cross-phase command log placement (`<source_id>/src/command_log.jsonl`) exists only when "
         "the target profile of the request's pipeline_ref records `toolchain.build_system: make` (in-source builds)."
     )
