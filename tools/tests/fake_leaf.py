@@ -22,7 +22,8 @@ then write the derived test again. A reviewer passes, unless the run's `script` 
 `reviews` maps a node to the texts its source reviewer writes as `verdict.json`, one per turn;
 `append` maps a node to text its producer adds at the end of its model; `no_self_test` lists the
 harness nodes whose producer does not call `self_test`. Each launch prints the files its tree
-holds when the leaf starts (`[fake tree]`).
+holds when the leaf starts (`[fake tree]`), and a `generate.generate` launch the text of each
+once its operations ran (`[fake tree text]`).
 
 The `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
 nor the operator's login is needed or reached.
@@ -160,6 +161,19 @@ def main(argv: list[str]) -> int:
                         current["node"] not in script.get("no_self_test", []))
         print("[fake leaf]", current["node"], current["step"],
               [r.get("ok") for r in results], *(["shell"] if kw.get("shell") else []), flush=True)
+        if current["step"] == "generate.generate":
+            # And the text of every file its tree holds once its operations ran, for the rows
+            # that read a file's content (a file that is not text is left out).
+            texts: dict[str, str] = {}
+            for path in current["tree"].rglob("*"):
+                if path.is_file():
+                    try:
+                        texts[path.relative_to(current["tree"]).as_posix()] = path.read_text(
+                            encoding="utf-8")
+                    except UnicodeDecodeError:
+                        pass
+            print("[fake tree text]", current["node"], current["step"], json.dumps(texts),
+                  flush=True)
         for result in results:
             if not result.get("ok"):
                 print(result, flush=True)

@@ -1308,8 +1308,10 @@ PINNED: dict[str, str] = {
     # seeded `interface.yaml`, a shell, three operations and `deps/`, no exemplar, no self-test,
     # and a repair turn of its own shape. Re-pinned in place during the review loop (not
     # shipped): the producer is told that `compile` links nothing, so an unresolved reference
-    # fails the host's build, and to link a program of its own to find one (round 1, R1-3).
-    "leaf-126": "78754bb68cd11105493d1d50f79ea51578a1e4974aa81812f9c89d73752cf7d0",
+    # fails the host's build, and to link a program of its own to find one (round 1, R1-3);
+    # each language's `deps/` fragment points at the control file the host built `deps/` with
+    # and gives no command of its own (round 2, Cluster 2).
+    "leaf-126": "7d0171e7bd48234e3bbe23a92b21ce54d51a8e1dcdd25d300dea053d95d43005",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

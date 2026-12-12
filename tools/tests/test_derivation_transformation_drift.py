@@ -1893,8 +1893,11 @@ PINNED_RENDER: dict[str, str] = {
     # render-24 (issue #816, W-2c): the control file gains the `objects` target (every compile
     # unit's object, nothing linked) a default-shape generator's `compile` builds, so the file
     # Build writes is another; the node's interface header is rendered from `interface.yaml`,
-    # whose `public_api` is the IR's.
-    "render-24": "9ed65358a5fdaa698415e6057fa181dc04580425b20dd5b1ed888e82ca0fa8e4",
+    # whose `public_api` is the IR's. Re-pinned in place during the review loop (not shipped):
+    # `render_from_graph` takes `library_values`, the library variables' defaults, which only
+    # a default-shape generator's control file is handed; the file Build writes is unchanged
+    # (round 2, Cluster 2).
+    "render-24": "135a81bb9e1f2ed75e8a2371c1e854bdcee9e79247e0cd88fb670047e909bff2",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2278,7 +2281,9 @@ PINNED_BUILD: dict[str, str] = {
     # `objects` target, which Build does not build (that change is `render-24`'s); the digest
     # at 6f341016:
     "build-7@6f341016": "5dc60a97b0e4864f78d10767179169717a25b901b1de87c6852b4d2cd354402c",
-    "build-7": "cd926461bff0db067a46bd7621331fbec195523e8ac067eddb44e53de1434b88",
+    # Re-pinned in place again (round 2, Cluster 2): `control_file.py`'s `library_values`,
+    # which Build does not pass.
+    "build-7": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",

@@ -473,5 +473,39 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
             self.assertIn(str(root), profile["runtime_ro_bind_paths"])
 
 
+    def test_deps_holds_the_control_file_with_the_library_words(self) -> None:
+        """`deps/` holds, beside the harness's objects, the control file the host built them
+        with, whose library variables default to the include and link words of the closure's
+        library, and the prompt points the generator at it rather than at a command of its own
+        (review round 2, Cluster 2: B F4)."""
+        code, out = self._generate()
+        self.assertEqual(code, 0, out[-8000:])
+        prefix = f"[fake tree text] {NODE_KEY} generate.generate "
+        texts = json.loads(next(line for line in out.splitlines()
+                                if line.startswith(prefix))[len(prefix):])
+        lines = texts["deps/Makefile"].splitlines()
+        libinc = next(line for line in lines if line.startswith("LIBINC"))
+        libs = next(line for line in lines if line.startswith("LIBS"))
+        self.assertIn(f"-I{self.include}", libinc)
+        self.assertIn(str(self.lib / "libnetcdff.so"), libs)
+        self.assertIn("-fopenmp", next(line for line in lines if line.startswith("FFLAGS")))
+        self.assertIn("the control file the host built them with", texts["CONTRACT.md"])
+
+
+class DependencyArtifactsFragmentTests(unittest.TestCase):
+    def test_no_fragment_spells_a_build_command(self) -> None:
+        """The words a generator builds its tests with are the `deps/` control file's, which
+        the host resolves for the target; a fragment gives no command line of its own, whose
+        flags it could not know (review round 2, Cluster 2: B F4)."""
+        backends = fake_leaf.FRAMEWORK / "tools/prompt_templates/backends/language"
+        for language in ("fortran", "cuda_cpp"):
+            with self.subTest(language=language):
+                text = (backends / language / "generate_generate.txt").read_text(
+                    encoding="utf-8")
+                fragment = text.split("@@ dependency_artifacts_use\n", 1)[1].split("\n@@", 1)[0]
+                self.assertIn("the control file the host built them with", fragment)
+                for spelling in ("gfortran ", "nvcc ", "-o build/", "for example"):
+                    self.assertNotIn(spelling, fragment)
+
 if __name__ == "__main__":
     unittest.main()

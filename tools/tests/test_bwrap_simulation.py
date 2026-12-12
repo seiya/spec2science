@@ -1875,7 +1875,8 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
     def test_the_dependency_artifacts_are_the_closure_s_objects_and_modules(self) -> None:
         """`place_dependency_artifacts` (issue #816 W-2c) compiles the staged closure through the
         control file's objects target into `<tree>/deps` under the wrapper's sandbox: the
-        module file and the object stand there, the closure's source does not, a second call
+        module file, the object and the control file it was built with stand there (review
+        round 2, Cluster 2), the closure's source does not, a second call
         leaves the directory as it is, and the snapshot copies none of it."""
         control = self._CONTROL + "objects: $(OBJDIR)/dep_model.o\n"
         deps = self.paths.tree / self.wt.DEPENDENCY_ARTIFACTS_DIR
@@ -1886,7 +1887,9 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
             reserved_names=self.wt.reserved_tree_names(
                 self.ctx.seed_names, "Makefile", directories=("deps",)))
         self.ww.place_dependency_artifacts(ctx, "component/x@0.1.0")
-        self.assertEqual(sorted(p.name for p in deps.iterdir()), ["dep_model.mod", "dep_model.o"])
+        self.assertEqual(sorted(p.name for p in deps.iterdir()),
+                         ["Makefile", "dep_model.mod", "dep_model.o"])
+        self.assertEqual((deps / "Makefile").read_text(encoding="utf-8"), control)
         (deps / "dep_model.o").write_bytes(b"kept")
         self.ww.place_dependency_artifacts(ctx, "component/x@0.1.0")
         self.assertEqual((deps / "dep_model.o").read_bytes(), b"kept")

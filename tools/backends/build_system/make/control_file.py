@@ -79,14 +79,19 @@ def _compile(rules: dict[str, Any]) -> str:
 #: flags, which the language's flag string references, and the link-line words, at the end of
 #: every link recipe. Rendered on EVERY control file; every build passes their values on the
 #: command line (`execute.library_overrides`), empty when the closure declares none, so a later
-#: declaration changes no control file.
+#: declaration changes no control file. Their defaults are empty except where the caller hands
+#: the values (`render_from_graph`'s `library_values`: a default-shape generator's control file,
+#: whose words that generator builds its own tests with, issue #816 W-2c).
 LIBRARY_INCLUDE_VARIABLE = "LIBINC"
 LIBRARY_LINK_VARIABLE = "LIBS"
-_LIBRARY_VARIABLES = (
-    "# The closure's external libraries: include flags and link words. Build passes both on the\n"
-    "# command line, empty when the closure declares none.\n"
-    f"{LIBRARY_INCLUDE_VARIABLE:<8}?=\n"
-    f"{LIBRARY_LINK_VARIABLE:<8}?=\n")
+
+
+def _library_variables(include: str, link: str) -> str:
+    return (
+        "# The closure's external libraries: include flags and link words. Build passes both on the\n"
+        "# command line, empty when the closure declares none.\n"
+        f"{LIBRARY_INCLUDE_VARIABLE:<8}?={' ' + include if include else ''}\n"
+        f"{LIBRARY_LINK_VARIABLE:<8}?={' ' + link if link else ''}\n")
 
 
 def _padded(variable: str) -> str:
@@ -112,6 +117,7 @@ def render_from_graph(
     cases_default: str,
     graph: dict[str, Any],
     capture_dirs: Iterable[Sequence[str]],
+    library_values: tuple[str, str] = ("", ""),
 ) -> str:
     """The Makefile of a pure `CodegenBundle`: EXACTLY the derived build graph's
     `compile_units` (so a bundle that declares a helper / internal-module file is built too) and
@@ -120,7 +126,8 @@ def render_from_graph(
     CASES, so `make test` invokes the runner as `run_program` does. A `staged:` source is
     `$(OBJDIR)/<name>` (staged by the conductor before make), a `bundle:` / `glue:` source a
     filename in the src/ cwd; objects live under `$(OBJDIR)`, in the graph's conservative total
-    prerequisite order. `capture_dirs`: see `_capture_dirs`."""
+    prerequisite order. `capture_dirs`: see `_capture_dirs`. `library_values` are the `LIBINC` /
+    `LIBS` defaults, `(include words, link words)`; empty unless given."""
     cc = _compile(rules)
 
     def _src_path(source: str) -> str:
@@ -150,7 +157,7 @@ OBJDIR  ?= .
 BINDIR  ?= .
 RUNDIR  ?= .
 {_padded(rules['flags_variable'])}?= {rules['flags']}
-{_LIBRARY_VARIABLES}
+{_library_variables(*library_values)}
 BIN ?= {bin_name}
 SPEC ?= spec.ir.yaml
 CASES ?= {cases_default}

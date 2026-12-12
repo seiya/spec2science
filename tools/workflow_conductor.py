@@ -10238,6 +10238,13 @@ class Conductor:
         libraries = self._closure_libraries(refs)
         library_env = tuple(sorted(self._library_loader_env(
             libraries, wrapper_base_env(self.env)).items()))
+        if not harness:
+            # The default generator builds its own tests with the words of the control file
+            # the host built `deps/` with (issue #816 W-2c): its library variables default to
+            # the values every build also passes on the command line.
+            from tools.checked_build import target_compiler
+            render_inputs = {**render_inputs, "library_values": xl.make_values(
+                target_compiler(self.target), libraries)}
         run_unavailable: str | None = None
         launch_prefix: tuple[str, ...] | None = None
         launch_env: tuple[tuple[str, str], ...] = ()

@@ -438,8 +438,10 @@ def _compile_into(ctx: WrapperContext, view: Path, obj_dir: Path, overrides: tup
 def place_dependency_artifacts(ctx: WrapperContext, node_key: str) -> None:
     """Compile the staged closure into `<tree>/deps` (issue #816 W-2c): the objects and module
     files a default-shape generator builds its own tests against, through the same control-file
-    renderer and objects target as the wrapper's `compile`, and nothing else — the closure's
-    sources and headers are removed once it is built (the headers are seeds at the tree root).
+    renderer and objects target as the wrapper's `compile`, and the control file they were built
+    with, whose compiler, flags and library words that generator builds with too; nothing else —
+    the closure's sources and headers are removed once it is built (the headers are seeds at the
+    tree root).
     A no-op when the context places none (`dependency_artifacts_overrides` empty), when the
     closure is empty, and when the tree already holds the directory (a warm launch). Raises
     `RuntimeError` when the certified closure does not compile: a host precondition."""
@@ -450,14 +452,16 @@ def place_dependency_artifacts(ctx: WrapperContext, node_key: str) -> None:
     assert ctx.build_graph is not None and ctx.render_control_file is not None
     graph = ctx.build_graph({"optimization_unit": {"members": [node_key]}, "files": []})
     view = _fresh_dir(ctx.paths.syntax / "_deps")
-    workshop_tree.write_host_file(view, ctx.control_file_basename,
-                                  ctx.render_control_file(graph=graph))
+    control = ctx.render_control_file(graph=graph)
+    workshop_tree.write_host_file(view, ctx.control_file_basename, control)
     _fresh_dir(ctx.paths.staged_bin)
     target.mkdir()
     result = _compile_into(ctx, view, target, ctx.dependency_artifacts_overrides, None)
     for name in ctx.closure_file_names:
         (target / name).unlink(missing_ok=True)
-    if not result.get("ok"):
+    if result.get("ok"):
+        workshop_tree.write_host_file(target, ctx.control_file_basename, control)
+    else:
         shutil.rmtree(target)
         raise RuntimeError(
             "the dependency closure did not compile into the tree's "
