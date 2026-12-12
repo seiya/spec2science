@@ -2814,8 +2814,12 @@ def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
     # The tests a source review added (`origin: review`) and their predicates, whole. Without
     # them a TestContract re-derived under its own key (a framework bump, `--rederive`) gives a
     # base without those tests and the same cases, the review is reused, and Validate certifies
-    # a source the review found defective without the test that shows it. The contract's other
-    # tests and predicates stay out: a change to them is no change to what the review read.
+    # a source the review found defective without the test that shows it. Every test of
+    # `origin: review` is in, another target's included, so a revision another target's review
+    # published moves this review too. The contract's other tests and predicates stay out,
+    # although the reviewer is seeded the whole contract: they are no reference of its review
+    # (it judges the source against `controlled_spec.md` and `tests.md`, and is seeded the
+    # contract to write a test in), so a change to them changes nothing it judges.
     io = ir.get("io_contract") if isinstance(ir, dict) else None
     tests = io.get("tests") if isinstance(io, dict) else None
     review = sorted((t for t in tests if isinstance(t, dict) and t.get("origin") == "review")
@@ -8888,11 +8892,12 @@ WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS: dict[str, str] = {
         "root in place — the WHOLE document, not a diff or a fragment — and end your turn."),
 }
 
-#: The `<repair_scope>` text of a proposal repair turn (issue #816 W-3). The verdict was
-#: well-formed; what came back is a test of it. A finding whose test cannot be made right stays
+#: The `<repair_scope>` text of a proposal repair turn (issue #816 W-3). The verdict met its
+#: schema; the host's checks it did not pass (the header says it did not) are of its tests. A finding whose test cannot be made right stays
 #: open: it moves to `findings` and the verdict becomes the `fail` it then is.
 WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH = (
-    "Your verdict was well-formed. Each test named below was refused: by the contract's static "
+    "Your verdict met its schema; the checks it did not pass are those of its tests. Each "
+    "test named below was refused: by the contract's static "
     "gate, which judged the contract with your tests added, or by the test reviewer, who reads "
     "the specification and your tests but not the source and judged whether each test's case "
     "reaches the input condition, observes the affected output, passes every observation the "

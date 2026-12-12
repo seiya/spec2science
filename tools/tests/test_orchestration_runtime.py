@@ -26287,6 +26287,6 @@ class ContractCasesDigestTests(unittest.TestCase):
                 ("the review test gone", lambda ir: ir["io_contract"]["tests"].pop())):
             with self.subTest(name=name):
                 self.assertNotEqual(self._digest(edit), base)
-        # Row (h)'s property: another test's predicate is not what the review read.
+        # Row (h)'s property: another test's predicate is no reference of the review.
         self.assertEqual(self._digest(
             lambda ir: ir["io_contract"]["predicates"][0].update(value=2)), base)
