@@ -10281,10 +10281,11 @@ class Conductor:
             objects = self._control_file_module(tc["build_system"]).OBJECTS_TARGET
             shape_fields = {
                 "ops": SOURCE_OPS, "build_target": objects, "run_unavailable": run_unavailable,
-                "dependency_artifacts_overrides": (
-                    *self._library_build_args(libraries, execute),
-                    *execute.build_overrides(
-                        str(paths.tree / DEPENDENCY_ARTIFACTS_DIR), str(paths.staged_bin), exe))}
+                # No library words on the command line: the control file's own defaults carry
+                # them (`library_values` above), so `deps/` is built with exactly the file it
+                # holds afterwards.
+                "dependency_artifacts_overrides": execute.build_overrides(
+                    str(paths.tree / DEPENDENCY_ARTIFACTS_DIR), str(paths.staged_bin), exe)}
         ctx = WrapperContext(
             paths=paths,
             repo_root=self.repo_root,
