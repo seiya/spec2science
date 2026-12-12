@@ -19238,6 +19238,23 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                     # whose own stamp is stale first.
                     self.assertIn("derivation_key_mismatch:transformation", detail["reason"])
 
+    def test_a_harness_review_is_keyed_on_the_contract_and_a_component_s_on_its_cases(
+            self) -> None:
+        """Issue #816 W-3: the harness reviewer reads the whole IR, its predicates among them,
+        so its key holds the IR's hash; the default reviewer's holds the `cases` member."""
+        from tools.tests.orchestration_fixtures import ensure_target_harness_certified
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed(repo_root)
+            harness = ensure_target_harness_certified(repo_root, "orch_user", _TP)
+            for node, member, other in ((harness, "ir", "cases"), (self.USER, "cases", "ir")):
+                ok, detail = self._certified(repo_root, node, "source_review")
+                self.assertTrue(ok, (node, detail))
+                meta = json.loads((repo_root / detail["review_ref"] / "review_meta.json").read_text())
+                with self.subTest(node=node):
+                    self.assertIn(member, meta["derivation_inputs"])
+                    self.assertNotIn(other, meta["derivation_inputs"])
+
     def test_each_source_review_reader_constant_refuses_the_rows_its_reviewer_read(self) -> None:
         """Issue #750 O20 through the production predicate, on stamped artifacts: the harness
         reviewer's constant refuses the `infrastructure` node's own review and leaves a
@@ -21110,9 +21127,10 @@ class DerivationInputsTests(unittest.TestCase):
                 / "codegen_bundle.json"))
             ir = yaml.safe_load((repo / refs["ir_ref"] / "spec.ir.yaml").read_text())
             self.assertNotIn("ir", review)
-            self.assertEqual(review["cases"], ort._sha256_hex(ort._canonical_json_bytes(sorted(
-                ((ir or {}).get("case") or {}).get("test_case_set") or [],
-                key=lambda c: c["case_id"]))))
+            self.assertEqual(review["cases"], ort._sha256_hex(ort._canonical_json_bytes({
+                "cases": sorted(((ir or {}).get("case") or {}).get("test_case_set") or [],
+                                key=lambda c: c["case_id"]),
+                "review_tests": [], "review_predicates": []})))
             # A dependency is told to the reviewer by its surface, never by its source.
             self.assertEqual([set(c) for c in review["closure"]],
                              [{"node_key", "surface"}] * 2)
@@ -26239,3 +26257,36 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContractCasesDigestTests(unittest.TestCase):
+    """The `cases` member of a default-shape source_review key (issue #816 W-3): the cases
+    whole and the review's own tests whole; no other test or predicate."""
+
+    _IR: ClassVar[dict] = {"case": {"test_case_set": [{"case_id": "c0", "inputs": {"n": 1}}]},
+           "io_contract": {
+               "tests": [{"test_id": "t0"}, {"test_id": "review_t", "origin": "review"}],
+               "predicates": [{"test_id": "t0", "value": 1}, {"test_id": "review_t", "value": 1}]}}
+
+    def _digest(self, edit=None) -> str:
+        import copy
+        ir = copy.deepcopy(self._IR)
+        if edit:
+            edit(ir)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "spec.ir.yaml").write_text(yaml.safe_dump(ir), encoding="utf-8")
+            return ort._contract_cases_digest(Path(tmp), ".", "component/x@0.1.0")
+
+    def test_what_moves_the_member(self) -> None:
+        base = self._digest()
+        for name, edit in (
+                ("a case's inputs", lambda ir: ir["case"]["test_case_set"][0]["inputs"]
+                 .update(n=2)),
+                ("a review test's predicate", lambda ir: ir["io_contract"]["predicates"][1]
+                 .update(value=2)),
+                ("the review test gone", lambda ir: ir["io_contract"]["tests"].pop())):
+            with self.subTest(name=name):
+                self.assertNotEqual(self._digest(edit), base)
+        # Row (h)'s property: another test's predicate is not what the review read.
+        self.assertEqual(self._digest(
+            lambda ir: ir["io_contract"]["predicates"][0].update(value=2)), base)

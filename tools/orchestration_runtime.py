@@ -2796,8 +2796,9 @@ def _published_surface(
 
 def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
     """The digest of every case of the test contract at `ir_ref`, each entry whole (its id and
-    its inputs: `inputs`, `initial_state`, `derived`, `restart`), in `case_id` order: the
-    `cases` member of a default-shape `source_review` key (issue #816 W-3). The IR is a
+    its inputs: `inputs`, `initial_state`, `derived`, `restart`), in `case_id` order, and of
+    its tests of `origin: review` with their predicates: the `cases` member of a default-shape
+    `source_review` key (issue #816 W-3). The IR is a
     certified one, which `TestContract.static` read; a document without cases digests as none.
     Raises `DerivationInputsUnresolvable` when the document cannot be read."""
     path = repo_root / ir_ref / "spec.ir.yaml"
@@ -2810,8 +2811,22 @@ def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
     case = ir.get("case") if isinstance(ir, dict) else None
     cases = case.get("test_case_set") if isinstance(case, dict) else None
     entries = [c for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
-    return _sha256_hex(_canonical_json_bytes(
-        sorted(entries, key=lambda c: str(c.get("case_id")))))
+    # The tests a source review added (`origin: review`) and their predicates, whole. Without
+    # them a TestContract re-derived under its own key (a framework bump, `--rederive`) gives a
+    # base without those tests and the same cases, the review is reused, and Validate certifies
+    # a source the review found defective without the test that shows it. The contract's other
+    # tests and predicates stay out: a change to them is no change to what the review read.
+    io = ir.get("io_contract") if isinstance(ir, dict) else None
+    tests = io.get("tests") if isinstance(io, dict) else None
+    review = sorted((t for t in tests if isinstance(t, dict) and t.get("origin") == "review")
+                    if isinstance(tests, list) else [], key=lambda t: str(t.get("test_id")))
+    ids = {t.get("test_id") for t in review}
+    predicates = io.get("predicates") if isinstance(io, dict) else None
+    review_predicates = [p for p in predicates if isinstance(p, dict)
+                         and p.get("test_id") in ids] if isinstance(predicates, list) else []
+    return _sha256_hex(_canonical_json_bytes({
+        "cases": sorted(entries, key=lambda c: str(c.get("case_id"))),
+        "review_tests": review, "review_predicates": review_predicates}))
 
 
 def _is_harness_node(node_key: str) -> bool:
@@ -3260,10 +3275,10 @@ def phase_derivation_inputs(
                 repo_root, repo_root / source / "source_meta.json",
                 what=f"{node_key} generate"),
             "bundle": bundle_hash,
-            # The default shape's reviewer is keyed by the contract's cases, not the whole
-            # contract (issue #816 W-3): a revision that changes a predicate alone leaves the
-            # review standing, and the cases a review adds are bound by stamping the review
-            # with the revision that holds them. The harness reviewer reads the whole IR, its
+            # The default shape's reviewer is keyed by the contract's cases and its review's
+            # tests, not the whole contract (issue #816 W-3): a change to another test's
+            # predicates leaves the review standing, and what a review adds is bound by
+            # stamping the review with the revision that holds it. The harness reviewer reads the whole IR, its
             # predicates included, so it keeps the IR's hash.
             **({"ir": ir_hash} if _is_harness_node(node_key)
                else {"cases": _contract_cases_digest(repo_root, ir, node_key)}),

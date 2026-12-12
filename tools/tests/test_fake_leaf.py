@@ -630,19 +630,45 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("review_", turn["repair_findings"])
 
     def test_a_revision_of_predicates_alone_keeps_the_review_s_key(self) -> None:
-        """Row (h): a test over a case the contract has adds no case, so the review's key is the
-        base contract's, and the review it stamps is the one a run on the revision reuses."""
+        """Row (h): a test over a case the contract has adds predicates and no case. The
+        review is stamped with the revision's `cases` member, and a second run reuses it."""
         code, _, out = self._run("source_review",
                                  reviews={NODE_KEY: [_tested(_review_test(case=False))]})
         self.assertEqual(code, 0, out[-8000:])
-        _, meta = self._revision()
+        ir, meta = self._revision()
+        base = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / meta["revision_of"]
+                               / "spec.ir.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(ir["case"], base["case"])
+        self.assertNotEqual(ir["io_contract"]["predicates"], base["io_contract"]["predicates"])
         (review,) = self._metas("review/*/review_meta.json")
         self.assertEqual(review["derivation_inputs"]["cases"], ort._contract_cases_digest(
-            self.project, f"workspace/ir/{SAFE}/{meta['revision_of']}", NODE_KEY))
+            self.project, f"workspace/ir/{SAFE}/{meta['ir_id']}", NODE_KEY))
         again = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "source_review",
                               "--target", "fortran_cpu", "--with-deps")
         self.assertEqual(again.returncode, 0, again.stdout[-8000:])
         self.assertNotIn("[fake leaf]", again.stdout)
+
+    def test_a_contract_re_derived_without_the_review_s_tests_reviews_the_source_again(
+            self) -> None:
+        """A TestContract re-derived under its own key (here `--rederive test_contract`; a
+        framework bump does the same) is the base again, without the review's tests. The
+        review's key holds those tests, so it moves: the review runs again and its test is put
+        back, rather than Validate certifying without it."""
+        code, _, out = self._run("source_review",
+                                 reviews={NODE_KEY: [_tested(_review_test(case=False))]})
+        self.assertEqual(code, 0, out[-8000:])
+        code, leaves, out = self._run("validate", "--rederive", "test_contract",
+                                      reviews={NODE_KEY: [_tested(_review_test(case=False))]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("source_review.verify", leaves)
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual(len([m for m in metas if m.get("revision_of")]), 2)
+        verdict = json.loads(self._one(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
+                encoding="utf-8"))
+        self.assertIn("review_hv_source_sign_pass",
+                      {t["test_id"] for t in verdict["per_test"]})
 
     def test_a_malformed_verdict_reviews_the_same_source_again(self) -> None:
         from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
