@@ -8899,7 +8899,9 @@ WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH = (
     "specification allows, and fails the observation the finding predicts. Revise each refused "
     "test so that it holds, or, where no test of the contract's captures can show the defect, "
     "move the finding to `findings` without its test and record the `fail` that it then calls "
-    "for. Keep every finding you made; a test that was admitted is admitted again unchanged."
+    "for. Keep every finding you made, with its `clause`, `input_condition` and "
+    "`affected_output` as they were: a finding of your earlier verdict that is not in this one "
+    "stands as an open finding. A test that was admitted is admitted again unchanged."
 )
 
 #: The `<repair_scope>` text of a cut-read repair turn: the refusal is about the leaf's READING,

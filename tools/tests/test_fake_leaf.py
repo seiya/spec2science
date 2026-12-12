@@ -588,7 +588,8 @@ class FakeLeafTests(unittest.TestCase):
                                        "source_review.verify", "source_review.confirm"])
         (turn,) = [r for r in self._requests()
                    if r.get("repair_reason") == ort.SOURCE_REVIEW_PROPOSAL_REPAIR_REASON]
-        self.assertIn("refuse", turn["repair_findings"])
+        # The reason the test reviewer gave reaches the reviewer.
+        self.assertIn("scripted refuse", turn["repair_findings"])
         self._revision()
         (confirm,) = self._metas("review/*/confirm_meta.json")
         self.assertEqual([d["decision"] for d in confirm["decisions"]],
@@ -608,6 +609,24 @@ class FakeLeafTests(unittest.TestCase):
             "source_review", reviews={NODE_KEY: [_tested(magnitude)] * 3},
             confirms={NODE_KEY: [["refuse"]] * 3})
         self.assertEqual(leaves.count("source_review.confirm"), 3, out[-8000:])
+        repairs = [r for r in self._repairs() if r["substep"] == "generate"]
+        self.assertTrue(repairs, out[-8000:])
+        self.assertIn("the hv source takes the sign of the hu source",
+                      json.dumps(repairs[0]["repair_findings"]))
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual([m for m in metas if m.get("revision_of")], [])
+
+    def test_a_finding_dropped_on_the_revision_turn_stands_open(self) -> None:
+        """Review round 1: after its test is refused, the reviewer answers with a bare `pass`.
+        The finding of its earlier verdict is put back as an open finding, so the review fails
+        `minor` and the source is repaired; nothing is published."""
+        passing = json.dumps({"verification_status": "pass", "issue_severity": "none",
+                              "last_fail_reason": None, "findings": []})
+        _, leaves, out = self._run(
+            "source_review", reviews={NODE_KEY: [_tested(_review_test()), passing]},
+            confirms={NODE_KEY: [["refuse"]]})
+        self.assertEqual(leaves.count("source_review.confirm"), 1, out[-8000:])
         repairs = [r for r in self._repairs() if r["substep"] == "generate"]
         self.assertTrue(repairs, out[-8000:])
         self.assertIn("the hv source takes the sign of the hu source",

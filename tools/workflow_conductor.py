@@ -8977,6 +8977,36 @@ class Conductor:
             admissions=tuple(admitted[self._review_test_key(f)] for f in tested))
 
     @staticmethod
+    def _finding_identity(finding: dict[str, Any]) -> tuple[Any, ...]:
+        """What identifies a finding across the reviewer's revision turns: its `clause`,
+        `input_condition` and `affected_output`. Its test and its `predicted_observation` may be
+        revised (a refusal can turn on either); those three name the defect itself, and the
+        revision turn tells the reviewer to keep them."""
+        return tuple(finding.get(k) for k in ("clause", "input_condition", "affected_output"))
+
+    @classmethod
+    def _carry_forward(cls, verdict: dict[str, Any],
+                       earlier: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        """`verdict`, a revision turn's, with every finding of the earlier submission it does
+        not carry put back as an open finding (without its test). Without this a reviewer whose
+        test was refused passes the source by dropping the finding: the shortest route to a
+        `pass` (issue #816 W-3 review round 1). A finding put back fails the review `minor`,
+        which repairs the source."""
+        kept = {cls._finding_identity(f)
+                for f in [*verdict["findings"], *verdict.get("tested_findings", [])]}
+        dropped = [{k: v for k, v in f.items() if k != "test"} for f in earlier
+                   if cls._finding_identity(f) not in kept]
+        if not dropped:
+            return verdict
+        out = {**verdict, "findings": [*verdict["findings"], *dropped]}
+        if verdict["verification_status"] == "pass":
+            out.update(
+                verification_status="fail", issue_severity="minor",
+                last_fail_reason=("findings of the review's earlier verdict are missing from its "
+                                  "revision, so they stand without a test"))
+        return out
+
+    @staticmethod
     def _open_tested_findings(verdict: dict[str, Any], refused: str) -> dict[str, Any]:
         """The verdict a review becomes when its tests are still refused after the last
         revision (issue #816 W-3, decision 6): every tested finding is an open finding again,
@@ -9271,6 +9301,8 @@ class Conductor:
         #: the tests the test reviewer admitted, by `_review_test_key`.
         proposal_turns = 0
         admitted: dict[str, dict[str, Any]] = {}
+        #: the findings of the review's last submission of tests, which its next verdict carries.
+        submitted: list[dict[str, Any]] = []
         while True:
             child_arid = self.new_agent_run_id()
             warm = machine.next_launch()
@@ -9443,6 +9475,8 @@ class Conductor:
             # rejection, not a transport/schema error). A malformed verdict has category set and is
             # repaired below within budget.
             if accepted_verdict is not None:
+                if submitted:
+                    accepted_verdict = self._carry_forward(accepted_verdict, submitted)
                 verify_status = spec.status_of(accepted_verdict)
                 reply = spec.reply_of(accepted_verdict, proc.returncode)
                 # Non-None on BOTH outcomes: the pure row's output_refs is empty, so this is the
@@ -9498,6 +9532,8 @@ class Conductor:
                         if proposal_turns < MAX_PROPOSAL_REVISIONS:
                             # A revision turn over the reviewer's own lineage.
                             proposal_turns += 1
+                            submitted = [*accepted_verdict["findings"],
+                                         *accepted_verdict["tested_findings"]]
                             workshop_repair_target = child_arid
                             repair_reason = SOURCE_REVIEW_PROPOSAL_REPAIR_REASON
                             last_excerpt = gate.refused[:4000]

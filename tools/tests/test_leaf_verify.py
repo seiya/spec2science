@@ -2158,3 +2158,25 @@ class ContractRevisionPublicationTests(unittest.TestCase):
                     self.assertRaisesRegex(wc.ContractRevisionSuperseded, "newer_001"):
                 conductor._publish_contract_revision(refs, {}, {"tested_findings": []}, [])
             self.assertEqual(sorted((repo / "workspace" / "ir").rglob("ir_meta.json")), before)
+
+
+class CarryForwardTests(unittest.TestCase):
+    """`_carry_forward` (issue #816 W-3, review round 1): a finding of the earlier submission
+    that the revision turn's verdict drops stands as an open finding."""
+
+    _F = TestedFindingContractTests._FINDING
+
+    def test_a_revised_test_keeps_its_finding_and_a_dropped_one_reopens(self) -> None:
+        revised = {**self._F, "predicted_observation": "S_3 = +f hu at every cell",
+                   "test": {"test": {"test_id": "review_t2_pass"},
+                            "predicates": [{"test_id": "review_t2_pass"}]}}
+        verdict = {"verification_status": "pass", "issue_severity": "none",
+                   "last_fail_reason": None, "findings": [], "tested_findings": [revised]}
+        self.assertIs(wc.Conductor._carry_forward(verdict, [self._F]), verdict)
+        bare = {**verdict, "tested_findings": []}
+        out = wc.Conductor._carry_forward(bare, [self._F])
+        self.assertEqual((out["verification_status"], out["issue_severity"]), ("fail", "minor"))
+        self.assertEqual([f["clause"] for f in out["findings"]], ["§3"])
+        self.assertNotIn("test", out["findings"][0])
+        from tools.leaf_contract import source_review_verdict_violations
+        self.assertEqual(source_review_verdict_violations(out), [])
