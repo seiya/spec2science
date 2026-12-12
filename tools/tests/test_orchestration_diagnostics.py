@@ -1647,7 +1647,9 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         # new record is a `workshop leaf`'s, and only the current marker is accepted, so a row
         # reverted to an older one is red rather than silently re-claiming a pure writer.
         marker = "(`workshop`; `pure` on older records)"
-        markers = (marker,)
+        # A record that never had a pure writer (`source_review.confirm`, issue #816 W-3) says
+        # `(`workshop`)` alone; it is a per-attempt record all the same.
+        markers = (marker, "(`workshop`)")
         claimed = set()
         for line in doc.splitlines():
             stripped = line.strip()

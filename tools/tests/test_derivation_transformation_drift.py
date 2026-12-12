@@ -1276,7 +1276,8 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-43@6518d36b": "2e6e9a605a9b441579dc10a0b8db38f2493c7cab546f4654112b155a32ee6ff4",
     # compile-docs-43 re-pinned in place by issue #816 (W-3): the IR schema and the gates of the
     # contract the test roles are seeded name the tests of origin `review` a source review adds;
-    # neither test role writes one, and nothing a test role is asked for moves. The digest at
+    # neither test role is asked to write one (static admits one a producer writes, as it admits a
+    # `derived` test), and nothing a test role is asked for moves. The digest at
     # e9418c97:
     "compile-docs-43@e9418c97": "454abc4d19bf7089b444570f029aa5d541243c6b98b0a6c3019115a97c713ece",
     "compile-docs-43": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
