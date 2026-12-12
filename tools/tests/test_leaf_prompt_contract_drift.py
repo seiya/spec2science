@@ -1318,7 +1318,7 @@ PINNED: dict[str, str] = {
     # leaf-127 (issue #816, private-suite vocabulary): the test-contract producer uses every name
     # the tests document gives (a case input's path, a state variable, a `derived` value, a grid
     # coordinate) as it spells and places it, as it already did the `distribute:` line's paths.
-    "leaf-127": "8ec57f46bb6ab361c56f886b5674750cf8c2fd4fb3c5734639b0d9e668d97760",
+    "leaf-127": "93755f2ebf8529ddd07fc5ecce20b14b4a36a03f69d3cb6dc6ab69686cab0658",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
