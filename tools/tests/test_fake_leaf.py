@@ -523,8 +523,12 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
         self.include.mkdir(parents=True)
         self.lib.mkdir()
         shutil.copy("/usr/include/netcdf.mod", self.include)
-        for name in ("libnetcdff.so", "libnetcdff.so.7", "libnetcdff.so.7.2.0"):
-            shutil.copy(f"/usr/lib/x86_64-linux-gnu/{name}", self.lib, follow_symlinks=False)
+        # Every `libnetcdff.so*` the host has, links kept as links: the version suffix is the
+        # distribution's (CI's runner has another one than this machine).
+        libs = sorted(Path("/usr/lib/x86_64-linux-gnu").glob("libnetcdff.so*"))
+        self.assertTrue(any(p.name == "libnetcdff.so" for p in libs), libs)
+        for path in libs:
+            shutil.copy(path, self.lib, follow_symlinks=False)
         (self.project / "sites.yaml").write_text(yaml.safe_dump({
             "sites_version": 1, "sites": {"local": {"executes": ["cpu"], "libraries": {
                 "netcdf_fortran": {"include": str(self.include), "lib": str(self.lib)}}}}}),
