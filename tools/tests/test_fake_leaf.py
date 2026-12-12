@@ -214,11 +214,12 @@ class FakeLeafTests(unittest.TestCase):
                 self.assertEqual(ort._revocable_stage_meta_path(
                     self.project, orch, node_key=NODE_KEY, step=step), meta)
 
-    def test_a_source_regenerated_byte_identical_is_built_again(self) -> None:
+    def test_a_source_regenerated_byte_identical_keeps_its_build(self) -> None:
         """A certified node's `tests.md` is edited and the review of the standing source finds a
-        `major`: the resume regenerates the same bytes in the same pipeline. The old source's
-        build has the same key, but it is not this source's, so the build runs again and the
-        validation launches over the binary of the source it names (review round 1, R1-1)."""
+        `major`: the resume regenerates the same bytes. The standing build's key binds those
+        bytes, so Build is skipped onto it and the validation launches over it: the chain binds
+        by output hash, and a source id the build does not name refuses nothing (review round
+        2, Cluster 1)."""
         code, _, out = self._run("validate")
         self.assertEqual(code, 0, out[-8000:])
         tests = self.project / "spec" / CORIOLIS / "tests.md"
@@ -232,9 +233,25 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
         first, second = self._metas("source/*/source_meta.json")
         self.assertEqual(first["output_hash"], second["output_hash"])
-        binaries = self._metas("binary/*/binary_meta.json")
-        self.assertEqual([b["source_source_id"] for b in binaries],
-                         [first["source_id"], second["source_id"]])
+        (binary,) = self._metas("binary/*/binary_meta.json")
+        profile = load_target_profile(self.project, "fortran_cpu")
+        ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "build", target=profile)
+        self.assertTrue(ok, cert)
+        self.assertEqual(cert["binary_id"], binary["binary_id"])
+
+    def test_a_rederive_into_a_fresh_pipeline_validates_over_the_standing_build(self) -> None:
+        """A byte-identical source regenerated into the certified pipeline (`--rederive
+        generate`), then a rederive of the contract, the source and the validation into a
+        fresh pipeline: the standing build is skipped onto, and the validation launches over it
+        although the source it was built from has another id (review round 2, Cluster 1)."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        code, _, out = self._run("generate", "--rederive", "generate")
+        self.assertEqual(code, 0, out[-8000:])
+        code, _, out = self._run("validate", "--rederive", "test_contract,generate,validate")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("conductor_error", out)
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
 
     def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(self) -> None:
         """Row (c): the harness's source is regenerated (its `tests.md` moved, and its producer

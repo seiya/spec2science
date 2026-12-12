@@ -3993,108 +3993,6 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
                     response_payload=_spawn_response_payload("sess_step_exec_no_build_id"),
                  netns_socket_dir=netns_socket_dir())
 
-    def test_execute_launch_rejects_unrelated_generation_when_build_meta_records_lineage(self) -> None:
-        """Cross-phase source_id must match an actual build's
-        source_source_id. If binary_meta.json under the pipeline records
-        source_source_id and the request's source_id does not match
-        any of them, the cross-phase write authorization is rejected.
-
-        Defense against attributing quality_check evidence to a passing
-        sibling generation that was not used by any build.
-        """
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            init_orchestration(repo_root=repo_root, orchestration_id="orch_001")
-            _mark_dependencies_ready(repo_root)
-            _plant_spec_ir_yaml_make(repo_root)
-            write_preflight(
-                repo_root=repo_root,
-                orchestration_id="orch_001",
-                payload={
-                    "status": "pass",
-                    "sandbox_runtime": "bwrap",
-                    "sandbox_enforced": True,
-                    "can_launch_step_agents": True,
-                    "can_launch_substep_agents": True,
-                    "backend": "claude",
-                    "checks": [*claude_launch_checks(), {"name": "hooks_enabled", "pass": True}, {"name": "codex_home_writable", "pass": True}, {"name": "sandbox_bwrap_available", "pass": True}, {"name": "sandbox_bwrap_userns", "pass": True}],
-                },
-            )
-            record_agent_run(
-                repo_root=repo_root,
-                orchestration_id="orch_001",
-                payload={
-                    "agent_run_id": "orch_run_001",
-                    "agent_role": "orchestration",
-                    "status": "running",
-                    "agent_backend": "claude",
-                },
-            )
-            real_gen = "gen_real_001"
-            unrelated_gen = "gen_unrelated_999"
-            binary_id = "build-real_20260201_001"
-            run_id = "run_20260201_002"
-            node_safe = "problem__shallow_water2d__0.3.0"
-            # Two pass-state generations + one build_meta that records ONLY
-            # real_gen as its source_source_id.
-            for gid in (real_gen, unrelated_gen):
-                gd = repo_root / f"{_FIX_PIPE_REF}/source/{gid}"
-                gd.mkdir(parents=True, exist_ok=True)
-                (gd / "source_meta.json").write_text(
-                    '{"verification_status": "pass"}\n', encoding="utf-8"
-                )
-            bd = repo_root / f"{_FIX_PIPE_REF}/binary/{binary_id}"
-            (bd / "bin").mkdir(parents=True, exist_ok=True)
-            (bd / "bin/main").write_text("binary\n", encoding="utf-8")
-            (bd / "binary_meta.json").write_text(
-                json.dumps({
-                    "build_system": "make",
-                    "compiler": "gfortran",
-                    "build_log_ref": "...",
-                    "status": "pass",
-                    "source_source_id": real_gen,
-                }) + "\n",
-                encoding="utf-8",
-            )
-            perf_ref = (
-                f"{_FIX_PIPE_REF}/runs/{run_id}/{node_safe}/perf.json"
-            )
-            with self.assertRaisesRegex(
-                ValueError,
-                "does not match build .* source_source_id",
-            ):
-                record_launch(
-                    repo_root=repo_root,
-                    orchestration_id="orch_001",
-                    parent_agent_run_id="orch_run_001",
-                    child_agent_run_id="step_run_exec_unrelated_gen",
-                    request_payload={
-                        "agent_model": "claude-opus-4-8",
-                        "node_key": "problem/shallow_water2d@0.3.0",
-                        "step": "validate", "substep": "execute",
-                        "agent_role": "substep",
-                        "orchestration_id": "orch_001",
-                        "agent_run_id": "step_run_exec_unrelated_gen",
-                        "parent_agent_run_id": "orch_run_001",
-                        "ir_ref": _FIX_IR_REF,
-                        "pipeline_ref": _FIX_PIPE_REF,
-                        "dependency_ref": _FIX_DEP_REF,
-                        "run_id": run_id,
-                        # Request points at the real build but claims
-                        # unrelated_gen — should fail because build-real_20260201_001's
-                        # source_source_id is real_gen, not unrelated_gen.
-                        "source_id": unrelated_gen,
-                        "source_binary_id": binary_id,
-                        "skill_name": "workflow-validate-execute",
-                        "skill_ref": "skills/workflow-validate-execute/SKILL.md",
-                        "skill_must_read_refs": "",
-                        "deterministic": True,
-                        "allowed_output_paths": [perf_ref],
-                        "launch_prompt_full": _substep_launch_prompt("problem/shallow_water2d@0.3.0", "validate", "execute", "step_run_exec_unrelated_gen"),
-                    },
-                    response_payload=_spawn_response_payload("sess_step_exec_unrelated_gen"),
-                 netns_socket_dir=netns_socket_dir())
-
     def test_execute_launch_rejects_cross_phase_log_for_failed_generation(self) -> None:
         """Defense against authorizing writes into a failed generation's tree.
 
@@ -7509,19 +7407,14 @@ class PhaseCertificationTests(unittest.TestCase):
             self.assertEqual(detail["source_id"], refs["source_id"])
 
     def test_the_chain_binds_by_output_hash_not_by_id(self) -> None:
-        """`source_ir_id` is a RECORD since issue #250 PR-2 — editing it changes nothing,
-        because the binding is the upstream output hash inside the key. `source_source_id`
-        binds a build to the chain of its own pipeline (issue #816 W-2c, R1-1): a byte-identical
-        source regenerated there has the build's key and is not its source, so a build naming
-        another source is not selected (`binary_not_found`) and Build runs again.
+        """`source_ir_id` / `source_source_id` are RECORDS since issue #250 PR-2 — editing
+        them changes nothing, because the binding is the upstream output hash inside the key.
         What DOES move the chain is the upstream output: a re-certified IR with different
         bytes makes Build's key mismatch (the driver is rendered from it), and Validate's falls
         with it. The default-shape Generate, keyed by the interface (issue #816 W-2c), stands."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._certified(repo, through="build")
-            binary_meta = repo / refs["binary_meta"]
-            standing = binary_meta.read_text("utf-8")
             for meta_ref, field in ((refs["source_meta"], "source_ir_id"),
                                     (refs["binary_meta"], "source_source_id"),
                                     (refs["binary_meta"], "source_ir_id")):
@@ -7529,10 +7422,6 @@ class PhaseCertificationTests(unittest.TestCase):
                 doc = json.loads(path.read_text("utf-8"))
                 doc[field] = "some-other_20250101_099"
                 path.write_text(json.dumps(doc), encoding="utf-8")
-            self.assertEqual(self._reason(repo, "build"), "binary_not_found")
-            doc = json.loads(standing)
-            doc["source_ir_id"] = "some-other_20250101_099"
-            binary_meta.write_text(json.dumps(doc), encoding="utf-8")
             for step in ("compile", "test_contract", "generate", "build"):
                 self.assertTrue(ort._phase_certified(repo, "o1", self._NK, step, target=_TP)[0], step)
             certify_node(repo, "o1", self._NK, through="test_contract", ir_id="spec-x_20260101_002",
