@@ -18793,8 +18793,10 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # case's operation are declared: the reviewer's part is 22359.
         # Issue #726 change 2 (compile-docs-42): an undefined `derived` value on a case only
         # `xfail` tests target is evaluated as 1: the IR schema is 52422.
+        # Issue #816 W-3: a test of `origin: review`, its `review_` prefix: the IR schema is
+        # 52951.
         "docs/workflow/phases/phase_01_test_contract.md": 15700,
-        "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 52700,
+        "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 53250,
         "docs/workflow/phases/phase_01_test_contract_gates.md": 19400,
         "docs/workflow/phases/phase_01_test_contract_verify.md": 22600,
     }

@@ -109,6 +109,8 @@ io_contract:
       quantities: ["<name>", ...]          # non-empty, distinct (`[a-z][a-z0-9_.]*`): EXACTLY the names of the `quantities:` line of the test's tests.md definition (gated)
       # On a `problem` or `component` node, a test added from a guard of the specification carries `origin: derived` and `clause: "<document and clause>"` beside these keys, under a
       # test_id tests.md does not declare. The set equality with tests.md is over the other entries; a case only derived tests target is absent from tests.md.
+      # A test the source review proposed and the source-blind test reviewer admitted (issue #816 W-3) carries `origin: review` and `clause` the same way, and its test_id, and the
+      # case_id of each case only review tests target, start with `review_`. `origin` takes no other value; a test of tests.md carries none.
   guard_coverage: ["<one line per guard, operation and guarded argument>", ...]   # optional, with derived tests: the degenerate values considered, and for each the test that exercises it or the reason no case can
   spec_findings: ["<a clause that leaves an input's outcome undefined>", ...]   # optional
   predicates:

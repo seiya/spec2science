@@ -329,6 +329,19 @@ def check(suite: Suite, public_ir: Mapping[str, Any], *,
         findings.append(f"{SUITE_FILE}: drivers.{suite.language} is declared, and this node's "
                         f"runner is rendered by the host from the run IR, the suite's cases "
                         f"among them")
+    # The ids a `review` test of the contract adds carry a reserved prefix (issue #816 W-3): its
+    # author sees no private suite, so without the reservation a case it adds could take a
+    # private case's id and stop the node `private_suite_invalid` (the duplicate-id check
+    # below), a defect neither the operator nor the reviewer caused.
+    from tools.validate_pipeline_semantics import REVIEW_ID_PREFIX
+    for kind, entries, key in (("cases", suite.cases, "case_id"),
+                               ("tests", suite.tests, "test_id")):
+        for entry in entries if isinstance(entries, list) else []:
+            ident = entry.get(key) if isinstance(entry, dict) else None
+            if isinstance(ident, str) and ident.strip().startswith(REVIEW_ID_PREFIX):
+                findings.append(f"{SUITE_FILE}: {kind} {ident!r}: the prefix "
+                                f"`{REVIEW_ID_PREFIX}` is reserved for the tests a source "
+                                f"review adds to the contract")
     for index, pred in enumerate(suite.predicates):
         # A scoring has no other target's run to compare with: the predicate would be left
         # out of the verdict, and its test pass on the others alone.

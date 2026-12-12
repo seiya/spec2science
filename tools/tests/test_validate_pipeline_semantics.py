@@ -18402,7 +18402,19 @@ class IrFixtureShapeTests(unittest.TestCase):
                 ("in place of one", [entry("d1", origin="derived", clause="§4")],
                  "missing tests from tests.md"),
                 ("another origin", [entry("t1"), entry("d1", origin="other", clause="§4")],
-                 "unknown test_id")):
+                 "origin 'other' is none of ['derived', 'review']"),
+                # Issue #816 W-3: a review test, under the reserved prefix.
+                ("a review test", [entry("t1"), entry("review_d1", origin="review",
+                                                      clause="§4: the sign of fv")], None),
+                ("a review test without the prefix",
+                 [entry("t1"), entry("d1", origin="review", clause="§4")],
+                 "a review test's test_id starts with `review_`"),
+                ("a review test without a clause", [entry("t1"),
+                                                    entry("review_d1", origin="review")],
+                 "a review test names in `clause`"),
+                ("a review test on a test of tests.md",
+                 [entry("t1", origin="review", clause="§4")],
+                 "origin review on a test_id of tests.md")):
             with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
                 repo_root = Path(tmp)
                 self._compile_with_tests_md(repo_root)
@@ -18416,6 +18428,8 @@ class IrFixtureShapeTests(unittest.TestCase):
                 if refused is None:
                     self.assertFalse([v for v in found if "values no case" not in v
                                       and "d1" not in v], found)
+                    self.assertFalse([v for v in found if "origin" in v or "review_" in v],
+                                     found)
                     self.assertFalse([v for v in found if "unknown test_id" in v], found)
                 else:
                     self.assertTrue([v for v in found if refused in v], found)
@@ -18435,6 +18449,37 @@ class IrFixtureShapeTests(unittest.TestCase):
         self.assertEqual(len(ir["case"]["test_case_set"]), 3)
         plain = {"io_contract": {"tests": [{"test_id": "t1"}]}}
         self.assertIs(vps._authored_view(plain), plain)
+        # A review test and what only it reads go the same way (issue #816 W-3).
+        ir["case"]["test_case_set"].append({"case_id": "review_c"})
+        ir["io_contract"]["tests"].append(
+            {"test_id": "review_t", "origin": "review", "target_cases": ["review_c", "c1"]})
+        ir["io_contract"]["predicates"].append({"test_id": "review_t"})
+        view = vps._authored_view(ir)
+        self.assertEqual([c["case_id"] for c in view["case"]["test_case_set"]], ["c1", "c2"])
+        self.assertEqual([t["test_id"] for t in view["io_contract"]["tests"]], ["t1"])
+        self.assertEqual(view["io_contract"]["predicates"], [{"test_id": "t1"}])
+
+    def test_a_case_only_review_tests_target_carries_the_prefix(self) -> None:
+        """Issue #816 W-3: a case a review test adds is under `review_`, so no private case id
+        can take it; a review test may also target a case of tests.md."""
+        for label, case_id, refused in (("prefixed", "review_g1", False),
+                                        ("unprefixed", "g1", True)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                repo_root = Path(tmp)
+                self._compile_with_tests_md(repo_root)
+                path = repo_root / _FIXTURE_IR_REL
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                doc["case"]["test_case_set"].append(
+                    {**doc["case"]["test_case_set"][0], "case_id": case_id})
+                doc["io_contract"]["tests"].append(
+                    {"test_id": "review_t", "origin": "review", "clause": "§4",
+                     "expected_outcome": "pass", "target_cases": [case_id, "c1"],
+                     "quantities": ["mass_drift_rel"]})
+                path.write_text(json.dumps(doc), encoding="utf-8")
+                found = [v for v in validate_test_contract_stage(
+                    repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent))
+                    if "a case only review tests target" in v]
+                self.assertEqual(bool(found), refused, found)
 
     def test_the_tests_md_line_gates_read_the_authored_view(self) -> None:
         """A case only a derived test targets is in no line of tests.md, so the `history:`,

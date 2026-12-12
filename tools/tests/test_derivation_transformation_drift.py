@@ -713,7 +713,12 @@ PINNED_CALIBRATION: dict[str, str] = {
     # `tools/private_suite.py` points at `docs/SPEC.md` requirement 18 for the names a suite shares with the contract; no
     # code moved. The digest at a98327e8:
     "calibration-1@a98327e8": "6023242e01eea247415337285ed7bc07eca1aa3ba2e1ded0100b2efd04af9a18",
-    "calibration-1": "862fd610d2af029162d336d9d0bbd34b06c0c1ba02fe438a66ae451142d01f9c",
+    # calibration-1 re-pinned in place by issue #816 (W-3): the gates and the evaluator read the
+    # tests of origin `review` beside the derived ones, and the private suite's check refuses an id
+    # under the prefix `review_` those tests reserve; on a contract with no review test, and a suite
+    # with no such id, what is produced is the same. The digest at e9418c97:
+    "calibration-1@e9418c97": "862fd610d2af029162d336d9d0bbd34b06c0c1ba02fe438a66ae451142d01f9c",
+    "calibration-1": "b7b6817836ad8da8d3db64696bfa5d9da2551145c5224ef6380827dcfa0a7fb8",
 }
 
 
@@ -1266,7 +1271,12 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # document are named by their new names in two of the parts; nothing a leaf is asked for moves.
     # The digest at 6518d36b:
     "compile-docs-43@6518d36b": "2e6e9a605a9b441579dc10a0b8db38f2493c7cab546f4654112b155a32ee6ff4",
-    "compile-docs-43": "454abc4d19bf7089b444570f029aa5d541243c6b98b0a6c3019115a97c713ece",
+    # compile-docs-43 re-pinned in place by issue #816 (W-3): the IR schema and the gates of the
+    # contract the test roles are seeded name the tests of origin `review` a source review adds;
+    # neither test role writes one, and nothing a test role is asked for moves. The digest at
+    # e9418c97:
+    "compile-docs-43@e9418c97": "454abc4d19bf7089b444570f029aa5d541243c6b98b0a6c3019115a97c713ece",
+    "compile-docs-43": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -2929,7 +2939,12 @@ PINNED_EXECUTE: dict[str, str] = {
     # pipeline holds the runs of more than one contract only under the W-2c generate key, which
     # no earlier source carries. The digest at 617b2288:
     "execute-29@617b2288": "02113eea14f43d24784b40c51573438b6b7687b5bf152ee43d4f3e7854ca92b8",
-    "execute-29": "dbe71fb5e8baca25e06337316935e7aa2c455269e761f418c1191002882b089f",
+    # execute-29 re-pinned in place by issue #816 (W-3): the gates and the evaluator read the tests
+    # of origin `review` beside the derived ones, and the private suite's check refuses an id under
+    # the prefix `review_` those tests reserve; on a contract with no review test, and a suite with
+    # no such id, what is produced is the same. The digest at e9418c97:
+    "execute-29@e9418c97": "dbe71fb5e8baca25e06337316935e7aa2c455269e761f418c1191002882b089f",
+    "execute-29": "e713819c23a6395de8fecf36c94a6607c2c9ae2bfe84fa3b11750569937909f3",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3302,7 +3317,12 @@ PINNED_VERDICT: dict[str, str] = {
     # verdict-25 re-pinned in place by issue #816 (W-2b): `tools/primary_evidence.py` writes the case
     # files a run is handed; the verdict half is untouched. The digest at f7576d7b:
     "verdict-25@f7576d7b": "a62f9aefb859a8e03717127e7c7c545b1342a88ddd27030d7ae41264cf6c5ccb",
-    "verdict-25": "aac58bcd429260d6f97f30beeb9c1116aef63de26b9f1730b105bd1fd489a3b9",
+    # verdict-25 re-pinned in place by issue #816 (W-3): the gates and the evaluator read the tests
+    # of origin `review` beside the derived ones, and the private suite's check refuses an id under
+    # the prefix `review_` those tests reserve; on a contract with no review test, and a suite with
+    # no such id, what is produced is the same. The digest at e9418c97:
+    "verdict-25@e9418c97": "aac58bcd429260d6f97f30beeb9c1116aef63de26b9f1730b105bd1fd489a3b9",
+    "verdict-25": "94af55fb4bb8cde6c5bc3db6ef6188019bd69953c111adf55e23976ff8460ec4",
 }
 
 
