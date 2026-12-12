@@ -718,7 +718,10 @@ PINNED_CALIBRATION: dict[str, str] = {
     # under the prefix `review_` those tests reserve; on a contract with no review test, and a suite
     # with no such id, what is produced is the same. The digest at e9418c97:
     "calibration-1@e9418c97": "862fd610d2af029162d336d9d0bbd34b06c0c1ba02fe438a66ae451142d01f9c",
-    "calibration-1": "b7b6817836ad8da8d3db64696bfa5d9da2551145c5224ef6380827dcfa0a7fb8",
+    # Re-pinned in place again (issue #816 W-3): the module docstring names the `review_`
+    # refusal. The digest at 17d387fb:
+    "calibration-1@17d387fb": "b7b6817836ad8da8d3db64696bfa5d9da2551145c5224ef6380827dcfa0a7fb8",
+    "calibration-1": "98a40d338a0cc0156d1e7a099f06fda02615c209703985a2ab0552ada017c23b",
 }
 
 

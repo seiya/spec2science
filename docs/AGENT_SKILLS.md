@@ -3,7 +3,7 @@
 This document defines the reference conventions for the `skills` used in the project.
 
 > **No workflow leaf reads a `SKILL`.** Every LLM substep of the core workflow — the four LLM
-> substeps and the `escalate` diagnostician — runs as a `workshop leaf`
+> substeps, the test reviewer `SourceReview.confirm` and the `escalate` diagnostician — runs as a `workshop leaf`
 > ([issue #534](https://github.com/seiya/spec2science/issues/534) PR-J4-b; `docs/ORCHESTRATION.md`
 > §workshop leaf): it reads its contract from the prompt the host renders
 > (`tools/prompt_templates/workshop_*.txt`) and the `seed` files the host places in its
@@ -62,12 +62,13 @@ names a `SKILL`.
 - `Generate generate`: a producing `workshop leaf` rendered from `tools/prompt_templates/workshop_generate_generate.txt` on the `m3c` bundle shape, `workshop_generate_generate_harness.txt` on the `harness` shape, its repair turns from `workshop_bundle_repair.txt` and `workshop_bundle_repair_harness.txt` respectively
 - `Generate gate`: conductor in-process (deterministic syntax check `run_syntax_check` compiler front-end gate — the target language's mandatory syntax-only stage, for `fortran` [GENERATE_RULES.md](backends/language/fortran/GENERATE_RULES.md) §2 — and static check `validate_pipeline_semantics --stage post_generate` — the static check runs only when the syntax check passes; see `docs/workflow/phases/phase_02_generate.md`)
 - `SourceReview verify`: a reading `workshop leaf` rendered from `tools/prompt_templates/workshop_source_review_verify.txt` / `workshop_source_review_verify_harness.txt`, per bundle shape
+- `SourceReview confirm`: a reading `workshop leaf` rendered from `tools/prompt_templates/workshop_source_review_confirm.txt`, launched from inside `SourceReview verify` when a finding carries a test (`docs/workflow/phases/phase_02_source_review.md` §Tests a review proposes)
 - `Build`: conductor in-process (see `docs/workflow/phases/phase_03_build.md`)
 - `Validate execute`: conductor in-process (see `docs/workflow/phases/phase_04_validate.md`)
 - `Validate private_verify`: conductor in-process (see `docs/workflow/phases/phase_04_validate.md`)
 - `Validate post_judge`: conductor in-process (see `docs/workflow/phases/phase_04_validate.md`)
 - `Escalate diagnose`: a reading `workshop leaf` rendered from `tools/prompt_templates/workshop_escalate_diagnose.txt` (since issue #534 PR-J4-a)
-- Repair turns: `tools/prompt_templates/workshop_ir_repair.txt` on `TestContract.generate`, `workshop_bundle_repair.txt` (`m3c`) and `workshop_bundle_repair_harness.txt` (`harness`) on `Generate.generate`, and `workshop_verdict_repair.txt` on the two judging substeps (`pure_bundle_repair.txt` was the pure leaf's, deleted in PR-J4-b)
+- Repair turns: `tools/prompt_templates/workshop_ir_repair.txt` on `TestContract.generate`, `workshop_bundle_repair.txt` (`m3c`) and `workshop_bundle_repair_harness.txt` (`harness`) on `Generate.generate`, and `workshop_verdict_repair.txt` on the judging substeps and `SourceReview confirm` (`pure_bundle_repair.txt` was the pure leaf's, deleted in PR-J4-b)
 
 ## phase-to-Skill correspondence table (optional flows)
 - `Tune generate`: `skills/workflow-tune-generate/SKILL.md`

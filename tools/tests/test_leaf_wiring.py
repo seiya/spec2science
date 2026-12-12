@@ -1643,8 +1643,10 @@ class PureRenderTests(unittest.TestCase):
         # Re-keyed for issue #816 (W-1): the phase is `TestContract`. READ: nothing assigned.
         # (W-2a): the review is `SourceReview`, whose `fail` revoked the source, and the line says
         # how the resume then runs per grade. READ: still routing; nothing assigned.
+        # (W-3): the model reviewer is seeded the IR too, so the clause naming the one reviewer
+        # that can name it says "whose review takes the IR as a reference". READ: same.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #5c0c46ce4de2"),
+         " #ed7f3a40f74f"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
@@ -1663,8 +1665,10 @@ class PureRenderTests(unittest.TestCase):
         # deleted. READ: it routes a value the rubric chose; nothing assigned.
         # Re-keyed for issue #816, which renamed the phase (`Compile` is `TestContract` there).
         # (W-2a): the review is `SourceReview.verify`. READ: same.
+        # (W-3): the parenthetical "only the harness reviewer is seeded the IR" became "only the
+        # harness reviewer, whose review takes the IR as a reference, names it". READ: same.
         ("docs/RUNBOOK.md: - Cross-phase `TestContract` re-derivation of an already-`ce"
-         " #8bf80d859935"),
+         " #2afd8372c5ab"),
         # Issue #724 PR-3 (2026-11-26): the §3 attribution table's `Generate` verification row
         # says which phase a `major` names (the spec when `controlled_spec.md` and `tests.md`
         # contradict, `TestContract` when the harness reviewer names the IR). READ: it attributes a
@@ -1700,8 +1704,16 @@ class PureRenderTests(unittest.TestCase):
         # Issue #816 (W-2a): the review is its own phase, whose document states each value's
         # route on failure, and that a valid `fail` revokes the source. READ: the four lines
         # route; nothing assigned.
+        # Issue #816 (W-3): the clause naming the reviewer that can name the IR says "whose
+        # review takes the IR as a reference" (the model reviewer is seeded it too). READ: same.
+        # The added bullet states the host's own route when a review's tests are still refused
+        # after the last revision: the host turns the review into a `fail` `minor` and
+        # `Generate` runs again. READ: it states what the conductor does; the leaf assigns
+        # nothing.
         ("docs/workflow/phases/phase_02_source_review.md: - A `SourceReview.verify` `major` "
-         "names an input (§Severity  #5e82a5d2101d"),
+         "names an input (§Severity  #10ed2edd7ce2"),
+        ("docs/workflow/phases/phase_02_source_review.md: - Tests still refused after the last "
+         "revision (§Tests a revi #c4c05bbac6b3"),
         ("docs/workflow/phases/phase_02_source_review.md: - A valid `fail` verdict of "
          "any severity also revokes the so #6deba11789f9"),
         ("docs/workflow/phases/phase_02_source_review.md: - `critical`: `dev` terminalizes "

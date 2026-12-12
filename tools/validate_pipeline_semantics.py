@@ -5039,7 +5039,9 @@ def validate_test_contract_ir_dir(repo_root: Path, ir_dir: Path) -> list[str]:
 
     Its caller is a `test_contract.generate` `workshop leaf`'s `check_ir` (issue #534 step 2), which
     holds a host-normalized copy of the leaf's IR in a scratch directory under its lineage home
-    and wants the findings the gate would give, as feedback. The gate itself still runs through
+    and wants the findings the gate would give, as feedback. Its second caller is the source
+    review's `Conductor._confirm_review_tests` (issue #816 W-3), on the base contract with the
+    review's proposed tests added, whose `meta.source_refs` are the base's. The gate itself still runs through
     `validate_test_contract_stage` on `<ir_ref>`. The validators read `tests.md` and the controlled
     spec through the IR's `meta.source_refs`, which this function does NOT confine: its caller
     passes only an IR whose refs the producer's contract (`Conductor.
