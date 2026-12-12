@@ -357,8 +357,11 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("is not executed at site local", request["run_unavailable"])
         (prompt,) = (self.project / "workspace").glob(
             f"orchestrations/*/launches/{request['agent_run_id']}.prompt.txt")
-        self.assertIn(f"do not run them: {request['run_unavailable']}.",
-                      prompt.read_text(encoding="utf-8"))
+        text = prompt.read_text(encoding="utf-8")
+        self.assertIn(f"do not run them: {request['run_unavailable']}.", text)
+        # ... and its finish condition asks for tests that build and link, not that pass.
+        self.assertIn("return ok and your own tests build and link — end your turn", text)
+        self.assertNotIn("your own tests pass", text)
 
     def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(self) -> None:
         """Row (c): the harness's source is regenerated (its `tests.md` moved, and its producer

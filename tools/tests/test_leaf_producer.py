@@ -2551,8 +2551,9 @@ class PureColdRepairPromptTests(unittest.TestCase):
                     if not line or self._IDENTITY_LINE_RE.match(line):
                         continue
                     # The generator's in-line `<run_unavailable>`, empty for a request with no
-                    # reason (issue #816 W-2c).
-                    line = line.replace("<run_unavailable>", "")
+                    # reason, and its `<own_tests_done>` (issue #816 W-2c).
+                    line = line.replace("<run_unavailable>", "").replace(
+                        "<own_tests_done>", ort.WORKSHOP_OWN_TESTS_DONE[False])
                     self.assertIsNone(ort._LEAF_PLACEHOLDER_RE.fullmatch(line), line)
                     self.assertEqual(cold.count(line), 1, f"{line[:70]!r} not exactly once")
                     at = cold.index(line)
@@ -2601,6 +2602,13 @@ class PureColdRepairPromptTests(unittest.TestCase):
                     self.assertEqual(prompt.count(sentence), 1 if reason else 0)
                     if reason:
                         self.assertIn(f"do not run them: {reason}.", prompt)
+                    # The finish condition agrees with the testing paragraph: a leaf told not
+                    # to run its tests is not asked for tests that pass (review round 4).
+                    self.assertNotIn("<own_tests_done>", prompt)
+                    self.assertEqual(prompt.count(
+                        "`derive` and `compile` return ok and your own tests build and link"
+                        " — end your turn"), 1 if reason else 0)
+                    self.assertEqual("your own tests pass" in prompt, not reason)
 
     def test_the_one_off_build_rule_leaves_the_generator_s_own_tests_to_it(self) -> None:
         """The default generator is told to build its own tests in its shell, so every copy of

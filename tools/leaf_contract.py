@@ -88,8 +88,9 @@ from typing import Any, NamedTuple
 # operations (no `run`, no `self_test`, no `dev_cases.yaml`), tests its source itself against
 # `deps/` (an unresolved reference, which `compile` does not link, and a name its model left
 # private, which no consumer staged at the gate uses, both fail the host's build),
-# and its repair turn names no self-test (the harness shape keeps its own); the certified
-# sibling exemplar is gone.
+# and its repair turn names no self-test (the harness shape keeps its own); where its sandbox
+# cannot run the target's binaries it builds and links its tests and finishes when they do; the
+# certified sibling exemplar is gone.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-126"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what

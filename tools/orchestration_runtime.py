@@ -8747,9 +8747,12 @@ def _render_leaf_launch_prompt(request_payload: dict[str, Any]) -> str:
     subs["tool_surface"] = surface[provider]
     # The one sentence of the default generator's testing paragraph the target decides (issue
     # #816 W-2c): where its sandbox cannot run the target's binaries, it builds and links.
+    # Its finish condition follows: tests it may not run are done when they build and link.
     reason = request_payload.get("run_unavailable")
+    unavailable = isinstance(reason, str) and bool(reason.strip())
     subs["run_unavailable"] = (WORKSHOP_RUN_UNAVAILABLE_SENTENCE.format(reason=reason)
-                               if isinstance(reason, str) and reason.strip() else "")
+                               if unavailable else "")
+    subs["own_tests_done"] = WORKSHOP_OWN_TESTS_DONE[unavailable]
     return _substitute_leaf_placeholders(template, subs)
 
 
@@ -8759,6 +8762,11 @@ def _render_leaf_launch_prompt(request_payload: dict[str, Any]) -> str:
 WORKSHOP_RUN_UNAVAILABLE_SENTENCE = (
     " This sandbox cannot run the target's binaries, so build and link your tests and do not "
     "run them: {reason}.")
+
+#: `<own_tests_done>` of the same template's finish condition, indexed by whether
+#: `<run_unavailable>` was filled: a leaf told not to run its tests finishes when they build and
+#: link (issue #816 W-2c, review round 4).
+WORKSHOP_OWN_TESTS_DONE = ("your own tests pass", "your own tests build and link")
 
 
 # The pure pairs whose leaf returns a VERDICT — a conclusion about someone else's artifact —

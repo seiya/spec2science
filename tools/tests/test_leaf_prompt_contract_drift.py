@@ -1312,8 +1312,9 @@ PINNED: dict[str, str] = {
     # each language's `deps/` fragment points at the control file the host built `deps/` with
     # and gives no command of its own, and the producer whose sandbox cannot run the target's
     # binaries is asked to build and link alone (round 2, Cluster 2); the Fortran rule (1) says a
-    # name left private fails the host's build, not the gate, which stages no consumer (round 4).
-    "leaf-126": "49c89a2ce5c654ed1409aea4829dec76e723b3229a62435edca2b61fab172101",
+    # name left private fails the host's build, not the gate, which stages no consumer, and the
+    # producer that may not run its tests finishes when they build and link (round 4).
+    "leaf-126": "301cd91bc1bd08a1e8e1bd4c590b8f9552f6f1caa9b5e271e50cca7686b640f7",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1566,8 +1567,10 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # A cut-read repair turn's `<repair_scope>` paragraph and the verdict repair's
         # instruction-slot tables: reading-leaf contract text that lives in the runtime.
         "cut_read_scope_paragraph": ort.WORKSHOP_CUT_READ_SCOPE_PARAGRAPH,
-        # The default generator's `<run_unavailable>` sentence (issue #816 W-2c).
-        "run_unavailable_sentence": ort.WORKSHOP_RUN_UNAVAILABLE_SENTENCE,
+        # The default generator's `<run_unavailable>` sentence and its `<own_tests_done>` pair
+        # (issue #816 W-2c).
+        "run_unavailable_sentence": [ort.WORKSHOP_RUN_UNAVAILABLE_SENTENCE,
+                                     *ort.WORKSHOP_OWN_TESTS_DONE],
         # A schema-repair turn's `<repair_scope>` paragraph (the one that forbids repairing a
         # verdict's substance) and the data-only fence the repair prompt puts around a quoted
         # document: rendered into every reading leaf's repair turn.
