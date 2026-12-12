@@ -1276,10 +1276,10 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-43@6518d36b": "2e6e9a605a9b441579dc10a0b8db38f2493c7cab546f4654112b155a32ee6ff4",
     # compile-docs-43 re-pinned in place by issue #816 (W-3): the IR schema and the gates of the
     # contract the test roles are seeded name the tests of origin `review` a source review adds;
-    # neither test role writes one, and nothing a test role is asked for moves (review round 2:
-    # the gates also say only a contract revision holds one). The digest at e9418c97:
+    # neither test role writes one, and nothing a test role is asked for moves. The digest at
+    # e9418c97:
     "compile-docs-43@e9418c97": "454abc4d19bf7089b444570f029aa5d541243c6b98b0a6c3019115a97c713ece",
-    "compile-docs-43": "860b5fef86b0557299aebc5c695e29c89a6f145093ac448ef4bbace28e14d2d9",
+    "compile-docs-43": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
