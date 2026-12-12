@@ -2131,13 +2131,29 @@ class TestedFindingContractTests(unittest.TestCase):
                          ["c0", "review_c"])
         self.assertEqual(len(base["io_contract"]["tests"]), 1)
 
+    def test_one_new_case_two_findings_carry_is_added_once(self) -> None:
+        case = {"case_id": "review_c", "inputs": {"n": 1}}
+        tested = [{**self._FINDING, "test": {"case": case, "test": {"test_id": f"review_{n}"},
+                                             "predicates": [{"test_id": f"review_{n}"}]}}
+                  for n in ("a", "b")]
+        merged = wc.Conductor._contract_with_review_tests({}, tested)
+        self.assertEqual(merged["case"]["test_case_set"], [case])
+        other = {**tested[1], "test": {**tested[1]["test"],
+                                       "case": {"case_id": "review_c", "inputs": {"n": 2}}}}
+        merged = wc.Conductor._contract_with_review_tests({}, [tested[0], other])
+        self.assertEqual(len(merged["case"]["test_case_set"]), 2)
+
     def test_tests_still_refused_reopen_their_findings_as_a_minor_failure(self) -> None:
         verdict = self._verdict(tested_findings=[self._FINDING])
-        opened = wc.Conductor._open_tested_findings(verdict, "refused: abs reads magnitude\nmore")
+        opened = wc.Conductor._open_tested_findings(
+            verdict, "The test reviewer ... refused these tests:\n- t1: abs reads magnitude\n"
+                     "- t2: another reason")
         self.assertEqual((opened["verification_status"], opened["issue_severity"]),
                          ("fail", "minor"))
         self.assertNotIn("test", opened["findings"][0])
-        self.assertIn("refused: abs reads magnitude", opened["last_fail_reason"])
+        # Every reason reaches the generator, and the reviewer-facing header does not.
+        self.assertIn("- t1: abs reads magnitude\n- t2: another reason", opened["last_fail_reason"])
+        self.assertNotIn("refused these tests", opened["last_fail_reason"])
         from tools.leaf_contract import source_review_verdict_violations
         self.assertEqual(source_review_verdict_violations(opened), [])
 

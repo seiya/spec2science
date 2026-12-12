@@ -1349,6 +1349,21 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
                                  "usage": {"input_tokens": 1, "output_tokens": 2}}],
             }), encoding="utf-8")
 
+    def test_the_test_reviewer_s_earlier_submissions_are_counted(self) -> None:
+        """`confirm_meta.json` keeps the review's earlier submissions under `earlier[]` (issue
+        #816 W-3): their launches are the row's too, and each submission's first launch is no
+        repair turn."""
+        one = {"result": "pass", "failure_category": None, "attempts": 1,
+               "per_attempt": [{"agent_run_id": "x", "model": "m",
+                                "usage": {"input_tokens": 1, "output_tokens": 2}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "confirm_meta.json").write_text(json.dumps(
+                {**one, "submission": 2, "earlier": [{**one, "submission": 1}]}),
+                encoding="utf-8")
+            row = diag.summarize_pure_leaf_metas(d, "source_review")["confirm"]
+        self.assertEqual((row["attempts"], row["repair_turns"]), (2, 0))
+
     def test_each_phase_reads_its_own_two_files(self) -> None:
         for phase, mine, theirs in (
             ("generate", ("bundle_meta.json",),

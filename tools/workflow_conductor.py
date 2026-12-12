@@ -5974,6 +5974,9 @@ class Conductor:
         producer, M-C) and `(source_review, verify)` (the verdict reviewer, M-D) on a node with a
         bundle shape. The fifth, `(validate, judge)` (the semantic reviewer, Z3), went with the
         substep in issue #724 PR-2. Each pair is dispatched to its own loop in `run_substep`.
+        A fifth LLM pair, `(source_review, confirm)` (the test reviewer, issue #816 W-3), is not
+        asked here: it is launched from inside the source reviewer's loop
+        (`NESTED_LEAF_PAIRS`), never through `run_substep`.
         Deterministic substeps (test_contract.static, generate.gate) are never pure —
         they run in-process regardless."""
         if (phase, substep) in (("test_contract", "generate"), ("test_contract", "verify")):
@@ -8706,8 +8709,14 @@ class Conductor:
         def summary(doc: dict[str, Any], attempts: int) -> str:
             status = doc["verification_status"]
             if status == "pass":
+                # A pass whose findings carry tests is not the review's outcome yet: the tests
+                # go to the test reviewer after this row is closed (issue #816 W-3), and what
+                # the review concludes is `review_meta.json`'s.
+                tested = len(doc.get("tested_findings") or ())
+                pending = (f"; {tested} tested finding(s) go to the test reviewer, and the "
+                           f"review's outcome is review_meta.json's" if tested else "")
                 return (f"{prefix}_pass: verdict {status} "
-                        f"(severity={doc['issue_severity']}, attempts={attempts})")[:400]
+                        f"(severity={doc['issue_severity']}, attempts={attempts}){pending}")[:400]
             return (f"{prefix}_fail: {doc['last_fail_reason']}")[:400]
 
         return summary
@@ -8910,7 +8919,9 @@ class Conductor:
             proposal = finding["test"]
             tests.append({**proposal["test"], "origin": "review", "clause": finding["clause"]})
             predicates.extend(copy.deepcopy(proposal["predicates"]))
-            if "case" in proposal:
+            # Two findings shown by one new case each carry it; it is added once. A second
+            # entry under one id that differs is left for the static gate to refuse.
+            if "case" in proposal and proposal["case"] not in cases:
                 cases.append(copy.deepcopy(proposal["case"]))
         return contract
 
@@ -9022,10 +9033,13 @@ class Conductor:
         return {
             "verification_status": "fail",
             "issue_severity": "minor",
+            # Addressed to the generator, who wrote no test: the findings are what to repair,
+            # and why their tests were not admitted is context for reading them.
             "last_fail_reason": (
-                f"the tests of the review's findings were still refused after "
-                f"{MAX_PROPOSAL_REVISIONS} revisions, so its findings stand without them: "
-                f"{refused.splitlines()[0]}"),
+                f"The source review found the defects listed below. The tests it proposed to "
+                f"show them were not admitted after {MAX_PROPOSAL_REVISIONS} revisions, so the "
+                f"findings stand on their own. Why the tests were not admitted:\n"
+                + "\n".join(refused.splitlines()[1:] or refused.splitlines())),
             "findings": [*verdict["findings"], *opened],
         }
 

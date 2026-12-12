@@ -18408,7 +18408,7 @@ class IrFixtureShapeTests(unittest.TestCase):
                                                       clause="§4: the sign of fv")], None),
                 ("a review test without the prefix",
                  [entry("t1"), entry("d1", origin="review", clause="§4")],
-                 "a review test's test_id starts with `review_`"),
+                 "a review test's test_id must start with `review_`, and this one does not"),
                 ("a review test without a clause", [entry("t1"),
                                                     entry("review_d1", origin="review")],
                  "a review test names in `clause`"),
@@ -18478,7 +18478,7 @@ class IrFixtureShapeTests(unittest.TestCase):
                 path.write_text(json.dumps(doc), encoding="utf-8")
                 found = [v for v in validate_test_contract_stage(
                     repo_root, "workspace", str(Path(_FIXTURE_IR_REL).parent))
-                    if "a case only review tests target" in v]
+                    if "only review tests target this case" in v]
                 self.assertEqual(bool(found), refused, found)
 
     def test_the_tests_md_line_gates_read_the_authored_view(self) -> None:

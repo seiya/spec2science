@@ -3462,7 +3462,9 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     "interface_document": "input",             # the compile output hash (`interface`)
     "dependency_graph_document": "input",      # the derived closure signature is hashed
     "dependency_surface_document": "derived",  # each dependency's §5.1, hashed as `dependency_surface`
-    "ir_document": "input",                    # the test_contract output hash
+    # the test_contract output hash; on a default-shape source_review key the contract's cases
+    # and review tests (`cases`, issue #816 W-3)
+    "ir_document": "input",
     "bundle_document": "same-phase",           # the producer's bundle (the reviewer's subject)
     # The tests a source review proposes, which the test reviewer judges (issue #816 W-3).
     "proposals_document": "same-phase",

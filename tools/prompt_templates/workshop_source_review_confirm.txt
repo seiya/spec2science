@@ -7,7 +7,7 @@ Output file: `decisions.json` at the tree root holds EXACTLY the one JSON docume
 One bound ends your work with the tree as it stands: a wall-clock limit, counted across this session and any resumption of it. Finish when `decisions.json` holds a decision for every proposed test — end your turn with a one-line summary; the host does not read your reply, only `decisions.json`.
 
 Your task. A review of a generated source found defects in it, and for each it proposes a test to add to the test contract the source is held to. You review each proposed test. You see the specification, the test contract and the proposals; you do not see the source, and you judge each proposal alone, against the specification. Each proposal states the clause of the specification it concerns, the input condition on which the reviewer says the source departs from it, the output that shows it, and the observation the reviewer predicts for that output; and it gives the test — one entry of the contract's tests, its predicates, and the case it adds when it targets none of the contract's own. Accept a test only when all four hold:
-1. its case reaches the reported input condition: the case's inputs, as the contract's drive passes them to the operations, are an instance of it;
+1. its case reaches the reported input condition: the case's inputs are an instance of it;
 2. the test observes the disputed output: its predicates read the captures of that output;
 3. its predicates accept every observation that conforms to the specification: no output the specification allows for that case fails them, including every value the specification leaves free (an unspecified sign, order, rounding or placement);
 4. its predicates reject the incorrect observation the proposal predicts.

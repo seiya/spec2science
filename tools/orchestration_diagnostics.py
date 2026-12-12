@@ -841,6 +841,21 @@ def _projected_verdict(artifact_dir: Path, basename: str, field: str
             by if isinstance(by, str) else "")
 
 
+def _fold_earlier(meta: Any) -> Any:
+    """`confirm_meta.json` keeps one record per submission of a review's tests, the earlier ones
+    under `earlier[]` (issue #816 W-3). Folded into one row: every submission's attempts, and
+    one `parts[]` row per submission, since each submission's first launch is no repair turn.
+    A record without `earlier` is returned as it is."""
+    if not isinstance(meta, dict) or not isinstance(meta.get("earlier"), list):
+        return meta
+    records = [r for r in meta["earlier"] if isinstance(r, dict)] + [meta]
+    per_attempt = [a for r in records for a in (r.get(_PURE_META_PAYLOAD_KEY) or [])
+                   if isinstance(r.get(_PURE_META_PAYLOAD_KEY), list)]
+    return {**meta, _PURE_META_PAYLOAD_KEY: per_attempt,
+            "attempts": sum(_nonneg_int_or_none(r.get("attempts")) or 0 for r in records),
+            "parts": [{"submission": r.get("submission")} for r in records]}
+
+
 def summarize_pure_leaf_metas(artifact_dir: Path, phase: str) -> dict[str, Any]:
     """A/B metrics for one phase's pure producer / reviewer leaves in one artifact directory.
 
@@ -875,7 +890,7 @@ def summarize_pure_leaf_metas(artifact_dir: Path, phase: str) -> dict[str, Any]:
     caller relies on, and a `KeyError` out of a DIAGNOSTICS helper would break an audit rather
     than report a gap.
     """
-    rows = {substep: _summarize_one_pure_meta(_read_json(artifact_dir / basename))
+    rows = {substep: _summarize_one_pure_meta(_fold_earlier(_read_json(artifact_dir / basename)))
             for substep, basename in PURE_LEAF_META_FILES.get(phase, {}).items()}
     # A reviewer row carries the verdict as well as the loop outcome (issue #241). The keys are
     # present on every reviewer row that was found — `verdict` is `None` when the projection is

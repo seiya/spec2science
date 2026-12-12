@@ -5840,12 +5840,13 @@ def _validate_tests_and_predicates(
     for tid in sorted(review):
         if not tid.startswith(REVIEW_ID_PREFIX):
             violations.append(f"{derived_path}:io_contract.tests entry '{tid}': a review test's "
-                              f"test_id starts with `{REVIEW_ID_PREFIX}`")
+                              f"test_id must start with `{REVIEW_ID_PREFIX}`, and this one "
+                              f"does not")
     for cid in sorted(_cases_of(review.values()) - _cases_of(others)):
         if not cid.startswith(REVIEW_ID_PREFIX):
-            violations.append(f"{derived_path}:case.test_case_set entry '{cid}': a case only "
-                              f"review tests target has a case_id that starts with "
-                              f"`{REVIEW_ID_PREFIX}`")
+            violations.append(f"{derived_path}:case.test_case_set entry '{cid}': only review "
+                              f"tests target this case, so its case_id must start with "
+                              f"`{REVIEW_ID_PREFIX}`, and it does not")
     test_ids = [*test_ids, *(t for t in added if t not in test_ids)]
     for msg in validate_tests_schema(tests, case_ids=case_ids, test_ids=test_ids):
         violations.append(f"{derived_path}:{msg}")

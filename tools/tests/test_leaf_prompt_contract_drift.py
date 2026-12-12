@@ -1324,7 +1324,7 @@ PINNED: dict[str, str] = {
     # test (`tested_findings`), reads the contract and the schema's case-and-test part, and is
     # turned back over a refused test; the source-blind test reviewer (`source_review.confirm`)
     # and its template are new.
-    "leaf-128": "bb3b4049cb7146f21930b2c63b0bb9f0ea993c6594c7b66cc4e889b1ca9fb934",
+    "leaf-128": "692546db9ecff17bda53a70c91cb8ce77c45f274afd8d0f0b319e8cdd921d99c",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
