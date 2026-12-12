@@ -160,6 +160,20 @@ class FakeLeafTests(unittest.TestCase):
         harness_tree = self._tree(out, HARNESS_KEY)
         self.assertIn("spec.ir.yaml", harness_tree)
         self.assertFalse([name for name in harness_tree if name.startswith("deps/")])
+        # Nor does any file's TEXT name a case of the contract: the control files `derive`
+        # writes at the tree root and the host placed in `deps/` among them (review round 2,
+        # B F1: a control file rendered with the contract's cases says `CASES ?= <ids>`).
+        prefix = f"[fake tree text] {NODE_KEY} generate.generate "
+        texts = json.loads(next(line for line in out.splitlines()
+                                if line.startswith(prefix))[len(prefix):])
+        self.assertIn("Makefile", texts)
+        self.assertIn("deps/Makefile", texts)
+        ir = yaml.safe_load(self._one(f"ir/{SAFE}/*/spec.ir.yaml").read_text(encoding="utf-8"))
+        cases = [case["case_id"] for case in ir["case"]["test_case_set"]]
+        self.assertTrue(cases)
+        for name, text in texts.items():
+            for case in cases:
+                self.assertNotIn(case, text, name)
 
     def test_a_tests_md_edit_reuses_the_certified_source(self) -> None:
         """Row (b): an edit of `tests.md` re-derives the test contract, reviews the standing
