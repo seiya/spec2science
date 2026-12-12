@@ -72,6 +72,7 @@ _BOUNDED_ENTRY: dict[tuple[str, str], str] = {
     ("test_contract", "verify"): "{lineage_timeout_s: 2700}",
     ("generate", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 2700}",
     ("source_review", "verify"): "{lineage_timeout_s: 2700}",
+    ("source_review", "confirm"): "{lineage_timeout_s: 2700}",
 }
 
 
@@ -789,7 +790,8 @@ class RuleTests(_Tmp):
             "  generate:\n    substeps:\n"
             "      generate: {max_wrapper_calls: 30, lineage_timeout_s: 2700}\n"
             "  source_review:\n    substeps:\n"
-            "      verify: {lineage_timeout_s: 2700}\n"), "absent.yaml"))
+            "      verify: {lineage_timeout_s: 2700}\n"
+            "      confirm: {lineage_timeout_s: 2700}\n"), "absent.yaml"))
         self.assertEqual(cfg.entry_for("source_review", "verify").model, "base")
 
     def test_not_a_mapping_defaults(self) -> None:
@@ -1053,7 +1055,8 @@ class RuleTests(_Tmp):
             ("test_contract", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 60}",
             ("test_contract", "verify"): "{lineage_timeout_s: 60}",
             ("generate", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 60}",
-            ("source_review", "verify"): "{lineage_timeout_s: 60}"})))
+            ("source_review", "verify"): "{lineage_timeout_s: 60}",
+            ("source_review", "confirm"): "{lineage_timeout_s: 60}"})))
         self.assertEqual(cfg.defaults.lineage_timeout_s, 2700.0)
         for key, entry in cfg.entries.items():
             with self.subTest(pair=key):
@@ -1155,9 +1158,11 @@ class WorkshopEntryTests(_Tmp):
             ("test_contract", "generate"): "{max_wrapper_calls: 11, lineage_timeout_s: 101}",
             ("test_contract", "verify"): "{lineage_timeout_s: 102}",
             ("generate", "generate"): "{max_wrapper_calls: 13, lineage_timeout_s: 103}",
-            ("source_review", "verify"): "{lineage_timeout_s: 104}"})))
+            ("source_review", "verify"): "{lineage_timeout_s: 104}",
+            ("source_review", "confirm"): "{lineage_timeout_s: 105}"})))
         expected = {("test_contract", "generate"): (11, 101.0), ("test_contract", "verify"): (None, 102.0),
-                    ("generate", "generate"): (13, 103.0), ("source_review", "verify"): (None, 104.0)}
+                    ("generate", "generate"): (13, 103.0), ("source_review", "verify"): (None, 104.0),
+                    ("source_review", "confirm"): (None, 105.0)}
         self.assertEqual(set(expected), set(lc.LLM_LEAF_SUBSTEPS))
         for key, (calls, timeout) in expected.items():
             with self.subTest(pair=key):
@@ -1517,7 +1522,10 @@ class MirrorTableDriftTests(unittest.TestCase):
             if substep is not None
             and not wc.Conductor._is_deterministic_substep(phase, substep)
         }
-        self.assertEqual(derived, set(lc.LLM_LEAF_SUBSTEPS))
+        # A leaf a substep launches from inside its loop is assigned like a substep (issue
+        # #816 W-3).
+        self.assertEqual(derived | wc.NESTED_LEAF_PAIRS, set(lc.LLM_LEAF_SUBSTEPS))
+        self.assertFalse(derived & wc.NESTED_LEAF_PAIRS)
 
     def test_llm_leaf_phases_excludes_build(self) -> None:
         self.assertNotIn("build", lc.LLM_LEAF_PHASES)
@@ -1555,7 +1563,8 @@ class MirrorTableDriftTests(unittest.TestCase):
             (phase, substep) for (phase, substep) in lc.LLM_LEAF_SUBSTEPS
             if stub._leaf_substep(None, phase, substep)
         }
-        self.assertEqual(derived, set(lc.LLM_LEAF_SUBSTEPS))
+        # A nested leaf is launched by its substep's loop, never dispatched by `run_substep`.
+        self.assertEqual(derived, set(lc.LLM_LEAF_SUBSTEPS) - wc.NESTED_LEAF_PAIRS)
 
     def test_the_conductor_pure_path_on_a_shapeless_node(self) -> None:
         """The same predicate with the node-shape half absent (`_bundle_shape` -> None). Only
@@ -1606,7 +1615,8 @@ class MirrorTableDriftTests(unittest.TestCase):
             (phase, substep) for (phase, substep) in lc.LLM_LEAF_SUBSTEPS
             if stub._leaf_substep(None, phase, substep)
         }
-        self.assertEqual(derived, set(lc.LLM_LEAF_SUBSTEPS))
+        # A nested leaf is launched by its substep's loop, never dispatched by `run_substep`.
+        self.assertEqual(derived, set(lc.LLM_LEAF_SUBSTEPS) - wc.NESTED_LEAF_PAIRS)
 
     def test_the_llm_leaf_set_is_the_size_this_tree_decided(self) -> None:
         """One place where the SIZE of the set is a decision rather than a consequence.
@@ -1615,11 +1625,12 @@ class MirrorTableDriftTests(unittest.TestCase):
         map keys), so growing or shrinking it moves them all together and nothing says a member
         was added or removed. This row does — and it is where a reviewer is told which members
         those are."""
-        # Four since issue #724 PR-2 deleted `validate.judge`.
-        self.assertEqual(len(lc.LLM_LEAF_SUBSTEPS), 4)
+        # Four since issue #724 PR-2 deleted `validate.judge`; five since issue #816 W-3 added
+        # the test reviewer, `source_review.confirm`.
+        self.assertEqual(len(lc.LLM_LEAF_SUBSTEPS), 5)
         self.assertEqual(
             sorted(lc.LLM_LEAF_SUBSTEPS),
-            [("generate", "generate"), ("source_review", "verify"),
+            [("generate", "generate"), ("source_review", "confirm"), ("source_review", "verify"),
              ("test_contract", "generate"), ("test_contract", "verify")])
 
     def test_backend_tokens_cover_the_legacy_supported_backends(self) -> None:

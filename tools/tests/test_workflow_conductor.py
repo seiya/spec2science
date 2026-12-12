@@ -234,8 +234,10 @@ _WORKSHOP_1_ABSENT_KEYS = {"workshop_provider"}
 #: IR, tests.md and the rendered driver from the default-shape producer (the generator is blind to
 #: the test contract) and keeps them here; its `interface_document`, which takes the IR's place,
 #: was added to the capture by hand as a placeholder of its own (1024 bytes, within the bound).
+#: Issue #816 W-3 gave the default source reviewer the IR again, to write a finding's test in
+#: the contract's form: the capture's `ir_document` is required once more, and its
+#: `ir_schema_document` was added by hand as a placeholder of the schema slice at that change.
 _RETIRED_CAPTURED_CONTEXT_KEYS: dict[tuple[str, str], set[str]] = {
-    ("source_review", "verify"): {"ir_document"},
     ("generate", "generate"): {"ir_document", "tests_document", "runner_document"},
 }
 
@@ -16472,7 +16474,9 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
                             for ph in sorted(lc.LLM_LEAF_PHASES))))))
             self.assertNotIn(lc.CAP_WARM_RESUME,
                              narrow.entry_for("generate", "generate").capabilities)
-            for phase, substep in sorted(lc.LLM_LEAF_SUBSTEPS):
+            # A nested pair is launched from inside its phase's reviewer, never through the
+            # predicate (issue #816 W-3).
+            for phase, substep in sorted(set(lc.LLM_LEAF_SUBSTEPS) - wc.NESTED_LEAF_PAIRS):
                 self.assertEqual(
                     narrow._leaf_substep(refs, phase, substep),
                     wide._leaf_substep(refs, phase, substep),

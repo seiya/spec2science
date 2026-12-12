@@ -17,6 +17,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 import tools.orchestration_runtime as wc_ort
@@ -159,9 +160,10 @@ def _requests(c) -> list[dict]:
 # _build_leaf_verify_context
 # ======================================================================================
 class PureVerifyContextTests(unittest.TestCase):
-    def test_context_has_the_five_verify_keys(self) -> None:
-        # Issue #724 change 2: the model reviewer is spec-relative and holds no IR, in its
-        # context or its seeds (the harness reviewer keeps it: test_leaf_wiring).
+    def test_context_has_the_seven_verify_keys(self) -> None:
+        # Issue #724 change 2: the model reviewer is spec-relative. Issue #816 W-3: it is seeded
+        # the IR and the schema part of its cases and tests, as what a test it attaches to a
+        # finding is added to.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _verify_node(repo)
@@ -169,9 +171,14 @@ class PureVerifyContextTests(unittest.TestCase):
             self.assertEqual(set(ctx),
                              {"controlled_spec_document", "tests_document",
                               "target_profile",
-                              "severity_rubric_document", "bundle_document"})
-            self.assertNotIn("ir_document", wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[
-                ("source_review", "verify", "")])
+                              "severity_rubric_document", "bundle_document",
+                              "ir_document", "ir_schema_document"})
+            self.assertEqual(wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[
+                ("source_review", "verify", "")]["ir_schema_document"], "IR_SCHEMA.md")
+            schema = ctx["ir_schema_document"]
+            self.assertIn("\ncase:\n", schema)
+            self.assertIn("\nio_contract:\n", schema)
+            self.assertNotIn("\ndependency:\n", schema)
             self.assertIn("conserves mass", ctx["controlled_spec_document"])
             # The reviewer is shown the run's target (issue #284): the whole profile, the same
             # document the producer is shown.
@@ -1604,10 +1611,17 @@ class PureVerifyOutputContractTests(unittest.TestCase):
                 self.assertIn("more than one document", text)
 
     def test_the_three_verify_output_contracts_are_one_text(self) -> None:
-        texts = self._lifted_verify_paragraphs()
-        self.assertTrue(texts[0])
-        self.assertEqual(texts[1], texts[0])
-        self.assertEqual(texts[2], texts[0])
+        """One text, but for what the default source reviewer adds (issue #816 W-3): the
+        `tested_findings` key and the four fields of a finding in the key list (the paragraph
+        on a finding's test follows the contract); the rest is the others' text."""
+        contract, harness, compile_ = self._lifted_verify_paragraphs()
+        self.assertTrue(compile_)
+        self.assertEqual(harness, compile_)
+        head = "`last_fail_reason` (a non-empty string when failing, JSON null when passing), "
+        tail = "Joint invariants:"
+        self.assertEqual(contract[:contract.index(head) + len(head)],
+                         compile_[:compile_.index(head) + len(head)])
+        self.assertEqual(contract[contract.index(tail):], compile_[compile_.index(tail):])
 
     def test_a_cold_verify_repair_carries_the_rule_and_a_warm_one_does_not(self) -> None:
         """The composed template is the source; the cold repair TURN is the delivery. A round-2 review
@@ -1937,8 +1951,10 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
                       wc_ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("source_review", "verify", "harness")])
         seeds = wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS
         self.assertEqual(seeds[("source_review", "verify", "harness")]["ir_document"], "spec.ir.yaml")
-        self.assertNotIn("spec.ir.yaml", seeds[("source_review", "verify", "")].values())
-        self.assertNotIn("ir_document", wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")])
+        # The model reviewer is seeded the IR too since issue #816 W-3, as what a test it
+        # attaches to a finding is added to.
+        self.assertEqual(seeds[("source_review", "verify", "")]["ir_document"], "spec.ir.yaml")
+        self.assertIn("ir_document", wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")])
 
     def test_a_missing_node_artifact_is_a_recorded_fail_closed_outcome(self) -> None:
         """Issue #467, driven through the production loop for this shape too: the bundle under
@@ -2036,3 +2052,109 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestedFindingContractTests(unittest.TestCase):
+    """The default source reviewer's `tested_findings` (issue #816 W-3, decisions 1 and 2), the
+    test reviewer's `decisions.json` (decision 5), and the host's merge of an admitted test."""
+
+    _FINDING: ClassVar[dict] = {"summary": "s", "clause": "§3", "input_condition": "f != 0",
+                "affected_output": "S", "predicted_observation": "S_3 = +f hu",
+                "test": {"test": {"test_id": "review_t_pass"},
+                         "predicates": [{"test_id": "review_t_pass"}]}}
+
+    def _verdict(self, **extra: object) -> dict:
+        return {"verification_status": "pass", "issue_severity": "none",
+                "last_fail_reason": None, "findings": [], **extra}
+
+    def test_a_pass_may_carry_tested_findings_and_a_plain_verdict_is_unchanged(self) -> None:
+        from tools.leaf_contract import (
+            source_review_verdict_violations,
+            verify_verdict_violations,
+        )
+        self.assertEqual(source_review_verdict_violations(self._verdict()),
+                         verify_verdict_violations(self._verdict()))
+        self.assertEqual(source_review_verdict_violations(
+            self._verdict(tested_findings=[self._FINDING])), [])
+        # The judging reviewers' own contract still refuses the key.
+        self.assertTrue(verify_verdict_violations(self._verdict(tested_findings=[])))
+
+    def test_a_tested_finding_names_its_four_fields_and_a_closed_test(self) -> None:
+        from tools.leaf_contract import FINDING_FIELDS, source_review_verdict_violations
+        for key in ("summary", *FINDING_FIELDS):
+            with self.subTest(key=key):
+                bad = {**self._FINDING, key: " "}
+                self.assertEqual(source_review_verdict_violations(
+                    self._verdict(tested_findings=[bad])),
+                    [f"tested_findings[0].{key} must be a non-empty string"])
+        for test, message in (
+                ({**self._FINDING["test"], "extra": 1}, "unknown key 'extra'"),
+                ({"test": {}, "predicates": []}, "predicates must be a non-empty array"),
+                ({**self._FINDING["test"], "case": []}, "test.case must be an object"),
+                ({"predicates": [{}]}, "test.test must be an object")):
+            with self.subTest(message=message):
+                (found,) = source_review_verdict_violations(
+                    self._verdict(tested_findings=[{**self._FINDING, "test": test}]))
+                self.assertIn(message, found)
+
+    def test_the_decisions_document_decides_every_proposal_once(self) -> None:
+        from tools.leaf_contract import confirm_decisions_violations as check
+        ok = {"finding": 1, "decision": "accept", "reason": "r"}
+        self.assertEqual(check({"decisions": [ok, {**ok, "finding": 2}]}, [1, 2]), [])
+        self.assertEqual(check({"decisions": [ok]}, [1, 2]),
+                         ["no decision for proposed test(s) [2]"])
+        self.assertEqual(check({"decisions": [ok, ok]}, [1]),
+                         ["more than one decision for proposed test(s) [1]"])
+        self.assertTrue(check({"decisions": [{**ok, "decision": "maybe"}]}, [1]))
+        self.assertTrue(check({"decisions": [{**ok, "reason": ""}]}, [1]))
+        self.assertTrue(check({"decisions": [{**ok, "finding": True}]}, [1]))
+        self.assertTrue(check({"decisions": [ok], "note": "x"}, [1]))
+
+    def test_a_failing_review_folds_its_tested_findings_into_the_repair_text(self) -> None:
+        from tools.leaf_contract import verify_repair_text
+        verdict = {"verification_status": "fail", "issue_severity": "minor",
+                   "last_fail_reason": "why", "findings": [{"summary": "open"}],
+                   "tested_findings": [self._FINDING]}
+        self.assertEqual(verify_repair_text(verdict), "why\n1. open\n2. s")
+
+    def test_the_host_sets_origin_and_clause_on_an_admitted_test(self) -> None:
+        base = {"case": {"test_case_set": [{"case_id": "c0"}]},
+                "io_contract": {"tests": [{"test_id": "t0"}], "predicates": [{"test_id": "t0"}]}}
+        finding = {**self._FINDING, "test": {
+            "case": {"case_id": "review_c"},
+            "test": {"test_id": "review_t_pass", "origin": "derived", "clause": "other"},
+            "predicates": [{"test_id": "review_t_pass"}]}}
+        merged = wc.Conductor._contract_with_review_tests(base, [finding])
+        self.assertEqual(merged["io_contract"]["tests"][-1],
+                         {"test_id": "review_t_pass", "origin": "review", "clause": "§3"})
+        self.assertEqual([c["case_id"] for c in merged["case"]["test_case_set"]],
+                         ["c0", "review_c"])
+        self.assertEqual(len(base["io_contract"]["tests"]), 1)
+
+    def test_tests_still_refused_reopen_their_findings_as_a_minor_failure(self) -> None:
+        verdict = self._verdict(tested_findings=[self._FINDING])
+        opened = wc.Conductor._open_tested_findings(verdict, "refused: abs reads magnitude\nmore")
+        self.assertEqual((opened["verification_status"], opened["issue_severity"]),
+                         ("fail", "minor"))
+        self.assertNotIn("test", opened["findings"][0])
+        self.assertIn("refused: abs reads magnitude", opened["last_fail_reason"])
+        from tools.leaf_contract import source_review_verdict_violations
+        self.assertEqual(source_review_verdict_violations(opened), [])
+
+
+class ContractRevisionPublicationTests(unittest.TestCase):
+    """`_publish_contract_revision` (issue #816 W-3, decision 9): a base that is no longer the
+    contract `TestContract` selects is not revised. Without the check, a review written against
+    an older contract would publish over the newer one under the same key and be selected."""
+
+    def test_a_superseded_base_is_not_revised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            conductor = _conductor(repo)
+            before = sorted((repo / "workspace" / "ir").rglob("ir_meta.json"))
+            with mock.patch.object(conductor, "check_phase_certified",
+                                   return_value={"certified": True, "ir_id": "newer_001"}), \
+                    self.assertRaisesRegex(wc.ContractRevisionSuperseded, "newer_001"):
+                conductor._publish_contract_revision(refs, {}, {"tested_findings": []}, [])
+            self.assertEqual(sorted((repo / "workspace" / "ir").rglob("ir_meta.json")), before)

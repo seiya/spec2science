@@ -8164,6 +8164,9 @@ _PROMPT_TEMPLATE_FILES = {
     "workshop test_contract.verify": "workshop_test_contract_verify.txt",
     "workshop source_review.verify": "workshop_source_review_verify.txt",
     "workshop source_review.verify.harness": "workshop_source_review_verify_harness.txt",
+    # The source-blind test reviewer (issue #816 W-3): admits or refuses each test the default
+    # source review proposes. Its repair turn is the verdict repair, as every reader's is.
+    "workshop source_review.confirm": "workshop_source_review_confirm.txt",
     "workshop verdict repair": "workshop_verdict_repair.txt",
     # The escalate diagnostician as a READING workshop leaf (issue #534 PR-J4-a): one template,
     # one (step, substep) key per escalatable phase, because the pair is what the renderer looks up
@@ -8464,9 +8467,16 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
     # interface takes the IR's place, and no driver is rendered for it.
     ("generate", "generate"): ("harness_capabilities", "target_profile",
                                "interface_document", "controlled_spec_document"),
+    # The test contract and the part of its schema a test is written in (issue #816 W-3): the
+    # reviewer may attach a contract-form test to a finding.
     ("source_review", "verify"): ("controlled_spec_document", "tests_document",
                              "target_profile", "severity_rubric_document",
-                             "bundle_document"),
+                             "bundle_document", "ir_document", "ir_schema_document"),
+    # The source-blind test reviewer (issue #816 W-3): the specification, the contract the
+    # proposed tests are added to and their schema part, and the proposals — never the source.
+    ("source_review", "confirm"): ("controlled_spec_document", "tests_document",
+                                   "interface_document", "ir_document", "ir_schema_document",
+                                   "proposals_document"),
     # The escalate diagnostician, one pair per escalatable phase. Its whole closed context is
     # the failure-artifact document the host composes (`_diagnosis_document`); the persona, the
     # directive schema and the decision criteria are static template body.
@@ -8829,6 +8839,11 @@ PURE_REPAIR_SCOPE_PARAGRAPH = (
 #: issue #547), which selects `WORKSHOP_CUT_READ_SCOPE_PARAGRAPH` in place of the shape paragraph.
 WORKSHOP_CUT_READ_REPAIR_REASON = "workshop_cut_read_repair"
 
+#: The `repair_reason` of the source reviewer's turn that revises the tests it proposed (issue
+#: #816 W-3): a test the contract's static gate refused, or the test reviewer refused. Selects
+#: `WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH` and `WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS`.
+SOURCE_REVIEW_PROPOSAL_REPAIR_REASON = "source_review_proposal_repair"
+
 #: The verdict repair template's inline instruction slot, `<repair_instruction>`, by refusal
 #: kind. The SHAPE text is the template's own before issue #547, so a schema repair renders as
 #: it did (the adopted claude A/B ran on it); the cut-read text says what a cold re-review from
@@ -8851,6 +8866,26 @@ WORKSHOP_VERDICT_REPAIR_CUT_READ_SLOTS: dict[str, str] = {
         "turn. This is a new session, in a fresh tree beside fresh seeds, and the whole "
         "contract follows the findings."),
 }
+
+WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS: dict[str, str] = {
+    "repair_instruction": (
+        "Revise the tests the findings below name and rewrite your document file at the tree "
+        "root in place — the WHOLE document, not a diff or a fragment — and end your turn."),
+}
+
+#: The `<repair_scope>` text of a proposal repair turn (issue #816 W-3). The verdict was
+#: well-formed; what came back is a test of it. A finding whose test cannot be made right stays
+#: open: it moves to `findings` and the verdict becomes the `fail` it then is.
+WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH = (
+    "Your verdict was well-formed. Each test named below was refused: by the contract's static "
+    "gate, which judged the contract with your tests added, or by the test reviewer, who reads "
+    "the specification and your tests but not the source and judged whether each test's case "
+    "reaches the input condition, observes the affected output, passes every observation the "
+    "specification allows, and fails the observation the finding predicts. Revise each refused "
+    "test so that it holds, or, where no test of the contract's captures can show the defect, "
+    "move the finding to `findings` without its test and record the `fail` that it then calls "
+    "for. Keep every finding you made; a test that was admitted is admitted again unchanged."
+)
 
 #: The `<repair_scope>` text of a cut-read repair turn: the refusal is about the leaf's READING,
 #: and the shape paragraph above would tell it the opposite. Part of the workshop contract digest
@@ -8947,6 +8982,9 @@ def _render_leaf_repair_prompt(request_payload: dict[str, Any]) -> str:
             WORKSHOP_CUT_READ_SCOPE_PARAGRAPH
             if str(request_payload.get("repair_reason", "")).strip()
             == WORKSHOP_CUT_READ_REPAIR_REASON
+            else WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH
+            if str(request_payload.get("repair_reason", "")).strip()
+            == SOURCE_REVIEW_PROPOSAL_REPAIR_REASON
             else PURE_REPAIR_SCOPE_PARAGRAPH
             if (str(request_payload.get("step", "")).strip().lower(),
                 str(request_payload.get("substep", "")).strip().lower())
@@ -8955,6 +8993,8 @@ def _render_leaf_repair_prompt(request_payload: dict[str, Any]) -> str:
     if repair_key == "workshop verdict repair":
         subs.update(WORKSHOP_VERDICT_REPAIR_CUT_READ_SLOTS
                     if subs["repair_scope"] == WORKSHOP_CUT_READ_SCOPE_PARAGRAPH
+                    else WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS
+                    if subs["repair_scope"] == WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH
                     else WORKSHOP_VERDICT_REPAIR_SHAPE_SLOTS)
     if not request_payload.get("warm_resume"):
         subs["launch_body"] = _leaf_launch_body(request_payload)

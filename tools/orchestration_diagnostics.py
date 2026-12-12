@@ -784,7 +784,7 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
 #: leaf; its `judge` row went with that substep in issue #724 PR-2.
 PURE_LEAF_META_FILES: dict[str, dict[str, str]] = {
     "generate": {"generate": "bundle_meta.json"},
-    "source_review": {"verify": "verdict_meta.json"},
+    "source_review": {"verify": "verdict_meta.json", "confirm": "confirm_meta.json"},
     "test_contract": {"generate": "test_contract_generate_meta.json",
                 "verify": "test_contract_verify_meta.json"},
 }

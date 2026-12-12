@@ -1352,12 +1352,13 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
     def test_each_phase_reads_its_own_two_files(self) -> None:
         for phase, mine, theirs in (
             ("generate", ("bundle_meta.json",),
-             ("verdict_meta.json", "test_contract_generate_meta.json", "test_contract_verify_meta.json")),
-            ("source_review", ("verdict_meta.json",),
+             ("verdict_meta.json", "confirm_meta.json", "test_contract_generate_meta.json",
+              "test_contract_verify_meta.json")),
+            ("source_review", ("verdict_meta.json", "confirm_meta.json"),
              ("bundle_meta.json", "test_contract_generate_meta.json",
               "test_contract_verify_meta.json")),
             ("test_contract", ("test_contract_generate_meta.json", "test_contract_verify_meta.json"),
-             ("bundle_meta.json", "verdict_meta.json")),
+             ("bundle_meta.json", "verdict_meta.json", "confirm_meta.json")),
         ):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
                 d = Path(tmp) / "artifacts"

@@ -126,6 +126,7 @@ def _pure_context_for(step: str, substep: str) -> dict[str, str]:
         ("test_contract", "verify"): _pure_test_contract_verify_context,
         ("generate", "generate"): _pure_generate_context,
         ("source_review", "verify"): _pure_verify_context,
+        ("source_review", "confirm"): _pure_confirm_context,
     }[(step, substep)]()
 
 
@@ -149,6 +150,19 @@ def _pure_verify_context() -> dict[str, str]:
             "- `minor`: the defect lies in the reviewed sources.\n"),
         "bundle_document": '{"files": []}',
         "target_profile": '{"target_id": "fortran_cpu"}',
+        "ir_document": "case:\n  test_case_set: []\n",
+        "ir_schema_document": "case:\n  test_case_set:\n",
+    }
+
+
+def _pure_confirm_context() -> dict[str, str]:
+    return {
+        "controlled_spec_document": "the model conserves mass",
+        "tests_document": "- test: conserves mass",
+        "interface_document": "meta:\n  node_key: component/x@0.1.0\n",
+        "ir_document": "case:\n  test_case_set: []\n",
+        "ir_schema_document": "case:\n  test_case_set:\n",
+        "proposals_document": '[{"finding": 1}]',
     }
 
 
@@ -1459,6 +1473,7 @@ class PureRenderTests(unittest.TestCase):
         # the severity rubric's consumers among them.
         ("tools/prompt_templates/workshop_test_contract_verify.txt", None, None),
         ("tools/prompt_templates/workshop_source_review_verify.txt", None, None),
+        ("tools/prompt_templates/workshop_source_review_confirm.txt", None, None),
         ("tools/prompt_templates/workshop_source_review_verify_harness.txt", None, None),
         ("tools/prompt_templates/workshop_verdict_repair.txt", None, None),
         # Issue #289 (R4-b PR-2): the generate templates' language rules moved into fragment
@@ -1740,8 +1755,10 @@ class PureRenderTests(unittest.TestCase):
         "code-vs-spec and is still yours t #eecc5160ba9b",
         ("tools/prompt_templates/workshop_test_contract_verify.txt: Output contract (verify verdict): "
          "return one JSON object wit #44453a0a4418"),
+        # Re-taken for issue #816 W-3: the same severity vocabulary, with the finding fields and
+        # `tested_findings` added to the contract it states. READ: nothing assigned.
         ("tools/prompt_templates/workshop_source_review_verify.txt: Output contract (verify verdict): "
-         "return one JSON object wit #44453a0a4418"),
+         "return one JSON object wit #f5399f81dd43"),
         ("tools/prompt_templates/workshop_source_review_verify_harness.txt: Output contract (verify "
          "verdict): return one JSON object wit #44453a0a4418"),
     )
@@ -3809,13 +3826,15 @@ class ParallelFragmentCompositionTests(unittest.TestCase):
                 self.assertNotIn(self._MPI_FLOOR[key], composed)
 
     def test_the_model_reviewer_is_told_nothing_of_the_ir(self) -> None:
-        """Issue #724 PR-3 (change 2): the model reviewer is seeded no IR, so its composed
-        prompt names none of the IR's parts, none of the deleted route and substep, and none
-        of the deleted checklist items — on the targets whose parallel paragraphs carried IR
-        names before (`openmp`, `mpi`, the `mpi+openmp` combination) and on one with none.
-        A literal bound, not a reader of meaning."""
-        absent = ("drive.", "spec.ir.yaml", "the IR's", "the IR ", "ir_inconsistency",
-                  "Validate.judge", "ir_document",
+        """Issue #724 PR-3 (change 2): the model reviewer's composed prompt names none of the
+        IR's parts as a reference, none of the deleted route and substep, and none of the
+        deleted checklist items — on the targets whose parallel paragraphs carried IR names
+        before (`openmp`, `mpi`, the `mpi+openmp` combination) and on one with none. Since
+        issue #816 W-3 it is seeded the IR (`spec.ir.yaml`, `ir_document`) as what a test it
+        attaches to a finding is added to, so those two names are no longer absent. A literal
+        bound, not a reader of meaning."""
+        absent = ("drive.", "the IR's", "the IR ", "ir_inconsistency",
+                  "Validate.judge",
                   *(f"G{n} —" for n in range(1, 8)), *(f"G{n} -" for n in range(1, 8)))
         for language, parallel in (("fortran", "none"), ("fortran", "openmp"), ("fortran", "mpi"),
                                    ("fortran", "mpi+openmp"), ("cuda_cpp", "cuda")):

@@ -130,3 +130,11 @@ phases:
         model: gpt-6.1-sol
         effort: medium
         lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
+      # The test reviewer (issue #816 W-3): launched from inside `verify` when the review
+      # attaches a test to a finding; reads the specification and the proposed tests, never
+      # the source, and writes `decisions.json`.
+      confirm:
+        provider: codex_cli
+        model: gpt-6.1-sol
+        effort: medium
+        lineage_timeout_s: 2700    # seconds per lineage, from its cold launch

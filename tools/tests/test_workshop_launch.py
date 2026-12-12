@@ -433,7 +433,7 @@ class WorkshopRecordLaunchTests(_Env):
             ort._validate_launch_request_payload(req)
         self.assertIn("leaf_mode=workshop is only valid for (build, diagnose), "
                       "(generate, diagnose), (generate, generate), "
-                      "(source_review, diagnose), (source_review, verify), (test_contract, diagnose), (test_contract, generate), (test_contract, verify), "
+                      "(source_review, confirm), (source_review, diagnose), (source_review, verify), (test_contract, diagnose), (test_contract, generate), (test_contract, verify), "
                       "(validate, diagnose);", str(ctx.exception))
 
     def test_a_workshop_diagnose_request_is_a_reading_launch(self) -> None:

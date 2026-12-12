@@ -164,7 +164,8 @@ class EveryLlmLaunchIsAWorkshopLeafTests(unittest.TestCase):
         self.assertEqual(set(_PROVIDER_BLOCKS), set(lc.PROVIDER_CAPABILITIES))
         for provider in sorted(_PROVIDER_BLOCKS):
             for shape in ("m3c", "harness"):
-                for phase, substep in sorted(lc.LLM_LEAF_SUBSTEPS):
+                # A nested leaf is launched by its substep's loop, not by `run_substep`.
+                for phase, substep in sorted(lc.LLM_LEAF_SUBSTEPS - wc.NESTED_LEAF_PAIRS):
                     c = self._conductor(provider, shape)
                     outcome = c.run_substep(self.refs, phase, substep)
                     self.assertEqual(outcome.status, "pass",

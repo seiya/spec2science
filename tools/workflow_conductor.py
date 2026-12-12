@@ -210,7 +210,8 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     #     (GATE_FAILURE_ROUTING).
     "generate": ("generate", "gate"),
     # The independent review of the certified source (issue #816, W-2a): one reading leaf. Its
-    # failure re-runs `generate` (`classify_failure`).
+    # failure re-runs `generate` (`classify_failure`). The tests it proposes go to the test
+    # reviewer, `source_review.confirm`, launched from inside it (`NESTED_LEAF_PAIRS`).
     "source_review": ("verify",),
     "build": (None,),
     # validate is three deterministic conductor-in-process substeps (issue #724 PR-2 deleted
@@ -235,6 +236,13 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
     #     pass-certification") — do not confuse the two.
     "validate": ("execute", "private_verify", "post_judge"),
 }
+
+#: The LLM leaves a substep launches from inside its own loop, which `SUBSTEPS` does not list:
+#: the source-blind test reviewer, launched by `source_review.verify` for the tests a review
+#: proposes (issue #816 W-3; `Conductor._confirm_review_tests`). The reviewer's revision turns
+#: come between two of its launches, which a step of the substep loop cannot. An operator's
+#: configuration assigns each as it assigns a substep (`tools/llm_config.py`).
+NESTED_LEAF_PAIRS: frozenset[tuple[str, str]] = frozenset({("source_review", "confirm")})
 
 #: The record `Validate.private_verify` writes in the run node directory (issue #788 §2), a
 #: certified deliverable of the phase.
@@ -261,6 +269,7 @@ from tools.orchestration_runtime import AUDIT_LOG_BASENAMES as _OPTIONAL_OUTPUT_
 # same resolvers the certification predicate will read, stamped by this conductor on every
 # launch and step_result of the attempt.
 from tools.orchestration_runtime import (
+    SOURCE_REVIEW_PROPOSAL_REPAIR_REASON,
     WORKSHOP_CUT_READ_REPAIR_REASON,
     DerivationInputsUnresolvable,
     phase_derivation,
@@ -2078,6 +2087,12 @@ def _leaf_timeout_marker(timeout_seconds: int, elapsed: float,
 class WorkshopSetupFailed(RuntimeError):
     """A `workshop leaf` launch could not be set up on the host side (issue #534): a host
     precondition, raised before anything is recorded or launched."""
+
+
+class ContractRevisionSuperseded(RuntimeError):
+    """The contract a source review's tests were written against is no longer the one
+    `TestContract` selects when they are to be published (issue #816 W-3): the run stops
+    `test_revision_superseded`. Re-basing the tests on the newer contract is W-5's."""
 
 
 class WorkshopEndpointNotStopped(RuntimeError):
@@ -7194,6 +7209,10 @@ class Conductor:
             MappingProxyType({}))
         workshop_seeds_host_sources: bool = False
         workshop_control_file: bool = False
+        #: Whether an accepted `pass` that carries `tested_findings` has its tests confirmed
+        #: and published before its meta is written (the default source reviewer, issue #816
+        #: W-3; `_confirm_review_tests`).
+        confirm_tests: bool = False
         #: (tree, reserved names) -> the document, or an `AssemblyFailure` of `schema_category`.
         workshop_assemble: Callable[..., Any] | None = None
         workshop_freeze_context: Callable[..., Any] | None = None
@@ -8458,9 +8477,10 @@ class Conductor:
         string the renderer data-fences. The review is spec-relative (issue #724 change 2): the
         reviewer reads controlled_spec.md and the tests (its reference), the target profile, the
         severity rubric and the producer's `codegen_bundle.json` (the artifact under review). It
-        does NOT read the IR — the published interfaces are the spec's §5.1 and `DEPENDENCIES.md`
-        — nor the host-rendered runner/Makefile glue (deterministic, not the reviewer's
-        concern). The harness reviewer keeps the IR (`_build_leaf_harness_verify_context`).
+        reads the IR, and the schema part of its cases and tests, as what a test it attaches
+        to a finding is added to (issue #816 W-3), not as a reference: the published
+        interfaces are the spec's §5.1 and `DEPENDENCIES.md`. It does not read the
+        host-rendered runner/Makefile glue (deterministic, not the reviewer's concern).
 
         Every document here has ONE fail-closed disposition: an unreadable file RAISES
         (`UnicodeError` included, since a decode error is a ValueError and not an OSError) —
@@ -8498,6 +8518,47 @@ class Conductor:
             "severity_rubric_document": severity_rubric,
             "bundle_document": self._leaf_node_document(
                 f"{refs.source_dir()}/codegen_bundle.json", "bundle"),
+            # The test contract and the part of its schema a test is written in (issue #816
+            # W-3): the reviewer may attach a contract-form test to a finding. Its key holds
+            # every case of the contract (`cases`), so the contract may be shown.
+            "ir_document": self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir"),
+            "ir_schema_document": self._ir_schema_test_section(),
+        }
+
+    def _ir_schema_test_section(self) -> str:
+        """The `case` and `io_contract` part of the `spec.ir.yaml` schema
+        (`phase_01_test_contract_ir_schema.md`), the part a test the source review proposes is
+        written in (issue #816 W-3): from the `case:` line of its schema block up to the
+        `dependency:` line. Raises when either line is missing, as an unreadable document
+        does (`_leaf_framework_document`)."""
+        text = self._leaf_framework_document(
+            "docs/workflow/phases/phase_01_test_contract_ir_schema.md", "ir_schema")
+        lines = text.splitlines()
+        try:
+            start = lines.index("case:")
+            end = lines.index("dependency:", start)
+        except ValueError as exc:
+            raise ValueError("the IR schema has no `case:` line followed by a `dependency:` "
+                             "line to slice its test part at") from exc
+        return ("# The `case` and `io_contract` part of the `spec.ir.yaml` schema\n\n"
+                "```yaml\n" + "\n".join(lines[start:end]).rstrip() + "\n```\n")
+
+    def _build_leaf_confirm_context(self, refs: NodeRefs,
+                                    proposals: list[dict[str, Any]]) -> dict[str, str]:
+        """The closed context of the source-blind test reviewer (`source_review.confirm`,
+        issue #816 W-3): the specification, the interface, the contract the tests are added to
+        and the schema part they are written in, and the proposals — each the finding's number,
+        its four `FINDING_FIELDS` and its test. Never the source, and never a finding's
+        `summary`, which may quote it (Q3)."""
+        return {
+            "controlled_spec_document": self._leaf_node_document(
+                f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
+            "interface_document": self._leaf_node_document(
+                f"{refs.interface_ref}/interface.yaml", "interface"),
+            "ir_document": self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir"),
+            "ir_schema_document": self._ir_schema_test_section(),
+            "proposals_document": json.dumps(proposals, ensure_ascii=False),
         }
 
     def _build_leaf_harness_verify_context(self, refs: NodeRefs) -> dict[str, str]:
@@ -8571,7 +8632,7 @@ class Conductor:
         path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def _write_source_review(self, refs: NodeRefs, verdict: dict[str, Any], *,
-                             attempts: int) -> None:
+                             attempts: int, revision: str | None = None) -> None:
         """Write a schema-valid verify verdict as `<review_ref>/source_review.json` (the phase's
         deliverable) and project it onto `review_meta.json` (its certifying meta) host-side,
         AFTER the reviewer's child window closes. The projection uses ONLY the existing stage-meta
@@ -8584,7 +8645,10 @@ class Conductor:
         A `fail` revokes the source it rejects, first: whatever follows (an ended run, a killed
         one), the source and every older one of its key is not certified, and the next run
         repairs it with these findings. A revocation, not a `fail`: an older revocation would
-        outrank a `fail`, and the next run would repair what that one named."""
+        outrank a `fail`, and the next run would repair what that one named.
+
+        `revision` is the `ir_id` of the contract revision a `pass` with `tested_findings`
+        published (issue #816 W-3), recorded as `contract_revision` (null otherwise)."""
         from tools.leaf_contract import verify_repair_text
         from tools.orchestration_runtime import _revoke_stage_meta
 
@@ -8606,6 +8670,7 @@ class Conductor:
             "verification_status": verdict["verification_status"],
             "issue_severity": verdict["issue_severity"],
             "last_fail_reason": verify_repair_text(verdict),
+            "contract_revision": revision,
             "debug_mode": self.workflow_mode == "dev",
             "context_isolated": True,
         }
@@ -8621,6 +8686,12 @@ class Conductor:
         from tools.leaf_contract import verify_verdict_violations
 
         return verify_verdict_violations(doc)
+
+    @staticmethod
+    def _source_review_verdict_violations(doc: dict[str, Any]) -> list[str]:
+        from tools.leaf_contract import source_review_verdict_violations
+
+        return source_review_verdict_violations(doc)
 
     @staticmethod
     def _verify_verdict_reply(doc: dict[str, Any], returncode: int) -> str:
@@ -8641,7 +8712,8 @@ class Conductor:
     #: The one document a reviewer's tree holds at its root, by substep: the verify verdict. It
     #: is not a seed name. (The judge's `review.json` went with `validate.judge` in issue #724
     #: PR-2.)
-    _WORKSHOP_REVIEW_OUTPUT_BY_SUBSTEP: ClassVar[dict[str, str]] = {"verify": "verdict.json"}
+    _WORKSHOP_REVIEW_OUTPUT_BY_SUBSTEP: ClassVar[dict[str, str]] = {
+        "verify": "verdict.json", "confirm": "decisions.json"}
     #: The tree name each reviewer `pure_context` document is seeded under, by
     #: `(phase, substep, shape)`. `bundle_document` has none: it is EXPANDED into the manifest
     #: and the bundle's own files (`_WORKSHOP_BUNDLE_REVIEW_MANIFEST`). A `.json` name is
@@ -8663,6 +8735,16 @@ class Conductor:
             "tests_document": "tests.md",
             "target_profile": "target_profile.json",
             "severity_rubric_document": "SEVERITY_RUBRIC.md",
+            "ir_document": "spec.ir.yaml",
+            "ir_schema_document": "IR_SCHEMA.md",
+        }),
+        ("source_review", "confirm", ""): MappingProxyType({
+            "controlled_spec_document": "controlled_spec.md",
+            "tests_document": "tests.md",
+            "interface_document": "interface.yaml",
+            "ir_document": "spec.ir.yaml",
+            "ir_schema_document": "IR_SCHEMA.md",
+            "proposals_document": "proposals.json",
         }),
         ("source_review", "verify", "harness"): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
@@ -8770,7 +8852,8 @@ class Conductor:
             summary_prefix="pure_verify",
             host_write_failed_reason="pure_verify_host_write_failed",
             runner_host_authored=_runner_host_authored_m3c,
-            violations=self._verify_verdict_violations,
+            violations=self._source_review_verdict_violations,
+            confirm_tests=True,
             schema_category=SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
             status_of=lambda doc: doc["verification_status"],
             reply_of=self._verify_verdict_reply,
@@ -8779,6 +8862,271 @@ class Conductor:
             **self._workshop_reviewer_fields(
                 "source_review", "verify", "", SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION),
         )
+
+    # --- the tests a source review proposes (issue #816 W-3) ------------------------------
+    class _ReviewTestsGate(NamedTuple):
+        """What `_confirm_review_tests` concluded about the tested findings of one verdict:
+        exactly one field is set."""
+
+        #: Why tests were refused, as the reviewer's revision turn is told it.
+        refused: str | None = None
+        #: The contract with every test added, when the gate and the test reviewer admitted
+        #: each; and the admission record of each tested finding, in order.
+        contract: dict[str, Any] | None = None
+        admissions: tuple[dict[str, Any], ...] = ()
+        #: The test reviewer's own outcome, when it returned no decisions (a transport death,
+        #: a schema exhaustion, an unassemblable context).
+        failed: SubstepOutcome | None = None
+
+    #: How many of the static gate's findings a revision turn is told; the rest are counted.
+    _REVIEW_TEST_FINDINGS_NAMED = 20
+
+    @staticmethod
+    def _review_test_key(finding: dict[str, Any]) -> str:
+        """What identifies a proposed test across the reviewer's turns: the four
+        `FINDING_FIELDS` and the test, canonically. A test admitted once is not put to the
+        test reviewer again while none of them changes."""
+        from tools.leaf_contract import FINDING_FIELDS
+        return json.dumps({**{k: finding[k] for k in FINDING_FIELDS}, "test": finding["test"]},
+                          sort_keys=True, ensure_ascii=False)
+
+    @staticmethod
+    def _contract_with_review_tests(base: dict[str, Any],
+                                    tested: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        """`base` with every tested finding's test added: its test entry under `origin:
+        review` and the finding's `clause` (whatever the reviewer wrote for either), its
+        predicates, and its case when it gives one, each after the base's own."""
+        import copy
+        contract = copy.deepcopy(base)
+        cases = contract.setdefault("case", {}).setdefault("test_case_set", [])
+        io = contract.setdefault("io_contract", {})
+        tests = io.setdefault("tests", [])
+        predicates = io.setdefault("predicates", [])
+        for finding in tested:
+            proposal = finding["test"]
+            tests.append({**proposal["test"], "origin": "review", "clause": finding["clause"]})
+            predicates.extend(copy.deepcopy(proposal["predicates"]))
+            if "case" in proposal:
+                cases.append(copy.deepcopy(proposal["case"]))
+        return contract
+
+    def _confirm_review_tests(self, refs: NodeRefs, verdict: dict[str, Any],
+                              resolved_dependencies: tuple[dict[str, str], ...],
+                              admitted: dict[str, dict[str, Any]],
+                              submission: int) -> Conductor._ReviewTestsGate:
+        """Put the tests of `verdict["tested_findings"]` through the contract's static gate and
+        the source-blind test reviewer (issue #816 W-3, decisions 4 and 5).
+
+        The static gate (`TestContract.static`, in process) judges the base contract with every
+        test added, in a scratch directory beside copies of the base's sidecars; its findings
+        go back to the reviewer whole, and no test is put to the test reviewer that round.
+        Then each test not yet admitted (`admitted`, keyed by `_review_test_key`) goes to one
+        `source_review.confirm` launch, which is shown the proposals without their `summary`
+        (Q3). A refused test goes back to the reviewer with the reason; an admitted one is
+        remembered and not asked again."""
+        from tools.leaf_contract import FINDING_FIELDS
+        from tools.validate_pipeline_semantics import validate_test_contract_ir_dir
+        tested = verdict["tested_findings"]
+        base_dir = self.repo_root / refs.ir_ref
+        base = yaml.safe_load((base_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
+        contract = self._contract_with_review_tests(base, tested)
+        with tempfile.TemporaryDirectory(prefix="review_tests_") as tmp:
+            for name in ("dependency_graph.json", "dependency_surface.json"):
+                if (base_dir / name).is_file():
+                    shutil.copy2(base_dir / name, Path(tmp) / name)
+            (Path(tmp) / "spec.ir.yaml").write_text(self._leaf_ir_yaml(contract),
+                                                    encoding="utf-8")
+            static = [str(v).replace(f"{tmp}/", "") for v in
+                      validate_test_contract_ir_dir(self.repo_root, Path(tmp))]
+        if static:
+            named = static[:self._REVIEW_TEST_FINDINGS_NAMED]
+            rest = len(static) - len(named)
+            return self._ReviewTestsGate(refused=(
+                "The contract's static gate refused the test contract with your tests added:\n"
+                + "\n".join(f"- {line}" for line in named)
+                + (f"\n- and {rest} more" if rest else "")))
+        pending = [(number, finding) for number, finding in enumerate(tested, start=1)
+                   if self._review_test_key(finding) not in admitted]
+        if pending:
+            holder: dict[str, Any] = {}
+            proposals = [{"finding": number, **{k: finding[k] for k in FINDING_FIELDS},
+                          "test": finding["test"]} for number, finding in pending]
+            outcome = self._run_leaf_reviewer_substep(
+                refs, "source_review", "confirm", resolved_dependencies,
+                self._confirm_spec(refs, proposals, holder, submission))
+            if outcome.status != "pass" or "decisions" not in holder:
+                return self._ReviewTestsGate(failed=outcome)
+            by_number = dict(pending)
+            refused: list[str] = []
+            for decision in holder["decisions"]:
+                finding = by_number[decision["finding"]]
+                if decision["decision"] == "accept":
+                    admitted[self._review_test_key(finding)] = {
+                        "confirm_agent_run_id": outcome.agent_run_id,
+                        "reason": decision["reason"]}
+                else:
+                    refused.append(
+                        f"- tested_findings[{decision['finding'] - 1}] (test "
+                        f"{finding['test']['test'].get('test_id')!r}): {decision['reason']}")
+            if refused:
+                return self._ReviewTestsGate(refused=(
+                    "The test reviewer, who reads the specification and your tests but not the "
+                    "source, refused these tests:\n" + "\n".join(refused)))
+        return self._ReviewTestsGate(
+            contract=contract,
+            admissions=tuple(admitted[self._review_test_key(f)] for f in tested))
+
+    @staticmethod
+    def _open_tested_findings(verdict: dict[str, Any], refused: str) -> dict[str, Any]:
+        """The verdict a review becomes when its tests are still refused after the last
+        revision (issue #816 W-3, decision 6): every tested finding is an open finding again,
+        without its test, and the review fails `minor`, which repairs the source. No test is
+        added: a review that fails adds none."""
+        from tools.leaf_contract import MAX_PROPOSAL_REVISIONS
+        opened = [{k: v for k, v in f.items() if k != "test"}
+                  for f in verdict["tested_findings"]]
+        return {
+            "verification_status": "fail",
+            "issue_severity": "minor",
+            "last_fail_reason": (
+                f"the tests of the review's findings were still refused after "
+                f"{MAX_PROPOSAL_REVISIONS} revisions, so its findings stand without them: "
+                f"{refused.splitlines()[0]}"),
+            "findings": [*verdict["findings"], *opened],
+        }
+
+    def _confirm_spec(self, refs: NodeRefs, proposals: list[dict[str, Any]],
+                      holder: dict[str, Any], submission: int) -> Conductor._LeafReviewerSpec:
+        """The reviewer spec of one `source_review.confirm` launch: its context is the
+        proposals, its document `decisions.json` (`confirm_decisions_violations`), and what it
+        writes is `<review_ref>/confirm_meta.json`: this submission's proposals, decisions and
+        per-attempt record, with the records of the review's earlier submissions under
+        `earlier`. The decisions also land in `holder` for the caller. A schema exhaustion is
+        the source review's (`SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION`): the review runs
+        again."""
+        from tools.leaf_contract import (
+            LEAF_PROMPT_CONTRACT_VERSION,
+            confirm_decisions_violations,
+        )
+        numbers = [p["finding"] for p in proposals]
+        record_path = self.repo_root / str(refs.review_ref) / "confirm_meta.json"
+
+        def write_decisions(_refs: NodeRefs, doc: dict[str, Any], *, attempts: int) -> None:
+            holder["decisions"] = doc["decisions"]
+
+        def write_record(_refs: NodeRefs, *, result: str, failure_category: str | None,
+                         failure_excerpt: str | None, attempts: int,
+                         per_attempt: list[dict[str, Any]], leaf_mode: str = "workshop") -> None:
+            record: dict[str, Any] = {
+                "result": result, "failure_category": failure_category, "attempts": attempts,
+                "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION, "leaf_mode": leaf_mode,
+                "submission": submission, "proposals": proposals,
+                "decisions": holder.get("decisions"), "per_attempt": per_attempt}
+            if failure_excerpt:
+                record["failure_excerpt"] = failure_excerpt
+            prior = _read_json(record_path)
+            if isinstance(prior, dict):
+                record["earlier"] = [*prior.pop("earlier", []), prior]
+            record_path.parent.mkdir(parents=True, exist_ok=True)
+            record_path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+                                   encoding="utf-8")
+
+        return self._LeafReviewerSpec(
+            build_context=lambda r: self._build_leaf_confirm_context(r, proposals),
+            write_project_meta=write_decisions,
+            write_meta=write_record,
+            repair_reason="pure_verdict_repair",
+            attempt_failed_event="source_review_confirm_attempt_failed",
+            summary_prefix="source_review_confirm",
+            host_write_failed_reason="source_review_confirm_host_write_failed",
+            runner_host_authored=_runner_host_authored_m3c,
+            violations=lambda doc: confirm_decisions_violations(doc, numbers),
+            schema_category=SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
+            status_of=lambda doc: "pass",
+            reply_of=lambda doc, rc: (
+                f"test decisions: {sum(d['decision'] == 'accept' for d in doc['decisions'])} "
+                f"accepted of {len(doc['decisions'])}\nleaf rc={rc}"),
+            summary_of=lambda doc, attempts: (
+                f"source_review_confirm_pass: {len(doc['decisions'])} decision(s) "
+                f"(attempts={attempts})")[:400],
+            document_name="test decisions",
+            **self._workshop_reviewer_fields(
+                "source_review", "confirm", "", SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION),
+        )
+
+    def _publish_contract_revision(self, refs: NodeRefs, contract: dict[str, Any],
+                                   verdict: dict[str, Any],
+                                   admissions: Sequence[dict[str, Any]]) -> str:
+        """Publish `contract` — the base contract with the admitted tests of the source review
+        added — as a revision of the base, under the base's own derivation key, in a new
+        `ir_id` directory, and re-point this run's `refs.ir_id` at it (issue #816 W-3,
+        decisions 2 and 9). Returns the new `ir_id`.
+
+        Under the node's `test_revision` claim, so two reviews of one node do not both publish
+        over one base. The base must still be the contract `TestContract` selects; else
+        `ContractRevisionSuperseded` (re-basing the tests is W-5's). The revision holds the
+        merged `spec.ir.yaml`, the base's sidecars, and an `ir_meta.json` that is the base's
+        with `ir_id`, `revision_of` and the provenance of each added test (the finding's four
+        fields, the review, the source's output hash, the test reviewer's launch and the
+        confirm contract version, which is a record and no member of any key: Q2). It is
+        stamped with the base's derivation record, so the resolver's "latest of the same key"
+        selects it. The static gate already judged these exact bytes
+        (`_confirm_review_tests`), and `_ir_certification` judges them again whenever the
+        contract is selected."""
+        from tools.leaf_contract import (
+            FINDING_FIELDS,
+            SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION,
+        )
+        from tools.orchestration_runtime import _stamp_certification
+        from tools.run_workflow import _exclusive_claim
+        base_ref = refs.ir_ref
+        base_meta = _read_json(self.repo_root / base_ref / "ir_meta.json") or {}
+        source_meta = _read_json(self.repo_root / refs.source_dir() / "source_meta.json") or {}
+        with _exclusive_claim(self.repo_root, "test_revision", refs.node_key,
+                              stdout_format="jsonl", blocking=True):
+            cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
+            if not cert.get("certified") or cert.get("ir_id") != refs.ir_id:
+                raise ContractRevisionSuperseded(
+                    f"the contract {refs.ir_id} the review's tests were written against is no "
+                    f"longer the one TestContract selects ({cert.get('ir_id') or cert.get('reason')})")
+            safe, slug = node_key_safe(refs.node_key), _slug_of(refs.spec_id)
+            date = _today()
+            seq = self._mint_dir(self.repo_root / "workspace" / "ir" / safe, f"{slug}_{date}")
+            ir_id = f"{slug}_{date}_{seq}"
+            ir_dir = self.repo_root / "workspace" / "ir" / safe / ir_id
+            (ir_dir / "spec.ir.yaml").write_text(self._leaf_ir_yaml(contract), encoding="utf-8")
+            for name in ("dependency_graph.json", "dependency_surface.json"):
+                if (self.repo_root / base_ref / name).is_file():
+                    shutil.copy2(self.repo_root / base_ref / name, ir_dir / name)
+            meta = {k: v for k, v in base_meta.items()
+                    if k not in ("artifact_hashes", "output_hash", "derivation_key",
+                                 "derivation_inputs", "derivation_transformation")}
+            meta.update({
+                "ir_id": ir_id,
+                "revision_of": refs.ir_id,
+                "review_tests": [{
+                    "test_id": finding["test"]["test"].get("test_id"),
+                    **{k: finding[k] for k in FINDING_FIELDS},
+                    "review_ref": refs.review_ref,
+                    "source": source_meta.get("output_hash"),
+                    "confirm_agent_run_id": admission["confirm_agent_run_id"],
+                    "confirm_contract_version": SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION,
+                } for finding, admission in zip(verdict["tested_findings"], admissions)],
+            })
+            (ir_dir / "ir_meta.json").write_text(
+                json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            rel = f"workspace/ir/{safe}/{ir_id}"
+            _stamp_certification(
+                self.repo_root, step="test_contract",
+                required_outputs=[f"{rel}/spec.ir.yaml", f"{rel}/ir_meta.json"],
+                derivation={"derivation_key": base_meta["derivation_key"],
+                            "derivation_inputs": base_meta["derivation_inputs"],
+                            "transformation": base_meta["derivation_transformation"]})
+        refs.ir_id = ir_id
+        self.reserve_root(refs.node_key, "test_contract", ir_id, self.orchestration_agent_run_id)
+        self.emit("test_contract_revised", node_key=refs.node_key, ir_id=ir_id,
+                  revision_of=meta["revision_of"], tests=len(admissions))
+        return ir_id
 
     #: How many over-budget commands a cut-read refusal names before it summarizes the rest.
     _CUT_READ_FINDINGS_NAMED = 6
@@ -8880,7 +9228,7 @@ class Conductor:
         repaired on its own counter by a cold launch from the seeds alone (`after_cut_read`),
         and a launch
         whose rollout cannot be read is `WORKSHOP_ROLLOUT_UNREADABLE`, fail_closed."""
-        from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
+        from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS, MAX_PROPOSAL_REVISIONS
         entry = self.entry_for(phase, substep)
         # Assembling the reviewer's context RAISES on any document it cannot read, and WHICH
         # documents those are belongs to the `spec`'s builder, not to this loop: the generate
@@ -8919,6 +9267,10 @@ class Conductor:
         # `TRANSIENT_RETRY_WALL_CLOCK_BUDGET_SECONDS`.
         transient_spent = 0.0
         stale_relaunches = 0
+        #: Revision turns the reviewer took over the tests it proposed (issue #816 W-3), and
+        #: the tests the test reviewer admitted, by `_review_test_key`.
+        proposal_turns = 0
+        admitted: dict[str, dict[str, Any]] = {}
         while True:
             child_arid = self.new_agent_run_id()
             warm = machine.next_launch()
@@ -9105,9 +9457,59 @@ class Conductor:
                                          [], result_summary, entry=entry,
                                          agent_model_override=model,
                                          usage=usage, resume_mode=proc.resume_mode))
+                revision: dict[str, Any] = {}
+                if (spec.confirm_tests and verify_status == "pass"
+                        and accepted_verdict.get("tested_findings")):
+                    # The tests the review proposes (issue #816 W-3), after the review's own
+                    # row is closed: the test reviewer is a launch of its own.
+                    try:
+                        gate = self._confirm_review_tests(
+                            refs, accepted_verdict, resolved_dependencies, admitted,
+                            proposal_turns + 1)
+                        if gate.contract is not None:
+                            revision["revision"] = self._publish_contract_revision(
+                                refs, gate.contract, accepted_verdict, gate.admissions)
+                    except ContractRevisionSuperseded as exc:
+                        return SubstepOutcome(child_arid, "fail", [], 1,
+                                              ("test_revision_superseded", str(exc)[:200]),
+                                              len(per_attempt))
+                    except Exception as exc:  # noqa: BLE001 — a host step, fail_closed
+                        return SubstepOutcome(
+                            child_arid, "fail", [], 1,
+                            ("source_review_tests_failed", f"{type(exc).__name__}: {exc}"[:200]),
+                            len(per_attempt))
+                    if gate.failed is not None:
+                        # The test reviewer returned no decisions: the review is not
+                        # concluded, and its record says why. A schema exhaustion runs the
+                        # review again (its route); a transport death keeps its rc.
+                        spec.write_meta(
+                            refs, result="fail",
+                            failure_category=(SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION
+                                              if gate.failed.leaf_returncode == 0 else None),
+                            failure_excerpt="the test reviewer returned no decisions",
+                            attempts=len(per_attempt), per_attempt=per_attempt,
+                            leaf_mode="workshop")
+                        return SubstepOutcome(gate.failed.agent_run_id, "fail", [],
+                                              gate.failed.leaf_returncode,
+                                              gate.failed.infra_error, len(per_attempt))
+                    if gate.refused is not None:
+                        attempt_record["tests_refused"] = gate.refused[
+                            :_LEAF_ATTEMPT_EXCERPT_MAX_CHARS]
+                        if proposal_turns < MAX_PROPOSAL_REVISIONS:
+                            # A revision turn over the reviewer's own lineage.
+                            proposal_turns += 1
+                            workshop_repair_target = child_arid
+                            repair_reason = SOURCE_REVIEW_PROPOSAL_REPAIR_REASON
+                            last_excerpt = gate.refused[:4000]
+                            machine.after_repair(turn, child_arid)
+                            continue
+                        # The revisions are spent: the findings stay open (decision 6).
+                        accepted_verdict = self._open_tested_findings(accepted_verdict,
+                                                                      gate.refused)
+                        verify_status = "fail"
                 try:
                     spec.write_project_meta(
-                        refs, accepted_verdict, attempts=len(per_attempt))
+                        refs, accepted_verdict, attempts=len(per_attempt), **revision)
                     spec.write_meta(
                         refs, result="pass", failure_category=None, failure_excerpt=None,
                         attempts=len(per_attempt), per_attempt=per_attempt,
@@ -15365,6 +15767,7 @@ class Conductor:
             return PhaseOutcome(phase, "fail", decision=RouteDecision(
                 "fail_closed", reason="derivation_inputs_unresolvable"))
         self._phase_derivations[(node_key, phase)] = derivation
+        derivation_ir_ref = refs.ir_ref
         # The closure's interface headers, beside the node's sources, from the bindings the key
         # just bound — after the derivation, which is what binds them, and before any substep
         # (the leaf's gates compile against them). A copy that does not hash to the binding is a
@@ -15404,6 +15807,21 @@ class Conductor:
             if oc.status != "pass":
                 break
         self._producer_arid[phase] = outcomes[0].agent_run_id
+        if phase == "source_review" and refs.ir_ref != derivation_ir_ref:
+            # The review published a revision of the contract (issue #816 W-3) and the run now
+            # stands on it. The review's key holds the contract's cases, the revision's
+            # included, so it is computed again here: keyed on the contract as it stood at
+            # phase start, the review would be stale against its own tests. The one phase
+            # stamped with inputs other than those it was launched under (ORT
+            # `_stamp_certification`); what the leaf was shown is what the earlier key holds.
+            try:
+                derivation = self._phase_derivation(refs, phase)
+            except DerivationInputsUnresolvable as exc:
+                self.emit("derivation_inputs_unresolvable", node_key=node_key, phase=phase,
+                          detail=str(exc)[:_LEAF_ASSEMBLY_EVENT_DETAIL_MAX_CHARS])
+                return PhaseOutcome(phase, "fail", decision=RouteDecision(
+                    "fail_closed", reason="derivation_inputs_unresolvable"))
+            self._phase_derivations[(node_key, phase)] = derivation
 
         if phase in SUBSTEP_AWARE_PHASES:
             executor = self.orchestration_agent_run_id

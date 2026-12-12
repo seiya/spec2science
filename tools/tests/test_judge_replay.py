@@ -59,7 +59,8 @@ _STEP, _SUBSTEP = "source_review", "verify"
 #: The two documents the reviewer's seeds parse are JSON: `target_profile` (seeded one value
 #: per line) and `bundle_document` (expanded into its manifest and its files); the key set is
 #: the pair's CURRENT one, which `check_source` requires (asserted below).
-_TEXT_KEYS = ("controlled_spec_document", "tests_document", "severity_rubric_document")
+_TEXT_KEYS = ("controlled_spec_document", "tests_document", "severity_rubric_document",
+              "ir_document", "ir_schema_document")
 _BUNDLE_FILE = "model.src"
 # Linux's per-argv-string limit (`MAX_ARG_STRLEN`, 32 pages), counting the terminating NUL.
 _MAX_ARG_STRLEN = 128 * 1024

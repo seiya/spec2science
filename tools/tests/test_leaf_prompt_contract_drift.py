@@ -123,6 +123,7 @@ _TEMPLATE_FILES = (
     "workshop_generate_generate_harness.txt",
     "workshop_source_review_verify.txt",
     "workshop_source_review_verify_harness.txt",
+    "workshop_source_review_confirm.txt",
     "workshop_ir_repair.txt",
     "workshop_verdict_repair.txt",
 )
@@ -1319,6 +1320,11 @@ PINNED: dict[str, str] = {
     # the tests document gives (a case input's path, a state variable, a `derived` value, a grid
     # coordinate) as it spells and places it, as it already did the `distribute:` line's paths.
     "leaf-127": "93755f2ebf8529ddd07fc5ecce20b14b4a36a03f69d3cb6dc6ab69686cab0658",
+    # leaf-128 (issue #816, W-3): the default source reviewer may give a finding a contract-form
+    # test (`tested_findings`), reads the contract and the schema's case-and-test part, and is
+    # turned back over a refused test; the source-blind test reviewer (`source_review.confirm`)
+    # and its template are new.
+    "leaf-128": "a4af0b2d7667f2e0fda7bce539f79f37fb9c1555613ee4c3aa5563cfea8ecbe1",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1470,6 +1476,10 @@ PINNED_READER: dict[str, str] = {
     # The digest at 6518d36b:
     "generate-verify-18@6518d36b": "c480f332db4398542257525e2fe707a84408a93e64be82d946c7321c5551f238",
     "generate-verify-18": "8800549feb402746d1eab834aad65e9db1199f2e16ae19dbeadca0372f29f0ac",
+    # generate-verify-19 (issue #816, W-3): the default source reviewer's findings name four
+    # fields and may carry a contract-form test; it reads `spec.ir.yaml` and the IR schema's
+    # case-and-test part; its turn over a refused test (`proposal_repair`).
+    "generate-verify-19": "2d11fe6c4410d95d45ce84ab03d7fb18e559265facd0528aae44ef4f1662fa94",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
@@ -1582,6 +1592,10 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         "doc_fence": [leaf_contract.PURE_DOC_FENCE_BEGIN, leaf_contract.PURE_DOC_FENCE_END],
         "verdict_repair_slots": [ort.WORKSHOP_VERDICT_REPAIR_SHAPE_SLOTS,
                                  ort.WORKSHOP_VERDICT_REPAIR_CUT_READ_SLOTS],
+        # The default source reviewer's turn over the tests it proposed (issue #816 W-3): its
+        # `<repair_scope>` paragraph and its instruction slot.
+        "proposal_repair": [ort.WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH,
+                            ort.WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS],
         # The codex reading helper, a seed every codex reading tree carries and the leaf runs.
         "codex_read_helper": [leaf_contract.CODEX_READ_HELPER_NAME,
                               leaf_contract.CODEX_READ_HELPER_TEXT],
@@ -1742,6 +1756,7 @@ READER_MEMBERS: dict[str, frozenset[str]] = {
     "test_contract": _EVERY_READER | {"templates/workshop_test_contract_verify.txt"},
     "source_review": _EVERY_READER | _EVERY_SOURCE_REVIEWER | {
         "templates/workshop_source_review_verify.txt",
+        "proposal_repair",
     },
     # The runner-output contract and its two per-language slices are seeded to the harness
     # reviewer alone (`PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("source_review", "verify", "harness")]`).
@@ -1753,6 +1768,9 @@ READER_MEMBERS: dict[str, frozenset[str]] = {
     },
 }
 ADVISORY_MEMBERS: frozenset[str] = frozenset({
+    # The test reviewer reads its template, but its contract is a record on each test a
+    # contract revision adds and a member of no key (issue #816 W-3, Q2).
+    "templates/workshop_source_review_confirm.txt",
     "templates/workshop_bundle_repair.txt",
     "templates/workshop_bundle_repair_harness.txt",
     "templates/workshop_test_contract_generate.txt",
@@ -1896,7 +1914,8 @@ class PurePromptContractDriftTests(unittest.TestCase):
     def test_the_reader_tables_follow_the_launch_tables(self) -> None:
         """A template attributed to a reader is one a reading pair launches on, read off the same
         naming the launch uses, so a reader's template cannot be classified advisory."""
-        for step, substep in leaf_contract.WORKSHOP_READING_PAIRS:
+        # The test reviewer keys nothing (issue #816 W-3, Q2): its template is advisory.
+        for step, substep in leaf_contract.WORKSHOP_READING_PAIRS - {("source_review", "confirm")}:
             with self.subTest(step=step, substep=substep):
                 self.assertIn(f"templates/workshop_{step}_{substep}.txt", READER_MEMBERS[step])
         # the harness reviewer's template, read off the runtime's template table (issue #750 O20)
