@@ -1172,6 +1172,11 @@ def _render_pure_leaf_ab(summary: dict[str, Any] | None, lines: list[str]) -> No
     for node in review_nodes:
         lines.append(f"### source_review `{node.get('review_ref')}`")
         _render_pure_leaf_row("verify", node.get("verify") or {}, lines)
+        # The test reviewer (issue #816 W-3) runs only when a review proposes a test, so its
+        # row is rendered when its meta was written and is not named missing otherwise.
+        confirm = node.get("confirm") or {}
+        if isinstance(confirm, dict) and confirm.get("found"):
+            _render_pure_leaf_row("confirm", confirm, lines)
         lines.append("")
 
 
