@@ -2794,6 +2794,26 @@ def _published_surface(
     return _sha256_hex(_canonical_json_bytes(struct))
 
 
+def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
+    """The digest of every case of the test contract at `ir_ref`, each entry whole (its id and
+    its inputs: `inputs`, `initial_state`, `derived`, `restart`), in `case_id` order: the
+    `cases` member of a default-shape `source_review` key (issue #816 W-3). The IR is a
+    certified one, which `TestContract.static` read; a document without cases digests as none.
+    Raises `DerivationInputsUnresolvable` when the document cannot be read."""
+    path = repo_root / ir_ref / "spec.ir.yaml"
+    try:
+        ir = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise DerivationInputsUnresolvable(
+            f"derivation_inputs_unresolvable: source_review derivation of {node_key}: the "
+            f"cases of {path} are unreadable ({type(exc).__name__}: {exc})") from exc
+    case = ir.get("case") if isinstance(ir, dict) else None
+    cases = case.get("test_case_set") if isinstance(case, dict) else None
+    entries = [c for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
+    return _sha256_hex(_canonical_json_bytes(
+        sorted(entries, key=lambda c: str(c.get("case_id")))))
+
+
 def _is_harness_node(node_key: str) -> bool:
     """Whether `node_key` is an `infrastructure` node, whose Generate is the harness shape —
     read off the node key, as `Conductor._bundle_shape` and `derivation.transformation_tuple`
@@ -3240,7 +3260,13 @@ def phase_derivation_inputs(
                 repo_root, repo_root / source / "source_meta.json",
                 what=f"{node_key} generate"),
             "bundle": bundle_hash,
-            "ir": ir_hash,
+            # The default shape's reviewer is keyed by the contract's cases, not the whole
+            # contract (issue #816 W-3): a revision that changes a predicate alone leaves the
+            # review standing, and the cases a review adds are bound by stamping the review
+            # with the revision that holds them. The harness reviewer reads the whole IR, its
+            # predicates included, so it keeps the IR's hash.
+            **({"ir": ir_hash} if _is_harness_node(node_key)
+               else {"cases": _contract_cases_digest(repo_root, ir, node_key)}),
             "spec": {
                 "controlled_spec": _spec_file_hash(repo_root, spec, "controlled_spec.md"),
                 "tests": _spec_file_hash(repo_root, spec, "tests.md"),

@@ -16282,21 +16282,22 @@ class Conductor:
 
         The compile claim serializes TestContract, not what happens after it. Another run of the
         node (another target, or a resume of this target's other orchestration) can, while
-        this chain is past its TestContract, REVOKE the shared IR — an execute or verify finding that
-        routes to TestContract, prod's re-deriving reopen included — and, by a re-derivation that
-        lands, certify a newer one. Which answer this chain gets depends on timing. A
-        revocation landing before this chain's Validate started stops the next phase start as
-        `derivation_inputs_unresolvable`: every pipeline phase's derivation reads the IR's
-        certified hash before it builds a key (`phase_derivation_inputs`). One landing later
-        reaches here: TestContract answers `revoked` while no newer IR is certified, and once one
-        is (or after a `--rederive compile`, which revokes nothing) the selection reads this
-        chain's Generate as `derivation_key_mismatch:ir`. A revocation this run decided never
-        reaches here: dev terminalizes on it, and prod re-derives TestContract before going on.
-        The completion vouch refuses what does reach here correctly, but as a `RuntimeError`
-        the driver reports as `conductor_error`. Named here instead (`ir_superseded`), with its
-        remedy: `--resume` re-derives what the chain lost. Of the pipeline phases only Generate
-        is asked: an IR mismatch surfaces first there, since Validate's key hashes the IR too
-        but follows Generate's, and Build's key carries no IR."""
+        this chain is past its TestContract, REVOKE the shared IR — an execute or verify finding
+        that routes to TestContract, prod's re-deriving reopen included. A revocation landing
+        before this chain's Validate started stops the next phase start as
+        `derivation_inputs_unresolvable`: every pipeline phase's derivation but the default
+        Generate's reads the IR's certified output before it builds a key
+        (`phase_derivation_inputs`). One landing later reaches here, where TestContract answers
+        `revoked` while no newer IR is certified. A revocation this run decided never reaches
+        here: dev terminalizes on it, and prod re-derives TestContract before going on. The
+        completion vouch refuses what does reach here correctly, but as a `RuntimeError` the
+        driver reports as `conductor_error`. Named here instead (`ir_superseded`), with its
+        remedy: `--resume` re-derives what the chain lost.
+
+        A newer IR certified meanwhile under another key is not asked for here. Its arm read
+        Generate's `derivation_key_mismatch:ir`, and the default Generate's key holds no IR
+        since issue #816 W-2c, so it answered for the harness shape alone; it was deleted in
+        W-3. The re-selection of the contract at each step start is W-5's."""
         if "generate" not in phases:
             return None
         compile_cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
@@ -16306,11 +16307,7 @@ class Conductor:
             # apart was what the cap cut (round 2).
             return (f"--resume re-derives from TestContract; IR {refs.ir_id} was revoked by "
                     "another run of this node")
-        cert = self.check_phase_certified(refs.node_key, "generate", record=False)
-        if cert.get("certified") or cert.get("reason") != "derivation_key_mismatch:ir":
-            return None
-        return (f"--resume re-derives Generate onwards on the standing IR; IR {refs.ir_id} "
-                "was superseded by another run's TestContract")
+        return None
 
     def _cross_target_stop(self, refs: NodeRefs,
                            phases: Sequence[str]) -> tuple[str, str] | None:

@@ -2271,8 +2271,9 @@ class CompileClaimTest(unittest.TestCase):
     def test_a_superseded_ir_fails_named_instead_of_at_set_status(self) -> None:
         # (phase asked pre-pass, the reason it answers, the terminal status, the remedy head)
         rows = (
-            ("generate", "derivation_key_mismatch:ir", "fail",
-             "--resume re-derives Generate onwards"),
+            # A newer IR under another key is not asked for (issue #816 W-3: the default
+            # Generate's key holds no IR, so the arm that read it is gone).
+            ("generate", "derivation_key_mismatch:ir", "pass", None),
             # Another run's judge / verify finding routed to TestContract and revoked the shared IR.
             ("test_contract", "revoked", "fail", "--resume re-derives from TestContract"),
             ("generate", "derivation_key_mismatch:spec.controlled_spec", "pass", None),
@@ -2301,9 +2302,8 @@ class CompileClaimTest(unittest.TestCase):
                     self.assertEqual(c.conduct(self._refs(), "validate"), expected)
                 # A revoked TestContract answers before Generate is asked at all; a chain that is
                 # not superseded goes on to the cross-target agreement's Validate ask (#383).
-                self.assertEqual(asks[2 + len(wc.PHASE_ORDER):], ["test_contract"] if remedy and probed == "test_contract"
-                                 else ["test_contract", "generate"] if remedy
-                                 else ["test_contract", "generate", "validate"])
+                self.assertEqual(asks[2 + len(wc.PHASE_ORDER):], ["test_contract"] if remedy
+                                 else ["test_contract", "validate"])
                 status = [cap for sub, cap in c.calls if sub == "set-status"]
                 self.assertEqual(len(status), 1)
                 self.assertEqual(status[0]["--status"], expected)
@@ -2324,9 +2324,7 @@ class CompileClaimTest(unittest.TestCase):
                            spec_path="spec/component/x", ir_id=f"{slug}_20261001_002",
                            pipeline_id="p_1")
         for probed, reason, head in (
-                ("generate", "derivation_key_mismatch:ir",
-                 "--resume re-derives Generate onwards on the standing IR; "),
-                ("test_contract", "revoked", "--resume re-derives from TestContract; ")):
+                ("test_contract", "revoked", "--resume re-derives from TestContract; "),):
             with self.subTest(phase=probed):
                 # The probe straddles the cap for THIS arm: its ir_ref form lost the seq.
                 self.assertGreater(len(head + refs.ir_ref), wc._PHASE_REASON_DETAIL_MAX_CHARS)
@@ -2340,11 +2338,11 @@ class CompileClaimTest(unittest.TestCase):
                               detail[:wc._PHASE_REASON_DETAIL_MAX_CHARS])
 
     def test_the_pre_pass_asks_are_unrecorded_on_an_ordinary_run(self) -> None:
-        """All three pre-pass asks carry `--no-record`: recording them would write
+        """Both pre-pass asks carry `--no-record`: recording them would write
         `skipped_certified` for phases this run RAN. On a run with no `--rederive`, where
         nothing else adds the flag (round 2: the TestContract ask was pinned only under
-        `--rederive compile`, which adds it anyway). The third is the cross-target agreement's
-        Validate ask (issue #383)."""
+        `--rederive compile`, which adds it anyway). The second is the cross-target agreement's
+        Validate ask (issue #383); the Generate ask went in issue #816 W-3."""
         c = self._conductor()
         asked: list[list[str]] = []
         real_runtime = c.runtime
@@ -2358,9 +2356,8 @@ class CompileClaimTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(c.conduct(self._refs(), "validate"), "pass")
         flags = [(a[a.index("--step") + 1], "--no-record" in a) for a in asked]
-        self.assertEqual(flags[-3:], [("test_contract", True), ("generate", True),
-                                      ("validate", True)])
-        self.assertFalse(any(unrecorded for _phase, unrecorded in flags[:-3]))
+        self.assertEqual(flags[-2:], [("test_contract", True), ("validate", True)])
+        self.assertFalse(any(unrecorded for _phase, unrecorded in flags[:-2]))
 
     def test_a_run_short_of_generate_is_not_asked(self) -> None:
         c = self._conductor()
@@ -2551,8 +2548,8 @@ class CrossTargetStopTest(unittest.TestCase):
             _asks.append(phase)
             if len(_asks) <= 2 + len(wc.PHASE_ORDER):
                 return {"certified": False, "reason": "ir_not_reserved"}
-            if phase == "generate":
-                return {"certified": False, "reason": "derivation_key_mismatch:ir"}
+            if phase == "test_contract":
+                return {"certified": False, "reason": "revoked"}
             return {"certified": True, "cross_target": self._CROSS}
 
         c.cert_fn = cert
@@ -2897,11 +2894,10 @@ class ConductHappyPathTest(unittest.TestCase):
                "record-launch", "finalize-child",  # private_verify (deterministic)
                "record-launch", "finalize-child",  # post_judge (deterministic)
                "write-step-result"]  # validate (3 deterministic substeps, issue #788 §2)
-            # TestContract and Generate are asked once more, unrecorded, before `set-status pass`:
-            # is the IR this chain stands on still the standing one (issue #374,
-            # `ir_superseded`)? Then Validate, for its cross-target agreement (issue #383).
-            + ["check-phase-certified", "check-phase-certified", "check-phase-certified",
-               "set-status"]
+            # TestContract is asked once more, unrecorded, before `set-status pass`: is the IR
+            # this chain stands on revoked (issue #374, `ir_superseded`; the Generate ask went
+            # in issue #816 W-3)? Then Validate, for its cross-target agreement (issue #383).
+            + ["check-phase-certified", "check-phase-certified", "set-status"]
         )
         self.assertEqual(subs, expected)
 
@@ -2998,10 +2994,10 @@ class ConductHappyPathTest(unittest.TestCase):
         self.assertEqual(status, "pass")
         # The forced phase is asked with `--no-record` (it runs; recording it skipped would be
         # a false record — correctness round 1, F2); every other phase is asked recording.
-        # The LAST two asks are the unrecorded pre-pass checks (issue #374), not a phase's.
-        final = [asked.pop(-2), asked.pop()]
+        # The LAST ask is the unrecorded pre-pass check (issue #374), not a phase's.
+        final = [asked.pop()]
         self.assertEqual([(a[a.index("--step") + 1], "--no-record" in a) for a in final],
-                         [("test_contract", True), ("generate", True)])
+                         [("test_contract", True)])
         by_phase = {a[a.index("--step") + 1]: ("--no-record" in a) for a in asked}
         self.assertEqual(by_phase, {"compile": False, "test_contract": True, "generate": False})
         events = [json.loads(line) for line in buf.getvalue().splitlines() if line.strip()]

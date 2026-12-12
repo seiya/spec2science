@@ -7425,14 +7425,16 @@ class PhaseCertificationTests(unittest.TestCase):
             for step in ("compile", "test_contract", "generate", "build"):
                 self.assertTrue(ort._phase_certified(repo, "o1", self._NK, step, target=_TP)[0], step)
             certify_node(repo, "o1", self._NK, through="test_contract", ir_id="spec-x_20260101_002",
-                         ir_text=f"node_key: {self._NK}\n# re-derived\n", reserve=False)
+                         ir_text=(f"node_key: {self._NK}\n# re-derived\n"
+                                  "case: {test_case_set: [{case_id: c_new}]}\n"), reserve=False)
             ok, detail = ort._phase_certified(repo, "o1", self._NK, "test_contract", target=_TP)
             self.assertEqual((ok, detail["ir_id"]), (True, "spec-x_20260101_002"))
             # The default-shape Generate is keyed by the interface, not the IR (issue #816
             # W-2c): a re-derived IR reuses the source.
             ok, detail = ort._phase_certified(repo, "o1", self._NK, "generate", target=_TP)
             self.assertTrue(ok, detail)
-            self.assertEqual(self._reason(repo, "build"), "derivation_key_mismatch:ir")
+            # The source review is keyed by the contract's cases (W-3), which moved.
+            self.assertEqual(self._reason(repo, "build"), "derivation_key_mismatch:cases")
 
     def test_check_phase_certified_names_the_clause_that_refused(self) -> None:
         """The stage-meta and not-found refusal reasons, each from the state that produces
@@ -19537,7 +19539,9 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             first = self._seed(repo_root)
             p1 = "workspace/pipelines/component__user__0.1.0/" + _TARGET_ID + "/user_20260101_001"
             p2 = p1.replace("0101", "0102")
-            for ir_text in (f"node_key: {self.USER}\n# re-derived\n", None):
+            # The re-derived IR adds a case: the review is keyed by the cases (issue #816 W-3).
+            for ir_text in ((f"node_key: {self.USER}\n# re-derived\n"
+                             "case: {test_case_set: [{case_id: c_new}]}\n"), None):
                 with self.subTest(ir_changed=ir_text is not None):
                     # P2's ids differ from P1's, so the re-pointing to P1's twins is
                     # observable (a round-2 sweep found it unpinned with equal ids).
@@ -20918,7 +20922,8 @@ class DerivationInputsTests(unittest.TestCase):
                 "test_contract": {"interface", "spec", "profiles", "dependency_graph",
                                   "dependency_surface"},
                 "generate": {"interface", "spec", "target", "harness", "closure"},
-                "source_review": {"source", "bundle", "ir", "spec", "target", "closure"},
+                # The cases of the contract, not the whole contract (issue #816 W-3).
+                "source_review": {"source", "bundle", "cases", "spec", "target", "closure"},
                 "build": {"source", "driver", "closure", "toolchain"},
                 "validate": {"binary", "source_review", "ir", "spec", "run_policy", "source"},
             }
@@ -21103,7 +21108,11 @@ class DerivationInputsTests(unittest.TestCase):
             self.assertEqual(review["bundle"], _compute_sha256(
                 repo / refs["pipeline_ref"] / "source" / refs["source_id"]
                 / "codegen_bundle.json"))
-            self.assertEqual(review["ir"], self._meta_output_hash(repo, refs["ir_meta"]))
+            ir = yaml.safe_load((repo / refs["ir_ref"] / "spec.ir.yaml").read_text())
+            self.assertNotIn("ir", review)
+            self.assertEqual(review["cases"], ort._sha256_hex(ort._canonical_json_bytes(sorted(
+                ((ir or {}).get("case") or {}).get("test_case_set") or [],
+                key=lambda c: c["case_id"]))))
             # A dependency is told to the reviewer by its surface, never by its source.
             self.assertEqual([set(c) for c in review["closure"]],
                              [{"node_key", "surface"}] * 2)
@@ -21303,11 +21312,11 @@ class DerivationInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._seed(repo)
-            before = self._inputs(repo, refs, "source_review")["ir"]
+            before = self._inputs(repo, refs, "validate")["ir"]
             doc = json.loads((repo / refs["ir_meta"]).read_text(encoding="utf-8"))
             doc["output_hash"] = "sha256:" + "d" * 64
             (repo / refs["ir_meta"]).write_text(json.dumps(doc), encoding="utf-8")
-            self.assertEqual(self._inputs(repo, refs, "source_review")["ir"], before)
+            self.assertEqual(self._inputs(repo, refs, "validate")["ir"], before)
             self.assertEqual(ort._meta_output_hash(doc, refs["ir_meta"]), before)
 
     # --- what moves a key, named ---------------------------------------------------------
@@ -25009,14 +25018,16 @@ class ResolveComparandsTests(unittest.TestCase):
             self) -> None:
         """This run's IR re-derived after B was built: TestContract is target-free, so B's chain
         selects the new IR and B's Generate refuses on it — the recorded reason is that
-        upstream refusal, `derivation_key_mismatch:ir`, not `compile_ir_mismatch` (which is
-        left for a run whose IR is not the standing one; round 1)."""
+        upstream refusal, not `compile_ir_mismatch` (which is left for a run whose IR is not
+        the standing one; round 1). The first upstream the new IR moves is B's source review,
+        keyed by the contract's cases (issue #816 W-3), so the new IR adds one."""
         self._seed_b()
-        self._certify(_TP, orch="orch_a2", ir_text=self.CROSS_IR + "# re-derived\n")
+        self._certify(_TP, orch="orch_a2", ir_text=(
+            self.CROSS_IR + "case: {test_case_set: [{case_id: a}]}\n"))
         res = self._resolution()
         self.assertEqual((res.comparands, res.absent),
                          ([], [{"target_id": self.b.target_id,
-                                "reason": "derivation_key_mismatch:ir"}]))
+                                "reason": "derivation_key_mismatch:cases"}]))
 
     def test_a_build_mismatch_is_recorded_with_the_selection_reason(self) -> None:
         """The recorded reason is the comparand resolver's own, so a moved input is named."""
