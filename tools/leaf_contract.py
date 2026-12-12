@@ -91,7 +91,11 @@ from typing import Any, NamedTuple
 # and its repair turn names no self-test (the harness shape keeps its own); where its sandbox
 # cannot run the target's binaries it builds and links its tests and finishes when they do; the
 # certified sibling exemplar is gone.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-126"
+# `leaf-127` (issue #816, private-suite vocabulary): the test-contract producer uses every name
+# the tests document gives — a case input's path, a state variable, a `derived` value, a grid
+# coordinate — as the tests document spells and places it, as it already did the `distribute:`
+# line's paths.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-127"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

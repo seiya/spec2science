@@ -709,7 +709,11 @@ PINNED_CALIBRATION: dict[str, str] = {
     # calibration-1 re-pinned in place by issue #816 (W-2c): the closure entry helper is renamed
     # (`_closure_member_entry`); the members it hashes are the same. The digest at 6f341016:
     "calibration-1@6f341016": "a0585ca6bbe5d9c50a5fefacb8989d5677d363134b0ef864eaed7d4c40c2803a",
-    "calibration-1": "6023242e01eea247415337285ed7bc07eca1aa3ba2e1ded0100b2efd04af9a18",
+    # calibration-1 re-pinned in place by issue #816 (private-suite vocabulary): the module docstring of
+    # `tools/private_suite.py` points at `docs/SPEC.md` requirement 18 for the names a suite shares with the contract; no
+    # code moved. The digest at a98327e8:
+    "calibration-1@a98327e8": "6023242e01eea247415337285ed7bc07eca1aa3ba2e1ded0100b2efd04af9a18",
+    "calibration-1": "862fd610d2af029162d336d9d0bbd34b06c0c1ba02fe438a66ae451142d01f9c",
 }
 
 
