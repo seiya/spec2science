@@ -21,7 +21,8 @@ one. Otherwise a suite broken on purpose would let a candidate skip the private 
 - `cases`, `tests`, `predicates`: the format of the leaf's `dev_cases.yaml`
   (`self_test.parse_dev_cases`), a subset of the IR, checked by the same checkers
   (`self_test.check_case_subset`): the ids are new beside the public ones, a test targets the
-  suite's own cases, no case is a continuation;
+  suite's own cases, no case is a continuation. The names they share with the run's
+  contract are those the node's tests document fixes (`docs/SPEC.md` requirement 18);
 - `reference`: `{case_id: {name: value}}`, values a predicate reads as `inputs.<name>...`.
   They are withheld from the IR the candidate runs with (`private_run_ir`) — so from every
   case input file the host derives from it — and put back into the case's `inputs` in the IR

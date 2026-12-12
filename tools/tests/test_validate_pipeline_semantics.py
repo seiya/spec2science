@@ -21795,7 +21795,7 @@ class DriveGateStageTests(unittest.TestCase):
         # node the catalog calls infrastructure, whatever the IR holds
         self.assertEqual(v, ["<ir>:drive: an infrastructure node carries no drive block (its "
                              "own runner runs its cases)",
-                             "<ir>:(o) tests.md line 31: a `distribute:` line is refused on an "
+                             "<ir>:(o) tests.md line 32: a `distribute:` line is refused on an "
                              "infrastructure node (it runs its own cases)"])
         # an EMPTY block is a block: the same refusal, and the loop artifacts are no driver's
         def empty(ir):
@@ -22700,7 +22700,7 @@ class DistributeLineGateTests(unittest.TestCase):
         self.assertEqual(_drive_stage("coriolis", self._axes(),
                                       tests_md=self._cor_tests(line)), [])
         self._one(_drive_stage("coriolis", tests_md=self._cor_tests(line)),
-                  "(o) tests.md line 31: drive.distribute (x = grid.nx, y = grid.ny) is not the "
+                  "(o) tests.md line 32: drive.distribute (x = grid.nx, y = grid.ny) is not the "
                   "`distribute:` line (none): the axes ['x', 'y'] are not the line's [] in its "
                   "order")
         self._one(_drive_stage("coriolis", self._axes()), "drive.distribute (none) is not the "
@@ -22763,7 +22763,7 @@ class DistributeLineGateTests(unittest.TestCase):
                              ("a fenced block", f"\n```\n{self._COR}\n```\n")):
             with self.subTest(where=label):
                 self._one(_drive_stage("coriolis", tests_md=self._cor_tests(extra=extra)),
-                          "(o) tests.md carries 2 `distribute:` lines (lines [31, ")
+                          "(o) tests.md carries 2 `distribute:` lines (lines [32, ")
 
     def test_commas_inside_parentheses_are_members_not_axes(self) -> None:
         swe_tests = (_DRIVE_FIXTURES["swe"][1] / "tests.md").read_text(encoding="utf-8")
@@ -22827,7 +22827,7 @@ class DistributeLineGateTests(unittest.TestCase):
         v = _drive_stage("coriolis", self._axes(self._X, {**self._Y, "cells": "inputs.grid.nx"}),
                          tests_md=self._cor_tests("distribute: x = grid.nx, y = grid.nx"))
         self._one([m for m in v if ":(o) " in m],
-                  "(o) tests.md line 31: `distribute:` 'x = grid.nx, y = grid.nx' does not "
+                  "(o) tests.md line 32: `distribute:` 'x = grid.nx, y = grid.nx' does not "
                   "parse: the path 'grid.nx' is the cells / extended count of two roles")
         self.assertIn("the line is the operator's to correct", v[[":(o) " in m for m in v]
                                                                  .index(True)])
@@ -22873,12 +22873,12 @@ class DistributeLineGateTests(unittest.TestCase):
     def test_the_message_names_the_line(self) -> None:
         v = _drive_stage("coriolis", self._axes(self._X))
         self.assertEqual(v, [
-            "<ir>:(o) tests.md line 31: drive.distribute (x = grid.nx) is not the `distribute:` "
+            "<ir>:(o) tests.md line 32: drive.distribute (x = grid.nx) is not the `distribute:` "
             "line (x = grid.nx, y = grid.ny): the axes ['x'] are not the line's ['x', 'y'] in "
             "its order — the IR transcribes the line, whose paths ARE the case inputs' paths "
             "without `inputs.`"])
         v = _drive_stage("coriolis", tests_md=self._cor_tests("distribute: x = nx ("))
-        self._one(v, "(o) tests.md line 31: `distribute:` 'x = nx (' does not parse: its "
+        self._one(v, "(o) tests.md line 32: `distribute:` 'x = nx (' does not parse: its "
                      "parentheses do not balance (docs/TESTS.md §Description format; the line "
                      "is the operator's to correct)")
 

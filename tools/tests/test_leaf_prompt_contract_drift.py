@@ -1315,6 +1315,10 @@ PINNED: dict[str, str] = {
     # name left private fails the host's build, not the gate, which stages no consumer, and the
     # producer that may not run its tests finishes when they build and link (round 4).
     "leaf-126": "301cd91bc1bd08a1e8e1bd4c590b8f9552f6f1caa9b5e271e50cca7686b640f7",
+    # leaf-127 (issue #816, private-suite vocabulary): the test-contract producer uses every name
+    # the tests document gives (a case input's path, a state variable, a `derived` value, a grid
+    # coordinate) as it spells and places it, as it already did the `distribute:` line's paths.
+    "leaf-127": "93755f2ebf8529ddd07fc5ecce20b14b4a36a03f69d3cb6dc6ab69686cab0658",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

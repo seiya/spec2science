@@ -5,8 +5,7 @@ cases:
 - case_id: pv_nonseparable_field
   drive_as: l0_general_f
   inputs:
-    ncomp: 3
-    grid: {nx: 5, ny: 4}
+    grid: {ncomp: 3, nx: 5, ny: 4}
     f_field:
     - [0.0017, -0.0021, -0.0006, -0.0029]
     - [-0.0013, 0.0006, 0.0002, 0.0028]
@@ -35,8 +34,7 @@ cases:
 - case_id: pv_depth_independence
   drive_as: l0_general_f
   inputs:
-    ncomp: 3
-    grid: {nx: 5, ny: 4}
+    grid: {ncomp: 3, nx: 5, ny: 4}
     f_field:
     - [0.0017, -0.0021, -0.0006, -0.0029]
     - [-0.0013, 0.0006, 0.0002, 0.0028]
@@ -65,8 +63,7 @@ cases:
 - case_id: pv_x_strip
   drive_as: l0_general_f
   inputs:
-    ncomp: 3
-    grid: {nx: 7, ny: 1}
+    grid: {ncomp: 3, nx: 7, ny: 1}
     f_field:
     - [-0.0023]
     - [0.0]
@@ -103,8 +100,7 @@ cases:
 - case_id: pv_y_strip
   drive_as: l0_general_f
   inputs:
-    ncomp: 3
-    grid: {nx: 1, ny: 6}
+    grid: {ncomp: 3, nx: 1, ny: 6}
     f_field:
     - [0.002, 0.0011, 0.0, -0.0009, -0.0024, 0.0016]
   initial_state:
@@ -117,8 +113,7 @@ cases:
 - case_id: pv_zero_field
   drive_as: l0_zero_f
   inputs:
-    ncomp: 3
-    grid: {nx: 2, ny: 5}
+    grid: {ncomp: 3, nx: 2, ny: 5}
     f_field:
     - [0.0, 0.0, 0.0, 0.0, 0.0]
     - [0.0, 0.0, 0.0, 0.0, 0.0]
@@ -135,48 +130,42 @@ cases:
 - case_id: pv_one_component
   drive_as: l0_ncomp2
   inputs:
-    ncomp: 1
-    grid: {nx: 2, ny: 3}
+    grid: {ncomp: 1, nx: 2, ny: 3}
     f_0: 0.0001
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_five_components
   drive_as: l0_ncomp4
   inputs:
-    ncomp: 5
-    grid: {nx: 3, ny: 2}
+    grid: {ncomp: 5, nx: 3, ny: 2}
     f_0: 0.0001
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_zero_components
   drive_as: l0_ncomp2
   inputs:
-    ncomp: 0
-    grid: {nx: 3, ny: 2}
+    grid: {ncomp: 0, nx: 3, ny: 2}
     f_0: 0.0001
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_negative_nx
   drive_as: l0_nx0
   inputs:
-    ncomp: 3
-    grid: {nx: -2, ny: 3}
+    grid: {ncomp: 3, nx: -2, ny: 3}
     f_0: 0.0001
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_negative_ny
   drive_as: l0_ny0
   inputs:
-    ncomp: 3
-    grid: {nx: 2, ny: -3}
+    grid: {ncomp: 3, nx: 2, ny: -3}
     f_0: 0.0001
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}
 - case_id: pv_zero_extents
   drive_as: l0_nx0
   inputs:
-    ncomp: 3
-    grid: {nx: 0, ny: 0}
+    grid: {ncomp: 3, nx: 0, ny: 0}
     f_0: 0.0001
   initial_state: {U: 0, S: -999}
   derived: {f: 'take(inputs.f_0 + 0 * x + 0 * y, 0, 0)'}

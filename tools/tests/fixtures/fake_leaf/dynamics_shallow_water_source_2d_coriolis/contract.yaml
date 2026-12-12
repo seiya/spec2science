@@ -3,15 +3,15 @@ case:
   test_case_set:
   - case_id: l0_zero_f
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 4
         ny: 3
       f_0: 0.0
       f_j: 0.0
       f_i: 0.0
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
         1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
@@ -21,15 +21,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_row_f
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 4
         ny: 3
       f_0: 0.0001
       f_j: 2.0e-05
       f_i: 0.0
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
         1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
@@ -39,15 +39,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_general_f
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 4
         ny: 3
       f_0: 0.0001
       f_j: 2.0e-05
       f_i: 3.0e-06
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
         1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
@@ -57,15 +57,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_general_f_axis
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 3
         ny: 4
       f_0: -0.0001
       f_j: -3.0e-06
       f_i: -2.0e-05
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (y + 0.5) + 0.05 * (x + 0.5)) + max(0,
         1 - abs(c - 1.5)) * (0.3 * (x + 0.5) - 0.05 * (y + 0.5)) + max(0, 1 - abs(c
@@ -75,15 +75,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_general_f_xmir
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 4
         ny: 3
       f_0: -0.000109
       f_j: -2.0e-05
       f_i: 3.0e-06
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (4.5 - x) + 0.05 * (y + 0.5)) + max(0,
         1 - abs(c - 1.5)) * -(0.1 * (4.5 - x) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
@@ -93,15 +93,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_general_f_ymir
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 4
         ny: 3
       f_0: -0.00014
       f_j: 2.0e-05
       f_i: -3.0e-06
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (3.5 - y)) + max(0,
         1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (3.5 - y)) + max(0, 1 - abs(c
@@ -111,15 +111,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_min_extent
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 1
         ny: 1
       f_0: 0.0001
       f_j: 2.0e-05
       f_i: 3.0e-06
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
         1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
@@ -129,15 +129,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_ncomp2
     inputs:
-      ncomp: 2
       grid:
+        ncomp: 2
         nx: 4
         ny: 3
       f_0: 0.0001
       f_j: 2.0e-05
       f_i: 0.0
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
         1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
@@ -147,15 +147,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_ncomp4
     inputs:
-      ncomp: 4
       grid:
+        ncomp: 4
         nx: 4
         ny: 3
       f_0: 0.0001
       f_j: 2.0e-05
       f_i: 0.0
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
         1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
@@ -165,15 +165,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_nx0
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 0
         ny: 3
       f_0: 0.0001
       f_j: 2.0e-05
       f_i: 3.0e-06
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: 0
       S: -999
@@ -181,15 +181,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: l0_ny0
     inputs:
-      ncomp: 3
       grid:
+        ncomp: 3
         nx: 4
         ny: 0
       f_0: 0.0001
       f_j: 2.0e-05
       f_i: 3.0e-06
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: 0
       S: -999
@@ -197,15 +197,15 @@ case:
       f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
   - case_id: derived_ncomp1
     inputs:
-      ncomp: 1
       grid:
+        ncomp: 1
         nx: 4
         ny: 3
       f_0: 0.0001
       f_j: 2.0e-05
       f_i: 0.0
       test_profile_id: dynamics_shallow_water_source_2d_coriolis_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.5.1
     initial_state:
       U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
         1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
@@ -218,7 +218,7 @@ drive:
     operation: dynamics_shallow_water_source_2d_coriolis__apply
     result: guard_pass
     arguments:
-      ncomp: inputs.ncomp
+      ncomp: inputs.grid.ncomp
       nx: inputs.grid.nx
       ny: inputs.grid.ny
       f: derived.f
@@ -252,8 +252,8 @@ io_contract:
         - name: c
           axis: 0
           rank: 3
-          count: inputs.ncomp
-          length: inputs.ncomp
+          count: inputs.grid.ncomp
+          length: inputs.grid.ncomp
           placement: cell_center
         - name: x
           axis: 1
