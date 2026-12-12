@@ -2122,6 +2122,12 @@ class TestedFindingContractTests(unittest.TestCase):
         self.assertTrue(check({"decisions": [{**ok, "reason": ""}]}, [1]))
         self.assertTrue(check({"decisions": [{**ok, "finding": True}]}, [1]))
         self.assertTrue(check({"decisions": [ok], "note": "x"}, [1]))
+        # Review round 2: a decision on a number the reviewer was not shown is a schema
+        # violation, repaired by the reviewer; without the clause `_confirm_review_tests` would
+        # look the number up and raise (`fail_closed`).
+        self.assertEqual(check({"decisions": [ok, {**ok, "finding": 2}, {**ok, "finding": 3}]},
+                               [1, 2]),
+                         ["decisions[2].finding must be one of [1, 2]"])
 
     def test_a_failing_review_folds_its_tested_findings_into_the_repair_text(self) -> None:
         from tools.leaf_contract import verify_repair_text
