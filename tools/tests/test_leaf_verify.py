@@ -2091,6 +2091,10 @@ class TestedFindingContractTests(unittest.TestCase):
                     verification_status="fail", issue_severity="minor",
                     last_fail_reason="r", findings=[bad])),
                     [f"findings[0].{key} must be a string"])
+                # Null is absent (review round 4), as for `predicted_observation`.
+                self.assertEqual(source_review_verdict_violations(self._verdict(
+                    verification_status="fail", issue_severity="minor",
+                    last_fail_reason="r", findings=[{"summary": "s", key: None}])), [])
 
     def test_a_tested_finding_names_its_four_fields_and_a_closed_test(self) -> None:
         from tools.leaf_contract import FINDING_FIELDS, source_review_verdict_violations
