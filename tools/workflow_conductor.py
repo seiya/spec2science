@@ -16840,11 +16840,12 @@ class Conductor:
         remedy: `--resume` re-derives what the chain lost.
 
         A NEWER IR certified meanwhile (another run's re-derivation, a `--rederive
-        test_contract`, or a contract revision a source review published) is read off the first
-        phase of the chain whose key holds the IR: Generate on the harness shape, Validate on the
-        default one, whose Generate holds no IR since issue #816 W-2c. Either answers
-        `derivation_key_mismatch:ir`, and `--resume` re-derives, on the newer IR, what that IR
-        moves. The re-selection of the contract at each step start is W-5's."""
+        test_contract`, or a contract revision a source review published) is asked directly:
+        TestContract selects an IR other than this chain's. Which of the chain's keys that moves
+        differs by shape and by what the newer IR changed (`ir` on the harness shape, `cases`
+        first on the default one when a revision added tests), so no key's mismatch tag is read.
+        `--resume` re-derives, on the newer IR, what that IR moves. The re-selection of the
+        contract at each step start is W-5's."""
         if "generate" not in phases:
             return None
         compile_cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
@@ -16854,16 +16855,10 @@ class Conductor:
             # apart was what the cap cut (round 2).
             return (f"--resume re-derives from TestContract; IR {refs.ir_id} was revoked by "
                     "another run of this node")
-        for phase in ("generate", "validate"):
-            if phase not in phases:
-                continue
-            cert = self.check_phase_certified(refs.node_key, phase, record=False)
-            if cert.get("certified"):
-                continue
-            if cert.get("reason") == "derivation_key_mismatch:ir":
-                return (f"--resume re-derives what the newer IR moves; IR {refs.ir_id} was "
-                        "superseded by another run's TestContract")
-            return None
+        selected = compile_cert.get("ir_id")
+        if compile_cert.get("certified") and isinstance(selected, str) and selected != refs.ir_id:
+            return (f"--resume re-derives what the newer IR moves; IR {refs.ir_id} was "
+                    "superseded by another run's TestContract")
         return None
 
     def _cross_target_stop(self, refs: NodeRefs,

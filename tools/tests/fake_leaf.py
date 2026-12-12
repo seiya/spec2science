@@ -208,6 +208,30 @@ def main(argv: list[str]) -> int:
             os._exit(17)
 
         wc.Conductor._publish_contract_revision = publish_and_die  # type: ignore[method-assign]
+    if script.get("supersede_before_pass"):
+        # Just before `set-status pass`, another run of a scripted node publishes a contract
+        # revision with the scripted verdict's tests over the IR this chain stands on (as another
+        # target's source review does), and the real runtime then answers the pre-pass asks.
+        superseded = wc.Conductor._superseded_ir_detail
+
+        def supersede_then_ask(self, refs, phases):  # type: ignore[no-untyped-def]
+            import copy
+
+            import yaml
+            verdict = script["supersede_before_pass"].get(refs.node_key)
+            if verdict and not current.get("superseded"):
+                current["superseded"] = True
+                tested = json.loads(verdict)["tested_findings"]
+                base = yaml.safe_load((self.repo_root / refs.ir_ref / "spec.ir.yaml").read_text(
+                    encoding="utf-8"))
+                ir_id = self._publish_contract_revision(
+                    copy.copy(refs), self._contract_with_review_tests(base, tested),
+                    {"tested_findings": tested},
+                    [{"confirm_agent_run_id": "another run"}] * len(tested))
+                print("[fake leaf] another run published", ir_id, flush=True)
+            return superseded(self, refs, phases)
+
+        wc.Conductor._superseded_ir_detail = supersede_then_ask  # type: ignore[method-assign]
     return run_workflow.main(argv)
 
 

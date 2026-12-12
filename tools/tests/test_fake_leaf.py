@@ -747,6 +747,28 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("review_hv_source_sign_pass",
                       {t["test_id"] for t in verdict["per_test"]})
 
+    def test_a_revision_published_by_another_run_stops_the_chain_named(self) -> None:
+        """Review round 2 (U3): another run publishes a contract revision while this chain is
+        past its TestContract. On the default shape the revision moves Validate's `cases`
+        first, not `ir`, and the pre-pass ask read only `derivation_key_mismatch:ir`, so the run
+        ended `conductor_error` at `set-status`. Asked as TestContract's selection, with the
+        real runtime's answers, it ends `ir_superseded` with its remedy."""
+        code, _, out = self._run("validate",
+                                 supersede_before_pass={
+                                     NODE_KEY: _tested(_review_test(case=False))})
+        self.assertIn("another run published", out)
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertNotIn("conductor_error", out)
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in (
+            self.project / "workspace" / "orchestrations").glob("*/orchestration_meta.json")]
+        superseded = [m for m in metas if m.get("reason_code") == "ir_superseded"]
+        self.assertEqual(len(superseded), 1, [
+            (m.get("status"), m.get("reason_code"), m.get("reason_detail")) for m in metas])
+        (meta,) = superseded
+        self.assertEqual(meta.get("status"), "fail", meta)
+        self.assertTrue(str(meta.get("reason_detail")).startswith(
+            "--resume re-derives what the newer IR moves"), meta)
+
     def test_a_malformed_verdict_reviews_the_same_source_again(self) -> None:
         from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
         malformed = ["not a document"] * (MAX_BUNDLE_REPAIR_TURNS + 1)
