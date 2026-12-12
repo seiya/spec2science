@@ -654,6 +654,10 @@ class PureRenderTests(unittest.TestCase):
         self.assertNotIn("meta:\n  node_key:", prompt)   # the fixture interface's body
         # The identity block is the tail (variable ids last).
         self.assertGreater(prompt.index("Target node_key:"), prompt.index("Testing is yours"))
+        # `compile` links nothing on this shape, so the producer is told an unresolved reference
+        # fails the host's build and how to find one itself (review round 1, R1-3).
+        self.assertIn("it is found only by the host's build after you finish, and it fails that "
+                      "build — link a program of your own against your bundle and `deps/`", prompt)
 
     def test_pure_producer_prompt_names_the_controlled_spec_seed(self) -> None:
         # Issue #724 change 1: the producer reads the node's controlled_spec.md as the authority

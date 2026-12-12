@@ -1306,8 +1306,10 @@ PINNED: dict[str, str] = {
     "leaf-125": "2e0d6c9fbf7af8ad56c1d72ab487b10789735ac5c30ba95d02a6ad40747bc38a",
     # leaf-126 (issue #816, W-2c): the default-shape generator is blind to the test contract —
     # seeded `interface.yaml`, a shell, three operations and `deps/`, no exemplar, no self-test,
-    # and a repair turn of its own shape.
-    "leaf-126": "d970991cd2b74a966889e4e82260b26d5bfdcd8b86c929dad6aead8d95f1b78b",
+    # and a repair turn of its own shape. Re-pinned in place during the review loop (not
+    # shipped): the producer is told that `compile` links nothing, so an unresolved reference
+    # fails the host's build, and to link a program of its own to find one (round 1, R1-3).
+    "leaf-126": "78754bb68cd11105493d1d50f79ea51578a1e4974aa81812f9c89d73752cf7d0",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
