@@ -18944,6 +18944,27 @@ class InfrastructureSpecKindTests(unittest.TestCase):
                          "infrastructure__harness_fortran_cpu__0.1.0")
 
 
+class UpstreamStepsTests(unittest.TestCase):
+    """The phases a selection binds to, per bundle shape (issue #816 W-2c): a default-shape
+    Generate binds Compile, its SourceReview binds TestContract and Generate, and the harness
+    shape keeps the one chain (review round 3: re-adding the one-chain lookup survived the
+    suite)."""
+
+    def test_each_shape_binds_its_own_upstream(self) -> None:
+        default, harness = "component/x@0.1.0", "infrastructure/harness_x@0.1.0"
+        expected = {
+            default: {"compile": (), "test_contract": ("compile",), "generate": ("compile",),
+                      "source_review": ("test_contract", "generate"),
+                      "build": ("source_review",), "validate": ("build",)},
+            harness: {"compile": (), "test_contract": ("compile",),
+                      "generate": ("test_contract",), "source_review": ("generate",),
+                      "build": ("source_review",), "validate": ("build",)}}
+        for node_key, steps in expected.items():
+            for step, upstream in steps.items():
+                with self.subTest(node_key=node_key, step=step):
+                    self.assertEqual(ort._upstream_steps(step, node_key), upstream)
+
+
 class DerivationKeyCertificationTests(unittest.TestCase):
     """Certification and dependency readiness are decided by the DERIVATION KEY (issue #250
     PR-2): a phase output stands when its stamped `derivation_key` equals the key recomputed

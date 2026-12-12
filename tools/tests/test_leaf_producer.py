@@ -537,6 +537,18 @@ class PureContextRunnerInjectionTests(unittest.TestCase):
             for key in ("runner_document", "ir_document", "tests_document"):
                 self.assertNotIn(key, ctx)
 
+    def test_the_producer_s_context_reads_neither_the_ir_nor_tests_md(self) -> None:
+        """The context assembles with the IR and tests.md both absent: neither is read, not
+        only not shown (review round 3: re-adding either read survived the suite)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _write_node(repo)
+            (repo / refs.ir_ref / "spec.ir.yaml").unlink()
+            (repo / refs.spec_path / "tests.md").unlink()
+            ctx = _conductor(repo)._build_leaf_context(refs)
+            self.assertEqual(set(ctx), set(ort.PURE_CONTEXT_REQUIRED_KEYS[
+                ("generate", "generate")]))
+
     def test_controlled_spec_is_the_producers_algorithm_authority(self) -> None:
         # Issue #724 change 1: the producer reads the node's controlled_spec.md as the authority
         # for the algorithm (phase_02 §2-1), whole and verbatim, and it is seeded under its own
@@ -694,6 +706,19 @@ class WorkshopWrapperContextTests(unittest.TestCase):
         self.assertIn("CASES ?= \n", rendered)
         self.assertIn(f"\n{OBJECTS_TARGET}: ", rendered)
         self.assertEqual((self.ctx.ops, self.ctx.build_target), (SOURCE_OPS, OBJECTS_TARGET))
+
+    def test_the_graph_s_edges_are_the_interface_s(self) -> None:
+        """The default generator's graph takes its dependency edges from the sidecar Compile
+        wrote under the interface, which its key binds, not from the copy TestContract places
+        under the IR, which a default Generate does not bind (issue #816 W-2c; review round 3:
+        reading the IR's copy survived the suite)."""
+        interface_graph = json.loads((self.repo / self.refs.interface_ref /
+                                      "dependency_graph.json").read_text(encoding="utf-8"))
+        (self.repo / self.refs.ir_ref / "dependency_graph.json").write_text(
+            json.dumps({"all_nodes": []}), encoding="utf-8")
+        edges = self.c._leaf_bundle_graph_inputs(self.refs, glue=False)["dependency_edges"]
+        self.assertEqual(edges, {e["node_key"]: list(e.get("direct_deps") or [])
+                                 for e in interface_graph["all_nodes"]})
 
     def test_the_toolchain_facts_are_the_gates(self) -> None:
         self.assertEqual(self.ctx.syntax_compiler, str(_backend_registry.capability_module(

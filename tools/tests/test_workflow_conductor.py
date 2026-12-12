@@ -16303,6 +16303,22 @@ class WriteRunnerTest(unittest.TestCase):
                     self._runner_text(repo, refs)
                 self.assertNotIsInstance(cm.exception, RenderError)
 
+    def test_a_default_generate_starts_without_rendering_the_driver(self) -> None:
+        """The default-shape generator is shown no driver (issue #816 W-2c), so Generate's start
+        renders none: a driver that cannot render yet (here no harness is certified) does not
+        fail the phase closed before its leaf runs; Build renders the driver. (Review round 3:
+        re-adding the phase-start render survived the suite.)"""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = self._refs()
+            self._write_consumer_ir(repo, refs)  # no harness seeded: the driver cannot render
+            with self.assertRaises(RuntimeError):
+                self._runner_text(repo, refs)
+            c = self._conductor(repo)
+            outcome = c.run_phase(refs, "generate")
+            self.assertNotEqual(getattr(outcome.decision, "reason", None),
+                                "generate_runner_render_failed", outcome)
+
     def test_makefile_of_a_host_rendered_runner_links_the_model_and_the_runner(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)

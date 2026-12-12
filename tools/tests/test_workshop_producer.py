@@ -2189,6 +2189,19 @@ class WorkshopSpecTests(_Base):
         self.assertEqual(harness.workshop_reserved_dirs, ())
         self.assertTrue(default.workshop_seeds_host_sources and default.workshop_control_file)
 
+    def test_the_default_lineage_reserves_deps(self) -> None:
+        """The spec's reserved directory reaches the lineage's name sets: `deps/` is reserved
+        and host-placed on the default shape, not on the harness's (issue #816 W-2c; review
+        round 3: dropping it at the lineage survived the suite)."""
+        reserved = f"{workshop_tree.DEPENDENCY_ARTIFACTS_DIR}/"
+        for shape, held in (("m3c", True), ("harness", False)):
+            with self.subTest(shape=shape):
+                spec = self.c._leaf_producer_spec("generate", shape)._replace(
+                    workshop_stage_closure=None)
+                lineage = self.c._workshop_lineage_from_seeds(self.refs, None, {}, 0.0, spec)
+                self.assertEqual(reserved in lineage.reserved, held)
+                self.assertEqual(reserved in lineage.host_placed, held)
+
     def test_a_workshop_request_carries_its_lineage_and_provider(self) -> None:
         """The builder writes the lineage and the provider it is given. (Its refusals of a
         lineage without a provider and of a host-rendered request without a lineage went in

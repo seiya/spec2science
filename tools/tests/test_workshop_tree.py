@@ -61,6 +61,42 @@ class _LineageCase(unittest.TestCase):
         self.write(wt.BUNDLE_MANIFEST_NAME, f"schema_version: 1.2.0\nfiles:\n{files}{extra}")
 
 
+class DependencyArtifactsReservedTests(_LineageCase):
+    """`deps/`, where the host places a default generator's dependency artifacts (issue #816
+    W-2c), is reserved as a directory: a bundle file may not lie under it, and a cold reuse
+    does not carry the old tree's copy into the new one, whose host places its own (review
+    round 3: dropping either check survived the suite)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reserved = wt.reserved_tree_names(self.seed_names, _CONTROL,
+                                               directories=(wt.DEPENDENCY_ARTIFACTS_DIR,))
+
+    def test_a_bundle_file_under_deps_is_refused(self) -> None:
+        self.write("deps/x_model.f90", "m\n")
+        self.manifest("deps/x_model.f90")
+        failure = wt.assemble_bundle_document(self.paths.tree, self.reserved)
+        self.assertIsInstance(failure, wt.AssemblyFailure)
+        self.assertIn("files[0]: logical_path 'deps/x_model.f90' names a host-placed tree file",
+                      failure.findings)
+
+    def test_a_cold_reuse_seed_does_not_carry_deps(self) -> None:
+        self.write("x_model.f90", "m\n")
+        self.manifest("x_model.f90")
+        wt.snapshot_tree(self.paths, self.reserved)
+        # A dependency artifact in the old snapshot (planted by hand: the snapshot skips it).
+        (self.paths.snapshot / "deps").mkdir()
+        (self.paths.snapshot / "deps" / "h_model.o").write_bytes(b"stale")
+        new = wt.LineagePaths(self.paths.homes_root, "orch_1", "arid-2",
+                              self.paths.orchestration_dir)
+        new.home.mkdir(parents=True)
+        new.make_work_dirs()
+        wt.seed_tree(new, _SEEDS)
+        self.assertEqual(wt.seed_from_snapshot(new, self.paths, self.reserved),
+                         ["bundle.yaml", "x_model.f90"])
+        self.assertFalse((new.tree / "deps").exists())
+
+
 class LineagePathsTests(unittest.TestCase):
     def test_paths_are_under_the_home_and_the_record_dir(self) -> None:
         p = wt.LineagePaths(Path("/h"), "orch_1", "arid-1", Path("/r/ws/orch_1"))
