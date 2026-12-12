@@ -1084,7 +1084,34 @@ def source_review_verdict_violations(doc: Any) -> list[str]:
             violations.append(f"{where}.test.predicates must be a non-empty array of objects")
         if "case" in test and not isinstance(test["case"], dict):
             violations.append(f"{where}.test.case must be an object")
+        violations += _proposal_scope_violations(where, test)
     return violations
+
+
+def _proposal_scope_violations(where: str, test: dict[str, Any]) -> list[str]:
+    """A proposal adds its own test and nothing else (review round 2): every predicate judges
+    the proposal's own `test_id`, and its case, when it gives one, is a `review_` case its own
+    test targets. The static gate judges the merged contract and cannot tell a proposal's
+    predicate from the base's; without this a proposal could change what a test of tests.md
+    judges, or add a case no test judges under an id outside the reserved prefix, and the test
+    reviewer is shown neither as part of the test it decides."""
+    from tools.validate_pipeline_semantics import REVIEW_ID_PREFIX
+    own = test.get("test")
+    test_id = own.get("test_id") if isinstance(own, dict) else None
+    out = []
+    for index, predicate in enumerate(test.get("predicates") or []):
+        if isinstance(predicate, dict) and predicate.get("test_id") != test_id:
+            out.append(f"{where}.test.predicates[{index}].test_id must be the proposal's own "
+                       f"test_id {test_id!r}")
+    case = test.get("case")
+    if isinstance(case, dict):
+        case_id = case.get("case_id")
+        targets = own.get("target_cases") if isinstance(own, dict) else None
+        if not (isinstance(case_id, str) and case_id.startswith(REVIEW_ID_PREFIX)
+                and isinstance(targets, list) and case_id in targets):
+            out.append(f"{where}.test.case: a new case's case_id starts with "
+                       f"`{REVIEW_ID_PREFIX}` and is one of the proposal's own target_cases")
+    return out
 
 
 #: The decisions of the source-blind test reviewer (`source_review.confirm`, issue #816 W-3).

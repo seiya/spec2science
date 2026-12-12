@@ -723,6 +723,30 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("review_hv_source_sign_pass",
                       {t["test_id"] for t in verdict["per_test"]})
 
+    def test_a_review_resumed_after_its_tests_were_published_keeps_them(self) -> None:
+        """Review round 2 (U1): the driver dies right after the revision is published and
+        before the review is recorded. The resumed review, over the revision, proposes the same
+        test; the contract already holds it, so it is neither put to the test reviewer nor
+        published again, and the source it already passes is not sent to repair."""
+        test = _review_test(case=False)
+        code, _, out = self._run("source_review", die_after_publication=True,
+                                 reviews={NODE_KEY: [_tested(test)]})
+        self.assertEqual(code, 17, out[-8000:])
+        self.assertIn("driver dies after publishing", out)
+        code, leaves, out = self._run("validate", "--resume",
+                                      reviews={NODE_KEY: [_tested(test)]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["source_review.verify"])
+        self.assertEqual(self._repairs(), [])
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual(len([m for m in metas if m.get("revision_of")]), 1)
+        verdict = json.loads(self._one(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
+                encoding="utf-8"))
+        self.assertIn("review_hv_source_sign_pass",
+                      {t["test_id"] for t in verdict["per_test"]})
+
     def test_a_malformed_verdict_reviews_the_same_source_again(self) -> None:
         from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
         malformed = ["not a document"] * (MAX_BUNDLE_REPAIR_TURNS + 1)

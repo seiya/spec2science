@@ -1324,7 +1324,7 @@ PINNED: dict[str, str] = {
     # test (`tested_findings`), reads the contract and the schema's case-and-test part, and is
     # turned back over a refused test; the source-blind test reviewer (`source_review.confirm`)
     # and its template are new.
-    "leaf-128": "692546db9ecff17bda53a70c91cb8ce77c45f274afd8d0f0b319e8cdd921d99c",
+    "leaf-128": "9ef1950f522fa21c0c2a47d7010adaff78bfa9ffb30064f05d282aa502a3e3b5",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1479,7 +1479,7 @@ PINNED_READER: dict[str, str] = {
     # generate-verify-19 (issue #816, W-3): the default source reviewer's findings name four
     # fields and may carry a contract-form test; it reads `spec.ir.yaml` and the IR schema's
     # case-and-test part; its turn over a refused test (`proposal_repair`).
-    "generate-verify-19": "4de146e62719c24c5ebc6fd36a124e6eec0024bb4bbf5effdbc23a43fb1156c3",
+    "generate-verify-19": "28894574133bee1000046225f69ac56b11d00653e70287116f8a143948ae9081",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.

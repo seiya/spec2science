@@ -8880,7 +8880,8 @@ class Conductor:
     # --- the tests a source review proposes (issue #816 W-3) ------------------------------
     class _ReviewTestsGate(NamedTuple):
         """What `_confirm_review_tests` concluded about the tested findings of one verdict:
-        exactly one field is set."""
+        exactly one of `refused`, `contract` (with `admissions`), `failed` and `in_contract` is
+        set."""
 
         #: Why tests were refused, as the reviewer's revision turn is told it.
         refused: str | None = None
@@ -8891,6 +8892,9 @@ class Conductor:
         #: The test reviewer's own outcome, when it returned no decisions (a transport death,
         #: a schema exhaustion, an unassemblable context).
         failed: SubstepOutcome | None = None
+        #: Every test is already a review test of the contract (an earlier review of this
+        #: node admitted it): nothing is added and nothing is published.
+        in_contract: bool = False
 
     #: How many of the static gate's findings a revision turn is told; the rest are counted.
     _REVIEW_TEST_FINDINGS_NAMED = 20
@@ -8905,11 +8909,45 @@ class Conductor:
                           sort_keys=True, ensure_ascii=False)
 
     @staticmethod
-    def _contract_with_review_tests(base: dict[str, Any],
+    def _review_test_in(contract: dict[str, Any], proposal: dict[str, Any]) -> bool:
+        """Whether `proposal` (a tested finding's `test`) is already a review test of
+        `contract`: a test of `origin: review` under its `test_id` that is the proposal's
+        entry (the host's `origin` and `clause` aside), with exactly the proposal's predicates,
+        and its case, when it gives one, as the contract holds it. A review of a contract an
+        earlier review revised (a `--resume` after the publication, a `--rederive
+        source_review`) proposes the test it admitted again; without this the merge would add
+        it twice, static would refuse the duplicate on every revision turn, and a source the
+        test already passes would be sent to repair (review round 2)."""
+        def entry(test: Any) -> Any:
+            return ({k: v for k, v in test.items() if k not in ("origin", "clause")}
+                    if isinstance(test, dict) else test)
+
+        def canon(items: Any) -> list[str]:
+            return sorted(json.dumps(i, sort_keys=True, ensure_ascii=False) for i in items)
+
+        own = proposal["test"]
+        test_id = own.get("test_id")
+        io = contract.get("io_contract") or {}
+        held = [t for t in io.get("tests") or []
+                if isinstance(t, dict) and t.get("test_id") == test_id]
+        if not (len(held) == 1 and held[0].get("origin") == "review"
+                and entry(held[0]) == entry(own)):
+            return False
+        if canon(p for p in io.get("predicates") or []
+                 if isinstance(p, dict) and p.get("test_id") == test_id) \
+                != canon(proposal["predicates"]):
+            return False
+        return "case" not in proposal or proposal["case"] in (
+            (contract.get("case") or {}).get("test_case_set") or [])
+
+    @classmethod
+    def _contract_with_review_tests(cls, base: dict[str, Any],
                                     tested: Sequence[dict[str, Any]]) -> dict[str, Any]:
         """`base` with every tested finding's test added: its test entry under `origin:
         review` and the finding's `clause` (whatever the reviewer wrote for either), its
-        predicates, and its case when it gives one, each after the base's own."""
+        predicates, and its case when it gives one, each after the base's own. A test the
+        contract already holds as a review test (`_review_test_in`) — one an earlier review
+        admitted, or one a second finding of this verdict carries too — is added once."""
         import copy
         contract = copy.deepcopy(base)
         cases = contract.setdefault("case", {}).setdefault("test_case_set", [])
@@ -8918,6 +8956,8 @@ class Conductor:
         predicates = io.setdefault("predicates", [])
         for finding in tested:
             proposal = finding["test"]
+            if cls._review_test_in(contract, proposal):
+                continue
             tests.append({**proposal["test"], "origin": "review", "clause": finding["clause"]})
             predicates.extend(copy.deepcopy(proposal["predicates"]))
             # Two findings shown by one new case each carry it; it is added once. A second
@@ -8945,6 +8985,12 @@ class Conductor:
         tested = verdict["tested_findings"]
         base_dir = self.repo_root / refs.ir_ref
         base = yaml.safe_load((base_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
+        # A test the contract already holds was admitted by an earlier review of this node: it
+        # is not checked, put to the test reviewer, or published again.
+        present = {number for number, finding in enumerate(tested, start=1)
+                   if self._review_test_in(base, finding["test"])}
+        if len(present) == len(tested):
+            return self._ReviewTestsGate(in_contract=True)
         contract = self._contract_with_review_tests(base, tested)
         with tempfile.TemporaryDirectory(prefix="review_tests_") as tmp:
             for name in ("dependency_graph.json", "dependency_surface.json"):
@@ -8966,7 +9012,7 @@ class Conductor:
                 + "\n".join(f"- {line}" for line in named)
                 + (f"\n- and {rest} more" if rest else "")))
         pending = [(number, finding) for number, finding in enumerate(tested, start=1)
-                   if self._review_test_key(finding) not in admitted]
+                   if number not in present and self._review_test_key(finding) not in admitted]
         if pending:
             holder: dict[str, Any] = {}
             proposals = [{"finding": number, **{k: finding[k] for k in FINDING_FIELDS},
@@ -8994,7 +9040,9 @@ class Conductor:
                     "source, refused these tests:\n" + "\n".join(refused)))
         return self._ReviewTestsGate(
             contract=contract,
-            admissions=tuple(admitted[self._review_test_key(f)] for f in tested))
+            admissions=tuple({"in_contract": refs.ir_id} if number in present
+                             else admitted[self._review_test_key(f)]
+                             for number, f in enumerate(tested, start=1)))
 
     @staticmethod
     def _finding_identity(finding: dict[str, Any]) -> tuple[Any, ...]:
@@ -9170,6 +9218,7 @@ class Conductor:
             meta.update({
                 "ir_id": ir_id,
                 "revision_of": refs.ir_id,
+                # The tests this revision adds; one the base already held is not among them.
                 "review_tests": [{
                     "test_id": finding["test"]["test"].get("test_id"),
                     **{k: finding[k] for k in FINDING_FIELDS},
@@ -9177,7 +9226,8 @@ class Conductor:
                     "source": source_meta.get("output_hash"),
                     "confirm_agent_run_id": admission["confirm_agent_run_id"],
                     "confirm_contract_version": SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION,
-                } for finding, admission in zip(verdict["tested_findings"], admissions)],
+                } for finding, admission in zip(verdict["tested_findings"], admissions)
+                    if "in_contract" not in admission],
             })
             (ir_dir / "ir_meta.json").write_text(
                 json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -9191,7 +9241,7 @@ class Conductor:
         refs.ir_id = ir_id
         self.reserve_root(refs.node_key, "test_contract", ir_id, self.orchestration_agent_run_id)
         self.emit("test_contract_revised", node_key=refs.node_key, ir_id=ir_id,
-                  revision_of=meta["revision_of"], tests=len(admissions))
+                  revision_of=meta["revision_of"], tests=len(meta["review_tests"]))
         return ir_id
 
     #: How many over-budget commands a cut-read refusal names before it summarizes the rest.

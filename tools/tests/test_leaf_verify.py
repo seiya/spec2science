@@ -2162,6 +2162,66 @@ class TestedFindingContractTests(unittest.TestCase):
         merged = wc.Conductor._contract_with_review_tests({}, [tested[0], other])
         self.assertEqual(len(merged["case"]["test_case_set"]), 2)
 
+    def test_a_test_the_contract_already_holds_is_added_once(self) -> None:
+        """Review round 2 (U1): a review over a contract an earlier review revised proposes the
+        admitted test again, and one test may show two findings; neither is added twice."""
+        base = {"case": {"test_case_set": [{"case_id": "c0"}]},
+                "io_contract": {"tests": [{"test_id": "t0"}],
+                                "predicates": [{"test_id": "t0"}]}}
+        once = wc.Conductor._contract_with_review_tests(base, [self._FINDING])
+        proposal = self._FINDING["test"]
+        self.assertTrue(wc.Conductor._review_test_in(once, proposal))
+        self.assertFalse(wc.Conductor._review_test_in(base, proposal))
+        # Another clause on the same test is the same test.
+        again = {**self._FINDING, "clause": "§3 (reworded)"}
+        self.assertEqual(wc.Conductor._contract_with_review_tests(once, [again]), once)
+        self.assertEqual(
+            wc.Conductor._contract_with_review_tests(base, [self._FINDING, again]), once)
+        # A changed predicate, an extra one, or a test of tests.md under the id is not it.
+        for label, contract in (
+                ("predicate", {**once, "io_contract": {**once["io_contract"], "predicates": [
+                    {"test_id": "t0"}, {"test_id": "review_t_pass", "value": 2}]}}),
+                ("extra predicate", {**once, "io_contract": {**once["io_contract"], "predicates": [
+                    *once["io_contract"]["predicates"], {"test_id": "review_t_pass", "x": 1}]}}),
+                ("origin", {**once, "io_contract": {**once["io_contract"], "tests": [
+                    {"test_id": "t0"}, {"test_id": "review_t_pass"}]}})):
+            with self.subTest(label):
+                self.assertFalse(wc.Conductor._review_test_in(contract, proposal))
+        with_case = {**proposal, "case": {"case_id": "review_c"}}
+        self.assertFalse(wc.Conductor._review_test_in(once, with_case))
+
+    def test_a_proposal_adds_its_own_test_and_nothing_else(self) -> None:
+        """Review round 2 (U6): static judges the merged contract and cannot tell a proposal's
+        predicate from the base's, so the verdict's schema scopes each proposal to its own
+        test: its predicates name its test_id, and a case it adds is a `review_` case its test
+        targets."""
+        from tools.leaf_contract import source_review_verdict_violations
+        own = {"test_id": "review_t", "target_cases": ["review_c"]}
+        for label, test, message in (
+                ("own", {"test": own, "predicates": [{"test_id": "review_t"}],
+                         "case": {"case_id": "review_c"}}, None),
+                ("a predicate on a test of tests.md",
+                 {"test": own, "predicates": [{"test_id": "review_t"}, {"test_id": "t1"}]},
+                 "tested_findings[0].test.predicates[1].test_id must be the proposal's own "
+                 "test_id 'review_t'"),
+                ("a case the test does not target",
+                 {"test": own, "predicates": [{"test_id": "review_t"}],
+                  "case": {"case_id": "review_z"}},
+                 "tested_findings[0].test.case: a new case's case_id starts with `review_` "
+                 "and is one of the proposal's own target_cases"),
+                ("a case outside the prefix",
+                 {"test": {**own, "target_cases": ["zz"]},
+                  "predicates": [{"test_id": "review_t"}], "case": {"case_id": "zz"}},
+                 "tested_findings[0].test.case: a new case's case_id starts with `review_`")):
+            with self.subTest(label):
+                found = source_review_verdict_violations(
+                    self._verdict(tested_findings=[{**self._FINDING, "test": test}]))
+                if message is None:
+                    self.assertEqual(found, [])
+                else:
+                    self.assertEqual(len(found), 1, found)
+                    self.assertTrue(found[0].startswith(message), found)
+
     def test_tests_still_refused_reopen_their_findings_as_a_minor_failure(self) -> None:
         verdict = self._verdict(tested_findings=[self._FINDING])
         opened = wc.Conductor._open_tested_findings(

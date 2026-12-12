@@ -197,6 +197,17 @@ def main(argv: list[str]) -> int:
 
     wc.Conductor._spawn_workshop_turn = turn  # type: ignore[method-assign]
     wc.Conductor.spawn_leaf = spawn_leaf  # type: ignore[method-assign]
+    if script.get("die_after_publication"):
+        # The driver dies right after a contract revision is published, before the review
+        # that proposed its tests is recorded: the rows that resume from there ask for it.
+        publish = wc.Conductor._publish_contract_revision
+
+        def publish_and_die(self, *a, **kw):  # type: ignore[no-untyped-def]
+            ir_id = publish(self, *a, **kw)
+            print("[fake leaf] driver dies after publishing", ir_id, flush=True)
+            os._exit(17)
+
+        wc.Conductor._publish_contract_revision = publish_and_die  # type: ignore[method-assign]
     return run_workflow.main(argv)
 
 
