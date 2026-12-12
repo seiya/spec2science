@@ -2175,6 +2175,30 @@ class ContractRevisionPublicationTests(unittest.TestCase):
                 conductor._publish_contract_revision(refs, {}, {"tested_findings": []}, [])
             self.assertEqual(sorted((repo / "workspace" / "ir").rglob("ir_meta.json")), before)
 
+    def test_publication_waits_for_the_node_s_compile_claim(self) -> None:
+        """Review round 2: the claim a driver holds while it derives the node's TestContract,
+        so no revision is stamped under the same key while another run derives one."""
+        import contextlib
+
+        import tools.run_workflow as rw
+        taken: list[tuple[str, str]] = []
+
+        @contextlib.contextmanager
+        def claim(_root, kind, key, **_kw):
+            taken.append((kind, key))
+            yield True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            conductor = _conductor(repo)
+            with mock.patch.object(rw, "_exclusive_claim", claim), \
+                    mock.patch.object(conductor, "check_phase_certified",
+                                      return_value={"certified": True, "ir_id": "newer_001"}), \
+                    self.assertRaises(wc.ContractRevisionSuperseded):
+                conductor._publish_contract_revision(refs, {}, {"tested_findings": []}, [])
+        self.assertEqual(taken, [("compile", refs.node_key)])
+
 
 class CarryForwardTests(unittest.TestCase):
     """`_carry_forward` (issue #816 W-3, review round 1): a finding of the earlier submission

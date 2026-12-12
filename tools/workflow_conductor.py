@@ -9114,8 +9114,11 @@ class Conductor:
         `ir_id` directory, and re-point this run's `refs.ir_id` at it (issue #816 W-3,
         decisions 2 and 9). Returns the new `ir_id`.
 
-        Under the node's `test_revision` claim, so two reviews of one node do not both publish
-        over one base. The base must still be the contract `TestContract` selects; else
+        Under the node's `compile` claim, which a driver holds from Compile's certification
+        check until its TestContract passes: two reviews of one node do not both publish over
+        one base, and no revision is stamped while another run of the node derives a contract
+        under the same key. A revocation of the base by another run is not under that claim
+        (W-5). The base must still be the contract `TestContract` selects; else
         `ContractRevisionSuperseded` (re-basing the tests is W-5's). The revision holds the
         merged `spec.ir.yaml`, the base's sidecars, and an `ir_meta.json` that is the base's
         with `ir_id`, `revision_of` and the provenance of each added test (the finding's four
@@ -9134,7 +9137,10 @@ class Conductor:
         base_ref = refs.ir_ref
         base_meta = _read_json(self.repo_root / base_ref / "ir_meta.json") or {}
         source_meta = _read_json(self.repo_root / refs.source_dir() / "source_meta.json") or {}
-        with _exclusive_claim(self.repo_root, "test_revision", refs.node_key,
+        # The compile claim: without it a TestContract another driver is deriving for the same
+        # node lands under the same key alongside the revision, and the selection then turns on
+        # which was stamped last, not on which holds the review's tests.
+        with _exclusive_claim(self.repo_root, "compile", refs.node_key,
                               stdout_format="jsonl", blocking=True):
             cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
             if not cert.get("certified") or cert.get("ir_id") != refs.ir_id:
