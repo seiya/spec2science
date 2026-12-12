@@ -1099,3 +1099,25 @@ class ReadCoverageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplaySpecTests(unittest.TestCase):
+    def test_a_replay_puts_no_test_to_the_test_reviewer(self) -> None:
+        """Issue #816 W-3 review round 2: a replayed verdict with tested findings would launch
+        `source_review.confirm` and publish a contract revision into `workspace/ir`."""
+        from typing import Any, NamedTuple
+
+        class Spec(NamedTuple):
+            pure_shape: Any = None
+            build_context: Any = None
+            write_project_meta: Any = None
+            write_meta: Any = None
+            runner_host_authored: Any = None
+            confirm_tests: bool = True
+
+        conductor = mock.Mock()
+        conductor._leaf_reviewer_spec.return_value = Spec(pure_shape="")
+        source = jr.SourceLaunch("o", "a", {"step": "source_review", "substep": "verify"},
+                                 {}, None)
+        spec = jr._replay_spec(conductor, source, {}, jr._Captured())
+        self.assertFalse(spec.confirm_tests)
