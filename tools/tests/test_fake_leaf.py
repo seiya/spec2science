@@ -294,6 +294,30 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIsNone(ort._revocable_stage_meta_path(
             self.project, orch, node_key=NODE_KEY, step="validate"))
 
+    def test_a_generator_on_a_host_that_cannot_run_the_target_is_asked_to_build_alone(
+            self) -> None:
+        """A `generate` rederive on a host whose `sites.yaml` says its local site does not run
+        the target's class: the wrapper context freezes why, and the conductor puts that
+        reason on the generator's launch request, whose prompt then asks for a build and a
+        link alone (issue #816 W-2c, review round 3). The first run certifies the closure
+        under the default site: a run that reaches Validate is refused before any phase on such
+        a host (`private_suite_unconfined`)."""
+        code, _, out = self._run("generate")
+        self.assertEqual(code, 0, out[-8000:])
+        (self.project / "sites.yaml").write_text(yaml.safe_dump({
+            "sites_version": 1, "sites": {"local": {"executes": ["gpu"]}}}), encoding="utf-8")
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "generate",
+                             "--target", "fortran_cpu", "--rederive", "generate")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        (request,) = [r for r in self._requests() if r.get("node_key") == NODE_KEY
+                      and (r.get("step"), r.get("substep")) == ("generate", "generate")
+                      and r.get("run_unavailable")]
+        self.assertIn("is not executed at site local", request["run_unavailable"])
+        (prompt,) = (self.project / "workspace").glob(
+            f"orchestrations/*/launches/{request['agent_run_id']}.prompt.txt")
+        self.assertIn(f"do not run them: {request['run_unavailable']}.",
+                      prompt.read_text(encoding="utf-8"))
+
     def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(self) -> None:
         """Row (c): the harness's source is regenerated (its `tests.md` moved, and its producer
         writes other bytes); the component is built and validated again, and no leaf of the
