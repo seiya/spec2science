@@ -655,6 +655,25 @@ class ControlFileAndSyntaxTests(_Fixture):
         self.assertIn("\t$(FC) $(FFLAGS) $(OBJDIR)/m.o -o $(BINDIR)/$(BIN) $(LIBS)", lines)
         self.assertIn("$(LIBINC)", next(l for l in lines if l.startswith("FFLAGS")))
 
+    def test_library_values_become_the_variables_defaults(self) -> None:
+        """Handed `library_values`, the two variables default to them (a default-shape
+        generator's control file, issue #816 W-2c); not handed them, the text is the one above
+        (review round 2, Cluster 2)."""
+        from tools.backends.language.fortran import control_file as fortran_rules
+        args = {"rules": fortran_rules.rules(standard="f2008", parallel_backend="openmp"),
+                "compiler": "gfortran", "bin_name": "x", "cases_default": "",
+                "graph": {"compile_units": [{"source": "bundle:m.f90", "object": "m.o"}],
+                          "link": {"objects": ["m.o"]}},
+                "capture_dirs": capture_store.run_dirs("json")}
+        plain = make_control_file.render_from_graph(**args)
+        valued = make_control_file.render_from_graph(
+            **args, library_values=("-I/opt/nc/include", "/opt/nc/lib/libnetcdff.so"))
+        self.assertEqual(make_control_file.render_from_graph(**args, library_values=("", "")),
+                         plain)
+        self.assertEqual(
+            [line for line in valued.splitlines() if line not in plain.splitlines()],
+            ["LIBINC  ?= -I/opt/nc/include", "LIBS    ?= /opt/nc/lib/libnetcdff.so"])
+
     def test_the_syntax_stage_finds_a_library_module_through_include_dirs(self) -> None:
         from tools.build_runtime import tool_run_syntax_check
         with tempfile.TemporaryDirectory() as td:

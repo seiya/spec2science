@@ -192,7 +192,8 @@ class DerivationKeyTests(unittest.TestCase):
             gen = json.loads((repo / refs["source_meta"]).read_text())["derivation_inputs"]
             self.assertEqual(gen["harness"]["node_key"], harness_nk)
             self.assertEqual([c["node_key"] for c in gen["closure"]], [harness_nk])
-            self.assertEqual(set(gen["closure"][0]), {"node_key", "surface", "source"})
+            # A default-shape generate binds each member by its surface alone (issue #816 W-2c).
+            self.assertEqual(set(gen["closure"][0]), {"node_key", "surface"})
             build = json.loads((repo / refs["binary_meta"]).read_text())["derivation_inputs"]
             self.assertEqual([c["node_key"] for c in build["closure"]], [harness_nk])
             # The selected consumer chain stands on the certified harness.
@@ -207,7 +208,8 @@ class DerivationKeyTests(unittest.TestCase):
             with self.assertRaises(ort.DerivationInputsUnresolvable) as cm:
                 ort.phase_derivation_inputs(repo, node_key=_NK, step="generate",
                                             spec_ref="spec/component/spec_x",
-                                            ir_ref=refs["ir_ref"], target=FORTRAN_CPU)
+                                            interface_ref=refs["interface_ref"],
+                                            target=FORTRAN_CPU)
             self.assertIn(_HARNESS_ID, str(cm.exception))
 
 

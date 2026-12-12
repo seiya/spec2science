@@ -6472,9 +6472,11 @@ class DependencyClosureTests(unittest.TestCase):
             self.assertFalse(b["skipped"], runs)
             self.assertEqual(b["rerun_reason"]["failed_stage"], "pipeline_ref")
             self.assertEqual(b["rerun_reason"]["detail"],
-                             # Generate binds the source since issue #788 §1 PR-3; Build
-                             # inherits its refusal (the harness is closure[0]).
-                             "component/b@0.1.0 build: derivation_key_mismatch:closure[1].source")
+                             # Since issue #816 W-2c a generate key binds each member's
+                             # surface alone, so `b`'s Generate stands and its BUILD key, which
+                             # binds the member's source, is the one that moved (its closure is
+                             # sorted by node key: `component/c` is closure[0], the harness [1]).
+                             "component/b@0.1.0 build: derivation_key_mismatch:closure[0].source")
 
     def test_the_driver_stops_named_when_a_member_disagrees_across_targets(self) -> None:
         """Issue #383, through the REAL readiness wire: a certified member whose variant

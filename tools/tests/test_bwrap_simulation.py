@@ -20,6 +20,7 @@ own tree, outside it, and the host writes every artifact) — so there is no dif
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import os
@@ -370,6 +371,43 @@ class BwrapLineageProfileTests(unittest.TestCase):
             # ... while the own-scratch writes reached the host through the rw binds.
             self.assertTrue((repo / "workspace" / "tmp" / arid / "scratch.txt").is_file())
             self.assertTrue((Path(profile["tmp_dir"]) / "scratch.txt").is_file())
+
+    def test_a_leaf_shell_builds_its_own_test_against_the_tree_s_deps(self) -> None:
+        """A default-shape generator tests its source itself (issue #816 W-2c): from its tree,
+        under its lineage's profile, the target's compiler is reachable and a driver of its own
+        builds against `deps/` (a dependency's module file and object) and runs. `deps/` here is
+        compiled on the host the way the host places it; `WorkshopWrapperSandboxTests` places it
+        through the wrapper itself."""
+        if shutil.which("gfortran") is None:
+            raise AssertionError(
+                "gfortran is not installed (docs/DEVELOPMENT.md §Fresh-machine setup)")
+        with tempfile.TemporaryDirectory() as t:
+            repo = Path(t).resolve()
+            orch, arid = "orch_deps", "arid_deps"
+            _ensure_orchestration_audit_dirs(repo, orch)
+            iso, kwargs = _prepared_lineage(self, repo, orch, "claude")
+            tree = Path(iso["tree"])
+            deps = tree / "deps"
+            deps.mkdir(parents=True)
+            (deps / "dep_model.f90").write_text(WorkshopWrapperSandboxTests._DEP)
+            subprocess.run(["gfortran", "-J", str(deps), "-c", str(deps / "dep_model.f90"),
+                            "-o", str(deps / "dep_model.o")], check=True)
+            (deps / "dep_model.f90").unlink()
+            (tree / "mytest.f90").write_text(textwrap.dedent("""\
+                program mytest
+                  use dep_model, only: dep_twice
+                  implicit none
+                  print '(a,i0)', 'VALUE:', dep_twice(21)
+                end program mytest
+                """))
+            profile = build_lineage_bwrap_profile(
+                repo_root=repo, orchestration_id=orch, agent_run_id=arid,
+                backend_command="sh", backend_type="claude", **kwargs)
+            cmd = render_bwrap_command(profile=profile, command_argv=[
+                "sh", "-c", ("mkdir -p build && gfortran -Ideps -Jbuild mytest.f90 deps/*.o "
+                             "-o build/mytest 2>&1 && build/mytest")])
+            out = _bwrap_stdout(cmd)
+            self.assertIn("VALUE:42", out, out)
 
     def test_with_two_roots_neither_is_readable_through_an_ancestor_install_root(self) -> None:
         """Issue #705: the Project root and the framework root are two directories, and the
@@ -1833,6 +1871,30 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         roles = {"x_model.f90": "model", "x_runner.f90": "runner"}
         (self.paths.tree / "bundle.yaml").write_text("files:\n" + "".join(
             f"  - logical_path: {f}\n    role: {roles.get(f, 'helper')}\n" for f in files))
+
+    def test_the_dependency_artifacts_are_the_closure_s_objects_and_modules(self) -> None:
+        """`place_dependency_artifacts` (issue #816 W-2c) compiles the staged closure through the
+        control file's objects target into `<tree>/deps` under the wrapper's sandbox: the
+        module file, the object and the control file it was built with stand there (review
+        round 2, Cluster 2), the closure's source does not, a second call
+        leaves the directory as it is, and the snapshot copies none of it."""
+        control = self._CONTROL + "objects: $(OBJDIR)/dep_model.o\n"
+        deps = self.paths.tree / self.wt.DEPENDENCY_ARTIFACTS_DIR
+        ctx = dataclasses.replace(
+            self.ctx, render_control_file=lambda *, graph: control, build_target="objects",
+            dependency_artifacts_overrides=(f"OBJDIR={deps}", f"BINDIR={self.paths.staged_bin}",
+                                            "BIN=x_runner"),
+            reserved_names=self.wt.reserved_tree_names(
+                self.ctx.seed_names, "Makefile", directories=("deps",)))
+        self.ww.place_dependency_artifacts(ctx, "component/x@0.1.0")
+        self.assertEqual(sorted(p.name for p in deps.iterdir()),
+                         ["Makefile", "dep_model.mod", "dep_model.o"])
+        self.assertEqual((deps / "Makefile").read_text(encoding="utf-8"), control)
+        (deps / "dep_model.o").write_bytes(b"kept")
+        self.ww.place_dependency_artifacts(ctx, "component/x@0.1.0")
+        self.assertEqual((deps / "dep_model.o").read_bytes(), b"kept")
+        copied = self.wt.snapshot_tree(self.paths, ctx.reserved_names)["copied"]
+        self.assertFalse([name for name in copied if name.startswith("deps/")], copied)
 
     def test_a_compile_never_answers_from_an_earlier_compiles_objects(self) -> None:
         """A module the bundle no longer has must not compile from the module file an earlier

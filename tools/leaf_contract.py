@@ -83,7 +83,15 @@ from typing import Any, NamedTuple
 # diagnostician's phase order names the phase.
 # `leaf-125` (issue #816, W-2b): the runner-output contract names the `--cases` path by what it
 # is, a path whose directory holds the case files.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-125"
+# `leaf-126` (issue #816, W-2c): the default-shape generator reads `interface.yaml` and
+# `controlled_spec.md`, not the IR, `tests.md` or the driver; it holds a shell and three
+# operations (no `run`, no `self_test`, no `dev_cases.yaml`), tests its source itself against
+# `deps/` (an unresolved reference, which `compile` does not link, and a name its model left
+# private, which no consumer staged at the gate uses, both fail the host's build),
+# and its repair turn names no self-test (the harness shape keeps its own); where its sandbox
+# cannot run the target's binaries it builds and links its tests and finishes when they do; the
+# certified sibling exemplar is gone.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-126"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -291,8 +299,11 @@ def is_workshop_reading_pair(step: Any, substep: Any) -> bool:
 
 
 #: The producing pairs whose claude launch holds a shell of its own (issue #816): the author of
-#: the IR writes it with a generator script. A codex leaf holds its own shell on every pair.
-WORKSHOP_SHELL_PAIRS: frozenset[tuple[str, str]] = frozenset({("test_contract", "generate")})
+#: the IR writes it with a generator script, and the author of the source (W-2c) tests it with
+#: drivers and cases of its own, since it is shown no test. A codex leaf holds its own shell on
+#: every pair.
+WORKSHOP_SHELL_PAIRS: frozenset[tuple[str, str]] = frozenset({
+    ("test_contract", "generate"), ("generate", "generate")})
 
 
 def is_workshop_shell_pair(step: Any, substep: Any) -> bool:

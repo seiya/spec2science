@@ -11,14 +11,19 @@ The documents are `fixtures/fake_leaf/<spec_id>/`: `contract.yaml`, the sections
 `test_contract.generate` authors, and `bundle.json`, the codegen bundle of `generate.generate`.
 They were taken from the sample Project's certified outputs of 2026-12-08, ids
 `harness-fortran-cpu_20261208_001` (bundle `src_20261208_004`) and
-`dynamics-shallow-water-source-2d-coriolis_20261208_001` (bundle `src_20261208_009`). The derived
+`dynamics-shallow-water-source-2d-coriolis_20261208_001` (bundle `src_20261208_009`), and, for the
+`fortran_cpu_netcdf` rows, `harness-fortran-cpu-netcdf_20261208_001` (bundle `src_20261208_001`).
+The derived
 test of the Coriolis contract (test, case, predicate and guard-coverage line) is written by hand.
 To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take
 `sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,
 then write the derived test again. A reviewer passes, unless the run's `script` says otherwise:
 `reviews` maps a node to the texts its source reviewer writes as `verdict.json`, one per turn;
-`append` maps a node to text its producer adds at the end of its model.
+`append` maps a node to text its producer adds at the end of its model; `no_self_test` lists the
+harness nodes whose producer does not call `self_test`. Each launch prints the files its tree
+holds when the leaf starts (`[fake tree]`), and a `generate.generate` launch the text of each
+once its operations ran (`[fake tree text]`).
 
 The `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
 nor the operator's login is needed or reached.
@@ -95,9 +100,10 @@ def call(url: str, operation: str) -> dict[str, Any]:
 
 
 def reply(step: str, node_key: str, tree: Path, url: str | None,
-          reviews: list[str], append: str) -> list[dict[str, Any]]:
+          reviews: list[str], append: str, self_test: bool = True) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
-    is what is left of the node's scripted source reviews, `append` what its model ends with."""
+    is what is left of the node's scripted source reviews, `append` what its model ends with,
+    `self_test` whether a harness producer calls `self_test`."""
     from tools.workshop_tree import expand_bundle_document
     documents = DOCUMENTS / node_key.split("/", 1)[1].split("@", 1)[0]
     operations: tuple[str, ...] = ()
@@ -109,7 +115,10 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
             json.loads((documents / "bundle.json").read_text(encoding="utf-8")))
         (model,) = [name for name in files if Path(name).stem.endswith("_model")]
         files[model] += append
-        operations = ("derive", "compile", "syntax_check", "self_test")
+        # The harness shape self-tests; the default shape has three operations (issue #816
+        # W-2c).
+        operations = ("derive", "compile", "syntax_check") + (
+            ("self_test",) if self_test and node_key.startswith("infrastructure/") else ())
     elif step == "source_review.verify" and reviews:
         files = {"verdict.json": reviews.pop(0)}
     elif step in ("test_contract.verify", "source_review.verify"):
@@ -142,11 +151,29 @@ def main(argv: list[str]) -> int:
     def spawn_leaf(self, prompt, env, entry=None, **kw):  # type: ignore[no-untyped-def]
         config = kw.get("mcp_config_json")
         url = json.loads(config)["mcpServers"]["wrapper"]["url"] if config else None
+        # What the leaf finds in its tree when it starts, for the rows that ask.
+        print("[fake tree]", current["node"], current["step"], json.dumps(sorted(
+            path.relative_to(current["tree"]).as_posix()
+            for path in current["tree"].rglob("*") if path.is_file())), flush=True)
         results = reply(current["step"], current["node"], current["tree"], url,
                         reviews.get(current["node"], []),
-                        script.get("append", {}).get(current["node"], ""))
+                        script.get("append", {}).get(current["node"], ""),
+                        current["node"] not in script.get("no_self_test", []))
         print("[fake leaf]", current["node"], current["step"],
               [r.get("ok") for r in results], *(["shell"] if kw.get("shell") else []), flush=True)
+        if current["step"] == "generate.generate":
+            # And the text of every file its tree holds once its operations ran, for the rows
+            # that read a file's content (a file that is not text is left out).
+            texts: dict[str, str] = {}
+            for path in current["tree"].rglob("*"):
+                if path.is_file():
+                    try:
+                        texts[path.relative_to(current["tree"]).as_posix()] = path.read_text(
+                            encoding="utf-8")
+                    except UnicodeDecodeError:
+                        pass
+            print("[fake tree text]", current["node"], current["step"], json.dumps(texts),
+                  flush=True)
         for result in results:
             if not result.get("ok"):
                 print(result, flush=True)

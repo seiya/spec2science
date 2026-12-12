@@ -1925,6 +1925,15 @@ def _dependency_resolved_for_execution(repo_root: Path, execution: NodeExecution
     return base
 
 
+def _ir_dir_of_ref(repo_root: Path, ir_ref: Any) -> Path | None:
+    if not isinstance(ir_ref, str) or not ir_ref.startswith("workspace/"):
+        return None
+    ir_dir = repo_root / ir_ref
+    if not ir_dir.exists() or not ir_dir.is_dir():
+        return None
+    return ir_dir
+
+
 def _ir_dir_from_pipeline_dir(repo_root: Path, pipeline_dir: Path) -> Path | None:
     lineage_path = pipeline_dir / "lineage.json"
     if not lineage_path.exists():
@@ -1939,17 +1948,20 @@ def _ir_dir_from_pipeline_dir(repo_root: Path, pipeline_dir: Path) -> Path | Non
         return None
     if not isinstance(lineage, dict):
         return None
-    ir_ref = lineage.get("ir_ref")
-    if not isinstance(ir_ref, str) or not ir_ref.startswith("workspace/"):
-        return None
-
-    ir_dir = repo_root / ir_ref
-    if not ir_dir.exists() or not ir_dir.is_dir():
-        return None
-    return ir_dir
+    return _ir_dir_of_ref(repo_root, lineage.get("ir_ref"))
 
 
 def _ir_dir_for_execution(repo_root: Path, execution: NodeExecution) -> Path | None:
+    """The IR the run was executed against: its own `trial_meta.json#ir_ref`. A pipeline holds
+    the runs of every contract its source served (issue #816 W-2c), and its `lineage.json`
+    names the contract of the run that went last, so it is read only for a run that records
+    none (one from before the field)."""
+    try:
+        trial = _read_json(execution.node_dir / "trial_meta.json")
+    except (OSError, json.JSONDecodeError):
+        trial = None
+    if isinstance(trial, dict) and "ir_ref" in trial:
+        return _ir_dir_of_ref(repo_root, trial["ir_ref"])
     return _ir_dir_from_pipeline_dir(repo_root, execution.pipeline_dir)
 
 

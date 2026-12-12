@@ -3,6 +3,7 @@
 ## Purpose
 `tests.md` is the canonical source for the verification input and judgment conditions of a `spec`. It is commonly used for the `spec_kind` `problem` / `component` / `infrastructure`. A `profile` has none: it is a compile-time selection policy the host resolves, nothing is generated or executed for it, and there is therefore nothing for a test to be about (`docs/SPEC.md` requirement 5, issue #175).
 The evaluation result of `tests.md` is mapped to the relevant `node`'s `self_verdict` in `verdict.json`, and the aggregated judgment including dependencies is handled in `aggregate_verdict.json`.
+The `Generate` producer of a `problem` or `component` node reads neither `tests.md` nor the test contract derived from it ([issue #816](https://github.com/seiya/spec2science/issues/816) W-2c; `docs/workflow/phases/phase_02_generate.md` §2-1). An obligation on what the source computes — an error bound that constrains the computation, a required output — is therefore stated in `controlled_spec.md`; `tests.md` states the inputs of a test and how a result is observed and judged. An `infrastructure` node's producer reads both.
 
 ## Scope
 - `spec/problem/<domain>/<family>/<spec_id>/tests.md`

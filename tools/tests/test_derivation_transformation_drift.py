@@ -11,8 +11,9 @@ This module pins the REST:
   one file, and the two IR examples until issue #737 (the `impl_defaults` schema was a member
   until R4-a PR-3, issue #284, which deleted it with the IR section). The prompt drift
   test refuses to pin them under `LEAF_PROMPT_CONTRACT_VERSION` because a bump of THAT version
-  has two side effects (it stops `_resolve_exemplar_source` offering earlier-version exemplars
-  and refuses `--resume` across it); a bump of this one has exactly one effect — every node's
+  had two side effects (it stopped the certified sibling exemplar, deleted in issue #816 W-2c,
+  offering earlier-version exemplars, and refused `--resume` across it); a bump of this one has
+  exactly one effect — every node's
   TestContract re-derives — and re-pinning without a bump is the maintainer saying "this edit did not
   change what a valid IR is". Either way the decision is made ONCE, here, instead of a typo
   fix invalidating the corpus through a per-node hash.
@@ -705,7 +706,10 @@ PINNED_CALIBRATION: dict[str, str] = {
     # file as Build does, and its run is handed the case files and no IR; what it records is the
     # same. The digest at f7576d7b:
     "calibration-1@f7576d7b": "576e56d3623ad59b0c57042647414b06c7869c27f8c3f329f4321717b00332dd",
-    "calibration-1": "a0585ca6bbe5d9c50a5fefacb8989d5677d363134b0ef864eaed7d4c40c2803a",
+    # calibration-1 re-pinned in place by issue #816 (W-2c): the closure entry helper is renamed
+    # (`_closure_member_entry`); the members it hashes are the same. The digest at 6f341016:
+    "calibration-1@6f341016": "a0585ca6bbe5d9c50a5fefacb8989d5677d363134b0ef864eaed7d4c40c2803a",
+    "calibration-1": "6023242e01eea247415337285ed7bc07eca1aa3ba2e1ded0100b2efd04af9a18",
 }
 
 
@@ -728,7 +732,14 @@ PINNED_SELF_TEST: dict[str, str] = {
     # self-test-1 re-pinned in place by issue #816 (W-2b): a self-test run is handed the case files
     # and no IR, so what it computes is the same. The digest at f7576d7b:
     "self-test-1@f7576d7b": "3fd9d84a07beda8fc25dbe42dcbaa0f78124acf1e3baf7490ef9ce37dcb465f8",
-    "self-test-1": "7cd170df2ffe2ecf629a8f7a987aab2c8374a1801e6356a94250d81da6b4b176",
+    # self-test-1 re-pinned in place by issue #816 (W-2c): the accepted submission no longer
+    # keeps the `dev_cases.yaml` text for the deleted re-measurement, the module docstring
+    # says the self-test is the harness shape's, and the development runner rendered for a node
+    # whose runner the host renders is deleted (only the harness self-tests, and it authors its
+    # runner, so that branch could no longer be taken); what a self-test computes and accepts is
+    # the same. The digest at 6f341016:
+    "self-test-1@6f341016": "7cd170df2ffe2ecf629a8f7a987aab2c8374a1801e6356a94250d81da6b4b176",
+    "self-test-1": "22c7110d38f63fcd7d0b555749ef29b342ab6964f1515fb29deea32b8eacad8f",
 }
 
 PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
@@ -1879,6 +1890,14 @@ PINNED_RENDER: dict[str, str] = {
     # comment line; no driver byte moves. The digest at f7576d7b:
     "render-23@f7576d7b": "f7fa4a518ac9cfd836e1d43e6da424499495efd33a34dac0bda97e1511111b0c",
     "render-23": "51f4eade23f4ab402a9db6d2d60f19a7e10cdbf14d3e1d652f1cde8344daee2c",
+    # render-24 (issue #816, W-2c): the control file gains the `objects` target (every compile
+    # unit's object, nothing linked) a default-shape generator's `compile` builds, so the file
+    # Build writes is another; the node's interface header is rendered from `interface.yaml`,
+    # whose `public_api` is the IR's. Re-pinned in place during the review loop (not shipped):
+    # `render_from_graph` takes `library_values`, the library variables' defaults, which only
+    # a default-shape generator's control file is handed; the file Build writes is unchanged
+    # (round 2, Cluster 2).
+    "render-24": "135a81bb9e1f2ed75e8a2371c1e854bdcee9e79247e0cd88fb670047e909bff2",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2258,7 +2277,13 @@ PINNED_BUILD: dict[str, str] = {
     "build-6": "c7cd0cd4a58f98a7210eafa93298ac56e1845bf9096366b4eb9ba219a6645914",
     # build-7 (issue #816, W-2b): Build compiles `binary/<binary_id>/src`, a copy of the source with
     # the driver and the control file the host writes there.
-    "build-7": "5dc60a97b0e4864f78d10767179169717a25b901b1de87c6852b4d2cd354402c",
+    # build-7 re-pinned in place by issue #816 (W-2c): its member `control_file.py` gained the
+    # `objects` target, which Build does not build (that change is `render-24`'s); the digest
+    # at 6f341016:
+    "build-7@6f341016": "5dc60a97b0e4864f78d10767179169717a25b901b1de87c6852b4d2cd354402c",
+    # Re-pinned in place again (round 2, Cluster 2): `control_file.py`'s `library_values`,
+    # which Build does not pass.
+    "build-7": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -2894,7 +2919,13 @@ PINNED_EXECUTE: dict[str, str] = {
     "execute-28": "778b05b89d794ddc26e529d0675aeec1fd3352fd22b8922cc8caf4dbbacdfe28",
     # execute-29 (issue #816, W-2b): a run is handed the case files and no IR, and the quality check
     # runs in the build tree.
-    "execute-29": "02113eea14f43d24784b40c51573438b6b7687b5bf152ee43d4f3e7854ca92b8",
+    # execute-29 re-pinned in place by issue #816 (W-2c): `trial_meta.json` records the run's
+    # `ir_ref`, which the semantic validator reads in place of the pipeline's lineage. What a run
+    # computes and its verdict are the same, and a run that records none is read as before: a
+    # pipeline holds the runs of more than one contract only under the W-2c generate key, which
+    # no earlier source carries. The digest at 617b2288:
+    "execute-29@617b2288": "02113eea14f43d24784b40c51573438b6b7687b5bf152ee43d4f3e7854ca92b8",
+    "execute-29": "dbe71fb5e8baca25e06337316935e7aa2c455269e761f418c1191002882b089f",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3408,7 +3439,7 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     "bundle_document": "same-phase",           # the producer's bundle (the reviewer's subject)
     "harness_capabilities": "input",           # `harness.manifest`
     "target_profile": "input",                 # the target profile's hash (`target.profile`)
-    "runner_document": "derived",              # RENDER_VERSION over the IR + harness outputs
+    # `runner_document` went in issue #816 W-2c: no generator is shown the host's driver.
     # The eight keys `validate.judge` alone declared (`io_contract_document`, the run's six
     # documents and `raw_evidence_excerpt_document`) went with it in issue #724 PR-2.
     "phase_contract_document": "compile-docs",

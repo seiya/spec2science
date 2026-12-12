@@ -42,7 +42,7 @@ Rules:
 - `toolchain.compiler` / `toolchain.linker` are optional pins.
 - State them only to fix the compiler or linker (for reproducibility). When absent, the execution environment's default is used.
 - When `toolchain.compiler` is set, the launch gate requires it to be an implemented `compiler` axis value, and the host-authored build control file uses it as the build compiler. The deterministic `Generate.gate` syntax check always runs against `toolchain.standard` regardless of the build compiler.
-- Calling a compiler directly for a one-off build is forbidden; every build runs through `toolchain.build_system` (`AGENTS.md` §Build-runtime execution rules).
+- Calling a compiler directly for a one-off build is forbidden; every build of the workflow runs through `toolchain.build_system` (`AGENTS.md` §Build-runtime execution rules; a default-shape generator's builds of its own tests in its work tree are its own).
 - `output.format` is optional: the `output_format` axis value, the format a run of the target writes its captures in (`docs/GLOSSARY.md` §11 `output format`). When absent it is `json`. The default is read by the host and not written into the profile document, so a profile that states none keeps its hash. The launch gate requires the value to be an available `output_format` member.
 
 ### Lowering plan

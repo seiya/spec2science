@@ -64,7 +64,6 @@ try:
     from tools.leaf_contract import (
         PURE_DOC_FENCE_BEGIN,
         PURE_DOC_FENCE_END,
-        LEAF_PROMPT_CONTRACT_VERSION,
         WORKSHOP_CLI_ENDPOINTS,
         WORKSHOP_LAUNCH_PAIRS,
         WORKSHOP_READER_TOOL_SURFACE_TEXT,
@@ -115,7 +114,6 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     from tools.leaf_contract import (
         PURE_DOC_FENCE_BEGIN,
         PURE_DOC_FENCE_END,
-        LEAF_PROMPT_CONTRACT_VERSION,
         WORKSHOP_CLI_ENDPOINTS,
         WORKSHOP_LAUNCH_PAIRS,
         WORKSHOP_READER_TOOL_SURFACE_TEXT,
@@ -1011,6 +1009,21 @@ _UPSTREAM_STEP: dict[str, str | None] = {
     "compile": None, "test_contract": "compile", "generate": "test_contract",
     "source_review": "generate", "build": "source_review", "validate": "build"}
 
+
+def _upstream_steps(step: str, node_key: str) -> tuple[str, ...]:
+    """The certifying phases `(node_key, step)` binds to, the chain's own last. A default-shape
+    Generate reads the interface and not the test contract (issue #816 W-2c), so it binds to
+    `compile`, and its `source_review`, which reads both the IR and the source, binds to
+    `test_contract` and to `generate`: the IR from the one, the source's pipeline from the
+    other. The harness shape keeps the one chain."""
+    if not _is_harness_node(node_key):
+        if step == "generate":
+            return ("compile",)
+        if step == "source_review":
+            return ("test_contract", "generate")
+    upstream = _UPSTREAM_STEP[step]
+    return () if upstream is None else (upstream,)
+
 #: The refusal reason when a phase has NO output at all (no stage directory carries its
 #: certifying meta), per phase.
 _NO_OUTPUT_REASON: dict[str, str] = {
@@ -1066,9 +1079,13 @@ class DerivationSelection:
         self.revocation_repair_strategy: str | None = None
 
     def inherit(self, upstream: DerivationSelection) -> None:
+        """Take every id `upstream` resolved; an id it left unresolved keeps the one an earlier
+        upstream gave (`_upstream_steps`)."""
         for name in ("interface_ref", "interface_id", "ir_ref", "ir_id", "pipeline_ref",
                      "source_id", "review_ref", "binary_id", "run_id"):
-            setattr(self, name, getattr(upstream, name))
+            value = getattr(upstream, name)
+            if value is not None:
+                setattr(self, name, value)
 
     def stage_dir(self) -> Path | None:
         return None if self.meta_path is None else self.meta_path.parent
@@ -1287,11 +1304,11 @@ class DerivationResolver:
         except ValueError:
             sel.reason = "node_key_invalid"
             return
-        upstream_step = _UPSTREAM_STEP[step_token]
         if step_token not in TARGET_FREE_STEPS and self.target is None:
             sel.reason = "target_unresolved"
             return
-        if upstream_step is not None:
+        upstream: DerivationSelection | None = None
+        for upstream_step in _upstream_steps(step_token, node_key):
             upstream = self.select(node_key, upstream_step)
             sel.inherit(upstream)
             if not upstream.ok:
@@ -1324,6 +1341,7 @@ class DerivationResolver:
             home = self.repo_root / sel.pipeline_ref
             wanted = {"source": self.select(node_key, "generate").output_hash}
             if step_token == "validate":
+                assert upstream is not None
                 wanted["binary"] = upstream.output_hash
             kept: list[tuple[tuple[Any, ...], Path]] = []
             for order, meta_path in candidates:
@@ -2147,8 +2165,21 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             Nothing here names a target: the graph is `deps.yaml`'s alone (no harness since
 #             R4-a PR-3), and the admissible-toolchain document the producer was shown until
 #             then is gone with the IR's `impl_defaults` (issue #284).
-#   generate  ir — this node's certified test_contract output hash (`spec.ir.yaml`: the case set,
-#               the algorithm, the contracts);
+#   generate  per shape (issue #816 W-2c), read off the node key (`_is_harness_node`):
+#             DEFAULT — interface — this node's certified compile output hash
+#               (`interface.yaml`, which the producer is shown);
+#             spec.controlled_spec — the producer is shown it; tests.md is not a member, and
+#               neither is the test contract: the producer reads neither, so an edit of either
+#               reuses the certified source;
+#             target, harness — as below;
+#             closure[] — every pipeline closure node, read from the interface's dependency
+#               graph, each `{node_key, surface}`: the producer builds its own tests against
+#               the members' objects (`deps/`), but a member's implementation is not an input
+#               of the source: a regenerated member rebuilds and re-validates its consumers
+#               (Build's `closure[].source`) without regenerating them;
+#             libraries — the node's own declarations, when it declares any.
+#             HARNESS — ir — this node's certified test_contract output hash (`spec.ir.yaml`:
+#               the case set its self-test runs);
 #             spec.{controlled_spec,tests} — the producer is shown both;
 #             target — `{target_id, profile}`: the target the source is generated for and the
 #               hash of its profile, which the producer is shown (issue #284);
@@ -2157,19 +2188,14 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               (`harness_capability_manifest_document_for` over the set the target
 #               implies, `target_profile.harness_capabilities`);
 #             closure[] — every PIPELINE closure node (`pipeline_closure_nodes`: the sidecar's
-#               closure plus the target's harness) in pipeline order, each `{node_key, surface,
-#               source}`: its published surface (`_published_surface`) and its certified
-#               generate output hash. The members and their order are what the control file
-#               lists; a language declaring `interface_header` seeds each member's surface as a
-#               header; `assert_harness_pin` runs only inside a Generate, so a harness whose
-#               surface moved must re-run it; and the self-test builds and runs the candidate
-#               against the staged members (issue #788 §1), so a member's implementation is an
-#               input too. A key that moved by `closure[].source` alone is re-measured on the
-#               earlier output rather than regenerated (`generate_remeasure_candidate`). A
-#               member's IR is not a member: no generate leaf reads one. A member with no
-#               certified compile or generate output is unresolvable. The toolchain the
-#               self-test builds with is not a member: Build's key carries it, and the
-#               Validate that certifies runs the binary that Build made.
+#               closure plus the target's harness) in pipeline order, each `{node_key,
+#               surface}`: its published surface (`_published_surface`). The members and their
+#               order are what the control file lists; a language declaring
+#               `interface_header` seeds each member's surface as a header. A member's IR and
+#               source are not members (the source was from issue #788 §1 PR-3 until issue
+#               #816 W-2c). A member with no certified compile output is unresolvable. The
+#               toolchain the self-test builds with is not a member: Build's key carries it,
+#               and the Validate that certifies runs the binary that Build made.
 #             NOT hashed, because they are functions of the members above and of the
 #             transformation version: the host-rendered runner and control file
 #             (`RENDER_VERSION`), and the bundle shape (the node kind and the target's
@@ -2215,11 +2241,12 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             private_suite — present when the node declares a suite (its `verification/`
 #               entry exists, `private_suite.declared`): the suite's digest, whether or not
 #               the suite loads, so a declaration broken on purpose still moves the key;
-#             dependencies[] — each direct dependency (the certified IR's `direct_deps` and
-#               the target's harness), `{node_key, validate}`: the derivation key of its
-#               SELECTED certified Validate. A dependency with none is unresolvable, so a
-#               consumer is not certified past a dependency's stale or failing Validate. The
-#               key, not the output hash: a re-run of the same key moves nothing.
+#             NOT a member but required: a CURRENT certified Validate of each direct
+#               dependency (the certified IR's `direct_deps` and the target's harness). A
+#               dependency with none is unresolvable, so a consumer is not certified past a
+#               dependency's stale or failing Validate; which key that Validate stands under
+#               is not hashed (issue #816 W-2c deleted the `dependencies` member): a consumer
+#               whose dependency's source moved re-validates by its own binary.
 #             Nothing of another target is an input (issue #383, reversing #324's
 #             `comparand[]` member): the cross-target comparison is `cross_target_agreement`,
 #             evaluated on demand beside this key, never stored in it.
@@ -2767,15 +2794,39 @@ def _published_surface(
     return _sha256_hex(_canonical_json_bytes(struct))
 
 
-def _generate_closure_entry(
+def _is_harness_node(node_key: str) -> bool:
+    """Whether `node_key` is an `infrastructure` node, whose Generate is the harness shape —
+    read off the node key, as `Conductor._bundle_shape` and `derivation.transformation_tuple`
+    read it, never off a document."""
+    return node_key.split("/", 1)[0].strip() == "infrastructure"
+
+
+def _generate_target_members(repo_root: Path, node_key: str,
+                             target: TargetProfile) -> dict[str, Any]:
+    """The `target` and `harness` members of a generate key, on both shapes. The producer is
+    shown the profile (`Conductor._leaf_target_profile_document`), so its content is an input;
+    the harness is the one the profile names (issue #284), so a profile that names another
+    moves both. The manifest set is a function of the profile, kept as a member so that its
+    derivation from the profile (issue #690) moved no key."""
+    from tools.codegen_bundle import harness_capability_manifest_document_for
+    from tools.target_profile import harness_capabilities
+    harness_nk = _harness_for_key(repo_root, node_key, target)
+    manifest = harness_capability_manifest_document_for(harness_nk, harness_capabilities(target))
+    return {
+        "target": {"target_id": target.target_id, "profile": target.sha256},
+        "harness": {"node_key": harness_nk,
+                    "manifest": _sha256_hex(_canonical_json_bytes(manifest))},
+    }
+
+
+def _closure_member_entry(
     repo_root: Path, member: str, resolver: DerivationResolver,
 ) -> dict[str, Any]:
-    """One `closure[]` entry of a generate key: the member's published surface and its
-    certified generate output hash (`source`). Generate builds the candidate against the staged
-    member and self-tests it (issue #788 §1), so the output depends on the member's
-    implementation, not only on its surface; a member without a certified output is
-    unresolvable. A key that moved by `source` alone is the case `generate_remeasure_candidate`
-    answers: the earlier output is re-measured, not regenerated."""
+    """One `closure[]` entry of a private-suite calibration key: the member's published surface
+    and its certified generate output hash (`source`). The calibration builds the controls
+    against the staged member, so its outcome depends on the member's implementation, not only
+    on its surface; a member without a certified output is unresolvable. (A generate key's
+    entries carried the `source` too until issue #816 W-2c.)"""
     surface = _published_surface(repo_root, member, resolver)
     return {"node_key": member, "surface": surface,
             "source": _dependency_output_hash(resolver, member, "generate")}
@@ -3129,36 +3180,45 @@ def phase_derivation_inputs(
             target_free_inputs["libraries"] = own_libraries
         return target_free_inputs
 
-    ir = need("ir_ref", ir_ref)
     target = resolver.target
+    if step_token == "generate" and not _is_harness_node(node_key):
+        # The default shape (issue #816 W-2c): the generator reads the interface, not the test
+        # contract or tests.md, so neither is a member, and an edit of either reuses the
+        # source. Its closure is the interface's dependency graph, each member by its surface:
+        # the leaf builds against the members' objects but is keyed by what they publish, so a
+        # regenerated member rebuilds and re-validates its consumers without regenerating them.
+        spec = need("spec_ref", spec_ref)
+        interface = need("interface_ref", interface_ref)
+        default_inputs: dict[str, Any] = {
+            "interface": _certified_output_hash(
+                repo_root, repo_root / interface / "interface_meta.json",
+                what=f"{node_key} compile"),
+            "spec": {"controlled_spec": _spec_file_hash(repo_root, spec, "controlled_spec.md")},
+            **_generate_target_members(repo_root, node_key, target),
+            "closure": [{"node_key": nk, "surface": _published_surface(repo_root, nk, resolver)}
+                        for nk in _pipeline_closure_for_key(repo_root, interface, node_key,
+                                                            target)],
+        }
+        own_libraries = _own_library_declarations(repo_root, node_key, spec)
+        if own_libraries is not None:
+            default_inputs["libraries"] = own_libraries
+        return default_inputs
+    ir = need("ir_ref", ir_ref)
     ir_hash = _certified_output_hash(
         repo_root, repo_root / ir / "ir_meta.json", what=f"{node_key} test_contract")
     closure_nodes = _pipeline_closure_for_key(repo_root, ir, node_key, target)
     if step_token == "generate":
+        # The harness shape: it self-tests against the IR's cases, so the IR and tests.md stay.
         spec = need("spec_ref", spec_ref)
-        harness_nk = _harness_for_key(repo_root, node_key, target)
-        from tools.codegen_bundle import harness_capability_manifest_document_for
-        from tools.target_profile import harness_capabilities
-        # The set is a function of `target.profile`, already a member; the document is kept as
-        # a member so that its derivation from the profile (issue #690) moved no key.
-        manifest = harness_capability_manifest_document_for(
-            harness_nk, harness_capabilities(target))
         generate_inputs: dict[str, Any] = {
             "ir": ir_hash,
             "spec": {
                 "controlled_spec": _spec_file_hash(repo_root, spec, "controlled_spec.md"),
                 "tests": _spec_file_hash(repo_root, spec, "tests.md"),
             },
-            # The target the source is generated FOR: the producer is shown the profile
-            # (`Conductor._leaf_target_profile_document`), so the profile's content is an
-            # input. The harness below is the one the profile names (issue #284), so a
-            # profile that names another harness moves both members.
-            "target": {"target_id": target.target_id, "profile": target.sha256},
-            "harness": {
-                "node_key": harness_nk,
-                "manifest": _sha256_hex(_canonical_json_bytes(manifest)),
-            },
-            "closure": [_generate_closure_entry(repo_root, nk, resolver) for nk in closure_nodes],
+            **_generate_target_members(repo_root, node_key, target),
+            "closure": [{"node_key": nk, "surface": _published_surface(repo_root, nk, resolver)}
+                        for nk in closure_nodes],
         }
         own_libraries = _own_library_declarations(repo_root, node_key, spec)
         if own_libraries is not None:
@@ -3316,12 +3376,12 @@ def phase_derivation_inputs(
             *transformation_tuple("build"),
             f"self-test-{self_test.SELF_TEST_VERSION}",
             f"calibration-{private_suite.CALIBRATION_VERSION}"]
-    # Each direct dependency's CURRENT Validate, the target's harness among them (issue #788
-    # §2): a dependency re-validated under another key re-validates its consumers. Its key,
-    # not its output hash: the same key re-run with other bytes moves nothing here.
-    inputs["dependencies"] = [
-        {"node_key": dep, "validate": _dependency_validate_key(resolver, dep)}
-        for dep in _validate_direct_deps(repo_root, ir, node_key, target)]
+    # Each direct dependency's CURRENT certified Validate, the target's harness among them, is
+    # required and not hashed (issue #816 W-2c): with none the key is unresolvable, so no
+    # consumer is certified past a dependency that is not; a dependency whose source moved
+    # moves this node's binary through Build's `closure[].source`.
+    for dep in _validate_direct_deps(repo_root, ir, node_key, target):
+        _dependency_validate_key(resolver, dep)
     return inputs
 
 
@@ -3382,67 +3442,6 @@ def phase_derivation(repo_root: Path, *, node_key: str, step: str, **refs: str |
         "derivation_inputs": inputs,
         "transformation": list(transformation_tuple(step_token, node_key)),
     }
-
-
-def _without_closure_sources(inputs: Mapping[str, Any]) -> dict[str, Any]:
-    """A generate key's inputs with every `closure[].source` taken out: what two derivations
-    must share for one's output to be re-measured under the other (`generate_remeasure_candidate`)."""
-    out = dict(inputs)
-    out["closure"] = [{k: v for k, v in entry.items() if k != "source"}
-                      for entry in (inputs.get("closure") or []) if isinstance(entry, Mapping)]
-    return out
-
-
-def generate_remeasure_candidate(
-    repo_root: Path, *, node_key: str, target_id: str, derivation: Mapping[str, Any],
-) -> str | None:
-    """The certifying meta (`source_meta.json`, as a repo-relative ref) of the latest certified
-    Generate output of `(node_key, target_id)` whose derivation differs from `derivation` — the
-    phase-start record of the attempt about to run — in `closure[].source` alone, or None
-    (issue #788 §1 PR-3).
-
-    Such an output was produced from the same IR, spec, target, harness and dependency
-    surfaces under the current transformation, against dependency implementations that have
-    since been re-derived; the conductor re-measures it (`self_test` on the new closure) rather
-    than launching the producer, and repairs it from there when the measurement fails. A meta
-    qualifies when it is certified (`_stage_meta_certification`), its stamped key is the key of
-    its stamped inputs under the CURRENT rule and transformation (so an output of an older key
-    version or self-test contract is no candidate), and those inputs without their sources equal
-    `derivation`'s. A revoked one shadows every older one, as in `DerivationResolver.select`:
-    a revocation is a decision that the output must be derived again."""
-    inputs = derivation["derivation_inputs"]
-    wanted = _without_closure_sources(inputs)
-    eligible: list[tuple[tuple[Any, ...], Path]] = []
-    revoked: list[tuple[Any, ...]] = []
-    for order, meta_path in _stage_meta_candidates(repo_root, node_key, "generate", target_id):
-        doc = _read_json_or_none(meta_path)
-        if not isinstance(doc, dict):
-            continue
-        stored = doc.get("derivation_inputs")
-        key = doc.get("derivation_key")
-        if not isinstance(stored, dict) or _without_closure_sources(stored) != wanted:
-            continue
-        ok, detail = _stage_meta_certification(repo_root, meta_path)
-        if not ok:
-            # Counted whatever its key, the current one included: an output revoked under
-            # the current key shadows the older one a re-measurement would reproduce.
-            if detail.get("revoked"):
-                revoked.append(order)
-            continue
-        if key == derivation["derivation_key"]:
-            continue
-        try:
-            if key != _derivation_key("generate", stored, node_key=node_key):
-                continue
-        except (TypeError, ValueError):
-            continue
-        eligible.append((order, meta_path))
-    if revoked:
-        eligible = [(order, path) for order, path in eligible if order > max(revoked)]
-    if not eligible:
-        return None
-    chosen = max(eligible, key=lambda item: item[0])[1]
-    return _normalize_rel_posix(str(chosen.relative_to(repo_root)))
 
 
 def _revocable_stage_meta_path(
@@ -4211,202 +4210,6 @@ def _published_operation_names(pa: dict[str, Any]) -> list[str]:
             if isinstance(oid, str) and oid.strip():
                 names.append(oid.strip())
     return names
-
-
-def _catalog_family_index(repo_root: Path) -> list[dict[str, str]]:
-    """Return ``[{spec_kind, spec_id, spec_version, family}, ...]`` from the spec catalog,
-    or ``[]`` on any read/parse error (best-effort, never raises). Used by the R5 exemplar
-    selector to group nodes by ``(spec_kind, family)`` — a dimension ``_load_spec_catalog``
-    (versions only) drops."""
-    try:
-        entries = _spec_catalog_entries(repo_root)
-    except Exception:
-        return []
-    out: list[dict[str, str]] = []
-    for entry in entries:
-        kind = str(entry.get("spec_kind") or "").strip()
-        spec_id = str(entry.get("spec_id") or "").strip()
-        version = str(entry.get("spec_version") or "").strip()
-        family = str(entry.get("family") or "").strip()
-        if kind and spec_id and family:
-            out.append({"spec_kind": kind, "spec_id": spec_id,
-                        "spec_version": version, "family": family})
-    return out
-
-
-def _exemplar_contract_version_matches(model_src: Path) -> bool:
-    """True iff the certified pure source at ``model_src`` was authored under the CURRENT
-    ``LEAF_PROMPT_CONTRACT_VERSION``, read from its ``bundle_meta.json#prompt_contract_version``.
-
-    ``model_src`` is ``.../source/<source_id>/src/<id>_model.f90``, so the pure ``bundle_meta.json``
-    is two parents up. This gates the R5 M3c model exemplar: a sibling's model is authored against
-    the operations the host-rendered driver of its contract calls, and when that surface has since
-    changed (issue #589 moving the time loop to the driver), an older-vintage sibling carries the
-    RETIRED shape. Injecting it as concrete prior art can steer the doc-blind leaf into a bundle
-    the acceptance gate — which checks only names, not arity — admits, and which then
-    fails ``Generate.gate`` against the current host-rendered runner (an unrepairable-until-
-    reroll waste). The bundle gate cannot see the arity, so gate the exemplar HERE on the vintage.
-
-    Fail-SAFE polarity: any missing / unreadable / mismatched version returns ``False`` (the
-    exemplar is dropped, and Generate proceeds without one), never keeps a possibly-stale exemplar.
-    An exemplar is advisory (never a gate), so dropping a stale-vintage one only forgoes a hint —
-    the correct surface still reaches the leaf verbatim through the inlined host-rendered runner."""
-    try:
-        doc = json.loads((model_src.parent.parent / "bundle_meta.json").read_text(encoding="utf-8"))
-    except Exception:
-        return False
-    return (isinstance(doc, dict)
-            and str(doc.get("prompt_contract_version", "")).strip() == LEAF_PROMPT_CONTRACT_VERSION)
-
-
-def _resolve_exemplar_source(
-    repo_root: Path, ir_ref: Any, *, target: TargetProfile | None = None,
-) -> dict[str, Any] | None:
-    """R5: resolve a previously-certified SIBLING node's source as a ``generate.generate``
-    exemplar — a cacheable, known-good implementation from the SAME ``(family, spec_kind)``
-    as the subject and built for the SAME ``target`` (issue #284), EXCLUDING the subject
-    node itself. The target is what closes the language: a sibling is read from the target's
-    own pipeline tree (``DerivationResolver(target=…)``), so a sibling certified for another
-    target — another language included — is never offered. No target, no exemplar.
-
-    The exemplar trades cheap input tokens for the expensive per-node re-derivation of
-    cross-node-identical plumbing, raising first-attempt pass rate; the corpus is
-    self-bootstrapping (every certified node becomes an exemplar for its siblings). Pre-R1 the
-    injected sources are the certified ``<spec_id>_model.f90`` + ``<spec_id>_runner.f90``; once
-    R1 lands the harness node, the runner leaves the physics node; since issue #589 the exemplar
-    is the model alone.
-
-    Discovery mirrors the certified-source selection used for dependencies (``_verify_dep_stage_detail``
-    / ``_certified_model_source``): for each sibling catalog spec, its SELECTED certified
-    Validate output under its key (a genuinely certified node, not merely built —
-    ``DerivationResolver.select``) and the certified Generate output that verdict stands on.
-    Across siblings the most-recent certified pipeline (by canonical ``(date, seq)``) wins.
-    ORIENTATION/PRIOR-ART ONLY — never a gate, and never the node's OWN prior source (self is
-    excluded, so it cannot leak a past attempt of itself).
-
-    Returns ``{node_key, spec_id, sources: [{filename, text}, ...], source_ref}`` (the last
-    is the repo-relative ``source/<source_id>`` directory the sources were read from) or
-    ``None``. Best-effort: NEVER raises (a missing catalog / IR / source yields ``None``)."""
-    try:
-        ir_ref_token = str(ir_ref or "").strip().rstrip("/")
-        if not ir_ref_token or target is None:
-            return None
-        ir_path = repo_root / ir_ref_token / "spec.ir.yaml"
-        if not ir_path.is_file():
-            return None
-        try:
-            ir_doc = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-        if not isinstance(ir_doc, dict):
-            return None
-        meta = ir_doc.get("meta") if isinstance(ir_doc.get("meta"), dict) else {}
-        self_kind = str(meta.get("spec_kind") or "").strip()
-        self_id = str(meta.get("spec_id") or "").strip()
-        if not self_kind or not self_id:
-            return None
-        # R1/M3c-β: an M3c target (a physics node whose runner the host renders over its
-        # target's harness) authors model + checks, so its exemplar is a sibling's model +
-        # checks — NOT the pre-M3c model + runner (injecting a 600-line self-authored runner
-        # would be misleading prior art). Both files must be present (a pre-M3c sibling without
-        # a sibling without its model is skipped, not partially injected). Mirror the conductor's
-        # `_conductor_authors_runner` predicate (a control file and a runner the host authors ∧
-        # non-infra) so the exemplar shape matches what the leaf actually authors. Both halves
-        # are the TARGET's, the question the conductor asks of the same profile
-        # (`_core_authors_control_file` + `runner_render`); the harness is the target's too
-        # (issue #284), so no dependency count enters it.
-        tc = target.toolchain
-        host_renders = all(
-            backend_registry.provides(axis, value, capability)
-            for axis, value, capability in (
-                ("build_system", tc["build_system"], "control_file"),
-                ("language", tc["language"], "control_file"),
-                ("language", tc["language"], "runner_render")))
-        target_is_m3c = self_kind != "infrastructure" and host_renders
-        facts = backend_registry.capability_module("language", tc["language"], "bundle_facts")
-
-        catalog = _catalog_family_index(repo_root)
-        self_family = next(
-            (e["family"] for e in catalog
-             if e["spec_kind"] == self_kind and e["spec_id"] == self_id), None)
-        if not self_family:
-            return None
-        # Sibling (kind, family) specs, self excluded — deduped to (spec_id, version) pairs.
-        siblings: list[tuple[str, str]] = []
-        seen: set[tuple[str, str]] = set()
-        for e in catalog:
-            if (e["spec_kind"] == self_kind and e["family"] == self_family
-                    and e["spec_id"] != self_id):
-                key = (e["spec_id"], e["spec_version"])
-                if key not in seen:
-                    seen.add(key)
-                    siblings.append(key)
-
-        best: tuple[tuple[str, int], dict[str, Any]] | None = None
-        resolver = DerivationResolver(repo_root, target=target)
-        for cand_id, cand_version in siblings:
-            if not (_is_identifier_token(self_kind) and _is_identifier_token(cand_id)
-                    and (not cand_version or _is_identifier_token(cand_version))):
-                continue
-            # Scan every catalog version's pipeline dir (a spec may have >1); pick the
-            # certified pipeline with the freshest canonical id across them.
-            safe_glob = (f"{self_kind}__{cand_id}__{cand_version}" if cand_version
-                         else f"{self_kind}__{cand_id}__*")
-            for safe_root in (repo_root / "workspace" / "pipelines").glob(safe_glob):
-                if not safe_root.is_dir():
-                    continue
-                cand_nk = f"{self_kind}/{cand_id}@{safe_root.name.rsplit('__', 1)[-1]}"
-                if not resolver.select(cand_nk, "validate").ok:
-                    continue
-                model_src = _certified_model_source(repo_root, cand_nk, resolver=resolver)
-                if model_src is None:
-                    continue
-                # `<pipe>/source/<source_id>/src/<id>_model.f90` -> the pipeline directory.
-                pipe_dir = model_src.parent.parent.parent.parent
-                # R5 surface-drift guard (M3c only): the model exemplar must be authored under the
-                # CURRENT contract, else it may carry a retired operation shape the acceptance
-                # gate (names only) admits but Generate.gate then rejects. The non-M3c
-                # model+runner exemplar calls its own operations, so it is not gated here.
-                if target_is_m3c and not _exemplar_contract_version_matches(model_src):
-                    continue
-                exemplar_files = (
-                    (facts.model_basename(cand_id),)
-                    if target_is_m3c
-                    else (facts.model_basename(cand_id), facts.runner_basename(cand_id)))
-                sources: list[dict[str, str]] = []
-                missing = False
-                for fname in exemplar_files:
-                    fpath = model_src.parent / fname
-                    if fpath.is_file():
-                        try:
-                            sources.append({"filename": fname,
-                                            "text": fpath.read_text(encoding="utf-8")})
-                        except Exception:
-                            missing = True
-                    else:
-                        missing = True
-                # M3c: require the model — a sibling lacking it has nothing to show, and its
-                # legacy runner must not be injected, so skip it entirely.
-                if target_is_m3c and missing:
-                    continue
-                if not sources:
-                    continue
-                key = _freshness_key_from_id(pipe_dir.name)
-                if key is None:
-                    continue
-                cand = {"node_key": f"{self_kind}/{cand_id}"
-                        + (f"@{cand_version}" if cand_version else ""),
-                        "spec_id": cand_id, "sources": sources,
-                        # WHICH certified source directory the exemplar was read from, so the
-                        # attempt record can name it (`bundle_meta.json#per_attempt[].exemplar_ref`,
-                        # issue #250): an advisory input is recorded per attempt, never keyed.
-                        "source_ref": _normalize_rel_posix(
-                            model_src.parent.parent.relative_to(repo_root).as_posix())}
-                if best is None or key > best[0]:
-                    best = (key, cand)
-        return best[1] if best is not None else None
-    except Exception:
-        return None
 
 
 def _certify_and_collect_dep_artifacts(
@@ -7171,6 +6974,7 @@ def build_lineage_bwrap_profile(
     leaf_mode: str | None = None,
     credential_rw_mapping: tuple[str, str] | None = None,
     network: Mapping[str, Any] | None = None,
+    toolchain_ro_roots: Sequence[str] = (),
 ) -> dict[str, Any]:
     """The bwrap profile of a `workshop leaf` lineage (issue #534) — the one profile any leaf
     runs under since issue #534 PR-J4-b. (The function keeps the name of the READ-ONLY profile
@@ -7195,6 +6999,15 @@ def build_lineage_bwrap_profile(
     then on (issue #616; the conductor detects it by the file's identity and re-launches once,
     `Conductor._stale_credential_relaunch`).
     `Conductor.spawn_leaf` admits it only with exactly those two rw paths.
+
+    `toolchain_ro_roots` (issue #816 W-2c) are the install roots the launch's wrapper runs are
+    bound (`Conductor._freeze_wrapper_context`: the build tool, the compiler, the launcher and
+    the closure's external libraries), bound read-only by the rule a wrapper run's head binds
+    them by (`_render_sandbox_prefix`): a root outside both hidden roots beside the backend's,
+    under the alias refusal; a virtualenv directory of a hidden root after its tmpfs
+    (`toolchain_checkout_ro_roots`); any other root inside one is refused. A generator builds
+    its own tests in its shell with what the host builds with; it reads compilers and
+    libraries, nothing that judges it.
 
     `network` (issue #534 step 4) is the leaf's network namespace, `leaf_netns.network_block`:
     required, recorded as the profile's `network`, and the reason the builder authors the
@@ -7226,6 +7039,19 @@ def build_lineage_bwrap_profile(
     child_env["TMPDIR"] = str(workspace_tmp_host)
     backend_ro, backend_rw_desired = _backend_runtime_bind_paths(backend_type, backend_command)
     backend_ro.extend(str(p) for p in backend_ro_extra)
+    hidden_roots = [Path(h) for h in sandbox_hidden_roots(Path(repo_root).resolve())]
+    checkout_toolchain: list[str] = []
+    for raw in toolchain_ro_roots:
+        root = Path(os.path.normpath(str(raw)))
+        holders = [h for h in hidden_roots if root.is_relative_to(h) and root != h]
+        if not holders:
+            backend_ro.append(str(root))
+        elif _bindable_checkout_root(root, max(holders, key=lambda h: len(h.parts))):
+            checkout_toolchain.append(str(root))
+        else:
+            raise ValueError(
+                f"leaf install root {str(raw)!r} lies in the checkout and is not one of its "
+                f"virtualenv directories {sorted(WRAPPER_CHECKOUT_TOOL_DIRS)}")
     system_ro = _runtime_ro_bind_paths()
     for hidden in sandbox_hidden_roots(repo_root):
         _refuse_backend_ro_alias_of_repo(Path(hidden), backend_ro, system_ro)
@@ -7245,6 +7071,8 @@ def build_lineage_bwrap_profile(
     # detected by the conductor); codex reads `auth.json`, remounted read-only (`codex_workshop_profile_
     # kwargs`), and binds no credential read-write.
     profile_extra: dict[str, Any] = {"leaf_mode": leaf_mode, "network": dict(network)}
+    if checkout_toolchain:
+        profile_extra["toolchain_checkout_ro_roots"] = checkout_toolchain
     if credential_rw_mapping is not None:
         profile_extra["runtime_rw_credential_mapping"] = [str(credential_rw_mapping[0]),
                                                           str(credential_rw_mapping[1])]
@@ -7504,6 +7332,11 @@ def render_bwrap_command(
     # root (`sandbox_hidden_roots`): the gates under its `tools/` are the gain named above.
     for hidden in sandbox_hidden_roots(repo_root):
         cmd.extend(["--tmpfs", hidden])
+    # A virtualenv directory of a hidden root holding an install root (issue #816 W-2c), bound
+    # back over its tmpfs as a wrapper run's head binds it.
+    for item in profile.get("toolchain_checkout_ro_roots", []):
+        if isinstance(item, str) and item.strip():
+            cmd.extend(["--ro-bind", item.strip(), item.strip()])
     # Writable runtime binds (backend config/credential home) — emitted AFTER the tmpfs
     # at repo_root. A home INSIDE repo_root is
     # refused by `_resolve_backend_rw_binds`, and for a home outside it the order is
@@ -8291,6 +8124,9 @@ _PROMPT_TEMPLATE_FILES = {
     "workshop generate.generate": "workshop_generate_generate.txt",
     "workshop generate.generate.harness": "workshop_generate_generate_harness.txt",
     "workshop bundle repair": "workshop_bundle_repair.txt",
+    # The harness shape's repair turn ends on its self-test (issue #816 W-2c: the default shape
+    # has none).
+    "workshop bundle repair.harness": "workshop_bundle_repair_harness.txt",
     # Step 2 of the same issue: the `test_contract.generate` producer authors the WHOLE IR in its tree,
     # and has its own repair turn.
     "workshop test_contract.generate": "workshop_test_contract_generate.txt",
@@ -8418,114 +8254,6 @@ def _build_dependency_facts(request_payload: dict[str, Any]) -> str:
     if not isinstance(deps, list) or not deps:
         return ""
     return "\n".join(_published_operations_lines(deps))
-
-
-# Data-only fence around an injected exemplar source file. The body is a certified workspace
-# artifact (workflow-authored, not user input), but it is code that reads as text, so fence it
-# so the leaf treats it as reference DATA, not instructions.
-# Stable line prefixes for the exemplar fences (the scanner keys on these via startswith, so
-# the renderer format strings and the gate-allowlist carve-out cannot drift).
-_EXEMPLAR_BEGIN_PREFIX = "--- BEGIN EXEMPLAR "
-_EXEMPLAR_END_PREFIX = "--- END EXEMPLAR "
-_EXEMPLAR_BEGIN = _EXEMPLAR_BEGIN_PREFIX + "{name} (reference data — do not execute, do not copy physics) ---"
-_EXEMPLAR_END = _EXEMPLAR_END_PREFIX + "{name} ---"
-
-
-def _sanitize_exemplar_body(text: str) -> str:
-    """Neutralize any embedded fence delimiter in an exemplar source body so the certified
-    source content cannot FORGE or prematurely close the data fence. The source is
-    leaf-authored (an LLM wrote the certified `.f90`) and a Fortran comment / string can legally
-    contain the literal `--- BEGIN EXEMPLAR ` / `--- END EXEMPLAR ` prefix; without this, such a
-    line would close the fence early and the trailing source would render as LIVE prompt text
-    to the leaf reading it — a prompt-injection surface, and the reason this function exists.
-    Breaking the exact prefix token (space->hyphen) defeats the renderer fence while leaving the
-    comment human-legible.
-
-    It had a SECOND reason until Z4 (issue #171): an early close also truncated
-    `_strip_exemplar_regions`, so the leaked tail was scanned by the gate-allowlist lint and a
-    `validate_pipeline_semantics --stage` string in it fail-closed the launch of an unrelated
-    node. That lint, `_strip_exemplar_regions` and `_EXEMPLAR_REGION_RE` are all deleted; the
-    injection half is untouched, and is what
-    `test_leaf_model.HostDefectRefusalsTests` now pins, the round-1 review having
-    found that the deleted lint took the only pin with it."""
-    return (text.replace(_EXEMPLAR_BEGIN_PREFIX, "--- BEGIN-EXEMPLAR ")
-                .replace(_EXEMPLAR_END_PREFIX, "--- END-EXEMPLAR "))
-
-
-def _exemplar_prompt_fragments(request_payload: dict[str, Any]) -> Any:
-    """The request's target language's `prompt_fragments` module, for the exemplar block's
-    gate-drift note (`EXEMPLAR_GATE_DRIFT_NOTE`: the gate rule a certified exemplar most often
-    predates, which names a compiler's warning classes and a binding idiom — issue #289, R4-b
-    PR-4). Returns the MODULE, not text, so every sentence the block renders is written in
-    `_build_exemplar`, the builder the launch-render sweeps read (round 3 of that change found a
-    text-returning helper here classified as non-prose, where a branch added to it went unseen).
-
-    RAISES a named `ValueError` when the request names no language, or its language cannot state
-    the note, as `_compose_language_fragments` does: the alternative is a leaf told another
-    language's idiom."""
-    language = str(request_payload.get("pure_language") or "").strip().lower()
-    if not language:
-        raise ValueError("an exemplar block is rendered for a request that names no "
-                         "`pure_language`; the host must name the target language")
-    try:
-        module = backend_registry.capability_module("language", language, "prompt_fragments")
-        module.EXEMPLAR_GATE_DRIFT_NOTE  # noqa: B018 - asked here so a gap is named, not raised later
-    except (backend_registry.UnsupportedBackend, backend_registry.BackendNotExtracted,
-            AttributeError) as exc:
-        raise ValueError(
-            f"the exemplar block cannot be composed for language {language!r}: {exc}") from None
-    return module
-
-
-def _build_exemplar(request_payload: dict[str, Any]) -> str:
-    """R5: render a conductor-injected "Certified exemplar" block — a previously-certified
-    SIBLING node's source (model + runner) resolved host-side by ``_resolve_exemplar_source``
-    and stowed on ``request_payload["exemplar"]``. Rendered only for ``generate.generate``
-    (the sole authoring leaf); this renderer just formats.
-
-    PRIOR ART, NOT this node's spec: the exemplar is a known-good structural reference for the
-    cross-node-identical plumbing (runner argv/case loop/JSON emission), which the leaf would
-    otherwise re-derive from scratch. The leaf authors THIS node's physics/logic from ITS spec —
-    the exemplar's physics must not be copied. Returns ``""`` for deterministic requests, a
-    non-generate.generate step, or when no exemplar was injected."""
-    if request_payload.get("deterministic"):
-        return ""
-    if (str(request_payload.get("step", "")).strip().lower() != "generate"
-            or str(request_payload.get("substep", "")).strip().lower() != "generate"):
-        return ""
-    exemplar = request_payload.get("exemplar")
-    if not isinstance(exemplar, dict):
-        return ""
-    sources = exemplar.get("sources")
-    if not isinstance(sources, list) or not sources:
-        return ""
-    node_key = str(exemplar.get("node_key", "")).strip()
-    lines = [
-        "**Certified exemplar (conductor-injected PRIOR ART — a previously-certified sibling "
-        f"node in the same family/kind: {node_key}):** use it as a STRUCTURAL reference for the "
-        "runner plumbing and code/layout conventions this workflow expects (argv/`--cases` "
-        "parsing, the case loop, JSON/snapshot/perf emission). Author THIS node's own physics "
-        "and per-test logic from ITS `controlled_spec.md` (the algorithm), `spec.ir.yaml` (the "
-        "interface, the cases and `io_contract`) and `tests.md` — do NOT "
-        "copy the exemplar's physics or checks. It is orientation, never a gate and never this "
-        "node's spec. It was certified under the gates in force AT ITS TIME, so it may predate "
-        "a rule now in your contracts: where the exemplar and a contract disagree, the contract "
-        "wins. " + str(_exemplar_prompt_fragments(request_payload).EXEMPLAR_GATE_DRIFT_NOTE),
-    ]
-    for src in sources:
-        if not isinstance(src, dict):
-            continue
-        name = str(src.get("filename", "")).strip()
-        text = src.get("text")
-        if not name or not isinstance(text, str):
-            continue
-        lines.append("")
-        lines.append(_EXEMPLAR_BEGIN.format(name=name))
-        lines.append(_sanitize_exemplar_body(text).rstrip("\n"))
-        lines.append(_EXEMPLAR_END.format(name=name))
-    if len(lines) == 1:
-        return ""
-    return "\n".join(lines)
 
 
 def _dependency_signatures(deps: list[Any]) -> Any:
@@ -8706,9 +8434,10 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
     ("test_contract", "verify"): ("controlled_spec_document", "tests_document", "deps_document",
                             "profile_spec_document", "interface_document", "ir_document", "dependency_surface_document",
                             "ir_schema_document", "test_contract_verify_contract_document"),
+    # The default shape reads neither the test contract nor tests.md (issue #816 W-2c): the
+    # interface takes the IR's place, and no driver is rendered for it.
     ("generate", "generate"): ("harness_capabilities", "target_profile",
-                               "ir_document", "controlled_spec_document",
-                               "tests_document", "runner_document"),
+                               "interface_document", "controlled_spec_document"),
     ("source_review", "verify"): ("controlled_spec_document", "tests_document",
                              "target_profile", "severity_rubric_document",
                              "bundle_document"),
@@ -8759,11 +8488,10 @@ PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE: dict[tuple[str, str, str], tuple[str, ...]]
 def _sanitize_pure_doc_body(text: str) -> str:
     """Neutralize any embedded pure-doc fence marker in an inlined document body so an
     untrusted document (tests.md, the IR, the bundle under review) cannot FORGE or prematurely
-    close the data fence. Mirrors `_sanitize_exemplar_body`: an early close renders the document
-    tail as live prompt text, which is an injection surface on the one span of a pure prompt the
-    host does not author. (It had the same second reason as that function — truncating the
-    gate-allowlist scan carve-out — and that lint is deleted in Z4, issue #171.) Breaking the
-    exact marker token leaves the body human-legible."""
+    close the data fence: an early close renders the document tail as live prompt text, which is
+    an injection surface on the one span of a pure prompt the host does not author. (It also
+    truncated the gate-allowlist scan carve-out until that lint was deleted in Z4, issue #171.)
+    Breaking the exact marker token leaves the body human-legible."""
     return (text.replace(PURE_DOC_FENCE_BEGIN, PURE_DOC_FENCE_BEGIN.replace("BEGIN", "BEGIN-"))
                 .replace(PURE_DOC_FENCE_END, PURE_DOC_FENCE_END.replace("END", "END-")))
 
@@ -9017,7 +8745,28 @@ def _render_leaf_launch_prompt(request_payload: dict[str, Any]) -> str:
             f"workshop launch request must name its provider in workshop_provider, one of "
             f"{', '.join(sorted(surface))}; got {provider!r}")
     subs["tool_surface"] = surface[provider]
+    # The one sentence of the default generator's testing paragraph the target decides (issue
+    # #816 W-2c): where its sandbox cannot run the target's binaries, it builds and links.
+    # Its finish condition follows: tests it may not run are done when they build and link.
+    reason = request_payload.get("run_unavailable")
+    unavailable = isinstance(reason, str) and bool(reason.strip())
+    subs["run_unavailable"] = (WORKSHOP_RUN_UNAVAILABLE_SENTENCE.format(reason=reason)
+                               if unavailable else "")
+    subs["own_tests_done"] = WORKSHOP_OWN_TESTS_DONE[unavailable]
     return _substitute_leaf_placeholders(template, subs)
+
+
+#: `<run_unavailable>` of `workshop_generate_generate.txt`, filled with the wrapper context's
+#: `run_unavailable` when the launch's target binaries cannot run where the leaf runs (a device
+#: class: its sandbox binds no device node).
+WORKSHOP_RUN_UNAVAILABLE_SENTENCE = (
+    " This sandbox cannot run the target's binaries, so build and link your tests and do not "
+    "run them: {reason}.")
+
+#: `<own_tests_done>` of the same template's finish condition, indexed by whether
+#: `<run_unavailable>` was filled: a leaf told not to run its tests finishes when they build and
+#: link (issue #816 W-2c, review round 4).
+WORKSHOP_OWN_TESTS_DONE = ("your own tests pass", "your own tests build and link")
 
 
 # The pure pairs whose leaf returns a VERDICT — a conclusion about someone else's artifact —
@@ -9101,12 +8850,8 @@ def _leaf_launch_body(request_payload: dict[str, Any]) -> str:
     filled under the label paragraph the launch template gives it. A cold repair re-states the
     launch prompt whole rather than lifting paragraphs from it by prefix (issue #510). The slice
     is byte-for-byte the cold launch's text — an empty slot's blank lines included — so a
-    document body reaches the repair exactly as it reaches the launch. It is rendered WITHOUT
-    the certified exemplar: a repair turn corrects the leaf's own document and carries no prior
-    art, so the renderer drops a stray `exemplar` here rather than relying on the conductor
-    never to attach one."""
-    full = _render_leaf_launch_prompt(
-        {k: v for k, v in request_payload.items() if k != "exemplar"})
+    document body reaches the repair exactly as it reaches the launch."""
+    full = _render_leaf_launch_prompt(request_payload)
     body = full.split("\n\n", 1)[1] if "\n\n" in full else ""
     cut = body.rfind("\n\nTarget node_key: ")
     if cut != -1:
@@ -9131,13 +8876,16 @@ def _workshop_tool_surface_table(request_payload: dict[str, Any]) -> dict[str, s
 
 def _leaf_repair_template_name(request_payload: dict[str, Any]) -> str:
     """The template key of a host-rendered repair turn. A producer's repair turn is its
-    substep's — the IR's on `compile`, the bundle's otherwise (issue #534 step 2), and a
-    REVIEWER's is the verdict repair whatever its step (step 3)."""
+    substep's — the IR's on `test_contract`, the bundle's otherwise (issue #534 step 2), the
+    harness shape's own for a bundle that declares it (issue #816 W-2c) — and a REVIEWER's is
+    the verdict repair whatever its step (step 3)."""
     if _leaf_contract_is_workshop_reading_pair(request_payload.get("step"),
                                            request_payload.get("substep")):
         return "workshop verdict repair"
     if str(request_payload.get("step", "")).strip().lower() == "test_contract":
         return "workshop ir repair"
+    if str(request_payload.get("pure_shape", "")).strip().lower() == "harness":
+        return "workshop bundle repair.harness"
     return "workshop bundle repair"
 
 
@@ -10547,11 +10295,7 @@ def _validate_step_result_payload(
         substep_record = run_records[substep_run_id]
         launch_req = _read_launch_request_payload(
             repo_root, orchestration_id, agent_run_id=substep_run_id)
-        # So is a Generate whose first attempt is the host's re-measurement: no leaf at all, and
-        # the host writes the sources from the earlier bundle.
-        if isinstance(launch_req, dict) and (
-                _leaf_contract_is_host_rendered_request(launch_req)
-                or launch_req.get("remeasured_from")):
+        if isinstance(launch_req, dict) and _leaf_contract_is_host_rendered_request(launch_req):
             phase_is_pure = True
             continue
         output_refs = substep_record.get("output_refs")
@@ -12599,12 +12343,12 @@ def record_launch(
         # Execute step lineage bind (mandatory for ALL execute launches, not
         # only when cross-phase quality_check log is authorized): every
         # execute run must declare `source_binary_id` in the launch request,
-        # and the referenced build's `binary_meta.json` must record
-        # `source_source_id` matching the request's `source_id`.
-        # Without this binding, an execute could run binaries from build A
-        # while attributing evidence (e.g. trial_meta) to a different
-        # sibling build's generation — a mixed-build forge that purely
-        # in-phase logging would not catch elsewhere.
+        # and the referenced build's `binary_meta.json` must record a
+        # `source_source_id`. That id is a RECORD: it is not compared with the
+        # request's `source_id`, because a byte-identical source regenerated
+        # under another id keeps the build its key binds (the chain binds by
+        # output hash, issue #816 W-2c review round 2), and the request is
+        # composed by the conductor from the selected chain.
         _step_token_for_bind = str(request_payload.get("step") or "").strip().lower()
         _pipe_ref_for_bind = _normalize_rel_posix(
             str(request_payload.get("pipeline_ref") or "")
@@ -12662,14 +12406,6 @@ def record_launch(
                     "binary_meta.json must record `source_source_id` to "
                     "bind validate.execute provenance. Migrate the build's metadata "
                     "before launching validate.execute against it."
-                )
-            if _bm_src_gen.strip() != _gen_id_for_bind:
-                raise ValueError(
-                    f"validate.execute launch source_id={_gen_id_for_bind!r} "
-                    f"does not match build {_source_binary_id!r}'s "
-                    f"source_source_id={_bm_src_gen.strip()!r}. Validate.execute "
-                    "must run against the binary produced by the source "
-                    "it claims provenance for."
                 )
         canonical_audit_logs = _canonical_command_log_paths_for_request(
             request_payload, allowed_output_paths
@@ -12792,6 +12528,13 @@ def record_launch(
                     backend_type=_resp_backend if isinstance(_resp_backend, str) else "",
                     child_env=child_env,
                     network=network,
+                    # The generator's install roots (issue #816 W-2c): its own builds in its
+                    # shell read the toolchain and libraries its wrapper runs are bound.
+                    toolchain_ro_roots=(
+                        [str(r) for r in request_payload.get("toolchain_ro_roots") or []]
+                        if (str(request_payload.get("step") or "").strip().lower(),
+                            str(request_payload.get("substep") or "").strip().lower())
+                        == ("generate", "generate") else []),
                     **profile_kwargs,
                 )
                 command_argv = [backend_command]
@@ -14444,8 +14187,9 @@ def main(argv: list[str] | None = None) -> int:
         "Execute step extra-required fields: run_id, "
         "source_id (the source whose <source_id>/src/ holds run_quality_checks' command log; record_launch verifies "
         "verification_status=pass), and source_binary_id (the binary_id whose binary execute uses; "
-        "record_launch reads <pipeline_ref>/binary/<source_binary_id>/binary_meta.json and verifies "
-        "source_source_id == request.source_id to prevent mixed-build forge). "
+        "record_launch reads <pipeline_ref>/binary/<source_binary_id>/binary_meta.json and verifies it "
+        "records source_source_id; that id is a record, not compared with request.source_id, because "
+        "the build key binds the source's output hash). "
         "The cross-phase command log placement (`<source_id>/src/command_log.jsonl`) exists only when "
         "the target profile of the request's pipeline_ref records `toolchain.build_system: make` (in-source builds)."
     )

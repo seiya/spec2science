@@ -189,18 +189,32 @@ class LineagePaths:
             os.chmod(directory, 0o700)
 
 
+#: The tree directory the host places a `generate.generate` lineage's dependency artifacts in
+#: (issue #816 W-2c): the closure's objects and module files, compiled by the host when the
+#: lineage's tree has none (`workshop_wrapper.place_dependency_artifacts`).
+DEPENDENCY_ARTIFACTS_DIR = "deps"
+
+
 def reserved_tree_names(seed_names: Iterable[str], control_file_basename: str | None,
-                        outputs: Iterable[str] = (BUNDLE_MANIFEST_NAME,)) -> frozenset[str]:
+                        outputs: Iterable[str] = (BUNDLE_MANIFEST_NAME,),
+                        directories: Iterable[str] = ()) -> frozenset[str]:
     """The tree paths a bundle may not name as one of its files: every seed, the derived
-    control file (a lineage that derives one) and the producer's own output files (`bundle.yaml`;
-    `spec.ir.yaml` and `compile_fail.json` on an IR lineage). A bundle naming one is refused at
-    `derive` and at the snapshot alike, because the host — or the assembly — reads what these
-    names hold as something other than a bundle file."""
+    control file (a lineage that derives one), the producer's own output files (`bundle.yaml`;
+    `spec.ir.yaml` and `compile_fail.json` on an IR lineage) and every path under a host-placed
+    `directories` entry, which is reserved as `<name>/` (`is_reserved`). A bundle naming one is
+    refused at `derive` and at the snapshot alike, because the host — or the assembly — reads
+    what these names hold as something other than a bundle file."""
     names = {str(n) for n in seed_names}
     if control_file_basename:
         names.add(str(control_file_basename))
     names.update(str(n) for n in outputs)
+    names.update(f"{d}/" for d in directories)
     return frozenset(names)
+
+
+def is_reserved(path: str, reserved: Iterable[str]) -> bool:
+    """Whether the tree path `path` is a reserved name or lies under a reserved `<name>/`."""
+    return any(path == r or (r.endswith("/") and path.startswith(r)) for r in reserved)
 
 
 def plain_relative_path(name: str) -> PurePosixPath | None:
@@ -520,7 +534,7 @@ def _assemble(root: Path, reserved_set: frozenset[str]) -> dict[str, Any] | Asse
                 f"{where}: logical_path {logical!r} must be a relative path with no empty, "
                 "'.' or '..' segment")
             continue
-        if logical in reserved_set:
+        if is_reserved(logical, reserved_set):
             findings.append(
                 f"{where}: logical_path {logical!r} names a host-placed tree file; a bundle "
                 "file needs a name of its own")
@@ -725,7 +739,7 @@ def snapshot_tree(paths: LineagePaths, host_placed: Iterable[str]) -> dict[str, 
         shutil.rmtree(paths.snapshot)
     paths.snapshot.mkdir(parents=True)
     files, links = _walk_tree_files(paths.tree)
-    kept = [rel for rel in files if rel.as_posix() not in skip]
+    kept = [rel for rel in files if not is_reserved(rel.as_posix(), skip)]
     copied, unreadable = _copy_files(paths.tree, paths.snapshot, kept)
     return {"copied": copied, "links_refused": links, "unreadable": unreadable}
 
@@ -739,6 +753,6 @@ def seed_from_snapshot(new_paths: LineagePaths, old_paths: LineagePaths,
     skip = {str(n) for n in host_placed} - {BUNDLE_MANIFEST_NAME}
     files, _links = _walk_tree_files(old_paths.snapshot)
     kept = [rel for rel in files
-            if rel.as_posix() not in skip and not (new_paths.tree / rel).exists()]
+            if not is_reserved(rel.as_posix(), skip) and not (new_paths.tree / rel).exists()]
     copied, _refused = _copy_files(old_paths.snapshot, new_paths.tree, kept)
     return copied

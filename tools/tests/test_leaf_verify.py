@@ -754,6 +754,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         # (`_ensure_fresh_producer_id`): a new source directory.
         refs = wc.NodeRefs(target_id=refs.target_id, node_key=refs.node_key,
                            spec_path=refs.spec_path, ir_id=refs.ir_id,
+                           interface_id=refs.interface_id,
                            pipeline_id=refs.pipeline_id, source_id=refs.source_id + "_reopen")
         (repo / refs.source_dir() / "src").mkdir(parents=True)
         # The producer repair turn, on the producer's fake: one valid bundle answers it.

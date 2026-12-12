@@ -1,0 +1,911 @@
+schema_version: '1.0'
+case:
+  test_case_set:
+  - case_id: l0_numeric_roundtrip_pass
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+      initial:
+        x_in:
+        - -1.5
+        - 1.0e-30
+        - 1.0e+30
+  - case_id: l0_array_emit_pass
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+      initial:
+        a1:
+        - 1
+        - 2
+        a2:
+        - - 1
+          - 2
+        - - 3
+          - 4
+        a3:
+        - - - 1
+            - 2
+          - - 3
+            - 4
+        - - - 5
+            - 6
+          - - 7
+            - 8
+        a4:
+        - - - - 1
+              - 2
+            - - 3
+              - 4
+          - - - 5
+              - 6
+            - - 7
+              - 8
+        - - - - 9
+              - 10
+            - - 11
+              - 12
+          - - - 13
+              - 14
+            - - 15
+              - 16
+  - case_id: l0_case_fanout_pass
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+  - case_id: l0_perf_derived_pass
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+  - case_id: l0_missing_cases_xfail
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+  - case_id: l0_read_case_roundtrip_pass
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+      initial:
+        rc_real: 0.30000000000000004
+        rc_whole: 2
+        rc_int: -12
+        rc_true: true
+        rc_false: false
+        rc_empty: []
+        rc_empty2:
+        - []
+        - []
+        rc_r1:
+        - -1.5
+        - 1.0e-30
+        - 1.0e+30
+        rc_r2:
+        - - 1
+          - 2
+          - 3
+        - - 4
+          - 5
+          - 6
+        rc_r3:
+        - - - 1
+            - 2
+            - 3
+          - - 4
+            - 5
+            - 6
+        - - - 7
+            - 8
+            - 9
+          - - 10
+            - 11
+            - 12
+        rc_r4:
+        - - - - 1
+              - 2
+              - 3
+            - - 4
+              - 5
+              - 6
+          - - - 7
+              - 8
+              - 9
+            - - 10
+              - 11
+              - 12
+        - - - - 13
+              - 14
+              - 15
+            - - 16
+              - 17
+              - 18
+          - - - 19
+              - 20
+              - 21
+            - - 22
+              - 23
+              - 24
+  - case_id: l0_read_case_second_pass
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+      initial:
+        rc_real: -0.7
+        rc_r1:
+        - 2.5
+        - -3.25
+        - 0.125
+  - case_id: l0_missing_case_file_xfail
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+  - case_id: l0_capture_groups_pass
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+      initial:
+        g_n: 9
+        g_every_a: 2
+        g_every_b: 3
+        g_every_p: 4
+        g_dt: 0.25
+        g_s: 0.5
+        g_r1:
+        - -1.5
+        - 2.0
+        - 4.25
+        g_r2:
+        - - 0.5
+          - 1.0
+          - 1.5
+        - - 2.0
+          - 2.5
+          - 3.0
+        g_r3:
+        - - - 1
+            - 2
+            - 3
+            - 4
+          - - 5
+            - 6
+            - 7
+            - 8
+          - - 9
+            - 10
+            - 11
+            - 12
+        - - - 13
+            - 14
+            - 15
+            - 16
+          - - 17
+            - 18
+            - 19
+            - 20
+          - - 21
+            - 22
+            - 23
+            - 24
+        g_r4:
+        - - - - 1
+              - 2
+              - 3
+              - 4
+              - 5
+            - - 6
+              - 7
+              - 8
+              - 9
+              - 10
+            - - 11
+              - 12
+              - 13
+              - 14
+              - 15
+            - - 16
+              - 17
+              - 18
+              - 19
+              - 20
+          - - - 21
+              - 22
+              - 23
+              - 24
+              - 25
+            - - 26
+              - 27
+              - 28
+              - 29
+              - 30
+            - - 31
+              - 32
+              - 33
+              - 34
+              - 35
+            - - 36
+              - 37
+              - 38
+              - 39
+              - 40
+          - - - 41
+              - 42
+              - 43
+              - 44
+              - 45
+            - - 46
+              - 47
+              - 48
+              - 49
+              - 50
+            - - 51
+              - 52
+              - 53
+              - 54
+              - 55
+            - - 56
+              - 57
+              - 58
+              - 59
+              - 60
+        - - - - 61
+              - 62
+              - 63
+              - 64
+              - 65
+            - - 66
+              - 67
+              - 68
+              - 69
+              - 70
+            - - 71
+              - 72
+              - 73
+              - 74
+              - 75
+            - - 76
+              - 77
+              - 78
+              - 79
+              - 80
+          - - - 81
+              - 82
+              - 83
+              - 84
+              - 85
+            - - 86
+              - 87
+              - 88
+              - 89
+              - 90
+            - - 91
+              - 92
+              - 93
+              - 94
+              - 95
+            - - 96
+              - 97
+              - 98
+              - 99
+              - 100
+          - - - 101
+              - 102
+              - 103
+              - 104
+              - 105
+            - - 106
+              - 107
+              - 108
+              - 109
+              - 110
+            - - 111
+              - 112
+              - 113
+              - 114
+              - 115
+            - - 116
+              - 117
+              - 118
+              - 119
+              - 120
+      expected:
+        steps_all:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+        - 7
+        - 8
+        - 9
+        steps_a:
+        - 2
+        - 4
+        - 6
+        - 8
+        g_s_a:
+        - 2.5
+        - 4.5
+        - 6.5
+        - 8.5
+        g_r1_a:
+        - - 0.5
+          - 4.0
+          - 6.25
+        - - 2.5
+          - 6.0
+          - 8.25
+        - - 4.5
+          - 8.0
+          - 10.25
+        - - 6.5
+          - 10.0
+          - 12.25
+        g_r2_a:
+        - - - 2.5
+            - 3.0
+            - 3.5
+          - - 4.0
+            - 4.5
+            - 5.0
+        - - - 4.5
+            - 5.0
+            - 5.5
+          - - 6.0
+            - 6.5
+            - 7.0
+        - - - 6.5
+            - 7.0
+            - 7.5
+          - - 8.0
+            - 8.5
+            - 9.0
+        - - - 8.5
+            - 9.0
+            - 9.5
+          - - 10.0
+            - 10.5
+            - 11.0
+        steps_b:
+        - 3
+        - 6
+        - 9
+        g_r3_b:
+        - - - - 4
+              - 5
+              - 6
+              - 7
+            - - 8
+              - 9
+              - 10
+              - 11
+            - - 12
+              - 13
+              - 14
+              - 15
+          - - - 16
+              - 17
+              - 18
+              - 19
+            - - 20
+              - 21
+              - 22
+              - 23
+            - - 24
+              - 25
+              - 26
+              - 27
+        - - - - 7
+              - 8
+              - 9
+              - 10
+            - - 11
+              - 12
+              - 13
+              - 14
+            - - 15
+              - 16
+              - 17
+              - 18
+          - - - 19
+              - 20
+              - 21
+              - 22
+            - - 23
+              - 24
+              - 25
+              - 26
+            - - 27
+              - 28
+              - 29
+              - 30
+        - - - - 10
+              - 11
+              - 12
+              - 13
+            - - 14
+              - 15
+              - 16
+              - 17
+            - - 18
+              - 19
+              - 20
+              - 21
+          - - - 22
+              - 23
+              - 24
+              - 25
+            - - 26
+              - 27
+              - 28
+              - 29
+            - - 30
+              - 31
+              - 32
+              - 33
+        steps_p:
+        - 4
+        - 8
+        g_s_p:
+        - 4.5
+        - 8.5
+        g_r1_p:
+        - - 2.5
+          - 6.0
+          - 8.25
+        - - 6.5
+          - 10.0
+          - 12.25
+        g_r2_p:
+        - - - 4.5
+            - 5.0
+            - 5.5
+          - - 6.0
+            - 6.5
+            - 7.0
+        - - - 8.5
+            - 9.0
+            - 9.5
+          - - 10.0
+            - 10.5
+            - 11.0
+        g_r3_p:
+        - - - - 5
+              - 6
+              - 7
+              - 8
+            - - 9
+              - 10
+              - 11
+              - 12
+            - - 13
+              - 14
+              - 15
+              - 16
+          - - - 17
+              - 18
+              - 19
+              - 20
+            - - 21
+              - 22
+              - 23
+              - 24
+            - - 25
+              - 26
+              - 27
+              - 28
+        - - - - 9
+              - 10
+              - 11
+              - 12
+            - - 13
+              - 14
+              - 15
+              - 16
+            - - 17
+              - 18
+              - 19
+              - 20
+          - - - 21
+              - 22
+              - 23
+              - 24
+            - - 25
+              - 26
+              - 27
+              - 28
+            - - 29
+              - 30
+              - 31
+              - 32
+        g_a:
+        - 1.5
+        - 2.5
+        - 3.5
+        - 4.5
+        - 5.5
+        - 6.5
+        - 7.5
+        - 8.5
+        - 9.5
+        g_series_long:
+        - -2.5
+        - -3.5
+        - -4.5
+        - -5.5
+        - -6.5
+        - -7.5
+        - -8.5
+        - -9.5
+        - -10.5
+  - case_id: l0_capture_large_pass
+    inputs:
+      test_profile_id: harness_fortran_cpu_netcdf_l0
+      test_profile_version: 0.2.0
+io_contract:
+  raw_requirements:
+    required_evidence:
+    - artifact: state_snapshots
+      required: true
+      schema:
+        variables:
+        - name: x_out
+          shape_expr: '[3]'
+        - name: a1
+          shape_expr: '[2]'
+        - name: a2
+          shape_expr: '[2,2]'
+        - name: a3
+          shape_expr: '[2,2,2]'
+        - name: a4
+          shape_expr: '[2,2,2,2]'
+        - name: case_index
+          shape_expr: scalar
+        - name: throughput_cells_per_sec
+          shape_expr: scalar
+        - name: cells_updated
+          shape_expr: scalar
+        - name: walltime_sec
+          shape_expr: scalar
+        - name: rc_real
+          shape_expr: scalar
+        - name: rc_whole
+          shape_expr: scalar
+        - name: rc_int
+          shape_expr: scalar
+        - name: rc_true
+          shape_expr: scalar
+        - name: rc_false
+          shape_expr: scalar
+        - name: rc_empty_read
+          shape_expr: scalar
+        - name: rc_e2
+          shape_expr: scalar
+        - name: rc_e3
+          shape_expr: scalar
+        - name: rc_e4
+          shape_expr: scalar
+        - name: rc_r1
+          shape_expr: '[3]'
+        - name: rc_r2
+          shape_expr: '[2,3]'
+        - name: rc_r3
+          shape_expr: '[2,2,3]'
+        - name: rc_r4
+          shape_expr: '[2,2,2,3]'
+        - name: read_refused
+          shape_expr: scalar
+        - name: guard_fired
+          shape_expr: scalar
+        - name: g_s
+          shape_expr: scalar
+        - name: g_r1
+          shape_expr: '[3]'
+        - name: g_r2
+          shape_expr: '[2,3]'
+        - name: g_r3
+          shape_expr: '[2,3,4]'
+        - name: g_r4
+          shape_expr: '[2,3,4,5]'
+        - name: g_never
+          shape_expr: '[2]'
+        - name: g_z1
+          shape_expr: '[0]'
+        - name: g_z2
+          shape_expr: '[3,0]'
+        - name: big
+          shape_expr: '[512,512]'
+        time_variable: t
+        time_shape_expr: scalar
+    - artifact: state_history
+      required: true
+    - artifact: restart_points
+      required: true
+    - artifact: step_series
+      required: true
+      names:
+      - step
+      - g_a
+      - g_series_long
+  tests:
+  - test_id: l0_numeric_roundtrip_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_numeric_roundtrip_pass
+    quantities:
+    - numeric_roundtrip
+  - test_id: l0_array_emit_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_array_emit_pass
+    quantities:
+    - array_emit
+  - test_id: l0_case_fanout_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_case_fanout_pass
+    quantities:
+    - case_fanout
+  - test_id: l0_perf_derived_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_perf_derived_pass
+    quantities:
+    - perf_derived
+  - test_id: l0_missing_cases_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_missing_cases_xfail
+    quantities:
+    - input_guard
+  - test_id: l0_read_case_roundtrip_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_read_case_roundtrip_pass
+    quantities:
+    - read_case_roundtrip
+  - test_id: l0_read_case_second_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_read_case_second_pass
+    quantities:
+    - read_case_second
+  - test_id: l0_missing_case_file_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_missing_case_file_xfail
+    quantities:
+    - read_case_guard
+  - test_id: l0_capture_groups_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_capture_groups_pass
+    quantities:
+    - capture_groups
+  - test_id: l0_capture_large_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_capture_large_pass
+    quantities:
+    - capture_large
+  predicates:
+  - test_id: l0_numeric_roundtrip_pass
+    quantity: numeric_roundtrip
+    target_cases:
+    - l0_numeric_roundtrip_pass
+    per_case: true
+    expr: maxabs(final.x_out - inputs.initial.x_in)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_array_emit_pass
+    quantity: array_emit
+    target_cases:
+    - l0_array_emit_pass
+    per_case: true
+    expr: max(maxabs(final.a1 - inputs.initial.a1), maxabs(final.a2 - inputs.initial.a2),
+      maxabs(final.a3 - inputs.initial.a3), maxabs(final.a4 - inputs.initial.a4))
+    op: le
+    value: 1.0e-12
+  - test_id: l0_case_fanout_pass
+    quantity: case_fanout
+    target_cases:
+    - l0_case_fanout_pass
+    per_case: true
+    expr: final.case_index
+    op: ge
+    value: 1.0
+  - test_id: l0_case_fanout_pass
+    quantity: case_fanout
+    target_cases:
+    - l0_case_fanout_pass
+    per_case: true
+    expr: final.case_index
+    op: le
+    value: 10.0
+  - test_id: l0_case_fanout_pass
+    quantity: case_fanout
+    target_cases:
+    - l0_case_fanout_pass
+    per_case: true
+    expr: max(maxabs(history.g_s.step - 2), maxabs(history.g_never.step - 2), maxabs(history.g_s),
+      maxabs(restart_point.step - 2), maxabs(restart_point.g_s), maxabs(series.step
+      - 2), maxabs(series.g_a - 1))
+    op: eq
+    value: 0.0
+  - test_id: l0_perf_derived_pass
+    quantity: perf_derived
+    target_cases:
+    - l0_perf_derived_pass
+    per_case: true
+    expr: abs(final.throughput_cells_per_sec - final.cells_updated / final.walltime_sec)
+      / final.throughput_cells_per_sec
+    op: le
+    value: 1.0e-09
+  - test_id: l0_missing_cases_xfail
+    quantity: input_guard
+    target_cases:
+    - l0_missing_cases_xfail
+    per_case: true
+    expr: final.guard_fired
+    op: eq
+    value: 1.0
+  - test_id: l0_read_case_roundtrip_pass
+    quantity: read_case_roundtrip
+    target_cases:
+    - l0_read_case_roundtrip_pass
+    per_case: true
+    expr: max(abs(final.rc_real - inputs.initial.rc_real), abs(final.rc_whole - inputs.initial.rc_whole),
+      abs(final.rc_int - inputs.initial.rc_int), maxabs(final.rc_r1 - inputs.initial.rc_r1),
+      maxabs(final.rc_r2 - inputs.initial.rc_r2), maxabs(final.rc_r3 - inputs.initial.rc_r3),
+      maxabs(final.rc_r4 - inputs.initial.rc_r4))
+    op: eq
+    value: 0.0
+  - test_id: l0_read_case_roundtrip_pass
+    quantity: read_case_roundtrip
+    target_cases:
+    - l0_read_case_roundtrip_pass
+    per_case: true
+    expr: max(abs(final.rc_e2 - 2.0), abs(final.rc_e3 - 2.0), abs(final.rc_e4 - 2.0))
+    op: eq
+    value: 0.0
+  - test_id: l0_read_case_roundtrip_pass
+    quantity: read_case_roundtrip
+    target_cases:
+    - l0_read_case_roundtrip_pass
+    per_case: true
+    expr: final.rc_true
+    op: eq
+    value: 1.0
+  - test_id: l0_read_case_roundtrip_pass
+    quantity: read_case_roundtrip
+    target_cases:
+    - l0_read_case_roundtrip_pass
+    per_case: true
+    expr: final.rc_false
+    op: eq
+    value: 1.0
+  - test_id: l0_read_case_roundtrip_pass
+    quantity: read_case_roundtrip
+    target_cases:
+    - l0_read_case_roundtrip_pass
+    per_case: true
+    expr: final.rc_empty_read
+    op: eq
+    value: 1.0
+  - test_id: l0_read_case_second_pass
+    quantity: read_case_second
+    target_cases:
+    - l0_read_case_second_pass
+    per_case: true
+    expr: max(abs(final.rc_real - inputs.initial.rc_real), maxabs(final.rc_r1 - inputs.initial.rc_r1))
+    op: eq
+    value: 0.0
+  - test_id: l0_missing_case_file_xfail
+    quantity: read_case_guard
+    target_cases:
+    - l0_missing_case_file_xfail
+    per_case: true
+    expr: final.read_refused
+    op: eq
+    value: 1.0
+  - test_id: l0_capture_groups_pass
+    quantity: capture_groups
+    target_cases:
+    - l0_capture_groups_pass
+    per_case: true
+    expr: max(abs(initial.step), abs(initial.t), abs(initial.g_s - inputs.initial.g_s),
+      maxabs(initial.g_r1 - inputs.initial.g_r1), maxabs(initial.g_r2 - inputs.initial.g_r2),
+      maxabs(initial.g_r3 - inputs.initial.g_r3), maxabs(initial.g_r4 - inputs.initial.g_r4))
+    op: eq
+    value: 0.0
+  - test_id: l0_capture_groups_pass
+    quantity: capture_groups
+    target_cases:
+    - l0_capture_groups_pass
+    per_case: true
+    expr: max(abs(final.step - inputs.initial.g_n), abs(final.t - inputs.initial.g_dt
+      * inputs.initial.g_n), abs(final.g_s - inputs.initial.g_s - inputs.initial.g_n),
+      maxabs(final.g_r1 - inputs.initial.g_r1 - inputs.initial.g_n), maxabs(final.g_r2
+      - inputs.initial.g_r2 - inputs.initial.g_n), maxabs(final.g_r3 - inputs.initial.g_r3
+      - inputs.initial.g_n), maxabs(final.g_r4 - inputs.initial.g_r4 - inputs.initial.g_n))
+    op: eq
+    value: 0.0
+  - test_id: l0_capture_groups_pass
+    quantity: capture_groups
+    target_cases:
+    - l0_capture_groups_pass
+    per_case: true
+    expr: max(maxabs(history.g_s.step - inputs.expected.steps_a), maxabs(history.g_r1.step
+      - inputs.expected.steps_a), maxabs(history.g_r2.step - inputs.expected.steps_a),
+      maxabs(history.g_s.t - inputs.initial.g_dt * history.g_s.step), maxabs(history.g_s
+      - inputs.expected.g_s_a), maxabs(history.g_r1 - inputs.expected.g_r1_a), maxabs(history.g_r2
+      - inputs.expected.g_r2_a), maxabs(history.g_z1.step - inputs.expected.steps_a))
+    op: eq
+    value: 0.0
+  - test_id: l0_capture_groups_pass
+    quantity: capture_groups
+    target_cases:
+    - l0_capture_groups_pass
+    per_case: true
+    expr: max(maxabs(history.g_r3.step - inputs.expected.steps_b), maxabs(history.g_r4.step
+      - inputs.expected.steps_b), maxabs(history.g_r3.t - inputs.initial.g_dt * history.g_r3.step),
+      maxabs(history.g_r3 - inputs.expected.g_r3_b), maxabs(smax(history.g_r4) - history.g_r4.step
+      - max(inputs.initial.g_r4)), maxabs(smin(history.g_r4) - history.g_r4.step -
+      min(inputs.initial.g_r4)), maxabs(ssum(history.g_r4) - 120 * history.g_r4.step
+      - sum(inputs.initial.g_r4)), maxabs(history.g_z2.step - inputs.expected.steps_b))
+    op: eq
+    value: 0.0
+  - test_id: l0_capture_groups_pass
+    quantity: capture_groups
+    target_cases:
+    - l0_capture_groups_pass
+    per_case: true
+    expr: max(maxabs(restart_point.step - inputs.expected.steps_p), maxabs(restart_point.t
+      - inputs.initial.g_dt * restart_point.step), maxabs(restart_point.g_s - inputs.expected.g_s_p),
+      maxabs(restart_point.g_r1 - inputs.expected.g_r1_p), maxabs(restart_point.g_r2
+      - inputs.expected.g_r2_p), maxabs(restart_point.g_r3 - inputs.expected.g_r3_p))
+    op: eq
+    value: 0.0
+  - test_id: l0_capture_groups_pass
+    quantity: capture_groups
+    target_cases:
+    - l0_capture_groups_pass
+    per_case: true
+    expr: max(maxabs(smax(restart_point.g_r4) - restart_point.step - max(inputs.initial.g_r4)),
+      maxabs(smin(restart_point.g_r4) - restart_point.step - min(inputs.initial.g_r4)),
+      maxabs(ssum(restart_point.g_r4) - 120 * restart_point.step - sum(inputs.initial.g_r4)))
+    op: eq
+    value: 0.0
+  - test_id: l0_capture_groups_pass
+    quantity: capture_groups
+    target_cases:
+    - l0_capture_groups_pass
+    per_case: true
+    expr: max(maxabs(series.step - inputs.expected.steps_all), maxabs(series.g_a -
+      inputs.expected.g_a), maxabs(series.g_series_long - inputs.expected.g_series_long),
+      abs(final.g_s - inputs.initial.g_s - inputs.initial.g_n))
+    op: eq
+    value: 0.0
+  - test_id: l0_capture_large_pass
+    quantity: capture_large
+    target_cases:
+    - l0_capture_large_pass
+    per_case: true
+    expr: max(final.big)
+    op: eq
+    value: 768.0
+  - test_id: l0_capture_large_pass
+    quantity: capture_large
+    target_cases:
+    - l0_capture_large_pass
+    per_case: true
+    expr: min(final.big)
+    op: eq
+    value: 1.5
+  - test_id: l0_capture_large_pass
+    quantity: capture_large
+    target_cases:
+    - l0_capture_large_pass
+    per_case: true
+    expr: sum(final.big)
+    op: eq
+    value: 100859904.0

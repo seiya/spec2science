@@ -2508,8 +2508,7 @@ class RegistryConsistencyTests(unittest.TestCase):
         "syntax_promotions": ("SOURCE_SUFFIXES", "PROMOTED_WARNINGS", "compile_order"),
         # `generate_rules_document` (issue #589): the gate guards the `harness` producer is shown
         # are sliced from it (`Conductor._generate_rules_text`, `_gate_guards_section`).
-        "prompt_fragments": ("fragments", "runner_output_document", "generate_rules_document",
-                             "EXEMPLAR_GATE_DRIFT_NOTE"),
+        "prompt_fragments": ("fragments", "runner_output_document", "generate_rules_document"),
         # `physics_harness_uses` (issue #316): what the isolation gate lets a physics source `use`
         # from a harness that runs the program as several ranks. `harness_block_drift` (issue
         # #690): the comparison of a harness's §5.1 with the block, which the operator's

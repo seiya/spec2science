@@ -1262,6 +1262,38 @@ end program shallow_water2d_runner
             )
             self.assertEqual({"run_test_001"}, {e.exec_dir.name for e in scoped})
 
+    def test_a_run_is_read_against_the_ir_its_trial_meta_names(self) -> None:
+        """One pipeline holds the runs of two contracts (issue #816 W-2c: the source of the
+        first is re-used under the second), and its `lineage.json` names the second. Each run
+        is read against the IR its own `trial_meta.json#ir_ref` names; a run that records none
+        (one from before the field) falls back to the lineage (review round 2, Cluster 1)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            node_safe = "problem__shallow_water2d__0.3.0"
+            pipeline_dir = (repo_root / "workspace" / "pipelines" / node_safe / _TARGET_ID
+                            / "shallow-water2d_20260415_001")
+            pipeline_dir.mkdir(parents=True)
+            refs = {}
+            for name, required in (("ir1", True), ("ir2", False)):
+                refs[name] = f"workspace/ir/{node_safe}/shallow-water2d_20260415_{name}"
+                (repo_root / refs[name]).mkdir(parents=True)
+                _write_json(repo_root / refs[name] / "spec.ir.yaml", {"io_contract": {
+                    "raw_requirements": {"required_evidence": [
+                        {"artifact": "state_snapshots", "required": required}]}}})
+            _write_json(pipeline_dir / "lineage.json", {"ir_ref": refs["ir2"]})
+            for run_id, ir_ref, expected in (("run_1", refs["ir1"], {"state_snapshots"}),
+                                             ("run_2", refs["ir2"], set()),
+                                             ("run_0", None, set())):
+                node_dir = pipeline_dir / "runs" / run_id / node_safe
+                node_dir.mkdir(parents=True)
+                _write_json(node_dir / "trial_meta.json",
+                            {"run_id": run_id, **({"ir_ref": ir_ref} if ir_ref else {})})
+                execution = NodeExecution(node_key="problem/shallow_water2d@0.3.0",
+                                          node_dir=node_dir, exec_dir=node_dir.parent,
+                                          pipeline_dir=pipeline_dir)
+                with self.subTest(run=run_id):
+                    self.assertEqual(expected, _required_raw_evidence(repo_root, execution))
+
     def test_required_raw_evidence_set_is_ir_driven_with_no_baseline(self) -> None:
         """The required raw-evidence set is IR-driven and has no baseline.
 
@@ -18874,9 +18906,8 @@ class PureLaunchRecordSweepTest(unittest.TestCase):
                 "allowed_output_paths": [], "pure_language": "fortran",
                 "pure_parallel": "openmp",
                 "pure_context": {"harness_capabilities": "{}", "target_profile": "t",
-                                 "ir_document": "i", "tests_document": "t",
-                                 "controlled_spec_document": "c",
-                                 "runner_document": "r"}}))
+                                 "interface_document": "i",
+                                 "controlled_spec_document": "c"}}))
             (root / "launches" / f"{self._ARID}.prompt.txt").write_text(prompt,
                                                                        encoding="utf-8")
         home = f"/tmp/homes/{self._ORCH}/claude/{self._ARID}"

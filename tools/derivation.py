@@ -22,8 +22,7 @@ each decision):
 * The model that produced an output is NOT in the key: certification is decided by the run,
   not by the author, and keying on the model would re-certify the whole corpus on a
   provider change (`AGENTS.md` §Development premises, no vendor lock-in). It stays a
-  per-attempt record. Advisory inputs — the exemplar above all — are excluded on A1's own
-  rule. The execution environment is recorded (`trial_meta.json#environment`) and not
+  per-attempt record. Advisory inputs are excluded on A1's own rule. The execution environment is recorded (`trial_meta.json#environment`) and not
   keyed, because no verdict predicate depends on it yet.
 * The static documents the host inlines into a pure prompt — the same bytes for every node
   — are a property of the TRANSFORMATION, not of the node: they enter through the version
@@ -74,6 +73,10 @@ from typing import Any, NamedTuple
 #: member of EVERY step's key, so a bump would re-derive each Compile and TestContract, whose
 #: inputs did not change. The keys that must move do: `generate`'s transformation lost its
 #: reader, and `validate` gained the review's output hash.
+#: Not bumped by issue #816 W-2c, which took the IR, tests.md and the closure's sources out of
+#: the generate key (the default shape is keyed by the interface instead) and the
+#: `dependencies` member out of the validate key, for the same reason: the keys that must move
+#: do by their own members and transformations, and Compile and TestContract did not change.
 DERIVATION_KEY_VERSION = 4
 
 #: The version of the eligible-output selection policy (`select_eligible`). v1 = the latest
@@ -93,10 +96,10 @@ SELECTION_POLICY_VERSION = 1
 #: members until `compile-docs-39`, issue #737, which deleted them with the IR section, and the
 #: `impl_defaults` schema was the fourth until R4-a PR-3, issue #284, which deleted it with that
 #: section). Pinned separately from
-#: `LEAF_PROMPT_CONTRACT_VERSION` because a bump of that one has a side effect this one must not
-#: have (it stops `_resolve_exemplar_source` offering earlier-version exemplars — the reason the
-#: prompt drift test refuses to pin these documents; a `--resume` across it is no longer refused,
-#: issue #643); a bump HERE costs exactly one re-derivation of every
+#: `LEAF_PROMPT_CONTRACT_VERSION` because a bump of that one had a side effect this one must not
+#: have (it stopped the certified sibling exemplar, deleted in issue #816 W-2c, offering
+#: earlier-version exemplars — the reason the prompt drift test refuses to pin these documents; a
+#: `--resume` across it is no longer refused, issue #643); a bump HERE costs exactly one re-derivation of every
 #: node's TestContract, and nothing downstream whose IR comes out byte-identical.
 TEST_CONTRACT_INLINED_DOCUMENTS_VERSION = "compile-docs-43"
 
@@ -105,10 +108,14 @@ TEST_CONTRACT_INLINED_DOCUMENTS_VERSION = "compile-docs-43"
 #: functions / files that implement it; an edit there fails that test until a maintainer
 #: either re-pins (behaviour-preserving) or bumps the constant (every key of that phase moves).
 INTERFACE_VERSION = "interface-1"  # `tools/interface_contract.py`: the interface Compile composes
-RENDER_VERSION = "render-23"     # host-rendered driver + build control file (Generate, Build)
+RENDER_VERSION = "render-24"     # host-rendered driver + build control file (Generate, Build)
 BUILD_VERSION = "build-7"        # build-runtime library `compile_project` + the in-process build
 EXECUTE_VERSION = "execute-29"   # `run_program` / `run_quality_checks` + the in-process execute + private_verify
 VERDICT_VERSION = "verdict-25"   # `tools/verdict_evaluator.py` + `tools/primary_evidence.py` + the derived-artifact author
+#: The default-shape Generate (issue #816 W-2c): the generator that reads neither the test
+#: contract nor tests.md, its three wrapper operations and the gate over its source alone. Not
+#: a digest pin: bump it when what that Generate is given or gated by changes.
+GENERATE_VERSION = "generate-1"
 
 #: The phases that ARE derivations, in pipeline order.
 DERIVATION_STEPS: tuple[str, ...] = (
@@ -126,13 +133,13 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
     `source_review`'s one member is the node's reviewer shape (issue #750 O20): the harness
     reviewer's `SOURCE_REVIEW_HARNESS_CONTRACT_VERSION` on an `infrastructure` node, the
     default reviewer's `SOURCE_REVIEW_CONTRACT_VERSION` on every other. The kind is read off
-    the node key, as `Conductor._bundle_shape` reads it, never off the IR. The other steps
-    ignore `node_key`. `source_review` without a node key raises: with a default, a caller that
-    forgot it would stamp and select a harness node under the default reviewer's version, and a
-    harness reviewer bump would leave that row standing. `generate`'s last member is the
-    self-test contract (`self_test.SELF_TEST_VERSION`, issue #788 §1): a Generate output is
-    accepted only under it, so a change to what the self-test measures re-derives every
-    Generate.
+    the node key, as `Conductor._bundle_shape` reads it, never off the IR. `generate` is per
+    shape too (issue #816 W-2c): the harness producer's `RENDER_VERSION` and self-test contract
+    (`self_test.SELF_TEST_VERSION`, issue #788 §1: a harness output is accepted only under it),
+    the default producer's `GENERATE_VERSION`, which renders no driver and self-tests nothing.
+    The other steps ignore `node_key`. `source_review` and `generate` without a node key raise:
+    with a default, a caller that forgot it would stamp and select a node under the other
+    shape's version, and a bump of that one would leave the row standing.
 
     Resolved lazily (the import is of a module that must not be imported by this one at load
     time for the runtime's own import order), so a test that patches a constant sees its patch.
@@ -146,15 +153,18 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
         return (INTERFACE_VERSION,)
     if step == "test_contract":
         return (TEST_CONTRACT_VERIFY_CONTRACT_VERSION, TEST_CONTRACT_INLINED_DOCUMENTS_VERSION)
+    if step in ("generate", "source_review"):
+        if not (isinstance(node_key, str) and node_key.strip()):
+            raise ValueError(f"transformation_tuple: the {step} tuple is per shape and needs "
+                             f"the node key")
+        harness = node_key.split("/", 1)[0].strip() == "infrastructure"
     if step == "generate":
         # no reader contract since issue #816 made its review the `source_review` phase
+        if not harness:
+            return (GENERATE_VERSION,)
         from tools.self_test import SELF_TEST_VERSION
         return (RENDER_VERSION, f"self-test-{SELF_TEST_VERSION}")
     if step == "source_review":
-        if not (isinstance(node_key, str) and node_key.strip()):
-            raise ValueError("transformation_tuple: the source_review tuple is per reviewer "
-                             "shape and needs the node key")
-        harness = node_key.split("/", 1)[0].strip() == "infrastructure"
         return (SOURCE_REVIEW_HARNESS_CONTRACT_VERSION if harness
                 else SOURCE_REVIEW_CONTRACT_VERSION,)
     if step == "build":

@@ -66,11 +66,8 @@ def _pure_generate_context() -> dict[str, str]:
     return {
         "harness_capabilities": '{"operations": []}',
         "target_profile": "language=fortran build_system=make",
-        "ir_document": "case:\n  test_case_set: []\n",
+        "interface_document": "meta:\n  node_key: problem/shallow_water2d@0.3.0\n",
         "controlled_spec_document": "the model conserves mass",
-        "tests_document": "- test: conserves mass",
-        "runner_document": ("program sw_runner\n  use sw_checks, only: &\n    case_run\n"
-                            "end program\n"),
     }
 
 
@@ -362,8 +359,8 @@ class PurePayloadValidationTests(unittest.TestCase):
 
     def test_a_declared_shape_requires_its_own_context_keys(self) -> None:
         """The by-shape table REPLACES the pair's default key set rather than adding to it: the
-        harness producer is shown the runner-output contract where the default one is shown the
-        host-rendered runner, and each is missing the other's key."""
+        harness producer is shown the runner-output contract and the IR where the default one is
+        shown the interface (issue #816 W-2c), and each is missing the other's key."""
         step, substep, shape = "generate", "generate", "harness"
         req = _workshop_request(substep, step=step, dependency_ref=_DEP_REF,
                             pure_context=_pure_context_for(step, substep))
@@ -376,7 +373,7 @@ class PurePayloadValidationTests(unittest.TestCase):
                              pure_context=_pure_context_by_shape(step, substep, shape))
         with self.assertRaises(ValueError) as caught2:
             ort._validate_leaf_launch_request_payload(req2)
-        self.assertIn("runner_document", str(caught2.exception))
+        self.assertIn("interface_document", str(caught2.exception))
 
     def test_the_shape_vocabulary_is_closed_and_pair_scoped(self) -> None:
         """An unknown `pure_shape` never falls back to the default template, and a known one is
@@ -597,11 +594,11 @@ class BlankContextRationaleCouplingTests(unittest.TestCase):
         frame later — inside `record_launch`, escaping the caller's named
         `pure_context_assembly_failed` branch."""
         req = _workshop_request("generate", pure_context={
-            **_pure_generate_context(), "tests_document": "   "})
+            **_pure_generate_context(), "controlled_spec_document": "   "})
         with self.assertRaises(ValueError) as caught:
             ort._validate_leaf_launch_request_payload(req)
         self.assertIn("missing required key(s)", str(caught.exception))
-        self.assertIn("tests_document", str(caught.exception))
+        self.assertIn("controlled_spec_document", str(caught.exception))
 
     def test_no_scanned_file_still_states_the_false_reason(self) -> None:
         repo_root = Path(ort.__file__).resolve().parents[1]
@@ -654,9 +651,13 @@ class PureRenderTests(unittest.TestCase):
             self.assertNotIn(f"<{key}>", prompt)
         self.assertNotIn("<controlled_spec_document>", prompt)
         self.assertNotIn(PURE_DOC_FENCE_BEGIN, prompt)
-        self.assertNotIn("use sw_checks, only:", prompt)   # the fixture runner's body
+        self.assertNotIn("meta:\n  node_key:", prompt)   # the fixture interface's body
         # The identity block is the tail (variable ids last).
-        self.assertGreater(prompt.index("Target node_key:"), prompt.index("Tests"))
+        self.assertGreater(prompt.index("Target node_key:"), prompt.index("Testing is yours"))
+        # `compile` links nothing on this shape, so the producer is told an unresolved reference
+        # fails the host's build and how to find one itself (review round 1, R1-3).
+        self.assertIn("it is found only by the host's build after you finish, and it fails that "
+                      "build — link a program of your own against your bundle and `deps/`", prompt)
 
     def test_pure_producer_prompt_names_the_controlled_spec_seed(self) -> None:
         # Issue #724 change 1: the producer reads the node's controlled_spec.md as the authority
@@ -1450,6 +1451,8 @@ class PureRenderTests(unittest.TestCase):
         ("tools/prompt_templates/workshop_generate_generate.txt", None, None),
         ("tools/prompt_templates/workshop_generate_generate_harness.txt", None, None),
         ("tools/prompt_templates/workshop_bundle_repair.txt", None, None),
+        # Issue #816 W-2c: the repair turn split by shape; the harness producer's own.
+        ("tools/prompt_templates/workshop_bundle_repair_harness.txt", None, None),
         ("tools/prompt_templates/workshop_test_contract_generate.txt", None, None),
         ("tools/prompt_templates/workshop_ir_repair.txt", None, None),
         # Issue #534 step 3: the reading kind's templates, which carry the reviewers' rules —
@@ -1980,7 +1983,7 @@ class PureRenderTests(unittest.TestCase):
 
     # ---- issue #149: the same sweep over what the RENDERER adds ------------------------
     # The sweep above reads the leaf-read surfaces AS FILES. A `substep_agent.txt` slot
-    # (`<gate_runbook>` / `<task_card>` / `<dependency_facts>` / `<exemplar>`) is filled by a
+    # (`<gate_runbook>` / `<task_card>` / `<dependency_facts>`) is filled by a
     # Python literal in `orchestration_runtime`, and three renderers
     # (`_render_slim_repair_launch_prompt`, `_render_leaf_launch_prompt`,
     # `_render_leaf_repair_prompt`) build their prompt WITHOUT a template at all — so a severity
@@ -2153,11 +2156,6 @@ class PureRenderTests(unittest.TestCase):
         {"node_key": "component/demo_dep_empty@0.1.0", "source": "interface",
          "published_operations": []},
     )
-    _RENDER_EXEMPLAR: ClassVar[dict[str, object]] = {
-        "node_key": "component/demo_sibling@0.1.0",
-        "sources": [{"filename": "demo_sibling_model.f90",
-                     "text": "module demo_sibling_model\nend module\n"}],
-    }
     # `<step>.<substep>/<shape>` for every COLD shape, and the dependency fixture each one
     # carries. The repair shapes are handled separately below.
     # Until Z4 (issue #171) these were the AGENTIC cold shapes; they then rode on the pure
@@ -2179,8 +2177,8 @@ class PureRenderTests(unittest.TestCase):
         `build_launch_request` produces. Label: `<step>.<substep>/<shape>`.
 
         Every optional input is passed for every pair and the BUILDER decides what to scope
-        (`resolved_dependencies` to generate/validate, `dependency_surface` to test_contract.generate,
-        `exemplar` to generate.generate) — that is the production division of labour, and a
+        (`resolved_dependencies` to generate/validate, `dependency_surface` to
+        test_contract.generate) — that is the production division of labour, and a
         hand-scoped fixture here would pin this test's copy of it instead.
 
         The `workshop leaf`'s pairs (issue #534; the only leaf since PR-J4-b): the closed
@@ -2203,9 +2201,7 @@ class PureRenderTests(unittest.TestCase):
                           resolved_dependencies=(getattr(
                               self, self._RENDER_COLD_SHAPES.get(shape, "_RENDER_DEP")),),
                           dependency_surface=self._RENDER_SURFACE)
-                if shape in self._RENDER_COLD_SHAPES:
-                    kw["exemplar"] = self._RENDER_EXEMPLAR
-                else:
+                if shape not in self._RENDER_COLD_SHAPES:
                     kw["repair"] = dict(self._RENDER_REPAIR,
                                         repair_findings=self._RENDER_FINDINGS,
                                         repair_reason="pure_ir_document_repair")
@@ -2220,11 +2216,11 @@ class PureRenderTests(unittest.TestCase):
         *_RENDER_COLD_SHAPES, "workshop-repair-warm", "workshop-repair-cold")
 
     #: The `orchestration_runtime` builders whose text the conductor places in a workshop
-    #: lineage's tree (`Conductor._workshop_seeds`: `DEPENDENCIES.md`, `EXEMPLAR.md`). The leaf
+    #: lineage's tree (`Conductor._workshop_seeds`: `DEPENDENCIES.md`). The leaf
     #: reads it beside its prompt, so the sweep reads it too; the set is compared against the
     #: names `_workshop_seeds` imports from `orchestration_runtime`
     #: (`test_the_seed_builders_are_the_ones_the_seeder_calls`).
-    _SEED_BUILDERS: ClassVar[tuple[str, ...]] = ("_build_dependency_facts", "_build_exemplar")
+    _SEED_BUILDERS: ClassVar[tuple[str, ...]] = ("_build_dependency_facts",)
 
     def _seed_texts(self, request_payload: dict) -> list[str]:
         """What `_SEED_BUILDERS` return for this request — the host-built seed files of a
@@ -2252,7 +2248,7 @@ class PureRenderTests(unittest.TestCase):
 
         These are the values a leaf or a gate chose: the `pure_context` documents (seed files of
         the tree, never in a workshop render), the findings excerpt (fenced in the repair
-        prompt), and each exemplar source body (in the `EXEMPLAR.md` seed). `prior_document` is
+        prompt). `prior_document` is
         still read so a request carrying one is handled, though no request carries it since
         issue #534 PR-J4-b deleted the pure cold repair's carrier. They are subtracted from the
         sweep because their content is chosen by a leaf or by a gate, not by the host. Everything ELSE the render emits — the fence markers, the sentences the
@@ -2265,11 +2261,6 @@ class PureRenderTests(unittest.TestCase):
             values.extend(str(v) for v in context.values())
         for key in ("repair_findings", "prior_document"):
             values.append(str(request_payload.get(key, "")))
-        exemplar = request_payload.get("exemplar")
-        if isinstance(exemplar, dict) and isinstance(exemplar.get("sources"), list):
-            for source in exemplar["sources"]:
-                if isinstance(source, dict):
-                    values.append(str(source.get("text", "")))
         return {ln for value in values for ln in value.splitlines() if ln.strip()}
 
     @staticmethod
@@ -2323,8 +2314,7 @@ class PureRenderTests(unittest.TestCase):
         below read a coincidence as coverage, and a blank line can carry no severity.
 
         The host-built SEED texts (`_SEED_BUILDERS`, `_seed_texts`) are swept beside the
-        render: a workshop leaf reads `DEPENDENCIES.md` / `EXEMPLAR.md` from its tree as it reads
-        its prompt, and only their data values (the exemplar's source bodies) are subtracted.
+        render: a workshop leaf reads `DEPENDENCIES.md` from its tree as it reads its prompt.
         The two workshop system prompts are swept as host literals too — a claude workshop leaf
         receives one as `--system-prompt`, outside every launch prompt.
 
@@ -2362,7 +2352,7 @@ class PureRenderTests(unittest.TestCase):
                 present = {ln for ln in rendered_lines if ln.strip()}
                 # A workshop prompt inlines NO context document: each is a seed of the tree
                 # (issue #534), so none of their lines may reach the render; the rest of the
-                # data (the findings, the exemplar's sources) is held to the rule that it
+                # data (the findings) is held to the rule that it
                 # appears in what the leaf reads — the render or a host-built seed.
                 context = prepared.get("pure_context") or {}
                 context_lines = {ln for v in context.values()
@@ -2479,7 +2469,7 @@ class PureRenderTests(unittest.TestCase):
     _HOST_BUILT_PROMPT_BUILDERS = (
         "_build_dependency_facts",
         "_build_dependency_surface_facts", "_published_operations_lines",
-        "_argument_detail_lines", "_build_exemplar",
+        "_argument_detail_lines",
         "_render_leaf_launch_prompt", "_render_leaf_repair_prompt",
     )
     # Dispatchers / value maps: they return no prose of their own but CALL builders, so the
@@ -2506,11 +2496,9 @@ class PureRenderTests(unittest.TestCase):
         "_compose_language_fragments",       # splices fragment FILE text, adds none of its own
         "_fence_pure_doc",                   # wraps a value in the data fence
         "_sanitize_pure_doc_body",           # neutralizes fence markers in a value
-        "_sanitize_exemplar_body",           # neutralizes fence markers in exemplar source
         "_substitute_leaf_placeholders",     # `<key>` substitution, adds no text of its own
         "_is_slim_repair_request",           # predicate
         "_dependency_signatures",            # resolves the facts' language BACKEND module
-        "_exemplar_prompt_fragments",        # resolves the request language's BACKEND module
         "_allowed_file_tool_paths_for_launch",  # returns repository PATHS
         "_agent_tmp_gate_result_dir_ref",    # returns a repository PATH
         "_render_deterministic_launch_prompt",  # a prompt NO leaf reads (asserted absent above)
@@ -2616,8 +2604,8 @@ class PureRenderTests(unittest.TestCase):
                          "`orchestration_runtime`")
         seen: set[str] = set()
         # Two roots since issue #534 PR-J4-b: the launch render, and the seed builders the
-        # conductor writes into a workshop tree (`_SEED_BUILDERS`) — the dependency facts and
-        # the exemplar no longer reach the leaf through the render.
+        # conductor writes into a workshop tree (`_SEED_BUILDERS`) — the dependency facts no
+        # longer reach the leaf through the render.
         stack = ["_render_launch_prompt_template", *self._SEED_BUILDERS]
         unclassified: set[str] = set()
         while stack:

@@ -30,6 +30,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -47,7 +48,8 @@ _FORTRAN_BUNDLE_FACTS = _bb_registry.capability_module(
     "language", _BB_PROFILE.toolchain["language"], "bundle_facts")
 from tools import orchestration_runtime as ort
 from tools import usage_reset
-from tools.tests.orchestration_fixtures import accept_any_certified_ir, certify_node
+from tools.tests.orchestration_fixtures import (
+    FIXTURE_INTERFACE_ID, accept_any_certified_ir, certify_node)
 from tools.workshop_wrapper import wrapper_base_env as _wrapper_base_env
 
 #: The environment a confined local `Build` / `Validate.execute` command is declared besides its
@@ -228,9 +230,13 @@ _WORKSHOP_1_ABSENT_KEYS = {"workshop_provider"}
 #: two keys that replace `phase_contract_document`, are placeholders of the four files as they
 #: stand at that change, not of what either run captured (the producer's captured 100187-byte
 #: contract plus the three parts would exceed its source's byte count, the bound below). The
-#: tracked captures stay hand-edited until a real run re-captures them.
+#: tracked captures stay hand-edited until a real run re-captures them. Issue #816 W-2c took the
+#: IR, tests.md and the rendered driver from the default-shape producer (the generator is blind to
+#: the test contract) and keeps them here; its `interface_document`, which takes the IR's place,
+#: was added to the capture by hand as a placeholder of its own (1024 bytes, within the bound).
 _RETIRED_CAPTURED_CONTEXT_KEYS: dict[tuple[str, str], set[str]] = {
     ("source_review", "verify"): {"ir_document"},
+    ("generate", "generate"): {"ir_document", "tests_document", "runner_document"},
 }
 
 
@@ -349,7 +355,6 @@ def _assert_builder_reproduces(tc: unittest.TestCase, req: dict) -> None:
                                   req.get("allowed_output_paths", []))),
         resolved_dependencies=tuple(req.get("resolved_dependencies", ())),
         dependency_surface=tuple(req.get("dependency_surface", ())),
-        exemplar=req.get("exemplar"),
         warm_resume=bool(req.get("warm_resume")),
         output_format="json",
         pure_leaf=req.get("leaf_mode") == "workshop",
@@ -423,7 +428,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
     `leaf_mode`, which optional fields are attached to which pair — and the key set in both
     directions (a field the builder stops emitting, or starts emitting, is red). The
     identifiers, the model, the repair fields, `resolved_dependencies` / `dependency_surface`
-    / `exemplar` and the `pure_context` values are read OFF the request and handed to the
+    and the `pure_context` values are read OFF the request and handed to the
     builder, so they are pass-through: the row checks their placement, not their content
     (a hand edit of one is green here and red only against the workspace, below).
     `prompt_contract_version` is the run's own and is compared by form (`_HISTORICAL_KEYS`).
@@ -438,7 +443,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
 
     What the corpus does NOT hold: a repair-turn capture (a `reuse` turn carries
     `repair_findings` and `warm_resume` and no `pure_context`), an HTTP-provider or codex
-    capture, a row with an `exemplar`, a `pure_shape` other than the default (this node has
+    capture, a `pure_shape` other than the default (this node has
     none), and a `problem` / `infrastructure` node's pure pair. The COMPARISON is not limited to
     the corpus: at issue #171's review `_assert_builder_reproduces` was driven on recorded
     requests of each shape its list then named (a `component` / `infrastructure` pure pair among
@@ -1090,11 +1095,17 @@ def _leaf_kind(phase: str | None, substep: str | None) -> dict[str, Any]:
     """The KIND keyword arguments `leaf_command` / `spawn_leaf` take for a launch of
     `(phase, substep)`: a judging pair or the diagnostician (`phase`/`substep` None, the
     `defaults` entry's launch) is READING and takes no endpoint; a producing pair takes its
-    wrapper's endpoint (`leaf_contract.is_workshop_reading_pair`)."""
-    from tools.leaf_contract import is_workshop_reading_pair, workshop_mcp_config_json
+    wrapper's endpoint (`leaf_contract.is_workshop_reading_pair`), and a producing pair that
+    holds a shell (`leaf_contract.WORKSHOP_SHELL_PAIRS`; `generate.generate` since issue #816
+    W-2c) says so."""
+    from tools.leaf_contract import (
+        is_workshop_reading_pair, is_workshop_shell_pair, workshop_mcp_config_json)
     if phase is None or is_workshop_reading_pair(phase, substep):
         return {"reading": True}
-    return {"mcp_config_json": workshop_mcp_config_json(_TEST_MCP_URL)}
+    kind: dict[str, Any] = {"mcp_config_json": workshop_mcp_config_json(_TEST_MCP_URL)}
+    if is_workshop_shell_pair(phase, substep):
+        kind["shell"] = True
+    return kind
 
 
 def _leaf_tail(phase: str | None = None, substep: str | None = None) -> list[str]:
@@ -1110,7 +1121,8 @@ def _leaf_tail(phase: str | None = None, substep: str | None = None) -> list[str
     from tools.leaf_contract import workshop_leaf_flags
     kind = _leaf_kind(phase, substep)
     return [*workshop_leaf_flags(kind.get("mcp_config_json"),
-                                 reading=bool(kind.get("reading"))), "-p"]
+                                 reading=bool(kind.get("reading")),
+                                 shell=bool(kind.get("shell"))), "-p"]
 
 
 # The derivation record a pass stamp requires (issue #250), in the shape `write_step_result`
@@ -5025,8 +5037,8 @@ class TransportFailureTest(unittest.TestCase):
             "API Error: 413 request_too_large",
             # The CLI also renders a 4xx with NO status code at all. Without these the `^api error`
             # catch-all would take the line and RETRY a deterministic rejection. The first is the
-            # other failure this repo can inflict on itself: the conductor injects the R5 exemplar,
-            # the dependency facts and the must-read docs into a cold generate prompt.
+            # other failure this repo can inflict on itself: the conductor injects the dependency
+            # facts and the must-read docs into a cold generate prompt.
             "API Error: prompt is too long: 235000 tokens > 200000 maximum",
             "API Error: Invalid API key · Please run /login",
             "Not logged in · Please run /login",
@@ -7790,7 +7802,8 @@ class NodeAllocationTest(unittest.TestCase):
             refs = wc.prepare_node(c, "component/spec_x@0.1.0", "spec/component/spec_x")
             self.assertNotEqual(refs.ir_id, on_disk["ir_id"])
             self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-            self.assertTrue(refs.source_id.startswith("src_"))
+            # The source the producing phase mints: none is guessed (review round 2).
+            self.assertIsNone(refs.source_id)
 
     def test_prepare_node_mints_when_compile_is_rederived_and_adopts_otherwise(self) -> None:
         """`--rederive compile` forces a fresh ir_id: the standing certified IR is NOT adopted
@@ -7819,7 +7832,7 @@ class NodeAllocationTest(unittest.TestCase):
                     else:
                         self.assertNotEqual(refs.ir_id, on_disk["ir_id"])
                         self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-                        self.assertTrue(refs.source_id.startswith("src_"))
+                        self.assertIsNone(refs.source_id)
                     # Either way the ir the run stands on is the one it reserved.
                     reserved = {cap["--step"]: cap["--reserved-id"]
                                 for s, cap in c.calls if s == "reserve-phase-root"}
@@ -7845,7 +7858,7 @@ class NodeAllocationTest(unittest.TestCase):
             refs = wc.prepare_node(c, "component/spec_x@0.1.0", "spec/component/spec_x")
             self.assertEqual(refs.ir_id, on_disk["ir_id"])
             self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-            self.assertTrue(refs.source_id.startswith("src_"))
+            self.assertIsNone(refs.source_id)
 
     def test_certified_meta_ref_matches_the_phase_contract_outputs(self) -> None:
         """The ref is matched against a step_result's `required_outputs`, so it has to be the
@@ -9483,8 +9496,8 @@ class SubstepStatusAndResumeTest(unittest.TestCase):
             self.assertEqual(refs.source_id, "src_20260101_003")
             self.assertEqual(refs.binary_id, "bin_20260101_004")
             self.assertEqual(refs.source_binary_id, "bin_20260101_004")
-            # run not yet produced -> freshly allocated
-            self.assertTrue(refs.run_id.startswith("run_"))
+            # run not yet produced -> none: Validate mints it (no guessed id, review round 2)
+            self.assertIsNone(refs.run_id)
             self.assertEqual(refs.target_id, _TARGET_ID)
             # A pipeline reservation for another target (or, from before issue #284, for
             # none) names no directory this run can resume into.
@@ -15383,15 +15396,18 @@ class WriteMakefileTest(unittest.TestCase):
     def _write_dep_graph_sidecar(self, repo: Path, refs: wc.NodeRefs, *,
                                  all_nodes: list, transitive_deps: list) -> None:
         """Author the conductor-authored dependency-graph sidecar the consumers now read
-        (the derived closure/topo graph moved out of the IR; see _write_dependency_graph)."""
-        ir_dir = repo / refs.ir_ref
-        ir_dir.mkdir(parents=True, exist_ok=True)
-        (ir_dir / "dependency_graph.json").write_text(json.dumps({
-            "node_key": refs.node_key,
-            "all_nodes": all_nodes,
-            "transitive_deps": transitive_deps,
-            "generated_by": "conductor",
-        }, indent=2) + "\n", encoding="utf-8")
+        (the derived closure/topo graph moved out of the IR; see _write_dependency_graph),
+        beside the IR (the build key's reader) and in the Compile output, where the conductor's
+        closure reads it (issue #816 W-2c)."""
+        for ref in (refs.ir_ref, refs.interface_ref):
+            graph_dir = repo / ref
+            graph_dir.mkdir(parents=True, exist_ok=True)
+            (graph_dir / "dependency_graph.json").write_text(json.dumps({
+                "node_key": refs.node_key,
+                "all_nodes": all_nodes,
+                "transitive_deps": transitive_deps,
+                "generated_by": "conductor",
+            }, indent=2) + "\n", encoding="utf-8")
 
     def _write_dep_ir(self, repo: Path, refs: wc.NodeRefs) -> None:
         # The IR keeps only node_key + direct_deps (the low-mutation directly-read edge);
@@ -15420,7 +15436,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             # The pipeline closure (issue #284): the target's harness first, then the sidecar's.
             self.assertEqual(self._conductor(repo)._dependency_closure_nodes(refs),
@@ -15434,7 +15451,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "spec.ir.yaml").write_text(
@@ -15460,7 +15478,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "spec.ir.yaml").write_text(
@@ -15489,7 +15508,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             text = node_control_file(self._conductor(repo), refs)
             h = wc.spec_id_of(_HARNESS_NK)
@@ -15538,7 +15558,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
                                     "src_20260101_001", "module base_model\nend module base_model\n")
@@ -15568,7 +15589,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "spec.ir.yaml").write_text(
@@ -15609,7 +15631,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._write_dep_graph_sidecar(repo, refs, all_nodes=[
                 {"node_key": "component/base@0.1.0", "topo_level": 0},
@@ -15635,7 +15658,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
                                     "src_20260101_001", "module base_model\nend module base_model\n")
@@ -15675,7 +15699,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
                                     "src_20260101_001", "module base_model ! OLD\nend module\n")
@@ -15703,7 +15728,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             base = self._seed_dep_pipeline(
                 repo, "component/base@0.1.0", "base_20260101_001",
@@ -15724,7 +15750,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
                                     "src_20260101_001", "module base_model\nend module base_model\n")
@@ -15753,7 +15780,8 @@ class WriteMakefileTest(unittest.TestCase):
                                         f"module {wc.spec_id_of(dep)}_model\nend module\n")
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
                                ir_id="top_20260101_001", pipeline_id="top_20260101_001",
-                               source_id="src_20260101_001", binary_id="b")
+                               source_id="src_20260101_001", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             # A certified make+fortran consumer whose sidecar closure is base + mid.
             self._write_dep_ir(repo, refs)
             certify_node(repo, "orch_top", "component/top@0.1.0", through="generate",
@@ -15770,17 +15798,15 @@ class WriteMakefileTest(unittest.TestCase):
             self.assertEqual([b["output_hash"] for b in bound],
                              [e["source"] for e in derivation["derivation_inputs"]["closure"]])
             self.assertEqual(len(bound), 3)  # the target's harness, base and mid
-            # A generate key binds each member's surface and its source (issue #788 §1 PR-3),
-            # and the binding is the resolver's selection of the same members: the source the
-            # key bound is the one staged.
+            # A generate key binds each member's surface alone (issue #816 W-2c: no `source`,
+            # which issue #788 §1 PR-3 had added), and the binding is still the resolver's
+            # selection of the same members.
             derivation = c._phase_derivation(refs, "generate")
             bound = c._phase_closure_bindings[(refs.node_key, "generate")]
             self.assertEqual([b["node_key"] for b in bound],
                              [e["node_key"] for e in derivation["derivation_inputs"]["closure"]])
             self.assertEqual(set(derivation["derivation_inputs"]["closure"][0]),
-                             {"node_key", "surface", "source"})
-            self.assertEqual([b["output_hash"] for b in bound],
-                             [e["source"] for e in derivation["derivation_inputs"]["closure"]])
+                             {"node_key", "surface"})
             resolver = c._resolver()
             self.assertEqual([b["output_hash"] for b in bound],
                              [resolver.select(b["node_key"], "generate").output_hash
@@ -15837,7 +15863,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             # only base is built; mid is missing -> fail-closed (build precondition)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
@@ -15876,7 +15903,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "spec.ir.yaml").write_text(
@@ -16020,16 +16048,14 @@ class WriteRunnerTest(unittest.TestCase):
                     self.assertTrue(c._conductor_authors_runner(refs))
 
     def test_conductor_authors_runner_false_for_infra_node(self) -> None:
+        # The kind is read off the node key (issue #816 W-2c), never off a document: an
+        # `infrastructure` node authors its own runner, and the IR is not read at all.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._refs()
-            from tools.tests.test_fortran_runner import _boundary_ir
-            import yaml as _yaml
-            ir = _boundary_ir()
-            ir["meta"]["spec_kind"] = "infrastructure"
-            ir["dependency"]["direct_deps"] = []
-            (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
-            (repo / refs.ir_ref / "spec.ir.yaml").write_text(_yaml.safe_dump(ir))
+            refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=_HARNESS_NK,
+                               spec_path="spec/infrastructure/harness_fortran_cpu",
+                               ir_id="i1", pipeline_id="p1", source_id="s1", binary_id="b1")
+            self.assertFalse((repo / refs.ir_ref).exists())
             self.assertFalse(self._conductor(repo)._conductor_authors_runner(refs))
 
     def test_driver_renders_through_the_NODE_S_language_backend(self) -> None:
@@ -16277,16 +16303,21 @@ class WriteRunnerTest(unittest.TestCase):
                     self._runner_text(repo, refs)
                 self.assertNotIsInstance(cm.exception, RenderError)
 
-    def test_run_phase_routes_render_failure_to_fail_closed(self) -> None:
+    def test_a_default_generate_starts_without_rendering_the_driver(self) -> None:
+        """The default-shape generator is shown no driver (issue #816 W-2c), so Generate's start
+        renders none: a driver that cannot render yet (here no harness is certified) does not
+        fail the phase closed before its leaf runs; Build renders the driver. (Review round 3:
+        re-adding the phase-start render survived the suite.)"""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()
-            self._write_consumer_ir(repo, refs)  # M3c, but no harness seeded
+            self._write_consumer_ir(repo, refs)  # no harness seeded: the driver cannot render
+            with self.assertRaises(RuntimeError):
+                self._runner_text(repo, refs)
             c = self._conductor(repo)
             outcome = c.run_phase(refs, "generate")
-            self.assertEqual(outcome.status, "fail")
-            self.assertEqual(outcome.decision.action, "fail_closed")
-            self.assertEqual(outcome.decision.reason, "generate_runner_render_failed")
+            self.assertNotEqual(getattr(outcome.decision, "reason", None),
+                                "generate_runner_render_failed", outcome)
 
     def test_makefile_of_a_host_rendered_runner_links_the_model_and_the_runner(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -16331,6 +16362,12 @@ class WriteRunnerTest(unittest.TestCase):
             with self.subTest(spec_kind=spec_kind), tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
                 refs = self._refs()
+                if not authored:
+                    # The kind is the node key's (issue #816 W-2c), not the IR's.
+                    refs = wc.NodeRefs(
+                        target_id=_TARGET_ID, node_key=f"{spec_kind}/{self.SID}@0.1.0",
+                        spec_path=f"spec/{spec_kind}/{self.SID}", ir_id="i1",
+                        pipeline_id="p1", source_id="s1", binary_id="b1")
                 if authored:
                     self._write_consumer_ir(repo, refs)
                     (repo / refs.ir_ref / "dependency_graph.json").write_text(json.dumps({
@@ -16463,20 +16500,23 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
             self.assertTrue(c._leaf_substep(refs, "source_review", "verify"))
 
     def test_claude_non_m3c_has_no_pure_path(self) -> None:
-        # (c) claude but non-M3c: an IR that states no physics kind (none at all, or a
-        # `profile`, which is never a node) has no bundle representation for the runner, so the
-        # node has no pure GENERATE path — the fail-SAFE dispatch for a hand-crafted IR, never a
-        # bundle producer asked to render glue. (Until issue #284 the non-M3c shape was a
-        # physics IR with 0 or 2 infrastructure deps; the harness is the target's now, so the
-        # count decides nothing.)
+        # (c) claude but non-M3c: a node whose KEY names no physics kind (a `profile`, which is
+        # never a node) and is not `infrastructure` has no bundle representation for the
+        # runner, so the node has no pure GENERATE path — the fail-SAFE dispatch, never a
+        # bundle producer asked to render glue. The kind is the node key's since issue #816
+        # W-2c (a Generate reads no IR); until then the IR's `meta.spec_kind` was asked. (Until
+        # issue #284 the non-M3c shape was a physics IR with 0 or 2 infrastructure deps; the
+        # harness is the target's now, so the count decides nothing.)
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()
             c = self._conductor(repo, "claude")
-            for kind in ("profile", ""):
-                with self.subTest(spec_kind=kind):
-                    WriteRunnerTest._write_consumer_ir(self, repo, refs, spec_kind=kind)
-                    self.assertFalse(c._leaf_substep(refs, "generate", "generate"))
+            profile_refs = wc.NodeRefs(
+                target_id=_TARGET_ID, node_key=f"profile/{self.SID}@0.1.0",
+                spec_path=f"spec/profile/{self.SID}", ir_id="i1", pipeline_id="p1",
+                source_id="s1", binary_id="b1")
+            WriteRunnerTest._write_consumer_ir(self, repo, profile_refs, spec_kind="profile")
+            self.assertFalse(c._leaf_substep(profile_refs, "generate", "generate"))
             WriteRunnerTest._write_consumer_ir(self, repo, refs, infra=2)
             self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
 
@@ -16512,15 +16552,16 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
         """Surface 11: the shape decides which admissibility rules the bundle is judged
         against, so it is resolved from the host's own identity for the node. An IR that
         self-declares `infrastructure` on a `component/` node_key does NOT buy the harness
-        shape (it buys no shape at all, because `_conductor_authors_runner` also refuses it)."""
+        shape: since issue #816 W-2c `_conductor_authors_runner` reads the kind off the node
+        key too, so the node is the `m3c` shape its key names whatever the IR states."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()  # component/<sid>@0.1.0
             WriteRunnerTest._write_consumer_ir(
                 self, repo, refs, infra=1, spec_kind="infrastructure")
             c = self._conductor(repo, "claude")
-            self.assertIsNone(c._bundle_shape(refs))
-            self.assertFalse(c._leaf_substep(refs, "generate", "generate"))
+            self.assertEqual(c._bundle_shape(refs), "m3c")
+            self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
 
     def test_the_two_bundle_shape_readers_agree(self) -> None:
         """`Conductor._bundle_shape` and `validate_pipeline_semantics._ir_bundle_shape` answer
@@ -16569,9 +16610,17 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
                 c.target_profile = target
                 tc = target.toolchain
                 shape = c._bundle_shape(refs)
+                # The conductor reads the kind off the node key alone (issue #816 W-2c); the
+                # validator's twin still asks the IR, whose `meta.spec_kind` equals the key's
+                # kind on every IR a Generate reaches (`_leaf_ir_document_violations`). So the
+                # twin is asked of the IR as it would be certified, and a mismatched IR moves
+                # the conductor's answer nowhere.
+                certified_ir = {**ir, "meta": {**ir["meta"],
+                                               "spec_kind": refs.node_key.partition("/")[0]}}
                 self.assertEqual(
                     shape,
-                    vps._ir_bundle_shape(ir, refs.node_key, (tc["build_system"], tc["language"])),
+                    vps._ir_bundle_shape(certified_ir, refs.node_key,
+                                         (tc["build_system"], tc["language"])),
                     (refs.node_key, spec_kind, infra, language, build_system))
                 if shape is not None and spec_kind == refs.node_key.partition("/")[0]:
                     # The source_review key's reader constant is the reviewer this shape launches
@@ -16751,6 +16800,16 @@ class DeterministicBuildTest(unittest.TestCase):
     def _refs(self) -> wc.NodeRefs:
         return wc.NodeRefs(target_id=_TARGET_ID,
             node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
+            ir_id="x_20260101_001", pipeline_id="x_20260101_001",
+            source_id="src_20260101_001", binary_id="bin_20260101_001",
+            run_id="run_20260101_001", source_binary_id="bin_20260101_001",
+        )
+
+    def _harness_refs(self) -> wc.NodeRefs:
+        """`_refs` on an `infrastructure` node: its runner is leaf-authored. The kind is read
+        off the node key (issue #816 W-2c), so a physics `_refs` is M3c with no IR on disk."""
+        return wc.NodeRefs(target_id=_TARGET_ID,
+            node_key="infrastructure/spec_x@0.1.0", spec_path="spec/infrastructure/spec_x",
             ir_id="x_20260101_001", pipeline_id="x_20260101_001",
             source_id="src_20260101_001", binary_id="bin_20260101_001",
             run_id="run_20260101_001", source_binary_id="bin_20260101_001",
@@ -17234,7 +17293,8 @@ class DeterministicBuildTest(unittest.TestCase):
                              orchestration_agent_run_id="x", llm_config=_cfg("claude"), env={})
             refs = wc.NodeRefs(target_id=_TARGET_ID,
                 node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
-                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1")
+                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1",
+                interface_id=FIXTURE_INTERFACE_ID)
             (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
             (repo / refs.ir_ref / "spec.ir.yaml").write_text(
                 "impl_defaults:\n  toolchain:\n    language: fortran\n"
@@ -17242,12 +17302,16 @@ class DeterministicBuildTest(unittest.TestCase):
                 'dependency:\n  node_key: "component/spec_x@0.1.0"\n'
                 '  direct_deps:\n    - node_key: "component/depy@0.1.0"\n',
                 encoding="utf-8")
-            (repo / refs.ir_ref / "dependency_graph.json").write_text(json.dumps({
-                "node_key": refs.node_key,
-                "all_nodes": [{"node_key": "component/depy@0.1.0", "topo_level": 0},
-                              {"node_key": refs.node_key, "topo_level": 1}],
-                "transitive_deps": [], "generated_by": "conductor",
-            }) + "\n", encoding="utf-8")
+            # The graph beside the IR (the build key's reader) and in the Compile output (the
+            # conductor's closure reader, issue #816 W-2c).
+            for ref in (refs.ir_ref, refs.interface_ref):
+                (repo / ref).mkdir(parents=True, exist_ok=True)
+                (repo / ref / "dependency_graph.json").write_text(json.dumps({
+                    "node_key": refs.node_key,
+                    "all_nodes": [{"node_key": "component/depy@0.1.0", "topo_level": 0},
+                                  {"node_key": refs.node_key, "topo_level": 1}],
+                    "transitive_deps": [], "generated_by": "conductor",
+                }) + "\n", encoding="utf-8")
             (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
             sha = self._seed_closure_dep(
                 repo, "component/depy@0.1.0",
@@ -18807,7 +18871,9 @@ class DeterministicBuildTest(unittest.TestCase):
     def test_structural_execute_failure_routes_generate_reuse(self) -> None:
         # B1: a no-verdict execute failure whose trial_meta names a recognized structural
         # category is repaired WARM (reuse) with the gate's own text as findings, instead of
-        # the blind cold restart the category-less case still gets.
+        # the blind cold restart the category-less case still gets. On a node whose runner is
+        # leaf-authored (an `infrastructure` node); an M3c node's snapshot gap is the IR's
+        # (`test_snapshot_gap_on_host_rendered_runner_reopens_compile`).
         import tempfile
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         for category in sorted(wc.VALIDATE_EXECUTE_FAILURE_ROUTING):
@@ -18815,7 +18881,7 @@ class DeterministicBuildTest(unittest.TestCase):
                 repo = Path(td)
                 c = _TargetedConductor(repo_root=repo, orchestration_id="o",
                                  orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
-                refs = self._refs()
+                refs = self._harness_refs()
                 self._seed_trial_meta(repo, refs, status="fail", failure_category=category,
                                       failure_excerpt="[execute fail]\nmissing a1")
                 d = c.classify_failure(refs, "validate", ex_fail)
@@ -19013,10 +19079,11 @@ class DeterministicBuildTest(unittest.TestCase):
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            # bare Conductor: no IR on disk -> _conductor_authors_runner is False
+            # an `infrastructure` node key -> _conductor_authors_runner is False (the kind is
+            # the node key's since issue #816 W-2c)
             c = _TargetedConductor(repo_root=repo, orchestration_id="o",
                              orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
-            refs = self._refs()
+            refs = self._harness_refs()
             self._seed_trial_meta(repo, refs, status="fail",
                                   failure_category="snapshot_deliverable_gap",
                                   failure_excerpt="[execute fail]\nmissing case_b.json")
@@ -19884,12 +19951,17 @@ class DeterministicSyntaxTest(unittest.TestCase):
                 'dependency:\n  node_key: "component/spec_x@0.1.0"\n'
                 '  direct_deps:\n    - node_key: "component/depz@0.1.0"\n',
                 encoding="utf-8")
-            (repo / refs.ir_ref / "dependency_graph.json").write_text(json.dumps({
-                "node_key": refs.node_key,
-                "all_nodes": [{"node_key": "component/depz@0.1.0", "topo_level": 0},
-                              {"node_key": refs.node_key, "topo_level": 1}],
-                "transitive_deps": [], "generated_by": "conductor",
-            }) + "\n", encoding="utf-8")
+            # The graph beside the IR and in the Compile output, which the conductor's closure
+            # reads (issue #816 W-2c).
+            refs.interface_id = FIXTURE_INTERFACE_ID
+            for ref in (refs.ir_ref, refs.interface_ref):
+                (repo / ref).mkdir(parents=True, exist_ok=True)
+                (repo / ref / "dependency_graph.json").write_text(json.dumps({
+                    "node_key": refs.node_key,
+                    "all_nodes": [{"node_key": "component/depz@0.1.0", "topo_level": 0},
+                                  {"node_key": refs.node_key, "topo_level": 1}],
+                    "transitive_deps": [], "generated_by": "conductor",
+                }) + "\n", encoding="utf-8")
             certify_node(repo, "orch_dep", "component/depz@0.1.0", through="build",
                          ir_id="depz_20260101_001", pipeline_id="depz_20260101_001",
                          model_text="module depz_model\nend module depz_model\n")
@@ -19986,10 +20058,10 @@ class DeterministicSyntaxTest(unittest.TestCase):
         for name in ("adv1d_model.f90", "adv1d_helper.f90", "adv1d_runner.f90"):
             (src / name).write_text(f"! {name}\n", encoding="utf-8")
 
-    def test_the_syntax_stage_checks_the_driver_the_host_would_build(self) -> None:
-        """Issue #816 W-2b: the source holds no driver, and a model the driver cannot call is
-        still found before Build. A driver the source carries (one certified earlier) is
-        replaced by the host's."""
+    def test_the_syntax_stage_renders_no_driver(self) -> None:
+        """Issue #816 W-2c: the gate checks the source alone. W-2b staged the driver the host
+        would build beside it; the default-shape generator is shown no driver, so the gate
+        renders none, and a file the source carries is checked as the source holds it."""
         import tempfile
         from unittest import mock
         with tempfile.TemporaryDirectory() as td:
@@ -20010,11 +20082,12 @@ class DeterministicSyntaxTest(unittest.TestCase):
                         "skipped": False}
 
             with self._patch_syntax(fake), mock.patch(
-                    "tools.host_render.node_runner_text", return_value="! the host's\n"):
+                    "tools.host_render.node_runner_text", return_value="! the host's\n") as render:
                 out = c._gate_syntax_check(refs, "child-1")
             self.assertEqual(out["status"], "pass")
+            render.assert_not_called()
             self.assertTrue(seen)
-            self.assertEqual(set(seen), {"! the host's\n"})
+            self.assertEqual(set(seen), {"! adv1d_runner.f90\n"})
 
     def _failing_whole_stage_syntax(self):
         """A compiler stand-in: the main stage fails at a runner line, and the canary and the

@@ -716,8 +716,7 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
     the last row. `test_contract_generate_meta.json` is the one record that also carries
     `parts[]` (issue #526): its substep runs one pure loop per part, each launching its own
     first turn, so those first launches are not repair turns either — one per `parts[]` row
-    is subtracted rather than one in all. A row carrying `remeasured_from` is the host's own
-    re-measurement (issue #788 §1 PR-3), not a launch of the leaf, and is subtracted too. `found=False` when the file is absent, unparseable, or not
+    is subtracted rather than one in all. `found=False` when the file is absent, unparseable, or not
     a pure-leaf meta envelope (see `_PURE_META_PAYLOAD_KEY`). When `attempts` is
     absent or corrupt it falls back to the count of structurally valid (dict)
     attempt entries.
@@ -739,11 +738,6 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
     relaunch_rows = sum(
         1 for a in per_attempt[:-1]
         if isinstance(a, dict) and a.get("failure_category") == "pure_transport")
-    # The host's re-measurement of an earlier output (issue #788 §1 PR-3) is an attempt with no
-    # leaf, and it spends none of the producer's repair turns: the producer's first launch after
-    # it is its first turn.
-    measurement_rows = sum(
-        1 for a in per_attempt if isinstance(a, dict) and a.get("remeasured_from"))
     parts = meta.get("parts")
     loops = max(sum(1 for row in parts if isinstance(row, dict)), 1) \
         if isinstance(parts, list) else 1
@@ -751,7 +745,7 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
         "found": True,
         "result": meta.get("result"),
         "attempts": attempts,
-        "repair_turns": max(attempts - loops - relaunch_rows - measurement_rows, 0),
+        "repair_turns": max(attempts - loops - relaunch_rows, 0),
         "failure_category": meta.get("failure_category"),
         "prompt_contract_version": meta.get("prompt_contract_version"),
         "usage_total": usage_total,

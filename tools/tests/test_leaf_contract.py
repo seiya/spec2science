@@ -69,7 +69,9 @@ class WorkshopLeafFlagsTest(unittest.TestCase):
              "--disable-slash-commands", "--output-format", "json"])
         with self.assertRaises(ValueError):
             pl.workshop_leaf_flags(None, reading=True, shell=True)
-        self.assertEqual(pl.WORKSHOP_SHELL_PAIRS, {("test_contract", "generate")})
+        # The default-shape generator joined in issue #816 W-2c: it tests its source itself.
+        self.assertEqual(pl.WORKSHOP_SHELL_PAIRS,
+                         {("test_contract", "generate"), ("generate", "generate")})
 
     def test_it_drops_what_disables_mcp_and_every_tool(self):
         flags = pl.workshop_leaf_flags(self.MCP)

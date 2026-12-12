@@ -102,26 +102,32 @@ class DerivationKeyTests(unittest.TestCase):
         dropped from one tuple would silently stop that phase's key from moving with it."""
         for kind, nk in _NODE_KEYS.items():
             with self.subTest(kind=kind):
-                reader = (SOURCE_REVIEW_HARNESS_CONTRACT_VERSION if kind == "infrastructure"
+                harness = kind == "infrastructure"
+                reader = (SOURCE_REVIEW_HARNESS_CONTRACT_VERSION if harness
                           else SOURCE_REVIEW_CONTRACT_VERSION)
                 self.assertEqual({s: d.transformation_tuple(s, nk) for s in d.DERIVATION_STEPS}, {
                     "compile": (d.INTERFACE_VERSION,),
                     "test_contract": (TEST_CONTRACT_VERIFY_CONTRACT_VERSION,
                                 d.TEST_CONTRACT_INLINED_DOCUMENTS_VERSION),
-                    # Issue #788 §1 PR-3: the self-test contract the output was accepted under.
-                    "generate": (d.RENDER_VERSION, f"self-test-{SELF_TEST_VERSION}"),
+                    # Issue #788 §1 PR-3: the self-test contract a harness output was accepted
+                    # under; the default shape renders no driver and self-tests nothing
+                    # (issue #816 W-2c).
+                    "generate": ((d.RENDER_VERSION, f"self-test-{SELF_TEST_VERSION}")
+                                 if harness else (d.GENERATE_VERSION,)),
                     "source_review": (reader,),
                     "build": (d.BUILD_VERSION, d.RENDER_VERSION),
                     # Issue #724 PR-2 (decision O10): the judge's contract version and its
                     # raw-excerpt policy left the tuple with `validate.judge`.
                     "validate": (d.EXECUTE_VERSION, d.VERDICT_VERSION),
                 })
-        # the steps that read no reviewer shape need no node key
-        for s in ("compile", "test_contract", "generate", "build", "validate"):
+        # the steps that read no node shape need no node key
+        for s in ("compile", "test_contract", "build", "validate"):
             self.assertEqual(d.transformation_tuple(s), d.transformation_tuple(s, "problem/p@1"))
-        for nk in (None, "", "  "):
-            with self.subTest(node_key=nk), self.assertRaisesRegex(ValueError, "node key"):
-                d.transformation_tuple("source_review", nk)
+        for s in ("generate", "source_review"):
+            for nk in (None, "", "  "):
+                with self.subTest(step=s, node_key=nk), self.assertRaisesRegex(
+                        ValueError, "node key"):
+                    d.transformation_tuple(s, nk)
         with self.assertRaisesRegex(ValueError, "unknown step"):
             d.transformation_tuple("assemble", "problem/p@1")
 

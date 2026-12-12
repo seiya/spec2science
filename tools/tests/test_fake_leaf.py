@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,13 @@ class FakeLeafTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.project = fake_leaf.make_project(Path(tmp.name), HARNESS, CORIOLIS)
+        # The rows that recompute a key in this process (`_phase_certified`,
+        # `DerivationResolver`) ask the compiler's version through a per-process cache, which a
+        # row of another file run earlier in the same worker may have filled under a mocked
+        # `subprocess.run` (`test_build_runtime.RunSyntaxCheckTests`): the key then moves at
+        # `toolchain.compiler_version` against what the workflow's own process stamped.
+        from tools import build_runtime
+        build_runtime._syntax_compiler_version.cache_clear()
 
     def _one(self, pattern: str) -> Path:
         found = sorted((self.project / "workspace").glob(pattern))
@@ -63,13 +71,15 @@ class FakeLeafTests(unittest.TestCase):
                              "--target", "fortran_cpu", "--with-deps")
         self.assertEqual(done.returncode, 0, done.stdout[-8000:])
         leaves = [line for line in done.stdout.splitlines() if line.startswith("[fake leaf]")]
-        # Every operation a leaf called passed (`check_ir` judges the merged IR), and the launch
-        # of the test contract's author alone asked for a shell (the launch's `shell` argument;
-        # the argv it becomes is not composed here).
+        # Every operation a leaf called passed (`check_ir` judges the merged IR), and the launches
+        # of the two producers alone asked for a shell (the launch's `shell` argument; the argv
+        # it becomes is not composed here): the source's author tests it itself (W-2c).
         self.assertTrue(leaves)
         self.assertEqual([line for line in leaves if "False" in line], [])
         for line in leaves:
-            self.assertEqual(line.endswith(" shell"), "test_contract.generate" in line, line)
+            self.assertEqual(line.endswith(" shell"),
+                             "test_contract.generate" in line or "generate.generate" in line,
+                             line)
         interface = yaml.safe_load(
             self._one(f"interface/{SAFE}/*/interface.yaml").read_text(encoding="utf-8"))
         ir = yaml.safe_load(
@@ -124,6 +134,272 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
         self.assertEqual(len(self._metas("source/*/source_meta.json")), 1)
 
+    def _tree(self, out: str, node_key: str = NODE_KEY,
+              step: str = "generate.generate") -> list[str]:
+        """The files the first `step` launch of `node_key` found in its tree."""
+        prefix = f"[fake tree] {node_key} {step} "
+        return json.loads(next(line for line in out.splitlines()
+                               if line.startswith(prefix))[len(prefix):])
+
+    def test_the_generator_is_shown_neither_the_test_contract_nor_tests_md(self) -> None:
+        """Row (e) of issue #816 W-2c: the default generator's tree holds the interface, the
+        Controlled Spec and the dependency's compiled artifacts, and none of `tests.md`, the IR,
+        the driver or an exemplar; its answer carries no development cases."""
+        code, _, out = self._run("generate")
+        self.assertEqual(code, 0, out[-8000:])
+        tree = self._tree(out)
+        for name in ("interface.yaml", "controlled_spec.md", "target_profile.json",
+                     "harness_capabilities.json", "CONTRACT.md",
+                     "deps/harness_fortran_cpu_model.o", "deps/harness_fortran_cpu_model.mod"):
+            self.assertIn(name, tree)
+        for name in tree:
+            self.assertNotIn(name, ("tests.md", "spec.ir.yaml", "EXEMPLAR.md", "dev_cases.yaml"))
+            self.assertNotIn("_runner", name)
+            # The dependency's compiled artifacts, not its source.
+            self.assertFalse(name.startswith("deps/") and name.endswith(".f90"), name)
+        (source,) = sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/source/*"))
+        self.assertFalse((source / "dev_cases.yaml").exists())
+        meta = json.loads((source / "bundle_meta.json").read_text(encoding="utf-8"))
+        self.assertNotIn("dev_cases", json.dumps(meta))
+        # The harness producer is shown its IR and tests, and holds no `deps/` (it has no
+        # dependency).
+        harness_tree = self._tree(out, HARNESS_KEY)
+        self.assertIn("spec.ir.yaml", harness_tree)
+        self.assertFalse([name for name in harness_tree if name.startswith("deps/")])
+        # Nor does any file's TEXT name a case of the contract: the control files `derive`
+        # writes at the tree root and the host placed in `deps/` among them (review round 2,
+        # B F1: a control file rendered with the contract's cases says `CASES ?= <ids>`).
+        prefix = f"[fake tree text] {NODE_KEY} generate.generate "
+        texts = json.loads(next(line for line in out.splitlines()
+                                if line.startswith(prefix))[len(prefix):])
+        self.assertIn("Makefile", texts)
+        self.assertIn("deps/Makefile", texts)
+        ir = yaml.safe_load(self._one(f"ir/{SAFE}/*/spec.ir.yaml").read_text(encoding="utf-8"))
+        cases = [case["case_id"] for case in ir["case"]["test_case_set"]]
+        self.assertTrue(cases)
+        for name, text in texts.items():
+            for case in cases:
+                self.assertNotIn(case, text, name)
+
+    def test_a_tests_md_edit_reuses_the_certified_source(self) -> None:
+        """Row (b): an edit of `tests.md` re-derives the test contract, reviews the standing
+        source against it and validates it again; no generator is launched."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
+                         encoding="utf-8")
+        # The default Generate binds the interface, not the test contract: it stays certified
+        # while the contract is not (review round 1, R1-5).
+        resolver = ort.DerivationResolver(
+            self.project, target=load_target_profile(self.project, "fortran_cpu"))
+        self.assertEqual([resolver.select(NODE_KEY, step).ok
+                          for step in ("compile", "test_contract", "generate")],
+                         [True, False, True])
+        code, leaves, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
+                                  "source_review.verify"])
+        self.assertEqual(len(self._metas("source/*/source_meta.json")), 1)
+        self.assertEqual(len(self._metas("review/*/review_meta.json")), 2)
+        self.assertEqual(len(sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
+
+    def test_a_run_over_another_contract_s_pipeline_records_its_own_lineage(self) -> None:
+        """A `tests.md` edit and its revert: each run re-points to the pipeline the source was
+        certified in, and that pipeline's `lineage.json` names the run's own IR, review and run
+        even when every phase is skipped (the revert), so a revocation resolves this run's
+        metas; and no pipeline it minted and never used is left (review round 1, R1-2)."""
+        import re
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        original = tests.read_text(encoding="utf-8")
+        profile = load_target_profile(self.project, "fortran_cpu")
+        for text, launched in ((original + "\n<!-- edited -->\n", True), (original, False)):
+            tests.write_text(text, encoding="utf-8")
+            code, leaves, out = self._run("validate")
+            self.assertEqual(code, 0, out[-8000:])
+            self.assertEqual(bool(leaves), launched, leaves)
+            orch = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+            (pipe,) = sorted((self.project / "workspace").glob(f"pipelines/{SAFE}/fortran_cpu/*"))
+            ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "validate",
+                                            target=profile)
+            self.assertTrue(ok, cert)
+            lineage = json.loads((pipe / "lineage.json").read_text(encoding="utf-8"))
+            self.assertEqual({k: lineage[k] for k in ("ir_ref", "review_ref", "run_id")},
+                             {k: cert[k] for k in ("ir_ref", "review_ref", "run_id")})
+            # The run records the contract it was executed against: the lineage names only
+            # the last (review round 2, Cluster 1).
+            trial = json.loads((pipe / "runs" / cert["run_id"] / SAFE / "trial_meta.json")
+                               .read_text(encoding="utf-8"))
+            self.assertEqual(trial["ir_ref"], cert["ir_ref"])
+            for step, meta in (
+                    ("source_review", self.project / cert["review_ref"] / "review_meta.json"),
+                    ("validate", pipe / "runs" / cert["run_id"] / SAFE / "validate_meta.json")):
+                self.assertEqual(ort._revocable_stage_meta_path(
+                    self.project, orch, node_key=NODE_KEY, step=step), meta)
+
+    def test_a_source_regenerated_byte_identical_keeps_its_build(self) -> None:
+        """A certified node's `tests.md` is edited and the review of the standing source finds a
+        `major`: the resume regenerates the same bytes. The standing build's key binds those
+        bytes, so Build is skipped onto it and the validation launches over it: the chain binds
+        by output hash, and a source id the build does not name refuses nothing (review round
+        2, Cluster 1)."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
+                         encoding="utf-8")
+        code, _, out = self._run("validate", reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("dev_verify_major", out)
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+        first, second = self._metas("source/*/source_meta.json")
+        self.assertEqual(first["output_hash"], second["output_hash"])
+        (binary,) = self._metas("binary/*/binary_meta.json")
+        profile = load_target_profile(self.project, "fortran_cpu")
+        ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "build", target=profile)
+        self.assertTrue(ok, cert)
+        self.assertEqual(cert["binary_id"], binary["binary_id"])
+
+    def test_a_rederive_into_a_fresh_pipeline_validates_over_the_standing_build(self) -> None:
+        """A byte-identical source regenerated into the certified pipeline (`--rederive
+        generate`), then a rederive of the contract, the source and the validation into a
+        fresh pipeline: the standing build is skipped onto, and the validation launches over it
+        although the source it was built from has another id (review round 2, Cluster 1)."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        code, _, out = self._run("generate", "--rederive", "generate")
+        self.assertEqual(code, 0, out[-8000:])
+        code, _, out = self._run("validate", "--rederive", "test_contract,generate,validate")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("conductor_error", out)
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+
+    def test_a_run_stopped_before_build_names_no_other_contract_s_binary(self) -> None:
+        """A certified node's `tests.md` is edited and the run stops at `source_review`: it
+        re-points to the pipeline the source was certified in, and that pipeline's lineage
+        names no binary and no run, because both are the other contract's; so a revocation of
+        the validation resolves nothing (review round 2, Cluster 1)."""
+        import re
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
+                         encoding="utf-8")
+        code, _, out = self._run("source_review")
+        self.assertEqual(code, 0, out[-8000:])
+        orch = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+        (pipe,) = sorted((self.project / "workspace").glob(f"pipelines/{SAFE}/fortran_cpu/*"))
+        lineage = json.loads((pipe / "lineage.json").read_text(encoding="utf-8"))
+        self.assertEqual((lineage.get("binary_id"), lineage.get("run_id")), (None, None),
+                         lineage)
+        self.assertIsNone(ort._revocable_stage_meta_path(
+            self.project, orch, node_key=NODE_KEY, step="validate"))
+
+    def test_a_re_point_drops_the_ids_of_the_pipeline_it_leaves(self) -> None:
+        """A run adopts the certified IR and its pipeline P with all its ids (`prepare_node`),
+        then Generate selects a newer byte-identical source in another pipeline Q, whose build
+        and run were made for another contract, and re-points there: the binary and run ids P
+        gave the run are not carried into Q's `lineage.json`, so a revocation of this run's
+        build or validation resolves nothing rather than the other contract's (issue #816
+        W-2c, review round 3: the id reset of `_adopt_certified_refs`)."""
+        import re
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        original = tests.read_text(encoding="utf-8")
+        tests.write_text(original + "\n<!-- edited -->\n", encoding="utf-8")
+        # Another contract, and other source bytes in a fresh pipeline Q, built and run there.
+        code, _, out = self._run("validate", "--rederive", "generate",
+                                 append={NODE_KEY: "\n! another source\n"})
+        self.assertEqual(code, 0, out[-8000:])
+        tests.write_text(original, encoding="utf-8")
+        code, _, out = self._run("source_review")
+        self.assertEqual(code, 0, out[-8000:])
+        orch = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+        profile = load_target_profile(self.project, "fortran_cpu")
+        ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "generate",
+                                        target=profile)
+        self.assertTrue(ok, cert)
+        pipe = self.project / cert["pipeline_ref"]
+        self.assertEqual(len(list(pipe.parent.iterdir())), 2)
+        lineage = json.loads((pipe / "lineage.json").read_text(encoding="utf-8"))
+        self.assertEqual(lineage["source_id"], cert["source_id"])
+        self.assertEqual((lineage.get("binary_id"), lineage.get("run_id")), (None, None),
+                         lineage)
+        for step in ("build", "validate"):
+            self.assertIsNone(ort._revocable_stage_meta_path(
+                self.project, orch, node_key=NODE_KEY, step=step), step)
+
+    def test_a_generator_on_a_host_that_cannot_run_the_target_is_asked_to_build_alone(
+            self) -> None:
+        """A `generate` rederive on a host whose `sites.yaml` says its local site does not run
+        the target's class: the wrapper context freezes why, and the conductor puts that
+        reason on the generator's launch request, whose prompt then asks for a build and a
+        link alone (issue #816 W-2c, review round 3). The first run certifies the closure
+        under the default site: a run that reaches Validate is refused before any phase on such
+        a host (`target_profile_invalid`: the class is not executed at the site)."""
+        code, _, out = self._run("generate")
+        self.assertEqual(code, 0, out[-8000:])
+        (self.project / "sites.yaml").write_text(yaml.safe_dump({
+            "sites_version": 1, "sites": {"local": {"executes": ["gpu"]}}}), encoding="utf-8")
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "generate",
+                             "--target", "fortran_cpu", "--rederive", "generate")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        (request,) = [r for r in self._requests() if r.get("node_key") == NODE_KEY
+                      and (r.get("step"), r.get("substep")) == ("generate", "generate")
+                      and r.get("run_unavailable")]
+        self.assertIn("is not executed at site local", request["run_unavailable"])
+        (prompt,) = (self.project / "workspace").glob(
+            f"orchestrations/*/launches/{request['agent_run_id']}.prompt.txt")
+        text = prompt.read_text(encoding="utf-8")
+        self.assertIn(f"do not run them: {request['run_unavailable']}.", text)
+        # ... and its finish condition asks for tests that build and link, not that pass.
+        self.assertIn("return ok and your own tests build and link — end your turn", text)
+        self.assertNotIn("your own tests pass", text)
+
+    def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(self) -> None:
+        """Row (c): the harness's source is regenerated (its `tests.md` moved, and its producer
+        writes other bytes); the component is built and validated again, and no leaf of the
+        component is launched."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / HARNESS / "tests.md"
+        tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
+                         encoding="utf-8")
+        code, leaves, out = self._run("validate", append={HARNESS_KEY: "\n! regenerated\n"})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn(f"[fake leaf] {HARNESS_KEY} generate.generate", out)
+        self.assertEqual(leaves, [])
+        self.assertEqual(len(self._metas("source/*/source_meta.json")), 1)
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 2)
+        self.assertEqual(len(sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
+
+    def test_the_wrapper_s_compile_compiles_the_model(self) -> None:
+        """The default-shape wrapper's `compile` builds the bundle's model to objects, so a
+        model that does not compile is not ok there (review round 1, R1-5)."""
+        code, _, out = self._run("generate", append={NODE_KEY: "\nthis is not a statement\n"})
+        self.assertNotEqual(code, 0)
+        prefix = f"[fake leaf] {NODE_KEY} generate.generate "
+        first = next(line for line in out.splitlines() if line.startswith(prefix))
+        self.assertEqual(json.loads(first[len(prefix):].split("]")[0].lower() + "]")[1], False,
+                         first)
+
+    def test_a_harness_source_is_not_accepted_without_its_self_test(self) -> None:
+        """Row (d): the harness shape still self-tests, and a producer that never ran
+        `self_test` is refused (`self_test_unmet`)."""
+        code, _, out = self._run("generate", no_self_test=[HARNESS_KEY])
+        self.assertNotEqual(code, 0)
+        self.assertIn("self_test_unmet", out)
+        self.assertIn(f"[fake leaf] {HARNESS_KEY} generate.generate [True, True, True]", out)
+        self.assertNotIn(f"[fake leaf] {NODE_KEY} generate.generate", out)
+
     def test_a_minor_finding_repairs_the_source_and_reviews_it_again(self) -> None:
         """In `dev`, whose other reopens of an earlier phase end the run."""
         code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("minor")]})
@@ -167,20 +443,6 @@ class FakeLeafTests(unittest.TestCase):
         _first, last = sorted(self._repairs(), key=lambda r: r["source_id"])
         self.assertIn("the factor is doubled", last["repair_findings"])
         self.assertNotIn("the sign of the v term", last["repair_findings"])
-
-    def test_a_remeasured_source_is_reviewed(self) -> None:
-        """The harness is generated again to other bytes under the same surface: Generate
-        re-measures the source it certified, with no producer, and the review runs."""
-        code, _, out = self._run("generate")
-        self.assertEqual(code, 0, out[-8000:])
-        done = fake_leaf.run(self.project, f"spec/{HARNESS}", "validate", "--target",
-                             "fortran_cpu", "--rederive", "generate",
-                             script={"append": {HARNESS_KEY: "! regenerated\n"}})
-        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
-        code, leaves, out = self._run("build")
-        self.assertEqual(code, 0, out[-8000:])
-        self.assertIn("generate_remeasured", out)
-        self.assertEqual(leaves, ["source_review.verify"])
 
     def test_a_finding_about_an_earlier_run_s_source_reaches_the_producer(self) -> None:
         """The review stands on a source another orchestration generated, so the repair has no
@@ -242,6 +504,97 @@ class FakeLeafTests(unittest.TestCase):
             encoding="utf-8"))
         self.assertEqual(meta["verification_status"], "fail", meta)
 
+
+
+class NetcdfTargetFakeLeafTests(unittest.TestCase):
+    """The Coriolis component on `fortran_cpu_netcdf`, whose harness declares the netcdf-fortran
+    library, located by the Project's `sites.yaml` in a directory outside the system ones
+    (a copy of the system's files): what the default generator is handed to build its own
+    tests with (issue #816 W-2c, review round 2, Cluster 2)."""
+
+    NETCDF_HARNESS = "infrastructure/infra/harness/harness_fortran_cpu_netcdf"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.project = fake_leaf.make_project(root, self.NETCDF_HARNESS, CORIOLIS)
+        self.include, self.lib = root / "netcdf" / "include", root / "netcdf" / "lib"
+        self.include.mkdir(parents=True)
+        self.lib.mkdir()
+        shutil.copy("/usr/include/netcdf.mod", self.include)
+        # Every `libnetcdff.so*` the host has, links kept as links: the version suffix is the
+        # distribution's (CI's runner has another one than this machine).
+        libs = sorted(Path("/usr/lib/x86_64-linux-gnu").glob("libnetcdff.so*"))
+        self.assertTrue(any(p.name == "libnetcdff.so" for p in libs), libs)
+        for path in libs:
+            shutil.copy(path, self.lib, follow_symlinks=False)
+        (self.project / "sites.yaml").write_text(yaml.safe_dump({
+            "sites_version": 1, "sites": {"local": {"executes": ["cpu"], "libraries": {
+                "netcdf_fortran": {"include": str(self.include), "lib": str(self.lib)}}}}}),
+            encoding="utf-8")
+
+    def _generate(self) -> tuple[int, str]:
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "generate",
+                             "--target", "fortran_cpu_netcdf", "--with-deps")
+        return done.returncode, done.stdout
+
+    def _generator_request(self) -> dict:
+        (request,) = [r for r in (
+            json.loads(path.read_text(encoding="utf-8")) for path in
+            (self.project / "workspace").glob("orchestrations/*/launches/*.request.json"))
+            if r.get("node_key") == NODE_KEY
+            and (r.get("step"), r.get("substep")) == ("generate", "generate")]
+        return request
+
+    def test_the_generator_s_sandbox_binds_the_library_roots(self) -> None:
+        """The directories the library is linked and its module read from are bound into the
+        generator's own sandbox read-only, as into its wrapper's runs."""
+        code, out = self._generate()
+        self.assertEqual(code, 0, out[-8000:])
+        request = self._generator_request()
+        profile = json.loads((self.project / request["sandbox_profile_ref"]).read_text(
+            encoding="utf-8"))
+        # This class's binaries run where the leaf runs: no build-only sentence.
+        self.assertIsNone(request["run_unavailable"])
+        for root in (self.include, self.lib):
+            self.assertIn(str(root), request["toolchain_ro_roots"])
+            self.assertIn(str(root), profile["runtime_ro_bind_paths"])
+
+
+    def test_deps_holds_the_control_file_with_the_library_words(self) -> None:
+        """`deps/` holds, beside the harness's objects, the control file the host built them
+        with, whose library variables default to the include and link words of the closure's
+        library, and the prompt points the generator at it rather than at a command of its own
+        (review round 2, Cluster 2: B F4)."""
+        code, out = self._generate()
+        self.assertEqual(code, 0, out[-8000:])
+        prefix = f"[fake tree text] {NODE_KEY} generate.generate "
+        texts = json.loads(next(line for line in out.splitlines()
+                                if line.startswith(prefix))[len(prefix):])
+        lines = texts["deps/Makefile"].splitlines()
+        libinc = next(line for line in lines if line.startswith("LIBINC"))
+        libs = next(line for line in lines if line.startswith("LIBS"))
+        self.assertIn(f"-I{self.include}", libinc)
+        self.assertIn(str(self.lib / "libnetcdff.so"), libs)
+        self.assertIn("-fopenmp", next(line for line in lines if line.startswith("FFLAGS")))
+        self.assertIn("the control file the host built them with", texts["CONTRACT.md"])
+
+
+class DependencyArtifactsFragmentTests(unittest.TestCase):
+    def test_no_fragment_spells_a_build_command(self) -> None:
+        """The words a generator builds its tests with are the `deps/` control file's, which
+        the host resolves for the target; a fragment gives no command line of its own, whose
+        flags it could not know (review round 2, Cluster 2: B F4)."""
+        backends = fake_leaf.FRAMEWORK / "tools/prompt_templates/backends/language"
+        for language in ("fortran", "cuda_cpp"):
+            with self.subTest(language=language):
+                text = (backends / language / "generate_generate.txt").read_text(
+                    encoding="utf-8")
+                fragment = text.split("@@ dependency_artifacts_use\n", 1)[1].split("\n@@", 1)[0]
+                self.assertIn("the control file the host built them with", fragment)
+                for spelling in ("gfortran ", "nvcc ", "-o build/", "for example"):
+                    self.assertNotIn(spelling, fragment)
 
 if __name__ == "__main__":
     unittest.main()

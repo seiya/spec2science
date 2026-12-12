@@ -476,7 +476,11 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                         + "".join(f"\techo 'qc frame {i}' >&2\n" for i in range(1, 41))
                         + f"\texit {rc}\n",
                         encoding="utf-8")
-                    with mock.patch("tools.checked_build.checked_shape", return_value=None):
+                    # The runner here writes no initial capture: a node whose runner the host
+                    # does not render (the kind is read off the node key since issue #816 W-2c).
+                    with mock.patch("tools.checked_build.checked_shape", return_value=None), \
+                            mock.patch.object(wc.Conductor, "_conductor_authors_runner",
+                                              return_value=False):
                         self.assertEqual(n.execute()["returncode"], 0)
                     qc_log = [e for e in n.log_entries(n.src / "command_log.jsonl")
                               if e["tool_name"] == "run_quality_checks"]
