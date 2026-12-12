@@ -2270,11 +2270,11 @@ class ContractRevisionPublicationTests(unittest.TestCase):
         import contextlib
 
         import tools.run_workflow as rw
-        taken: list[tuple[str, str]] = []
+        taken: list[tuple[str, str, object]] = []
 
         @contextlib.contextmanager
-        def claim(_root, kind, key, **_kw):
-            taken.append((kind, key))
+        def claim(_root, kind, key, **kw):
+            taken.append((kind, key, kw.get("blocking")))
             yield True
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -2286,7 +2286,9 @@ class ContractRevisionPublicationTests(unittest.TestCase):
                                       return_value={"certified": True, "ir_id": "newer_001"}), \
                     self.assertRaises(wc.ContractRevisionSuperseded):
                 conductor._publish_contract_revision(refs, {}, {"tested_findings": []}, [])
-        self.assertEqual(taken, [("compile", refs.node_key)])
+        # Blocking: a publication waits for a driver deriving the node's TestContract rather
+        # than being refused (review round 4).
+        self.assertEqual(taken, [("compile", refs.node_key, True)])
 
 
 class CarryForwardTests(unittest.TestCase):
