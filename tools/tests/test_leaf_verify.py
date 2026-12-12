@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
+import yaml
+
 import tools.orchestration_runtime as wc_ort
 import tools.workflow_conductor as wc
 
@@ -2280,6 +2282,61 @@ class ContractRevisionPublicationTests(unittest.TestCase):
                     self.assertRaisesRegex(wc.ContractRevisionSuperseded, "newer_001"):
                 conductor._publish_contract_revision(refs, {}, {"tested_findings": []}, [])
             self.assertEqual(sorted((repo / "workspace" / "ir").rglob("ir_meta.json")), before)
+
+    def test_a_revision_records_only_the_tests_it_adds(self) -> None:
+        """Review round 4: a verdict with a test the contract already holds and a new one
+        publishes a revision whose `review_tests[]` lists the new test alone."""
+        finding = TestedFindingContractTests._FINDING
+        held = {**finding, "test": {**finding["test"], "test": {"test_id": "review_held"}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            conductor = _conductor(repo)
+            contract = yaml.safe_load((repo / refs.ir_ref / "spec.ir.yaml").read_text(
+                encoding="utf-8"))
+            base_meta = repo / refs.ir_ref / "ir_meta.json"
+            base_meta.write_text(json.dumps({
+                "derivation_key": "k", "derivation_inputs": {},
+                "derivation_transformation": {}}), encoding="utf-8")
+            with mock.patch.object(conductor, "check_phase_certified",
+                                   return_value={"certified": True, "ir_id": refs.ir_id}), \
+                    mock.patch("tools.orchestration_runtime._stamp_certification"):
+                ir_id = conductor._publish_contract_revision(
+                    refs, contract, {"tested_findings": [held, finding]},
+                    [{"confirm_agent_run_id": "a", "in_contract": refs.ir_id},
+                     {"confirm_agent_run_id": "b"}])
+            meta = json.loads(next((repo / "workspace" / "ir").rglob(
+                f"{ir_id}/ir_meta.json")).read_text(encoding="utf-8"))
+        self.assertEqual([t["test_id"] for t in meta["review_tests"]], ["review_t_pass"])
+        self.assertEqual(meta["review_tests"][0]["confirm_agent_run_id"], "b")
+
+    def test_a_held_test_s_admission_is_marked_held(self) -> None:
+        """Review round 4: `_confirm_review_tests` marks the admission of a test the contract
+        already holds `in_contract`, which is what keeps it out of the revision's record."""
+        finding = TestedFindingContractTests._FINDING
+        new = {**finding, "test": {**finding["test"], "test": {"test_id": "review_new"},
+                                   "predicates": [{"test_id": "review_new"}]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            conductor = _conductor(repo)
+            path = repo / refs.ir_ref / "spec.ir.yaml"
+            base = yaml.safe_load(path.read_text(encoding="utf-8"))
+            path.write_text(yaml.safe_dump(
+                wc.Conductor._contract_with_review_tests(base, [finding])), encoding="utf-8")
+
+            def confirm_spec(_refs, proposals, holder, _submission):  # type: ignore[no-untyped-def]
+                holder["decisions"] = [{"finding": p["finding"], "decision": "accept",
+                                        "reason": "r"} for p in proposals]
+
+            with mock.patch.object(conductor, "_confirm_spec", confirm_spec), \
+                    mock.patch.object(conductor, "_run_leaf_reviewer_substep",
+                                      return_value=wc.SubstepOutcome("c", "pass", [])), \
+                    mock.patch("tools.validate_pipeline_semantics."
+                               "validate_test_contract_ir_dir", return_value=[]):
+                gate = conductor._confirm_review_tests(
+                    refs, {"tested_findings": [finding, new]}, (), {}, 1)
+        self.assertEqual([a.get("in_contract") for a in gate.admissions], [refs.ir_id, None])
 
     def test_publication_waits_for_the_node_s_compile_claim(self) -> None:
         """Review round 2: the claim a driver holds while it derives the node's TestContract,
