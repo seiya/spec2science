@@ -294,6 +294,41 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIsNone(ort._revocable_stage_meta_path(
             self.project, orch, node_key=NODE_KEY, step="validate"))
 
+    def test_a_re_point_drops_the_ids_of_the_pipeline_it_leaves(self) -> None:
+        """A run adopts the certified IR and its pipeline P with all its ids (`prepare_node`),
+        then Generate selects a newer byte-identical source in another pipeline Q, whose build
+        and run were made for another contract, and re-points there: the binary and run ids P
+        gave the run are not carried into Q's `lineage.json`, so a revocation of this run's
+        build or validation resolves nothing rather than the other contract's (issue #816
+        W-2c, review round 3: the id reset of `_adopt_certified_refs`)."""
+        import re
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        original = tests.read_text(encoding="utf-8")
+        tests.write_text(original + "\n<!-- edited -->\n", encoding="utf-8")
+        # Another contract, and other source bytes in a fresh pipeline Q, built and run there.
+        code, _, out = self._run("validate", "--rederive", "generate",
+                                 append={NODE_KEY: "\n! another source\n"})
+        self.assertEqual(code, 0, out[-8000:])
+        tests.write_text(original, encoding="utf-8")
+        code, _, out = self._run("source_review")
+        self.assertEqual(code, 0, out[-8000:])
+        orch = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+        profile = load_target_profile(self.project, "fortran_cpu")
+        ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "generate",
+                                        target=profile)
+        self.assertTrue(ok, cert)
+        pipe = self.project / cert["pipeline_ref"]
+        self.assertEqual(len(list(pipe.parent.iterdir())), 2)
+        lineage = json.loads((pipe / "lineage.json").read_text(encoding="utf-8"))
+        self.assertEqual(lineage["source_id"], cert["source_id"])
+        self.assertEqual((lineage.get("binary_id"), lineage.get("run_id")), (None, None),
+                         lineage)
+        for step in ("build", "validate"):
+            self.assertIsNone(ort._revocable_stage_meta_path(
+                self.project, orch, node_key=NODE_KEY, step=step), step)
+
     def test_a_generator_on_a_host_that_cannot_run_the_target_is_asked_to_build_alone(
             self) -> None:
         """A `generate` rederive on a host whose `sites.yaml` says its local site does not run
