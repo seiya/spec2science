@@ -4032,6 +4032,8 @@ class Conductor:
     #: attempt is stamped with.
     _phase_derivations: dict[tuple[str, str], dict[str, Any]] = field(
         default_factory=dict, init=False, repr=False)
+    #: The nodes whose run re-pointed its pipeline to a certified one (`_adopt_certified_refs`).
+    _repointed_nodes: set[str] = field(default_factory=set, init=False, repr=False)
     #: The closure bindings of each `(node_key, phase)` attempt in flight — for `generate` and
     #: `build`, which certified source of every closure member the attempt stands on, resolved
     #: by the SAME `DerivationResolver` that computed the key (issue #250 PR-3); on `build` it is
@@ -14504,9 +14506,14 @@ class Conductor:
         if phase not in TARGET_FREE_STEPS and pipeline_ref:
             pipeline_id = str(pipeline_ref).rstrip("/").rsplit("/", 1)[-1]
             if pipeline_id != refs.pipeline_id:
+                # The pipeline `prepare_node` minted for this run goes when nothing was
+                # written into it (`rmdir`: a non-empty one stays).
+                with contextlib.suppress(OSError):
+                    (self.repo_root / refs.pipeline_ref).rmdir()
                 refs.pipeline_id = pipeline_id
                 self.reserve_root(refs.node_key, "generate", refs.pipeline_id,
                                   self.orchestration_agent_run_id)
+                self._repointed_nodes.add(refs.node_key)
         # Every id of the chain up to `phase`, not only the phase's own: a build or a
         # verdict selected from ANOTHER pipeline comes with that pipeline's byte-identical
         # twins of the source (and binary) — the selection re-pointed to them so the refs are
@@ -14523,6 +14530,12 @@ class Conductor:
             refs.source_binary_id = str(cert["binary_id"])
         if phase == "validate" and cert.get("run_id"):
             refs.run_id = str(cert["run_id"])
+        if refs.node_key in self._repointed_nodes:
+            # The pipeline this run re-pointed to is where its revocations and its resume
+            # resolve the ids (`lineage.json`). A run whose every phase there is skipped
+            # writes none at a phase start, so the lineage would keep naming the contract
+            # that last ran there (review round 1, R1-2): it follows each adoption here.
+            self._write_lineage(refs)
 
     @staticmethod
     def _attempt_id(refs: NodeRefs, phase: str) -> str:

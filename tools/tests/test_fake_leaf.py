@@ -177,6 +177,36 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(sorted((self.project / "workspace").glob(
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
 
+    def test_a_run_over_another_contract_s_pipeline_records_its_own_lineage(self) -> None:
+        """A `tests.md` edit and its revert: each run re-points to the pipeline the source was
+        certified in, and that pipeline's `lineage.json` names the run's own IR, review and run
+        even when every phase is skipped (the revert), so a revocation resolves this run's
+        metas; and no pipeline it minted and never used is left (review round 1, R1-2)."""
+        import re
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        tests = self.project / "spec" / CORIOLIS / "tests.md"
+        original = tests.read_text(encoding="utf-8")
+        profile = load_target_profile(self.project, "fortran_cpu")
+        for text, launched in ((original + "\n<!-- edited -->\n", True), (original, False)):
+            tests.write_text(text, encoding="utf-8")
+            code, leaves, out = self._run("validate")
+            self.assertEqual(code, 0, out[-8000:])
+            self.assertEqual(bool(leaves), launched, leaves)
+            orch = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+            (pipe,) = sorted((self.project / "workspace").glob(f"pipelines/{SAFE}/fortran_cpu/*"))
+            ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "validate",
+                                            target=profile)
+            self.assertTrue(ok, cert)
+            lineage = json.loads((pipe / "lineage.json").read_text(encoding="utf-8"))
+            self.assertEqual({k: lineage[k] for k in ("ir_ref", "review_ref", "run_id")},
+                             {k: cert[k] for k in ("ir_ref", "review_ref", "run_id")})
+            for step, meta in (
+                    ("source_review", self.project / cert["review_ref"] / "review_meta.json"),
+                    ("validate", pipe / "runs" / cert["run_id"] / SAFE / "validate_meta.json")):
+                self.assertEqual(ort._revocable_stage_meta_path(
+                    self.project, orch, node_key=NODE_KEY, step=step), meta)
+
     def test_a_source_regenerated_byte_identical_is_built_again(self) -> None:
         """A certified node's `tests.md` is edited and the review of the standing source finds a
         `major`: the resume regenerates the same bytes in the same pipeline. The old source's
