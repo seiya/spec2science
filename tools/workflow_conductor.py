@@ -16748,10 +16748,12 @@ class Conductor:
         driver reports as `conductor_error`. Named here instead (`ir_superseded`), with its
         remedy: `--resume` re-derives what the chain lost.
 
-        A newer IR certified meanwhile under another key is not asked for here. Its arm read
-        Generate's `derivation_key_mismatch:ir`, and the default Generate's key holds no IR
-        since issue #816 W-2c, so it answered for the harness shape alone; it was deleted in
-        W-3. The re-selection of the contract at each step start is W-5's."""
+        A NEWER IR certified meanwhile (another run's re-derivation, a `--rederive
+        test_contract`, or a contract revision a source review published) is read off the first
+        phase of the chain whose key holds the IR: Generate on the harness shape, Validate on the
+        default one, whose Generate holds no IR since issue #816 W-2c. Either answers
+        `derivation_key_mismatch:ir`, and `--resume` re-derives, on the newer IR, what that IR
+        moves. The re-selection of the contract at each step start is W-5's."""
         if "generate" not in phases:
             return None
         compile_cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
@@ -16761,6 +16763,16 @@ class Conductor:
             # apart was what the cap cut (round 2).
             return (f"--resume re-derives from TestContract; IR {refs.ir_id} was revoked by "
                     "another run of this node")
+        for phase in ("generate", "validate"):
+            if phase not in phases:
+                continue
+            cert = self.check_phase_certified(refs.node_key, phase, record=False)
+            if cert.get("certified"):
+                continue
+            if cert.get("reason") == "derivation_key_mismatch:ir":
+                return (f"--resume re-derives what the newer IR moves; IR {refs.ir_id} was "
+                        "superseded by another run's TestContract")
+            return None
         return None
 
     def _cross_target_stop(self, refs: NodeRefs,
