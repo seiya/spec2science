@@ -2246,6 +2246,19 @@ class TestedFindingContractTests(unittest.TestCase):
         from tools.leaf_contract import source_review_verdict_violations
         self.assertEqual(source_review_verdict_violations(opened), [])
 
+    def test_the_generator_reads_a_refusal_by_its_own_finding_number(self) -> None:
+        """Review round 4: a refusal names the reviewer's `tested_findings[i]`; the generator
+        reads the findings numbered, the tested ones after the open ones."""
+        verdict = self._verdict(verification_status="fail", issue_severity="minor",
+                                last_fail_reason="r", findings=[{"summary": "open"}],
+                                tested_findings=[self._FINDING, self._FINDING])
+        opened = wc.Conductor._open_tested_findings(
+            verdict, "The test reviewer ... refused these tests:\n"
+                     "- tested_findings[1] (test 'review_t_pass'): abs reads magnitude")
+        self.assertIn("- the test for finding 3 ('review_t_pass') was not admitted: abs reads "
+                      "magnitude", opened["last_fail_reason"])
+        self.assertNotIn("tested_findings", opened["last_fail_reason"])
+
 
 class ContractRevisionPublicationTests(unittest.TestCase):
     """`_publish_contract_revision` (issue #816 W-3, decision 9): a base that is no longer the

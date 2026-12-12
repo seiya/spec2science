@@ -9093,6 +9093,14 @@ class Conductor:
         from tools.leaf_contract import MAX_PROPOSAL_REVISIONS
         opened = [{k: v for k, v in f.items() if k != "test"}
                   for f in verdict["tested_findings"]]
+        # The test reviewer's refusals name the reviewer's `tested_findings[i]`, a document the
+        # generator never sees; it reads them as the numbered findings below, where the tested
+        # findings follow the open ones (review round 4).
+        offset = len(verdict["findings"]) + 1
+        lines = [re.sub(r"^- tested_findings\[(\d+)\] \(test ('[^']*'|\"[^\"]*\")\): ",
+                        lambda m: (f"- the test for finding {int(m.group(1)) + offset} "
+                                   f"({m.group(2)}) was not admitted: "), line)
+                 for line in (refused.splitlines()[1:] or refused.splitlines())]
         return {
             "verification_status": "fail",
             "issue_severity": "minor",
@@ -9102,7 +9110,7 @@ class Conductor:
                 f"The source review found the defects listed below. The tests it proposed to "
                 f"show them were not admitted after {MAX_PROPOSAL_REVISIONS} revisions, so the "
                 f"findings stand on their own. Why the tests were not admitted:\n"
-                + "\n".join(refused.splitlines()[1:] or refused.splitlines())),
+                + "\n".join(lines)),
             "findings": [*verdict["findings"], *opened],
         }
 
