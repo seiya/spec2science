@@ -1362,6 +1362,22 @@ class FakeLeafTests(unittest.TestCase):
         self.assertFalse(any("dispute.yaml" in text for text in prompts))
         self.assertEqual(self._decisions(), [])
 
+    def test_a_dispute_written_on_a_turn_not_offered_one_is_never_read(self) -> None:
+        """Round 1 (U1): the first launch writes `dispute.yaml` beside its wrong-sign bundle; the
+        repair of the failed test is offered the dispute and writes the correct bundle. The
+        stale file was taken out after the turn that wrote it, so the repair's bundle is read
+        and certified, and no decider is launched."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json", "bundle.json"]},
+            unoffered_disputes={NODE_KEY: [_DISPUTE]}, disputes={NODE_KEY: [None]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertEqual(self._decisions(), [])
+        parent, repaired = self._sources()
+        self.assertEqual(repaired["verification_status"], "pass")
+        self.assertEqual(repaired["repair_of"]["source_id"], parent["source_id"])
+
 
 
 class NetcdfTargetFakeLeafTests(unittest.TestCase):

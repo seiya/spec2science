@@ -8514,10 +8514,15 @@ class Conductor:
             accepted_doc: dict[str, Any] | None = None
             # The third exit of a turn offered the dispute (issue #816 W-4b, Q8): a
             # `dispute.yaml` in the snapshot is read in place of the bundle, which is not read.
-            # A leaf that died left no answer, and goes to the transport rules below.
-            dispute = (self._take_dispute_document(lineage.paths, spec.dispute_document)
-                       if dispute_open and not (proc.returncode != 0 and not proc.timed_out
-                                                and not turn.cancelled) else None)
+            # A leaf that died left no answer, and goes to the transport rules below. The file
+            # is taken out of the tree and the snapshot after EVERY turn of a lineage that may
+            # write one, read or not: one a turn not offered the dispute wrote (a turn over a
+            # defective bundle, a dead leaf's) would otherwise be read by the next offered turn
+            # in place of the bundle that turn wrote.
+            taken = (self._take_dispute_document(lineage.paths, spec.dispute_document)
+                     if spec.dispute_document else None)
+            dispute = (taken if dispute_open and not (proc.returncode != 0 and not proc.timed_out
+                                                      and not turn.cancelled) else None)
             if dispute is not None:
                 # The generator's attempt is closed before the decider is launched: no host
                 # write and no other leaf while its window is open.
@@ -8729,11 +8734,11 @@ class Conductor:
 
     @staticmethod
     def _take_dispute_document(paths: Any, name: str) -> tuple[Any, str | None] | None:
-        """The `dispute.yaml` of a turn offered the dispute (issue #816 W-4b), read from the
-        lineage's snapshot as `(value, finding)`, or None when the turn wrote none. Once read,
-        it is removed from the tree and the snapshot: a later turn of the same lineage (warm,
-        or a cold reuse seeded from the snapshot) would otherwise be read as the same dispute
-        again, and its bundle never."""
+        """The `dispute.yaml` a turn left (issue #816 W-4b), read from the lineage's snapshot as
+        `(value, finding)`, or None when the turn wrote none; the caller reads it only on a turn
+        offered the dispute. It is removed from the tree and the snapshot whatever the turn was:
+        a later turn of the same lineage (warm, or a cold reuse seeded from the snapshot) would
+        otherwise be read as the same dispute again, and its bundle never."""
         from tools.workshop_tree import read_dispute_document
         present, value, why = read_dispute_document(Path(paths.snapshot))
         if not present:
