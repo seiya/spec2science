@@ -1314,6 +1314,23 @@ class FakeLeafTests(unittest.TestCase):
         """Row (e), `spec_ambiguous`: the run stops `dispute_spec_ambiguous`."""
         self._assert_dispute_stops("spec_ambiguous", "dispute_spec_ambiguous")
 
+    def test_a_decider_with_no_valid_decisions_stops_the_run(self) -> None:
+        """Round 2 V7: the decider returns a document the host refuses on every turn it has;
+        the dispute is not decided, nothing is recorded, and the run stops for the operator
+        (`dispute_decision_failed`) instead of starting Generate again."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]},
+            dispute_decisions={NODE_KEY: ["not a document"] * (1 + MAX_BUNDLE_REPAIR_TURNS)})
+        self.assertNotEqual(code, 0)
+        status = self._status()
+        self.assertEqual(status["reason_code"], "conductor_phase_fail_closed")
+        self.assertTrue(status["reason_detail"].startswith(f"{wc.DISPUTE_DECISION_FAILED}: "),
+                        status)
+        self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertEqual(self._decisions(), [])
+
     def test_a_dispute_the_host_refuses_is_repaired_on_the_same_lineage(self) -> None:
         """Row (f): a dispute of a test the source passed, then one with an empty reading; the
         host refuses each without a decider, and the next turn repairs the source."""
