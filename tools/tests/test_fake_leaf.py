@@ -1406,6 +1406,23 @@ class FakeLeafTests(unittest.TestCase):
         self.assertFalse(any("dispute.yaml" in text for text in prompts))
         self.assertEqual(self._decisions(), [])
 
+    def test_a_turn_over_a_defective_bundle_is_offered_no_dispute(self) -> None:
+        """Round 1 U8: the repair of a failed test writes a bundle the host refuses; the turn
+        over that bundle is about the document, so it is not offered the dispute, and the
+        `dispute.yaml` it writes beside its bundle is not read: the bundle is certified and no
+        decider is launched."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json", "bundle_bad.json", "bundle.json"]},
+            disputes={NODE_KEY: [None, _DISPUTE]},
+            unoffered_disputes={NODE_KEY: [None, _DISPUTE]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 3)
+        reasons = [r.get("repair_reason") for r in self._repairs()
+                   if r.get("step") == "generate"]
+        self.assertEqual(sorted(reasons), sorted([ort.FAILED_TEST_REPAIR_REASON,
+                                                  "pure_bundle_repair"]), reasons)
+
     def test_a_dispute_written_on_a_turn_not_offered_one_is_never_read(self) -> None:
         """Round 1 (U1): the first launch writes `dispute.yaml` beside its wrong-sign bundle; the
         repair of the failed test is offered the dispute and writes the correct bundle. The
