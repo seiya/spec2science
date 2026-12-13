@@ -11320,6 +11320,8 @@ class Conductor:
              ("build_driver", control_file.OBJECTS_TARGET))
             if self._conductor_authors_runner(refs) else ())
         stage_results: list[tuple[str, dict[str, Any]]] = []
+        #: The stage whose result is the build's: the first that failed, else the whole program.
+        result_tag = "build"
         if site is None or site.is_local:
             # Confined (issue #764): each build sees the build tree read-only and writes its own object
             # and binary directories alone (`_host_run`).
@@ -11339,7 +11341,9 @@ class Conductor:
                     rw=[obj_dir, bin_dir], ro=[src_dir], roots=roots, judged=False)))
                 if not stage_results[-1][1].get("ok"):
                     break
-            result = (stage_results[-1][1] if stage_results and not stage_results[-1][1].get("ok")
+            if stage_results and not stage_results[-1][1].get("ok"):
+                result_tag = stage_results[-1][0]
+            result = (stage_results[-1][1] if result_tag != "build"
                       else self._host_run(
                           tool_compile_project, {**compile_args, **attribution},
                           rw=[obj_dir, bin_dir], ro=[src_dir], roots=roots, judged=False))
@@ -11463,7 +11467,8 @@ class Conductor:
             # one exited 0): its result is the build's.
             stage_results = [(tag, by_tag[tag]) for tag, _target in stage_targets
                              if by_tag.get(tag) is not None]
-            result = next((r for _tag, r in stage_results if not r.get("ok")), by_tag["build"])
+            result_tag = next((tag for tag, r in stage_results if not r.get("ok")), "build")
+            result = by_tag[result_tag]
             checked_result = by_tag["build_checked"] if checked_flags else None
             # What the job's output names by its job-directory path is written back to the
             # local path it stands for — the compiler's diagnostics, which the failure's
@@ -11483,9 +11488,9 @@ class Conductor:
 
             result = {**result, "stdout": localized(result.get("stdout") or ""),
                       "stderr": localized(result.get("stderr") or "")}
-            stage_results = [(tag, r if r is result else {
-                **r, "stdout": localized(r.get("stdout") or ""),
-                "stderr": localized(r.get("stderr") or "")}) for tag, r in stage_results]
+            stage_results = [(tag, {**r, "stdout": localized(r.get("stdout") or ""),
+                                    "stderr": localized(r.get("stderr") or "")})
+                             for tag, r in stage_results]
             if checked_result is not None:
                 checked_result = {**checked_result,
                                   "stdout": localized(checked_result.get("stdout") or ""),
@@ -11507,16 +11512,14 @@ class Conductor:
         ok = bool(result.get("ok"))
         # The model's units compiled and the driver alone did not, on a compile that ran to its
         # end (a timeout's `return_code` is None, and names no file at fault).
-        driver_stage_failed = (not ok and bool(stage_results)
-                               and stage_results[-1][0] == "build_driver"
-                               and stage_results[-1][1] is result
+        driver_stage_failed = (not ok and result_tag == "build_driver"
                                and result.get("return_code") is not None)
         # return_code is None on a subprocess timeout; treat that as a build failure.
         rc = result.get("return_code") or 1
         stdout = result.get("stdout", "") or ""
         stderr = result.get("stderr", "") or ""
         # Every stage's output, in the order they ran, so the logs hold every compile.
-        earlier = [r for _tag, r in stage_results if r is not result]
+        earlier = [r for tag, r in stage_results if tag != result_tag]
         stdout = "".join(r.get("stdout", "") or "" for r in earlier) + stdout
         stderr = "".join(r.get("stderr", "") or "" for r in earlier) + stderr
         # A compile that reports success but did NOT produce the binary at the imposed

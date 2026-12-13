@@ -2311,8 +2311,9 @@ PINNED_BUILD: dict[str, str] = {
     # Re-pinned in place by issue #816 (W-4a): Build compiles the model's units first, the
     # driver alone second and the whole program third, and only a compile failure of the second
     # stage, which links nothing, is the driver's (`host_authored_artifact_violation`; a link
-    # failure is the model's, round 1 U2). A build that passes leaves the same binary.
-    "build-7": "599c4ba6afef25e473ef3493b3a0f90d3e33de5645f8548a28173c4cdec984fc",
+    # failure is the model's, round 1 U2; the failed stage told by its tag at a remote site too,
+    # round 2 V1). A build that passes leaves the same binary.
+    "build-7": "ba165ca00c489371ada6af45e90810cd592fdc34c1cc3bcda8c7db1ce7b6802e",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",

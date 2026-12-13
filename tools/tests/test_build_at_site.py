@@ -185,6 +185,25 @@ class BuildAtARemoteSiteTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def test_a_driver_that_does_not_compile_at_the_site_is_the_host_s(self) -> None:
+        """Issue #816 W-4a, round 2 (V1): the stage that compiles the driver alone fails at the
+        site; the build is `host_authored_artifact_violation`, as at the local site, and the
+        stage's diagnostics are logged once. The site's results are localized copies, so the
+        failed stage is told by its tag."""
+        n = self.n
+        from tools.checked_build import control_file_rules
+        (n.src / "Makefile").write_text(_MAKEFILE.replace(
+            "\nobjects: model_objects\n",
+            "\nobjects: model_objects\n\t@echo 'driver.f90:3:5: Error: no foo' >&2; exit 2\n"
+        ).format(compiler=n.compiler,
+                 flags_variable=control_file_rules(n.target)["flags_variable"]))
+        n.build()
+        meta = n.meta()
+        self.assertEqual((meta["verification_status"], meta["failure_category"]),
+                         ("fail", "host_authored_artifact_violation"), meta)
+        stderr = (n.repo / n.refs.binary_dir() / "compile.stderr.log").read_text()
+        self.assertEqual(stderr.count("driver.f90:3:5: Error: no foo"), 1, stderr)
+
     def test_the_binary_comes_home_and_the_record_says_where_it_was_built(self) -> None:
         n = self.n
         out = n.build()
