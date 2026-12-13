@@ -2362,6 +2362,29 @@ class FailedTestNoticeTest(unittest.TestCase):
                                     or "failed case(s), not shown" in line for line in lines))
                 self.assertFalse(any("more failed test(s)" in line for line in lines))
 
+    def test_a_bind_over_the_cap_is_bounded_and_the_case_survives(self) -> None:
+        """Round 3 (W2): a real predicate's `bind` runs to 51,837 characters (a SCALE Project
+        time-step node). It is bounded like a case's members, so the notice fits and still
+        names the test, the case and the predicate with its value."""
+        bind = {f"v{i:03d}": "0.5*(" + " + ".join(f"x{i}_{j}" for j in range(60)) + ")"
+                for i in range(120)}
+        self.assertGreater(len(json.dumps(bind)), 50_000)
+        ir = {"case": {"test_case_set": [{"case_id": "rk", "inputs": {"n": 1}}]},
+              "io_contract": {"tests": [{"test_id": "t_rk"}], "predicates": [
+                  {"test_id": "t_rk", "quantity": "momz", "expr": "maxabs(final.m - v000)",
+                   "op": "le", "value": 0.0, "bind": bind}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t_rk", "fail", {"quantity": "momz", "expr": "maxabs(final.m - v000)",
+                                        "op": "le", "satisfied": False, "evaluated": [
+                                            {"case": "rk", "value": 1.0, "rhs": 0.0,
+                                             "satisfied": False}]})]}
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        lines = notice.splitlines()
+        self.assertEqual(lines[1:3], ["- test t_rk", '  case rk: inputs {"n": 1}'])
+        self.assertTrue(lines[3].startswith(
+            "    momz: maxabs(final.m - v000) le 0.0; actual 1.0; where "), lines[3])
+
     def test_every_failed_test_and_case_survives_inputs_over_the_cap(self) -> None:
         """Round 1 (U1): a case's `inputs` can be megabytes (a SCALE case is 1.65 MB), and a
         cut of the joined notice's tail dropped the tests and cases it named first. The notice
