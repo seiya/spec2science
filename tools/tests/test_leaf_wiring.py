@@ -1721,7 +1721,7 @@ class PureRenderTests(unittest.TestCase):
         # discarding the producer's context. READ: it states what the conductor does with a
         # value the rubric chose; nothing assigned.
         ("docs/workflow/phases/phase_02_source_review.md: - A valid verdict revokes nothing "
-         "([issue #816](https://gith #e3bcfd3f689f"),
+         "([issue #816](https://gith #beab43e68128"),
         ("docs/workflow/phases/phase_02_source_review.md: - `critical`: `dev` terminalizes "
          "(`dev_verify_critical`); `p #913286f6038a"),
         # Issue #816 W-4a: the `minor` bullet says the repair is counted on its record's chain,

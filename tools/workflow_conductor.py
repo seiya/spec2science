@@ -8837,8 +8837,8 @@ class Conductor:
         """What a source review judged (issue #816 W-4a): `source`, the output hash of the source
         its key bound, and `review_inputs`, the digest of every other member of that key
         (`_review_inputs_digest`: the contract's `cases` — `ir` on the harness shape —, the
-        `spec` documents, the target, the closure), so a later change to any of them is another
-        pair, as a run's contract is (round 2 V4). Computed over `refs` as they stand when the
+        `spec` documents, the target, the closure, the declared libraries), so a later change
+        to any of them is another pair, as a run's contract is (round 2 V4). Computed over `refs` as they stand when the
         record is written, not at phase start: a revision the review published re-points
         `refs.ir_ref` first, and the review's stamp holds the revised contract
         (`run_phase` recomputes its key), which `_repair_demand` reads back (round 3). Empty
