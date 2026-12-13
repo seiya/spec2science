@@ -1288,6 +1288,26 @@ class FakeLeafTests(unittest.TestCase):
         """Row (e), `tests_md_error`: the run stops `dispute_tests_md_conflict`."""
         self._assert_dispute_stops("tests_md_error", "dispute_tests_md_conflict")
 
+    def test_a_decision_deleted_by_the_operator_is_asked_again(self) -> None:
+        """Round 1 U7, the RUNBOOK's procedure: an operator who disagrees with a stop deletes
+        the decision's record and resumes; the generator's dispute of the same test then asks
+        the decider again, whose new decision stands, and the run goes on from it."""
+        self._assert_dispute_stops("tests_md_error", "dispute_tests_md_conflict")
+        # While the record stands, a resume meets it: the same stop, and no decider.
+        code, leaves, _ = self._run("validate", "--resume", disputes={NODE_KEY: [_DISPUTE]})
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(self._status()["reason_code"], "dispute_tests_md_conflict")
+        (record,) = (self.project / "workspace").glob(f"disputes/{SAFE}/*/decision.json")
+        record.unlink()
+        code, leaves, out = self._run(
+            "validate", "--resume", disputes={NODE_KEY: [_DISPUTE]},
+            dispute_decisions={NODE_KEY: [["test_correct"]]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        (decision,) = self._decisions()
+        self.assertEqual(decision["decision"], "test_correct")
+
     def test_an_ambiguous_clause_stops_for_the_operator(self) -> None:
         """Row (e), `spec_ambiguous`: the run stops `dispute_spec_ambiguous`."""
         self._assert_dispute_stops("spec_ambiguous", "dispute_spec_ambiguous")
