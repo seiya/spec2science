@@ -706,6 +706,36 @@ class FakeLeafTests(unittest.TestCase):
             self.assertEqual(repair["repair_of"]["source_id"], first["source_id"])
         self.assertEqual(self._chain(resumed["source_id"]), 1)
 
+    def test_a_validation_whose_latest_run_failed_runs_again(self) -> None:
+        """Round 3 (W1), the Validate half of V2: a validation passed, and a later run of the
+        same source and contract failed its tests (planted: the newest run copied under the
+        next id with its record turned into a test failure and its `validate_meta.json`
+        dropped). The next run does not skip on the older `pass`: Validate runs again
+        (`phase_failed_record_rerun` for `validate`), and the run after that skips."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        last = sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*"))[-1]
+        stem, seq = last.name.rsplit("_", 1)
+        planted = last.parent / f"{stem}_{int(seq) + 1:03d}"
+        shutil.copytree(last, planted)
+        node = planted / SAFE
+        for f in node.iterdir():
+            if f.name not in ("trial_meta.json", "verdict.json"):
+                shutil.rmtree(f) if f.is_dir() else f.unlink()
+        for name, update in (("trial_meta.json", {"status": "fail",
+                                                  "failure_excerpt": "a planted notice"}),
+                             ("verdict.json", {"self_verdict": "fail",
+                                               "failure_class": "physics_fail"})):
+            doc = json.loads((node / name).read_text(encoding="utf-8"))
+            (node / name).write_text(json.dumps({**doc, **update}), encoding="utf-8")
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        reruns = [line for line in out.splitlines() if "phase_failed_record_rerun" in line]
+        self.assertTrue(any('"phase": "validate"' in line for line in reruns), reruns)
+        code, leaves, out = self._run("validate")
+        self.assertEqual((code, leaves), (0, []), out[-8000:])
+
     def test_a_repair_returning_the_same_bytes_is_reviewed_again(self) -> None:
         """Round 2 (V2): a forced review of a certified source fails and stops the run; the next
         run repairs it, and the repair returns the same bytes, so the review's key is the one
