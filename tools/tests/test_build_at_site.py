@@ -64,7 +64,8 @@ _FAKE_COMPILER = textwrap.dedent(f'''\
 #: copies the staged dependency source into the object directory it was staged to, and writes
 #: the flags variable as make expanded it there (issue #589 PR-0: the checked build's
 #: command-line value carries an unexpanded object-directory reference). Its `model_objects`
-#: target compiles the node's source alone, Build's first stage (issue #816 W-4a).
+#: target compiles the node's source alone, Build's first stage (issue #816 W-4a), and its
+#: `objects` target, the second, adds nothing to it (the fixture has no driver of its own).
 _MAKEFILE = textwrap.dedent('''\
     FC := {compiler}
     $(BINDIR)/$(BIN): kernel.f90
@@ -75,6 +76,7 @@ _MAKEFILE = textwrap.dedent('''\
     model_objects: kernel.f90
     \tmkdir -p $(OBJDIR)
     \t$(FC) kernel.f90 -o $(OBJDIR)/kernel.o
+    objects: model_objects
 ''')
 
 
@@ -224,7 +226,7 @@ class BuildAtARemoteSiteTests(unittest.TestCase):
     def test_the_log_entry_is_the_local_one_and_names_the_site_argv(self) -> None:
         n = self.n
         n.build()
-        earlier, model, entry, checked = n.log_entries()
+        earlier, model, _driver, entry, checked = n.log_entries()
         self.assertEqual(earlier, {"earlier": True})
         # Build's first stage, the model's own units (issue #816 W-4a), at the same site.
         self.assertEqual(model["site"]["remote_command"], _build_runtime().build_command(
@@ -491,10 +493,11 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
         self.assertEqual(bare, [exe])
         self.assertTrue(all(e["ok"] for e in entries), entries)
         # The canary ran in its own directory, and its entries are not the node's: the node's
-        # log holds the earlier entry, the model's units, the build and the checked build.
+        # log holds the earlier entry, the model's units, the driver, the build and the
+        # checked build.
         self.assertEqual({e["site"]["remote_cwd"] for e in entries}, {cdir})
         self.assertEqual([e.get("tool_name") for e in n.log_entries()],
-                         [None, "compile_project", "compile_project", "compile_project"])
+                         [None, *["compile_project"] * 4])
         launches = Path(f"{n.log}.launches").read_text().splitlines()
         self.assertEqual(launches, [f"-n {self.RANKS} {exe}"])
 
@@ -570,7 +573,8 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
         """V-h of issue #700 PR-3: the job of a target whose backend declares no launcher carries
         no canary command and ships no canary source, so its request — and the digest a batch
         job in flight was recorded under — is the one composed before PR-3, but for the
-        model's units that lead the build since issue #816 W-4a (`build_model`): a job recorded
+        model's units and the driver that lead the build since issue #816 W-4a (`build_model`,
+        `build_driver`): a job recorded
         before that change is not adopted, and the build runs again."""
         import tools.remote_execution as rx
 
@@ -587,7 +591,8 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
 
             with mock.patch.object(rx, "execute_job", spy):
                 n.build()
-            self.assertEqual(seen["tags"], ("build_model", "build", "build_checked"))
+            self.assertEqual(seen["tags"], ("build_model", "build_driver", "build",
+                                            "build_checked"))
             self.assertFalse([p for p in seen["ship"] if p.startswith("launch_canary")])
             self.assertEqual(seen["dirs"], ("bin", "build", "bin_checked", "build_checked"))
 
@@ -709,7 +714,7 @@ class BuildAdoptedAtABatchSiteTests(unittest.TestCase):
         self.assertEqual(meta["environment"]["build_site"]["remote_dir"], n.job)
         self.assertEqual(subprocess.run([str(n.exe)], capture_output=True, text=True,
                                         check=True).stdout, "built at the site\n")
-        _earlier, _model, entry, _checked = n.log_entries()
+        _earlier, _model, _driver, entry, _checked = n.log_entries()
         # Recorded under the attempt that collected it; the site's directory is the first's.
         self.assertEqual(entry["agent_run_id"], "arid-2")
         self.assertEqual(entry["site"]["remote_cwd"], f"{n.job}/src")

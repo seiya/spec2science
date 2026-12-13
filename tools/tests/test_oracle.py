@@ -537,6 +537,8 @@ all: $(BINDIR)/$(BIN)
 model_objects: spec_x_model.f90
 \tmkdir -p $(OBJDIR)
 \tgfortran $(LIBINC) -J$(OBJDIR) -c spec_x_model.f90 -o $(OBJDIR)/spec_x_model.o
+objects: model_objects
+\tgfortran $(LIBINC) -J$(OBJDIR) -c spec_x_runner.f90 -o $(OBJDIR)/spec_x_runner.o
 $(BINDIR)/$(BIN): spec_x_model.f90 spec_x_runner.f90
 \tmkdir -p $(OBJDIR) $(BINDIR)
 \tgfortran $(LIBINC) -J$(OBJDIR) -c spec_x_model.f90 -o $(OBJDIR)/spec_x_model.o
@@ -775,9 +777,10 @@ class OracleBuildTest(_OracleFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         src = str(repo / refs.binary_dir() / "src")
         certified = [k for k in calls if k["project_dir"] == src]
-        # The model's units (Build's first stage, issue #816 W-4a), the certified build and the
-        # checked one (the fixture target's compiler declares checked flags).
-        self.assertEqual(len(certified), 3)
+        # The model's units and the driver (Build's first stages, issue #816 W-4a), the
+        # certified build and the checked one (the fixture target's compiler declares checked
+        # flags).
+        self.assertEqual(len(certified), 4)
         inc, link = xl.make_values("gfortran", self.resolved(("foo",)))
         for call in certified:
             self.assertEqual(self.libs(call), [f"LIBINC={inc}", f"LIBS={link}"])
@@ -961,8 +964,9 @@ class OracleBuildTest(_OracleFixture):
         self.assertEqual(meta["verification_status"], "pass")
         self.assertIsNone(meta["oracle"])
         self.assertFalse((repo / refs.binary_dir() / "bin_oracle").exists())
-        # The model's units, the certified build and the checked one.
-        self.assertEqual([call.get("target") for call in calls], ["model_objects", None, None])
+        # The model's units, the driver, the certified build and the checked one.
+        self.assertEqual([call.get("target") for call in calls],
+                         ["model_objects", "objects", None, None])
 
 
 class OracleRunPhaseTest(_OracleFixture):

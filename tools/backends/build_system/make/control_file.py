@@ -54,13 +54,16 @@ OBJECT_SUFFIX = ".o"
 #: The target that compiles every compile unit of the graph to its object (and module files)
 #: and links nothing (issue #816 W-2c). A `generate.generate` lineage of the default shape
 #: builds this one: its bundle has no program to link until Build adds the driver, and the
-#: dependency artifacts the host places in the tree (`deps/`) are the closure's objects.
+#: dependency artifacts the host places in the tree (`deps/`) are the closure's objects. Build
+#: makes it second where the host adds a driver, after `MODEL_OBJECTS_TARGET`: it compiles the
+#: driver alone over the model's objects, before any link (issue #816 W-4a).
 OBJECTS_TARGET = "objects"
 
 #: The target that compiles the compile units the host did not add — every unit but the
 #: host's driver (a `glue:` source of the graph) — and links nothing (issue #816 W-4a): what a
-#: default-shape generator's `OBJECTS_TARGET` compiles. Build makes it first, and then the whole
-#: program, so a compile failure after it is the driver's.
+#: default-shape generator's `OBJECTS_TARGET` compiles. Build makes it first, then
+#: `OBJECTS_TARGET`, whose compile failure is the driver's, and then the whole program, whose
+#: failure is the link's and the model's.
 MODEL_OBJECTS_TARGET = "model_objects"
 
 

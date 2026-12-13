@@ -1917,10 +1917,11 @@ PINNED_RENDER: dict[str, str] = {
     # (round 2, Cluster 2).
     "render-24@e54e7b8b": "135a81bb9e1f2ed75e8a2371c1e854bdcee9e79247e0cd88fb670047e909bff2",
     # render-24 re-pinned in place by issue #816 (W-4a), unshipped: the control file gains the
-    # `model_objects` target (every compile unit but the driver), which Build makes first. No
+    # `model_objects` target (every compile unit but the driver), which Build makes first, and its
+    # comments on the `objects` target Build makes second (round 1 U2). No
     # certified output holds the control file (a harness source is its model and runner, a
     # binary is the same bytes built in one stage or two), so no key needs to move.
-    "render-24": "83ea2ae368d67bfc9f1228346b128dcd205c533df6c1a3a3599c0cbeab67ac5d",
+    "render-24": "b3518326f8eacab50a48384586d6a8b3b56ce41818279acb171422cca857e04c",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2307,10 +2308,11 @@ PINNED_BUILD: dict[str, str] = {
     # Re-pinned in place again (round 2, Cluster 2): `control_file.py`'s `library_values`,
     # which Build does not pass.
     "build-7@e54e7b8b": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
-    # Re-pinned in place by issue #816 (W-4a): Build compiles the model's units first and the
-    # whole program second, and a compile failure of the second stage is the driver's
-    # (`host_authored_artifact_violation`). A build that passes leaves the same binary.
-    "build-7": "8702a48ca103e546e4e57737bd62966d4aa97466a3e2e4e7d4e1989aa045d8df",
+    # Re-pinned in place by issue #816 (W-4a): Build compiles the model's units first, the
+    # driver alone second and the whole program third, and only a compile failure of the second
+    # stage, which links nothing, is the driver's (`host_authored_artifact_violation`; a link
+    # failure is the model's, round 1 U2). A build that passes leaves the same binary.
+    "build-7": "599c4ba6afef25e473ef3493b3a0f90d3e33de5645f8548a28173c4cdec984fc",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",

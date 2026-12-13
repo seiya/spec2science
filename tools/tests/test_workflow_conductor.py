@@ -17237,6 +17237,56 @@ class DeterministicBuildTest(unittest.TestCase):
             c._build_inproc(refs, "child-1")
         return refs, json.loads((repo / refs.binary_dir() / "binary_meta.json").read_text())
 
+    def test_only_a_compile_of_the_driver_alone_is_the_driver_s(self) -> None:
+        """Issue #816 W-4a, round 1 (U2): a failure of the stage that compiles the driver alone
+        (`build_driver`, over model units that compiled) is `host_authored_artifact_violation`;
+        a failure of the link, which the make classifier reads as `compile_error` for
+        "multiple definition" or a missing library, is the model's and keeps its category, as
+        do a failure of the model's own units and a driver stage that timed out."""
+        import tempfile
+        from unittest import mock
+
+        from tools.backends.build_system.make import control_file
+        build_runtime = _build_runtime()
+        rows = (  # (failing target, return code, stderr, category)
+            (control_file.OBJECTS_TARGET, 1, "runner.f90:3:1: Error: no such thing",
+             "host_authored_artifact_violation"),
+            (None, 2, "spec_x_model.o: multiple definition of `foo'", "compile_error"),
+            (None, 2, "ld: cannot find -lfoo", "compile_error"),
+            (control_file.MODEL_OBJECTS_TARGET, 1, "spec_x_model.f90:3:1: Error: x",
+             "compile_error"),
+            (control_file.OBJECTS_TARGET, None, "killed at the timeout", "compile_error"),
+        )
+        for failing, rc, stderr, category in rows:
+            with self.subTest(target=failing, stderr=stderr), \
+                    tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                c = _TargetedConductor(repo_root=repo, orchestration_id="t",
+                                       orchestration_agent_run_id="x", llm_config=_cfg("claude"),
+                                       env={})
+                refs = wc.NodeRefs(target_id=_TARGET_ID,
+                    node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
+                    ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1")
+                (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
+                (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
+                self.assertTrue(c._conductor_authors_runner(refs))
+
+                def fake_compile(args, _f=failing, _rc=rc, _e=stderr):  # type: ignore[no-untyped-def]
+                    if args.get("target") == _f:
+                        return {"ok": False, "return_code": _rc, "command_id": "cid",
+                                "stdout": "", "stderr": _e}
+                    return {"ok": True, "return_code": 0, "command_id": "cid",
+                            "stdout": "", "stderr": ""}
+
+                with mock.patch.object(build_runtime, "tool_compile_project", fake_compile):
+                    out = c._build_inproc(refs, "child-1")
+                self.assertEqual(out["returncode"], 0)
+                meta = json.loads((repo / refs.binary_dir() / "binary_meta.json").read_text())
+                self.assertEqual(meta["failure_category"], category, meta["failure_excerpt"])
+                decision = wc.classify_build_failure(category)
+                self.assertEqual(decision.action, "fail_closed" if category.startswith("host")
+                                 else "retry")
+
     def test_build_reads_what_driving_the_build_system_means_off_its_backend(self) -> None:
         """The overrides a build is handed, the binary-missing record and the control file it
         names are the build system's (`build_execute` / `control_file`, issue #424 PR-2): moving
@@ -17252,12 +17302,14 @@ class DeterministicBuildTest(unittest.TestCase):
                 mock.patch.object(execute, "BINARY_MISSING", ("zz_category", "zz rule")), \
                 mock.patch.object(control_file, "CONTROL_FILE_BASENAME", "ZZcontrol"):
             refs, meta = self._binary_missing_build(Path(td), seen)
-        # The model's own units first, then the whole program (issue #816 W-4a): one command
-        # line, the first naming the backend's target of the model's units.
-        model, args = seen
-        self.assertEqual(model["target"], control_file.MODEL_OBJECTS_TARGET)
+        # The model's own units first, then the driver, then the whole program (issue #816
+        # W-4a): one command line, the first two naming the backend's targets.
+        model, driver, args = seen
+        self.assertEqual((model["target"], driver["target"]),
+                         (control_file.MODEL_OBJECTS_TARGET, control_file.OBJECTS_TARGET))
         self.assertNotIn("target", args)
         self.assertEqual(model["extra_args"], args["extra_args"])
+        self.assertEqual(driver["extra_args"], args["extra_args"])
         # The library variables (issue #644) lead, empty for a closure that declares none.
         self.assertEqual([a.split("=", 1)[0] for a in args["extra_args"]],
                          ["LIBINC", "LIBS", "ZZ_OBJ", "ZZ_EXE"])
@@ -17432,10 +17484,10 @@ class DeterministicBuildTest(unittest.TestCase):
             binary = repo / refs.binary_dir()
             src = binary / "src"
             obj = repo / "workspace" / "tmp" / "child-1"
-            # The model's units, the whole program (issue #816 W-4a), and the checked build:
-            # the fixture's compiler declares checked flags.
-            self.assertEqual(len(seen), 3)
-            for args, (o, b) in zip(seen, (("build", "bin"), ("build", "bin"),
+            # The model's units, the driver, the whole program (issue #816 W-4a), and the
+            # checked build: the fixture's compiler declares checked flags.
+            self.assertEqual(len(seen), 4)
+            for args, (o, b) in zip(seen, (("build", "bin"), ("build", "bin"), ("build", "bin"),
                                            ("build_checked", "bin_checked"))):
                 with self.subTest(build=b):
                     self.assertEqual(_head_binds(args["sandbox_argv_prefix"]),
