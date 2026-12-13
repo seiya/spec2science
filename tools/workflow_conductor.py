@@ -4199,10 +4199,11 @@ class Conductor:
     _repointed_nodes: set[str] = field(default_factory=set, init=False, repr=False)
     #: The `repair_of` of the Generate attempt in flight for a node, when the attempt is a
     #: repair `_repair_demand` asked for (issue #816 W-4a): the parent source and the record
-    #: whose findings the repair carries. Set by `run_phase` on such a demand, kept across the
-    #: retries of that repair a gate or a Build failure brings back with its own findings (the
-    #: source they produce is still a repair of that parent), dropped at the next Generate turn
-    #: that is no such retry; written into the `source_meta.json` of each source it produces.
+    #: whose findings the repair carries. Set by `run_phase` on such a demand, kept across every
+    #: other route back to Generate while the repair is open, each with its own findings — a gate
+    #: or a Build retry, or in prod a Validate runtime or structural retry (the source they
+    #: produce is still a repair of that parent) —, dropped at the next Generate turn that is no
+    #: such route; written into the `source_meta.json` of each source it produces.
     _repair_of: dict[str, dict[str, str]] = field(default_factory=dict, init=False, repr=False)
     #: The closure bindings of each `(node_key, phase)` attempt in flight — for `generate` and
     #: `build`, which certified source of every closure member the attempt stands on, resolved
@@ -15997,9 +15998,10 @@ class Conductor:
         (`REPAIR_DEMAND_ROUTE` in `repair`) arrives here as a request to look; finding no
         demand then stops the run rather than review or run the same source again.
 
-        A repair of such a demand that fails before it writes its source (its gate, its
-        bundle) is retried in-phase with the payload `conduct` composed; that payload runs as
-        it is, over the parent still certified, and the provenance is kept."""
+        Any other route back here while such a repair is open — its gate or its bundle in-phase,
+        a Build failure, or in prod a Validate runtime or structural failure — carries the
+        payload `conduct` composed; that payload runs as it is, over the parent still certified,
+        and the provenance is kept."""
         node_key = refs.node_key
         route = repair.get(REPAIR_DEMAND_ROUTE) if repair else None
         if repair is not None and route is None and node_key in self._repair_of:
