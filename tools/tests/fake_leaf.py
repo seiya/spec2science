@@ -24,7 +24,13 @@ then write the derived test again. A reviewer passes, unless the run's `script` 
 `refuse`, one per proposed test in the order `proposals.json` lists them, or a text written as
 `decisions.json` as it is (a test reviewer with none left accepts every test);
 `append` maps a node to text its producer adds at the end of its model; `no_self_test` lists the
-harness nodes whose producer does not call `self_test`. Each launch prints the files its tree
+harness nodes whose producer does not call `self_test`. `bundles` maps a node to the bundle files
+of `generate.generate`, one per turn, and `contracts` to the contract files of
+`test_contract.generate`, one per turn (each a file of the node's fixture directory; a turn past
+the list takes `bundle.json` / `contract.yaml`). `die_after` maps a node to `validate_fail` or
+`review_fail`: the driver dies right after the node's run or source review records a failure.
+`driver_fault` maps a node to text added to the driver Build lays out for it, after the
+`--stage post_build` gate read it (issue #816 W-4a). Each launch prints the files its tree
 holds when the leaf starts (`[fake tree]`), and a `generate.generate` launch the text of each
 once its operations ran (`[fake tree text]`).
 
@@ -104,20 +110,23 @@ def call(url: str, operation: str) -> dict[str, Any]:
 
 def reply(step: str, node_key: str, tree: Path, url: str | None,
           reviews: list[str], append: str, self_test: bool = True,
-          confirms: list[Any] | None = None) -> list[dict[str, Any]]:
+          confirms: list[Any] | None = None, bundles: list[str] | None = None,
+          contracts: list[str] | None = None) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
     is what is left of the node's scripted source reviews, `confirms` of its test reviewer's
-    decisions, `append` what its model ends with, `self_test` whether a harness producer calls
-    `self_test`."""
+    decisions, `bundles` and `contracts` of its producers' documents, `append` what its model
+    ends with, `self_test` whether a harness producer calls `self_test`."""
     from tools.workshop_tree import expand_bundle_document
     documents = DOCUMENTS / node_key.split("/", 1)[1].split("@", 1)[0]
     operations: tuple[str, ...] = ()
     if step == "test_contract.generate":
-        files = {"spec.ir.yaml": (documents / "contract.yaml").read_text(encoding="utf-8")}
+        name = contracts.pop(0) if contracts else "contract.yaml"
+        files = {"spec.ir.yaml": (documents / name).read_text(encoding="utf-8")}
         operations = ("check_ir",)
     elif step == "generate.generate":
+        name = bundles.pop(0) if bundles else "bundle.json"
         files = expand_bundle_document(
-            json.loads((documents / "bundle.json").read_text(encoding="utf-8")))
+            json.loads((documents / name).read_text(encoding="utf-8")))
         (model,) = [name for name in files if Path(name).stem.endswith("_model")]
         files[model] += append
         # The harness shape self-tests; the default shape has three operations (issue #816
@@ -153,6 +162,8 @@ def main(argv: list[str]) -> int:
     script = json.loads(os.environ["FAKE_LEAF_SCRIPT"])
     reviews: dict[str, list[str]] = script.get("reviews", {})
     confirms: dict[str, list[Any]] = script.get("confirms", {})
+    bundles: dict[str, list[str]] = script.get("bundles", {})
+    contracts: dict[str, list[str]] = script.get("contracts", {})
     current: dict[str, Any] = {}
     spawn_turn = wc.Conductor._spawn_workshop_turn
 
@@ -172,7 +183,9 @@ def main(argv: list[str]) -> int:
                         reviews.get(current["node"], []),
                         script.get("append", {}).get(current["node"], ""),
                         current["node"] not in script.get("no_self_test", []),
-                        confirms.setdefault(current["node"], []))
+                        confirms.setdefault(current["node"], []),
+                        bundles.setdefault(current["node"], []),
+                        contracts.setdefault(current["node"], []))
         print("[fake leaf]", current["node"], current["step"],
               [r.get("ok") for r in results], *(["shell"] if kw.get("shell") else []), flush=True)
         if current["step"] == "generate.generate":
@@ -208,6 +221,52 @@ def main(argv: list[str]) -> int:
             os._exit(17)
 
         wc.Conductor._publish_contract_revision = publish_and_die  # type: ignore[method-assign]
+    die_after: dict[str, str] = script.get("die_after", {})
+    if "review_fail" in die_after.values():
+        # The driver dies right after a source review records a `fail` of a scripted node.
+        write_review = wc.Conductor._write_source_review
+
+        def write_review_and_die(self, refs, verdict, **kw):  # type: ignore[no-untyped-def]
+            write_review(self, refs, verdict, **kw)
+            if (die_after.get(refs.node_key) == "review_fail"
+                    and verdict["verification_status"] == "fail"):
+                print("[fake leaf] driver dies after a failed review", refs.review_ref,
+                      flush=True)
+                os._exit(17)
+
+        wc.Conductor._write_source_review = write_review_and_die  # type: ignore[method-assign]
+    if "validate_fail" in die_after.values():
+        # ... or right after its run records a test it fails.
+        execute = wc.Conductor._execute_inproc
+
+        def execute_and_die(self, refs, *a, **kw):  # type: ignore[no-untyped-def]
+            out = execute(self, refs, *a, **kw)
+            node_dir = self.repo_root / refs.run_node_dir()
+            verdict = node_dir / "verdict.json"
+            if (die_after.get(refs.node_key) == "validate_fail" and verdict.is_file()
+                    and json.loads(verdict.read_text(encoding="utf-8")).get(
+                        "self_verdict") == "fail"):
+                print("[fake leaf] driver dies after a failed run", refs.run_id, flush=True)
+                os._exit(17)
+            return out
+
+        wc.Conductor._execute_inproc = execute_and_die  # type: ignore[method-assign]
+    if script.get("driver_fault"):
+        # Text added to the driver Build laid out, once the `--stage post_build` gate has read
+        # it: the closure's staging is the next step of the build (`_build_inproc`).
+        stage = wc.Conductor._stage_dependency_sources
+
+        def stage_with_fault(self, refs, *a, **kw):  # type: ignore[no-untyped-def]
+            fault = script["driver_fault"].get(refs.node_key)
+            if fault and kw.get("phase") == "build":
+                driver = self._build_tree(refs) / self._runner_basename(refs)
+                text = driver.read_text(encoding="utf-8")
+                if fault not in text:
+                    driver.write_text(text + fault, encoding="utf-8")
+                    print("[fake leaf] driver fault added", refs.binary_id, flush=True)
+            return stage(self, refs, *a, **kw)
+
+        wc.Conductor._stage_dependency_sources = stage_with_fault  # type: ignore[method-assign]
     if script.get("supersede_before_pass"):
         # Just before `set-status pass`, another run of a scripted node publishes a contract
         # revision with the scripted verdict's tests over the IR this chain stands on (as another

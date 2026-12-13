@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import shutil
 import tempfile
@@ -532,6 +533,166 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual([(r["node_key"], r["step"], r["substep"]) for r in repairs],
                          [(NODE_KEY, "generate", "generate")])
         self.assertIn("1. the sign of the v term is reversed", repairs[0]["repair_findings"])
+
+    # --- issue #816 W-4a: a failure's record asks for the repair -------------------------
+
+    def _sources(self) -> list[dict]:
+        return self._metas("source/*/source_meta.json")
+
+    def _verdicts(self) -> list[dict]:
+        return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(
+                f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))]
+
+    def _assert_repair_of(self, repaired: dict, parent: dict, findings: str) -> None:
+        import hashlib
+        self.assertEqual((repaired["repair_of"]["source_id"], repaired["repair_of"]["output_hash"]),
+                         (parent["source_id"], parent["output_hash"]))
+        self.assertEqual(repaired["repair_of"]["feedback_sha256"],
+                         hashlib.sha256(findings.encode("utf-8")).hexdigest())
+
+    def test_a_source_that_fails_a_test_is_repaired_from_the_failed_cases(self) -> None:
+        """Row (a): a source with the sign of one term reversed fails Validate's tests; in
+        `dev` too, the failure routes to Generate's repair, told the failed tests' cases, their
+        inputs, predicates and values and nothing of the tests that passed. The parent is not
+        revoked, and the repair names it."""
+        code, leaves, out = self._run("validate", bundles={NODE_KEY: ["bundle_sign.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        failed, passed = self._verdicts()
+        self.assertEqual((failed["self_verdict"], passed["self_verdict"]), ("fail", "pass"))
+        (repair,) = self._repairs()
+        notice = repair["repair_findings"]
+        self.assertTrue(notice.startswith("[execute fail: verdict]"), notice)
+        for test in failed["per_test"]:
+            line = f"- test {test['test_id']}\n"
+            if test["status"] == "fail":
+                self.assertIn(line, notice)
+            else:
+                self.assertNotIn(line, notice)
+                self.assertNotIn(test["test_id"], notice)
+        self.assertIn('  case l0_row_f: inputs {"f_0": 0.0001, ', notice)
+        self.assertIn("    pointwise_max_dev: maxabs(final.S - f_cell", notice)
+        self.assertIn("; actual ", notice)
+        parent, repaired = self._sources()
+        self.assertEqual(parent["verification_status"], "pass")
+        self.assertNotIn("repair_of", parent)
+        self._assert_repair_of(repaired, parent, notice)
+        self.assertIn("/runs/", repaired["repair_of"]["record"])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([t["source"] for t in trial],
+                         [parent["output_hash"], repaired["output_hash"]])
+        self.assertEqual(len({t["contract"] for t in trial}), 1)
+
+    def test_a_resume_after_a_failed_run_repairs_the_same_parent(self) -> None:
+        """Row (b): the driver dies right after the run records the failure; a `--resume`
+        repairs the same parent with the same notice, and the chain is one repair long."""
+        code, _, out = self._run("validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+                                 die_after={NODE_KEY: "validate_fail"})
+        self.assertNotEqual(code, 0)
+        self.assertIn("driver dies after a failed run", out)
+        self.assertEqual(self._repairs(), [])
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 1)
+        (repair,) = self._repairs()
+        (trial, *_rest) = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual(repair["repair_findings"], trial["failure_excerpt"])
+        parent, repaired = self._sources()
+        self._assert_repair_of(repaired, parent, repair["repair_findings"])
+
+    def test_a_resume_after_a_failed_review_repairs_each_finding_once(self) -> None:
+        """Row (c): the same over a review's finding without a test. The resume repairs the
+        parent the stopped run reviewed; a second finding on the repair is repaired from the
+        repair, and each repair holds the digest of its own findings."""
+        other = _fail("minor").replace("the sign of the v term is reversed",
+                                       "the factor is doubled")
+        code, _, out = self._run("build", reviews={NODE_KEY: [_fail("minor")]},
+                                 die_after={NODE_KEY: "review_fail"})
+        self.assertNotEqual(code, 0)
+        self.assertIn("driver dies after a failed review", out)
+        code, leaves, out = self._run("build", "--resume", reviews={NODE_KEY: [other]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        first, second = sorted(self._repairs(), key=lambda r: r["source_id"])
+        self.assertIn("the sign of the v term", first["repair_findings"])
+        self.assertIn("the factor is doubled", second["repair_findings"])
+        parent, repaired, again = self._sources()
+        self._assert_repair_of(repaired, parent, first["repair_findings"])
+        self._assert_repair_of(again, repaired, second["repair_findings"])
+        self.assertNotEqual(repaired["repair_of"]["feedback_sha256"],
+                            again["repair_of"]["feedback_sha256"])
+
+    def test_a_source_failing_every_repair_spends_the_budget_and_a_resume_runs_nothing(
+            self) -> None:
+        """Row (d): a source repaired three times fails each time; the run stops with
+        `retry_budget_exhausted`, and a `--resume` stops the same way without a launch."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"] * (1 + wc.MAX_ATTEMPTS_PER_PHASE)})
+        self.assertNotEqual(code, 0)
+        self.assertIn("retry_budget_exhausted", out)
+        self.assertEqual(leaves.count("generate.generate"), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
+        sources = self._sources()
+        for parent, repaired in itertools.pairwise(sources):
+            self.assertEqual(repaired["repair_of"]["source_id"], parent["source_id"])
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertNotEqual(code, 0)
+        self.assertIn("retry_budget_exhausted", out)
+        self.assertEqual(leaves, [])
+        self.assertEqual(len(self._sources()), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
+
+    def test_a_contract_fixed_after_the_budget_certifies_the_same_source(self) -> None:
+        """Row (e): the contract states the opposite sign, so the correct source fails until
+        the budget is spent; the contract re-derived with the predicate fixed validates the
+        same source under its own key, with no launch of the generator."""
+        code, _, out = self._run(
+            "validate", contracts={NODE_KEY: ["contract_sign.yaml"]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("retry_budget_exhausted", out)
+        last = self._sources()[-1]
+        code, leaves, out = self._run("validate", "--rederive", "test_contract")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("generate.generate", leaves)
+        self.assertIn("test_contract.generate", leaves)
+        self.assertEqual(self._sources()[-1]["source_id"], last["source_id"])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual((trial[-1]["status"], trial[-1]["source"]),
+                         ("pass", last["output_hash"]))
+        self.assertNotEqual(trial[-1]["contract"], trial[0]["contract"])
+
+    def test_a_source_failing_a_review_s_test_is_repaired_under_the_same_revision(self) -> None:
+        """Row (f): the review's test is admitted and published, the wrong-sign source fails
+        it, and the repair passes it under the same revision, which stands."""
+        code, leaves, out = self._run("validate", reviews={NODE_KEY: [_tested(_review_test())]},
+                                      bundles={NODE_KEY: ["bundle_sign.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        _ir, meta = self._revision()
+        self.assertNotEqual(meta.get("verification_status"), "revoked")
+        failed, passed = self._verdicts()
+        self.assertEqual(
+            [{t["test_id"]: t["status"] for t in v["per_test"]}["review_hv_source_sign_pass"]
+             for v in (failed, passed)], ["fail", "pass"])
+        (repair,) = self._repairs()
+        self.assertIn("- test review_hv_source_sign_pass (clause: controlled_spec.md §3, "
+                      "S_3 = -f hu)\n", repair["repair_findings"])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual({t["contract"] for t in trial}, {meta["output_hash"]})
+
+    def test_a_driver_that_does_not_compile_stops_the_run_without_a_repair(self) -> None:
+        """Row (g): the model compiles and the driver the host rendered does not: the run
+        stops as `host_authored_artifact_violation`, launching no repair; with the driver
+        fixed, a `--resume` takes the same source on to Validate."""
+        code, leaves, out = self._run("validate", driver_fault={NODE_KEY: "\nthis is no program\n"})
+        self.assertNotEqual(code, 0)
+        self.assertIn("driver fault added", out)
+        self.assertIn("host_authored_artifact_violation", out)
+        self.assertEqual(leaves.count("generate.generate"), 1)
+        (source,) = self._sources()
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("generate.generate", leaves)
+        self.assertEqual([s["source_id"] for s in self._sources()], [source["source_id"]])
 
     def _revision(self) -> tuple[dict, dict]:
         """The contract revision of the run: its `spec.ir.yaml` and its `ir_meta.json`."""
