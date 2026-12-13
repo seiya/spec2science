@@ -174,6 +174,24 @@ class DisputeKeyTests(unittest.TestCase):
             (root / "spec/x/tests.md").write_text("edited\n", encoding="utf-8")
             self.assertNotEqual(self._key(root, self.CONTRACT), base)
 
+    def test_a_continuation_case_s_base_moves_the_key(self) -> None:
+        """Round 2 V3: a test of a continuation case reads the state its base's restart point
+        carries, so the base's initial state, through a chain of bases, is in the item."""
+        chain = json.loads(json.dumps(self.CONTRACT))
+        chain["case"]["test_case_set"] = [
+            {"case_id": "c0", "initial_state": {"U": 1}},
+            {"case_id": "cb", "restart": {"from": "c0", "step": 2}},
+            {"case_id": "c1", "restart": {"from": "cb", "step": 4}},
+            {"case_id": "c2", "inputs": {"f": 0}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._key(Path(tmp), chain)
+            moved = json.loads(json.dumps(chain))
+            moved["case"]["test_case_set"][0]["initial_state"]["U"] = 2
+            self.assertNotEqual(self._key(Path(tmp), moved), base)
+            other = json.loads(json.dumps(chain))
+            other["case"]["test_case_set"][3]["inputs"]["f"] = 3
+            self.assertEqual(self._key(Path(tmp), other), base)
+
     def test_a_review_test_s_finding_moves_the_key(self) -> None:
         """A `review` test carries the finding that added it: another finding over the same
         test is another dispute (round 1 U4)."""

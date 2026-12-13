@@ -9744,6 +9744,17 @@ class Conductor:
                    if isinstance(c, str)}
         case_set = ((contract.get("case") if isinstance(contract, dict) else None)
                     or {}).get("test_case_set") or []
+        by_id = {c.get("case_id"): c for c in case_set if isinstance(c, dict)}
+        # A continuation case runs from its base's restart point (`restart.from`): the base's
+        # inputs and initial state are what the continuation's tests evaluate too, so the base
+        # (and its own base) belongs to the item, or a correction there would keep the key.
+        pending = list(targets)
+        while pending:
+            restart = (by_id.get(pending.pop()) or {}).get("restart")
+            base = restart.get("from") if isinstance(restart, dict) else None
+            if isinstance(base, str) and base not in targets:
+                targets.add(base)
+                pending.append(base)
         cases = canon(c for c in case_set if isinstance(c, dict) and c.get("case_id") in targets)
         review = any(t.get("origin") == "review" for t in tests)
         return {
