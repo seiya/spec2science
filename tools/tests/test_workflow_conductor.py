@@ -2778,9 +2778,11 @@ class CompileClaimTest(unittest.TestCase):
         flags = [(a[a.index("--step") + 1], "--no-record" in a) for a in asked]
         self.assertEqual(flags[-2:], [("test_contract", True), ("validate", True)])
         # Generate's turn asks unrecorded first, for the demand it may run on (issue #816
-        # W-4a), and again recorded when it skips; here it is not certified and runs.
+        # W-4a), and again recorded when it skips; here it is not certified and runs. The
+        # review's and the validation's turns ask unrecorded too, for a newer failed record
+        # (round 2 V2), and again recorded when they skip.
         self.assertEqual([phase for phase, unrecorded in flags[:-2] if unrecorded],
-                         ["generate"])
+                         ["generate", "source_review", "validate"])
 
     def test_a_run_short_of_generate_is_not_asked(self) -> None:
         c = self._conductor()

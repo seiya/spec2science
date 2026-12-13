@@ -689,6 +689,23 @@ class FakeLeafTests(unittest.TestCase):
         trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
         self.assertEqual({t["contract"] for t in trial}, {meta["output_hash"]})
 
+    def test_a_repair_returning_the_same_bytes_is_reviewed_again(self) -> None:
+        """Round 2 (V2): a forced review of a certified source fails and stops the run; the next
+        run repairs it, and the repair returns the same bytes, so the review's key is the one
+        an older `pass` certified. The latest record of the pair is the `fail`, so the review
+        runs again rather than skip on the older pass and certify an unrepaired source."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        code, _, out = self._run("validate", "--rederive", "source_review",
+                                 reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        code, leaves, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+        first, repaired = self._sources()
+        self.assertEqual(first["output_hash"], repaired["output_hash"])
+        self.assertIn("phase_failed_record_rerun", out)
+
     def test_a_driver_that_does_not_compile_stops_the_run_without_a_repair(self) -> None:
         """Row (g): the model compiles and the driver the host rendered does not: the run
         stops as `host_authored_artifact_violation`, launching no repair; with the driver

@@ -16099,6 +16099,19 @@ class Conductor:
             cert, repair, stop = self._generate_turn(refs, repair)
             if stop is not None:
                 return stop
+        elif phase in ("source_review", "validate") and phase not in self.rederive:
+            cert = self.check_phase_certified(node_key, phase, record=False)
+            demand = self._repair_demand(refs) if cert.get("certified") else None
+            if demand is not None and ("/review/" in demand.record) == (phase == "source_review"):
+                # The latest record of this phase for the selected source and contract is a
+                # `fail` (issue #816 W-4a, round 2 V2): an older `pass` under the same key does
+                # not answer it. A repair that returned the same bytes would otherwise skip the
+                # judgement its own record asked for, and certify unrepaired.
+                self.emit("phase_failed_record_rerun", node_key=node_key, phase=phase,
+                          record=demand.record)
+                cert = {"certified": False, "reason": "latest_record_failed"}
+            elif cert.get("certified"):
+                cert = self.check_phase_certified(node_key, phase)
         else:
             cert = self.check_phase_certified(node_key, phase)
         if cert.get("certified") and phase in self.rederive:
