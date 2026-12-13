@@ -788,7 +788,8 @@ DISPUTE_STOP_CATEGORIES: tuple[str, ...] = (
     DISPUTE_TESTS_MD_CONFLICT, DISPUTE_SPEC_AMBIGUOUS, DISPUTE_CORRECTION_NOT_APPLIED,
     DISPUTE_TURNS_EXHAUSTED)
 #: The decider returned no decisions (a schema exhaustion, an unassemblable context): the
-#: dispute is not decided, and the run stops. A `--resume` asks the same repair again.
+#: dispute is not decided, and the run stops. A `--resume` launches the same repair again, whose
+#: dispute, if it disputes again, reaches the decider.
 DISPUTE_DECISION_FAILED = "dispute_decision_failed"
 #: Each decision's route, heaviest first: one dispute of several tests takes the route of its
 #: heaviest decision (`_dispute_route`).
