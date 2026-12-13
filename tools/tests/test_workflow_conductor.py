@@ -2333,6 +2333,25 @@ class FailedTestNoticeTest(unittest.TestCase):
             ('    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
              'where {"e_c": "maxabs(final.h)"}')])
 
+    def test_a_per_case_threshold_is_shown_for_its_own_case_alone(self) -> None:
+        """Round 4 (X4): a record that carries no `rhs` for a case is shown the contract's
+        value, and a `{per_case: ...}` value lists every case's threshold; the notice shows the
+        failed case's own entry and no other case's."""
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3}},
+                                         {"case_id": "b", "inputs": {"n": 4}}]},
+              "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                  {"test_id": "t", "quantity": "q", "expr": "maxabs(final.h)", "op": "le",
+                   "value": {"per_case": {"a": 0.125, "b": 0.0625}}}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t", "fail", {"quantity": "q", "expr": "maxabs(final.h)", "op": "le",
+                                     "satisfied": False, "evaluated": [
+                                         {"case": "b", "satisfied": False,
+                                          "error": "h is not finite"}]})]}
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertIn("    q: maxabs(final.h) le 0.0625; not valued: h is not finite",
+                      notice.splitlines())
+        self.assertNotIn("0.125", notice)
+
     def test_a_test_s_cases_and_every_failed_test_id_are_bounded_to_the_cap(self) -> None:
         """Round 2 (V8): (a) one failed test over 17 cases (the corpus's largest case set) with
         280-character reasons rendered 8001 characters at the last level; its cases are now

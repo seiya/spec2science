@@ -509,9 +509,9 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     one (a `derived` or `review` test), each failed case's id with what the contract evaluates
     it from — its `inputs`, and its `initial_state`, `restart` and `derived` where given — and
     each unsatisfied predicate there — quantity, `expr`, `op`, the right-hand side (the
-    contract's when the record carries none), and the `bind` that defines the names in
-    `expr` — with the value the host computed (or why it computed none). A passing
-    test, another case, a threshold's provenance and a private suite are not in it. The
+    contract's when the record carries none; of a per-case value, the case's own entry), and
+    the `bind` that defines the names in `expr` — with the value the host computed (or why it
+    computed none). A passing test, another case, a threshold's provenance and a private suite are not in it. The
     generator reads the specification; what it is told of the contract is where its source
     fails, and no more (`docs/design/three_phase_workflow.md` §Repair and routes).
 
@@ -561,6 +561,10 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
                     continue
                 rhs = (ev["rhs"] if "rhs" in ev else rec["value"] if "value" in rec
                        else defined.get("value"))
+                # A `{per_case: {<case_id>: v}}` value: this case's entry, not the others'.
+                table = rhs.get("per_case") if isinstance(rhs, dict) else None
+                if isinstance(table, dict) and ev.get("case") in table:
+                    rhs = table[ev.get("case")]
                 predicate = (f"{rec.get('quantity')}: {rec.get('expr')} {rec.get('op')} "
                              f"{json.dumps(rhs)}")
                 if "value" in ev:
