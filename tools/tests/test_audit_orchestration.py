@@ -1508,6 +1508,26 @@ class PureLeafABSummaryTest(unittest.TestCase):
         self.assertIn("- `confirm`", md)
         self.assertIn("model(s): m-c", md)
 
+    def test_render_the_dispute_decider_s_row(self) -> None:
+        """Issue #816 W-4b (round 1 U10): a contract a generator disputed renders the dispute
+        decider's row beside its generate and verify rows; one disputed by none renders no
+        `dispute` row."""
+        row = {"found": True, "result": "pass", "attempts": 1, "repair_turns": 0,
+               "prompt_contract_version": "leaf-x", "usage_total": {}, "models": ["m-d"]}
+        for dispute, shown in ((row, True), ({"found": False}, False)):
+            with self.subTest(shown=shown):
+                lines: list[str] = []
+                _render_pure_leaf_ab(
+                    {"available": True, "generate_executor": "pure", "backend": "claude",
+                     "agent_cli_version": "1.0", "pure_nodes": [],
+                     "pure_test_contract_nodes": [
+                         {"ir_ref": "workspace/ir/n/i1", "generate": {"found": False},
+                          "verify": {"found": False}, "dispute": dispute}]},
+                    lines)
+                md = "\n".join(lines)
+                self.assertEqual("- `dispute`" in md, shown, md)
+                self.assertEqual("model(s): m-d" in md, shown, md)
+
     def test_render_legacy_notes_no_pure_node(self) -> None:
         lines: list[str] = []
         _render_pure_leaf_ab(
