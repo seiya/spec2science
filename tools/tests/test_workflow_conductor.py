@@ -2255,6 +2255,40 @@ class GenerateTurnTest(unittest.TestCase):
         self.assertTrue(stop.decision.reason.startswith("repair_demand_absent: "),
                         stop.decision.reason)
 
+    def test_a_record_route_through_conduct_stops_when_no_demand_is_found(self) -> None:
+        """Round 4 (X6): `conduct` marks the route a failed test sends back to Generate
+        (`REPAIR_DEMAND_ROUTE`), and Generate's turn, finding no failed record of the selected
+        source, stops the run. Without the mark the turn skips the certified source and the
+        failing judge runs again, with nothing to bound it."""
+        c = self._conductor(chain=None)
+        c._revoke_and_reset_or_terminalize = (  # type: ignore[method-assign]
+            lambda *a, **k: False)
+        c._read_repair_findings = lambda *a, **k: None  # type: ignore[method-assign]
+        judged: list[str] = []
+
+        def run_phase(refs, phase, repair=None):  # type: ignore[no-untyped-def]
+            if phase == "generate":
+                _cert, _repair, stop = c._generate_turn(refs, repair)
+                return stop or wc.PhaseOutcome(phase=phase, status="pass")
+            if phase == "validate":
+                judged.append(phase)
+                if len(judged) > 2:
+                    raise AssertionError("the failing run was judged again")
+                return wc.PhaseOutcome(
+                    phase=phase, status="fail", failed_substeps=["child-v"],
+                    decision=wc.RouteDecision(
+                        "retry", target_phase="generate", repair_strategy="reuse",
+                        reason=f"{wc.VALIDATE_EXECUTE_REASON_PREFIX}physics_fail"))
+            return wc.PhaseOutcome(phase=phase, status="pass")
+
+        c.run_phase = run_phase  # type: ignore[method-assign]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(c.conduct(self._refs(), "validate"), "fail_closed")
+        self.assertEqual(judged, ["validate"])
+        ss = [cap for sub, cap in c.calls if sub == "set-status"][-1]
+        self.assertTrue(ss["--reason-detail"].startswith("repair_demand_absent: the validate "),
+                        ss["--reason-detail"])
+
     def test_the_budget_s_stop_carries_its_reason_code(self) -> None:
         """Round 1 (U5): the recorded `reason_detail` (cut at 200 characters) names the source
         and the record's id whole, and the `repair_budget_exhausted` event the record's path,
