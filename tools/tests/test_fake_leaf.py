@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import itertools
 import json
 import shutil
@@ -15,7 +16,7 @@ import yaml
 from tools import orchestration_runtime as ort
 from tools import workflow_conductor as wc
 from tools.target_profile import load_target_profile
-from tools.tests import fake_leaf
+from tools.tests import fake_leaf, object_cache
 
 HARNESS = "infrastructure/infra/harness/harness_fortran_cpu"
 HARNESS_KEY = "infrastructure/harness_fortran_cpu@0.11.0"
@@ -89,11 +90,47 @@ _OTHER_FINDING = {"summary": "the hu source is nonzero where f is zero",
                   "predicted_observation": "S_2 = hv"}
 
 
+def _certified_harness_workspace() -> Path:
+    """A workspace in which the harness alone is certified through Validate: the run the
+    component's first `--with-deps` run to `generate` or later makes of it, made once per run
+    of the suite and copied into each row that does not test the harness's own chain (`setUp`).
+    Every such row then skips the certified harness, where its first run re-certified the same
+    fixture bundle (CI time, issue #816 W-4a). It lives in the object cache's directory, which
+    the xdist workers of one run share and its controller removes; a worker that finds another
+    making it waits on the lock rather than make a second."""
+    root = object_cache._root()
+    entry = root / "fake_leaf_harness_workspace"
+    with open(root / "fake_leaf_harness_workspace.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not entry.is_dir():
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                project = fake_leaf.make_project(Path(tmp), HARNESS, CORIOLIS)
+                done = fake_leaf.run(project, f"spec/{HARNESS}", "validate",
+                                     "--target", "fortran_cpu")
+                if done.returncode != 0:
+                    raise AssertionError(
+                        f"the harness was not certified:\n{done.stdout[-8000:]}")
+                (project / "workspace").rename(entry)
+    return entry
+
+
 class FakeLeafTests(unittest.TestCase):
+    #: The rows that run the harness's own chain: they assert on its leaves or its trees, or
+    #: stop before Generate, where a closure reads its dependencies' interfaces alone. Every
+    #: other row starts from `_certified_harness_workspace`.
+    HARNESS_CHAIN_ROWS = frozenset({
+        "test_compile_to_validate",
+        "test_the_generator_is_shown_neither_the_test_contract_nor_tests_md",
+        "test_a_harness_source_is_not_accepted_without_its_self_test",
+        "test_a_run_that_ends_at_compile_passes",
+        "test_a_spec_with_no_readable_interface_stops_at_compile"})
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.project = fake_leaf.make_project(Path(tmp.name), HARNESS, CORIOLIS)
+        if self._testMethodName not in self.HARNESS_CHAIN_ROWS:
+            shutil.copytree(_certified_harness_workspace(), self.project / "workspace")
         # The rows that recompute a key in this process (`_phase_certified`,
         # `DerivationResolver`) ask the compiler's version through a per-process cache, which a
         # row of another file run earlier in the same worker may have filled under a mocked
