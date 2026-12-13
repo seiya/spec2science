@@ -1281,9 +1281,8 @@ class FakeLeafTests(unittest.TestCase):
         # Nothing after the decider: no generator, no contract author.
         self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
         self.assertEqual(leaves.count("test_contract.generate"), 1)
-        status = json.loads(max((self.project / "workspace").glob(
-            "orchestrations/*/orchestration_meta.json")).read_text(encoding="utf-8"))
-        self.assertIn(reason, json.dumps(status))
+        # The stop's own code, not the token somewhere in the detail (round 1 U4).
+        self.assertEqual(self._status()["reason_code"], reason)
 
     def test_a_test_against_tests_md_stops_for_the_operator(self) -> None:
         """Row (e), `tests_md_error`: the run stops `dispute_tests_md_conflict`."""

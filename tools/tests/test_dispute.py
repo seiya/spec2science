@@ -140,8 +140,59 @@ class DisputeKeyTests(unittest.TestCase):
             coord["io_contract"]["raw_requirements"]["required_evidence"][0]["schema"][
                 "coordinates"][0]["expr"] = "i"
             self.assertNotEqual(self._key(root, coord), base)
+            # Each digested document, and the decider's contract version (round 1 U4).
+            for rel in ("spec/x/controlled_spec.md", "workspace/interface/x/i/interface.yaml"):
+                with self.subTest(document=rel):
+                    before = (root / rel).read_bytes()
+                    (root / rel).write_text("edited\n", encoding="utf-8")
+                    self.assertNotEqual(self._key(root, self.CONTRACT), base)
+                    (root / rel).write_bytes(before)
+            self.assertEqual(self._key(root, self.CONTRACT), base)
+            from unittest import mock
+            with mock.patch("tools.leaf_contract.DISPUTE_CONTRACT_VERSION", "test-contract-x"):
+                self.assertNotEqual(self._key(root, self.CONTRACT), base)
             (root / "spec/x/tests.md").write_text("edited\n", encoding="utf-8")
             self.assertNotEqual(self._key(root, self.CONTRACT), base)
+
+    def test_a_review_test_s_finding_moves_the_key(self) -> None:
+        """A `review` test carries the finding that added it: another finding over the same
+        test is another dispute (round 1 U4)."""
+        review = json.loads(json.dumps(self.CONTRACT))
+        review["io_contract"]["tests"][0]["origin"] = "review"
+        refs = SimpleNamespace(spec_path="spec/x", interface_ref="workspace/interface/x/i",
+                               safe="x")
+        with tempfile.TemporaryDirectory() as tmp:
+            def key(finding: dict) -> str:
+                stub = SimpleNamespace(repo_root=Path(tmp),
+                                       _review_finding=lambda *a: finding)
+                return wc._dispute_key(wc.Conductor._dispute_item(
+                    stub, refs, review, "workspace/ir/x/c", "t1"))  # type: ignore[arg-type]
+
+            finding = {"clause": "§3", "input_condition": "f > 0", "affected_output": "S",
+                       "predicted_observation": "S_3 = +f hu"}
+            self.assertEqual(key(dict(finding)), key(dict(finding)))
+            self.assertNotEqual(key({**finding, "predicted_observation": "S_3 = 0"}),
+                                key(finding))
+
+
+class DisputeRecordTests(unittest.TestCase):
+    def test_the_first_decision_finalized_stands(self) -> None:
+        """Two runs record a decision for one key: the second finds the first and returns it,
+        and the file keeps the first (round 1 U4; a rename would replace it)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = SimpleNamespace(repo_root=Path(tmp))
+            stub._dispute_decision_path = (  # type: ignore[attr-defined]
+                lambda refs, key: wc.Conductor._dispute_decision_path(stub, refs, key))
+            refs = SimpleNamespace(safe="x")
+            first = {"decision": "test_correct", "reason": "first"}
+            second = {"decision": "translation_error", "reason": "second"}
+            self.assertEqual(wc.Conductor._record_dispute_decision(
+                stub, refs, "k", first), first)  # type: ignore[arg-type]
+            self.assertEqual(wc.Conductor._record_dispute_decision(
+                stub, refs, "k", second), first)  # type: ignore[arg-type]
+            path = Path(tmp) / "workspace/disputes/x/k/decision.json"
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), first)
+            self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["decision.json"])
 
 
 class DisputeRouteTests(unittest.TestCase):
