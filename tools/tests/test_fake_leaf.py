@@ -1331,6 +1331,31 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves.count("generate.generate"), 2)
         self.assertEqual(self._decisions(), [])
 
+    def test_a_decider_that_dies_stops_on_its_own_transport_tag(self) -> None:
+        """Round 2 V8: the decider dies of a usage limit; the run stops on the decider's
+        transport failure with its tag, not on the dispute's `dispute_decision_failed`."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]}, dies={NODE_KEY: ["test_contract.dispute"]})
+        self.assertNotEqual(code, 0)
+        status = self._status()
+        self.assertEqual(status["reason_code"], "leaf_transport_error", status)
+        self.assertIn("llm_usage_limit", status["reason_detail"])
+        self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
+        self.assertEqual(self._decisions(), [])
+
+    def test_a_dead_generator_s_dispute_is_not_read(self) -> None:
+        """Round 2 V8: the generator writes `dispute.yaml` on a turn offered the dispute and
+        dies; a dead leaf left no answer, so no decider is launched and nothing is decided."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]}, dies={NODE_KEY: ["generate.generate offered"]})
+        self.assertIn(f"[fake leaf] dies {NODE_KEY} generate.generate", out)
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertEqual(self._status()["reason_code"], "leaf_transport_error")
+        self.assertEqual(self._decisions(), [])
+
     def test_a_dispute_the_host_refuses_is_repaired_on_the_same_lineage(self) -> None:
         """Row (f): a dispute of a test the source passed, then one with an empty reading; the
         host refuses each without a decider, and the next turn repairs the source."""

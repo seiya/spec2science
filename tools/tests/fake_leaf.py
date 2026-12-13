@@ -40,6 +40,10 @@ whether such a turn's `dispute.yaml` is read.
 `dispute_decisions` maps a node to its dispute decider's answers, one per launch: a list of
 decisions, one per disputed test in the order `disputes.json` lists them, or a text written as
 `decisions.json` as it is (a decider with none left decides every test `test_correct`).
+`dies` maps a node to steps (`generate.generate`, `test_contract.dispute`, ...; a step followed
+by ` offered` matches only a launch offered the dispute): the next launch the list's first entry
+matches writes its document as above, then exits 1 with a usage limit reported on stderr
+(`llm_usage_limit`, which no retry answers), and the entry leaves the list.
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -243,6 +247,13 @@ def main(argv: list[str]) -> int:
         for result in results:
             if not result.get("ok"):
                 print(result, flush=True)
+        dies = script.get("dies", {}).get(current["node"]) or []
+        if dies and dies[0] in (current["step"], f"{current['step']} offered"
+                                if isinstance(prompt, str) and "dispute.yaml" in prompt
+                                else None):
+            dies.pop(0)
+            print("[fake leaf] dies", current["node"], current["step"], flush=True)
+            return wc.ProcResult(1, "", "Claude AI usage limit reached")
         return wc.ProcResult(0, json.dumps({
             "type": "result", "subtype": "success", "is_error": False, "result": "done",
             "session_id": kw.get("session_id"), "usage": {}, "num_turns": 1}), "")
