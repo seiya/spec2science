@@ -1293,10 +1293,12 @@ class FakeLeafTests(unittest.TestCase):
         the decision's record and resumes; the generator's dispute of the same test then asks
         the decider again, whose new decision stands, and the run goes on from it."""
         self._assert_dispute_stops("tests_md_error", "dispute_tests_md_conflict")
-        # While the record stands, a resume meets it: the same stop, and no decider.
-        code, leaves, _ = self._run("validate", "--resume", disputes={NODE_KEY: [_DISPUTE]})
+        # While the record stands, a resume meets it before any launch (round 2 V1): the same
+        # stop, no decider, and no generator, whose repair would otherwise pass the test.
+        code, leaves, _ = self._run("validate", "--resume")
         self.assertNotEqual(code, 0)
         self.assertNotIn("test_contract.dispute", leaves)
+        self.assertNotIn("generate.generate", leaves)
         self.assertEqual(self._status()["reason_code"], "dispute_tests_md_conflict")
         (record,) = (self.project / "workspace").glob(f"disputes/{SAFE}/*/decision.json")
         record.unlink()
@@ -1350,8 +1352,9 @@ class FakeLeafTests(unittest.TestCase):
 
     def test_a_resume_after_the_decision_acts_on_its_record(self) -> None:
         """Row (h): the driver dies right after a translation error is recorded, before the
-        contract is revoked; the `--resume` reads the decision from its record, launches no
-        decider, and corrects the contract."""
+        contract is revoked; the `--resume` reads the decision from its record before any
+        launch (round 2 V1), launches neither the decider nor the generator — whose repair here
+        would make the source pass the mistranslated test — and corrects the contract."""
         code, _, out = self._run(
             "validate", contracts={NODE_KEY: ["contract_sign.yaml"]},
             disputes={NODE_KEY: [_DISPUTE]},
@@ -1359,10 +1362,17 @@ class FakeLeafTests(unittest.TestCase):
             die_after={NODE_KEY: "dispute_decided"})
         self.assertNotEqual(code, 0)
         self.assertIn("driver dies after a dispute's decision", out)
-        code, leaves, out = self._run("validate", "--resume", disputes={NODE_KEY: [_DISPUTE]})
+        code, leaves, out = self._run("validate", "--resume",
+                                      bundles={NODE_KEY: ["bundle_sign.json"]})
         self.assertEqual(code, 0, out[-8000:])
         self.assertNotIn("test_contract.dispute", leaves)
+        self.assertNotIn("generate.generate", leaves)
         self.assertIn("test_contract.generate", leaves)
+        # The contract's author is told the recorded decision: no attempt wrote it anywhere.
+        author = [r for r in self._requests()
+                  if "mistranslate" in (r.get("repair_findings") or "")]
+        self.assertEqual(len(author), 1)
+        self.assertIn("scripted translation_error", author[0]["repair_findings"])
         (decision,) = self._decisions()
         self.assertEqual(decision["decision"], "translation_error")
         (source,) = self._sources()

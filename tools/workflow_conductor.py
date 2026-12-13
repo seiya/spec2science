@@ -9688,10 +9688,12 @@ class Conductor:
         row: dict[str, Any] | None = None
         decider: SubstepOutcome | None = None
 
-    def _dispute_run(self, refs: NodeRefs) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
-        """The run whose record asked for this repair (`_repair_of`, issue #816 W-4a): its
-        record dir, its `trial_meta.json` and its `verdict.json`; None when it cannot be read."""
-        record = (self._repair_of.get(refs.node_key) or {}).get("record")
+    def _dispute_run(self, refs: NodeRefs, record: str | None = None,
+                     ) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
+        """The run whose record asked for this repair (`record`, else `_repair_of`, issue #816
+        W-4a): its record dir, its `trial_meta.json` and its `verdict.json`; None when it
+        cannot be read."""
+        record = record or (self._repair_of.get(refs.node_key) or {}).get("record")
         if not isinstance(record, str):
             return None
         node_dir = self.repo_root / record / refs.safe
@@ -9931,20 +9933,62 @@ class Conductor:
                 })
                 self.emit("dispute_decided", node_key=refs.node_key, test_id=test_id,
                           decision=decided[test_id].get("decision"), key=keys[test_id])
-        decisions = [decided[e["test_id"]] for e in entries]
+        return self._dispute_routed(refs, [e["test_id"] for e in entries], decided, keys,
+                                    reused, items)
+
+    def _held_dispute(self, refs: NodeRefs, record: str) -> Conductor._DisputeOutcome | None:
+        """What the standing decision records of the failed tests ask of a repair of them,
+        before the generator is launched (round 2 V1): the route of the tests a record holds,
+        when it is a stop or the contract's correction; None when no record stands for a failed
+        test, or each that stands decided `test_correct` (the repair then runs; a dispute of
+        such a test meets its record again). Without it a decision is read only when the
+        generator disputes again: after an unchanged `--resume` of a stop, or a driver that
+        died between a translation error's record and the revocation, a generator that repairs
+        instead gets its source certified on a test already decided wrong. `record` is the
+        run's record that asks for the repair."""
+        run = self._dispute_run(refs, record)
+        if run is None:
+            return None
+        _record, trial, verdict = run
+        failed = [str(t.get("test_id")) for t in verdict.get("per_test") or []
+                  if isinstance(t, dict) and t.get("status") == "fail"]
+        ir_ref = str(trial.get("ir_ref") or refs.ir_ref)
+        contract = _read_yaml(self.repo_root / ir_ref / "spec.ir.yaml") or {}
+        items = {test_id: self._dispute_item(refs, contract, ir_ref, test_id)
+                 for test_id in failed}
+        keys = {test_id: _dispute_key(item) for test_id, item in items.items()}
+        decided: dict[str, dict[str, Any]] = {}
+        for test_id, key in keys.items():
+            held = _read_json(self._dispute_decision_path(refs, key))
+            if isinstance(held, dict) and held.get("decision"):
+                decided[test_id] = held
+        if not decided:
+            return None
+        held_ids = [test_id for test_id in failed if test_id in decided]
+        outcome = self._dispute_routed(refs, held_ids, decided, keys, held_ids, items)
+        return None if outcome.kind == "test_correct" else outcome
+
+    def _dispute_routed(self, refs: NodeRefs, test_ids: Sequence[str],
+                        decided: Mapping[str, dict[str, Any]], keys: Mapping[str, str],
+                        reused: Collection[str], items: Mapping[str, dict[str, Any]],
+                        ) -> Conductor._DisputeOutcome:
+        """The one route of the decisions of `test_ids` (`_dispute_route`, plan §2.6), as the
+        outcome `_settle_dispute` returns: `reused` names the tests whose decision a record
+        already held."""
+        decisions = [decided[tid] for tid in test_ids]
         route = _dispute_route(decisions)
-        review_errors = [d for e, d in zip(entries, decisions)
+        review_errors = [d for tid, d in zip(test_ids, decisions)
                          if d.get("decision") == "translation_error"
-                         and any(t.get("origin") == "review" for t in items[e["test_id"]]["test"])]
+                         and any(t.get("origin") == "review" for t in items[tid]["test"])]
         if route == DISPUTE_TRANSLATION_ERROR and review_errors:
             # A review's test is not the contract author's to correct: the stop outweighs the
             # correction of any other test of the same dispute.
             route = DISPUTE_REVIEW_TEST_ERROR
         row = {"tests": [{"test_id": d.get("test_id"), "decision": d.get("decision"),
-                          "key": keys[e["test_id"]], "recorded": e["test_id"] in reused}
-                         for e, d in zip(entries, decisions)], "route": route}
+                          "key": keys[tid], "recorded": tid in reused}
+                         for tid, d in zip(test_ids, decisions)], "route": route}
         self.emit("dispute_route", node_key=refs.node_key, route=route,
-                  tests=[e["test_id"] for e in entries], recorded=sorted(reused))
+                  tests=list(test_ids), recorded=sorted(reused))
 
         def lines(which: Collection[str]) -> str:
             return "\n".join(f"- test {d.get('test_id')} ({d.get('decision')}; clause: "
@@ -9967,8 +10011,8 @@ class Conductor:
                                                     ensure_ascii=False)
                     for d in review_errors)))
         if route == DISPUTE_TRANSLATION_ERROR:
-            stale = [d for e, d in zip(entries, decisions)
-                     if e["test_id"] in reused and d.get("decision") == "translation_error"
+            stale = [d for tid, d in zip(test_ids, decisions)
+                     if tid in reused and d.get("decision") == "translation_error"
                      and d.get("ir_id") != refs.ir_id]
             if stale:
                 return self._DisputeOutcome(
@@ -16018,7 +16062,8 @@ class Conductor:
         return payload
 
     def _read_repair_findings(self, refs: NodeRefs, reason: str | None,
-                              phase: str | None = None) -> str | None:
+                              phase: str | None = None, *,
+                              carried: str | None = None) -> str | None:
         """The failing artifact's finding text to inject into the (warm/slim) repair, selected
         by the route reason the HOST classified — after an escalation, the reason that
         escalated, not the diagnostician's directive (issue #353):
@@ -16037,7 +16082,10 @@ class Conductor:
         to the fresh id happens later, inside run_phase -> _ensure_fresh_producer_id). Returns
         None when unavailable so the repair simply falls back to the full prompt.
         `test_contract_declared_fail` matches no clause, by intent: a producer's declaration is not a
-        finding to correct, and it terminalizes before any repair (issue #355)."""
+        finding to correct, and it terminalizes before any repair (issue #355). `carried` is
+        the outcome's own findings (`PhaseOutcome.findings`), which answer when given."""
+        if carried is not None:
+            return carried
         r = (reason or "")
         field = "failure_excerpt"
         # test_contract_static_ is checked before gate_ for clarity; the two share no prefix, so order
@@ -16584,6 +16632,14 @@ class Conductor:
                     f"retry_budget_exhausted: generate exceeded {MAX_ATTEMPTS_PER_PHASE} "
                     f"repairs of {demand.repair_of['source_id']}, asked by "
                     f"{Path(demand.record).name}")))
+        if demand.from_run and self._leaf_producer_spec(
+                "generate", self._shape_for_spec(refs, "generate")).dispute_document:
+            # A decision already recorded for a failed test is acted on before any launch
+            # (round 2 V1, `_held_dispute`): the generator is not asked to repair a test the
+            # decider stopped the run on or found mistranslated.
+            held = self._held_dispute(refs, demand.record)
+            if held is not None:
+                return cert, None, self._held_dispute_outcome(refs, held)
         # The repair stands beside its parent: the ids the certification selected, so the
         # attempt's fresh id is minted in the parent's pipeline.
         self._adopt_certified_refs(refs, "generate", cert)
@@ -16617,6 +16673,24 @@ class Conductor:
                   source_id=demand.repair_of["source_id"], chain=demand.chain,
                   strategy=strategy, producer=producer or "none")
         return {"certified": False}, payload, None
+
+    def _held_dispute_outcome(self, refs: NodeRefs,
+                              held: Conductor._DisputeOutcome) -> PhaseOutcome:
+        """Generate's outcome for a standing decision `_held_dispute` found: the route the
+        category takes after a dispute (`classify_failure`), with the decision's text as the
+        findings, since no attempt wrote a `bundle_meta.json`. The revocation's trigger is the
+        conductor's own run id: no launch of this attempt failed."""
+        category = (held.category if held.kind == "stop" else DISPUTE_TRANSLATION_ERROR)
+        self.emit("dispute_held", node_key=refs.node_key, outcome=held.kind,
+                  category=category, detail=held.text[:200])
+        if held.kind == "stop":
+            return PhaseOutcome("generate", "fail", decision=RouteDecision(
+                "fail_closed", reason=f"{category}: {held.text}"))
+        return PhaseOutcome(
+            "generate", "fail", failed_substeps=[self.orchestration_agent_run_id],
+            findings=held.text,
+            decision=RouteDecision("reopen", target_phase="test_contract",
+                                   repair_strategy="reuse", reason=DISPUTE_TRANSLATION_ERROR))
 
     def run_phase(self, refs: NodeRefs, phase: str,
                   repair: dict[str, str] | None = None) -> PhaseOutcome:
@@ -18094,7 +18168,8 @@ class Conductor:
                 trigger = outcome.failed_substeps[-1] if outcome.failed_substeps else None
                 if trigger and self._revoke_and_reset_or_terminalize(
                         refs, target, trigger, decision.reason or f"{phase}->{target}",
-                        findings=self._read_repair_findings(refs, findings_reason, phase),
+                        findings=self._read_repair_findings(refs, findings_reason, phase,
+                                                    carried=outcome.findings),
                         severity=decision.severity,
                         repair_strategy=decision.repair_strategy,
                         fallback_code="dev_phase_rollback",
@@ -18120,7 +18195,8 @@ class Conductor:
                 if trigger and self._revoke_and_reset_or_terminalize(
                         refs, target, trigger,
                         decision.reason or f"{target}_retry_budget_exhausted",
-                        findings=self._read_repair_findings(refs, findings_reason, phase),
+                        findings=self._read_repair_findings(refs, findings_reason, phase,
+                                                    carried=outcome.findings),
                         severity=decision.severity,
                         repair_strategy=decision.repair_strategy,
                         fallback_code="retry_budget_exhausted",
@@ -18157,7 +18233,8 @@ class Conductor:
                 # verify meta last_fail_reason), selected by the host's route reason — the reason
                 # that escalated when the diagnostician routed, never its directive's free text.
                 # None for a host reason with no findings source -> the repair carries none.
-                findings = self._read_repair_findings(refs, findings_reason, phase)
+                findings = self._read_repair_findings(refs, findings_reason, phase,
+                                                    carried=outcome.findings)
                 if self._revoke_and_reset_or_terminalize(
                         refs, phase, trigger, decision.reason or "same_phase_reopen",
                         findings=findings, severity=decision.severity,
@@ -18186,7 +18263,8 @@ class Conductor:
             # selected by the host's route reason, which is the escalated reason when the
             # diagnostician routed. Every other cross-phase reason yields None -> the repair falls
             # back to the full prompt, exactly as before.
-            findings = self._read_repair_findings(refs, findings_reason, phase)
+            findings = self._read_repair_findings(refs, findings_reason, phase,
+                                                    carried=outcome.findings)
             if self._revoke_and_reset_or_terminalize(
                     refs, target, trigger, decision.reason or f"{phase}_reopen",
                     findings=findings, severity=decision.severity,
@@ -18341,6 +18419,9 @@ class PhaseOutcome:
     # artifact was adopted — without it a fully-skipped run is indistinguishable from a run
     # that skipped the wrong node's work.
     certified_by: str | None = None
+    # The findings the route carries when no artifact of the attempt holds them: a decision
+    # record's, acted on before Generate launched anything (issue #816 W-4b round 2 V1).
+    findings: str | None = None
 
 
 # --- node resolution + id allocation + entrypoint ------------------------------
