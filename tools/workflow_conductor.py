@@ -488,8 +488,9 @@ def _oracle_disagreement_report(check: dict[str, Any]) -> str:
 #: notice takes the first level that fits `_EXECUTE_EXCERPT_MAX_CHARS`, so a failed test's id
 #: and clause and each failed case's id, with one predicate and its value, are kept while they
 #: fit: a case's `inputs` can be megabytes, and a cut of the joined block's tail dropped the
-#: tests it named first. When even they do not fit, the first failed tests are kept whole and
-#: the rest are counted.
+#: tests it named first. When even they do not fit, each failed test keeps one case and the
+#: rest are counted; then the first tests keep theirs and the others their id line alone; and
+#: only when the id lines alone do not fit are the last ones counted.
 _NOTICE_CASE_LEVELS: tuple[tuple[int, int], ...] = ((400, 3), (100, 1), (0, 1))
 #: The members of a contract's case the notice shows, each bounded as `inputs` is.
 _NOTICE_CASE_FIELDS = ("inputs", "initial_state", "restart", "derived")
@@ -522,7 +523,7 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
 
     The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): what it shows of a
     case's `inputs` and how many of its predicates shrink until the whole fits, and every failed
-    test and case is still named unless their names alone are over the cap."""
+    test is still named unless the id lines alone are over the cap."""
     io = ir.get("io_contract") if isinstance(ir, dict) else None
     tests = io.get("tests") if isinstance(io, dict) else None
     clause_of = {t.get("test_id"): t.get("clause") for t in (tests if isinstance(tests, list)
@@ -585,11 +586,18 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
             return shown
         return (shown[:limit] + " ..." if limit else "...") + f" [cut, {len(shown)} characters]"
 
-    def render(inputs_max: int, predicates_max: int, tests_max: int | None = None) -> str:
+    def render(inputs_max: int, predicates_max: int, cases_max: int | None = None,
+               detailed: int | None = None, tests_max: int | None = None) -> str:
+        """The notice at one level: the first `detailed` failed tests with up to `cases_max`
+        cases each, the rest by their id line alone, and none past `tests_max`."""
         lines = list(head)
-        for test_line, cases in failed_tests[:tests_max]:
+        for index, (test_line, cases) in enumerate(failed_tests[:tests_max]):
             lines.append(test_line)
-            for case_id, predicates in cases:
+            if detailed is not None and index >= detailed:
+                lines.append(f"  ... {len(cases)} failed case(s), not shown: the notice is "
+                             "at its size cap")
+                continue
+            for case_id, predicates in cases[:cases_max]:
                 if case_id is None:
                     lines.append("  every case together:")
                 else:
@@ -601,15 +609,34 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
                 if len(predicates) > predicates_max:
                     lines.append(f"    ... {len(predicates) - predicates_max} more "
                                  "unsatisfied predicate(s) of this case")
+            if cases_max is not None and len(cases) > cases_max:
+                lines.append(f"  ... {len(cases) - cases_max} more failed case(s) of this "
+                             "test, not shown: the notice is at its size cap")
         if tests_max is not None and len(failed_tests) > tests_max:
             lines.append(f"- ... {len(failed_tests) - tests_max} more failed test(s), not "
                          "shown: the notice is at its size cap")
         return "\n".join(lines)
 
+    def fits(text: str) -> bool:
+        return len(text) <= _EXECUTE_EXCERPT_MAX_CHARS
+
     for inputs_max, predicates_max in _NOTICE_CASE_LEVELS:
         notice = render(inputs_max, predicates_max)
-        if len(notice) <= _EXECUTE_EXCERPT_MAX_CHARS:
+        if fits(notice):
             return notice
+    # Over the cap at the last level (round 2 V8): one case of each failed test; then the
+    # first tests with their case and the rest by their id line; and only when the id lines
+    # alone do not fit, the first ones and a count.
+    least = _NOTICE_CASE_LEVELS[-1]
+    for detailed in range(len(failed_tests), -1, -1):
+        notice = render(*least, cases_max=1, detailed=detailed)
+        if fits(notice):
+            return notice
+    for tests_max in range(len(failed_tests) - 1, 0, -1):
+        notice = render(*least, cases_max=1, detailed=0, tests_max=tests_max)
+        if fits(notice):
+            return notice
+    return notice
     # Even the failed tests and cases alone are over the cap: the first ones whole, and a count.
     shown = len(failed_tests)
     while shown > 1 and len(notice) > _EXECUTE_EXCERPT_MAX_CHARS:

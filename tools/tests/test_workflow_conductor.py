@@ -2288,6 +2288,40 @@ class FailedTestNoticeTest(unittest.TestCase):
             '    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
             'where {"e_c": "maxabs(final.h)"}'])
 
+    def test_a_test_s_cases_and_every_failed_test_id_are_bounded_to_the_cap(self) -> None:
+        """Round 2 (V8): (a) one failed test over 17 cases (the corpus's largest case set) with
+        280-character reasons rendered 8001 characters at the last level; its cases are now
+        cut with a count. (b) Six such tests (the shape of a real record that lost a test's id
+        whose line would fit): every failed test keeps its id line, the first keep a case, and
+        the rest of the cases are counted."""
+        cases = [f"c{i:02d}" for i in range(17)]
+        ir = {"case": {"test_case_set": [{"case_id": c, "inputs": {"n": 1}} for c in cases]},
+              "io_contract": {"tests": []}}
+        why = "the state at the boundary is not finite " + "x" * 240
+
+        def test(test_id: str) -> dict:
+            return self._test(test_id, "fail", {
+                "quantity": "q", "expr": "maxabs(final.h)", "op": "le", "value": 1.0,
+                "satisfied": False, "evaluated": [{"case": c, "satisfied": False,
+                                                   "reason": why} for c in cases]})
+        for n_tests in (1, 6):
+            with self.subTest(failed_tests=n_tests):
+                ids = [f"l3_cross_channel_mirror_pairs_{i}" for i in range(n_tests)]
+                doc = {"self_verdict": "fail", "failure_class": "physics_fail",
+                       "per_test": [test(t) for t in ids]}
+                # Each case's predicate line alone is over 280 characters: the cases of one
+                # test are over the cap before anything is cut.
+                self.assertGreater(len(cases) * len(why), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                notice = wc._failed_test_notice(ir, doc)
+                self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                lines = notice.splitlines()
+                for t in ids:
+                    self.assertIn(f"- test {t}", lines)
+                self.assertTrue(any(line.startswith("  case c00: inputs ") for line in lines))
+                self.assertTrue(any("more failed case(s) of this test" in line
+                                    or "failed case(s), not shown" in line for line in lines))
+                self.assertFalse(any("more failed test(s)" in line for line in lines))
+
     def test_every_failed_test_and_case_survives_inputs_over_the_cap(self) -> None:
         """Round 1 (U1): a case's `inputs` can be megabytes (a SCALE case is 1.65 MB), and a
         cut of the joined notice's tail dropped the tests and cases it named first. The notice
