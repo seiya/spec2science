@@ -2118,6 +2118,16 @@ class RepairDemandTest(unittest.TestCase):
         self._run(1, "physics_fail")
         self.assertEqual(self._demand().findings, "notice of run 1")  # type: ignore[union-attr]
 
+    def test_a_review_record_names_the_contract_a_revision_re_pointed(self) -> None:
+        """Round 3: a review that publishes a revision of the contract re-points `refs.ir_ref`
+        before its record is written, and its stamp holds the revised contract. The record
+        names the inputs over the refs as they stand then, not those bound at phase start,
+        so a failed review under its own revision still asks for its repair."""
+        self.c._phase_derivations[(self.refs.node_key, "source_review")] = {
+            "derivation_inputs": {**self.review_inputs, "cases": self.OTHER_CASES}}
+        self.assertEqual(self.c._review_identity(self.refs), {
+            "source": self.S, "review_inputs": wc._review_inputs_digest(self.review_inputs)})
+
     def test_a_review_asking_nothing_lets_the_run_answer(self) -> None:
         self._review(1, "pass")
         self._run(1, "physics_fail")

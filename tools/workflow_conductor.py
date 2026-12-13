@@ -8841,12 +8841,18 @@ class Conductor:
         its key bound, and `review_inputs`, the digest of every other member of that key
         (`_review_inputs_digest`: the contract's `cases` — `ir` on the harness shape —, the
         `spec` documents, the target, the closure), so a later change to any of them is another
-        pair, as a run's contract is (round 2 V4). Empty when no derivation is recorded (a
-        review driven without its chain): such a record names no pair and asks for no
-        repair, as `_run_identity`'s."""
-        record = self._phase_derivations.get((refs.node_key, "source_review"))
-        inputs = record.get("derivation_inputs") if isinstance(record, dict) else None
-        if not isinstance(inputs, dict) or not isinstance(inputs.get("source"), str):
+        pair, as a run's contract is (round 2 V4). Computed over `refs` as they stand when the
+        record is written, not at phase start: a revision the review published re-points
+        `refs.ir_ref` first, and the review's stamp holds the revised contract
+        (`run_phase` recomputes its key), which `_repair_demand` reads back (round 3). Empty
+        when the inputs cannot be resolved (a review driven without its chain): such a record
+        names no pair and asks for no repair, as `_run_identity`'s."""
+        from tools.orchestration_runtime import DerivationInputsUnresolvable
+        try:
+            inputs = self._phase_derivation(refs, "source_review")["derivation_inputs"]
+        except DerivationInputsUnresolvable:
+            return {}
+        if not isinstance(inputs.get("source"), str):
             return {}
         return {"source": inputs["source"], "review_inputs": _review_inputs_digest(inputs)}
 
