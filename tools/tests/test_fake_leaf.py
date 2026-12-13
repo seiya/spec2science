@@ -1281,7 +1281,7 @@ class FakeLeafTests(unittest.TestCase):
         refusals, the run stops `dispute_turns_exhausted` without a decider, and the operator's
         detail does not tell the generator's words ("write dispute.yaml again")."""
         empty = [{**_DISPUTE[0], "reading": ""}]
-        code, leaves, out = self._run(
+        code, leaves, _ = self._run(
             "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
             disputes={NODE_KEY: [empty] * (1 + MAX_BUNDLE_REPAIR_TURNS)})
         self.assertNotEqual(code, 0)
@@ -1340,7 +1340,7 @@ class FakeLeafTests(unittest.TestCase):
         """Round 2 V7: the decider returns a document the host refuses on every turn it has;
         the dispute is not decided, nothing is recorded, and the run stops for the operator
         (`dispute_decision_failed`) instead of starting Generate again."""
-        code, leaves, out = self._run(
+        code, leaves, _ = self._run(
             "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
             disputes={NODE_KEY: [_DISPUTE]},
             dispute_decisions={NODE_KEY: ["not a document"] * (1 + MAX_BUNDLE_REPAIR_TURNS)})
@@ -1356,7 +1356,7 @@ class FakeLeafTests(unittest.TestCase):
     def test_a_decider_that_dies_stops_on_its_own_transport_tag(self) -> None:
         """Round 2 V8: the decider dies of a usage limit; the run stops on the decider's
         transport failure with its tag, not on the dispute's `dispute_decision_failed`."""
-        code, leaves, out = self._run(
+        code, leaves, _ = self._run(
             "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
             disputes={NODE_KEY: [_DISPUTE]}, dies={NODE_KEY: ["test_contract.dispute"]})
         self.assertNotEqual(code, 0)
@@ -1369,7 +1369,7 @@ class FakeLeafTests(unittest.TestCase):
     def test_a_dead_generator_s_dispute_is_not_read(self) -> None:
         """Round 2 V8: the generator writes `dispute.yaml` on a turn offered the dispute and
         dies; a dead leaf left no answer, so no decider is launched and nothing is decided."""
-        code, leaves, out = self._run(
+        _, leaves, out = self._run(
             "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
             disputes={NODE_KEY: [_DISPUTE]}, dies={NODE_KEY: ["generate.generate offered"]})
         self.assertIn(f"[fake leaf] dies {NODE_KEY} generate.generate", out)
@@ -1472,7 +1472,7 @@ class FakeLeafTests(unittest.TestCase):
         and no contract author is launched."""
         wrong = _review_test("maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))")
         dispute = [{**_DISPUTE[0], "test_id": "review_hv_source_sign_pass"}]
-        code, leaves, out = self._run(
+        code, leaves, _ = self._run(
             "validate", reviews={NODE_KEY: [_tested(wrong)] * 3},
             disputes={NODE_KEY: [dispute] * 3},
             dispute_decisions={NODE_KEY: [["translation_error"]] * 2})
