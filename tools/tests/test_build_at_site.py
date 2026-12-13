@@ -63,7 +63,8 @@ _FAKE_COMPILER = textwrap.dedent(f'''\
 #: The node's build control file: builds `$(BINDIR)/$(BIN)` from the node's source with `$(FC)`,
 #: copies the staged dependency source into the object directory it was staged to, and writes
 #: the flags variable as make expanded it there (issue #589 PR-0: the checked build's
-#: command-line value carries an unexpanded object-directory reference).
+#: command-line value carries an unexpanded object-directory reference). Its `model_objects`
+#: target compiles the node's source alone, Build's first stage (issue #816 W-4a).
 _MAKEFILE = textwrap.dedent('''\
     FC := {compiler}
     $(BINDIR)/$(BIN): kernel.f90
@@ -71,6 +72,9 @@ _MAKEFILE = textwrap.dedent('''\
     \tcat $(OBJDIR)/depy_model.f90 > $(OBJDIR)/linked.txt
     \tprintf '%s\\n' '$({flags_variable})' > $(OBJDIR)/flags.txt
     \t$(FC) kernel.f90 -o $(BINDIR)/$(BIN)
+    model_objects: kernel.f90
+    \tmkdir -p $(OBJDIR)
+    \t$(FC) kernel.f90 -o $(OBJDIR)/kernel.o
 ''')
 
 
@@ -220,8 +224,13 @@ class BuildAtARemoteSiteTests(unittest.TestCase):
     def test_the_log_entry_is_the_local_one_and_names_the_site_argv(self) -> None:
         n = self.n
         n.build()
-        earlier, entry, checked = n.log_entries()
+        earlier, model, entry, checked = n.log_entries()
         self.assertEqual(earlier, {"earlier": True})
+        # Build's first stage, the model's own units (issue #816 W-4a), at the same site.
+        self.assertEqual(model["site"]["remote_command"], _build_runtime().build_command(
+            "make", "model_objects", _build_runtime().default_build_jobs(),
+            ["LIBINC=", "LIBS=", f"OBJDIR={n.job}/build", f"BINDIR={n.job}/bin",
+             "BIN=spec_x_runner"]))
         self.assertEqual(entry["tool_name"], "compile_project")
         self.assertEqual(entry["cwd"], str(n.tree))
         # `command` is what the local server would have run: the local paths.
@@ -482,10 +491,10 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
         self.assertEqual(bare, [exe])
         self.assertTrue(all(e["ok"] for e in entries), entries)
         # The canary ran in its own directory, and its entries are not the node's: the node's
-        # log holds the earlier entry, the build and the checked build.
+        # log holds the earlier entry, the model's units, the build and the checked build.
         self.assertEqual({e["site"]["remote_cwd"] for e in entries}, {cdir})
         self.assertEqual([e.get("tool_name") for e in n.log_entries()],
-                         [None, "compile_project", "compile_project"])
+                         [None, "compile_project", "compile_project", "compile_project"])
         launches = Path(f"{n.log}.launches").read_text().splitlines()
         self.assertEqual(launches, [f"-n {self.RANKS} {exe}"])
 
@@ -560,7 +569,9 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
     def test_a_target_without_a_launcher_composes_the_job_it_did_before(self) -> None:
         """V-h of issue #700 PR-3: the job of a target whose backend declares no launcher carries
         no canary command and ships no canary source, so its request — and the digest a batch
-        job in flight was recorded under — is the one composed before PR-3."""
+        job in flight was recorded under — is the one composed before PR-3, but for the
+        model's units that lead the build since issue #816 W-4a (`build_model`): a job recorded
+        before that change is not adopted, and the build runs again."""
         import tools.remote_execution as rx
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -576,7 +587,7 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
 
             with mock.patch.object(rx, "execute_job", spy):
                 n.build()
-            self.assertEqual(seen["tags"], ("build", "build_checked"))
+            self.assertEqual(seen["tags"], ("build_model", "build", "build_checked"))
             self.assertFalse([p for p in seen["ship"] if p.startswith("launch_canary")])
             self.assertEqual(seen["dirs"], ("bin", "build", "bin_checked", "build_checked"))
 
@@ -698,7 +709,7 @@ class BuildAdoptedAtABatchSiteTests(unittest.TestCase):
         self.assertEqual(meta["environment"]["build_site"]["remote_dir"], n.job)
         self.assertEqual(subprocess.run([str(n.exe)], capture_output=True, text=True,
                                         check=True).stdout, "built at the site\n")
-        _earlier, entry, _checked = n.log_entries()
+        _earlier, _model, entry, _checked = n.log_entries()
         # Recorded under the attempt that collected it; the site's directory is the first's.
         self.assertEqual(entry["agent_run_id"], "arid-2")
         self.assertEqual(entry["site"]["remote_cwd"], f"{n.job}/src")

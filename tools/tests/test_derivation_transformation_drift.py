@@ -1915,7 +1915,12 @@ PINNED_RENDER: dict[str, str] = {
     # `render_from_graph` takes `library_values`, the library variables' defaults, which only
     # a default-shape generator's control file is handed; the file Build writes is unchanged
     # (round 2, Cluster 2).
-    "render-24": "135a81bb9e1f2ed75e8a2371c1e854bdcee9e79247e0cd88fb670047e909bff2",
+    "render-24@e54e7b8b": "135a81bb9e1f2ed75e8a2371c1e854bdcee9e79247e0cd88fb670047e909bff2",
+    # render-24 re-pinned in place by issue #816 (W-4a), unshipped: the control file gains the
+    # `model_objects` target (every compile unit but the driver), which Build makes first. No
+    # certified output holds the control file (a harness source is its model and runner, a
+    # binary is the same bytes built in one stage or two), so no key needs to move.
+    "render-24": "83ea2ae368d67bfc9f1228346b128dcd205c533df6c1a3a3599c0cbeab67ac5d",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2301,7 +2306,11 @@ PINNED_BUILD: dict[str, str] = {
     "build-7@6f341016": "5dc60a97b0e4864f78d10767179169717a25b901b1de87c6852b4d2cd354402c",
     # Re-pinned in place again (round 2, Cluster 2): `control_file.py`'s `library_values`,
     # which Build does not pass.
-    "build-7": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
+    "build-7@e54e7b8b": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
+    # Re-pinned in place by issue #816 (W-4a): Build compiles the model's units first and the
+    # whole program second, and a compile failure of the second stage is the driver's
+    # (`host_authored_artifact_violation`). A build that passes leaves the same binary.
+    "build-7": "8702a48ca103e546e4e57737bd62966d4aa97466a3e2e4e7d4e1989aa045d8df",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",

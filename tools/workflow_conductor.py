@@ -318,6 +318,12 @@ BUILD_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "validate_post_build_violation": ("generate", "restart"),
 }
 
+#: Build failure categories no Generate repair can clear (issue #816 W-4a): a compile failure
+#: of the second stage, after the model's own translation units compiled in the first
+#: (`_build_inproc`), is the host's driver's. The run stops for the operator, and no Generate
+#: attempt is spent on it.
+BUILD_FAILURE_TERMINAL: frozenset[str] = frozenset({"host_authored_artifact_violation"})
+
 # Generate.gate failure_category -> (retry_target_phase, repair_strategy). The single
 # deterministic gate substep unions the syntax / static checkers; each per-checker
 # category re-runs generate.generate with a warm resume (reuse) so the same leaf fixes its own
@@ -916,6 +922,8 @@ class LaunchCheckRefused(RuntimeError):
 def classify_build_failure(failure_category: str | None) -> RouteDecision:
     if not failure_category:
         return RouteDecision("escalate", reason="build_fail_no_category")
+    if failure_category in BUILD_FAILURE_TERMINAL:
+        return RouteDecision("fail_closed", reason=f"build_{failure_category}")
     routed = BUILD_FAILURE_ROUTING.get(failure_category)
     if routed is None:
         return RouteDecision("escalate", reason=f"build_unknown_category:{failure_category}")
@@ -11159,19 +11167,33 @@ class Conductor:
 
         attribution = {"orchestration_id": self.orchestration_id, "agent_run_id": child_arid}
         checked_result: dict[str, Any] | None = None
+        # Two stages where the host adds a driver (issue #816 W-4a): the model's own translation
+        # units first — what a default-shape generator's `compile` builds — and then the whole
+        # program. A compile failure of the second stage is the driver's, not the model's.
+        model_target = (control_file.MODEL_OBJECTS_TARGET
+                        if self._conductor_authors_runner(refs) else None)
+        model_result: dict[str, Any] | None = None
         if site is None or site.is_local:
             # Confined (issue #764): each build sees the build tree read-only and writes its own object
             # and binary directories alone (`_host_run`).
             roots = self._host_run_roots(tc, libraries)
-            result = self._host_run(tool_compile_project, {
+
+            compile_args = {
                 "project_dir": str(src_dir),
                 "language": language,
                 "build_system": build_system,
                 "extra_args": build_args(str(obj_dir), str(bin_dir)),
                 "command_log_path": str(command_log),
                 "capture_limit": _FULL_CAPTURE_LIMIT,
-                **attribution,
-            }, rw=[obj_dir, bin_dir], ro=[src_dir], roots=roots, judged=False)
+            }
+            if model_target is not None:
+                model_result = self._host_run(
+                    tool_compile_project, {**compile_args, **attribution, "target": model_target},
+                    rw=[obj_dir, bin_dir], ro=[src_dir], roots=roots, judged=False)
+            result = (self._host_run(
+                tool_compile_project, {**compile_args, **attribution},
+                rw=[obj_dir, bin_dir], ro=[src_dir], roots=roots, judged=False)
+                if model_result is None or model_result.get("ok") else model_result)
             # The checked build only after a build that left its binary: a failed build fails
             # the attempt whatever the second would do.
             if checked_flags and result.get("ok") and (bin_dir / exe).is_file():
@@ -11242,9 +11264,21 @@ class Conductor:
                     command_log_path=command_log,
                     capture_limit=_FULL_CAPTURE_LIMIT),) if checked_flags else ()
                 canary_commands = canary.commands(jdir) if canary is not None else ()
+                # The model's own units first (issue #816 W-4a), as at the local site.
+                model_commands = (CommandSpec(
+                    tag="build_model", tool_name="compile_project",
+                    argv=tuple(build_command(build_system, model_target, jobs, build_args(
+                        f"{jdir}/build", f"{jdir}/bin"))),
+                    record_argv=tuple(build_command(
+                        build_system, model_target, jobs, build_args(str(obj_dir),
+                                                                     str(bin_dir)))),
+                    cwd=f"{jdir}/src", record_cwd=str(src_dir), env={},
+                    timeout_sec=COMPILE_PROJECT_TIMEOUT_SEC,
+                    command_log_path=command_log,
+                    capture_limit=_FULL_CAPTURE_LIMIT),) if model_target is not None else ()
                 return JobRequest(
                     site=site, job_dir=jdir, ship=ship,
-                    commands=(*canary_commands, CommandSpec(
+                    commands=(*canary_commands, *model_commands, CommandSpec(
                         tag="build", tool_name="compile_project",
                         argv=tuple(build_command(build_system, None, jobs, build_args(
                             f"{jdir}/build", f"{jdir}/bin"))),
@@ -11266,7 +11300,8 @@ class Conductor:
                 record_path=self._site_job_record("build"), local_tmp=obj_dir.parent / "site",
                 emit=self.emit)
             # The results by tag: the canary's lead the job when it carries one.
-            tags = (*(canary.TAGS if canary is not None else ()), "build",
+            tags = (*(canary.TAGS if canary is not None else ()),
+                    *(("build_model",) if model_target is not None else ()), "build",
                     *(("build_checked",) if checked_flags else ()))
             by_tag = dict(zip(tags, job.results))
             if canary is not None:
@@ -11274,7 +11309,11 @@ class Conductor:
                 if problem is not None:
                     # The site's fault, not the source's: no Generate repair can change it.
                     raise RuntimeError(f"launch canary at site {site_id!r}: {problem}")
-            result = by_tag["build"]
+            model_result = by_tag.get("build_model")
+            # A failed first stage runs no second one (a job runs a command only when every
+            # earlier one exited 0): its result is the build's.
+            result = (model_result if model_result is not None and not model_result.get("ok")
+                      else by_tag["build"])
             checked_result = by_tag["build_checked"] if checked_flags else None
             # What the job's output names by its job-directory path is written back to the
             # local path it stands for — the compiler's diagnostics, which the failure's
@@ -11294,6 +11333,10 @@ class Conductor:
 
             result = {**result, "stdout": localized(result.get("stdout") or ""),
                       "stderr": localized(result.get("stderr") or "")}
+            if model_result is not None:
+                model_result = {**model_result,
+                                "stdout": localized(model_result.get("stdout") or ""),
+                                "stderr": localized(model_result.get("stderr") or "")}
             if checked_result is not None:
                 checked_result = {**checked_result,
                                   "stdout": localized(checked_result.get("stdout") or ""),
@@ -11313,10 +11356,17 @@ class Conductor:
             site_record = job.site_record
             built_compiler_version = job.toolchain_version
         ok = bool(result.get("ok"))
+        # The model's units compiled and the whole program did not: the driver's stage failed.
+        driver_stage_failed = (model_result is not None and model_result is not result
+                               and bool(model_result.get("ok")) and not ok)
         # return_code is None on a subprocess timeout; treat that as a build failure.
         rc = result.get("return_code") or 1
         stdout = result.get("stdout", "") or ""
         stderr = result.get("stderr", "") or ""
+        if model_result is not None and model_result is not result:
+            # Both stages' output, in the order they ran, so the logs hold every compile.
+            stdout = (model_result.get("stdout", "") or "") + stdout
+            stderr = (model_result.get("stderr", "") or "") + stderr
         # A compile that reports success but did NOT produce the binary at the imposed
         # bin/<spec_id>_runner (Build passes BIN=<spec_id>_runner) means the Makefile's
         # build rule does not honor $(BIN). Treat as a build failure rather than writing a pass binary_meta pointing at a missing file (which
@@ -11486,9 +11536,20 @@ class Conductor:
                 f"compile reported success but no binary at {missing_at}/{exe} (imposed BIN); "
                 f"{rule}")
         elif not ok:
-            binary_meta["failure_category"] = self._classify_build_failure_category(
-                build_system, rc, stderr)
-            binary_meta["failure_excerpt"] = "\n".join(stderr.splitlines()[-50:])
+            category = self._classify_build_failure_category(build_system, rc, stderr)
+            excerpt = "\n".join(stderr.splitlines()[-50:])
+            if driver_stage_failed and category == "compile_error":
+                # The model's units compiled in the first stage (`model_target`): what failed
+                # to compile is the driver the host rendered, which no Generate repair
+                # changes. `Generate.gate` matched the model's published procedures against the
+                # interface, so a model that compiled here offers what the driver calls; a
+                # hole there stops a run in error, and certifies nothing.
+                category = "host_authored_artifact_violation"
+                excerpt = (f"host_authored_artifact_violation: the model's translation units "
+                           f"of {refs.node_key} compiled, and the driver the host rendered for "
+                           f"them did not; fix its renderer, then --resume\n{excerpt}")
+            binary_meta["failure_category"] = category
+            binary_meta["failure_excerpt"] = excerpt
 
         meta_path = self.repo_root / refs.binary_dir() / "binary_meta.json"
         meta_path.parent.mkdir(parents=True, exist_ok=True)

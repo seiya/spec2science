@@ -57,6 +57,12 @@ OBJECT_SUFFIX = ".o"
 #: dependency artifacts the host places in the tree (`deps/`) are the closure's objects.
 OBJECTS_TARGET = "objects"
 
+#: The target that compiles the compile units the host did not add — every unit but the
+#: host's driver (a `glue:` source of the graph) — and links nothing (issue #816 W-4a): what a
+#: default-shape generator's `OBJECTS_TARGET` compiles. Build makes it first, and then the whole
+#: program, so a compile failure after it is the driver's.
+MODEL_OBJECTS_TARGET = "model_objects"
+
 
 def object_name(logical_path: str) -> str:
     """The object basename a source compiles to. A flat `<name>.<ext>` yields `<name>.o`; a
@@ -147,6 +153,8 @@ def render_from_graph(
     link_objs = " ".join(
         f"$(OBJDIR)/{o}" for o in (graph.get("link") or {}).get("objects") or [])
     unit_objs = " ".join(f"$(OBJDIR)/{unit.get('object')}" for unit in compile_units)
+    model_objs = " ".join(f"$(OBJDIR)/{unit.get('object')}" for unit in compile_units
+                          if not str(unit.get("source", "")).startswith("glue:"))
     rules_block = "\n\n".join(unit_rules)
     return f"""\
 # Deterministic Makefile authored by the conductor from the CodegenBundle build graph
@@ -162,12 +170,14 @@ BIN ?= {bin_name}
 SPEC ?= spec.ir.yaml
 CASES ?= {cases_default}
 
-.PHONY: all {OBJECTS_TARGET} test clean
+.PHONY: all {OBJECTS_TARGET} {MODEL_OBJECTS_TARGET} test clean
 .DEFAULT_GOAL := all
 
 all: $(BINDIR)/$(BIN)
 
 {OBJECTS_TARGET}: {unit_objs}
+
+{MODEL_OBJECTS_TARGET}: {model_objs}
 
 {rules_block}
 

@@ -953,6 +953,11 @@ class DecisionTableTest(unittest.TestCase):
         self.assertEqual((d.action, d.target_phase, d.repair_strategy), ("retry", "generate", "restart"))
         self.assertEqual(wc.classify_build_failure("weird").action, "escalate")
         self.assertEqual(wc.classify_build_failure(None).action, "escalate")
+        # The driver the host rendered failed to compile over a model that compiled (issue
+        # #816 W-4a): no source repair clears it.
+        d = wc.classify_build_failure("host_authored_artifact_violation")
+        self.assertEqual((d.action, d.reason),
+                         ("fail_closed", "build_host_authored_artifact_violation"))
 
     def test_gate_failure_routing(self) -> None:
         # Ordinary content violations warm-retry generate.generate. Every known non-terminal
@@ -16968,7 +16973,12 @@ class DeterministicBuildTest(unittest.TestCase):
                 mock.patch.object(execute, "BINARY_MISSING", ("zz_category", "zz rule")), \
                 mock.patch.object(control_file, "CONTROL_FILE_BASENAME", "ZZcontrol"):
             refs, meta = self._binary_missing_build(Path(td), seen)
-        (args,) = seen
+        # The model's own units first, then the whole program (issue #816 W-4a): one command
+        # line, the first naming the backend's target of the model's units.
+        model, args = seen
+        self.assertEqual(model["target"], control_file.MODEL_OBJECTS_TARGET)
+        self.assertNotIn("target", args)
+        self.assertEqual(model["extra_args"], args["extra_args"])
         # The library variables (issue #644) lead, empty for a closure that declares none.
         self.assertEqual([a.split("=", 1)[0] for a in args["extra_args"]],
                          ["LIBINC", "LIBS", "ZZ_OBJ", "ZZ_EXE"])
@@ -17143,8 +17153,11 @@ class DeterministicBuildTest(unittest.TestCase):
             binary = repo / refs.binary_dir()
             src = binary / "src"
             obj = repo / "workspace" / "tmp" / "child-1"
-            self.assertEqual(len(seen), 2, "the fixture's compiler declares checked flags")
-            for args, (o, b) in zip(seen, (("build", "bin"), ("build_checked", "bin_checked"))):
+            # The model's units, the whole program (issue #816 W-4a), and the checked build:
+            # the fixture's compiler declares checked flags.
+            self.assertEqual(len(seen), 3)
+            for args, (o, b) in zip(seen, (("build", "bin"), ("build", "bin"),
+                                           ("build_checked", "bin_checked"))):
                 with self.subTest(build=b):
                     self.assertEqual(_head_binds(args["sandbox_argv_prefix"]),
                                      ({str(obj / o), str(binary / b)}, {str(src)}))
@@ -17223,13 +17236,14 @@ class DeterministicBuildTest(unittest.TestCase):
                         if kw.arg in ("judged", "confined"):
                             keywords.append((name, kw.arg, ast.unparse(kw.value)))
         self.assertEqual(direct, [("_execute_inproc", "trace summary")])
-        self.assertEqual(helped, {"_build_inproc": 2, "_build_oracle": 1,
+        # `_build_inproc`: the model's units (issue #816 W-4a), the build, the checked build.
+        self.assertEqual(helped, {"_build_inproc": 3, "_build_oracle": 1,
                                   "_execute_inproc": 6, "_compare_with_oracle": 1})
         # Only a build goes unjudged (its control file is host-authored and no reader opens
         # its tree as a verdict input), and only the device class's `confined` flag, computed
         # once, turns the head off: every run whose directory a reader opens next is scanned.
         self.assertEqual(sorted(keywords), sorted([
-            ("_build_inproc", "judged", "False"), ("_build_inproc", "judged", "False"),
+            *[("_build_inproc", "judged", "False")] * 3,
             ("_build_oracle", "judged", "False"),
             *[("_execute_inproc", "confined", "confined")] * 7,
             ("_compare_with_oracle", "confined", "confined")]))
