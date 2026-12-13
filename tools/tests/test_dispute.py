@@ -27,6 +27,11 @@ class DisputeDocumentTests(unittest.TestCase):
         doc = {"disputes": [_ENTRY, {**_ENTRY, "test_id": "t2"}]}
         self.assertEqual(dispute_document_violations(doc, ["t1", "t2"]), [])
 
+    def test_a_key_nothing_reads_is_ignored(self) -> None:
+        """Round 1 U5: an extra key is read by nothing, so it is not refused."""
+        doc = {"disputes": [{**_ENTRY, "why": 1}], "bundle": 1}
+        self.assertEqual(dispute_document_violations(doc, ["t1"]), [])
+
     def test_each_check_names_what_it_refuses(self) -> None:
         cases = {
             "a test that did not fail": ({"disputes": [_ENTRY]}, ["t2"], "'t1' is not one of the tests your source failed: t2"),
@@ -37,8 +42,6 @@ class DisputeDocumentTests(unittest.TestCase):
             "a test named twice": ({"disputes": [_ENTRY, _ENTRY]}, ["t1"],
                                    "disputed more than once: t1"),
             "no dispute": ({"disputes": []}, ["t1"], "non-empty array"),
-            "another key": ({"disputes": [_ENTRY], "bundle": 1}, ["t1"], "unknown key 'bundle'"),
-            "an entry key": ({"disputes": [{**_ENTRY, "why": 1}]}, ["t1"], "unknown key 'why'"),
             "not a mapping": ([_ENTRY], ["t1"], "must be a mapping"),
         }
         for name, (doc, failed, words) in cases.items():

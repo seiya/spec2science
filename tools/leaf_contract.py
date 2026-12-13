@@ -1174,8 +1174,6 @@ def confirm_decisions_violations(doc: Any, findings: Sequence[int]) -> list[str]
 #: operator's.
 DISPUTE_DECISIONS: tuple[str, ...] = (
     "test_correct", "translation_error", "tests_md_error", "spec_ambiguous")
-#: The keys of one entry of a generator's `dispute.yaml`.
-DISPUTE_ENTRY_KEYS: tuple[str, ...] = ("test_id", "clause", "reading")
 #: The keys of one entry of the dispute decider's `decisions.json`.
 DISPUTE_DECISION_KEYS: tuple[str, ...] = ("test_id", "decision", "clause", "reason")
 
@@ -1185,28 +1183,25 @@ def _nonempty_text(value: Any) -> bool:
 
 
 def dispute_document_violations(doc: Any, failed: Sequence[str]) -> list[str]:
-    """The host's checks of a generator's `dispute.yaml` (issue #816 W-4b): exactly
-    `{"disputes": [...]}`, a non-empty array of objects of exactly `test_id`, `clause` and
-    `reading`, each `test_id` one of `failed` (the tests the run that asked for this repair
-    failed) and named once, `clause` and `reading` non-empty strings. Each check stops a dispute
-    a decider could not decide or should not be asked: a test that did not fail asks nothing of
-    the source, and a dispute that names no clause or reading gives the decider nothing to
-    weigh against the test."""
+    """The host's checks of a generator's `dispute.yaml` (issue #816 W-4b): a mapping whose
+    `disputes` is a non-empty array of objects, each `test_id` one of `failed` (the tests the
+    run that asked for this repair failed) and named once, `clause` and `reading` non-empty
+    strings. Each check stops a dispute a decider could not decide or should not be asked: a
+    test that did not fail asks nothing of the source, and a dispute that names no clause or
+    reading gives the decider nothing to weigh against the test. Other keys are ignored, not
+    refused: nothing reads them, so a refusal would cost a repair turn and gain nothing."""
     if not isinstance(doc, dict):
         return ["dispute.yaml must be a mapping holding `disputes`"]
-    violations = [f"unknown key {key!r} (the document holds `disputes` alone)"
-                  for key in sorted((k for k in doc if k != "disputes"), key=repr)]
+    violations: list[str] = []
     disputes = doc.get("disputes")
     if not isinstance(disputes, list) or not disputes:
-        return [*violations, "disputes must be a non-empty array"]
+        return ["disputes must be a non-empty array"]
     seen: list[Any] = []
     for index, entry in enumerate(disputes):
         where = f"disputes[{index}]"
         if not isinstance(entry, dict):
             violations.append(f"{where} must be a mapping")
             continue
-        violations += [f"{where}: unknown key {key!r}" for key in sorted(
-            (k for k in entry if k not in DISPUTE_ENTRY_KEYS), key=repr)]
         test_id = entry.get("test_id")
         if not isinstance(test_id, str) or test_id not in failed:
             violations.append(f"{where}.test_id {test_id!r} is not one of the tests your "
