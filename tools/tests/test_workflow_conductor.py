@@ -2385,6 +2385,26 @@ class FailedTestNoticeTest(unittest.TestCase):
         self.assertTrue(lines[3].startswith(
             "    momz: maxabs(final.m - v000) le 0.0; actual 1.0; where "), lines[3])
 
+    def test_failed_tests_whose_id_lines_alone_exceed_the_cap_are_counted(self) -> None:
+        """Round 3 (W3), V8's last tier: with more failed tests than their id lines fit, the
+        first are named and the rest counted, and the notice keeps the cap."""
+        ids = [f"l2_a_long_test_identifier_of_the_contract_{i:03d}" for i in range(150)]
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 1}}]},
+              "io_contract": {"tests": []}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test(t, "fail", {"quantity": "q", "expr": "e", "op": "le", "satisfied": False,
+                                   "evaluated": [{"case": "a", "value": 2, "rhs": 1,
+                                                  "satisfied": False}]}) for t in ids]}
+        self.assertGreater(sum(len(f"- test {t}") + 1 for t in ids),
+                           wc._EXECUTE_EXCERPT_MAX_CHARS)
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        lines = notice.splitlines()
+        named = [line for line in lines if line.startswith("- test ")]
+        self.assertEqual(named, [f"- test {t}" for t in ids[:len(named)]])
+        self.assertEqual(lines[-1], f"- ... {len(ids) - len(named)} more failed test(s), not "
+                                    "shown: the notice is at its size cap")
+
     def test_every_failed_test_and_case_survives_inputs_over_the_cap(self) -> None:
         """Round 1 (U1): a case's `inputs` can be megabytes (a SCALE case is 1.65 MB), and a
         cut of the joined notice's tail dropped the tests and cases it named first. The notice
