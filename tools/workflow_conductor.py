@@ -9939,10 +9939,13 @@ class Conductor:
             if stale:
                 return self._DisputeOutcome(
                     "stop", category=DISPUTE_CORRECTION_NOT_APPLIED, row=row, text=(
-                        "the re-derived test contract states again test(s) decided a "
-                        "translation error over contract(s) "
+                        # The remedy first: `reason_detail` keeps 200 characters.
+                        "correct tests.md or the Controlled Spec, then --resume: the re-derived "
+                        "test contract states again test(s) decided a translation error over "
+                        "contract(s) "
                         + ", ".join(sorted({str(d.get("ir_id")) for d in stale}))
-                        + "; correct tests.md or the contract by hand and --resume:\n"
+                        + " (a hand edit of the contract does not last: the resume derives it "
+                        "again):\n"
                         + "\n".join(f"- test {d.get('test_id')} (clause: {d.get('clause')}): "
                                      f"{d.get('reason')}" for d in stale)))
             return self._DisputeOutcome("translation_error", row=row, text=(

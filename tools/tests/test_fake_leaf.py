@@ -1339,6 +1339,9 @@ class FakeLeafTests(unittest.TestCase):
             dispute_decisions={NODE_KEY: [["translation_error"]]})
         self.assertNotEqual(code, 0)
         self.assertIn("dispute_correction_not_applied", out)
+        # The remedy the detail gives is the RUNBOOK's (round 2 V6): not a hand edit.
+        self.assertIn("correct tests.md or the Controlled Spec",
+                      self._status()["reason_detail"])
         self.assertEqual(leaves.count("test_contract.dispute"), 1)
         self.assertEqual(leaves.count("test_contract.generate"), 2)
         metas = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(
