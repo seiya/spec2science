@@ -17003,8 +17003,16 @@ class Conductor:
             findings = cert.get("last_fail_reason")
             if not (cert.get("revoked") and isinstance(findings, str) and findings.strip()):
                 continue
-            producer = self._completed_producer_arid(
-                refs.node_key, phase, self._certified_meta_ref(phase, cert, refs.node_key))
+            meta_ref = self._certified_meta_ref(phase, cert, refs.node_key)
+            producer = self._completed_producer_arid(refs.node_key, phase, meta_ref)
+            if phase == "generate" and meta_ref:
+                # A revoked repair (its Build or its run failed) is re-attempted as the same
+                # repair, as a gate retry is (issue #816 W-4a, round 1 U3): the new source names
+                # the revoked one's parent, so a resume neither adds to the chain nor resets it.
+                parent = _read_json(self.repo_root / meta_ref)
+                parent = parent.get("repair_of") if isinstance(parent, dict) else None
+                if isinstance(parent, dict):
+                    self._repair_of[refs.node_key] = dict(parent)
             # The G5 grade travels ON the revocation, and the same policy applies to it here
             # as to a live escalate directive: `critical` discards the producer's context
             # (`restart`), everything else reuses it. Hardcoding `major` here would re-enter a
