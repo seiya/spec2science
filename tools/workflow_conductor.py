@@ -534,8 +534,8 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     predicate_of = {(d.get("test_id"), d.get("quantity"), d.get("expr")): d for d in (
         contract_predicates if isinstance(contract_predicates, list) else [])
         if isinstance(d, dict)}
-    head = [f"{_VERDICT_FAIL_MARKER} the source fails the tests below "
-            f"(failure_class={verdict_doc.get('failure_class')})."]
+    head = [f"{_VERDICT_FAIL_MARKER} the source fails the tests below, or they could not be "
+            f"valued against it (failure_class={verdict_doc.get('failure_class')})."]
     error = verdict_doc.get("predicate_error")
     if isinstance(error, str) and error.strip():
         head.append(f"predicate_error: {error.strip()}")
