@@ -16,7 +16,7 @@ Decide by **who wrote the input**.
 |---|---|---|
 | something the leaf wrote into its own write_root | a file named `src/-o.f90`, the contents of generated source, the contents of the IR | **content failure** (the author fixes it on warm resume) |
 | an argument the conductor passes | a non-absolute `project_dir`, an empty capability token, an out-of-range `command_log_path` | **transport fail_closed** (the leaf cannot fix it) |
-| environment or infrastructure | a mandatory compiler missing, a broken dependency closure, an unreadable IR | **transport fail_closed** |
+| environment or infrastructure | a mandatory compiler missing, a broken dependency closure, an unreadable IR, a contract another run superseded before a source review's tests were published (`test_revision_superseded`, issue #816 W-3, routed `fail_closed` under its own reason, not the transport head) | **transport fail_closed** |
 
 When in doubt, ask: **could running this leaf again fix it?** If not, it must not be a content
 failure.

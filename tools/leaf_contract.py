@@ -23,6 +23,7 @@ key, and prefix-free violation clauses the caller frames in its own reporting id
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 # The leaf prompt-contract version stamped into every launch request, `bundle_meta.json` and
@@ -95,7 +96,12 @@ from typing import Any, NamedTuple
 # the tests document gives — a case input's path, a state variable, a `derived` value, a grid
 # coordinate — as the tests document spells and places it, as it already did the `distribute:`
 # line's paths.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-127"
+# `leaf-128` (issue #816, W-3): the default source reviewer is seeded the test contract and the
+# part of its schema a test is written in, gives each finding its clause, input condition,
+# affected output and predicted observation, and may attach a contract-form test to a finding,
+# which moves it to `tested_findings`; its repair turn carries a refused or static-failing test;
+# `source_review.confirm` is the source-blind test reviewer that admits or refuses each test.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-128"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -139,7 +145,16 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # array's extent or a count of its elements, #757). It only removes findings, so every
 # source that passed under the earlier text passes under this one and no key moves. Not measured
 # before it shipped.
-SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-18"
+# `generate-verify-19` (issue #816, W-3): the reviewer is seeded the test contract and the `case`
+# and `io_contract` part of its schema, gives every finding its clause, input condition, affected
+# output and predicted observation, and may attach a contract-form test to a finding the
+# contract's captures can observe; such a finding moves to `tested_findings`, and a verdict
+# whose open findings are all tested is a `pass`. Not measured before it shipped.
+SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
+# The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
+# admits or refuses each test the source review proposes. Recorded on each test a contract
+# revision adds; not a member of any key (the revision keeps the base contract's key).
+SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
 # The harness reviewer's (`workshop_source_review_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`
 # on, a version name names one reader.
@@ -267,7 +282,7 @@ WORKSHOP_PRODUCING_PAIRS: frozenset[tuple[str, str]] = frozenset({
 #: running a validator or a gate, so there is nothing for an endpoint to serve. The third pair,
 #: `validate.judge`, went with the substep in issue #724 PR-2.
 WORKSHOP_READING_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("test_contract", "verify"), ("source_review", "verify")})
+    ("test_contract", "verify"), ("source_review", "verify"), ("source_review", "confirm")})
 
 #: The phases whose failure the `escalate` diagnostician may be launched for — the keys of
 #: `orchestration_runtime.STEP_REQUIRED_CHILD_AGENT` but `compile`, whose failures are the
@@ -1006,6 +1021,141 @@ def verify_verdict_violations(doc: Any) -> list[str]:
     return violations
 
 
+#: What a finding of the default source reviewer states beside its `summary` (issue #816 W-3):
+#: the clause of the Controlled Spec it departs from, the input on which the source departs, the
+#: output that shows it, and what that output would be. A tested finding must carry all four:
+#: they are what the source-blind test reviewer judges its test against.
+FINDING_FIELDS: tuple[str, ...] = (
+    "clause", "input_condition", "affected_output", "predicted_observation")
+#: The keys of a tested finding's `test`: the contract-form test, its predicates, and the case
+#: it adds when it targets none of the contract's own.
+FINDING_TEST_KEYS: tuple[str, ...] = ("case", "test", "predicates")
+#: How many times the source reviewer revises its tests after a refusal or a static finding
+#: (issue #816 W-3, Q4): three submissions in all.
+MAX_PROPOSAL_REVISIONS = 2
+
+
+def source_review_verdict_violations(doc: Any) -> list[str]:
+    """`verify_verdict_violations` for the default source reviewer (issue #816 W-3), which may
+    also carry `tested_findings`: findings with a contract-form test. The verdict's invariant
+    is unchanged — `pass` exactly when `findings`, the open findings, is empty — so a review
+    whose every finding is tested is a `pass`, and its tests decide. Each tested finding carries
+    a non-empty `summary`, the four `FINDING_FIELDS`, and a `test` object holding a `test`
+    object, a non-empty `predicates` array of objects and, optionally, a `case` object. What
+    those hold is the `TestContract.static` gate's to judge, on the contract they are added to."""
+    if not isinstance(doc, dict):
+        return ["verdict must be a JSON object"]
+    tested = doc.get("tested_findings", [])
+    violations = verify_verdict_violations(
+        {k: v for k, v in doc.items() if k != "tested_findings"})
+    # An open finding's `clause`, `input_condition` and `affected_output`, when given (null is
+    # absent, as `_carry_forward` reads it), are
+    # strings: the host matches a revision turn's findings to the earlier ones on them
+    # (`Conductor._carry_forward`), and a list there would end the run in a host exception
+    # rather than send the verdict back to its producer (review round 2).
+    open_findings = doc.get("findings")
+    for index, finding in enumerate(open_findings if isinstance(open_findings, list) else []):
+        if not isinstance(finding, dict):
+            continue
+        violations += [f"findings[{index}].{key} must be a string"
+                       for key in ("clause", "input_condition", "affected_output")
+                       if finding.get(key) is not None and not isinstance(finding[key], str)]
+    if not isinstance(tested, list):
+        return [*violations, "tested_findings must be an array"]
+    for index, finding in enumerate(tested):
+        where = f"tested_findings[{index}]"
+        if not isinstance(finding, dict):
+            violations.append(f"{where} must be an object")
+            continue
+        for key in ("summary", *FINDING_FIELDS):
+            if not (isinstance(finding.get(key), str) and finding[key].strip()):
+                violations.append(f"{where}.{key} must be a non-empty string")
+        test = finding.get("test")
+        if not isinstance(test, dict):
+            violations.append(f"{where}.test must be an object")
+            continue
+        for key in sorted((k for k in test if k not in FINDING_TEST_KEYS), key=repr):
+            violations.append(f"{where}.test: unknown key {key!r} (one of "
+                              f"{', '.join(FINDING_TEST_KEYS)})")
+        if not isinstance(test.get("test"), dict):
+            violations.append(f"{where}.test.test must be an object")
+        predicates = test.get("predicates")
+        if not (isinstance(predicates, list) and predicates
+                and all(isinstance(p, dict) for p in predicates)):
+            violations.append(f"{where}.test.predicates must be a non-empty array of objects")
+        if "case" in test and not isinstance(test["case"], dict):
+            violations.append(f"{where}.test.case must be an object")
+        violations += _proposal_scope_violations(where, test)
+    return violations
+
+
+def _proposal_scope_violations(where: str, test: dict[str, Any]) -> list[str]:
+    """A proposal adds its own test and nothing else (review round 2): every predicate judges
+    the proposal's own `test_id`, and its case, when it gives one, is a `review_` case its own
+    test targets. The static gate judges the merged contract and cannot tell a proposal's
+    predicate from the base's; without this a proposal could change what a test of tests.md
+    judges, or add a case no test judges under an id outside the reserved prefix, and the test
+    reviewer is shown neither as part of the test it decides."""
+    from tools.validate_pipeline_semantics import REVIEW_ID_PREFIX
+    own = test.get("test")
+    test_id = own.get("test_id") if isinstance(own, dict) else None
+    out = []
+    for index, predicate in enumerate(test.get("predicates") or []):
+        if isinstance(predicate, dict) and predicate.get("test_id") != test_id:
+            out.append(f"{where}.test.predicates[{index}].test_id must be the proposal's own "
+                       f"test_id {test_id!r}")
+    case = test.get("case")
+    if isinstance(case, dict):
+        case_id = case.get("case_id")
+        targets = own.get("target_cases") if isinstance(own, dict) else None
+        if not (isinstance(case_id, str) and case_id.startswith(REVIEW_ID_PREFIX)
+                and isinstance(targets, list) and case_id in targets):
+            out.append(f"{where}.test.case: a new case's case_id starts with "
+                       f"`{REVIEW_ID_PREFIX}` and is one of the proposal's own target_cases")
+    return out
+
+
+#: The decisions of the source-blind test reviewer (`source_review.confirm`, issue #816 W-3).
+CONFIRM_DECISIONS: tuple[str, ...] = ("accept", "refuse")
+
+
+def confirm_decisions_violations(doc: Any, findings: Sequence[int]) -> list[str]:
+    """The schema of `decisions.json`, the test reviewer's document: exactly
+    `{"decisions": [...]}`, one entry per proposed test, each exactly `finding` (one of
+    `findings`, the numbers of the tests it was shown), `decision` (`accept` or `refuse`) and a
+    non-empty `reason`. A proposal without a decision would be neither admitted nor refused."""
+    if not isinstance(doc, dict):
+        return ["decisions document must be a JSON object"]
+    violations = [f"unknown key {key!r} (the document holds `decisions` alone)"
+                  for key in sorted((k for k in doc if k != "decisions"), key=repr)]
+    decisions = doc.get("decisions")
+    if not isinstance(decisions, list):
+        return [*violations, "decisions must be an array"]
+    seen: list[Any] = []
+    for index, entry in enumerate(decisions):
+        where = f"decisions[{index}]"
+        if not isinstance(entry, dict):
+            violations.append(f"{where} must be an object")
+            continue
+        extra = sorted((k for k in entry if k not in ("finding", "decision", "reason")), key=repr)
+        violations += [f"{where}: unknown key {key!r}" for key in extra]
+        number = entry.get("finding")
+        if isinstance(number, bool) or number not in findings:
+            violations.append(f"{where}.finding must be one of {list(findings)}")
+        seen.append(number)
+        if entry.get("decision") not in CONFIRM_DECISIONS:
+            violations.append(f"{where}.decision must be one of {', '.join(CONFIRM_DECISIONS)}")
+        if not (isinstance(entry.get("reason"), str) and entry["reason"].strip()):
+            violations.append(f"{where}.reason must be a non-empty string")
+    missing = [n for n in findings if n not in seen]
+    twice = sorted({n for n in seen if seen.count(n) > 1 and n in findings})
+    if missing:
+        violations.append(f"no decision for proposed test(s) {missing}")
+    if twice:
+        violations.append(f"more than one decision for proposed test(s) {twice}")
+    return violations
+
+
 def verify_repair_text(verdict: dict[str, Any]) -> str | None:
     """The `last_fail_reason` the host projects from a schema-valid verify verdict.
 
@@ -1017,10 +1167,13 @@ def verify_repair_text(verdict: dict[str, Any]) -> str | None:
     `pass` gives `None`. `fail` gives the stripped reason, then one line per finding in the
     verdict's order, `1. <summary>`, `2. <summary>`, … with each summary stripped. Nothing is
     deduplicated (a summary that repeats the reason is kept) and nothing is capped: a clipped
-    finding is the defect this function exists to remove."""
+    finding is the defect this function exists to remove. A `fail` of the default source
+    reviewer folds its `tested_findings` after `findings`, numbered on: a review that fails
+    adds no test, so every defect it found reaches the producer (issue #816 W-3)."""
     if verdict["verification_status"] == "pass":
         return None
     lines = [verdict["last_fail_reason"].strip()]
     lines.extend(f"{index}. {finding['summary'].strip()}"
-                 for index, finding in enumerate(verdict["findings"], start=1))
+                 for index, finding in enumerate(
+                     [*verdict["findings"], *verdict.get("tested_findings", [])], start=1))
     return "\n".join(lines)

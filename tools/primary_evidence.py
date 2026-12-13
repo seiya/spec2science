@@ -5404,8 +5404,9 @@ def _drive_kind_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
         if str(test.get("expected_outcome") or "").strip().lower() != "pass":
             continue
         tid = test["test_id"].strip()
-        # where the test's quantities are listed: a derived test is in no tests.md
-        line = "`quantities`" if test.get("origin") == "derived" else "tests.md `quantities` line"
+        # where the test's quantities are listed: an added test is in no tests.md
+        line = ("`quantities`" if test.get("origin") in ("derived", "review")
+                else "tests.md `quantities` line")
         mine = [p for _i, p in own if p["test_id"].strip() == tid and _covers_test(p, test)]
         targets = [str(c).strip() for c in (test.get("target_cases") or [])]
         if block.loop is not None:

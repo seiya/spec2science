@@ -20,6 +20,9 @@ To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,
 then write the derived test again. A reviewer passes, unless the run's `script` says otherwise:
 `reviews` maps a node to the texts its source reviewer writes as `verdict.json`, one per turn;
+`confirms` maps a node to its test reviewer's decisions, one per launch: a list of `accept` /
+`refuse`, one per proposed test in the order `proposals.json` lists them, or a text written as
+`decisions.json` as it is (a test reviewer with none left accepts every test);
 `append` maps a node to text its producer adds at the end of its model; `no_self_test` lists the
 harness nodes whose producer does not call `self_test`. Each launch prints the files its tree
 holds when the leaf starts (`[fake tree]`), and a `generate.generate` launch the text of each
@@ -100,10 +103,12 @@ def call(url: str, operation: str) -> dict[str, Any]:
 
 
 def reply(step: str, node_key: str, tree: Path, url: str | None,
-          reviews: list[str], append: str, self_test: bool = True) -> list[dict[str, Any]]:
+          reviews: list[str], append: str, self_test: bool = True,
+          confirms: list[Any] | None = None) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
-    is what is left of the node's scripted source reviews, `append` what its model ends with,
-    `self_test` whether a harness producer calls `self_test`."""
+    is what is left of the node's scripted source reviews, `confirms` of its test reviewer's
+    decisions, `append` what its model ends with, `self_test` whether a harness producer calls
+    `self_test`."""
     from tools.workshop_tree import expand_bundle_document
     documents = DOCUMENTS / node_key.split("/", 1)[1].split("@", 1)[0]
     operations: tuple[str, ...] = ()
@@ -121,6 +126,13 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
             ("self_test",) if self_test and node_key.startswith("infrastructure/") else ())
     elif step == "source_review.verify" and reviews:
         files = {"verdict.json": reviews.pop(0)}
+    elif step == "source_review.confirm":
+        proposals = json.loads((tree / "proposals.json").read_text(encoding="utf-8"))
+        script = confirms.pop(0) if confirms else ["accept"] * len(proposals)
+        files = {"decisions.json": script if isinstance(script, str) else json.dumps({
+            "decisions": [{"finding": proposal["finding"], "decision": decision,
+                           "reason": f"scripted {decision}"}
+                          for proposal, decision in zip(proposals, script)]})}
     elif step in ("test_contract.verify", "source_review.verify"):
         files = {"verdict.json": json.dumps({
             "verification_status": "pass", "issue_severity": "none",
@@ -140,6 +152,7 @@ def main(argv: list[str]) -> int:
 
     script = json.loads(os.environ["FAKE_LEAF_SCRIPT"])
     reviews: dict[str, list[str]] = script.get("reviews", {})
+    confirms: dict[str, list[Any]] = script.get("confirms", {})
     current: dict[str, Any] = {}
     spawn_turn = wc.Conductor._spawn_workshop_turn
 
@@ -158,7 +171,8 @@ def main(argv: list[str]) -> int:
         results = reply(current["step"], current["node"], current["tree"], url,
                         reviews.get(current["node"], []),
                         script.get("append", {}).get(current["node"], ""),
-                        current["node"] not in script.get("no_self_test", []))
+                        current["node"] not in script.get("no_self_test", []),
+                        confirms.setdefault(current["node"], []))
         print("[fake leaf]", current["node"], current["step"],
               [r.get("ok") for r in results], *(["shell"] if kw.get("shell") else []), flush=True)
         if current["step"] == "generate.generate":
@@ -183,6 +197,41 @@ def main(argv: list[str]) -> int:
 
     wc.Conductor._spawn_workshop_turn = turn  # type: ignore[method-assign]
     wc.Conductor.spawn_leaf = spawn_leaf  # type: ignore[method-assign]
+    if script.get("die_after_publication"):
+        # The driver dies right after a contract revision is published, before the review
+        # that proposed its tests is recorded: the rows that resume from there ask for it.
+        publish = wc.Conductor._publish_contract_revision
+
+        def publish_and_die(self, *a, **kw):  # type: ignore[no-untyped-def]
+            ir_id = publish(self, *a, **kw)
+            print("[fake leaf] driver dies after publishing", ir_id, flush=True)
+            os._exit(17)
+
+        wc.Conductor._publish_contract_revision = publish_and_die  # type: ignore[method-assign]
+    if script.get("supersede_before_pass"):
+        # Just before `set-status pass`, another run of a scripted node publishes a contract
+        # revision with the scripted verdict's tests over the IR this chain stands on (as another
+        # target's source review does), and the real runtime then answers the pre-pass asks.
+        superseded = wc.Conductor._superseded_ir_detail
+
+        def supersede_then_ask(self, refs, phases):  # type: ignore[no-untyped-def]
+            import copy
+
+            import yaml
+            verdict = script["supersede_before_pass"].get(refs.node_key)
+            if verdict and not current.get("superseded"):
+                current["superseded"] = True
+                tested = json.loads(verdict)["tested_findings"]
+                base = yaml.safe_load((self.repo_root / refs.ir_ref / "spec.ir.yaml").read_text(
+                    encoding="utf-8"))
+                ir_id = self._publish_contract_revision(
+                    copy.copy(refs), self._contract_with_review_tests(base, tested),
+                    {"tested_findings": tested},
+                    [{"confirm_agent_run_id": "another run"}] * len(tested))
+                print("[fake leaf] another run published", ir_id, flush=True)
+            return superseded(self, refs, phases)
+
+        wc.Conductor._superseded_ir_detail = supersede_then_ask  # type: ignore[method-assign]
     return run_workflow.main(argv)
 
 

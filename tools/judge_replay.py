@@ -698,9 +698,12 @@ def _replay_spec(conductor: Any, source: SourceLaunch, context: dict[str, str],
     def _write_meta(_refs: Any, **kwargs: Any) -> None:
         captured.meta = json.loads(json.dumps(kwargs, default=str))
 
+    # `confirm_tests` off: a replay judges the reviewer's verdict alone. With it on, a replayed
+    # verdict with tested findings would launch the test reviewer and publish a contract
+    # revision into `workspace/ir`, which nothing a replay decides may reach.
     return spec._replace(build_context=lambda _refs: dict(context),
                          write_project_meta=_write_project_meta, write_meta=_write_meta,
-                         runner_host_authored=lambda _refs: stamp)
+                         runner_host_authored=lambda _refs: stamp, confirm_tests=False)
 
 
 def _envelope(repo_root: Path, oid: str, arid: str) -> dict[str, Any]:

@@ -159,6 +159,9 @@ LLM_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
     ("test_contract", "verify"),
     ("generate", "generate"),
     ("source_review", "verify"),
+    # The source-blind test reviewer (issue #816 W-3). Not a `SUBSTEPS` entry of the conductor:
+    # it is launched from inside `source_review.verify`, once the review proposes tests.
+    ("source_review", "confirm"),
 })
 
 # Phases that own at least one LLM leaf. `build` and `validate` are deliberately absent: both
@@ -181,7 +184,7 @@ LLM_LEAF_PHASES: frozenset[str] = frozenset(p for p, _ in LLM_LEAF_SUBSTEPS)
 WORKSHOP_PRODUCING_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
     ("generate", "generate"), ("test_contract", "generate")})
 WORKSHOP_READING_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
-    ("test_contract", "verify"), ("source_review", "verify")})
+    ("test_contract", "verify"), ("source_review", "verify"), ("source_review", "confirm")})
 WORKSHOP_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = (
     WORKSHOP_PRODUCING_SUBSTEPS | WORKSHOP_READING_SUBSTEPS)
 

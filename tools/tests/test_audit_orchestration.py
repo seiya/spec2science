@@ -1489,6 +1489,24 @@ class PureLeafABSummaryTest(unittest.TestCase):
         self.assertIn("contract=`pure-1`", md)
         self.assertIn("cache_creation 4", md)  # reconciles with total 10
         self.assertIn("no verify meta recorded", md)  # not "not a pure leaf"
+        # A review that proposed no test wrote no confirm meta, and is not named missing one.
+        self.assertNotIn("confirm", md)
+
+    def test_render_the_test_reviewer_s_row(self) -> None:
+        """Issue #816 W-3 review round 2: the summary carried `source_review.confirm`'s row and
+        the Markdown rendered only the verify row."""
+        lines: list[str] = []
+        row = {"found": True, "result": "pass", "attempts": 2, "repair_turns": 1,
+               "prompt_contract_version": "leaf-x", "usage_total": {}, "models": ["m-c"]}
+        _render_pure_leaf_ab(
+            {"available": True, "generate_executor": "pure", "backend": "claude",
+             "agent_cli_version": "1.0", "pure_nodes": [],
+             "pure_source_review_nodes": [
+                 {"review_ref": "p/review/r1", "verify": {"found": False}, "confirm": row}]},
+            lines)
+        md = "\n".join(lines)
+        self.assertIn("- `confirm`", md)
+        self.assertIn("model(s): m-c", md)
 
     def test_render_legacy_notes_no_pure_node(self) -> None:
         lines: list[str] = []

@@ -1349,15 +1349,31 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
                                  "usage": {"input_tokens": 1, "output_tokens": 2}}],
             }), encoding="utf-8")
 
+    def test_the_test_reviewer_s_earlier_submissions_are_counted(self) -> None:
+        """`confirm_meta.json` keeps the review's earlier submissions under `earlier[]` (issue
+        #816 W-3): their launches are the row's too, and each submission's first launch is no
+        repair turn."""
+        one = {"result": "pass", "failure_category": None, "attempts": 1,
+               "per_attempt": [{"agent_run_id": "x", "model": "m",
+                                "usage": {"input_tokens": 1, "output_tokens": 2}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "confirm_meta.json").write_text(json.dumps(
+                {**one, "submission": 2, "earlier": [{**one, "submission": 1}]}),
+                encoding="utf-8")
+            row = diag.summarize_pure_leaf_metas(d, "source_review")["confirm"]
+        self.assertEqual((row["attempts"], row["repair_turns"]), (2, 0))
+
     def test_each_phase_reads_its_own_two_files(self) -> None:
         for phase, mine, theirs in (
             ("generate", ("bundle_meta.json",),
-             ("verdict_meta.json", "test_contract_generate_meta.json", "test_contract_verify_meta.json")),
-            ("source_review", ("verdict_meta.json",),
+             ("verdict_meta.json", "confirm_meta.json", "test_contract_generate_meta.json",
+              "test_contract_verify_meta.json")),
+            ("source_review", ("verdict_meta.json", "confirm_meta.json"),
              ("bundle_meta.json", "test_contract_generate_meta.json",
               "test_contract_verify_meta.json")),
             ("test_contract", ("test_contract_generate_meta.json", "test_contract_verify_meta.json"),
-             ("bundle_meta.json", "verdict_meta.json")),
+             ("bundle_meta.json", "verdict_meta.json", "confirm_meta.json")),
         ):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
                 d = Path(tmp) / "artifacts"
@@ -1631,7 +1647,9 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         # new record is a `workshop leaf`'s, and only the current marker is accepted, so a row
         # reverted to an older one is red rather than silently re-claiming a pure writer.
         marker = "(`workshop`; `pure` on older records)"
-        markers = (marker,)
+        # A record that never had a pure writer (`source_review.confirm`, issue #816 W-3) says
+        # `(`workshop`)` alone; it is a per-attempt record all the same.
+        markers = (marker, "(`workshop`)")
         claimed = set()
         for line in doc.splitlines():
             stripped = line.strip()

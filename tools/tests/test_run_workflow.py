@@ -1301,7 +1301,8 @@ class RunWorkflowTests(unittest.TestCase):
                 "  generate:\n    substeps:\n"
                 "      generate:\n        max_wrapper_calls: 30\n        lineage_timeout_s: 2700\n"
                 "  source_review:\n    substeps:\n"
-                "      verify:\n        lineage_timeout_s: 2700\n",
+                "      verify:\n        lineage_timeout_s: 2700\n"
+                "      confirm:\n        lineage_timeout_s: 2700\n",
                 encoding="utf-8")
             code, out, calls = self._run_main_with_fake_runtime(
                 ["spec/problem/test.md", "test_contract", "--llm-config", str(config),

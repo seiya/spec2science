@@ -4505,7 +4505,7 @@ def _validate_tests_verdict_summary_consistency(
 
     # `tests.md` resolved, so the IR document did.
     ir = _ir_document_for_execution(repo_root, execution)
-    expected_ids = set(test_ids) | set(_derived_tests(ir))
+    expected_ids = set(test_ids) | set(_added_tests(ir))
     actual_ids = set(status_by_test.keys())
     missing = sorted(expected_ids - actual_ids)
     extra = sorted(actual_ids - expected_ids)
@@ -5039,7 +5039,9 @@ def validate_test_contract_ir_dir(repo_root: Path, ir_dir: Path) -> list[str]:
 
     Its caller is a `test_contract.generate` `workshop leaf`'s `check_ir` (issue #534 step 2), which
     holds a host-normalized copy of the leaf's IR in a scratch directory under its lineage home
-    and wants the findings the gate would give, as feedback. The gate itself still runs through
+    and wants the findings the gate would give, as feedback. Its second caller is the source
+    review's `Conductor._confirm_review_tests` (issue #816 W-3), on the base contract with the
+    review's proposed tests added, whose `meta.source_refs` are the base's. The gate itself still runs through
     `validate_test_contract_stage` on `<ir_ref>`. The validators read `tests.md` and the controlled
     spec through the IR's `meta.source_refs`, which this function does NOT confine: its caller
     passes only an IR whose refs the producer's contract (`Conductor.
@@ -5647,40 +5649,55 @@ def _validate_generated_signatures(
     )
 
 
-def _derived_tests(ir: dict) -> dict[str, dict]:
-    """The `io_contract.tests` entries of origin `derived` (issue #816), by test id."""
+#: The `origin` values an `io_contract.tests` entry may carry beside a test of `tests.md`, which
+#: carries none (issue #816): `derived`, a test the test author adds from a guard of the
+#: specification, and `review`, a test the source review proposed and the source-blind test
+#: reviewer admitted (W-3). A closed set: an entry with any other value is refused by name.
+ADDED_TEST_ORIGINS: tuple[str, ...] = ("derived", "review")
+#: The prefix of every id a `review` test adds, its test id and each case only `review` tests
+#: target (issue #816 W-3). A source reviewer sees no private suite, so a case id it chose could
+#: equal a private case id and stop the node `private_suite_invalid`; the private suite's check
+#: refuses an id under this prefix (`private_suite.check`).
+REVIEW_ID_PREFIX = "review_"
+
+
+def _added_tests(ir: dict) -> dict[str, dict]:
+    """The `io_contract.tests` entries of an origin in `ADDED_TEST_ORIGINS` (issue #816), by
+    test id."""
     io = ir.get("io_contract")
     tests = io.get("tests") if isinstance(io, dict) else None
     return {t["test_id"].strip(): t for t in (tests if isinstance(tests, list) else [])
             if isinstance(t, dict) and isinstance(t.get("test_id"), str)
-            and t.get("origin") == "derived"}
+            and t.get("origin") in ADDED_TEST_ORIGINS}
+
+
+def _cases_of(entries: Iterable[Any]) -> set[str]:
+    """The case ids the `target_cases` of `entries` name."""
+    return {str(c) for t in entries if isinstance(t, dict)
+            and isinstance(t.get("target_cases"), list) for c in t["target_cases"]}
 
 
 def _authored_view(ir: dict) -> dict:
-    """``ir`` without its derived tests, their predicates and the cases only they target: what
-    the gates that compare the IR with `tests.md` read (issue #816)."""
-    derived = _derived_tests(ir)
-    if not derived:
+    """``ir`` without its added tests (`derived` and `review`), their predicates and the cases
+    only they target: what the gates that compare the IR with `tests.md` read (issue #816)."""
+    added = _added_tests(ir)
+    if not added:
         return ir
     io = ir["io_contract"]
-    tests = [t for t in io["tests"] if not (isinstance(t, dict) and t.get("origin") == "derived")]
-
-    def cases_of(entries: Iterable[Any]) -> set[str]:
-        return {str(c) for t in entries if isinstance(t, dict)
-                and isinstance(t.get("target_cases"), list) for c in t["target_cases"]}
-
-    only_derived = cases_of(derived.values()) - cases_of(tests)
+    tests = [t for t in io["tests"]
+             if not (isinstance(t, dict) and t.get("origin") in ADDED_TEST_ORIGINS)]
+    only_added = _cases_of(added.values()) - _cases_of(tests)
     predicates = io.get("predicates")
     out = {**ir, "io_contract": {**io, "tests": tests}}
     if isinstance(predicates, list):
         out["io_contract"]["predicates"] = [
             p for p in predicates
-            if not (isinstance(p, dict) and str(p.get("test_id")).strip() in derived)]
+            if not (isinstance(p, dict) and str(p.get("test_id")).strip() in added)]
     case = ir.get("case")
     if isinstance(case, dict) and isinstance(case.get("test_case_set"), list):
         out["case"] = {**case, "test_case_set": [
             c for c in case["test_case_set"]
-            if not (isinstance(c, dict) and str(c.get("case_id")).strip() in only_derived)]}
+            if not (isinstance(c, dict) and str(c.get("case_id")).strip() in only_added)]}
     return out
 
 
@@ -5798,15 +5815,39 @@ def _validate_tests_and_predicates(
             if isinstance(t, dict) and isinstance(t.get("test_id"), str) and t["test_id"].strip()
         ]
 
-    derived = _derived_tests(ir)
-    for tid in sorted(set(derived) & set(test_ids)) if readable else []:
-        violations.append(f"{derived_path}:io_contract.tests entry '{tid}': origin derived on a "
-                          "test_id of tests.md: a test of tests.md carries no origin")
-    for tid, entry in sorted(derived.items()):
+    for entry in tests if isinstance(tests, list) else []:
+        if (isinstance(entry, dict) and "origin" in entry
+                and entry["origin"] not in ADDED_TEST_ORIGINS):
+            violations.append(
+                f"{derived_path}:io_contract.tests entry '{entry.get('test_id')}': origin "
+                f"{entry['origin']!r} is none of {list(ADDED_TEST_ORIGINS)}; a test of tests.md "
+                "carries no origin")
+    added = _added_tests(ir)
+    for tid in sorted(set(added) & set(test_ids)) if readable else []:
+        violations.append(f"{derived_path}:io_contract.tests entry '{tid}': origin "
+                          f"{added[tid]['origin']} on a test_id of tests.md: a test of tests.md "
+                          "carries no origin")
+    for tid, entry in sorted(added.items()):
         if not isinstance(entry.get("clause"), str) or not entry["clause"].strip():
-            violations.append(f"{derived_path}:io_contract.tests entry '{tid}': a derived test "
-                              "names in `clause` the clause of the specification it rests on")
-    test_ids = [*test_ids, *(t for t in derived if t not in test_ids)]
+            violations.append(f"{derived_path}:io_contract.tests entry '{tid}': a "
+                              f"{entry['origin']} test names in `clause` the clause of the "
+                              "specification it rests on")
+    # The ids a review test adds carry the reserved prefix (W-3): its own, and each case no
+    # other test targets.
+    review = {tid: t for tid, t in added.items() if t["origin"] == "review"}
+    others = [t for t in (tests if isinstance(tests, list) else [])
+              if isinstance(t, dict) and t.get("origin") != "review"]
+    for tid in sorted(review):
+        if not tid.startswith(REVIEW_ID_PREFIX):
+            violations.append(f"{derived_path}:io_contract.tests entry '{tid}': a review test's "
+                              f"test_id must start with `{REVIEW_ID_PREFIX}`, and this one "
+                              f"does not")
+    for cid in sorted(_cases_of(review.values()) - _cases_of(others)):
+        if not cid.startswith(REVIEW_ID_PREFIX):
+            violations.append(f"{derived_path}:case.test_case_set entry '{cid}': only review "
+                              f"tests target this case, so its case_id must start with "
+                              f"`{REVIEW_ID_PREFIX}`, and it does not")
+    test_ids = [*test_ids, *(t for t in added if t not in test_ids)]
     for msg in validate_tests_schema(tests, case_ids=case_ids, test_ids=test_ids):
         violations.append(f"{derived_path}:{msg}")
 

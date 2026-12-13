@@ -338,6 +338,11 @@ class CheckTests(_SuiteDir):
                 expr="maxabs(final.flux_adv - inputs.nope)"),
             "cases[0] (p_face): a private case is no continuation case (the private cases":
                 lambda d: d["cases"][0].update(restart={"from": "l0_face_formula", "step": 1}),
+            # Issue #816 W-3: the ids a source review adds to the contract are reserved.
+            "cases 'review_face': the prefix `review_` is reserved":
+                lambda d: d["cases"][0].update(case_id="review_face"),
+            "tests 'review_face_pass': the prefix `review_` is reserved":
+                lambda d: d["tests"][0].update(test_id="review_face_pass"),
         }
         for needle, change in probes.items():
             with self.subTest(needle=needle):

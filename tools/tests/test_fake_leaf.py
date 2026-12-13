@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 
 from tools import orchestration_runtime as ort
+from tools import workflow_conductor as wc
 from tools.target_profile import load_target_profile
 from tools.tests import fake_leaf
 
@@ -27,6 +28,64 @@ def _fail(severity: str) -> str:
     return json.dumps({"verification_status": "fail", "issue_severity": severity,
                        "last_fail_reason": "the sign of one term", "findings": [
                            {"summary": "the sign of the v term is reversed"}]})
+
+
+#: A case the review adds: `l0_general_f`'s inputs with a stronger rotation.
+_REVIEW_CASE = {
+    "case_id": "review_strong_f",
+    "inputs": {"grid": {"ncomp": 3, "nx": 4, "ny": 3}, "f_0": 0.002, "f_j": 1.0e-4,
+               "f_i": -3.0e-4, "test_profile_id": "dynamics_shallow_water_source_2d_coriolis_l0",
+               "test_profile_version": "0.5.1"},
+    "initial_state": {
+        "U": ("max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0, "
+              "1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c - "
+              "2.5)) * (0.3 * (y + 0.5) - 0.05 * (x + 0.5))"),
+        "S": -999},
+    "derived": {"f": "take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)"},
+}
+
+
+def _review_test(expr: str = "maxabs(is_hv * (final.S + f_cell * roll(initial.U, 1, 0, 0)))",
+                 *, case: bool = True, test_id: str = "review_hv_source_sign_pass") -> dict:
+    """A contract-form test of the `hv` source's sign on the case above: `S_3 = -f hu`."""
+    return {
+        **({"case": _REVIEW_CASE} if case else {}),
+        "test": {"test_id": test_id, "expected_outcome": "pass",
+                 "target_cases": ["review_strong_f" if case else "l0_general_f"],
+                 "quantities": ["guard_pass", "hv_source_dev"]},
+        "predicates": [
+            {"test_id": test_id, "quantity": "guard_pass",
+             "target_cases": ["review_strong_f" if case else "l0_general_f"], "per_case": True,
+             "expr": "final.guard_pass", "op": "eq", "value": 1},
+            {"test_id": test_id, "quantity": "hv_source_dev",
+             "target_cases": ["review_strong_f" if case else "l0_general_f"], "per_case": True,
+             "bind": {"f_cell": "inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5)",
+                      "is_hv": "max(0, 1 - abs(c - 2.5))"},
+             "expr": expr, "op": "le", "value": 1.0e-12}],
+    }
+
+
+def _tested(*tests: dict, **finding: str) -> str:
+    """A review whose every finding carries a test: a `pass`, with `tested_findings`. `finding`
+    replaces fields of the finding the tests are attached to."""
+    return json.dumps({
+        "verification_status": "pass", "issue_severity": "none", "last_fail_reason": None,
+        "findings": [], "tested_findings": [{
+            "summary": "the hv source takes the sign of the hu source",
+            "clause": "controlled_spec.md §3, S_3 = -f hu",
+            "input_condition": "a nonzero f and a nonzero hu",
+            "affected_output": "the hv component of S",
+            "predicted_observation": "S_3 = +f hu",
+            **finding,
+            "test": test} for test in tests]})
+
+
+#: Another finding than `_tested`'s (review round 3): the hu component, on a zero f.
+_OTHER_FINDING = {"summary": "the hu source is nonzero where f is zero",
+                  "clause": "controlled_spec.md §3, S_2 = f hv",
+                  "input_condition": "f = 0 and a nonzero hv",
+                  "affected_output": "the hu component of S",
+                  "predicted_observation": "S_2 = hv"}
 
 
 class FakeLeafTests(unittest.TestCase):
@@ -462,6 +521,309 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual([(r["node_key"], r["step"], r["substep"]) for r in repairs],
                          [(NODE_KEY, "generate", "generate")])
         self.assertIn("1. the sign of the v term is reversed", repairs[0]["repair_findings"])
+
+    def _revision(self) -> tuple[dict, dict]:
+        """The contract revision of the run: its `spec.ir.yaml` and its `ir_meta.json`."""
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        (meta,) = [m for m in metas if m.get("revision_of")]
+        ir = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / meta["ir_id"]
+                             / "spec.ir.yaml").read_text(encoding="utf-8"))
+        return ir, meta
+
+    def test_a_tested_finding_is_published_as_a_revision_that_validate_runs(self) -> None:
+        """Rows (a) and (g) of issue #816 W-3: the test is admitted, the revision published under
+        the base's key, Validate runs it, and the correct source passes it; a second run launches
+        nothing and stands on the revision."""
+        code, leaves, out = self._run("validate", reviews={NODE_KEY: [_tested(_review_test())]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves[-3:], ["generate.generate", "source_review.verify",
+                                       "source_review.confirm"])
+        ir, meta = self._revision()
+        base = json.loads((self.project / "workspace" / "ir" / SAFE / meta["revision_of"]
+                           / "ir_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["derivation_key"], base["derivation_key"])
+        self.assertNotEqual(meta["output_hash"], base["output_hash"])
+        (test,) = [t for t in ir["io_contract"]["tests"] if t.get("origin") == "review"]
+        self.assertEqual((test["test_id"], test["clause"]),
+                         ("review_hv_source_sign_pass", "controlled_spec.md §3, S_3 = -f hu"))
+        self.assertIn("review_strong_f", [c["case_id"] for c in ir["case"]["test_case_set"]])
+        (provenance,) = meta["review_tests"]
+        self.assertEqual(provenance["predicted_observation"], "S_3 = +f hu")
+        verdict = json.loads(self._one(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
+                encoding="utf-8"))
+        status = {t["test_id"]: t["status"] for t in verdict["per_test"]}
+        self.assertEqual(status["review_hv_source_sign_pass"], "pass")
+        # The private suite is calibrated and scored against the revision. Row (i), that a
+        # suite id can never take the `review_` prefix, is `private_suite.check`'s refusal,
+        # pinned in `test_private_suite` (no suite of the corpus holds such an id, so a run
+        # cannot show it).
+        record = json.loads(self._one(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/private_verify.json").read_text(
+                encoding="utf-8"))
+        self.assertEqual(record["status"], "pass", record)
+        (review,) = self._metas("review/*/review_meta.json")
+        self.assertEqual(review["contract_revision"], meta["ir_id"])
+        # The review's key holds the revision's cases, its own test's case among them.
+        self.assertEqual(review["derivation_inputs"]["cases"], ort._contract_cases_digest(
+            self.project, f"workspace/ir/{SAFE}/{meta['ir_id']}", NODE_KEY))
+        # (g) The same inputs again: the review and the revision are reused, nothing launched.
+        again = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate",
+                              "--target", "fortran_cpu", "--with-deps")
+        self.assertEqual(again.returncode, 0, again.stdout[-8000:])
+        self.assertNotIn("[fake leaf]", again.stdout)
+
+    def test_a_source_that_fails_an_admitted_test_fails_validate(self) -> None:
+        """Row (b): the test is admitted and published, and the source does not meet it (here
+        the predicate states the opposite sign, so the correct source fails): `Validate` judges
+        it as any other test of the contract."""
+        wrong = _review_test("maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))")
+        code, leaves, out = self._run("validate", reviews={NODE_KEY: [_tested(wrong)]})
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertIn("source_review.confirm", leaves)
+        self._revision()
+        verdict = json.loads(self._one(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
+                encoding="utf-8"))
+        status = {t["test_id"]: t["status"] for t in verdict["per_test"]}
+        self.assertEqual(status["review_hv_source_sign_pass"], "fail")
+
+    def test_a_refused_test_is_revised_and_then_admitted(self) -> None:
+        """Row (c): the test reviewer refuses, the reviewer's warm turn carries the reason, and
+        the revised test is admitted and published."""
+        code, leaves, out = self._run(
+            "source_review", reviews={NODE_KEY: [_tested(_review_test()),
+                                                 _tested(_review_test())]},
+            confirms={NODE_KEY: [["refuse"], ["accept"]]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves[-4:], ["source_review.verify", "source_review.confirm",
+                                       "source_review.verify", "source_review.confirm"])
+        (turn,) = [r for r in self._requests()
+                   if r.get("repair_reason") == ort.SOURCE_REVIEW_PROPOSAL_REPAIR_REASON]
+        # The reason the test reviewer gave reaches the reviewer, under the revision turn's
+        # own scope paragraph, not the schema repair's.
+        self.assertIn("scripted refuse", turn["repair_findings"])
+        self.assertIn(ort.WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH, turn["launch_prompt_full"])
+        self.assertNotIn(ort.PURE_REPAIR_SCOPE_PARAGRAPH, turn["launch_prompt_full"])
+        # And the proposal turn's own instruction slot (review round 4).
+        self.assertIn(ort.WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS["repair_instruction"],
+                      turn["launch_prompt_full"])
+        # The test reviewer is not shown the finding's summary (Q3), which quotes the source.
+        confirms = [r for r in self._requests() if r.get("substep") == "confirm"]
+        self.assertEqual(len(confirms), 2)
+        for request in confirms:
+            proposals = json.loads(request["pure_context"]["proposals_document"])
+            self.assertEqual([sorted(p) for p in proposals],
+                             [["affected_output", "clause", "finding", "input_condition",
+                               "predicted_observation", "test"]])
+        self._revision()
+        (confirm,) = self._metas("review/*/confirm_meta.json")
+        self.assertEqual([d["decision"] for d in confirm["decisions"]],
+                         ["accept"])
+        self.assertEqual([d["decision"] for d in confirm["earlier"][0]["decisions"]],
+                         ["refuse"])
+
+    def test_a_test_refused_on_every_submission_reopens_its_finding(self) -> None:
+        """Row (d): the test refused on each of its three submissions (two revisions,
+        decision 6) exhausts the reviewer's revisions; the finding stays open as a
+        blocking `minor` one and goes to the generator, and no revision is published. Row (e)
+        is the same path seen from the host's side (C3): a sign finding whose predicate reads
+        the magnitude alone is the test reviewer's to refuse, and the finding stays open."""
+        magnitude = _review_test("maxabs(is_hv * (abs(final.S) - abs(f_cell * roll(initial.U, 1, "
+                                 "0, 0))))")
+        _, leaves, out = self._run(
+            "source_review", reviews={NODE_KEY: [_tested(magnitude)] * 3},
+            confirms={NODE_KEY: [["refuse"]] * 3})
+        self.assertEqual(leaves.count("source_review.confirm"), 3, out[-8000:])
+        repairs = [r for r in self._repairs() if r["substep"] == "generate"]
+        self.assertTrue(repairs, out[-8000:])
+        self.assertIn("the hv source takes the sign of the hu source",
+                      json.dumps(repairs[0]["repair_findings"]))
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual([m for m in metas if m.get("revision_of")], [])
+
+    def test_a_finding_dropped_on_the_revision_turn_stands_open(self) -> None:
+        """Review round 1: after its test is refused, the reviewer answers with a bare `pass`.
+        The finding of its earlier verdict is put back as an open finding, so the review fails
+        `minor` and the source is repaired; nothing is published."""
+        passing = json.dumps({"verification_status": "pass", "issue_severity": "none",
+                              "last_fail_reason": None, "findings": []})
+        _, leaves, out = self._run(
+            "source_review", reviews={NODE_KEY: [_tested(_review_test()), passing]},
+            confirms={NODE_KEY: [["refuse"]]})
+        self.assertEqual(leaves.count("source_review.confirm"), 1, out[-8000:])
+        repairs = [r for r in self._repairs() if r["substep"] == "generate"]
+        self.assertTrue(repairs, out[-8000:])
+        self.assertIn("the hv source takes the sign of the hu source",
+                      json.dumps(repairs[0]["repair_findings"]))
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual([m for m in metas if m.get("revision_of")], [])
+
+    def test_a_test_reviewer_with_no_valid_decisions_reviews_the_source_again(self) -> None:
+        """The test reviewer's document never passes its schema: the review is not concluded,
+        its record says `source_review_verdict_schema_violation`, and the review runs again
+        (that category's route) rather than publishing or passing."""
+        code, leaves, out = self._run(
+            "source_review", reviews={NODE_KEY: [_tested(_review_test())]},
+            confirms={NODE_KEY: ["not a decisions document"] * 8})
+        self.assertEqual(code, 0, out[-8000:])
+        first = leaves.index("source_review.confirm")
+        self.assertIn("source_review.verify", leaves[first:])
+        # The failed review's record names the category whose route runs the review again.
+        self.assertEqual(
+            [(m["result"], m["failure_category"])
+             for m in self._metas("review/*/verdict_meta.json")],
+            [("fail", wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION), ("pass", None)])
+        self.assertIn("[phase   ] source_review (attempt 2)", out)
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual([m for m in metas if m.get("revision_of")], [])
+
+    def test_a_test_the_contract_refuses_is_returned_without_a_test_review(self) -> None:
+        """Row (f): a proposal the static gate refuses (here its test id lacks the reserved
+        prefix) returns to the reviewer in a warm turn before any test reviewer is launched."""
+        bad = _review_test(test_id="hv_source_sign_pass")
+        code, leaves, out = self._run(
+            "source_review", reviews={NODE_KEY: [_tested(bad), _tested(_review_test())]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves[-3:], ["source_review.verify", "source_review.verify",
+                                       "source_review.confirm"])
+        (turn,) = [r for r in self._requests()
+                   if r.get("repair_reason") == ort.SOURCE_REVIEW_PROPOSAL_REPAIR_REASON]
+        self.assertIn("review_", turn["repair_findings"])
+
+    def test_a_revision_of_predicates_alone_keeps_the_review_s_key(self) -> None:
+        """Row (h): a test over a case the contract has adds predicates and no case. The
+        review is stamped with the revision's `cases` member, and a second run reuses it."""
+        code, _, out = self._run("source_review",
+                                 reviews={NODE_KEY: [_tested(_review_test(case=False))]})
+        self.assertEqual(code, 0, out[-8000:])
+        ir, meta = self._revision()
+        base = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / meta["revision_of"]
+                               / "spec.ir.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(ir["case"], base["case"])
+        self.assertNotEqual(ir["io_contract"]["predicates"], base["io_contract"]["predicates"])
+        (review,) = self._metas("review/*/review_meta.json")
+        self.assertEqual(review["derivation_inputs"]["cases"], ort._contract_cases_digest(
+            self.project, f"workspace/ir/{SAFE}/{meta['ir_id']}", NODE_KEY))
+        again = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "source_review",
+                              "--target", "fortran_cpu", "--with-deps")
+        self.assertEqual(again.returncode, 0, again.stdout[-8000:])
+        self.assertNotIn("[fake leaf]", again.stdout)
+
+    def test_a_contract_re_derived_without_the_review_s_tests_reviews_the_source_again(
+            self) -> None:
+        """A TestContract re-derived under its own key (here `--rederive test_contract`; a
+        framework bump does the same) is the base again, without the review's tests. The
+        review's key holds those tests, so it moves: the review runs again and its test is put
+        back, rather than Validate certifying without it."""
+        code, _, out = self._run("source_review",
+                                 reviews={NODE_KEY: [_tested(_review_test(case=False))]})
+        self.assertEqual(code, 0, out[-8000:])
+        code, leaves, out = self._run("validate", "--rederive", "test_contract",
+                                      reviews={NODE_KEY: [_tested(_review_test(case=False))]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("source_review.verify", leaves)
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual(len([m for m in metas if m.get("revision_of")]), 2)
+        verdict = json.loads(self._one(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
+                encoding="utf-8"))
+        self.assertIn("review_hv_source_sign_pass",
+                      {t["test_id"] for t in verdict["per_test"]})
+
+    def test_a_review_resumed_after_its_tests_were_published_keeps_them(self) -> None:
+        """Review round 2 (U1): the driver dies right after the revision is published and
+        before the review is recorded. The resumed review, over the revision, proposes the same
+        test; the contract already holds it, so it is not published again, and the source it
+        already passes is not sent to repair."""
+        test = _review_test(case=False)
+        code, _, out = self._run("source_review", die_after_publication=True,
+                                 reviews={NODE_KEY: [_tested(test)]})
+        self.assertEqual(code, 17, out[-8000:])
+        self.assertIn("driver dies after publishing", out)
+        code, leaves, out = self._run("validate", "--resume",
+                                      reviews={NODE_KEY: [_tested(test)]})
+        self.assertEqual(code, 0, out[-8000:])
+        # The held test is decided again for the finding it is attached to (review round 3);
+        # the test reviewer admits it, and nothing else runs.
+        self.assertEqual(leaves, ["source_review.verify", "source_review.confirm"])
+        self.assertEqual(self._repairs(), [])
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual(len([m for m in metas if m.get("revision_of")]), 1)
+        verdict = json.loads(self._one(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
+                encoding="utf-8"))
+        self.assertIn("review_hv_source_sign_pass",
+                      {t["test_id"] for t in verdict["per_test"]})
+
+    def test_a_revision_published_by_another_run_stops_the_chain_named(self) -> None:
+        """Review round 2 (U3): another run publishes a contract revision while this chain is
+        past its TestContract. On the default shape the revision moves Validate's `cases`
+        first, not `ir`, and the pre-pass ask read only `derivation_key_mismatch:ir`, so the run
+        ended `conductor_error` at `set-status`. Asked as TestContract's selection, with the
+        real runtime's answers, it ends `ir_superseded` with its remedy."""
+        code, _, out = self._run("validate",
+                                 supersede_before_pass={
+                                     NODE_KEY: _tested(_review_test(case=False))})
+        self.assertIn("another run published", out)
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertNotIn("conductor_error", out)
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in (
+            self.project / "workspace" / "orchestrations").glob("*/orchestration_meta.json")]
+        superseded = [m for m in metas if m.get("reason_code") == "ir_superseded"]
+        self.assertEqual(len(superseded), 1, [
+            (m.get("status"), m.get("reason_code"), m.get("reason_detail")) for m in metas])
+        (meta,) = superseded
+        self.assertEqual(meta.get("status"), "fail", meta)
+        self.assertTrue(str(meta.get("reason_detail")).startswith(
+            "--resume re-derives what the newer IR moves"), meta)
+
+    def test_an_admitted_test_on_another_finding_is_decided_for_it(self) -> None:
+        """Review round 3: a test the contract holds for one finding, attached to another, is
+        put to the test reviewer with that finding. Without that the review passed with no
+        decision and Validate ran a test that does not show the second finding. Here the test
+        reviewer refuses it on every submission, so the finding reopens and the source is
+        repaired."""
+        from tools.leaf_contract import MAX_PROPOSAL_REVISIONS
+        test = _review_test(case=False)
+        code, _, out = self._run("source_review", reviews={NODE_KEY: [_tested(test)]})
+        self.assertEqual(code, 0, out[-8000:])
+        turns = MAX_PROPOSAL_REVISIONS + 1
+        code, leaves, out = self._run(
+            "validate", "--rederive", "source_review",
+            reviews={NODE_KEY: [_tested(test, **_OTHER_FINDING)] * turns},
+            confirms={NODE_KEY: [["refuse"]] * turns})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["source_review.verify", "source_review.confirm"] * turns
+                         + ["generate.generate", "source_review.verify"])
+        self.assertTrue([r for r in self._repairs() if "the hu source is nonzero" in json.dumps(r)],
+                        self._repairs())
+
+    def test_a_refused_test_replaced_by_an_admitted_one_is_decided_again(self) -> None:
+        """Review round 3: the second finding's own test is refused, and its revision attaches
+        the test the contract already holds for the first finding; that is put to the test
+        reviewer too."""
+        from tools.leaf_contract import MAX_PROPOSAL_REVISIONS
+        held = _review_test(case=False)
+        code, _, out = self._run("source_review", reviews={NODE_KEY: [_tested(held)]})
+        self.assertEqual(code, 0, out[-8000:])
+        own = _review_test(case=False, test_id="review_hu_source_pass")
+        turns = MAX_PROPOSAL_REVISIONS + 1
+        code, leaves, out = self._run(
+            "validate", "--rederive", "source_review",
+            reviews={NODE_KEY: [_tested(own, **_OTHER_FINDING)]
+                     + [_tested(held, **_OTHER_FINDING)] * (turns - 1)},
+            confirms={NODE_KEY: [["refuse"]] * turns})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["source_review.verify", "source_review.confirm"] * turns
+                         + ["generate.generate", "source_review.verify"])
+        self.assertTrue(self._repairs())
 
     def test_a_malformed_verdict_reviews_the_same_source_again(self) -> None:
         from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
