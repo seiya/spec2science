@@ -320,7 +320,7 @@ class PureVerifyContextTests(unittest.TestCase):
             real = _REAL_PHASE_02.read_text(encoding="utf-8")
             for absent in ("#### The harness reviewer",
                            "## On-failure behavior",
-                           "The retry counts against `Generate`'s attempt budget."):
+                           "The repair is counted on the record, not in the run"):
                 self.assertIn(absent, real, f"{absent!r} no longer occurs in the document, so "
                                             f"asserting its absence from the slice pins nothing")
                 self.assertNotIn(absent, doc)
@@ -1436,11 +1436,12 @@ class PureVerifyRoutingTests(unittest.TestCase):
                                                        reason="flux sign"), attempts=1)
             c._write_verdict_meta(refs, result="pass", failure_category=None,
                                   failure_excerpt=None, attempts=1, per_attempt=[])
-            # The rejected source is not certified, whatever the route does next.
+            # The rejected source is not revoked (issue #816 W-4a): the review's own record
+            # carries the finding, which Generate's turn reads (`_repair_demand`).
             source = json.loads((repo / refs.source_dir() / "source_meta.json").read_text())
-            self.assertEqual(source["verification_status"], "revoked")
-            self.assertEqual(source["revocation_severity"], "minor")
-            self.assertIn("flux sign", source["last_fail_reason"])
+            self.assertNotEqual(source["verification_status"], "revoked")
+            review = json.loads((repo / refs.review_ref / "review_meta.json").read_text())
+            self.assertIn("flux sign", review["last_fail_reason"])
             dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             # Fell through to the verify-severity gate (NOT a verdict route).
             self.assertFalse((dec.reason or "").startswith("source_review_verdict_"))

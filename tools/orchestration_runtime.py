@@ -1107,6 +1107,7 @@ class DerivationSelection:
 
 def _stage_meta_candidates(
     repo_root: Path, node_key: str, step: str, target_id: str | None = None,
+    meta_name: str | None = None,
 ) -> list[tuple[tuple[Any, ...], Path]]:
     """Every certifying stage meta of `(node_key, step)` in the workspace, each with the
     ordering token the selection policy ranks by: the canonical `(date, seq)` of the stage
@@ -1121,9 +1122,13 @@ def _stage_meta_candidates(
     (issue #284). A pipeline directory directly under `<safe>/` — the pre-R4-a layout — is
     never a candidate: nothing here lists `<safe>/` itself, and a target id cannot be spelled
     as a store id (`target_profile.is_target_id`). `target_id` None answers no candidate for
-    a pipeline phase; the resolver refuses that case by name before asking."""
+    a pipeline phase; the resolver refuses that case by name before asking.
+
+    `meta_name` asks for another file of the stage directory than its certifying meta, in the
+    same order: a Validate run's `trial_meta.json`, which a failed run writes too (issue #816
+    W-4a, `Conductor._repair_demand`)."""
     safe = _node_key_to_safe(node_key)
-    meta_name = CERTIFYING_META_FILENAME_BY_STEP[step]
+    meta_name = meta_name or CERTIFYING_META_FILENAME_BY_STEP[step]
     out: list[tuple[tuple[Any, ...], Path]] = []
     if step in TARGET_FREE_STEPS:
         root = repo_root / "workspace" / ("interface" if step == "compile" else "ir") / safe

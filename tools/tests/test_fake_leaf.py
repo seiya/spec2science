@@ -460,27 +460,36 @@ class FakeLeafTests(unittest.TestCase):
         self.assertNotIn(f"[fake leaf] {NODE_KEY} generate.generate", out)
 
     def test_a_minor_finding_repairs_the_source_and_reviews_it_again(self) -> None:
-        """In `dev`, whose other reopens of an earlier phase end the run."""
+        """In `dev`, whose other reopens of an earlier phase end the run. The reviewed source
+        is not revoked (issue #816 W-4a): its review's record asks for the repair, and the
+        repair names it as its parent."""
         code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("minor")]})
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves, [
             "test_contract.generate", "test_contract.verify", "generate.generate",
             "source_review.verify", "generate.generate", "source_review.verify"])
-        self.assertEqual([m["verification_status"]
-                          for m in self._metas("review/*/review_meta.json")], ["fail", "pass"])
+        reviews = self._metas("review/*/review_meta.json")
+        self.assertEqual([m["verification_status"] for m in reviews], ["fail", "pass"])
+        self.assertIn("1. the sign of the v term is reversed", reviews[0]["last_fail_reason"])
         first, second = self._metas("source/*/source_meta.json")
         self.assertEqual((first["verification_status"], second["verification_status"]),
-                         ("revoked", "pass"))
-        self.assertIn("1. the sign of the v term is reversed", first["last_fail_reason"])
+                         ("pass", "pass"))
+        self.assertEqual([m["source"] for m in reviews],
+                         [first["output_hash"], second["output_hash"]])
+        self.assertEqual(second["repair_of"]["source_id"], first["source_id"])
+        self.assertEqual(second["repair_of"]["output_hash"], first["output_hash"])
+        self.assertIn("/review/", second["repair_of"]["record"])
 
-    def test_a_major_finding_ends_the_run_and_revokes_the_source(self) -> None:
+    def test_a_major_finding_ends_the_run_and_its_record_asks_the_repair(self) -> None:
         code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("major")]})
         self.assertNotEqual(code, 0)
         self.assertEqual(leaves[-1], "source_review.verify")
         self.assertIn("dev_verify_major", out)
         (source,) = self._metas("source/*/source_meta.json")
-        self.assertEqual(source["verification_status"], "revoked")
-        self.assertIn("1. the sign of the v term is reversed", source["last_fail_reason"])
+        self.assertEqual(source["verification_status"], "pass")
+        (review,) = self._metas("review/*/review_meta.json")
+        self.assertIn("1. the sign of the v term is reversed", review["last_fail_reason"])
+        self.assertEqual(review["source"], source["output_hash"])
         self.assertEqual(self._metas("binary/*/binary_meta.json"), [])
         # A resume repairs the source with the finding; nothing puts the rejected one to a
         # second reviewer.
@@ -489,10 +498,12 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
         (repair,) = self._repairs()
         self.assertIn("1. the sign of the v term is reversed", repair["repair_findings"])
+        _parent, repaired = self._metas("source/*/source_meta.json")
+        self.assertEqual(repaired["repair_of"]["source_id"], source["source_id"])
 
     def test_a_resume_repairs_the_finding_that_stopped_the_run(self) -> None:
         """A `minor` and then a `major`: the resume carries the second, not the first, which
-        the revocation of the first source still names."""
+        the review of the first source still names."""
         other = _fail("major").replace("the sign of the v term is reversed", "the factor is doubled")
         code, _, out = self._run("build", reviews={NODE_KEY: [_fail("minor"), other]})
         self.assertNotEqual(code, 0)
@@ -577,17 +588,22 @@ class FakeLeafTests(unittest.TestCase):
     def test_a_source_that_fails_an_admitted_test_fails_validate(self) -> None:
         """Row (b): the test is admitted and published, and the source does not meet it (here
         the predicate states the opposite sign, so the correct source fails): `Validate` judges
-        it as any other test of the contract."""
+        it as any other test of the contract. Its failure asks for a repair of the source
+        (issue #816 W-4a), which fails the same way until the budget of repairs is spent."""
         wrong = _review_test("maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))")
         code, leaves, out = self._run("validate", reviews={NODE_KEY: [_tested(wrong)]})
         self.assertNotEqual(code, 0, out[-8000:])
         self.assertIn("source_review.confirm", leaves)
+        self.assertIn("retry_budget_exhausted", out)
+        self.assertEqual(leaves.count("generate.generate"), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
         self._revision()
-        verdict = json.loads(self._one(
-            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
-                encoding="utf-8"))
-        status = {t["test_id"]: t["status"] for t in verdict["per_test"]}
-        self.assertEqual(status["review_hv_source_sign_pass"], "fail")
+        verdicts = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(
+                f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))]
+        self.assertEqual(len(verdicts), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
+        for verdict in verdicts:
+            status = {t["test_id"]: t["status"] for t in verdict["per_test"]}
+            self.assertEqual(status["review_hv_source_sign_pass"], "fail")
 
     def test_a_refused_test_is_revised_and_then_admitted(self) -> None:
         """Row (c): the test reviewer refuses, the reviewer's warm turn carries the reason, and
