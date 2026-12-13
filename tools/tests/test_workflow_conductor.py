@@ -2104,6 +2104,20 @@ class RepairDemandTest(unittest.TestCase):
         self._review(2, "fail", tests="t2", reason="still doubled")
         self.assertEqual(self._demand().findings, "still doubled")  # type: ignore[union-attr]
 
+    def test_a_run_whose_record_was_not_finished_is_no_answer(self) -> None:
+        """Round 2 (V6, M5): a driver that died after `verdict.json` and before the failed run's
+        `trial_meta.json` was rewritten leaves the run's earlier `pass` status beside a failed
+        verdict. That record is no answer: it neither asks for a repair nor answers an older
+        failure (and with no `validate_meta.json` it certifies nothing; Validate runs again)."""
+        node = f"{self.refs.pipeline_ref}/runs/run_20260101_002/{self.refs.safe}"
+        self._write(f"{node}/trial_meta.json",
+                    {"status": "pass", "source": self.S, "contract": self.C})
+        self._write(f"{node}/verdict.json", {"self_verdict": "fail",
+                                             "failure_class": "physics_fail", "per_test": []})
+        self.assertIsNone(self._demand())
+        self._run(1, "physics_fail")
+        self.assertEqual(self._demand().findings, "notice of run 1")  # type: ignore[union-attr]
+
     def test_a_review_asking_nothing_lets_the_run_answer(self) -> None:
         self._review(1, "pass")
         self._run(1, "physics_fail")
@@ -2190,6 +2204,32 @@ class GenerateTurnTest(unittest.TestCase):
                 self.assertEqual(c._repair_of["component/spec_x@0.1.0"]["feedback_sha256"],
                                  hashlib.sha256(b"").hexdigest() if strategy == "restart"
                                  else "0")
+
+    def test_a_repair_stands_beside_its_parent_and_reuses_its_producer(self) -> None:
+        """Round 2 (V12, M26/M27): the repair adopts the ids the certification selected, so its
+        fresh source id is minted in the parent's pipeline, and the parent's producer is the
+        one a later reuse within the phase resumes."""
+        c = self._conductor(chain=0)
+        adopted: list = []
+        c._adopt_certified_refs = (  # type: ignore[method-assign]
+            lambda refs, phase, cert: adopted.append((phase, cert["source_id"])))
+        with redirect_stdout(io.StringIO()):
+            c._generate_turn(self._refs(), None)
+        self.assertEqual(adopted, [("generate", "src_parent")])
+        self.assertEqual(c._producer_arid.get("generate"), "GEN")
+
+    def test_a_fresh_turn_drops_an_earlier_repair_s_provenance(self) -> None:
+        """Round 2 (V12, M31): a turn that is no retry of a repair drops the provenance an
+        earlier repair of the node left. In prod a later cross-phase reopen (a new interface)
+        makes Generate run fresh in the same run; a provenance left over would make that
+        source name the earlier repair's parent and count it against the budget."""
+        c = self._conductor(chain=None)
+        c.cert_fn = lambda phase: {"certified": False, "reason": "derivation_key_mismatch"}
+        c._repair_of["component/spec_x@0.1.0"] = {"source_id": "src_old"}
+        with redirect_stdout(io.StringIO()):
+            cert, repair, stop = c._generate_turn(self._refs(), None)
+        self.assertEqual((cert["certified"], repair, stop), (False, None, None))
+        self.assertNotIn("component/spec_x@0.1.0", c._repair_of)
 
     def test_a_demand_at_the_end_of_the_budget_stops_before_a_launch(self) -> None:
         c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE)
@@ -4362,6 +4402,25 @@ class ConductRoutingTest(unittest.TestCase):
             self.assertEqual(launches[1]["repair_strategy"], "reuse")
             self.assertEqual(launches[1]["repair_findings"], self._FOLD_353)
             self.assertEqual(launches[1]["repair_reason"], "repair_demand")
+
+    def test_a_diagnostician_s_restart_travels_with_the_route_to_generate(self) -> None:
+        """Round 2 (V12, M29): in prod the diagnostician routes a `major` review to Generate
+        with `restart`; the route carries it into Generate's turn, so the repair discards the
+        producer's context rather than reusing it, though the record's grade alone would
+        leave it warm."""
+        with tempfile.TemporaryDirectory() as tmp:
+            c, refs = self._escalating_conductor(
+                tmp, "prod", "source_review", "verify",
+                wc.classify_verify_severity("major", "prod"),
+                wc.RouteDecision("retry", target_phase="generate", repair_strategy="restart",
+                                 severity="major", reason="start the source over"),
+                {"review_meta.json": {"last_fail_reason": "the review's own words"}})
+            self._demand_after_review(c, self._FOLD_353)
+            self.assertEqual(c.conduct(refs, "source_review"), "pass")
+            launches = self._producer_launches(c, "generate")
+            self.assertEqual(len(launches), 2)
+            self.assertEqual((launches[1]["repair_strategy"],
+                              launches[1]["repair_target_agent_run_id"]), ("restart", "none"))
 
     def _demand_after_review(self, c: _FakeConductor, findings: str,
                              severity: str = "major") -> list:
