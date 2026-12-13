@@ -2265,6 +2265,29 @@ class FailedTestNoticeTest(unittest.TestCase):
         self.assertNotIn("t_good", notice)
         self.assertNotIn("spec §4", notice)
 
+    def test_a_case_is_shown_with_what_it_is_evaluated_from(self) -> None:
+        """Round 2 (V7): a failed case is shown with its `initial_state`, `restart` and
+        `derived` beside its `inputs`, a predicate with the `bind` that defines the names in its
+        `expr`, and an evaluation error with the contract's right-hand side, which its record
+        does not carry."""
+        ir = {"case": {"test_case_set": [{
+                  "case_id": "a", "inputs": {"n": 3}, "initial_state": {"h": "1 + x"},
+                  "restart": {"step": 2}, "derived": {"ia": "inputs.n"}}]},
+              "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                  {"test_id": "t", "quantity": "q", "expr": "log2(e_c / e_f)", "op": "ge",
+                   "value": 3.5, "bind": {"e_c": "maxabs(final.h)"}}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t", "fail", {"quantity": "q", "expr": "log2(e_c / e_f)", "op": "ge",
+                                     "satisfied": False, "evaluated": [
+                                         {"case": "a", "satisfied": False,
+                                          "error": "e_f is zero"}]})]}
+        self.assertEqual(wc._failed_test_notice(ir, doc).splitlines()[1:], [
+            "- test t",
+            '  case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; restart {"step": 2}; '
+            'derived {"ia": "inputs.n"}',
+            '    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
+            'where {"e_c": "maxabs(final.h)"}'])
+
     def test_every_failed_test_and_case_survives_inputs_over_the_cap(self) -> None:
         """Round 1 (U1): a case's `inputs` can be megabytes (a SCALE case is 1.65 MB), and a
         cut of the joined notice's tail dropped the tests and cases it named first. The notice
