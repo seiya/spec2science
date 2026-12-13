@@ -689,6 +689,23 @@ class FakeLeafTests(unittest.TestCase):
         trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
         self.assertEqual({t["contract"] for t in trial}, {meta["output_hash"]})
 
+    def test_a_repair_revoked_by_its_run_is_resumed_as_the_same_repair(self) -> None:
+        """Round 2 (V3): a source fails a test; its repair crashes at run time, which revokes
+        it (with no findings) and stops the run. A `--resume` re-attempts the same repair: the
+        source it writes names the first source as its parent, so the chain is one repair
+        long, as the crashed repair's was — the real resolver's answer carries the revoked
+        source's `repair_of`."""
+        code, _, out = self._run("validate",
+                                 bundles={NODE_KEY: ["bundle_sign.json", "bundle_crash.json"]})
+        self.assertNotEqual(code, 0)
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        first, crashed, resumed = self._sources()
+        self.assertEqual(crashed["verification_status"], "revoked")
+        for repair in (crashed, resumed):
+            self.assertEqual(repair["repair_of"]["source_id"], first["source_id"])
+        self.assertEqual(self._chain(resumed["source_id"]), 1)
+
     def test_a_repair_returning_the_same_bytes_is_reviewed_again(self) -> None:
         """Round 2 (V2): a forced review of a certified source fails and stops the run; the next
         run repairs it, and the repair returns the same bytes, so the review's key is the one

@@ -17024,18 +17024,19 @@ class Conductor:
                 continue
             cert = self.check_phase_certified(refs.node_key, phase)
             findings = cert.get("last_fail_reason")
-            if not (cert.get("revoked") and isinstance(findings, str) and findings.strip()):
+            findings = findings if isinstance(findings, str) else ""
+            # A revoked repair (its Build or its run failed) is re-attempted as the same
+            # repair, as a gate retry is (issue #816 W-4a, rounds 1 U3 and 2 V3): the new
+            # source names the revoked one's parent, so a resume neither adds to the chain nor
+            # resets it. The resolver reads the parent off the revoked source's meta, and a
+            # revocation that recorded no findings (a runtime error's) seeds it too.
+            parent = cert.get("revocation_repair_of") if phase == "generate" else None
+            if not (cert.get("revoked") and (findings.strip() or isinstance(parent, dict))):
                 continue
-            meta_ref = self._certified_meta_ref(phase, cert, refs.node_key)
-            producer = self._completed_producer_arid(refs.node_key, phase, meta_ref)
-            if phase == "generate" and meta_ref:
-                # A revoked repair (its Build or its run failed) is re-attempted as the same
-                # repair, as a gate retry is (issue #816 W-4a, round 1 U3): the new source names
-                # the revoked one's parent, so a resume neither adds to the chain nor resets it.
-                parent = _read_json(self.repo_root / meta_ref)
-                parent = parent.get("repair_of") if isinstance(parent, dict) else None
-                if isinstance(parent, dict):
-                    self._repair_of[refs.node_key] = dict(parent)
+            if isinstance(parent, dict):
+                self._repair_of[refs.node_key] = dict(parent)
+            producer = self._completed_producer_arid(
+                refs.node_key, phase, self._certified_meta_ref(phase, cert, refs.node_key))
             # The G5 grade travels ON the revocation, and the same policy applies to it here
             # as to a live escalate directive: `critical` discards the producer's context
             # (`restart`), everything else reuses it. Hardcoding `major` here would re-enter a
@@ -17067,7 +17068,7 @@ class Conductor:
                 "repair_target_agent_run_id": (producer or "none") if strategy == "reuse"
                                               else "none",
                 "repair_reason": "revoked_artifact_resume",
-                "repair_findings": findings.strip(),
+                **({"repair_findings": findings.strip()} if findings.strip() else {}),
             }
             self.emit("revoked_repair_seeded", node_key=refs.node_key, phase=phase,
                       producer=producer or "none", severity=severity, strategy=strategy)

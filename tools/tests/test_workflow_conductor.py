@@ -2346,33 +2346,34 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
                          (self._refs().node_key, "generate", "child-7"))
 
     def test_a_revoked_repair_is_seeded_as_the_same_repair(self) -> None:
-        """Round 1 (U3): a repair S' that Build or its run revoked is re-attempted on a resume
-        as the same repair of the same parent, as a gate retry is: the seed carries the
-        `repair_of` S' names, and Generate's turn runs the payload as an in-phase retry, so
-        the new source's chain is S''s and a resume neither adds to the budget nor resets
-        it. A revoked source that is no repair seeds no provenance."""
-        import tempfile
+        """Rounds 1 (U3) and 2 (V3): a repair S' that Build or its run revoked is re-attempted
+        on a resume as the same repair of the same parent, as a gate retry is: the resolver
+        reads the `repair_of` S' names off its meta (`revocation_repair_of`), the seed carries
+        it — with findings, and without them, as a runtime error's revocation records none —
+        and Generate's turn runs the payload as an in-phase retry, so the new source's chain is
+        S''s and a resume neither adds to the budget nor resets it. A revoked source that is
+        no repair seeds no provenance, and without findings no repair at all."""
         parent = {"source_id": "src_0", "pipeline_id": "x_20260101_001",
                   "output_hash": "h0", "record": "rec", "feedback_sha256": "f0"}
-        for label, meta in (("repair", {"repair_of": parent}), ("first source", {})):
-            with self.subTest(source=label), tempfile.TemporaryDirectory() as td:
-                c = _FakeConductor(repo_root=Path(td), orchestration_id="orch_x",
-                                   orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"),
-                                   env={})
-                c.calls = []
-                c.cert_fn = (lambda phase: dict(self._REVOKED_GENERATE) if phase == "generate"
-                             else {"certified": False})
-                src = (Path(td) / self._REVOKED_GENERATE["pipeline_ref"] / "source"
-                       / self._REVOKED_GENERATE["source_id"])
-                src.mkdir(parents=True)
-                (src / "source_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        rows = (("repair", parent, "  x  "), ("repair, no findings", parent, None),
+                ("first source", None, "  x  "), ("first source, no findings", None, None))
+        for label, repair_of, findings in rows:
+            with self.subTest(source=label):
+                answer = {**self._REVOKED_GENERATE, "revocation_repair_of": repair_of,
+                          "last_fail_reason": findings}
+                c = self._conductor(lambda phase, a=answer:
+                                    dict(a) if phase == "generate" else {"certified": False})
                 refs = self._refs()
                 with redirect_stdout(io.StringIO()), patch.object(
                         _FakeConductor, "_completed_producer_arid", return_value="child-7"):
                     seeded = c._seed_repairs_from_revocations(refs, ["generate"])
+                    if not seeded:
+                        self.assertEqual((repair_of, findings), (None, None))
+                        continue
                     cert, repair, stop = c._generate_turn(refs, seeded["generate"])
                 self.assertIsNone(stop)
-                if meta:
+                self.assertEqual("repair_findings" in seeded["generate"], findings is not None)
+                if repair_of:
                     self.assertEqual(c._repair_of[refs.node_key], parent)
                     self.assertEqual((cert, repair), ({"certified": False}, seeded["generate"]))
                 else:
