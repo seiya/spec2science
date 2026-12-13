@@ -1957,10 +1957,12 @@ class RepairDemandTest(unittest.TestCase):
                                     orchestration_agent_run_id="O", llm_config=_cfg("claude"),
                                     env={}, workflow_mode="dev")
         self.c._contract_identity = lambda refs: self.C  # type: ignore[method-assign]
-        cases = patch.object(wc_runtime, "_contract_cases_digest",
-                             lambda *a, **kw: self.CASES)
-        cases.start()
-        self.addCleanup(cases.stop)
+        # The source_review key's members a review of the selected source would bind now: the
+        # contract's cases and the spec documents stand for every member but the source.
+        self.review_inputs = {"source": self.S, "bundle": "b", "cases": self.CASES,
+                              "spec": {"tests": "t1"}}
+        self.c._phase_derivation = (  # type: ignore[method-assign]
+            lambda refs, phase: {"derivation_inputs": dict(self.review_inputs)})
         self.refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
                                 spec_path="spec/component/spec_x", ir_id="ir_20260101_001",
                                 pipeline_id=self.PIPE, source_id="src_20260101_001")
@@ -1980,11 +1982,15 @@ class RepairDemandTest(unittest.TestCase):
         self._write(f"{self.refs.source_dir(sid)}/source_meta.json", meta)
 
     def _review(self, seq: int, status: str, *, source: str | None = None,
-                cases: str | None = None, reason: str = "the sign is reversed") -> None:
+                cases: str | None = None, tests: str = "t1",
+                reason: str = "the sign is reversed") -> None:
+        inputs = {"source": source or self.S, "bundle": "b", "cases": cases or self.CASES,
+                  "spec": {"tests": tests}}
         self._write(f"{self.refs.pipeline_ref}/review/rev_20260101_{seq:03d}/review_meta.json",
                     {"verification_status": status, "issue_severity": "minor",
                      "last_fail_reason": reason if status == "fail" else None,
-                     "source": source or self.S, "cases": cases or self.CASES})
+                     "source": source or self.S,
+                     "review_inputs": wc._review_inputs_digest(inputs)})
 
     def _run(self, seq: int, fclass: str, *, source: str | None = None,
              contract: str | None = None, predicate_error: str | None = None,
@@ -2064,8 +2070,8 @@ class RepairDemandTest(unittest.TestCase):
         self.assertIsNone(self._demand())
 
     def test_a_review_answers_on_its_cases_whatever_else_the_contract_changed(self) -> None:
-        # The review names the contract's `cases` alone: a run under another contract is no
-        # answer, the review still is.
+        # The review names its key's members (the contract's `cases`, not the whole contract):
+        # a run under another contract is no answer, the review still is.
         self._review(1, "fail", reason="the hu term is doubled")
         self.c._contract_identity = lambda refs: self.OTHER_C  # type: ignore[method-assign]
         demand = self._demand()
@@ -2085,6 +2091,18 @@ class RepairDemandTest(unittest.TestCase):
         assert demand is not None
         self.assertEqual((demand.findings, demand.severity), ("the hu term is doubled", "minor"))
         self.assertIn("/review/", demand.record)
+
+    def test_a_review_answers_only_under_the_inputs_it_judged(self) -> None:
+        """Round 2 (V4): a review's record names every member of its key but the source; an
+        operator's edit of `tests.md` (cases unchanged) is another pair, so the old `fail`
+        asks for no repair under the new inputs, and the record of the inputs it judged
+        still does."""
+        self._review(1, "fail", reason="the hu term is doubled")
+        self.assertIsNotNone(self._demand())
+        self.review_inputs["spec"] = {"tests": "t2"}
+        self.assertIsNone(self._demand())
+        self._review(2, "fail", tests="t2", reason="still doubled")
+        self.assertEqual(self._demand().findings, "still doubled")  # type: ignore[union-attr]
 
     def test_a_review_asking_nothing_lets_the_run_answer(self) -> None:
         self._review(1, "pass")

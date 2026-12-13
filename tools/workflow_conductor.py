@@ -495,6 +495,15 @@ _NOTICE_CASE_LEVELS: tuple[tuple[int, int], ...] = ((400, 3), (100, 1), (0, 1))
 _NOTICE_REASON_MAX_CHARS = 300
 
 
+def _review_inputs_digest(inputs: Mapping[str, Any]) -> str:
+    """The digest of a `source_review` key's members other than the source it reviews (`source`,
+    and `bundle`, the source's own file): what a review's record names beside the source
+    (issue #816 W-4a, round 2 V4)."""
+    rest = {k: v for k, v in inputs.items() if k not in ("source", "bundle")}
+    return "sha256:" + hashlib.sha256(json.dumps(
+        rest, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     """The `[execute fail: verdict]` notice of a `self_verdict=fail` run, which the host builds
     from the contract and the verdict and a Generate repair is handed (issue #816 W-4a).
@@ -8787,28 +8796,18 @@ class Conductor:
             json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def _review_identity(self, refs: NodeRefs) -> dict[str, str]:
-        """The pair a source review judged (issue #816 W-4a): `source`, the output hash of the
-        source at `refs`, and the member of the `source_review` key that holds the contract at
-        `refs.ir_ref` — `cases` on the default shape (a change to another test's predicates
-        leaves a review standing, W-3), `ir` on the harness shape. Empty when either is not
-        certified (a review driven without its chain): such a record names no pair and asks for
-        no repair, as `_run_identity`'s."""
-        from tools.orchestration_runtime import (
-            DerivationInputsUnresolvable,
-            _certified_output_hash,
-            _contract_cases_digest,
-            _is_harness_node,
-        )
-        try:
-            source = _certified_output_hash(
-                self.repo_root, self.repo_root / refs.source_dir() / "source_meta.json",
-                what=f"{refs.node_key} generate")
-            if _is_harness_node(refs.node_key):
-                return {"source": source, "ir": self._contract_identity(refs)}
-            return {"source": source,
-                    "cases": _contract_cases_digest(self.repo_root, refs.ir_ref, refs.node_key)}
-        except DerivationInputsUnresolvable:
+        """What a source review judged (issue #816 W-4a): `source`, the output hash of the source
+        its key bound, and `review_inputs`, the digest of every other member of that key
+        (`_review_inputs_digest`: the contract's `cases` — `ir` on the harness shape —, the
+        `spec` documents, the target, the closure), so a later change to any of them is another
+        pair, as a run's contract is (round 2 V4). Empty when no derivation is recorded (a
+        review driven without its chain): such a record names no pair and asks for no
+        repair, as `_run_identity`'s."""
+        record = self._phase_derivations.get((refs.node_key, "source_review"))
+        inputs = record.get("derivation_inputs") if isinstance(record, dict) else None
+        if not isinstance(inputs, dict) or not isinstance(inputs.get("source"), str):
             return {}
+        return {"source": inputs["source"], "review_inputs": _review_inputs_digest(inputs)}
 
     def _run_identity(self, refs: NodeRefs) -> dict[str, str]:
         """`{source, contract}` of the Validate key this attempt runs under: the `source` and
@@ -17096,8 +17095,6 @@ class Conductor:
         is no answer, and neither creates a demand nor answers one."""
         from tools.orchestration_runtime import (
             DerivationInputsUnresolvable,
-            _contract_cases_digest,
-            _is_harness_node,
             _stage_meta_candidates,
         )
         node_key = refs.node_key
@@ -17108,8 +17105,13 @@ class Conductor:
             return None
         try:
             contract = self._contract_identity(refs)
-            member = (("ir", contract) if _is_harness_node(node_key) else
-                      ("cases", _contract_cases_digest(self.repo_root, refs.ir_ref, node_key)))
+            # The review key's members over the selected source, as its review would bind them.
+            pipeline_ref = str(cert.get("pipeline_ref") or "")
+            reviewed = replace(
+                refs, pipeline_id=pipeline_ref.rsplit("/", 1)[-1] or refs.pipeline_id,
+                source_id=cert.get("source_id") or refs.source_id)
+            member = ("review_inputs", _review_inputs_digest(self._phase_derivation(
+                reviewed, "source_review")["derivation_inputs"]))
         except DerivationInputsUnresolvable:
             return None
         target_id = self.target.target_id
