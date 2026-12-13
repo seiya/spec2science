@@ -1052,7 +1052,7 @@ class DerivationSelection:
     __slots__ = ("binary_id", "derivation_inputs", "derivation_key", "interface_id",
                  "interface_ref", "ir_id", "ir_ref", "last_fail_reason", "meta_path",
                  "node_key", "ok", "output_hash", "pipeline_ref", "reason",
-                 "review_ref", "revocation_repair_strategy",
+                 "review_ref", "revocation_repair_of", "revocation_repair_strategy",
                  "revocation_severity", "revoked", "run_id", "source_id", "step")
 
     def __init__(self, node_key: str, step: str) -> None:
@@ -1077,6 +1077,9 @@ class DerivationSelection:
         self.last_fail_reason: str | None = None
         self.revocation_severity: str | None = None
         self.revocation_repair_strategy: str | None = None
+        #: The `repair_of` of a revoked source (issue #816 W-4a): a resume re-attempts that
+        #: repair, so the budget is not reset by the revocation.
+        self.revocation_repair_of: dict[str, Any] | None = None
 
     def inherit(self, upstream: DerivationSelection) -> None:
         """Take every id `upstream` resolved; an id it left unresolved keeps the one an earlier
@@ -1102,11 +1105,13 @@ class DerivationSelection:
             "revoked": self.revoked, "last_fail_reason": self.last_fail_reason,
             "revocation_severity": self.revocation_severity,
             "revocation_repair_strategy": self.revocation_repair_strategy,
+            "revocation_repair_of": self.revocation_repair_of,
         }
 
 
 def _stage_meta_candidates(
     repo_root: Path, node_key: str, step: str, target_id: str | None = None,
+    meta_name: str | None = None,
 ) -> list[tuple[tuple[Any, ...], Path]]:
     """Every certifying stage meta of `(node_key, step)` in the workspace, each with the
     ordering token the selection policy ranks by: the canonical `(date, seq)` of the stage
@@ -1121,9 +1126,13 @@ def _stage_meta_candidates(
     (issue #284). A pipeline directory directly under `<safe>/` — the pre-R4-a layout — is
     never a candidate: nothing here lists `<safe>/` itself, and a target id cannot be spelled
     as a store id (`target_profile.is_target_id`). `target_id` None answers no candidate for
-    a pipeline phase; the resolver refuses that case by name before asking."""
+    a pipeline phase; the resolver refuses that case by name before asking.
+
+    `meta_name` asks for another file of the stage directory than its certifying meta, in the
+    same order: a Validate run's `trial_meta.json`, which a failed run writes too (issue #816
+    W-4a, `Conductor._repair_demand`)."""
     safe = _node_key_to_safe(node_key)
-    meta_name = CERTIFYING_META_FILENAME_BY_STEP[step]
+    meta_name = meta_name or CERTIFYING_META_FILENAME_BY_STEP[step]
     out: list[tuple[tuple[Any, ...], Path]] = []
     if step in TARGET_FREE_STEPS:
         root = repo_root / "workspace" / ("interface" if step == "compile" else "ir") / safe
@@ -1470,6 +1479,10 @@ class DerivationResolver:
             sel.last_fail_reason = detail.get("last_fail_reason")
             sel.revocation_severity = detail.get("revocation_severity")
             sel.revocation_repair_strategy = detail.get("revocation_repair_strategy")
+            if sel.revoked and step_token == "generate":
+                doc = _read_json_or_none(detail["meta_path"])
+                parent = doc.get("repair_of") if isinstance(doc, dict) else None
+                sel.revocation_repair_of = parent if isinstance(parent, dict) else None
             return
         assert latest is not None  # `candidates` was non-empty
         if not keyed:
@@ -3711,6 +3724,7 @@ def check_phase_certified(
         "last_fail_reason": detail.get("last_fail_reason"),
         "revocation_severity": detail.get("revocation_severity"),
         "revocation_repair_strategy": detail.get("revocation_repair_strategy"),
+        "revocation_repair_of": detail.get("revocation_repair_of"),
         "phase_state": current_state,
         "cross_target": cross_target,
     }

@@ -1645,8 +1645,10 @@ class PureRenderTests(unittest.TestCase):
         # how the resume then runs per grade. READ: still routing; nothing assigned.
         # (W-3): the model reviewer is seeded the IR too, so the clause naming the one reviewer
         # that can name it says "whose review takes the IR as a reference". READ: same.
+        # (W-4a): the review's `fail` revokes nothing, its record asks for the repair a resume
+        # runs, per grade as before. READ: still routing; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #ed7f3a40f74f"),
+         " #eff29e47d11c"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
@@ -1714,12 +1716,18 @@ class PureRenderTests(unittest.TestCase):
          "names an input (§Severity  #10ed2edd7ce2"),
         ("docs/workflow/phases/phase_02_source_review.md: - Tests still refused after the last "
          "revision (§Tests a revi #c4c05bbac6b3"),
-        ("docs/workflow/phases/phase_02_source_review.md: - A valid `fail` verdict of "
-         "any severity also revokes the so #6deba11789f9"),
+        # Issue #816 W-4a: the bullet that said a `fail` of any severity revokes the source now
+        # says a verdict revokes nothing and its record asks for the repair, a `critical` one
+        # discarding the producer's context. READ: it states what the conductor does with a
+        # value the rubric chose; nothing assigned.
+        ("docs/workflow/phases/phase_02_source_review.md: - A valid verdict revokes nothing "
+         "([issue #816](https://gith #beab43e68128"),
         ("docs/workflow/phases/phase_02_source_review.md: - `critical`: `dev` terminalizes "
          "(`dev_verify_critical`); `p #913286f6038a"),
+        # Issue #816 W-4a: the `minor` bullet says the repair is counted on its record's chain,
+        # not in the run. READ: it states what the conductor does; nothing assigned.
         ("docs/workflow/phases/phase_02_source_review.md: - `minor`: `Generate` runs again, "
-         "with the verdict's finding #0fb47c69f8d1"),
+         "with the verdict's finding #e90d626e769f"),
         # The two verifier `SKILL`s' routing lines stood here until Z4 (issue #171). Both files
         # are deleted with the agentic leaf: no leaf reads a `SKILL`, so the lines are not
         # on a leaf-read surface any more and there is nothing left to allowlist.

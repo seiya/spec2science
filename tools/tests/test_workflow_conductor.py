@@ -9,6 +9,7 @@ assembled. The decision-table tests pin the deterministic failure routing.
 from __future__ import annotations
 
 import atexit
+import dataclasses
 import errno
 import glob
 import hashlib
@@ -30,7 +31,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
 import pytest
@@ -831,16 +832,12 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
                 c._read_repair_findings(refs, "validate_execute_post_execute_violation",
                                         "validate"),
                 "missing required_raw_variables: a1")
-            # `structural_violation` DOES carry an excerpt since issue #177: dev routes it to
-            # Generate, and `_execute_inproc` writes the failing predicates into the same
-            # `trial_meta.json#failure_excerpt` on its verdict-fail branch. The `_ir`-suffixed
-            # variant does not — it is the IR-rooted one Generate cannot fix — and neither do
-            # the cold-restart or physics reasons.
-            self.assertEqual(
-                c._read_repair_findings(refs, "validate_execute_structural_violation",
-                                        "validate"),
-                "missing required_raw_variables: a1")
+            # A failed test (`physics_fail`, `structural_violation`) carries none here: its run's
+            # record carries it, read at Generate's turn (`_repair_demand`, issue #816 W-4a).
+            # Neither does the `_ir`-suffixed variant — the IR-rooted one Generate cannot fix —
+            # nor the cold restart.
             for reason in ("validate_execute_fail", "validate_execute_physics_fail",
+                           "validate_execute_structural_violation",
                            "validate_execute_structural_violation_ir"):
                 self.assertIsNone(c._read_repair_findings(refs, reason, "validate"), reason)
 
@@ -1618,6 +1615,32 @@ class RevokeAndResetTest(unittest.TestCase):
         self.assertEqual([(e["certified_by"], e["attempt_id"]) for e in standing],
                          [("src_006", "src_007")])
 
+    def test_a_demanded_repair_whose_attempt_failed_leaves_its_parent_standing(self) -> None:
+        """Issue #816 W-4a, departure 5 (round 1 U4a): a repair a record demands runs over its
+        parent, which stays certified, as a forced attempt runs over the standing output. When
+        the repair's gate or Build fails, its revocation resolves no meta of its own and the
+        parent still certifies Generate: that is the same third reading, not a lost decision,
+        while the node's repair provenance is held (`_repair_of`). Without it the run would stop
+        with `RevocationNotLandedError` on every repair attempt that fails before its source
+        certifies."""
+        for demanded in (True, False):
+            with self.subTest(demanded=demanded):
+                c = self._conductor(self._STANDING)
+                if demanded:
+                    c._repair_of[self._NK] = {"source_id": "src_006"}
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    if demanded:
+                        c.revoke_and_reset(self._NK, "generate", "t1", "r",
+                                           attempt_id="src_007")
+                    else:
+                        with self.assertRaises(wc.RevocationNotLandedError):
+                            c.revoke_and_reset(self._NK, "generate", "t1", "r",
+                                               attempt_id="src_007")
+                standing = [e for e in self._events(buf)
+                            if e["event"] == "revoke_artifact_forced_standing"]
+                self.assertEqual(len(standing), 1 if demanded else 0)
+
     def test_a_forced_phase_still_certified_by_its_own_attempt_is_a_lost_revocation(
             self) -> None:
         """The #177 guard survives `--rederive`: the forced attempt DID certify under its own
@@ -1909,6 +1932,578 @@ class RevocationNotLandedTerminalTest(unittest.TestCase):
 
 
 
+class RepairDemandTest(unittest.TestCase):
+    """`_repair_demand` (issue #816 W-4a): Generate's turn reads the records of the selected
+    source S under the current contract C, and the latest that names the pair decides. The
+    rows build the records on disk the way the conductor writes them; the contract's identity
+    is fixed (`_contract_identity`, `_contract_cases_digest`), its derivation being their
+    own subject."""
+
+    S, OTHER_S = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+    C, OTHER_C = "sha256:" + "c" * 64, "sha256:" + "d" * 64
+    CASES, OTHER_CASES = "sha256:" + "e" * 64, "sha256:" + "f" * 64
+    PIPE = "spec-x_20260101_001"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        self.c = _TargetedConductor(repo_root=self.repo, orchestration_id="o",
+                                    orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                    env={}, workflow_mode="dev")
+        self.c._contract_identity = lambda refs: self.C  # type: ignore[method-assign]
+        # The source_review key's members a review of the selected source would bind now: the
+        # contract's cases and the spec documents stand for every member but the source.
+        self.review_inputs = {"source": self.S, "bundle": "b", "cases": self.CASES,
+                              "spec": {"tests": "t1"}}
+        self.c._phase_derivation = (  # type: ignore[method-assign]
+            lambda refs, phase: {"derivation_inputs": dict(self.review_inputs)})
+        self.refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                                spec_path="spec/component/spec_x", ir_id="ir_20260101_001",
+                                pipeline_id=self.PIPE, source_id="src_20260101_001")
+        self.cert = {"certified": True, "output_hash": self.S,
+                     "pipeline_ref": self.refs.pipeline_ref, "source_id": "src_20260101_001"}
+        self._source("src_20260101_001")
+
+    def _write(self, rel: str, doc: dict) -> None:
+        path = self.repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+
+    def _source(self, sid: str, parent: str | None = None) -> None:
+        meta: dict = {"source_id": sid, "verification_status": "pass"}
+        if parent:
+            meta["repair_of"] = {"source_id": parent, "pipeline_id": self.PIPE}
+        self._write(f"{self.refs.source_dir(sid)}/source_meta.json", meta)
+
+    def _review(self, seq: int, status: str, *, source: str | None = None,
+                cases: str | None = None, tests: str = "t1",
+                reason: str = "the sign is reversed") -> None:
+        inputs = {"source": source or self.S, "bundle": "b", "cases": cases or self.CASES,
+                  "spec": {"tests": tests}}
+        self._write(f"{self.refs.pipeline_ref}/review/rev_20260101_{seq:03d}/review_meta.json",
+                    {"verification_status": status, "issue_severity": "minor",
+                     "last_fail_reason": reason if status == "fail" else None,
+                     "source": source or self.S,
+                     "review_inputs": wc._review_inputs_digest(inputs)})
+
+    def _run(self, seq: int, fclass: str, *, source: str | None = None,
+             contract: str | None = None, predicate_error: str | None = None,
+             identity: bool = True) -> None:
+        node = f"{self.refs.pipeline_ref}/runs/run_20260101_{seq:03d}/{self.refs.safe}"
+        meta = {"status": "pass" if fclass == "pass" else "fail",
+                "failure_excerpt": f"notice of run {seq}"}
+        if identity:
+            meta.update(source=source or self.S, contract=contract or self.C)
+        self._write(f"{node}/trial_meta.json", meta)
+        verdict = {"self_verdict": "pass" if fclass == "pass" else "fail",
+                   "failure_class": fclass, "per_test": []}
+        if predicate_error:
+            verdict["predicate_error"] = predicate_error
+        self._write(f"{node}/verdict.json", verdict)
+
+    def _demand(self) -> wc.RepairDemand | None:
+        return self.c._repair_demand(self.refs, dict(self.cert))
+
+    def test_a_failed_run_of_the_pair_asks_for_a_repair(self) -> None:
+        self._run(1, "physics_fail")
+        demand = self._demand()
+        assert demand is not None
+        self.assertEqual((demand.findings, demand.severity, demand.chain),
+                         ("notice of run 1", "major", 0))
+        self.assertEqual(demand.repair_of, {
+            "source_id": "src_20260101_001", "pipeline_id": self.PIPE, "output_hash": self.S,
+            "record": f"{self.refs.pipeline_ref}/runs/run_20260101_001",
+            "feedback_sha256": hashlib.sha256(b"notice of run 1").hexdigest()})
+
+    def test_a_record_of_another_pair_is_ignored(self) -> None:
+        self._run(1, "physics_fail", source=self.OTHER_S)
+        self._run(2, "physics_fail", contract=self.OTHER_C)
+        self._review(1, "fail", source=self.OTHER_S)
+        self._review(2, "fail", cases=self.OTHER_CASES)
+        self.assertIsNone(self._demand())
+
+    def test_the_latest_pass_answers_an_older_fail(self) -> None:
+        """The latest record in the resolver's order decides, whatever order the directory
+        listing returns them in (round 1 U4c): each answer is asked with the candidates listed
+        oldest first and newest first, so a "first match" reading is wrong in one of them."""
+        real = wc_runtime._stage_meta_candidates
+
+        def demand_in_both_orders() -> wc.RepairDemand | None:
+            answers = []
+            for newest_first in (False, True):
+                def listed(*a, _r=newest_first, **kw):  # type: ignore[no-untyped-def]
+                    return sorted(real(*a, **kw), key=lambda item: item[0], reverse=_r)
+                with patch.object(wc_runtime, "_stage_meta_candidates", listed):
+                    answers.append(self._demand())
+            self.assertEqual(answers[0], answers[1])
+            return answers[0]
+
+        self._run(1, "structural_violation")
+        self._run(2, "physics_fail")
+        self._run(3, "pass")
+        self.assertIsNone(demand_in_both_orders())
+        self._run(4, "physics_fail")
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "notice of run 4")
+        self._review(1, "fail")
+        self._review(2, "pass")
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "notice of run 4")
+        self._review(3, "fail", reason="the newest review")
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "the newest review")
+
+    def test_a_record_that_is_no_test_failure_is_no_answer(self) -> None:
+        # An environment's or the IR's failure, and a record from before W-4a (no pair), create
+        # no demand and answer none.
+        self._run(1, "physics_fail")
+        self._run(2, "runtime_error")
+        self._run(3, "structural_violation", predicate_error="PredicateError: x")
+        self.assertEqual(self._demand().findings, "notice of run 1")  # type: ignore[union-attr]
+        self._run(1, "physics_fail", identity=False)
+        self.assertIsNone(self._demand())
+
+    def test_a_review_answers_on_its_cases_whatever_else_the_contract_changed(self) -> None:
+        # The review names its key's members (the contract's `cases`, not the whole contract):
+        # a run under another contract is no answer, the review still is.
+        self._review(1, "fail", reason="the hu term is doubled")
+        self.c._contract_identity = lambda refs: self.OTHER_C  # type: ignore[method-assign]
+        demand = self._demand()
+        assert demand is not None
+        self.assertEqual((demand.findings, demand.severity), ("the hu term is doubled", "minor"))
+        self.assertTrue(demand.record.endswith("/review/rev_20260101_001"), demand.record)
+
+    def test_a_failed_review_is_read_before_a_failed_run(self) -> None:
+        """Departure 4 (round 1 U4d): with a failed review and a failed run of the same source
+        both on record, the review's findings are the repair's, and its grade — the review
+        judges the source against the specification, which a repair of the run's cases alone
+        would leave standing; the run asks again once the review passes."""
+        self._run(1, "physics_fail")
+        self._review(1, "fail", reason="the hu term is doubled")
+        self._run(2, "physics_fail")
+        demand = self._demand()
+        assert demand is not None
+        self.assertEqual((demand.findings, demand.severity), ("the hu term is doubled", "minor"))
+        self.assertIn("/review/", demand.record)
+
+    def test_a_review_answers_only_under_the_inputs_it_judged(self) -> None:
+        """Round 2 (V4): a review's record names every member of its key but the source; an
+        operator's edit of `tests.md` (cases unchanged) is another pair, so the old `fail`
+        asks for no repair under the new inputs, and the record of the inputs it judged
+        still does."""
+        self._review(1, "fail", reason="the hu term is doubled")
+        self.assertIsNotNone(self._demand())
+        self.review_inputs["spec"] = {"tests": "t2"}
+        self.assertIsNone(self._demand())
+        self._review(2, "fail", tests="t2", reason="still doubled")
+        self.assertEqual(self._demand().findings, "still doubled")  # type: ignore[union-attr]
+
+    def test_a_run_whose_record_was_not_finished_is_no_answer(self) -> None:
+        """Round 2 (V6, M5): a driver that died after `verdict.json` and before the failed run's
+        `trial_meta.json` was rewritten leaves the run's earlier `pass` status beside a failed
+        verdict. That record is no answer: it neither asks for a repair nor answers an older
+        failure (and with no `validate_meta.json` it certifies nothing; Validate runs again)."""
+        node = f"{self.refs.pipeline_ref}/runs/run_20260101_002/{self.refs.safe}"
+        self._write(f"{node}/trial_meta.json",
+                    {"status": "pass", "source": self.S, "contract": self.C})
+        self._write(f"{node}/verdict.json", {"self_verdict": "fail",
+                                             "failure_class": "physics_fail", "per_test": []})
+        self.assertIsNone(self._demand())
+        self._run(1, "physics_fail")
+        self.assertEqual(self._demand().findings, "notice of run 1")  # type: ignore[union-attr]
+
+    def test_a_review_record_names_the_contract_a_revision_re_pointed(self) -> None:
+        """Round 3: a review that publishes a revision of the contract re-points `refs.ir_ref`
+        before its record is written, and its stamp holds the revised contract. The record
+        names the inputs over the refs as they stand then, not those bound at phase start,
+        so a failed review under its own revision still asks for its repair."""
+        self.c._phase_derivations[(self.refs.node_key, "source_review")] = {
+            "derivation_inputs": {**self.review_inputs, "cases": self.OTHER_CASES}}
+        self.assertEqual(self.c._review_identity(self.refs), {
+            "source": self.S, "review_inputs": wc._review_inputs_digest(self.review_inputs)})
+
+    def test_a_review_asking_nothing_lets_the_run_answer(self) -> None:
+        self._review(1, "pass")
+        self._run(1, "physics_fail")
+        self.assertEqual(self._demand().findings, "notice of run 1")  # type: ignore[union-attr]
+
+    def test_the_chain_counts_the_repairs_ending_at_the_source(self) -> None:
+        self._source("src_20260101_002", parent="src_20260101_001")
+        self._source("src_20260101_003", parent="src_20260101_002")
+        self.cert["source_id"] = "src_20260101_003"
+        self._run(1, "physics_fail")
+        self.assertEqual(self._demand().chain, 2)  # type: ignore[union-attr]
+        # A parent whose meta is gone ends the chain; a loop is counted once.
+        self._source("src_20260101_001", parent="src_20260101_003")
+        self.assertEqual(self._demand().chain, 3)  # type: ignore[union-attr]
+
+    def test_an_uncertified_source_has_no_demand(self) -> None:
+        self._run(1, "physics_fail")
+        self.cert["certified"] = False
+        self.assertIsNone(self._demand())
+
+
+class GenerateTurnTest(unittest.TestCase):
+    """`_generate_turn` (issue #816 W-4a): a demand turns a certified source into a repair,
+    the budget of repairs is the chain's length, and a route that finds nothing stops."""
+
+    def _conductor(self, chain: int | None, severity: str = "major") -> _FakeConductor:
+        c = _FakeConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
+                           orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
+        c.calls = []
+        c.cert_fn = lambda phase: {"certified": True, "output_hash": "sha256:" + "a" * 64,
+                                   "pipeline_ref": "workspace/pipelines/p",
+                                   "source_id": "src_parent"}
+        c._adopt_certified_refs = lambda refs, phase, cert: None  # type: ignore[method-assign]
+        c._completed_producer_arid = lambda *a: "GEN"  # type: ignore[method-assign]
+        c._producer_arid = {}
+        repair_of = {"source_id": "src_parent", "pipeline_id": "p", "output_hash": "x",
+                     "record": "workspace/pipelines/p/runs/run_1", "feedback_sha256": "0"}
+        c._repair_demand = (  # type: ignore[method-assign]
+            lambda refs, cert=None: None if chain is None else wc.RepairDemand(
+                record=repair_of["record"], findings="notice", severity=severity,
+                repair_of=repair_of, chain=chain))
+        return c
+
+    def _refs(self) -> wc.NodeRefs:
+        return wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                           spec_path="spec/component/spec_x", ir_id="x_1_001",
+                           pipeline_id="x_1_001")
+
+    def test_a_demand_runs_a_repair_carrying_the_record(self) -> None:
+        c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE - 1)
+        cert, repair, stop = c._generate_turn(self._refs(), None)
+        self.assertIsNone(stop)
+        self.assertFalse(cert["certified"])
+        self.assertEqual(repair, {"issue_severity": "major", "repair_strategy": "reuse",
+                                  "repair_target_agent_run_id": "GEN",
+                                  "repair_reason": "repair_demand", "repair_findings": "notice"})
+        self.assertEqual(c._repair_of["component/spec_x@0.1.0"]["source_id"], "src_parent")
+        # Its in-phase retry (a gate failure) is the same repair, asked nothing again.
+        again = {"repair_strategy": "reuse", "repair_findings": "[syntax] x"}
+        cert, repair, stop = c._generate_turn(self._refs(), again)
+        self.assertEqual((cert, repair, stop), ({"certified": False}, again, None))
+
+    def test_a_critical_record_forces_a_cold_restart(self) -> None:
+        """Round 1 (U4b): a `critical` review grades the producer's context untrustworthy, so
+        its repair discards it (G5's forced `restart`, no reuse target) whatever the route
+        that brought it here asked; a `major` keeps the route's strategy."""
+        rows = (("critical", None, "restart", "none"),
+                ("critical", {wc.REPAIR_DEMAND_ROUTE: "source_review",
+                              "repair_strategy": "reuse"}, "restart", "none"),
+                ("major", None, "reuse", "GEN"),
+                ("major", {wc.REPAIR_DEMAND_ROUTE: "source_review",
+                           "repair_strategy": "restart"}, "restart", "none"))
+        for severity, route, strategy, target in rows:
+            with self.subTest(severity=severity, route=route):
+                c = self._conductor(chain=0, severity=severity)
+                with redirect_stdout(io.StringIO()):
+                    _cert, repair, stop = c._generate_turn(self._refs(), route)
+                self.assertIsNone(stop)
+                assert repair is not None
+                self.assertEqual((repair["issue_severity"], repair["repair_strategy"],
+                                  repair["repair_target_agent_run_id"]),
+                                 (severity, strategy, target))
+                # The digest is of what the launch is told (U7): a restart is told no findings.
+                self.assertEqual(c._repair_of["component/spec_x@0.1.0"]["feedback_sha256"],
+                                 hashlib.sha256(b"").hexdigest() if strategy == "restart"
+                                 else "0")
+
+    def test_a_repair_stands_beside_its_parent_and_reuses_its_producer(self) -> None:
+        """Round 2 (V12, M26/M27): the repair adopts the ids the certification selected, so its
+        fresh source id is minted in the parent's pipeline, and the parent's producer is the
+        one a later reuse within the phase resumes."""
+        c = self._conductor(chain=0)
+        adopted: list = []
+        c._adopt_certified_refs = (  # type: ignore[method-assign]
+            lambda refs, phase, cert: adopted.append((phase, cert["source_id"])))
+        with redirect_stdout(io.StringIO()):
+            c._generate_turn(self._refs(), None)
+        self.assertEqual(adopted, [("generate", "src_parent")])
+        self.assertEqual(c._producer_arid.get("generate"), "GEN")
+
+    def test_a_fresh_turn_drops_an_earlier_repair_s_provenance(self) -> None:
+        """Round 2 (V12, M31): a turn that is no retry of a repair drops the provenance an
+        earlier repair of the node left. In prod a later cross-phase reopen (a new interface)
+        makes Generate run fresh in the same run; a provenance left over would make that
+        source name the earlier repair's parent and count it against the budget."""
+        c = self._conductor(chain=None)
+        c.cert_fn = lambda phase: {"certified": False, "reason": "derivation_key_mismatch"}
+        c._repair_of["component/spec_x@0.1.0"] = {"source_id": "src_old"}
+        with redirect_stdout(io.StringIO()):
+            cert, repair, stop = c._generate_turn(self._refs(), None)
+        self.assertEqual((cert["certified"], repair, stop), (False, None, None))
+        self.assertNotIn("component/spec_x@0.1.0", c._repair_of)
+
+    def test_a_demand_at_the_end_of_the_budget_stops_before_a_launch(self) -> None:
+        c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE)
+        _cert, _repair, stop = c._generate_turn(self._refs(), None)
+        assert stop is not None
+        self.assertEqual(stop.decision.action, "fail_closed")
+        self.assertTrue(stop.decision.reason.startswith("retry_budget_exhausted: "),
+                        stop.decision.reason)
+        self.assertNotIn("component/spec_x@0.1.0", c._repair_of)
+
+    def test_no_demand_skips_a_certified_source_and_a_route_to_it_stops(self) -> None:
+        c = self._conductor(chain=None)
+        cert, repair, stop = c._generate_turn(self._refs(), None)
+        self.assertEqual((cert["certified"], repair, stop), (True, None, None))
+        _cert, _repair, stop = c._generate_turn(
+            self._refs(), {wc.REPAIR_DEMAND_ROUTE: "validate"})
+        assert stop is not None
+        self.assertTrue(stop.decision.reason.startswith("repair_demand_absent: "),
+                        stop.decision.reason)
+
+    def test_a_record_route_through_conduct_stops_when_no_demand_is_found(self) -> None:
+        """Round 4 (X6): `conduct` marks the route a failed test sends back to Generate
+        (`REPAIR_DEMAND_ROUTE`), and Generate's turn, finding no failed record of the selected
+        source, stops the run. Without the mark the turn skips the certified source and the
+        failing judge runs again, with nothing to bound it."""
+        c = self._conductor(chain=None)
+        c._revoke_and_reset_or_terminalize = (  # type: ignore[method-assign]
+            lambda *a, **k: False)
+        c._read_repair_findings = lambda *a, **k: None  # type: ignore[method-assign]
+        judged: list[str] = []
+
+        def run_phase(refs, phase, repair=None):  # type: ignore[no-untyped-def]
+            if phase == "generate":
+                _cert, _repair, stop = c._generate_turn(refs, repair)
+                return stop or wc.PhaseOutcome(phase=phase, status="pass")
+            if phase == "validate":
+                judged.append(phase)
+                if len(judged) > 2:
+                    raise AssertionError("the failing run was judged again")
+                return wc.PhaseOutcome(
+                    phase=phase, status="fail", failed_substeps=["child-v"],
+                    decision=wc.RouteDecision(
+                        "retry", target_phase="generate", repair_strategy="reuse",
+                        reason=f"{wc.VALIDATE_EXECUTE_REASON_PREFIX}physics_fail"))
+            return wc.PhaseOutcome(phase=phase, status="pass")
+
+        c.run_phase = run_phase  # type: ignore[method-assign]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(c.conduct(self._refs(), "validate"), "fail_closed")
+        self.assertEqual(judged, ["validate"])
+        ss = [cap for sub, cap in c.calls if sub == "set-status"][-1]
+        self.assertTrue(ss["--reason-detail"].startswith("repair_demand_absent: the validate "),
+                        ss["--reason-detail"])
+
+    def test_the_budget_s_stop_carries_its_reason_code(self) -> None:
+        """Round 1 (U5): the recorded `reason_detail` (cut at 200 characters) names the source
+        and the record's id whole, and the `repair_budget_exhausted` event the record's path,
+        however long the path is."""
+        c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE)
+        record = ("workspace/pipelines/" + "dynamics_x" * 16 + "/fortran_cpu/"
+                  "dynamics-x_20261129_002/runs/run_20261130_001")
+        self.assertGreater(len(record), wc._PHASE_REASON_DETAIL_MAX_CHARS)
+        demand = c._repair_demand(self._refs())
+        c._repair_demand = (  # type: ignore[method-assign]
+            lambda refs, cert=None: dataclasses.replace(
+                demand, record=record, repair_of={**demand.repair_of, "record": record}))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(c.conduct(self._refs(), "generate"), "fail_closed")
+        ss = [cap for sub, cap in c.calls if sub == "set-status"][-1]
+        self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
+        self.assertEqual(ss["--reason-detail"], (
+            f"retry_budget_exhausted: generate exceeded {wc.MAX_ATTEMPTS_PER_PHASE} repairs of "
+            "src_parent, asked by run_20261130_001"))
+        (event,) = [e for e in (json.loads(line) for line in buf.getvalue().splitlines()
+                                if line.strip()) if e.get("event") == "repair_budget_exhausted"]
+        self.assertEqual(event["record"], record)
+
+
+class FailedTestNoticeTest(unittest.TestCase):
+    """`_failed_test_notice` (issue #816 W-4a): what a repair is told of a failed run."""
+
+    IR: ClassVar[dict] = {
+        "case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3}},
+                                   {"case_id": "b", "inputs": {"n": 4}}]},
+        "io_contract": {"tests": [{"test_id": "t_bad", "clause": "spec §3"},
+                                  {"test_id": "t_good", "clause": "spec §4"}]}}
+
+    @staticmethod
+    def _test(test_id: str, status: str, *records: dict) -> dict:
+        return {"test_id": test_id, "status": status, "basis": {"predicates": list(records)}}
+
+    def test_only_the_failed_tests_cases_and_predicates_are_named(self) -> None:
+        bad = {"quantity": "q", "expr": "max(final.h)", "op": "le", "satisfied": False,
+               "evaluated": [{"case": "a", "value": 2.0, "rhs": 1.0, "satisfied": True},
+                             {"case": "b", "value": 5.0, "rhs": 1.0, "satisfied": False}]}
+        good = {"quantity": "p", "expr": "final.g", "op": "eq", "satisfied": True,
+                "evaluated": [{"case": "a", "value": 1, "rhs": 1, "satisfied": True}]}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t_bad", "fail", bad, good),
+            self._test("t_good", "pass", good)]}
+        notice = wc._failed_test_notice(self.IR, doc)
+        self.assertEqual(notice.splitlines()[1:], [
+            "- test t_bad (clause: spec §3)",
+            '  case b: inputs {"n": 4}',
+            "    q: max(final.h) le 1.0; actual 5.0"])
+        self.assertNotIn("t_good", notice)
+        self.assertNotIn("spec §4", notice)
+
+    def test_a_case_is_shown_with_what_it_is_evaluated_from(self) -> None:
+        """Round 2 (V7): a failed case is shown with its `initial_state`, `restart` and
+        `derived` beside its `inputs`, a predicate with the `bind` that defines the names in its
+        `expr`, and an evaluation error with the contract's right-hand side, which its record
+        does not carry."""
+        ir = {"case": {"test_case_set": [{
+                  "case_id": "a", "inputs": {"n": 3}, "initial_state": {"h": "1 + x"},
+                  "restart": {"step": 2}, "derived": {"ia": "inputs.n"}}]},
+              "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                  {"test_id": "t", "quantity": "q", "expr": "log2(e_c / e_f)", "op": "ge",
+                   "value": 3.5, "bind": {"e_c": "maxabs(final.h)"}}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t", "fail", {"quantity": "q", "expr": "log2(e_c / e_f)", "op": "ge",
+                                     "satisfied": False, "evaluated": [
+                                         {"case": "a", "satisfied": False,
+                                          "error": "e_f is zero"}]})]}
+        self.assertEqual(wc._failed_test_notice(ir, doc).splitlines()[1:], [
+            "- test t",
+            ('  case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; restart {"step": 2}; '
+             'derived {"ia": "inputs.n"}'),
+            ('    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
+             'where {"e_c": "maxabs(final.h)"}')])
+
+    def test_a_per_case_threshold_is_shown_for_its_own_case_alone(self) -> None:
+        """Round 4 (X4): a record that carries no `rhs` for a case is shown the contract's
+        value, and a `{per_case: ...}` value lists every case's threshold; the notice shows the
+        failed case's own entry and no other case's."""
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3}},
+                                         {"case_id": "b", "inputs": {"n": 4}}]},
+              "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                  {"test_id": "t", "quantity": "q", "expr": "maxabs(final.h)", "op": "le",
+                   "value": {"per_case": {"a": 0.125, "b": 0.0625}}}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t", "fail", {"quantity": "q", "expr": "maxabs(final.h)", "op": "le",
+                                     "satisfied": False, "evaluated": [
+                                         {"case": "b", "satisfied": False,
+                                          "error": "h is not finite"}]})]}
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertIn("    q: maxabs(final.h) le 0.0625; not valued: h is not finite",
+                      notice.splitlines())
+        self.assertNotIn("0.125", notice)
+
+    def test_a_test_s_cases_and_every_failed_test_id_are_bounded_to_the_cap(self) -> None:
+        """Round 2 (V8): (a) one failed test over 17 cases (the corpus's largest case set) with
+        280-character reasons rendered 8001 characters at the last level; its cases are now
+        cut with a count. (b) Six such tests (the shape of a real record that lost a test's id
+        whose line would fit): every failed test keeps its id line, the first keep a case, and
+        the rest of the cases are counted."""
+        cases = [f"c{i:02d}" for i in range(17)]
+        ir = {"case": {"test_case_set": [{"case_id": c, "inputs": {"n": 1}} for c in cases]},
+              "io_contract": {"tests": []}}
+        why = "the state at the boundary is not finite " + "x" * 240
+
+        def test(test_id: str) -> dict:
+            return self._test(test_id, "fail", {
+                "quantity": "q", "expr": "maxabs(final.h)", "op": "le", "value": 1.0,
+                "satisfied": False, "evaluated": [{"case": c, "satisfied": False,
+                                                   "reason": why} for c in cases]})
+        for n_tests in (1, 6):
+            with self.subTest(failed_tests=n_tests):
+                ids = [f"l3_cross_channel_mirror_pairs_{i}" for i in range(n_tests)]
+                doc = {"self_verdict": "fail", "failure_class": "physics_fail",
+                       "per_test": [test(t) for t in ids]}
+                # Each case's predicate line alone is over 280 characters: the cases of one
+                # test are over the cap before anything is cut.
+                self.assertGreater(len(cases) * len(why), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                notice = wc._failed_test_notice(ir, doc)
+                self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                lines = notice.splitlines()
+                for t in ids:
+                    self.assertIn(f"- test {t}", lines)
+                self.assertTrue(any(line.startswith("  case c00: inputs ") for line in lines))
+                self.assertTrue(any("more failed case(s) of this test" in line
+                                    or "failed case(s), not shown" in line for line in lines))
+                self.assertFalse(any("more failed test(s)" in line for line in lines))
+
+    def test_a_bind_over_the_cap_is_bounded_and_the_case_survives(self) -> None:
+        """Round 3 (W2): a real predicate's `bind` runs to 51,837 characters (a SCALE Project
+        time-step node). It is bounded like a case's members, so the notice fits and still
+        names the test, the case and the predicate with its value."""
+        bind = {f"v{i:03d}": "0.5*(" + " + ".join(f"x{i}_{j}" for j in range(60)) + ")"
+                for i in range(120)}
+        self.assertGreater(len(json.dumps(bind)), 50_000)
+        ir = {"case": {"test_case_set": [{"case_id": "rk", "inputs": {"n": 1}}]},
+              "io_contract": {"tests": [{"test_id": "t_rk"}], "predicates": [
+                  {"test_id": "t_rk", "quantity": "momz", "expr": "maxabs(final.m - v000)",
+                   "op": "le", "value": 0.0, "bind": bind}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t_rk", "fail", {"quantity": "momz", "expr": "maxabs(final.m - v000)",
+                                        "op": "le", "satisfied": False, "evaluated": [
+                                            {"case": "rk", "value": 1.0, "rhs": 0.0,
+                                             "satisfied": False}]})]}
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        lines = notice.splitlines()
+        self.assertEqual(lines[1:3], ["- test t_rk", '  case rk: inputs {"n": 1}'])
+        self.assertTrue(lines[3].startswith(
+            "    momz: maxabs(final.m - v000) le 0.0; actual 1.0; where "), lines[3])
+
+    def test_failed_tests_whose_id_lines_alone_exceed_the_cap_are_counted(self) -> None:
+        """Round 3 (W3), V8's last tier: with more failed tests than their id lines fit, the
+        first are named and the rest counted, and the notice keeps the cap."""
+        ids = [f"l2_a_long_test_identifier_of_the_contract_{i:03d}" for i in range(150)]
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 1}}]},
+              "io_contract": {"tests": []}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test(t, "fail", {"quantity": "q", "expr": "e", "op": "le", "satisfied": False,
+                                   "evaluated": [{"case": "a", "value": 2, "rhs": 1,
+                                                  "satisfied": False}]}) for t in ids]}
+        self.assertGreater(sum(len(f"- test {t}") + 1 for t in ids),
+                           wc._EXECUTE_EXCERPT_MAX_CHARS)
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        lines = notice.splitlines()
+        named = [line for line in lines if line.startswith("- test ")]
+        self.assertEqual(named, [f"- test {t}" for t in ids[:len(named)]])
+        self.assertEqual(lines[-1], f"- ... {len(ids) - len(named)} more failed test(s), not "
+                                    "shown: the notice is at its size cap")
+
+    def test_every_failed_test_and_case_survives_inputs_over_the_cap(self) -> None:
+        """Round 1 (U1): a case's `inputs` can be megabytes (a SCALE case is 1.65 MB), and a
+        cut of the joined notice's tail dropped the tests and cases it named first. The notice
+        bounds each case instead: every failed test's id and clause and each failed case's id,
+        with a predicate and its value, are in it, and the whole fits the cap — with inputs
+        over the cap, and with more failed lines than the line cap."""
+        big = {"field": [50000.0] * 2000}
+        cases = [{"case_id": f"c{i}", "inputs": big} for i in range(20)]
+        tests = [{"test_id": f"t{i}", "clause": f"spec §{i}"} for i in range(20)]
+        ir = {"case": {"test_case_set": cases}, "io_contract": {"tests": tests}}
+        probe = json.dumps(big, sort_keys=True)
+        self.assertGreater(len(probe), wc._EXECUTE_EXCERPT_MAX_CHARS)
+
+        def record(i: int) -> dict:
+            return {"quantity": f"q{i}", "expr": f"max(final.h{i})", "op": "le",
+                    "satisfied": False,
+                    "evaluated": [{"case": f"c{i}", "value": 5.0, "rhs": 1.0,
+                                   "satisfied": False},
+                                  {"case": f"c{(i + 1) % 20}", "value": 6.0, "rhs": 1.0,
+                                   "satisfied": False}]}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail",
+               "per_test": [self._test(f"t{i}", "fail", record(i)) for i in range(20)]}
+        for n_tests in (1, 12):
+            with self.subTest(failed_tests=n_tests):
+                notice = wc._failed_test_notice(
+                    ir, {**doc, "per_test": doc["per_test"][:n_tests]})
+                self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                self.assertTrue(notice.startswith(wc._VERDICT_FAIL_MARKER), notice[:80])
+                lines = notice.splitlines()
+                for i in range(n_tests):
+                    self.assertIn(f"- test t{i} (clause: spec §{i})", lines)
+                    for c in (i, (i + 1) % 20):
+                        self.assertTrue(any(line.startswith(f"  case c{c}: inputs ")
+                                            for line in lines), (i, c))
+                    self.assertIn(f"    q{i}: max(final.h{i}) le 1.0; actual 5.0", lines)
+                if n_tests > 1:
+                    self.assertGreater(len(lines), wc._EXECUTE_EXCERPT_MAX_LINES)
+                else:  # room for some of each case's inputs
+                    self.assertIn('{"field": [50000.0, ', notice)
+
+
 class SeedRepairsFromRevocationsTest(unittest.TestCase):
     """`_seed_repairs_from_revocations` is the whole of what a resume carries forward about a
     prior run's rejection — the `resume_directive` it replaced is gone. If it seeds nothing,
@@ -1965,6 +2560,57 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
         self.assertEqual(len(seeds), 1)
         self.assertEqual((seeds[0]["node_key"], seeds[0]["phase"], seeds[0]["producer"]),
                          (self._refs().node_key, "generate", "child-7"))
+
+    def test_a_revoked_repair_is_seeded_as_the_same_repair(self) -> None:
+        """Rounds 1 (U3) and 2 (V3): a repair S' that Build or its run revoked is re-attempted
+        on a resume as the same repair of the same parent, as a gate retry is: the resolver
+        reads the `repair_of` S' names off its meta (`revocation_repair_of`), the seed carries
+        it — with findings, and without them, as a runtime error's revocation records none —
+        and Generate's turn runs the payload as an in-phase retry, so the new source's chain is
+        S''s and a resume neither adds to the budget nor resets it. A revoked source that is
+        no repair seeds no provenance, and without findings no repair at all."""
+        parent = {"source_id": "src_0", "pipeline_id": "x_20260101_001",
+                  "output_hash": "h0", "record": "rec", "feedback_sha256": "f0"}
+        rows = (("repair", parent, "  x  "), ("repair, no findings", parent, None),
+                ("first source", None, "  x  "), ("first source, no findings", None, None))
+        for label, repair_of, findings in rows:
+            with self.subTest(source=label):
+                answer = {**self._REVOKED_GENERATE, "revocation_repair_of": repair_of,
+                          "last_fail_reason": findings}
+                c = self._conductor(lambda phase, a=answer:
+                                    dict(a) if phase == "generate" else {"certified": False})
+                refs = self._refs()
+                with redirect_stdout(io.StringIO()), patch.object(
+                        _FakeConductor, "_completed_producer_arid", return_value="child-7"):
+                    seeded = c._seed_repairs_from_revocations(refs, ["generate"])
+                    if not seeded:
+                        self.assertEqual((repair_of, findings), (None, None))
+                        continue
+                    cert, repair, stop = c._generate_turn(refs, seeded["generate"])
+                self.assertIsNone(stop)
+                self.assertEqual("repair_findings" in seeded["generate"], findings is not None)
+                if repair_of:
+                    self.assertEqual(c._repair_of[refs.node_key], parent)
+                    self.assertEqual((cert, repair), ({"certified": False}, seeded["generate"]))
+                else:
+                    self.assertNotIn(refs.node_key, c._repair_of)
+
+    def test_the_seed_reads_certification_unrecorded(self) -> None:
+        """Round 2 (V9): the seed only reads the revocation; asking it recorded logged a
+        certified Generate `skipped_certified` before its turn stopped on the budget."""
+        c = self._conductor(lambda phase: {"certified": True})
+        asked: list[tuple[str, bool]] = []
+        real = c.check_phase_certified
+
+        def check(node_key, phase, *, record=True):  # type: ignore[no-untyped-def]
+            asked.append((phase, record))
+            return real(node_key, phase, record=record)
+
+        c.check_phase_certified = check  # type: ignore[method-assign]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(c._seed_repairs_from_revocations(
+                self._refs(), ["test_contract", "generate"]), {})
+        self.assertEqual(asked, [("test_contract", False), ("generate", False)])
 
     def test_a_multi_line_verify_fold_is_seeded_whole(self) -> None:
         """The SEED step of issue #347's cross-run `--resume` path: given a revocation whose
@@ -2365,7 +3011,13 @@ class CompileClaimTest(unittest.TestCase):
             self.assertEqual(c.conduct(self._refs(), "validate"), "pass")
         flags = [(a[a.index("--step") + 1], "--no-record" in a) for a in asked]
         self.assertEqual(flags[-2:], [("test_contract", True), ("validate", True)])
-        self.assertFalse(any(unrecorded for _phase, unrecorded in flags[:-2]))
+        # Generate's turn asks unrecorded first, for the demand it may run on (issue #816
+        # W-4a), and again recorded when it skips; here it is not certified and runs. The
+        # review's and the validation's turns ask unrecorded too, for a newer failed record
+        # (round 2 V2), and again recorded when they skip; so does the revocation seed, which
+        # only reads (round 2 V9).
+        self.assertEqual([phase for phase, unrecorded in flags[:-2] if unrecorded],
+                         ["test_contract", "generate", "generate", "source_review", "validate"])
 
     def test_a_run_short_of_generate_is_not_asked(self) -> None:
         c = self._conductor()
@@ -2956,7 +3608,7 @@ class ConductHappyPathTest(unittest.TestCase):
         # compile's artifacts are already certified -> run_phase short-circuits. Cold or
         # resumed makes no difference: the predicate reads the artifacts, not a ledger.
         c.check_phase_certified = (  # type: ignore[method-assign]
-            lambda node_key, phase: {"certified": True, "ir_ref": "workspace/ir/x/ir_1"}
+            lambda node_key, phase, **_kw: {"certified": True, "ir_ref": "workspace/ir/x/ir_1"}
             if phase == "test_contract" else {"certified": phase == "compile"}
         )
         c._completed_producer_arid = lambda nk, ph, ref: ""  # type: ignore[method-assign]
@@ -3810,7 +4462,9 @@ class ConductRoutingTest(unittest.TestCase):
                 state["fails"] += 1
                 for name, meta in metas.items():
                     d = Path(tmp) / {"review_meta.json": refs.review_ref,
-                                     "ir_meta.json": refs.ir_ref}.get(name, refs.source_dir())
+                                     "ir_meta.json": refs.ir_ref,
+                                     "binary_meta.json": refs.binary_dir()}.get(
+                                         name, refs.source_dir())
                     d.mkdir(parents=True, exist_ok=True)
                     (d / name).write_text(json.dumps(meta), encoding="utf-8")
                 return "fail"
@@ -3828,27 +4482,83 @@ class ConductRoutingTest(unittest.TestCase):
                 and cap.get("--request-json", {}).get("step") == phase
                 and cap["--request-json"].get("substep") == "generate"]
 
-    def test_escalated_source_review_reopen_of_generate_selects_findings_by_the_host_reason(self) -> None:
-        # prod verify major escalates; the diagnostician's reason is free text no prefix
-        # matches. The repair and the revocation still carry the verify fold, whole.
+    def test_escalated_source_review_route_to_generate_is_carried_by_its_record(self) -> None:
+        # prod verify major escalates; the diagnostician routes to Generate with free text no
+        # prefix matches. Nothing is revoked (issue #816 W-4a): Generate's turn reads the
+        # review's own record (`_repair_demand`), and the repair carries what that record
+        # holds, whatever the directive spelled.
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
                 tmp, "prod", "source_review", "verify",
                 wc.classify_verify_severity("major", "prod"),
                 wc.RouteDecision("retry", target_phase="generate", repair_strategy="reuse",
                                  severity="major", reason="quoted helper lacks JSON escaping"),
-                {"review_meta.json": {"last_fail_reason": self._FOLD_353}})
+                {"review_meta.json": {"last_fail_reason": "the review's own words"}})
+            self._demand_after_review(c, self._FOLD_353)
             self.assertEqual(c.conduct(refs, "source_review"), "pass")
-            revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
-            self.assertEqual([r["--step"] for r in revokes], ["generate"])
-            self.assertEqual(revokes[0]["--last-fail-reason"], self._FOLD_353)
-            # The directive's reason keeps its other uses: it is what the revocation records.
-            self.assertEqual(revokes[0]["--reason"], "quoted helper lacks JSON escaping")
+            self.assertEqual([cap for s, cap in c.calls if s == "revoke-artifact"], [])
             launches = self._producer_launches(c, "generate")
             self.assertEqual(len(launches), 2)
             self.assertNotIn("repair_findings", launches[0])
             self.assertEqual(launches[1]["repair_strategy"], "reuse")
             self.assertEqual(launches[1]["repair_findings"], self._FOLD_353)
+            self.assertEqual(launches[1]["repair_reason"], "repair_demand")
+
+    def test_a_diagnostician_s_restart_travels_with_the_route_to_generate(self) -> None:
+        """Round 2 (V12, M29): in prod the diagnostician routes a `major` review to Generate
+        with `restart`; the route carries it into Generate's turn, so the repair discards the
+        producer's context rather than reusing it, though the record's grade alone would
+        leave it warm."""
+        with tempfile.TemporaryDirectory() as tmp:
+            c, refs = self._escalating_conductor(
+                tmp, "prod", "source_review", "verify",
+                wc.classify_verify_severity("major", "prod"),
+                wc.RouteDecision("retry", target_phase="generate", repair_strategy="restart",
+                                 severity="major", reason="start the source over"),
+                {"review_meta.json": {"last_fail_reason": "the review's own words"}})
+            self._demand_after_review(c, self._FOLD_353)
+            self.assertEqual(c.conduct(refs, "source_review"), "pass")
+            launches = self._producer_launches(c, "generate")
+            self.assertEqual(len(launches), 2)
+            self.assertEqual((launches[1]["repair_strategy"],
+                              launches[1]["repair_target_agent_run_id"]), ("restart", "none"))
+
+    def _demand_after_review(self, c: _FakeConductor, findings: str,
+                             severity: str = "major") -> list:
+        """Generate answers certified once the source review has failed, and its records ask
+        for a repair carrying `findings` (`_repair_demand`, faked: the real one reads
+        certified records this fixture does not carry). Returns the refs each ask was made
+        with."""
+        asked: list = []
+        failed = {"review": False}
+        status = c.status_fn
+
+        def status_fn(phase, substep, n):  # type: ignore[no-untyped-def]
+            answer = status(phase, substep, n)
+            failed["review"] |= phase == "source_review" and answer == "fail"
+            return answer
+
+        def cert(phase):  # type: ignore[no-untyped-def]
+            if phase == "generate" and failed["review"]:
+                return {"certified": True, "output_hash": "sha256:" + "a" * 64,
+                        "source_id": "src_parent", "pipeline_ref": "workspace/pipelines/p"}
+            return {"certified": False, "reason": "ir_not_reserved"}
+
+        def demand(refs, cert=None):  # type: ignore[no-untyped-def]
+            asked.append(refs)
+            return wc.RepairDemand(
+                record="workspace/pipelines/p/review/rev_1", findings=findings,
+                severity=severity, chain=0,
+                repair_of={"source_id": "src_parent", "pipeline_id": "p",
+                           "output_hash": "sha256:" + "a" * 64,
+                           "record": "workspace/pipelines/p/review/rev_1",
+                           "feedback_sha256": "0" * 64})
+
+        c.status_fn = status_fn  # type: ignore[assignment]
+        c.cert_fn = cert  # type: ignore[assignment]
+        c._repair_demand = demand  # type: ignore[method-assign]
+        c._adopt_certified_refs = lambda refs, phase, cert: None  # type: ignore[method-assign]
+        return asked
 
     def test_escalated_same_phase_reopen_selects_findings_by_the_host_reason(self) -> None:
         # prod verify major escalates; the diagnostician's reason is free text no prefix
@@ -3943,15 +4653,17 @@ class ConductRoutingTest(unittest.TestCase):
             self.assertEqual(launches[1]["repair_findings"], self._FOLD_353)
 
     def test_escalated_budget_exhaustion_revokes_with_the_host_reason_findings(self) -> None:
+        # A Build failure the host escalates (a source review's or a test's failure is carried
+        # by its record since issue #816 W-4a, and spends no in-memory attempt).
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "source_review", "verify",
-                wc.classify_verify_severity("major", "prod"),
+                tmp, "prod", "build", None,
+                wc.RouteDecision("escalate", reason="build_compile_error"),
                 wc.RouteDecision("retry", target_phase="generate", repair_strategy="reuse",
                                  severity="major", reason="quoted helper lacks JSON escaping"),
-                {"review_meta.json": {"last_fail_reason": self._FOLD_353}},
+                {"binary_meta.json": {"failure_excerpt": self._FOLD_353}},
                 fail_times=wc.MAX_ATTEMPTS_PER_PHASE + 1)
-            self.assertEqual(c.conduct(refs, "source_review"), "fail_closed")
+            self.assertEqual(c.conduct(refs, "build"), "fail_closed")
             ss = [cap for s, cap in c.calls if s == "set-status"][-1]
             self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
@@ -4030,25 +4742,29 @@ class ConductRoutingTest(unittest.TestCase):
         # the four reads: the repair of the source, cross-phase reopen, budget exhaustion, dev
         # rollback.
         budget = wc.MAX_ATTEMPTS_PER_PHASE + 1
-        shapes = (  # (label, mode, directive action, target, fail_times, final status)
-            ("repair", "prod", "retry", "generate", 1, "pass"),
-            ("cross_phase", "prod", "reopen", "test_contract", 1, "pass"),
-            ("budget", "prod", "retry", "generate", budget, "fail_closed"),
-            ("dev_rollback", "dev", "reopen", "test_contract", 1, "fail_closed"),
+        # The source's repair and the budget are reached from a Build failure: a source
+        # review's route to Generate is carried by its record (issue #816 W-4a), which reads no
+        # reason at all (`test_escalated_source_review_route_to_generate_is_carried_by_its_record`).
+        shapes = (  # (label, mode, failed phase, directive action, target, fail_times, final)
+            ("repair", "prod", "build", "retry", "generate", 1, "pass"),
+            ("cross_phase", "prod", "source_review", "reopen", "test_contract", 1, "pass"),
+            ("budget", "prod", "build", "retry", "generate", budget, "fail_closed"),
+            ("dev_rollback", "dev", "source_review", "reopen", "test_contract", 1,
+             "fail_closed"),
         )
-        for label, mode, action, target, fail_times, final in shapes:
+        for label, mode, fail_phase, action, target, fail_times, final in shapes:
             for directive_reason in ("verify_minor", "gate_x"):
                 with self.subTest(shape=label, directive_reason=directive_reason), \
                         tempfile.TemporaryDirectory() as tmp:
                     c, refs = self._escalating_conductor(
-                        tmp, mode, "source_review", "verify",
-                        wc.RouteDecision("escalate", reason="source_review_fail_unclassified"),
+                        tmp, mode, fail_phase, "verify" if fail_phase == "source_review" else None,
+                        wc.RouteDecision("escalate", reason=f"{fail_phase}_fail_unclassified"),
                         wc.RouteDecision(action, target_phase=target, repair_strategy="reuse",
                                          severity="major", reason=directive_reason),
                         {"review_meta.json": {"last_fail_reason": self._FOLD_353},
                          "gate_meta.json": {"failure_excerpt": "[syntax]\nError"}},
                         fail_times=fail_times)
-                    self.assertEqual(c.conduct(refs, "source_review"), final)
+                    self.assertEqual(c.conduct(refs, fail_phase), final)
                     revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
                     self.assertTrue(revokes)
                     self.assertEqual({r["--step"] for r in revokes}, {target})
@@ -7932,7 +8648,7 @@ class NodeAllocationTest(unittest.TestCase):
         c = _FakeConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
                            orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
         c.calls = []
-        c.check_phase_certified = lambda nk, phase: {  # type: ignore[method-assign]
+        c.check_phase_certified = lambda nk, phase, **_kw: {  # type: ignore[method-assign]
             "certified": True, "ir_ref": "workspace/ir/s/ir_9",
             "pipeline_ref": "workspace/pipelines/s/p_9",
             "source_id": "src_cert", "binary_id": "bin_cert", "run_id": "run_cert"}
@@ -7973,7 +8689,7 @@ class NodeAllocationTest(unittest.TestCase):
                       "pipeline_ref": "workspace/pipelines/s/p_1", "source_id": "src_p1",
                       "binary_id": "bin_p1"},
         }
-        c.check_phase_certified = lambda nk, phase: certs.get(  # type: ignore[method-assign]
+        c.check_phase_certified = lambda nk, phase, **_kw: certs.get(  # type: ignore[method-assign]
             phase, {"certified": False})
         refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
                            ir_id="ir_9", pipeline_id="p_2", source_id="src_fresh",
@@ -9602,7 +10318,7 @@ class ResumeRecoveryTest(unittest.TestCase):
         c = _FakeConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
                            orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
         c.calls = []
-        c.check_phase_certified = lambda nk, phase: (
+        c.check_phase_certified = lambda nk, phase, **_kw: (
             {"certified": True, "pipeline_ref": "P", "source_id": "SRC"}
             if phase == "generate" else {"certified": False})
         c._completed_producer_arid = lambda nk, phase, ref: "GEN" if phase == "generate" else None
@@ -18674,17 +19390,17 @@ class DeterministicBuildTest(unittest.TestCase):
             doc = _author_verdict(c, refs, ir)
             self.assertEqual(doc["self_verdict"], "fail")
             self.assertEqual(doc["failure_class"], "physics_fail")
-            report = wc._verdict_failure_report(doc)
-            self.assertIn("test l0_scale_identity_pass: fail", report)
-            self.assertIn("quantity='scale'", report)
-            self.assertIn("value=1.0", report)
+            report = wc._failed_test_notice(ir, doc)
+            self.assertIn("- test l0_scale_identity_pass", report)
+            self.assertIn("    scale: ", report)
+            self.assertIn("actual 1.0", report)
 
             sdir = node / "raw" / "state_snapshots"
             (sdir / "l0_scale_identity_pass.json").write_text("{")
             doc = _author_verdict(c, refs, ir)
             self.assertEqual(doc["failure_class"], "structural_violation")
             self.assertEqual(doc["self_verdict"], "fail")
-            self.assertIn("unreadable", wc._verdict_failure_report(doc))
+            self.assertIn("unreadable", wc._failed_test_notice(ir, doc))
 
             # a predicate the evaluator raises on (an expr that does not parse, which TestContract
             # refuses) is the structural doc, not a crash
@@ -18696,7 +19412,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_a_recorded_verdict_of_the_retired_shape_stays_readable(self) -> None:
         """Issue #582 §4.2: `verdict.json` files under `workspace/` keep the retired basis
-        (`conditions` / `primary` / `corroboration`). `_verdict_failure_report`, the one reader of
+        (`conditions` / `primary` / `corroboration`). `_failed_test_notice`, the one reader of
         a verdict's `basis` in `tools/`, names the failing test of such a record without raising,
         and reports no predicate line it does not hold."""
         old = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
@@ -18705,16 +19421,15 @@ class DeterministicBuildTest(unittest.TestCase):
                                 "evaluated": [{"satisfied": False, "lhs": "fail"}]}],
                 "primary": [{"quantity": "q", "satisfied": False, "evaluated": []}],
                 "corroboration": "disagree"}}]}
-        report = wc._verdict_failure_report(old)
+        report = wc._failed_test_notice({}, old)
         self.assertIn("failure_class=physics_fail", report)
-        self.assertIn("- test t_old: fail", report)
-        self.assertEqual(report.splitlines()[2:], [])
+        self.assertEqual(report.splitlines()[1:], ["- test t_old"])
 
     def test_the_verdict_failure_report_names_no_judge(self) -> None:
         """The report is the findings a repair leaf reasons from. Since issue #724 PR-2 there is
         no judge leaf whose not-spawning it could report, so its header names none."""
-        report = wc._verdict_failure_report(
-            {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": []})
+        report = wc._failed_test_notice(
+            {}, {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": []})
         self.assertTrue(report.startswith(wc._VERDICT_FAIL_MARKER), report)
         self.assertNotIn("judge", report)
 
@@ -18787,16 +19502,12 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertEqual(doc["failure_class"], "structural_violation")
             self.assertIn("predicate_error", doc)
 
-    def test_execute_physics_fail_routes_escalate_prod_failclosed_dev(self) -> None:
-        # R2: an execute-authored physics/contract verdict fail routes to the escalate
-        # diagnostician in prod (attribution needs reasoning). In dev, `physics_fail`
-        # fail_closes; `structural_violation` ROUTES to its producer as
-        # `("generate", "reuse")` since issue #177 — `conduct`'s F1 guard still fail_closes
-        # the rollback on the first occurrence, but routing it is what makes the revocation
-        # carry the failing predicates, so a `--resume` re-derives Generate with them in hand
-        # instead of re-running the identical binary.
+    def test_execute_test_failure_routes_to_generate_in_both_modes(self) -> None:
+        # Issue #816 W-4a (Q6): a failed test — `physics_fail`, or a `structural_violation`
+        # with no `predicate_error` — routes to a Generate repair in BOTH modes, with no
+        # diagnostician; the run's own record carries it (`_repair_demand`).
         import tempfile
-        for fclass in ("physics_fail", "structural_violation"):
+        for fclass in wc.TEST_FAILURE_CLASSES:
             with tempfile.TemporaryDirectory() as td:
                 repo = Path(td)
                 refs = self._refs()
@@ -18806,23 +19517,15 @@ class DeterministicBuildTest(unittest.TestCase):
                     {"self_verdict": "fail", "failure_class": fclass, "per_test": []}),
                     encoding="utf-8")
                 ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
-                prod = _TargetedConductor(repo_root=repo, orchestration_id="o",
-                                    orchestration_agent_run_id="O", llm_config=_cfg("claude"),
-                                    env={}, workflow_mode="prod")
-                d_prod = prod.classify_failure(refs, "validate", ex_fail)
-                self.assertEqual(d_prod.action, "escalate", fclass)
-                self.assertEqual(d_prod.reason, f"validate_execute_{fclass}")
-                dev = _TargetedConductor(repo_root=repo, orchestration_id="o",
-                                   orchestration_agent_run_id="O", llm_config=_cfg("claude"),
-                                   env={}, workflow_mode="dev")
-                d_dev = dev.classify_failure(refs, "validate", ex_fail)
-                self.assertEqual(d_dev.reason, f"validate_execute_{fclass}", fclass)
-                if fclass == "structural_violation":
-                    self.assertEqual(d_dev.action, "retry", fclass)
-                    self.assertEqual(d_dev.target_phase, "generate", fclass)
-                    self.assertEqual(d_dev.repair_strategy, "reuse", fclass)
-                else:
-                    self.assertEqual(d_dev.action, "fail_closed", fclass)
+                for mode in ("prod", "dev"):
+                    c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                                           orchestration_agent_run_id="O",
+                                           llm_config=_cfg("claude"), env={}, workflow_mode=mode)
+                    d = c.classify_failure(refs, "validate", ex_fail)
+                    self.assertEqual((d.action, d.target_phase, d.repair_strategy, d.reason),
+                                     ("retry", "generate", "reuse",
+                                      f"validate_execute_{fclass}"), (fclass, mode))
+        self.assertEqual(set(wc.TEST_FAILURE_CLASSES), {"physics_fail", "structural_violation"})
 
     def test_execute_predicate_error_verdict_is_attributed_to_the_ir(self) -> None:
         # A `predicate_error` verdict is a missing/malformed `io_contract.tests` or predicate — a defect in
@@ -19635,8 +20338,9 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_execute_inproc_verdict_fail_authors_a_failure_excerpt(self) -> None:
         # Every structural gate is clean, so execute reaches the deterministic verdict and the
-        # predicate fails. The excerpt is what a dev `--resume` threads into the reopened
-        # Generate, so it must name the failing predicate (test / quantity / op / case / reason).
+        # predicate fails. The excerpt is the notice Generate's turn hands the repair
+        # (`_repair_demand`, issue #816 W-4a), so it names the failing test, case and predicate
+        # (quantity / expr / op) and why it has no value.
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             out, meta = self._b1_execute(Path(td), self._B1_IR_VERDICT_FAIL, gate_result=(0, ""))
@@ -19645,14 +20349,28 @@ class DeterministicBuildTest(unittest.TestCase):
             excerpt = meta["failure_excerpt"]
             self.assertIn(wc._VERDICT_FAIL_MARKER, excerpt)
             self.assertIn("failure_class=structural_violation", excerpt)
-            self.assertIn("test t_alpha", excerpt)
-            self.assertIn("quantity='max_abs_dev'", excerpt)
-            self.assertIn("expr='final.w'", excerpt)
-            self.assertIn("case='c_alpha'", excerpt)
+            self.assertIn("- test t_alpha", excerpt)
+            self.assertIn("  case c_alpha: inputs ", excerpt)
+            self.assertIn("    max_abs_dev: final.w le ", excerpt)
+            self.assertIn("not valued: ", excerpt)
             self.assertIn(excerpt, out["stderr"])
+
             # The B1 routing table keys on failure_category; a verdict failure is NOT one of its
             # categories, and classify_failure's no-verdict branch must never see one here.
             self.assertNotIn("failure_category", meta)
+
+    def test_execute_inproc_records_the_failed_test_notice_whole(self) -> None:
+        """Round 1 (U1): the notice is bounded by its builder per case, so the record keeps it
+        whole: a tail cut of a notice longer than the line cap dropped the tests it named
+        first."""
+        import tempfile
+        from unittest import mock
+        notice = "\n".join([wc._VERDICT_FAIL_MARKER + " head"]
+                           + [f"- test t{i}" for i in range(wc._EXECUTE_EXCERPT_MAX_LINES * 2)])
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(wc, "_failed_test_notice", lambda ir, doc: notice):
+            _out, meta = self._b1_execute(Path(td), self._B1_IR_VERDICT_FAIL, gate_result=(0, ""))
+        self.assertEqual(meta["failure_excerpt"], notice)
 
     def test_a_non_pass_failure_class_fails_execute_and_routes_on_its_branch(self) -> None:
         """Issue #455's premise, executed at the handler: every non-`pass` `failure_class`
@@ -19697,8 +20415,11 @@ class DeterministicBuildTest(unittest.TestCase):
                 _out, meta = self._b1_execute(Path(td), self._B1_IR_CLEAN_VERDICT,
                                               gate_result=(0, ""))
             excerpt = meta["failure_excerpt"]
-            self.assertLessEqual(len(excerpt.splitlines()), wc._EXECUTE_EXCERPT_MAX_LINES)
-            self.assertLess(len(excerpt), wc._EXECUTE_EXCERPT_MAX_CHARS + 200)
+            # Bounded by its builder (round 1 U1): the first failed tests whole, the rest
+            # counted, and each reason cut.
+            self.assertLessEqual(len(excerpt), wc._EXECUTE_EXCERPT_MAX_CHARS)
+            self.assertIn("\n- test t0\n", excerpt)
+            self.assertIn("more failed test(s), not shown", excerpt.splitlines()[-1])
 
     def test_a_predicate_error_verdict_s_report_carries_the_reason(self) -> None:
         # A missing/malformed test or predicate is authored as a structural_violation verdict with
@@ -19710,7 +20431,7 @@ class DeterministicBuildTest(unittest.TestCase):
                                    orchestration_agent_run_id="O", llm_config=_cfg("claude"),
                                    env={})
             doc = _author_verdict(c, self._b1_refs(), {"io_contract": {}})
-            report = wc._verdict_failure_report(doc)
+            report = wc._failed_test_notice({"io_contract": {}}, doc)
             self.assertIn("predicate_error:", report)
             self.assertIn("io_contract.tests missing/empty", report)
 

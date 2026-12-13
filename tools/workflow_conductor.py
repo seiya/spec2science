@@ -454,10 +454,8 @@ def _execute_failure_excerpt(text: str) -> str:
 
 # Marker of the per-test predicate failure report. Deliberately NOT the `[execute fail]` literal
 # the structural branch uses: a predicate failure is a different failure class, and it reaches a
-# repair through `trial_meta.json#failure_excerpt` only. (It used to reach the dev resume
-# directive's stderr-log fallback, which issue #177 deleted along with the directive; what reads
-# the excerpt now is `_read_repair_findings`, and what carries it across a resume is the
-# `last_fail_reason` a revocation writes onto the artifact.)
+# repair through `trial_meta.json#failure_excerpt` only, which Generate's turn reads
+# (`_repair_demand`, issue #816 W-4a).
 _VERDICT_FAIL_MARKER = "[execute fail: verdict]"
 
 
@@ -479,48 +477,164 @@ def _oracle_disagreement_report(check: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _verdict_failure_report(verdict_doc: dict[str, Any]) -> str:
-    """The `[execute fail: verdict]` block for a `self_verdict=fail` run.
+#: How each level of the failed-test notice bounds a failed case (issue #816 W-4a, round 1): the
+#: characters of the case's `inputs` it shows, and the unsatisfied predicates it lists. The
+#: notice takes the first level that fits `_EXECUTE_EXCERPT_MAX_CHARS`, so a failed test's id
+#: and clause and each failed case's id, with one predicate and its value, are kept while they
+#: fit: a case's `inputs` can be megabytes, and a cut of the joined block's tail dropped the
+#: tests it named first. When even they do not fit, each failed test keeps one case and the
+#: rest are counted; then the first tests keep theirs and the others their id line alone; and
+#: only when the id lines alone do not fit are the last ones counted.
+_NOTICE_CASE_LEVELS: tuple[tuple[int, int], ...] = ((400, 3), (100, 1), (0, 1))
+#: The members of a contract's case the notice shows, each bounded as `inputs` is.
+_NOTICE_CASE_FIELDS = ("inputs", "initial_state", "restart", "derived")
+#: A predicate the host could not value shows at most this much of why.
+_NOTICE_REASON_MAX_CHARS = 300
 
-    Names every unsatisfied condition (`ref` / `op` / case / reason or lhs-vs-rhs), not merely
-    the failing test: this text is the findings a repair leaf reasons from, and `verdict.json`
-    is outside the leaf's read set."""
-    lines = [
-        f"{_VERDICT_FAIL_MARKER} deterministic per-test verdict is fail "
-        f"(failure_class={verdict_doc.get('failure_class')}). "
-        f"See verdict.json#per_test for the failing predicate(s)."
-    ]
+
+def _review_inputs_digest(inputs: Mapping[str, Any]) -> str:
+    """The digest of a `source_review` key's members other than the source it reviews (`source`,
+    and `bundle`, the source's own file): what a review's record names beside the source
+    (issue #816 W-4a, round 2 V4)."""
+    rest = {k: v for k, v in inputs.items() if k not in ("source", "bundle")}
+    return "sha256:" + hashlib.sha256(json.dumps(
+        rest, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
+    """The `[execute fail: verdict]` notice of a `self_verdict=fail` run, which the host builds
+    from the contract and the verdict and a Generate repair is handed (issue #816 W-4a).
+
+    For each failed test and nothing else: its `test_id`, its `clause` when the contract gives
+    one (a `derived` or `review` test), each failed case's id with what the contract evaluates
+    it from — its `inputs`, and its `initial_state`, `restart` and `derived` where given — and
+    each unsatisfied predicate there — quantity, `expr`, `op`, the right-hand side (the
+    contract's when the record carries none; of a per-case value, the case's own entry), and
+    the `bind` that defines the names in `expr` — with the value the host computed (or why it
+    computed none). A passing test, another case, a threshold's provenance and a private suite are not in it. The
+    generator reads the specification; what it is told of the contract is where its source
+    fails, and no more (`docs/design/three_phase_workflow.md` §Repair and routes).
+
+    The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): what it shows of a
+    case's `inputs` and how many of its predicates shrink until the whole fits, and every failed
+    test is still named unless the id lines alone are over the cap."""
+    io = ir.get("io_contract") if isinstance(ir, dict) else None
+    tests = io.get("tests") if isinstance(io, dict) else None
+    clause_of = {t.get("test_id"): t.get("clause") for t in (tests if isinstance(tests, list)
+                                                            else []) if isinstance(t, dict)}
+    case = ir.get("case") if isinstance(ir, dict) else None
+    case_set = case.get("test_case_set") if isinstance(case, dict) else None
+    # What a case is evaluated from (round 2 V7): its `inputs`, and its `initial_state`,
+    # `restart` and `derived` where the contract gives them.
+    case_of = {c.get("case_id"): {k: c[k] for k in _NOTICE_CASE_FIELDS if k in c} for c in (
+        case_set if isinstance(case_set, list) else []) if isinstance(c, dict)}
+    # The contract's predicate a verdict record evaluated: its `bind` (what the names in `expr`
+    # measure) and its right-hand side, which an evaluation error's record does not carry.
+    contract_predicates = io.get("predicates") if isinstance(io, dict) else None
+    predicate_of = {(d.get("test_id"), d.get("quantity"), d.get("expr")): d for d in (
+        contract_predicates if isinstance(contract_predicates, list) else [])
+        if isinstance(d, dict)}
+    head = [f"{_VERDICT_FAIL_MARKER} the source fails the tests below, or they could not be "
+            f"valued against it (failure_class={verdict_doc.get('failure_class')})."]
     error = verdict_doc.get("predicate_error")
     if isinstance(error, str) and error.strip():
-        lines.append(f"predicate_error: {error.strip()}")
+        head.append(f"predicate_error: {error.strip()}")
+    # (test line, [(case id, [(predicate line, its bind)])]) per failed test.
+    failed_tests: list[tuple[str, list[tuple[Any, list[tuple[str, Any]]]]]] = []
     per_test = verdict_doc.get("per_test")
     for item in (per_test if isinstance(per_test, list) else []):
         if not isinstance(item, dict) or item.get("status") != "fail":
             continue
-        lines.append(f"- test {item.get('test_id')}: fail")
+        test_id = item.get("test_id")
+        clause = clause_of.get(test_id)
+        test_line = f"- test {test_id}" + (f" (clause: {clause})"
+                                           if isinstance(clause, str) and clause else "")
         basis = item.get("basis")
-        # Every unsatisfied host record, with the value the host computed or the evaluation error.
         records = basis.get("predicates") if isinstance(basis, dict) else None
+        failed: dict[Any, list[tuple[str, Any]]] = {}
         for rec in (records if isinstance(records, list) else []):
             if not isinstance(rec, dict) or rec.get("satisfied"):
                 continue
+            defined = predicate_of.get((test_id, rec.get("quantity"), rec.get("expr")), {})
             for ev in (rec.get("evaluated") if isinstance(rec.get("evaluated"), list) else []):
                 if not isinstance(ev, dict) or ev.get("satisfied"):
                     continue
-                parts = [f"quantity={rec.get('quantity')!r}",
-                         f"expr={rec.get('expr')!r}", f"op={rec.get('op')!r}"]
-                if ev.get("case") is not None:
-                    parts.append(f"case={ev['case']!r}")
-                if ev.get("reason"):
-                    parts.append(f"reason={ev['reason']}")
-                if ev.get("error"):
-                    parts.append(f"error={ev['error']!r}")
+                rhs = (ev["rhs"] if "rhs" in ev else rec["value"] if "value" in rec
+                       else defined.get("value"))
+                # A `{per_case: {<case_id>: v}}` value: this case's entry, not the others'.
+                table = rhs.get("per_case") if isinstance(rhs, dict) else None
+                if isinstance(table, dict) and ev.get("case") in table:
+                    rhs = table[ev.get("case")]
+                predicate = (f"{rec.get('quantity')}: {rec.get('expr')} {rec.get('op')} "
+                             f"{json.dumps(rhs)}")
                 if "value" in ev:
-                    parts.append(f"value={ev['value']!r}")
-                if "rhs" in ev:
-                    parts.append(f"rhs={ev['rhs']!r}")
-                lines.append("  - " + " ".join(parts))
-    return "\n".join(lines)
+                    actual = f"actual {json.dumps(ev['value'])}"
+                else:
+                    why = "; ".join(str(ev[k]) for k in ("reason", "error") if ev.get(k))
+                    if len(why) > _NOTICE_REASON_MAX_CHARS:
+                        why = why[:_NOTICE_REASON_MAX_CHARS] + " ..."
+                    actual = "not valued" + (f": {why}" if why else "")
+                failed.setdefault(ev.get("case"), []).append(
+                    (f"    {predicate}; {actual}", defined.get("bind")))
+        failed_tests.append((test_line, list(failed.items())))
+
+    def bounded(value: Any, limit: int) -> str:
+        shown = json.dumps(value, sort_keys=True)
+        if len(shown) <= limit:
+            return shown
+        return (shown[:limit] + " ..." if limit else "...") + f" [cut, {len(shown)} characters]"
+
+    def render(inputs_max: int, predicates_max: int, cases_max: int | None = None,
+               detailed: int | None = None, tests_max: int | None = None) -> str:
+        """The notice at one level: the first `detailed` failed tests with up to `cases_max`
+        cases each, the rest by their id line alone, and none past `tests_max`."""
+        lines = list(head)
+        for index, (test_line, cases) in enumerate(failed_tests[:tests_max]):
+            lines.append(test_line)
+            if detailed is not None and index >= detailed:
+                lines.append(f"  ... {len(cases)} failed case(s), not shown: the notice is "
+                             "at its size cap")
+                continue
+            for case_id, predicates in cases[:cases_max]:
+                if case_id is None:
+                    lines.append("  every case together:")
+                else:
+                    fields = case_of.get(case_id) or {"inputs": None}
+                    lines.append(f"  case {case_id}: " + "; ".join(
+                        f"{k} {bounded(v, inputs_max)}" for k, v in fields.items()))
+                lines.extend(line + (f"; where {bounded(bind, inputs_max)}" if bind else "")
+                             for line, bind in predicates[:predicates_max])
+                if len(predicates) > predicates_max:
+                    lines.append(f"    ... {len(predicates) - predicates_max} more "
+                                 "unsatisfied predicate(s) of this case")
+            if cases_max is not None and len(cases) > cases_max:
+                lines.append(f"  ... {len(cases) - cases_max} more failed case(s) of this "
+                             "test, not shown: the notice is at its size cap")
+        if tests_max is not None and len(failed_tests) > tests_max:
+            lines.append(f"- ... {len(failed_tests) - tests_max} more failed test(s), not "
+                         "shown: the notice is at its size cap")
+        return "\n".join(lines)
+
+    def fits(text: str) -> bool:
+        return len(text) <= _EXECUTE_EXCERPT_MAX_CHARS
+
+    for inputs_max, predicates_max in _NOTICE_CASE_LEVELS:
+        notice = render(inputs_max, predicates_max)
+        if fits(notice):
+            return notice
+    # Over the cap at the last level (round 2 V8): one case of each failed test; then the
+    # first tests with their case and the rest by their id line; and only when the id lines
+    # alone do not fit, the first ones and a count.
+    least = _NOTICE_CASE_LEVELS[-1]
+    for detailed in range(len(failed_tests), -1, -1):
+        notice = render(*least, cases_max=1, detailed=detailed)
+        if fits(notice):
+            return notice
+    for tests_max in range(len(failed_tests) - 1, 0, -1):
+        notice = render(*least, cases_max=1, detailed=0, tests_max=tests_max)
+        if fits(notice):
+            return notice
+    return notice
 
 
 def _shape_test_disagreement(row: Mapping[str, Any], doc: Mapping[str, Any]) -> str:
@@ -637,6 +751,16 @@ VALIDATE_EXECUTE_FAILURE_TERMINAL: frozenset[str] = frozenset(
 # (`validate_execute_physics_fail` / `validate_execute_structural_violation`), so consumers must
 # match on the CATEGORY suffix (a table key), never on the prefix alone.
 VALIDATE_EXECUTE_REASON_PREFIX = "validate_execute_"
+
+#: The verdict classes of a run whose tests the source fails (issue #816 W-4a): each routes to a
+#: Generate repair in both modes, carried by the run's own record (`_repair_demand`). A
+#: `structural_violation` with a `predicate_error` is the contract's and is not one of them.
+TEST_FAILURE_CLASSES: tuple[str, ...] = ("physics_fail", "structural_violation")
+
+#: The key of the `pending_repair` entry a route carried by a record leaves for Generate
+#: (issue #816 W-4a): it asks Generate's turn to find the demand (`_repair_demand`) rather than
+#: hand a repair itself, and names the phase whose record it is.
+REPAIR_DEMAND_ROUTE = "repair_demand_route"
 
 # Categories the table above routes to Generate that a HOST-RENDERED-runner node (M3c, see
 # `_conductor_authors_runner`) cannot repair there. On such a node the leaf authors only
@@ -879,6 +1003,25 @@ class RouteDecision:
     # The escalate LLM's graded severity (minor | major | critical | None). Governs
     # reuse-vs-discard via resolve_severity_directive (G5); None for non-escalate decisions.
     severity: str | None = None
+
+
+@dataclass(frozen=True)
+class RepairDemand:
+    """A failed record of the selected source under the current contract, which Generate's turn
+    repairs (issue #816 W-4a, `Conductor._repair_demand`)."""
+
+    #: The record's directory, repo-relative: `<pipeline>/review/<review_id>` or
+    #: `<pipeline>/runs/<run_id>`.
+    record: str
+    #: What the repair is handed: the review's `last_fail_reason`, or the run's notice of its
+    #: failed tests (`_failed_test_notice`). Empty when the record holds none.
+    findings: str
+    #: The review's graded severity; `major` for a run.
+    severity: str
+    #: The `repair_of` the repaired source records: the parent and the record.
+    repair_of: dict[str, str]
+    #: How many repairs the parent already is the end of (the `repair_of` chain from it).
+    chain: int
 
 
 class RevocationNotLandedError(RuntimeError):
@@ -4054,6 +4197,14 @@ class Conductor:
         default_factory=dict, init=False, repr=False)
     #: The nodes whose run re-pointed its pipeline to a certified one (`_adopt_certified_refs`).
     _repointed_nodes: set[str] = field(default_factory=set, init=False, repr=False)
+    #: The `repair_of` of the Generate attempt in flight for a node, when the attempt is a
+    #: repair `_repair_demand` asked for (issue #816 W-4a): the parent source and the record
+    #: whose findings the repair carries. Set by `run_phase` on such a demand, kept across every
+    #: other route back to Generate while the repair is open, each with its own findings — a gate
+    #: or a Build retry, or in prod a Validate runtime or structural retry (the source they
+    #: produce is still a repair of that parent) —, dropped at the next Generate turn that is no
+    #: such route; written into the `source_meta.json` of each source it produces.
+    _repair_of: dict[str, dict[str, str]] = field(default_factory=dict, init=False, repr=False)
     #: The closure bindings of each `(node_key, phase)` attempt in flight — for `generate` and
     #: `build`, which certified source of every closure member the attempt stands on, resolved
     #: by the SAME `DerivationResolver` that computed the key (issue #250 PR-3); on `build` it is
@@ -8646,27 +8797,21 @@ class Conductor:
         AFTER the reviewer's child window closes. The projection uses ONLY the existing stage-meta
         keys (meta_contracts) plus the legacy `issue_severity` the verify-severity gate keys on —
         no new schema. `last_fail_reason` carries the verdict's reason followed by every
-        `findings[].summary` (`verify_repair_text`; null on pass), which `_read_repair_findings`
-        threads into the producer repair on a `fail` route. Never called on a schema-exhausted
+        `findings[].summary` (`verify_repair_text`; null on pass), which `_repair_demand` hands
+        a Generate repair (and `_read_repair_findings` a reopen of TestContract the
+        diagnostician routes). Never called on a schema-exhausted
         attempt (proof-of-work: no valid verdict => no meta).
 
-        A `fail` revokes the source it rejects, first: whatever follows (an ended run, a killed
-        one), the source and every older one of its key is not certified, and the next run
-        repairs it with these findings. A revocation, not a `fail`: an older revocation would
-        outrank a `fail`, and the next run would repair what that one named.
+        A `fail` revokes nothing (issue #816 W-4a): the record names the source it judged and
+        what else its key held (`source`, and `review_inputs`, `_review_identity`), and
+        Generate's turn reads it
+        (`_repair_demand`), in this run or a later one. Written on a `pass` too, so a later
+        `pass` of the same pair answers an earlier `fail`.
 
         `revision` is the `ir_id` of the contract revision a `pass` with `tested_findings`
         published (issue #816 W-3), recorded as `contract_revision` (null otherwise)."""
         from tools.leaf_contract import verify_repair_text
-        from tools.orchestration_runtime import _revoke_stage_meta
 
-        if verdict["verification_status"] == "fail":
-            _revoke_stage_meta(
-                self.repo_root, self.repo_root / refs.source_dir() / "source_meta.json",
-                reason=f"source_review_fail: {refs.review_ref}",
-                trigger_agent_run_id=self.orchestration_agent_run_id,
-                last_fail_reason=verify_repair_text(verdict),
-                severity=verdict["issue_severity"])
         review_dir = self.repo_root / str(refs.review_ref)
         review_dir.mkdir(parents=True, exist_ok=True)
         (review_dir / "source_review.json").write_text(
@@ -8679,11 +8824,56 @@ class Conductor:
             "issue_severity": verdict["issue_severity"],
             "last_fail_reason": verify_repair_text(verdict),
             "contract_revision": revision,
+            # Over `refs.ir_ref`, which a published revision re-points first: the contract the
+            # review's stamp holds.
+            **self._review_identity(refs),
             "debug_mode": self.workflow_mode == "dev",
             "context_isolated": True,
         }
         (review_dir / "review_meta.json").write_text(
             json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def _review_identity(self, refs: NodeRefs) -> dict[str, str]:
+        """What a source review judged (issue #816 W-4a): `source`, the output hash of the source
+        its key bound, and `review_inputs`, the digest of every other member of that key
+        (`_review_inputs_digest`: the contract's `cases` — `ir` on the harness shape —, the
+        `spec` documents, the target, the closure, the declared libraries), so a later change
+        to any of them is another pair, as a run's contract is (round 2 V4). Computed over `refs` as they stand when the
+        record is written, not at phase start: a revision the review published re-points
+        `refs.ir_ref` first, and the review's stamp holds the revised contract
+        (`run_phase` recomputes its key), which `_repair_demand` reads back (round 3). Empty
+        when the inputs cannot be resolved (a review driven without its chain): such a record
+        names no pair and asks for no repair, as `_run_identity`'s."""
+        from tools.orchestration_runtime import DerivationInputsUnresolvable
+        try:
+            inputs = self._phase_derivation(refs, "source_review")["derivation_inputs"]
+        except DerivationInputsUnresolvable:
+            return {}
+        if not isinstance(inputs.get("source"), str):
+            return {}
+        return {"source": inputs["source"], "review_inputs": _review_inputs_digest(inputs)}
+
+    def _run_identity(self, refs: NodeRefs) -> dict[str, str]:
+        """`{source, contract}` of the Validate key this attempt runs under: the `source` and
+        `ir` members its derivation bound at phase start. Empty when no derivation is recorded
+        (a direct call of the execute substep): such a record names no pair and asks for no
+        repair."""
+        record = self._phase_derivations.get((refs.node_key, "validate"))
+        inputs = record.get("derivation_inputs") if isinstance(record, dict) else None
+        if not isinstance(inputs, dict):
+            return {}
+        source, contract = inputs.get("source"), inputs.get("ir")
+        if not (isinstance(source, str) and source and isinstance(contract, str) and contract):
+            return {}
+        return {"source": source, "contract": contract}
+
+    def _contract_identity(self, refs: NodeRefs) -> str:
+        """The output hash of the certified contract at `refs.ir_ref`: the `ir` member of a
+        Validate key, which a run record names as its `contract` (issue #816 W-4a)."""
+        from tools.orchestration_runtime import _certified_output_hash
+        return _certified_output_hash(
+            self.repo_root, self.repo_root / refs.ir_ref / "ir_meta.json",
+            what=f"{refs.node_key} test_contract")
 
     # The verify-verdict half of a reviewer spec, shared by the two phases that review one.
     # Bound as functions so the loop asks the SPEC what a document means instead of reading
@@ -9970,7 +10160,11 @@ class Conductor:
         self.reset_phase(node_key, phase, trigger_arid, reason)
         if str((outcome or {}).get("status") or "") == "noop":
             certified_by = str((outcome or {}).get("certified_by") or "")
-            forced = phase in self.rederive
+            # A demanded repair (issue #816 W-4a) runs over its parent, which stays certified,
+            # as a forced attempt runs over the standing output: its failed attempt is the same
+            # third reading.
+            forced = phase in self.rederive or (phase == "generate"
+                                                and node_key in self._repair_of)
             self.emit("revoke_artifact_noop", node_key=node_key, phase=phase,
                       reason=reason, detail=str((outcome or {}).get("reason") or ""),
                       still_certified=bool((outcome or {}).get("still_certified")),
@@ -12130,6 +12324,11 @@ class Conductor:
                 "attempt_count": 1,
                 "verification_status": "pass",
                 "last_fail_reason": None,
+                # A repair `_repair_demand` asked for names its parent and the findings it
+                # carried (issue #816 W-4a); the length of this chain is its repair count. Not
+                # in the output hash: the meta is no deliverable of it.
+                **({"repair_of": dict(self._repair_of[refs.node_key])}
+                   if refs.node_key in self._repair_of else {}),
                 "debug_mode": self.workflow_mode == "dev",
                 "context_isolated": True,
             }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -14032,6 +14231,10 @@ class Conductor:
             "ir_ref": refs.ir_ref,
             "source_source_id": refs.source_id,
             "source_binary_id": refs.source_binary_id,
+            # The pair this run judged (issue #816 W-4a), as the Validate key bound them: the
+            # source's output hash and the contract's. Generate's turn reads a failed run's
+            # tests by this pair (`_repair_demand`), in this run or a later one.
+            **self._run_identity(refs),
             "runner_command": shlex.join([exe, "--cases", self._rel(cases_arg), *base_ids]),
             # The second pass (issue #632): per shape, each continuation's command and whether
             # it started at its restart point; absent on a node with no continuation case.
@@ -14250,19 +14453,17 @@ class Conductor:
                 return {"returncode": 0, "stdout": stdout, "stderr": stderr + "\n" + block}
         self._write_run_node_meta(refs, "verdict.json", verdict_doc)
         if verdict_doc.get("self_verdict") == "fail":
-            # Persist the failing predicate(s) as `failure_excerpt`, symmetric with the structural
-            # branch above: the dev rollback revokes Generate's artifact before terminalizing and
-            # writes this excerpt onto it as `last_fail_reason`, so the operator's `--resume`
-            # seeds the repair from the ARTIFACT (`_seed_repairs_from_revocations`) rather than
-            # from a directive in this orchestration's own record — which is what lets a COLD
-            # re-run see the findings too.
+            # The notice of the failed tests (`_failed_test_notice`) as `failure_excerpt`: what
+            # Generate's turn hands a repair when this record is the latest of its pair
+            # (`_repair_demand`, issue #816 W-4a), in this run or a later one.
             # `failure_category` is deliberately NOT written — it keys
             # VALIDATE_EXECUTE_FAILURE_ROUTING, and classify_failure's no-verdict branch (B1) would
-            # then read this run as a structural gate failure. The resume deriver takes the category
-            # from the routing reason's suffix instead.
-            block = _verdict_failure_report(verdict_doc)
+            # then read this run as a structural gate failure. The test failure is the verdict's
+            # `failure_class`, beside this record.
+            # Bounded per case by its builder: a tail cut would drop the tests it names first.
+            block = _failed_test_notice(ir, verdict_doc)
             trial_meta["status"] = "fail"
-            trial_meta["failure_excerpt"] = _execute_failure_excerpt(block)
+            trial_meta["failure_excerpt"] = block
             (node_dir / "trial_meta.json").write_text(
                 json.dumps(trial_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             stderr += "\n" + block
@@ -15313,16 +15514,12 @@ class Conductor:
             meta_path = (self.repo_root / refs.ir_ref / "ir_meta.json" if phase == "test_contract"
                          else self.repo_root / str(refs.review_ref) / "review_meta.json")
         elif (r.startswith(VALIDATE_EXECUTE_REASON_PREFIX)
-              and r[len(VALIDATE_EXECUTE_REASON_PREFIX):]
-              in (set(VALIDATE_EXECUTE_FAILURE_ROUTING) | {"structural_violation"})):
-            # A structural validate.execute failure (B1), or the per-test `structural_violation`
-            # verdict that dev routes to Generate. Matched on the CATEGORY suffix, not the
-            # prefix: the cold-restart `validate_execute_fail` and the OTHER per-test predicate
-            # reasons share the prefix and must NOT pick up an excerpt. `structural_violation`
-            # is included because `_execute_inproc` writes the failing predicates into the same
-            # `trial_meta.json#failure_excerpt` on the verdict-fail branch; `_ir`-suffixed
-            # reasons do not match this clause at all, which is what keeps the IR-rooted
-            # variant out.
+              and r[len(VALIDATE_EXECUTE_REASON_PREFIX):] in VALIDATE_EXECUTE_FAILURE_ROUTING):
+            # A structural validate.execute failure (B1). Matched on the CATEGORY suffix, not
+            # the prefix: the cold-restart `validate_execute_fail` and the per-test predicate
+            # reasons share the prefix and must NOT pick up an excerpt here — a failed test is
+            # carried by its run's record (`_repair_demand`, issue #816 W-4a), and an
+            # `_ir`-suffixed reason is the contract's.
             meta_path = self.repo_root / refs.run_node_dir() / "trial_meta.json"
         elif r.startswith("build_") and r[len("build_"):] in BUILD_FAILURE_ROUTING:
             # A Build failure (`classify_build_failure`): the compiler's / linker's / make's
@@ -15788,6 +15985,84 @@ class Conductor:
         })
         return {"returncode": 0, "stdout": "", "stderr": "[post_judge gate fail]\n" + combined}
 
+    def _generate_turn(self, refs: NodeRefs, repair: dict[str, str] | None,
+                       ) -> tuple[dict[str, Any], dict[str, str] | None, PhaseOutcome | None]:
+        """Generate's turn (issue #816 W-4a): `(cert, repair, stop)` for `run_phase`.
+
+        A certified source is not skipped when its records ask for a repair
+        (`_repair_demand`): `cert` then answers uncertified, `repair` is the payload built from
+        the record, and the repair's provenance is held for its `source_meta.json`
+        (`_repair_of`). A demand on a source that is already the end of
+        `MAX_ATTEMPTS_PER_PHASE` repairs stops the run instead (`stop`), before any launch:
+        a restart neither adds to the count nor resets it. A route carried by a record
+        (`REPAIR_DEMAND_ROUTE` in `repair`) arrives here as a request to look; finding no
+        demand then stops the run rather than review or run the same source again.
+
+        Any other route back here while such a repair is open — its gate or its bundle in-phase,
+        a Build failure, or in prod a Validate runtime or structural failure — carries the
+        payload `conduct` composed; that payload runs as it is, over the parent still certified,
+        and the provenance is kept."""
+        node_key = refs.node_key
+        route = repair.get(REPAIR_DEMAND_ROUTE) if repair else None
+        if repair is not None and route is None and node_key in self._repair_of:
+            # The in-phase retry of a demanded repair: it runs, over its certified parent.
+            return {"certified": False}, repair, None
+        self._repair_of.pop(node_key, None)
+        if route is None and "generate" in self.rederive:
+            # Forced: it runs once although certified (a route back here looks for a demand).
+            return self.check_phase_certified(node_key, "generate"), repair, None
+        cert = self.check_phase_certified(node_key, "generate", record=False)
+        demand = self._repair_demand(refs, cert) if cert.get("certified") else None
+        if demand is None:
+            if route is not None and cert.get("certified"):
+                return cert, None, PhaseOutcome("generate", "fail", decision=RouteDecision(
+                    "fail_closed", reason=f"repair_demand_absent: the {route} failure routed "
+                    f"to Generate left no record of the selected source to repair"))
+            if cert.get("certified") and "generate" not in self.rederive:
+                # Skipped: recorded as such now, as an unforced phase's check is.
+                cert = self.check_phase_certified(node_key, "generate")
+            return cert, (None if route is not None else repair), None
+        if demand.chain >= MAX_ATTEMPTS_PER_PHASE:
+            self.emit("repair_budget_exhausted", node_key=node_key, record=demand.record,
+                      source_id=demand.repair_of["source_id"], chain=demand.chain)
+            # The record's id, not its path: `reason_detail` keeps 200 characters, and a
+            # record's path alone can be longer. The event above carries the path.
+            return cert, None, PhaseOutcome("generate", "fail", decision=RouteDecision(
+                "fail_closed", reason=(
+                    f"retry_budget_exhausted: generate exceeded {MAX_ATTEMPTS_PER_PHASE} "
+                    f"repairs of {demand.repair_of['source_id']}, asked by "
+                    f"{Path(demand.record).name}")))
+        # The repair stands beside its parent: the ids the certification selected, so the
+        # attempt's fresh id is minted in the parent's pipeline.
+        self._adopt_certified_refs(refs, "generate", cert)
+        producer = self._completed_producer_arid(
+            node_key, "generate", self._certified_meta_ref("generate", cert, node_key))
+        # G5's forced strategy of the record's grade (`critical` discards the producer's
+        # context); a diagnostician's `restart` on the route that brought it here, kept.
+        strategy = (_SEVERITY_FORCED_STRATEGY.get(demand.severity)
+                    or (repair or {}).get("repair_strategy") or "reuse")
+        payload = {
+            "issue_severity": demand.severity,
+            "repair_strategy": strategy,
+            "repair_target_agent_run_id": (producer or "none") if strategy == "reuse" else "none",
+            "repair_reason": "repair_demand",
+        }
+        if demand.findings:
+            payload["repair_findings"] = demand.findings
+        # `feedback_sha256` is the digest of what the repair is told: a `restart` launches
+        # cold and is told no findings (`_run_workshop_producer_substep` seeds them only into a
+        # `reuse`), so its digest is the empty text's (round 1 U7).
+        self._repair_of[node_key] = (demand.repair_of if strategy == "reuse" else {
+            **demand.repair_of, "feedback_sha256": hashlib.sha256(b"").hexdigest()})
+        if producer:
+            self._producer_arid["generate"] = producer
+        self.reset_phase(node_key, "generate", self.orchestration_agent_run_id,
+                         f"repair_demand: {demand.record}")
+        self.emit("repair_demand", node_key=node_key, record=demand.record,
+                  source_id=demand.repair_of["source_id"], chain=demand.chain,
+                  strategy=strategy, producer=producer or "none")
+        return {"certified": False}, payload, None
+
     def run_phase(self, refs: NodeRefs, phase: str,
                   repair: dict[str, str] | None = None) -> PhaseOutcome:
         """Run one phase as a single attempt and write one terminal step_result.
@@ -15799,7 +16074,25 @@ class Conductor:
         node_key = refs.node_key
         if not hasattr(self, "_producer_arid"):
             self._producer_arid: dict[str, str] = {}
-        cert = self.check_phase_certified(node_key, phase)
+        if phase == "generate":
+            cert, repair, stop = self._generate_turn(refs, repair)
+            if stop is not None:
+                return stop
+        elif phase in ("source_review", "validate") and phase not in self.rederive:
+            cert = self.check_phase_certified(node_key, phase, record=False)
+            demand = self._repair_demand(refs) if cert.get("certified") else None
+            if demand is not None and ("/review/" in demand.record) == (phase == "source_review"):
+                # The latest record of this phase for the selected source and contract is a
+                # `fail` (issue #816 W-4a, round 2 V2): an older `pass` under the same key does
+                # not answer it. A repair that returned the same bytes would otherwise skip the
+                # judgement its own record asked for, and certify unrepaired.
+                self.emit("phase_failed_record_rerun", node_key=node_key, phase=phase,
+                          record=demand.record)
+                cert = {"certified": False, "reason": "latest_record_failed"}
+            elif cert.get("certified"):
+                cert = self.check_phase_certified(node_key, phase)
+        else:
+            cert = self.check_phase_certified(node_key, phase)
         if cert.get("certified") and phase in self.rederive:
             # Forced re-derivation: the phase runs although it is certified. The certified
             # output is left as it is (eligible; a later run may select it again if this
@@ -16564,14 +16857,15 @@ class Conductor:
                 # R2: an execute failure now has two kinds, disambiguated by whether execute
                 # authored a verdict.json with a failure_class:
                 #   (a) a per-test PREDICATE failure (physics_fail / structural_violation):
-                #       evidence was structurally valid, but a host predicate over the
-                #       captures failed. Attribution (code / ir / spec) needs reasoning, so route
-                #       to the escalate diagnostician in prod (it reads
-                #       verdict.json#per_test.basis) and fail_closed in dev (F1 cross-phase
-                #       rollback posture).
+                #       evidence was structurally valid, and a host predicate over the
+                #       captures failed: the source fails a test of its contract. It routes to
+                #       a Generate repair in BOTH modes (issue #816 W-4a), carried by this
+                #       run's own record (`_repair_demand`), with no diagnostician: the record
+                #       names the source and the contract, and the notice of the failed tests
+                #       is the host's (`_failed_test_notice`).
                 verdict = _read_json(self.repo_root / refs.run_node_dir() / "verdict.json") or {}
                 fclass = verdict.get("failure_class")
-                if fclass in ("physics_fail", "structural_violation"):
+                if fclass in TEST_FAILURE_CLASSES:
                     # A predicate failure is a DIFFERENT class than a no-verdict runner failure,
                     # so it breaks any run of consecutive no-verdict failures — reset the C2
                     # counter so it counts only CONSECUTIVE no-verdict execute failures (else a
@@ -16584,27 +16878,15 @@ class Conductor:
                     # (_evaluate_execute_verdict's guard), i.e. a defect in the already-certified IR
                     # that Generate cannot author. Attribute it to the IR with the same `_ir`
                     # suffix the C2 backstop and the host-rendered-runner re-attribution use: the
-                    # diagnostician gets the attribution in prod, and in dev the suffix is what
-                    # keeps the reason OUT of the Generate route below, so a `--resume` does not
-                    # rebuild a Generate that provably cannot converge — it lands on the same
-                    # verdict again, and the operator fixes the IR or the spec.
-                    is_ir = fclass == "structural_violation" and verdict.get("predicate_error")
-                    if is_ir:
+                    # diagnostician gets the attribution in prod, and dev stops for the operator,
+                    # who fixes the IR or the spec. `_repair_demand` does not count such a run.
+                    if fclass == "structural_violation" and verdict.get("predicate_error"):
                         reason += "_ir"
-                    if self.workflow_mode == "dev":
-                        # A `structural_violation` the leaf CAN fix routes to its producer in
-                        # dev too, as `("generate", "reuse")`. `conduct`'s F1 guard still
-                        # fail_closes the cross-phase rollback on the first occurrence — dev
-                        # does not auto-retry — but routing it rather than terminalizing flat
-                        # is what makes the revocation carry the findings, so the operator's
-                        # `--resume` re-derives Generate with the failing predicates in hand
-                        # instead of re-running the identical binary. That deadlock is what the
-                        # dev `resume_directive` existed to break.
-                        if fclass == "structural_violation" and not is_ir:
-                            return RouteDecision("retry", target_phase="generate",
-                                                 repair_strategy="reuse", reason=reason)
-                        return RouteDecision("fail_closed", reason=reason)
-                    return RouteDecision("escalate", reason=reason)
+                        if self.workflow_mode == "dev":
+                            return RouteDecision("fail_closed", reason=reason)
+                        return RouteDecision("escalate", reason=reason)
+                    return RouteDecision("retry", target_phase="generate",
+                                         repair_strategy="reuse", reason=reason)
                 #   (b) a STRUCTURAL/runtime execute failure (no verdict.json): the runner
                 # produced bad/missing primary evidence (a runtime error or a post_execute
                 # structural violation), which is a code defect -> regenerate. Route to Generate
@@ -16719,10 +17001,21 @@ class Conductor:
         for phase in ("test_contract", "generate"):
             if phase not in phases:
                 continue
-            cert = self.check_phase_certified(refs.node_key, phase)
+            # Unrecorded: this reads the revocation, and recording would log a certified phase
+            # `skipped_certified` before its own turn decides (round 2 V9).
+            cert = self.check_phase_certified(refs.node_key, phase, record=False)
             findings = cert.get("last_fail_reason")
-            if not (cert.get("revoked") and isinstance(findings, str) and findings.strip()):
+            findings = findings if isinstance(findings, str) else ""
+            # A revoked repair (its Build or its run failed) is re-attempted as the same
+            # repair, as a gate retry is (issue #816 W-4a, rounds 1 U3 and 2 V3): the new
+            # source names the revoked one's parent, so a resume neither adds to the chain nor
+            # resets it. The resolver reads the parent off the revoked source's meta, and a
+            # revocation that recorded no findings (a runtime error's) seeds it too.
+            parent = cert.get("revocation_repair_of") if phase == "generate" else None
+            if not (cert.get("revoked") and (findings.strip() or isinstance(parent, dict))):
                 continue
+            if isinstance(parent, dict):
+                self._repair_of[refs.node_key] = dict(parent)
             producer = self._completed_producer_arid(
                 refs.node_key, phase, self._certified_meta_ref(phase, cert, refs.node_key))
             # The G5 grade travels ON the revocation, and the same policy applies to it here
@@ -16756,12 +17049,127 @@ class Conductor:
                 "repair_target_agent_run_id": (producer or "none") if strategy == "reuse"
                                               else "none",
                 "repair_reason": "revoked_artifact_resume",
-                "repair_findings": findings.strip(),
+                **({"repair_findings": findings.strip()} if findings.strip() else {}),
             }
             self.emit("revoked_repair_seeded", node_key=refs.node_key, phase=phase,
                       producer=producer or "none", severity=severity, strategy=strategy)
             break
         return seeded
+
+    def _repair_demand(self, refs: NodeRefs,
+                       cert: dict[str, Any] | None = None) -> RepairDemand | None:
+        """The repair Generate's turn owes the selected source under the current contract
+        (issue #816 W-4a), or None. One path for a route in this run and for a later run alike:
+        the records answer, never this run's memory.
+
+        The selected source S is Generate's certification (`cert`, asked here when not given);
+        the contract C is the certified one at `refs.ir_ref`. A source review answers for the
+        pair (S, its key's contract member of C: `cases`, `ir` on the harness shape), a Validate
+        run for (S, C's output hash). Among the node's records of the target that name the pair
+        (`review_meta.json`, `trial_meta.json`), the latest in the resolver's order decides: a
+        `fail` asks for a repair and a `pass` does not. A review is consulted first; a run only
+        when the review asks for none. Counted are a review's `pass` / `fail`, and a run's
+        verdict: `pass`, or a test failure (`TEST_FAILURE_CLASSES` without a
+        `predicate_error`); a record of anything else (a run that failed structurally, an
+        environment's or a transport's failure, a record with no pair, an older run's record)
+        is no answer, and neither creates a demand nor answers one."""
+        from tools.orchestration_runtime import (
+            DerivationInputsUnresolvable,
+            _stage_meta_candidates,
+        )
+        node_key = refs.node_key
+        if cert is None:
+            cert = self.check_phase_certified(node_key, "generate", record=False)
+        source = cert.get("output_hash")
+        if not (cert.get("certified") and isinstance(source, str) and source):
+            return None
+        try:
+            contract = self._contract_identity(refs)
+            # The review key's members over the selected source, as its review would bind them.
+            pipeline_ref = str(cert.get("pipeline_ref") or "")
+            reviewed = replace(
+                refs, pipeline_id=pipeline_ref.rsplit("/", 1)[-1] or refs.pipeline_id,
+                source_id=cert.get("source_id") or refs.source_id)
+            member = ("review_inputs", _review_inputs_digest(self._phase_derivation(
+                reviewed, "source_review")["derivation_inputs"]))
+        except DerivationInputsUnresolvable:
+            return None
+        target_id = self.target.target_id
+
+        def latest(step: str, meta_name: str | None, pair: tuple[str, str],
+                   verdict_of: Callable[[Path, dict[str, Any]], str | None],
+                   ) -> tuple[Path, dict[str, Any], str] | None:
+            best: tuple[tuple[Any, ...], Path, dict[str, Any], str] | None = None
+            for order, path in _stage_meta_candidates(self.repo_root, node_key, step,
+                                                      target_id, meta_name=meta_name):
+                meta = _read_json(path)
+                if (not isinstance(meta, dict) or meta.get("source") != source
+                        or meta.get(pair[0]) != pair[1]):
+                    continue
+                verdict = verdict_of(path, meta)
+                if verdict is not None and (best is None or order > best[0]):
+                    best = (order, path, meta, verdict)
+            return None if best is None else best[1:]
+
+        def review_verdict(_path: Path, meta: dict[str, Any]) -> str | None:
+            status = meta.get("verification_status")
+            return status if status in ("pass", "fail") else None
+
+        def run_verdict(path: Path, meta: dict[str, Any]) -> str | None:
+            verdict = _read_json(path.parent / "verdict.json")
+            if not isinstance(verdict, dict):
+                return None
+            fclass = verdict.get("failure_class")
+            if fclass == "pass":
+                return "pass"
+            if (meta.get("status") == "fail" and fclass in TEST_FAILURE_CLASSES
+                    and not verdict.get("predicate_error")):
+                return "fail"
+            return None
+
+        found = latest("source_review", None, member, review_verdict)
+        if found is not None and found[2] == "fail":
+            record_dir, meta = found[0].parent, found[1]
+            findings = meta.get("last_fail_reason")
+            severity = str(meta.get("issue_severity") or "major")
+        else:
+            found = latest("validate", "trial_meta.json", ("contract", contract), run_verdict)
+            if found is None or found[2] != "fail":
+                return None
+            # `runs/<run_id>/<node_key_safe>/trial_meta.json`: the run is the record.
+            record_dir, meta = found[0].parent.parent, found[1]
+            findings = meta.get("failure_excerpt")
+            severity = "major"
+        findings = findings.strip() if isinstance(findings, str) else ""
+        pipeline_ref = str(cert.get("pipeline_ref") or "")
+        repair_of = {
+            "source_id": str(cert.get("source_id") or ""),
+            "pipeline_id": pipeline_ref.rstrip("/").rsplit("/", 1)[-1],
+            "output_hash": source,
+            "record": self._rel(record_dir),
+            "feedback_sha256": hashlib.sha256(findings.encode("utf-8")).hexdigest(),
+        }
+        meta_ref = self._certified_meta_ref("generate", cert, node_key)
+        chain = self._repair_chain_length(self.repo_root / meta_ref) if meta_ref else 0
+        return RepairDemand(record=repair_of["record"], findings=findings, severity=severity,
+                            repair_of=repair_of, chain=chain)
+
+    def _repair_chain_length(self, source_meta: Path) -> int:
+        """How many repairs end at the source whose meta is `source_meta`: the length of its
+        `repair_of` chain (issue #816 W-4a). Every pipeline of a node and target is a sibling
+        of the others, so a parent is found by its pipeline and source ids. A parent whose meta
+        is gone ends the chain, counted."""
+        length, seen, path = 0, set(), source_meta
+        while path not in seen:
+            seen.add(path)
+            meta = _read_json(path)
+            parent = meta.get("repair_of") if isinstance(meta, dict) else None
+            if not isinstance(parent, dict):
+                break
+            length += 1
+            path = (path.parents[3] / str(parent.get("pipeline_id") or "") / "source"
+                    / str(parent.get("source_id") or "") / "source_meta.json")
+        return length
 
     def _revoke_and_reset_or_terminalize(
         self, refs: NodeRefs, phase: str, trigger: str, reason: str,
@@ -17051,6 +17459,10 @@ class Conductor:
                 elif reason.endswith("_diagnose_sandbox_unavailable"):
                     # diagnostician could not be sandboxed under mandatory bwrap
                     reason_code = "sandbox_enforcement_violation"
+                elif reason.startswith("retry_budget_exhausted"):
+                    # Generate's turn found a repair owed to a source that is already the end
+                    # of the budget's repairs (`_generate_turn`, issue #816 W-4a).
+                    reason_code = "retry_budget_exhausted"
                 else:
                     reason_code = "conductor_phase_fail_closed"
                 self.set_status("fail_closed", reason_code=reason_code,
@@ -17064,9 +17476,26 @@ class Conductor:
                 return "fail"
 
             target_idx = phases.index(target)
+            if target == "generate" and (
+                    phase == "source_review"
+                    or (phase == "validate" and findings_reason in {
+                        f"{VALIDATE_EXECUTE_REASON_PREFIX}{c}" for c in TEST_FAILURE_CLASSES})):
+                # A source review's `fail`, or a test the source fails (issue #816 W-4a): the
+                # failure's own record names the source and the contract, and Generate's turn
+                # reads it (`_generate_turn` / `_repair_demand`) — the same path a later run
+                # takes. Nothing is revoked, and no in-memory attempt is spent: the repairs are
+                # counted along the parent chain the repaired sources record. In dev too: these
+                # are the routes dev runs on its own (F1 below stops the others). A
+                # diagnostician's `restart` travels with the route.
+                pending_repair["generate"] = {
+                    REPAIR_DEMAND_ROUTE: phase,
+                    **({"repair_strategy": "restart"}
+                       if decision.repair_strategy == "restart" else {})}
+                idx = target_idx
+                continue
             # F1: dev confines auto-retry to WITHIN a single phase (generate.gate ->
-            # generate.generate), and to a source's repair from its own review (source_review ->
-            # generate: the pair was one phase until issue #816). Any other cross-phase
+            # generate.generate), and to the routes carried by a record above (a source's
+            # review, a failed test). Any other cross-phase
             # backward rollback — the only routing that actually reopens an already-passed
             # upstream phase (target_idx < idx, the branch below) — fail_closes immediately so
             # the operator sees the structural issue on the first occurrence instead of burning
@@ -17080,8 +17509,7 @@ class Conductor:
             # below — same as prod — rather than being mislabeled a dev_phase_rollback. prod
             # keeps today's bounded cross-phase reopen/retry (the C2 backstop's compile reopen
             # stays live for prod and is a no-op here for dev).
-            if (self.workflow_mode == "dev" and target_idx < idx
-                    and (phase, target) != ("source_review", "generate")):
+            if self.workflow_mode == "dev" and target_idx < idx:
                 # REVOKE BEFORE TERMINALIZING. The rollback is a decision that the target's
                 # artifact must be re-derived, and dev declines to act on it in-run — but the
                 # decision still has to reach the artifact, or the operator's `--resume` finds

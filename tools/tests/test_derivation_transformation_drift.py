@@ -2948,7 +2948,12 @@ PINNED_EXECUTE: dict[str, str] = {
     # the prefix `review_` those tests reserve; on a contract with no review test, and a suite with
     # no such id, what is produced is the same. The digest at e9418c97:
     "execute-29@e9418c97": "dbe71fb5e8baca25e06337316935e7aa2c455269e761f418c1191002882b089f",
-    "execute-29": "e713819c23a6395de8fecf36c94a6607c2c9ae2bfe84fa3b11750569937909f3",
+    "execute-29@e54e7b8b": "e713819c23a6395de8fecf36c94a6607c2c9ae2bfe84fa3b11750569937909f3",
+    # execute-29 re-pinned in place by issue #816 (W-4a): `trial_meta.json` names the source and
+    # the contract it ran (`source`, `contract`), and a failed test's `failure_excerpt` is the
+    # notice of the failed tests (`_failed_test_notice`), bounded case by case rather than by its
+    # tail (round 1 U1). What a passing run certifies is the same.
+    "execute-29": "f1aa101dc41fc2dabbdaae16a41748f90ffa11f5daed19cbcbf5975637d6b7c2",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

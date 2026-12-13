@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import fcntl
+import itertools
 import json
 import shutil
 import tempfile
@@ -14,7 +16,7 @@ import yaml
 from tools import orchestration_runtime as ort
 from tools import workflow_conductor as wc
 from tools.target_profile import load_target_profile
-from tools.tests import fake_leaf
+from tools.tests import fake_leaf, object_cache
 
 HARNESS = "infrastructure/infra/harness/harness_fortran_cpu"
 HARNESS_KEY = "infrastructure/harness_fortran_cpu@0.11.0"
@@ -88,11 +90,47 @@ _OTHER_FINDING = {"summary": "the hu source is nonzero where f is zero",
                   "predicted_observation": "S_2 = hv"}
 
 
+def _certified_harness_workspace() -> Path:
+    """A workspace in which the harness alone is certified through Validate: the run the
+    component's first `--with-deps` run to `generate` or later makes of it, made once per run
+    of the suite and copied into each row that does not test the harness's own chain (`setUp`).
+    Every such row then skips the certified harness, where its first run re-certified the same
+    fixture bundle (CI time, issue #816 W-4a). It lives in the object cache's directory, which
+    the xdist workers of one run share and its controller removes; a worker that finds another
+    making it waits on the lock rather than make a second."""
+    root = object_cache._root()
+    entry = root / "fake_leaf_harness_workspace"
+    with open(root / "fake_leaf_harness_workspace.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not entry.is_dir():
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                project = fake_leaf.make_project(Path(tmp), HARNESS, CORIOLIS)
+                done = fake_leaf.run(project, f"spec/{HARNESS}", "validate",
+                                     "--target", "fortran_cpu")
+                if done.returncode != 0:
+                    raise AssertionError(
+                        f"the harness was not certified:\n{done.stdout[-8000:]}")
+                (project / "workspace").rename(entry)
+    return entry
+
+
 class FakeLeafTests(unittest.TestCase):
+    #: The rows that run the harness's own chain: they assert on its leaves or its trees, or
+    #: stop before Generate, where a closure reads its dependencies' interfaces alone. Every
+    #: other row starts from `_certified_harness_workspace`.
+    HARNESS_CHAIN_ROWS = frozenset({
+        "test_compile_to_validate",
+        "test_the_generator_is_shown_neither_the_test_contract_nor_tests_md",
+        "test_a_harness_source_is_not_accepted_without_its_self_test",
+        "test_a_run_that_ends_at_compile_passes",
+        "test_a_spec_with_no_readable_interface_stops_at_compile"})
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.project = fake_leaf.make_project(Path(tmp.name), HARNESS, CORIOLIS)
+        if self._testMethodName not in self.HARNESS_CHAIN_ROWS:
+            shutil.copytree(_certified_harness_workspace(), self.project / "workspace")
         # The rows that recompute a key in this process (`_phase_certified`,
         # `DerivationResolver`) ask the compiler's version through a per-process cache, which a
         # row of another file run earlier in the same worker may have filled under a mocked
@@ -460,27 +498,36 @@ class FakeLeafTests(unittest.TestCase):
         self.assertNotIn(f"[fake leaf] {NODE_KEY} generate.generate", out)
 
     def test_a_minor_finding_repairs_the_source_and_reviews_it_again(self) -> None:
-        """In `dev`, whose other reopens of an earlier phase end the run."""
+        """In `dev`, whose other reopens of an earlier phase end the run. The reviewed source
+        is not revoked (issue #816 W-4a): its review's record asks for the repair, and the
+        repair names it as its parent."""
         code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("minor")]})
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves, [
             "test_contract.generate", "test_contract.verify", "generate.generate",
             "source_review.verify", "generate.generate", "source_review.verify"])
-        self.assertEqual([m["verification_status"]
-                          for m in self._metas("review/*/review_meta.json")], ["fail", "pass"])
+        reviews = self._metas("review/*/review_meta.json")
+        self.assertEqual([m["verification_status"] for m in reviews], ["fail", "pass"])
+        self.assertIn("1. the sign of the v term is reversed", reviews[0]["last_fail_reason"])
         first, second = self._metas("source/*/source_meta.json")
         self.assertEqual((first["verification_status"], second["verification_status"]),
-                         ("revoked", "pass"))
-        self.assertIn("1. the sign of the v term is reversed", first["last_fail_reason"])
+                         ("pass", "pass"))
+        self.assertEqual([m["source"] for m in reviews],
+                         [first["output_hash"], second["output_hash"]])
+        self.assertEqual(second["repair_of"]["source_id"], first["source_id"])
+        self.assertEqual(second["repair_of"]["output_hash"], first["output_hash"])
+        self.assertIn("/review/", second["repair_of"]["record"])
 
-    def test_a_major_finding_ends_the_run_and_revokes_the_source(self) -> None:
+    def test_a_major_finding_ends_the_run_and_its_record_asks_the_repair(self) -> None:
         code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("major")]})
         self.assertNotEqual(code, 0)
         self.assertEqual(leaves[-1], "source_review.verify")
         self.assertIn("dev_verify_major", out)
         (source,) = self._metas("source/*/source_meta.json")
-        self.assertEqual(source["verification_status"], "revoked")
-        self.assertIn("1. the sign of the v term is reversed", source["last_fail_reason"])
+        self.assertEqual(source["verification_status"], "pass")
+        (review,) = self._metas("review/*/review_meta.json")
+        self.assertIn("1. the sign of the v term is reversed", review["last_fail_reason"])
+        self.assertEqual(review["source"], source["output_hash"])
         self.assertEqual(self._metas("binary/*/binary_meta.json"), [])
         # A resume repairs the source with the finding; nothing puts the rejected one to a
         # second reviewer.
@@ -489,10 +536,12 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
         (repair,) = self._repairs()
         self.assertIn("1. the sign of the v term is reversed", repair["repair_findings"])
+        _parent, repaired = self._metas("source/*/source_meta.json")
+        self.assertEqual(repaired["repair_of"]["source_id"], source["source_id"])
 
     def test_a_resume_repairs_the_finding_that_stopped_the_run(self) -> None:
         """A `minor` and then a `major`: the resume carries the second, not the first, which
-        the revocation of the first source still names."""
+        the review of the first source still names."""
         other = _fail("major").replace("the sign of the v term is reversed", "the factor is doubled")
         code, _, out = self._run("build", reviews={NODE_KEY: [_fail("minor"), other]})
         self.assertNotEqual(code, 0)
@@ -521,6 +570,225 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual([(r["node_key"], r["step"], r["substep"]) for r in repairs],
                          [(NODE_KEY, "generate", "generate")])
         self.assertIn("1. the sign of the v term is reversed", repairs[0]["repair_findings"])
+
+    # --- issue #816 W-4a: a failure's record asks for the repair -------------------------
+
+    def _sources(self) -> list[dict]:
+        return self._metas("source/*/source_meta.json")
+
+    def _chain(self, source_id: str) -> int:
+        """The length of the `repair_of` chain ending at `source_id`, as the budget counts it
+        (`Conductor._repair_chain_length`, which reads nothing of the conductor)."""
+        (path,) = (self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/source/{source_id}/source_meta.json")
+        return wc.Conductor._repair_chain_length(None, path)  # type: ignore[arg-type]
+
+    def _verdicts(self) -> list[dict]:
+        return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(
+                f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))]
+
+    def _assert_repair_of(self, repaired: dict, parent: dict, findings: str) -> None:
+        import hashlib
+        self.assertEqual((repaired["repair_of"]["source_id"], repaired["repair_of"]["output_hash"]),
+                         (parent["source_id"], parent["output_hash"]))
+        self.assertEqual(repaired["repair_of"]["feedback_sha256"],
+                         hashlib.sha256(findings.encode("utf-8")).hexdigest())
+
+    def test_a_source_that_fails_a_test_is_repaired_from_the_failed_cases(self) -> None:
+        """Row (a): a source with the sign of one term reversed fails Validate's tests; in
+        `dev` too, the failure routes to Generate's repair, told the failed tests' cases, their
+        inputs, predicates and values and nothing of the tests that passed. The parent is not
+        revoked, and the repair names it."""
+        code, leaves, out = self._run("validate", bundles={NODE_KEY: ["bundle_sign.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        failed, passed = self._verdicts()
+        self.assertEqual((failed["self_verdict"], passed["self_verdict"]), ("fail", "pass"))
+        (repair,) = self._repairs()
+        notice = repair["repair_findings"]
+        self.assertTrue(notice.startswith("[execute fail: verdict]"), notice)
+        for test in failed["per_test"]:
+            line = f"- test {test['test_id']}\n"
+            if test["status"] == "fail":
+                self.assertIn(line, notice)
+            else:
+                self.assertNotIn(line, notice)
+                self.assertNotIn(test["test_id"], notice)
+        self.assertIn('  case l0_row_f: inputs {"f_0": 0.0001, ', notice)
+        self.assertIn("    pointwise_max_dev: maxabs(final.S - f_cell", notice)
+        self.assertIn("; actual ", notice)
+        parent, repaired = self._sources()
+        self.assertEqual(parent["verification_status"], "pass")
+        self.assertNotIn("repair_of", parent)
+        self._assert_repair_of(repaired, parent, notice)
+        self.assertIn("/runs/", repaired["repair_of"]["record"])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([t["source"] for t in trial],
+                         [parent["output_hash"], repaired["output_hash"]])
+        self.assertEqual(len({t["contract"] for t in trial}), 1)
+
+    def test_a_resume_after_a_failed_run_repairs_the_same_parent(self) -> None:
+        """Row (b): the driver dies right after the run records the failure; a `--resume`
+        repairs the same parent with the same notice, and the chain is one repair long."""
+        code, _, out = self._run("validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+                                 die_after={NODE_KEY: "validate_fail"})
+        self.assertNotEqual(code, 0)
+        self.assertIn("driver dies after a failed run", out)
+        self.assertEqual(self._repairs(), [])
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 1)
+        (repair,) = self._repairs()
+        (trial, *_rest) = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual(repair["repair_findings"], trial["failure_excerpt"])
+        parent, repaired = self._sources()
+        self._assert_repair_of(repaired, parent, repair["repair_findings"])
+        # One repair long: the resume neither added a link nor started a new chain (U4e).
+        self.assertEqual((self._chain(parent["source_id"]), self._chain(repaired["source_id"])),
+                         (0, 1))
+
+    def test_a_resume_after_a_failed_review_repairs_each_finding_once(self) -> None:
+        """Row (c): the same over a review's finding without a test. The resume repairs the
+        parent the stopped run reviewed; a second finding on the repair is repaired from the
+        repair, and each repair holds the digest of its own findings."""
+        other = _fail("minor").replace("the sign of the v term is reversed",
+                                       "the factor is doubled")
+        code, _, out = self._run("build", reviews={NODE_KEY: [_fail("minor")]},
+                                 die_after={NODE_KEY: "review_fail"})
+        self.assertNotEqual(code, 0)
+        self.assertIn("driver dies after a failed review", out)
+        code, leaves, out = self._run("build", "--resume", reviews={NODE_KEY: [other]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        first, second = sorted(self._repairs(), key=lambda r: r["source_id"])
+        self.assertIn("the sign of the v term", first["repair_findings"])
+        self.assertIn("the factor is doubled", second["repair_findings"])
+        parent, repaired, again = self._sources()
+        self._assert_repair_of(repaired, parent, first["repair_findings"])
+        self._assert_repair_of(again, repaired, second["repair_findings"])
+        self.assertNotEqual(repaired["repair_of"]["feedback_sha256"],
+                            again["repair_of"]["feedback_sha256"])
+
+    def test_a_source_failing_every_repair_spends_the_budget_and_a_resume_runs_nothing(
+            self) -> None:
+        """Row (d): a source repaired three times fails each time; the run stops with
+        `retry_budget_exhausted`, and a `--resume` stops the same way without a launch."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"] * (1 + wc.MAX_ATTEMPTS_PER_PHASE)})
+        self.assertNotEqual(code, 0)
+        self.assertIn("retry_budget_exhausted", out)
+        self.assertEqual(leaves.count("generate.generate"), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
+        sources = self._sources()
+        for parent, repaired in itertools.pairwise(sources):
+            self.assertEqual(repaired["repair_of"]["source_id"], parent["source_id"])
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertNotEqual(code, 0)
+        self.assertIn("retry_budget_exhausted", out)
+        self.assertEqual(leaves, [])
+        self.assertEqual(len(self._sources()), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
+
+    def test_a_contract_fixed_after_the_budget_certifies_the_same_source(self) -> None:
+        """Row (e): the contract states the opposite sign, so the correct source fails until
+        the budget is spent; the contract re-derived with the predicate fixed validates the
+        same source under its own key, with no launch of the generator."""
+        code, _, out = self._run(
+            "validate", contracts={NODE_KEY: ["contract_sign.yaml"]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("retry_budget_exhausted", out)
+        last = self._sources()[-1]
+        code, leaves, out = self._run("validate", "--rederive", "test_contract")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("generate.generate", leaves)
+        self.assertIn("test_contract.generate", leaves)
+        self.assertEqual(self._sources()[-1]["source_id"], last["source_id"])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual((trial[-1]["status"], trial[-1]["source"]),
+                         ("pass", last["output_hash"]))
+        self.assertNotEqual(trial[-1]["contract"], trial[0]["contract"])
+
+    def test_a_source_failing_a_review_s_test_is_repaired_under_the_same_revision(self) -> None:
+        """Row (f): the review's test is admitted and published, the wrong-sign source fails
+        it, and the repair passes it under the same revision, which stands."""
+        code, leaves, out = self._run("validate", reviews={NODE_KEY: [_tested(_review_test())]},
+                                      bundles={NODE_KEY: ["bundle_sign.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        _ir, meta = self._revision()
+        self.assertNotEqual(meta.get("verification_status"), "revoked")
+        failed, passed = self._verdicts()
+        self.assertEqual(
+            [{t["test_id"]: t["status"] for t in v["per_test"]}["review_hv_source_sign_pass"]
+             for v in (failed, passed)], ["fail", "pass"])
+        (repair,) = self._repairs()
+        self.assertIn("- test review_hv_source_sign_pass (clause: controlled_spec.md §3, "
+                      "S_3 = -f hu)\n", repair["repair_findings"])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual({t["contract"] for t in trial}, {meta["output_hash"]})
+
+    def test_a_repair_revoked_by_its_run_is_resumed_as_the_same_repair(self) -> None:
+        """Round 2 (V3): a source fails a test; its repair crashes at run time, which revokes
+        it (with no findings) and stops the run. A `--resume` re-attempts the same repair: the
+        source it writes names the first source as its parent, so the chain is one repair
+        long, as the crashed repair's was — the real resolver's answer carries the revoked
+        source's `repair_of`."""
+        code, _, out = self._run("validate",
+                                 bundles={NODE_KEY: ["bundle_sign.json", "bundle_crash.json"]})
+        self.assertNotEqual(code, 0)
+        code, _, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        first, crashed, resumed = self._sources()
+        self.assertEqual(crashed["verification_status"], "revoked")
+        for repair in (crashed, resumed):
+            self.assertEqual(repair["repair_of"]["source_id"], first["source_id"])
+        self.assertEqual(self._chain(resumed["source_id"]), 1)
+
+    def test_a_validation_whose_latest_run_failed_runs_again(self) -> None:
+        """Round 3 (W1), the Validate half of V2: a validation passed, and a later run of the
+        same source and contract failed its tests (planted: the newest run copied under the
+        next id with its record turned into a test failure and its `validate_meta.json`
+        dropped). The next run does not skip on the older `pass`: Validate runs again
+        (`phase_failed_record_rerun` for `validate`), and the run after that skips."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        last = max((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*"))
+        stem, seq = last.name.rsplit("_", 1)
+        planted = last.parent / f"{stem}_{int(seq) + 1:03d}"
+        shutil.copytree(last, planted)
+        node = planted / SAFE
+        for f in node.iterdir():
+            if f.name not in ("trial_meta.json", "verdict.json"):
+                shutil.rmtree(f) if f.is_dir() else f.unlink()
+        for name, update in (("trial_meta.json", {"status": "fail",
+                                                  "failure_excerpt": "a planted notice"}),
+                             ("verdict.json", {"self_verdict": "fail",
+                                               "failure_class": "physics_fail"})):
+            doc = json.loads((node / name).read_text(encoding="utf-8"))
+            (node / name).write_text(json.dumps({**doc, **update}), encoding="utf-8")
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        reruns = [line for line in out.splitlines() if "phase_failed_record_rerun" in line]
+        self.assertTrue(any('"phase": "validate"' in line for line in reruns), reruns)
+        code, leaves, out = self._run("validate")
+        self.assertEqual((code, leaves), (0, []), out[-8000:])
+
+    def test_a_repair_returning_the_same_bytes_is_reviewed_again(self) -> None:
+        """Round 2 (V2): a forced review of a certified source fails and stops the run; the next
+        run repairs it, and the repair returns the same bytes, so the review's key is the one
+        an older `pass` certified. The latest record of the pair is the `fail`, so the review
+        runs again rather than skip on the older pass and certify an unrepaired source."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        code, _, out = self._run("validate", "--rederive", "source_review",
+                                 reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        code, leaves, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+        first, repaired = self._sources()
+        self.assertEqual(first["output_hash"], repaired["output_hash"])
+        self.assertIn("phase_failed_record_rerun", out)
 
     def _revision(self) -> tuple[dict, dict]:
         """The contract revision of the run: its `spec.ir.yaml` and its `ir_meta.json`."""
@@ -577,17 +845,22 @@ class FakeLeafTests(unittest.TestCase):
     def test_a_source_that_fails_an_admitted_test_fails_validate(self) -> None:
         """Row (b): the test is admitted and published, and the source does not meet it (here
         the predicate states the opposite sign, so the correct source fails): `Validate` judges
-        it as any other test of the contract."""
+        it as any other test of the contract. Its failure asks for a repair of the source
+        (issue #816 W-4a), which fails the same way until the budget of repairs is spent."""
         wrong = _review_test("maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))")
         code, leaves, out = self._run("validate", reviews={NODE_KEY: [_tested(wrong)]})
         self.assertNotEqual(code, 0, out[-8000:])
         self.assertIn("source_review.confirm", leaves)
+        self.assertIn("retry_budget_exhausted", out)
+        self.assertEqual(leaves.count("generate.generate"), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
         self._revision()
-        verdict = json.loads(self._one(
-            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
-                encoding="utf-8"))
-        status = {t["test_id"]: t["status"] for t in verdict["per_test"]}
-        self.assertEqual(status["review_hv_source_sign_pass"], "fail")
+        verdicts = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(
+                f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))]
+        self.assertEqual(len(verdicts), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
+        for verdict in verdicts:
+            status = {t["test_id"]: t["status"] for t in verdict["per_test"]}
+            self.assertEqual(status["review_hv_source_sign_pass"], "fail")
 
     def test_a_refused_test_is_revised_and_then_admitted(self) -> None:
         """Row (c): the test reviewer refuses, the reviewer's warm turn carries the reason, and
