@@ -9687,7 +9687,7 @@ class Conductor:
         """The run whose record asked for this repair (`_repair_of`, issue #816 W-4a): its
         record dir, its `trial_meta.json` and its `verdict.json`; None when it cannot be read."""
         record = (self._repair_of.get(refs.node_key) or {}).get("record")
-        if not isinstance(record, str) or "/runs/" not in f"/{record}":
+        if not isinstance(record, str):
             return None
         node_dir = self.repo_root / record / refs.safe
         trial, verdict = (_read_json(node_dir / "trial_meta.json"),
