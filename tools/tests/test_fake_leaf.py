@@ -753,21 +753,6 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(first["output_hash"], repaired["output_hash"])
         self.assertIn("phase_failed_record_rerun", out)
 
-    def test_a_driver_that_does_not_compile_stops_the_run_without_a_repair(self) -> None:
-        """Row (g): the model compiles and the driver the host rendered does not: the run
-        stops as `host_authored_artifact_violation`, launching no repair; with the driver
-        fixed, a `--resume` takes the same source on to Validate."""
-        code, leaves, out = self._run("validate", driver_fault={NODE_KEY: "\nthis is no program\n"})
-        self.assertNotEqual(code, 0)
-        self.assertIn("driver fault added", out)
-        self.assertIn("host_authored_artifact_violation", out)
-        self.assertEqual(leaves.count("generate.generate"), 1)
-        (source,) = self._sources()
-        code, leaves, out = self._run("validate", "--resume")
-        self.assertEqual(code, 0, out[-8000:])
-        self.assertNotIn("generate.generate", leaves)
-        self.assertEqual([s["source_id"] for s in self._sources()], [source["source_id"]])
-
     def _revision(self) -> tuple[dict, dict]:
         """The contract revision of the run: its `spec.ir.yaml` and its `ir_meta.json`."""
         metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(

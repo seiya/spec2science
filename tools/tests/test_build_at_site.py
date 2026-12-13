@@ -63,9 +63,7 @@ _FAKE_COMPILER = textwrap.dedent(f'''\
 #: The node's build control file: builds `$(BINDIR)/$(BIN)` from the node's source with `$(FC)`,
 #: copies the staged dependency source into the object directory it was staged to, and writes
 #: the flags variable as make expanded it there (issue #589 PR-0: the checked build's
-#: command-line value carries an unexpanded object-directory reference). Its `model_objects`
-#: target compiles the node's source alone, Build's first stage (issue #816 W-4a), and its
-#: `objects` target, the second, adds nothing to it (the fixture has no driver of its own).
+#: command-line value carries an unexpanded object-directory reference).
 _MAKEFILE = textwrap.dedent('''\
     FC := {compiler}
     $(BINDIR)/$(BIN): kernel.f90
@@ -73,10 +71,6 @@ _MAKEFILE = textwrap.dedent('''\
     \tcat $(OBJDIR)/depy_model.f90 > $(OBJDIR)/linked.txt
     \tprintf '%s\\n' '$({flags_variable})' > $(OBJDIR)/flags.txt
     \t$(FC) kernel.f90 -o $(BINDIR)/$(BIN)
-    model_objects: kernel.f90
-    \tmkdir -p $(OBJDIR)
-    \t$(FC) kernel.f90 -o $(OBJDIR)/kernel.o
-    objects: model_objects
 ''')
 
 
@@ -185,25 +179,6 @@ class BuildAtARemoteSiteTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def test_a_driver_that_does_not_compile_at_the_site_is_the_host_s(self) -> None:
-        """Issue #816 W-4a, round 2 (V1): the stage that compiles the driver alone fails at the
-        site; the build is `host_authored_artifact_violation`, as at the local site, and the
-        stage's diagnostics are logged once. The site's results are localized copies, so the
-        failed stage is told by its tag."""
-        n = self.n
-        from tools.checked_build import control_file_rules
-        (n.src / "Makefile").write_text(_MAKEFILE.replace(
-            "\nobjects: model_objects\n",
-            "\nobjects: model_objects\n\t@echo 'driver.f90:3:5: Error: no foo' >&2; exit 2\n"
-        ).format(compiler=n.compiler,
-                 flags_variable=control_file_rules(n.target)["flags_variable"]))
-        n.build()
-        meta = n.meta()
-        self.assertEqual((meta["verification_status"], meta["failure_category"]),
-                         ("fail", "host_authored_artifact_violation"), meta)
-        stderr = (n.repo / n.refs.binary_dir() / "compile.stderr.log").read_text()
-        self.assertEqual(stderr.count("driver.f90:3:5: Error: no foo"), 1, stderr)
-
     def test_the_binary_comes_home_and_the_record_says_where_it_was_built(self) -> None:
         n = self.n
         out = n.build()
@@ -245,13 +220,8 @@ class BuildAtARemoteSiteTests(unittest.TestCase):
     def test_the_log_entry_is_the_local_one_and_names_the_site_argv(self) -> None:
         n = self.n
         n.build()
-        earlier, model, _driver, entry, checked = n.log_entries()
+        earlier, entry, checked = n.log_entries()
         self.assertEqual(earlier, {"earlier": True})
-        # Build's first stage, the model's own units (issue #816 W-4a), at the same site.
-        self.assertEqual(model["site"]["remote_command"], _build_runtime().build_command(
-            "make", "model_objects", _build_runtime().default_build_jobs(),
-            ["LIBINC=", "LIBS=", f"OBJDIR={n.job}/build", f"BINDIR={n.job}/bin",
-             "BIN=spec_x_runner"]))
         self.assertEqual(entry["tool_name"], "compile_project")
         self.assertEqual(entry["cwd"], str(n.tree))
         # `command` is what the local server would have run: the local paths.
@@ -512,11 +482,10 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
         self.assertEqual(bare, [exe])
         self.assertTrue(all(e["ok"] for e in entries), entries)
         # The canary ran in its own directory, and its entries are not the node's: the node's
-        # log holds the earlier entry, the model's units, the driver, the build and the
-        # checked build.
+        # log holds the earlier entry, the build and the checked build.
         self.assertEqual({e["site"]["remote_cwd"] for e in entries}, {cdir})
         self.assertEqual([e.get("tool_name") for e in n.log_entries()],
-                         [None, *["compile_project"] * 4])
+                         [None, "compile_project", "compile_project"])
         launches = Path(f"{n.log}.launches").read_text().splitlines()
         self.assertEqual(launches, [f"-n {self.RANKS} {exe}"])
 
@@ -591,10 +560,7 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
     def test_a_target_without_a_launcher_composes_the_job_it_did_before(self) -> None:
         """V-h of issue #700 PR-3: the job of a target whose backend declares no launcher carries
         no canary command and ships no canary source, so its request — and the digest a batch
-        job in flight was recorded under — is the one composed before PR-3, but for the
-        model's units and the driver that lead the build since issue #816 W-4a (`build_model`,
-        `build_driver`): a job recorded
-        before that change is not adopted, and the build runs again."""
+        job in flight was recorded under — is the one composed before PR-3."""
         import tools.remote_execution as rx
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -610,8 +576,7 @@ class LauncherTargetBuildAtARemoteSiteTests(unittest.TestCase):
 
             with mock.patch.object(rx, "execute_job", spy):
                 n.build()
-            self.assertEqual(seen["tags"], ("build_model", "build_driver", "build",
-                                            "build_checked"))
+            self.assertEqual(seen["tags"], ("build", "build_checked"))
             self.assertFalse([p for p in seen["ship"] if p.startswith("launch_canary")])
             self.assertEqual(seen["dirs"], ("bin", "build", "bin_checked", "build_checked"))
 
@@ -733,7 +698,7 @@ class BuildAdoptedAtABatchSiteTests(unittest.TestCase):
         self.assertEqual(meta["environment"]["build_site"]["remote_dir"], n.job)
         self.assertEqual(subprocess.run([str(n.exe)], capture_output=True, text=True,
                                         check=True).stdout, "built at the site\n")
-        _earlier, _model, _driver, entry, _checked = n.log_entries()
+        _earlier, entry, _checked = n.log_entries()
         # Recorded under the attempt that collected it; the site's directory is the first's.
         self.assertEqual(entry["agent_run_id"], "arid-2")
         self.assertEqual(entry["site"]["remote_cwd"], f"{n.job}/src")

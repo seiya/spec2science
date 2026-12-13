@@ -54,17 +54,8 @@ OBJECT_SUFFIX = ".o"
 #: The target that compiles every compile unit of the graph to its object (and module files)
 #: and links nothing (issue #816 W-2c). A `generate.generate` lineage of the default shape
 #: builds this one: its bundle has no program to link until Build adds the driver, and the
-#: dependency artifacts the host places in the tree (`deps/`) are the closure's objects. Build
-#: makes it second where the host adds a driver, after `MODEL_OBJECTS_TARGET`: it compiles the
-#: driver alone over the model's objects, before any link (issue #816 W-4a).
+#: dependency artifacts the host places in the tree (`deps/`) are the closure's objects.
 OBJECTS_TARGET = "objects"
-
-#: The target that compiles the compile units the host did not add — every unit but the
-#: host's driver (a `glue:` source of the graph) — and links nothing (issue #816 W-4a): what a
-#: default-shape generator's `OBJECTS_TARGET` compiles. Build makes it first, then
-#: `OBJECTS_TARGET`, whose compile failure is the driver's, and then the whole program, whose
-#: failure is the link's and the model's.
-MODEL_OBJECTS_TARGET = "model_objects"
 
 
 def object_name(logical_path: str) -> str:
@@ -156,8 +147,6 @@ def render_from_graph(
     link_objs = " ".join(
         f"$(OBJDIR)/{o}" for o in (graph.get("link") or {}).get("objects") or [])
     unit_objs = " ".join(f"$(OBJDIR)/{unit.get('object')}" for unit in compile_units)
-    model_objs = " ".join(f"$(OBJDIR)/{unit.get('object')}" for unit in compile_units
-                          if not str(unit.get("source", "")).startswith("glue:"))
     rules_block = "\n\n".join(unit_rules)
     return f"""\
 # Deterministic Makefile authored by the conductor from the CodegenBundle build graph
@@ -173,14 +162,12 @@ BIN ?= {bin_name}
 SPEC ?= spec.ir.yaml
 CASES ?= {cases_default}
 
-.PHONY: all {OBJECTS_TARGET} {MODEL_OBJECTS_TARGET} test clean
+.PHONY: all {OBJECTS_TARGET} test clean
 .DEFAULT_GOAL := all
 
 all: $(BINDIR)/$(BIN)
 
 {OBJECTS_TARGET}: {unit_objs}
-
-{MODEL_OBJECTS_TARGET}: {model_objs}
 
 {rules_block}
 

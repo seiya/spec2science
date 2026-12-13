@@ -29,10 +29,8 @@ of `generate.generate`, one per turn, and `contracts` to the contract files of
 `test_contract.generate`, one per turn (each a file of the node's fixture directory; a turn past
 the list takes `bundle.json` / `contract.yaml`). `die_after` maps a node to `validate_fail` or
 `review_fail`: the driver dies right after the node's run or source review records a failure.
-`driver_fault` maps a node to text added to the driver Build lays out for it, after the
-`--stage post_build` gate read it (issue #816 W-4a). Each launch prints the files its tree
-holds when the leaf starts (`[fake tree]`), and a `generate.generate` launch the text of each
-once its operations ran (`[fake tree text]`).
+Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
+`generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
 The `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
 nor the operator's login is needed or reached.
@@ -251,22 +249,6 @@ def main(argv: list[str]) -> int:
             return out
 
         wc.Conductor._execute_inproc = execute_and_die  # type: ignore[method-assign]
-    if script.get("driver_fault"):
-        # Text added to the driver Build laid out, once the `--stage post_build` gate has read
-        # it: the closure's staging is the next step of the build (`_build_inproc`).
-        stage = wc.Conductor._stage_dependency_sources
-
-        def stage_with_fault(self, refs, *a, **kw):  # type: ignore[no-untyped-def]
-            fault = script["driver_fault"].get(refs.node_key)
-            if fault and kw.get("phase") == "build":
-                driver = self._build_tree(refs) / self._runner_basename(refs)
-                text = driver.read_text(encoding="utf-8")
-                if fault not in text:
-                    driver.write_text(text + fault, encoding="utf-8")
-                    print("[fake leaf] driver fault added", refs.binary_id, flush=True)
-            return stage(self, refs, *a, **kw)
-
-        wc.Conductor._stage_dependency_sources = stage_with_fault  # type: ignore[method-assign]
     if script.get("supersede_before_pass"):
         # Just before `set-status pass`, another run of a scripted node publishes a contract
         # revision with the scripted verdict's tests over the IR this chain stands on (as another

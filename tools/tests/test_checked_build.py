@@ -156,7 +156,6 @@ class BuildTests(unittest.TestCase):
         (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
         (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
         calls: list[dict] = []
-        self.model_stages: list[dict] = []
         staged: list[Path] = []
         real_stage = wc.Conductor._stage_dependency_sources
 
@@ -165,12 +164,6 @@ class BuildTests(unittest.TestCase):
             return real_stage(self_, refs_, obj_dir, phase=phase)
 
         def fake_compile(args):
-            if args.get("target") in ("model_objects", "objects"):
-                # Build's first stages, the model's own units and the driver (issue #816 W-4a):
-                # they pass.
-                self.model_stages.append(args)
-                return {"ok": True, "return_code": 0, "command_id": "cid0",
-                        "command": ["make", "model_objects"], "stdout": "", "stderr": ""}
             calls.append(args)
             overrides = dict(a.split("=", 1) for a in args["extra_args"])
             checked = len(calls) == 2
@@ -197,11 +190,6 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(out["returncode"], 0)
             self.assertEqual(meta["verification_status"], "pass", meta)
             self.assertEqual(len(calls), 2)
-            # The model's units and the driver first, into the certified build's directories.
-            self.assertEqual([m["target"] for m in self.model_stages],
-                             ["model_objects", "objects"])
-            for model in self.model_stages:
-                self.assertEqual(model["extra_args"], calls[0]["extra_args"])
             obj = repo / "workspace" / "tmp" / "child-1" / "build"
             obj_checked = obj.parent / "build_checked"
             bin_checked = repo / refs.binary_dir() / "bin_checked"
