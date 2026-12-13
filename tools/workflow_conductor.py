@@ -16043,10 +16043,13 @@ class Conductor:
         if demand.chain >= MAX_ATTEMPTS_PER_PHASE:
             self.emit("repair_budget_exhausted", node_key=node_key, record=demand.record,
                       source_id=demand.repair_of["source_id"], chain=demand.chain)
+            # The record's id, not its path: `reason_detail` keeps 200 characters, and a
+            # record's path alone can be longer. The event above carries the path.
             return cert, None, PhaseOutcome("generate", "fail", decision=RouteDecision(
                 "fail_closed", reason=(
                     f"retry_budget_exhausted: generate exceeded {MAX_ATTEMPTS_PER_PHASE} "
-                    f"repairs of {demand.repair_of['source_id']} ({demand.record})")))
+                    f"repairs of {demand.repair_of['source_id']}, asked by "
+                    f"{Path(demand.record).name}")))
         # The repair stands beside its parent: the ids the certification selected, so the
         # attempt's fresh id is minted in the parent's pipeline.
         self._adopt_certified_refs(refs, "generate", cert)

@@ -9,6 +9,7 @@ assembled. The decision-table tests pin the deterministic failure routing.
 from __future__ import annotations
 
 import atexit
+import dataclasses
 import errno
 import glob
 import hashlib
@@ -2188,11 +2189,28 @@ class GenerateTurnTest(unittest.TestCase):
                         stop.decision.reason)
 
     def test_the_budget_s_stop_carries_its_reason_code(self) -> None:
+        """Round 1 (U5): the recorded `reason_detail` (cut at 200 characters) names the source
+        and the record's id whole, and the `repair_budget_exhausted` event the record's path,
+        however long the path is."""
         c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE)
-        with redirect_stdout(io.StringIO()):
+        record = ("workspace/pipelines/" + "dynamics_x" * 16 + "/fortran_cpu/"
+                  "dynamics-x_20261129_002/runs/run_20261130_001")
+        self.assertGreater(len(record), wc._PHASE_REASON_DETAIL_MAX_CHARS)
+        demand = c._repair_demand(self._refs())
+        c._repair_demand = (  # type: ignore[method-assign]
+            lambda refs, cert=None: dataclasses.replace(
+                demand, record=record, repair_of={**demand.repair_of, "record": record}))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
             self.assertEqual(c.conduct(self._refs(), "generate"), "fail_closed")
         ss = [cap for sub, cap in c.calls if sub == "set-status"][-1]
         self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
+        self.assertEqual(ss["--reason-detail"], (
+            f"retry_budget_exhausted: generate exceeded {wc.MAX_ATTEMPTS_PER_PHASE} repairs of "
+            "src_parent, asked by run_20261130_001"))
+        (event,) = [e for e in (json.loads(line) for line in buf.getvalue().splitlines()
+                                if line.strip()) if e.get("event") == "repair_budget_exhausted"]
+        self.assertEqual(event["record"], record)
 
 
 class FailedTestNoticeTest(unittest.TestCase):
