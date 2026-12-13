@@ -43,6 +43,8 @@ class DisputeDocumentTests(unittest.TestCase):
                                    "disputed more than once: t1"),
             "no dispute": ({"disputes": []}, ["t1"], "non-empty array"),
             "not a mapping": ([_ENTRY], ["t1"], "must be a mapping"),
+            "an entry not a mapping": ({"disputes": ["t1"]}, ["t1"],
+                                       "disputes[0] must be a mapping"),
         }
         for name, (doc, failed, words) in cases.items():
             with self.subTest(name):
@@ -72,6 +74,17 @@ class DisputeDecisionsTests(unittest.TestCase):
                                 "reason must be a non-empty string"),
             "a test not disputed": ({"decisions": [self._decision(test_id="t9")]}, ["t1"],
                                     "test_id must be one of"),
+            # Round 1 U12: the remaining branches of the decider's schema.
+            "not an object": ([self._decision()], ["t1"], "must be a JSON object"),
+            "another key": ({"decisions": [self._decision()], "x": 1}, ["t1"],
+                            "unknown key 'x'"),
+            "not an array": ({"decisions": {}}, ["t1"], "decisions must be an array"),
+            "an entry not an object": ({"decisions": ["t1"]}, ["t1"],
+                                       "decisions[0] must be an object"),
+            "an entry key": ({"decisions": [{**self._decision(), "why": 1}]}, ["t1"],
+                             "decisions[0]: unknown key 'why'"),
+            "an empty clause": ({"decisions": [self._decision(clause=" ")]}, ["t1"],
+                                "clause must be a non-empty string"),
         }
         for name, (doc, ids, words) in cases.items():
             with self.subTest(name):
