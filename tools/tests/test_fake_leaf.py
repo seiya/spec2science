@@ -1391,6 +1391,30 @@ class FakeLeafTests(unittest.TestCase):
         (decision,) = self._decisions()
         self.assertEqual(decision["decision"], "test_correct")
 
+    def test_a_review_s_test_decided_a_translation_error_stops(self) -> None:
+        """Round 2 V2 (the operator's decision of 2026-12-14): a review's test decided a
+        translation error is not the contract author's to correct; the run stops
+        `dispute_review_test_error`, with the test, the reason and the finding in its detail,
+        and no contract author is launched."""
+        wrong = _review_test("maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))")
+        dispute = [{**_DISPUTE[0], "test_id": "review_hv_source_sign_pass"}]
+        code, leaves, out = self._run(
+            "validate", reviews={NODE_KEY: [_tested(wrong)] * 3},
+            disputes={NODE_KEY: [dispute] * 3},
+            dispute_decisions={NODE_KEY: [["translation_error"]] * 2})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self._status()["reason_code"], wc.DISPUTE_REVIEW_TEST_ERROR)
+        self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        self.assertEqual(leaves.count("test_contract.generate"), 1)
+        (meta,) = [m for m in self._metas("source/*/bundle_meta.json")
+                   if m.get("failure_category") == wc.DISPUTE_REVIEW_TEST_ERROR]
+        self.assertIn("- test review_hv_source_sign_pass (clause: ", meta["failure_excerpt"])
+        self.assertIn("scripted translation_error", meta["failure_excerpt"])
+        self.assertIn("S_3 = +f hu", meta["failure_excerpt"])
+        (decision,) = self._decisions()
+        self.assertEqual(decision["decision"], "translation_error")
+
     def test_a_review_finding_s_repair_is_offered_no_dispute(self) -> None:
         """Row (j), the review half: the repair of a review's finding without a test is not
         offered the dispute, and a `dispute.yaml` its generator writes beside the bundle is not

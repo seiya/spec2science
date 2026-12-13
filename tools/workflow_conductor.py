@@ -784,9 +784,14 @@ DISPUTE_CORRECTION_NOT_APPLIED = "dispute_correction_not_applied"
 #: The generator's repair turns ran out on disputes (refused, or decided `test_correct`) with
 #: no source repaired: the operator decides (2026-12-13) rather than another attempt run.
 DISPUTE_TURNS_EXHAUSTED = "dispute_turns_exhausted"
+#: A test a source review's finding added (`origin: review`) was decided a translation error: a
+#: re-derivation of the contract drops the test, the review proposes it again, and the run would
+#: blame the contract's author with `dispute_correction_not_applied` (or loop). The operator
+#: decides (2026-12-14); the correction of one test is outside this change.
+DISPUTE_REVIEW_TEST_ERROR = "dispute_review_test_error"
 DISPUTE_STOP_CATEGORIES: tuple[str, ...] = (
     DISPUTE_TESTS_MD_CONFLICT, DISPUTE_SPEC_AMBIGUOUS, DISPUTE_CORRECTION_NOT_APPLIED,
-    DISPUTE_TURNS_EXHAUSTED)
+    DISPUTE_TURNS_EXHAUSTED, DISPUTE_REVIEW_TEST_ERROR)
 #: The decider returned no decisions (a schema exhaustion, an unassemblable context): the
 #: dispute is not decided, and the run stops. A `--resume` launches the same repair again, whose
 #: dispute, if it disputes again, reaches the decider.
@@ -9928,6 +9933,13 @@ class Conductor:
                           decision=decided[test_id].get("decision"), key=keys[test_id])
         decisions = [decided[e["test_id"]] for e in entries]
         route = _dispute_route(decisions)
+        review_errors = [d for e, d in zip(entries, decisions)
+                         if d.get("decision") == "translation_error"
+                         and any(t.get("origin") == "review" for t in items[e["test_id"]]["test"])]
+        if route == DISPUTE_TRANSLATION_ERROR and review_errors:
+            # A review's test is not the contract author's to correct: the stop outweighs the
+            # correction of any other test of the same dispute.
+            route = DISPUTE_REVIEW_TEST_ERROR
         row = {"tests": [{"test_id": d.get("test_id"), "decision": d.get("decision"),
                           "key": keys[e["test_id"]], "recorded": e["test_id"] in reused}
                          for e, d in zip(entries, decisions)], "route": route}
@@ -9943,6 +9955,17 @@ class Conductor:
             return self._DisputeOutcome("stop", category=route, row=row, text=(
                 "edit the Controlled Spec or tests.md and --resume; the test reviewer decided "
                 "the disputed test(s):\n" + lines(("tests_md_error", "spec_ambiguous"))))
+        if route == DISPUTE_REVIEW_TEST_ERROR:
+            return self._DisputeOutcome("stop", category=route, row=row, text=(
+                # The remedy first: `reason_detail` keeps 200 characters.
+                "edit the Controlled Spec or tests.md, or delete the decision record, and "
+                "--resume: the test reviewer decided a translation error in test(s) a source "
+                "review's finding added, which deriving the contract again does not correct:\n"
+                + "\n".join(
+                    f"- test {d.get('test_id')} (clause: {d.get('clause')}): {d.get('reason')}"
+                    f"; the finding: " + json.dumps(items[str(d.get("test_id"))]["finding"],
+                                                    ensure_ascii=False)
+                    for d in review_errors)))
         if route == DISPUTE_TRANSLATION_ERROR:
             stale = [d for e, d in zip(entries, decisions)
                      if e["test_id"] in reused and d.get("decision") == "translation_error"
