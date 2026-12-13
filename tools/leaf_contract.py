@@ -1209,6 +1209,15 @@ def dispute_document_violations(doc: Any, failed: Sequence[str]) -> list[str]:
         for key in ("clause", "reading"):
             if not _nonempty_text(entry.get(key)):
                 violations.append(f"{where}.{key} must be a non-empty string")
+                continue
+            try:
+                entry[key].encode("utf-8")
+            except UnicodeEncodeError:
+                # A lone surrogate (a YAML escape) passes the parse and fails the decider's
+                # seed write, which would stop the run as the decider's launch failure; the
+                # generator can correct it on its next turn.
+                violations.append(f"{where}.{key} must be text that encodes as UTF-8 "
+                                  f"(it holds an unpaired surrogate)")
     twice = sorted({t for t in seen if seen.count(t) > 1})
     if twice:
         violations.append(f"test(s) disputed more than once: {', '.join(twice)}")

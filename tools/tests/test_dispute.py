@@ -39,6 +39,9 @@ class DisputeDocumentTests(unittest.TestCase):
                                  "reading must be a non-empty string"),
             "an empty clause": ({"disputes": [{**_ENTRY, "clause": ""}]}, ["t1"],
                                 "clause must be a non-empty string"),
+            # Round 2 V5: what the decider's seed write could not encode is the generator's.
+            "a lone surrogate": ({"disputes": [{**_ENTRY, "reading": "S is \ud800"}]}, ["t1"],
+                                 "reading must be text that encodes as UTF-8"),
             "a test named twice": ({"disputes": [_ENTRY, _ENTRY]}, ["t1"],
                                    "disputed more than once: t1"),
             "no dispute": ({"disputes": []}, ["t1"], "non-empty array"),
