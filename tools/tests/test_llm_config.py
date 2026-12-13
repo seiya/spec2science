@@ -73,6 +73,7 @@ _BOUNDED_ENTRY: dict[tuple[str, str], str] = {
     ("generate", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 2700}",
     ("source_review", "verify"): "{lineage_timeout_s: 2700}",
     ("source_review", "confirm"): "{lineage_timeout_s: 2700}",
+    ("test_contract", "dispute"): "{lineage_timeout_s: 2700}",
 }
 
 
@@ -781,6 +782,7 @@ class RuleTests(_Tmp):
             "  test_contract:\n    substeps:\n"
             "      generate: {max_wrapper_calls: 30, lineage_timeout_s: 2700}\n"
             "      verify: {lineage_timeout_s: 2700}\n"
+            "      dispute: {lineage_timeout_s: 2700}\n"
             "  generate:\n    substeps:\n")
         err = self.assert_rule("llm_config_workshop_bound_missing", written_elsewhere)
         self.assertIn("generate.generate", str(err))
@@ -1056,7 +1058,8 @@ class RuleTests(_Tmp):
             ("test_contract", "verify"): "{lineage_timeout_s: 60}",
             ("generate", "generate"): "{max_wrapper_calls: 30, lineage_timeout_s: 60}",
             ("source_review", "verify"): "{lineage_timeout_s: 60}",
-            ("source_review", "confirm"): "{lineage_timeout_s: 60}"})))
+            ("source_review", "confirm"): "{lineage_timeout_s: 60}",
+            ("test_contract", "dispute"): "{lineage_timeout_s: 60}"})))
         self.assertEqual(cfg.defaults.lineage_timeout_s, 2700.0)
         for key, entry in cfg.entries.items():
             with self.subTest(pair=key):
@@ -1159,10 +1162,12 @@ class WorkshopEntryTests(_Tmp):
             ("test_contract", "verify"): "{lineage_timeout_s: 102}",
             ("generate", "generate"): "{max_wrapper_calls: 13, lineage_timeout_s: 103}",
             ("source_review", "verify"): "{lineage_timeout_s: 104}",
-            ("source_review", "confirm"): "{lineage_timeout_s: 105}"})))
+            ("source_review", "confirm"): "{lineage_timeout_s: 105}",
+            ("test_contract", "dispute"): "{lineage_timeout_s: 106}"})))
         expected = {("test_contract", "generate"): (11, 101.0), ("test_contract", "verify"): (None, 102.0),
                     ("generate", "generate"): (13, 103.0), ("source_review", "verify"): (None, 104.0),
-                    ("source_review", "confirm"): (None, 105.0)}
+                    ("source_review", "confirm"): (None, 105.0),
+                    ("test_contract", "dispute"): (None, 106.0)}
         self.assertEqual(set(expected), set(lc.LLM_LEAF_SUBSTEPS))
         for key, (calls, timeout) in expected.items():
             with self.subTest(pair=key):
@@ -1626,12 +1631,14 @@ class MirrorTableDriftTests(unittest.TestCase):
         was added or removed. This row does — and it is where a reviewer is told which members
         those are."""
         # Four since issue #724 PR-2 deleted `validate.judge`; five since issue #816 W-3 added
-        # the test reviewer, `source_review.confirm`.
-        self.assertEqual(len(lc.LLM_LEAF_SUBSTEPS), 5)
+        # the test reviewer, `source_review.confirm`; six since W-4b added the dispute decider,
+        # `test_contract.dispute`.
+        self.assertEqual(len(lc.LLM_LEAF_SUBSTEPS), 6)
         self.assertEqual(
             sorted(lc.LLM_LEAF_SUBSTEPS),
             [("generate", "generate"), ("source_review", "confirm"), ("source_review", "verify"),
-             ("test_contract", "generate"), ("test_contract", "verify")])
+             ("test_contract", "dispute"), ("test_contract", "generate"),
+             ("test_contract", "verify")])
 
     def test_backend_tokens_cover_the_legacy_supported_backends(self) -> None:
         self.assertEqual(set(lc.PROVIDER_BACKEND_TOKENS.values()), set(ort.SUPPORTED_BACKENDS))

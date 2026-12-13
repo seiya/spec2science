@@ -8186,6 +8186,9 @@ _PROMPT_TEMPLATE_FILES = {
     # The harness shape's repair turn ends on its self-test (issue #816 W-2c: the default shape
     # has none).
     "workshop bundle repair.harness": "workshop_bundle_repair_harness.txt",
+    # The default shape's repair turn over the tests its source failed (issue #816 W-4b): the
+    # bundle repair's rules, the failed-test notice, and the option to dispute a failed test.
+    "workshop bundle repair.failed_test": "workshop_bundle_repair_failed_test.txt",
     # Step 2 of the same issue: the `test_contract.generate` producer authors the WHOLE IR in its tree,
     # and has its own repair turn.
     "workshop test_contract.generate": "workshop_test_contract_generate.txt",
@@ -8200,6 +8203,10 @@ _PROMPT_TEMPLATE_FILES = {
     # The source-blind test reviewer (issue #816 W-3): admits or refuses each test the default
     # source review proposes. Its repair turn is the verdict repair, as every reader's is.
     "workshop source_review.confirm": "workshop_source_review_confirm.txt",
+    # The dispute decider (issue #816 W-4b): decides each test a generator disputes, reading
+    # the specification and the contract, never the source. Its repair turn is the verdict
+    # repair.
+    "workshop test_contract.dispute": "workshop_test_contract_dispute.txt",
     "workshop verdict repair": "workshop_verdict_repair.txt",
     # The escalate diagnostician as a READING workshop leaf (issue #534 PR-J4-a): one template,
     # one (step, substep) key per escalatable phase, because the pair is what the renderer looks up
@@ -8510,6 +8517,12 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
     ("source_review", "confirm"): ("controlled_spec_document", "tests_document",
                                    "interface_document", "ir_document", "ir_schema_document",
                                    "proposals_document"),
+    # The dispute decider (issue #816 W-4b): the specification, the contract the failed run
+    # executed and its schema part, and the disputed tests with the generator's reading — never
+    # the source, the run's values or the failed-test notice.
+    ("test_contract", "dispute"): ("controlled_spec_document", "tests_document",
+                                   "interface_document", "ir_document", "ir_schema_document",
+                                   "disputes_document"),
     # The escalate diagnostician, one pair per escalatable phase. Its whole closed context is
     # the failure-artifact document the host composes (`_diagnosis_document`); the persona, the
     # directive schema and the decision criteria are static template body.
@@ -8877,6 +8890,12 @@ WORKSHOP_CUT_READ_REPAIR_REASON = "workshop_cut_read_repair"
 #: `WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH` and `WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS`.
 SOURCE_REVIEW_PROPOSAL_REPAIR_REASON = "source_review_proposal_repair"
 
+#: The `repair_reason` of a default-shape generator's repair turn over the tests its source
+#: failed (issue #816 W-4b), which a run's record asked for: selects the bundle repair template
+#: that offers the dispute (`workshop bundle repair.failed_test`). Any other generator repair turn
+#: (a gate's, a bundle's, a review finding's) is not offered it.
+FAILED_TEST_REPAIR_REASON = "failed_test_repair"
+
 #: The verdict repair template's inline instruction slot, `<repair_instruction>`, by refusal
 #: kind. The SHAPE text is the template's own before issue #547, so a schema repair renders as
 #: it did (the adopted claude A/B ran on it); the cut-read text says what a cold re-review from
@@ -8977,8 +8996,9 @@ def _workshop_tool_surface_table(request_payload: dict[str, Any]) -> dict[str, s
 def _leaf_repair_template_name(request_payload: dict[str, Any]) -> str:
     """The template key of a host-rendered repair turn. A producer's repair turn is its
     substep's — the IR's on `test_contract`, the bundle's otherwise (issue #534 step 2), the
-    harness shape's own for a bundle that declares it (issue #816 W-2c) — and a REVIEWER's is
-    the verdict repair whatever its step (step 3)."""
+    harness shape's own for a bundle that declares it (issue #816 W-2c), the failed-test one on
+    the default shape's turn over the tests its source failed (issue #816 W-4b) — and a
+    REVIEWER's is the verdict repair whatever its step (step 3)."""
     if _leaf_contract_is_workshop_reading_pair(request_payload.get("step"),
                                            request_payload.get("substep")):
         return "workshop verdict repair"
@@ -8986,6 +9006,8 @@ def _leaf_repair_template_name(request_payload: dict[str, Any]) -> str:
         return "workshop ir repair"
     if str(request_payload.get("pure_shape", "")).strip().lower() == "harness":
         return "workshop bundle repair.harness"
+    if str(request_payload.get("repair_reason", "")).strip() == FAILED_TEST_REPAIR_REASON:
+        return "workshop bundle repair.failed_test"
     return "workshop bundle repair"
 
 

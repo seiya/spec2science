@@ -243,7 +243,12 @@ SUBSTEPS: dict[str, tuple[str | None, ...]] = {
 #: proposes (issue #816 W-3; `Conductor._confirm_review_tests`). The reviewer's revision turns
 #: come between two of its launches, which a step of the substep loop cannot. An operator's
 #: configuration assigns each as it assigns a substep (`tools/llm_config.py`).
-NESTED_LEAF_PAIRS: frozenset[tuple[str, str]] = frozenset({("source_review", "confirm")})
+NESTED_LEAF_PAIRS: frozenset[tuple[str, str]] = frozenset({
+    ("source_review", "confirm"),
+    # The dispute decider (issue #816 W-4b), launched from inside `generate.generate` when a
+    # repair turn over a failed test disputes the test (`Conductor._decide_dispute`): the
+    # generator's next turn, when there is one, continues its own lineage.
+    ("test_contract", "dispute")})
 
 #: The record `Validate.private_verify` writes in the run node directory (issue #788 §2), a
 #: certified deliverable of the phase.
@@ -270,6 +275,7 @@ from tools.orchestration_runtime import AUDIT_LOG_BASENAMES as _OPTIONAL_OUTPUT_
 # same resolvers the certification predicate will read, stamped by this conductor on every
 # launch and step_result of the attempt.
 from tools.orchestration_runtime import (
+    FAILED_TEST_REPAIR_REASON,
     SOURCE_REVIEW_PROPOSAL_REPAIR_REASON,
     WORKSHOP_CUT_READ_REPAIR_REASON,
     DerivationInputsUnresolvable,
@@ -762,6 +768,58 @@ TEST_FAILURE_CLASSES: tuple[str, ...] = ("physics_fail", "structural_violation")
 #: hand a repair itself, and names the phase whose record it is.
 REPAIR_DEMAND_ROUTE = "repair_demand_route"
 
+# --- the dispute of a failed test (issue #816 W-4b) -------------------------------------------
+#: A generator's dispute the decider decided a translation error: the route back to
+#: TestContract, which revokes the selected contract with the decision's reason as its findings
+#: (`_read_repair_findings`, `dispute_` prefix). A record carries it (the dispute's decision), so
+#: dev takes it as prod does: F1 does not stop it.
+DISPUTE_TRANSLATION_ERROR = "dispute_translation_error"
+#: The dispute's stops for the operator, in both modes: `tests.md` departs from the Controlled
+#: Spec; the Controlled Spec admits both readings; and a contract re-derived after a translation
+#: error states the same test again (without this stop, revocation and re-derivation would
+#: alternate with no end).
+DISPUTE_TESTS_MD_CONFLICT = "dispute_tests_md_conflict"
+DISPUTE_SPEC_AMBIGUOUS = "dispute_spec_ambiguous"
+DISPUTE_CORRECTION_NOT_APPLIED = "dispute_correction_not_applied"
+DISPUTE_STOP_CATEGORIES: tuple[str, ...] = (
+    DISPUTE_TESTS_MD_CONFLICT, DISPUTE_SPEC_AMBIGUOUS, DISPUTE_CORRECTION_NOT_APPLIED)
+#: The decider returned no decisions (a schema exhaustion, an unassemblable context): the
+#: dispute is not decided, and the run stops. A `--resume` asks the same repair again.
+DISPUTE_DECISION_FAILED = "dispute_decision_failed"
+#: Each decision's route, heaviest first: one dispute of several tests takes the route of its
+#: heaviest decision (`_dispute_route`).
+_DISPUTE_ROUTE_ORDER: tuple[tuple[str, str], ...] = (
+    ("tests_md_error", DISPUTE_TESTS_MD_CONFLICT),
+    ("spec_ambiguous", DISPUTE_SPEC_AMBIGUOUS),
+    ("translation_error", DISPUTE_TRANSLATION_ERROR),
+    ("test_correct", "test_correct"),
+)
+
+
+def _dispute_route(decisions: Sequence[Mapping[str, Any]]) -> str:
+    """The one route of a dispute of one or more tests (issue #816 W-4b, plan §2.6): a stop for
+    the operator when any test is decided `tests_md_error` (`dispute_tests_md_conflict`) or
+    `spec_ambiguous` (`dispute_spec_ambiguous`), in that order; else the contract's correction
+    when any is decided `translation_error`; else `test_correct`, a repair turn of the
+    generator. A `test_correct` decision beside a heavier one stays a record only."""
+    held = {str(d.get("decision")) for d in decisions}
+    for decision, route in _DISPUTE_ROUTE_ORDER:
+        if decision in held:
+            return route
+    raise ValueError(f"no decision among {sorted(held)}")
+
+
+def _dispute_key(item: Mapping[str, Any]) -> str:
+    """The key of a dispute's decision record (issue #816 W-4b, plan §2.5): the digest of the
+    decider's inputs other than the generator's own words — the test entry with its predicates
+    and its cases, the digests of `controlled_spec.md`, `tests.md` and `interface.yaml`, the
+    review's finding for a `review` test, and `DISPUTE_CONTRACT_VERSION` (`item`,
+    `Conductor._dispute_item`). One key per test. A second dispute of the same test on the same
+    inputs finds the decision already made, whatever the generator writes as its reading, and
+    an input that changes — a corrected predicate, an edited `tests.md` — asks again."""
+    return hashlib.sha256(json.dumps(item, sort_keys=True, ensure_ascii=False,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
 # Categories the table above routes to Generate that a HOST-RENDERED-runner node (M3c, see
 # `_conductor_authors_runner`) cannot repair there. On such a node the leaf authors only
 # the model; the runner is rendered by the
@@ -807,6 +865,10 @@ GENERATE_BUNDLE_FAILURE_CATEGORIES: tuple[str, ...] = (
     # lineage's next turn repairs it by re-running `self_test`, so the route keeps the
     # candidate (`reuse`) rather than starting afresh.
     "self_test_unmet",
+    # A dispute of a failed test the host did not take (issue #816 W-4b) on the lineage's last
+    # repair turn: a `dispute.yaml` that broke the host's checks, or tests the decider had
+    # already decided correct. The next attempt is offered no dispute and repairs the source.
+    "dispute_refused",
 )
 GENERATE_BUNDLE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     category: ("generate", "reuse") for category in GENERATE_BUNDLE_FAILURE_CATEGORIES
@@ -1022,6 +1084,9 @@ class RepairDemand:
     repair_of: dict[str, str]
     #: How many repairs the parent already is the end of (the `repair_of` chain from it).
     chain: int
+    #: Whether the record is a run's (a failed test), not a review's: only such a repair is
+    #: offered the dispute of a failed test (issue #816 W-4b).
+    from_run: bool = False
 
 
 class RevocationNotLandedError(RuntimeError):
@@ -7321,6 +7386,13 @@ class Conductor:
         #: accepted, or (category, findings): the self-test's coverage of the submission on a
         #: `generate` lineage (`Conductor._self_test_submission`, issue #788 §1). None: no check.
         submission_gate: Callable[..., tuple[str, str] | None] | None = None
+        #: The file a repair turn over the tests the source failed may write in place of the
+        #: bundle to dispute a failed test (`dispute.yaml`, issue #816 W-4b), or "" for a
+        #: lineage offered no dispute: the default `generate` shape alone. The harness shape is
+        #: not offered one: its generator reads the contract and `tests.md`, and its self-test
+        #: holds every test at its expected outcome before it submits. Also one of
+        #: `workshop_outputs`, so no bundle file takes its name.
+        dispute_document: str = ""
 
     class _LeafReviewerSpec(NamedTuple):
         """The phase-specific half of the REVIEWER loop (`_run_leaf_reviewer_substep`)."""
@@ -7455,7 +7527,9 @@ class Conductor:
             accept_noun="bundle",
             host_write_failed_reason="pure_host_write_failed",
             runner_host_authored=_runner_host_authored_m3c,
-            workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME,),
+            workshop_outputs=(workshop_tree.BUNDLE_MANIFEST_NAME,
+                              workshop_tree.DISPUTE_DOCUMENT_NAME),
+            dispute_document=workshop_tree.DISPUTE_DOCUMENT_NAME,
             workshop_document_seeds=self._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["generate"],
             workshop_seeds_host_sources=True,
             workshop_control_file=True,
@@ -8332,6 +8406,20 @@ class Conductor:
             self.emit("workshop_reopen", node_key=refs.node_key, substep=substep or "",
                       target=target_arid, mode=mode,
                       findings_carried=last_excerpt is not None)
+        #: The `repair_reason` of the next turn. A repair over the tests the source failed
+        #: (`FAILED_TEST_REPAIR_REASON`, from a run's record) keeps its own on a lineage offered
+        #: the dispute (`spec.dispute_document`, issue #816 W-4b): it selects the template that
+        #: offers it, and only a turn that carries it has its `dispute.yaml` read. Its turns
+        #: over a refused or decided dispute keep it; a turn over a defective bundle takes the
+        #: spec's, as every other repair turn does.
+        turn_reason = (FAILED_TEST_REPAIR_REASON
+                       if (spec.dispute_document and repair is not None and last_excerpt
+                           and str(repair.get("repair_reason") or "").strip()
+                           == FAILED_TEST_REPAIR_REASON)
+                       else spec.repair_reason)
+        #: The failed-test notice the repair started with, which a turn over a dispute repeats
+        #: (a cold reuse holds no earlier prompt).
+        failed_test_notice = last_excerpt if turn_reason == FAILED_TEST_REPAIR_REASON else None
         # The lineage state from here on is the machine's, started from the reopen's answer.
         machine = self._WorkshopLineageMachine(
             self, refs, entry, spec, lineage=lineage, prior=prior,
@@ -8350,11 +8438,14 @@ class Conductor:
                     "issue_severity": "major",
                     "repair_strategy": "reuse",
                     "repair_target_agent_run_id": repair_target,
-                    "repair_reason": spec.repair_reason,
+                    "repair_reason": turn_reason,
                 }
                 if last_excerpt:
                     repair_payload["repair_findings"] = last_excerpt
             findings_turn = bool(repair_payload and repair_payload.get("repair_findings"))
+            #: Whether this turn's `dispute.yaml` is read: a turn offered the dispute only.
+            dispute_open = bool(findings_turn and spec.dispute_document
+                                and turn_reason == FAILED_TEST_REPAIR_REASON)
             lineage_id = machine.lineage_id(warm, child_arid)
             request = build_launch_request(
                 refs, step=phase, substep=substep,
@@ -8421,6 +8512,73 @@ class Conductor:
             attempt_record = machine.attempt_row(turn, warm, child_arid)
             per_attempt.append(attempt_record)
             accepted_doc: dict[str, Any] | None = None
+            # The third exit of a turn offered the dispute (issue #816 W-4b, Q8): a
+            # `dispute.yaml` in the snapshot is read in place of the bundle, which is not read.
+            # A leaf that died left no answer, and goes to the transport rules below.
+            dispute = (self._take_dispute_document(lineage.paths, spec.dispute_document)
+                       if dispute_open and not (proc.returncode != 0 and not proc.timed_out
+                                                and not turn.cancelled) else None)
+            if dispute is not None:
+                # The generator's attempt is closed before the decider is launched: no host
+                # write and no other leaf while its window is open.
+                self.finalize_child(
+                    child_arid, f"status: fail\nleaf rc={proc.returncode}\ncategory: dispute",
+                    self._agent_run_json(refs, phase, substep, child_arid, "fail", [],
+                                         f"{summary}_fail: dispute", entry=entry,
+                                         agent_model_override=turn.model,
+                                         usage=turn.usage, resume_mode=proc.resume_mode))
+                try:
+                    settled = self._settle_dispute(refs, dispute[0], dispute[1],
+                                                   resolved_dependencies)
+                except Exception as exc:  # noqa: BLE001 — a host step, fail_closed
+                    settled = self._DisputeOutcome(
+                        "failed", text=f"{type(exc).__name__}: {exc}"[:400])
+                attempt_record["dispute"] = {"outcome": settled.kind, **(settled.row or {})}
+                self.emit("dispute_settled", node_key=refs.node_key, outcome=settled.kind,
+                          category=settled.category or None, detail=settled.text[:200])
+                if settled.kind in ("refused", "test_correct"):
+                    # The same lineage's next turn, still offered the dispute: within the
+                    # lineage's repair turns (plan §2.8, no budget of its own). Its source
+                    # changed nothing, so no `repair_of` chain grows.
+                    text = settled.text + (f"\n\nThe tests your source failed:\n"
+                                           f"{failed_test_notice}" if failed_test_notice else "")
+                    attempt_record["failure_category"] = "dispute_refused"
+                    attempt_record["failure_excerpt"] = text[:_LEAF_ATTEMPT_EXCERPT_MAX_CHARS]
+                    if attempt < MAX_BUNDLE_REPAIR_TURNS:
+                        last_excerpt = text
+                        repair_target = child_arid
+                        machine.after_repair(turn, child_arid)
+                        attempt += 1
+                        continue
+                    category, this_excerpt = "dispute_refused", text
+                else:
+                    category = (settled.category if settled.kind == "stop"
+                                else DISPUTE_TRANSLATION_ERROR
+                                if settled.kind == "translation_error"
+                                else DISPUTE_DECISION_FAILED)
+                    this_excerpt = settled.text
+                    attempt_record["failure_category"] = category
+                    attempt_record["failure_excerpt"] = this_excerpt[
+                        :_LEAF_ATTEMPT_EXCERPT_MAX_CHARS]
+                try:
+                    spec.write_meta(
+                        refs, result="fail", failure_category=category,
+                        failure_excerpt=this_excerpt, attempts=len(per_attempt),
+                        per_attempt=per_attempt, leaf_mode="workshop")
+                except Exception as exc:  # noqa: BLE001 — any host-write failure must recover
+                    return SubstepOutcome(
+                        child_arid, "fail", [], 1,
+                        (spec.host_write_failed_reason, f"{type(exc).__name__}: {exc}"),
+                        len(per_attempt))
+                decider = settled.decider
+                if decider is not None and decider.leaf_returncode != 0:
+                    # The decider's own transport failure: its tag, as a test reviewer's is.
+                    return SubstepOutcome(decider.agent_run_id, "fail", [],
+                                          decider.leaf_returncode, decider.infra_error,
+                                          len(per_attempt))
+                # The route is the category's (`classify_failure`): a stop, the contract's
+                # correction, or the next attempt's repair.
+                return SubstepOutcome(child_arid, "fail", [], 0, None, len(per_attempt))
             category, findings, assembled, infra_error = machine.assemble(turn)
             if assembled is not None:
                 result = spec.violations(refs, assembled)
@@ -8562,10 +8720,31 @@ class Conductor:
                 return SubstepOutcome(child_arid, "fail", [], proc.returncode,
                                       infra_error, len(per_attempt))
             # The repair turn: warm over this lineage while it is open, else (checked at the
-            # top of the loop) a cold reuse from its snapshot.
+            # top of the loop) a cold reuse from its snapshot. It is about the document, so it
+            # is offered no dispute.
             repair_target = child_arid
+            turn_reason = spec.repair_reason
             machine.after_repair(turn, child_arid)
             attempt += 1
+
+    @staticmethod
+    def _take_dispute_document(paths: Any, name: str) -> tuple[Any, str | None] | None:
+        """The `dispute.yaml` of a turn offered the dispute (issue #816 W-4b), read from the
+        lineage's snapshot as `(value, finding)`, or None when the turn wrote none. Once read,
+        it is removed from the tree and the snapshot: a later turn of the same lineage (warm,
+        or a cold reuse seeded from the snapshot) would otherwise be read as the same dispute
+        again, and its bundle never."""
+        from tools.workshop_tree import read_dispute_document
+        present, value, why = read_dispute_document(Path(paths.snapshot))
+        if not present:
+            return None
+        for root in (Path(paths.tree), Path(paths.snapshot)):
+            target = root / name
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            elif target.is_symlink() or target.exists():
+                target.unlink()
+        return value, why
 
     def _reattach_workshop_lineage(self, refs: NodeRefs, entry: Any, paths: Any,
                                    lineage_record: Mapping[str, Any], phase: str,
@@ -8718,6 +8897,25 @@ class Conductor:
             "ir_document": self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir"),
             "ir_schema_document": self._ir_schema_test_section(),
             "proposals_document": json.dumps(proposals, ensure_ascii=False),
+        }
+
+    def _build_leaf_dispute_context(self, refs: NodeRefs, ir_ref: str,
+                                    disputes: list[dict[str, Any]]) -> dict[str, str]:
+        """The closed context of the dispute decider (`test_contract.dispute`, issue #816
+        W-4b): the specification, `tests.md`, the interface, the contract the failed run
+        executed (`ir_ref`) and the schema part its tests are written in, and the disputed tests
+        — each its id, the generator's clause and reading, and for a `review` test the review's
+        finding. Never the source, the run's values or the failed-test notice: the decider is
+        source-blind (plan §2.4)."""
+        return {
+            "controlled_spec_document": self._leaf_node_document(
+                f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
+            "interface_document": self._leaf_node_document(
+                f"{refs.interface_ref}/interface.yaml", "interface"),
+            "ir_document": self._leaf_node_document(f"{ir_ref}/spec.ir.yaml", "ir"),
+            "ir_schema_document": self._ir_schema_test_section(),
+            "disputes_document": json.dumps(disputes, ensure_ascii=False),
         }
 
     def _build_leaf_harness_verify_context(self, refs: NodeRefs) -> dict[str, str]:
@@ -8917,7 +9115,7 @@ class Conductor:
     #: is not a seed name. (The judge's `review.json` went with `validate.judge` in issue #724
     #: PR-2.)
     _WORKSHOP_REVIEW_OUTPUT_BY_SUBSTEP: ClassVar[dict[str, str]] = {
-        "verify": "verdict.json", "confirm": "decisions.json"}
+        "verify": "verdict.json", "confirm": "decisions.json", "dispute": "decisions.json"}
     #: The tree name each reviewer `pure_context` document is seeded under, by
     #: `(phase, substep, shape)`. `bundle_document` has none: it is EXPANDED into the manifest
     #: and the bundle's own files (`_WORKSHOP_BUNDLE_REVIEW_MANIFEST`). A `.json` name is
@@ -8949,6 +9147,14 @@ class Conductor:
             "ir_document": "spec.ir.yaml",
             "ir_schema_document": "IR_SCHEMA.md",
             "proposals_document": "proposals.json",
+        }),
+        ("test_contract", "dispute", ""): MappingProxyType({
+            "controlled_spec_document": "controlled_spec.md",
+            "tests_document": "tests.md",
+            "interface_document": "interface.yaml",
+            "ir_document": "spec.ir.yaml",
+            "ir_schema_document": "IR_SCHEMA.md",
+            "disputes_document": "disputes.json",
         }),
         ("source_review", "verify", "harness"): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
@@ -9444,6 +9650,289 @@ class Conductor:
         self.emit("test_contract_revised", node_key=refs.node_key, ir_id=ir_id,
                   revision_of=meta["revision_of"], tests=len(meta["review_tests"]))
         return ir_id
+
+    # --- the dispute of a failed test (issue #816 W-4b) -----------------------------------
+    class _DisputeOutcome(NamedTuple):
+        """What `_settle_dispute` concluded about one `dispute.yaml`. `kind` is `refused`
+        (the document broke the host's checks: `text` names why), `test_correct` (every test
+        was decided correct: `text` is the generator's next turn), `translation_error` (`text`
+        is the findings the contract's author is told), `stop` (`category` is one of
+        `DISPUTE_STOP_CATEGORIES`, `text` the operator's detail) or `failed` (the decider
+        returned no decisions: `decider` is its outcome)."""
+
+        kind: str
+        text: str = ""
+        category: str = ""
+        #: The per-test record of the dispute, for the generator's attempt row.
+        row: dict[str, Any] | None = None
+        decider: SubstepOutcome | None = None
+
+    def _dispute_run(self, refs: NodeRefs) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
+        """The run whose record asked for this repair (`_repair_of`, issue #816 W-4a): its
+        record dir, its `trial_meta.json` and its `verdict.json`; None when it cannot be read."""
+        record = (self._repair_of.get(refs.node_key) or {}).get("record")
+        if not isinstance(record, str) or "/runs/" not in f"/{record}":
+            return None
+        node_dir = self.repo_root / record / refs.safe
+        trial, verdict = (_read_json(node_dir / "trial_meta.json"),
+                          _read_json(node_dir / "verdict.json"))
+        if not (isinstance(trial, dict) and isinstance(verdict, dict)):
+            return None
+        return record, trial, verdict
+
+    def _review_finding(self, refs: NodeRefs, ir_ref: str,
+                        test_id: str) -> dict[str, Any] | None:
+        """The four `FINDING_FIELDS` of the review finding that added the `review` test
+        `test_id` to the contract at `ir_ref`, found by walking `revision_of` back to the
+        revision that added it: a revision's `review_tests[]` names only its own additions
+        (issue #816 W-3). None when no revision of the chain names it."""
+        from tools.leaf_contract import FINDING_FIELDS
+        seen: set[str] = set()
+        ref: str | None = ir_ref
+        while ref and ref not in seen:
+            seen.add(ref)
+            meta = _read_json(self.repo_root / ref / "ir_meta.json") or {}
+            for added in meta.get("review_tests") or []:
+                if isinstance(added, dict) and added.get("test_id") == test_id:
+                    return {k: added.get(k) for k in FINDING_FIELDS}
+            parent = meta.get("revision_of")
+            ref = (f"workspace/ir/{refs.safe}/{parent}"
+                   if isinstance(parent, str) and parent else None)
+        return None
+
+    def _dispute_item(self, refs: NodeRefs, contract: Any, ir_ref: str,
+                      test_id: str) -> dict[str, Any]:
+        """What the decider decides one disputed test from, the generator's words aside: the
+        members of its record's key (`_dispute_key`, plan §2.5). The test is its entry, its
+        predicates (where a contract's test states what it asks) and its cases; the documents
+        are digested; a `review` test carries its finding."""
+        from tools.leaf_contract import DISPUTE_CONTRACT_VERSION
+
+        def canon(items: Any) -> list[Any]:
+            return sorted((i for i in items if isinstance(i, dict)),
+                          key=lambda i: json.dumps(i, sort_keys=True, ensure_ascii=False))
+
+        def digest(rel: str) -> str | None:
+            try:
+                return hashlib.sha256((self.repo_root / rel).read_bytes()).hexdigest()
+            except OSError:
+                return None
+
+        io = (contract.get("io_contract") if isinstance(contract, dict) else None) or {}
+        tests = [t for t in io.get("tests") or []
+                 if isinstance(t, dict) and t.get("test_id") == test_id]
+        predicates = canon(p for p in io.get("predicates") or []
+                           if isinstance(p, dict) and p.get("test_id") == test_id)
+        targets = {c for t in [*tests, *predicates] for c in (t.get("target_cases") or [])
+                   if isinstance(c, str)}
+        case_set = ((contract.get("case") if isinstance(contract, dict) else None)
+                    or {}).get("test_case_set") or []
+        cases = canon(c for c in case_set if isinstance(c, dict) and c.get("case_id") in targets)
+        review = any(t.get("origin") == "review" for t in tests)
+        return {
+            "test": tests, "predicates": predicates, "cases": cases,
+            "controlled_spec": digest(f"{refs.spec_path}/controlled_spec.md"),
+            "tests": digest(f"{refs.spec_path}/tests.md"),
+            "interface": digest(f"{refs.interface_ref}/interface.yaml"),
+            "finding": self._review_finding(refs, ir_ref, test_id) if review else None,
+            "contract_version": DISPUTE_CONTRACT_VERSION,
+        }
+
+    def _dispute_decision_path(self, refs: NodeRefs, key: str) -> Path:
+        """`workspace/disputes/<node_key_safe>/<dispute_key>/decision.json`: target-free, as
+        the decision is about the contract and the specification, which every target shares."""
+        return self.repo_root / "workspace" / "disputes" / refs.safe / key / "decision.json"
+
+    def _record_dispute_decision(self, refs: NodeRefs, key: str,
+                                 record: dict[str, Any]) -> dict[str, Any]:
+        """Write `record` as the decision of `key`, before anything acts on it, and return the
+        decision that stands: the first one finalized. It is written under a temporary name and
+        linked into place, which fails when another run linked one first; that one is then
+        the decision (the note's "the first decision finalized is the decision"). A plain
+        rename would replace it."""
+        path = self._dispute_decision_path(refs, key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".decision.{uuid.uuid4().hex}.tmp")
+        tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            standing = _read_json(path)
+            if isinstance(standing, dict):
+                return standing
+        finally:
+            tmp.unlink(missing_ok=True)
+        return record
+
+    def _dispute_spec(self, refs: NodeRefs, ir_ref: str, disputes: list[dict[str, Any]],
+                      holder: dict[str, Any]) -> Conductor._LeafReviewerSpec:
+        """The reviewer spec of one `test_contract.dispute` launch: its context is the disputed
+        tests, its document `decisions.json` (`dispute_decisions_violations`), and what it
+        writes is `<ir_ref>/dispute_meta.json`: this launch's disputes, decisions and
+        per-attempt record, the records of earlier disputes over the same contract under
+        `earlier`. The decisions also land in `holder` for the caller."""
+        from tools.leaf_contract import (
+            LEAF_PROMPT_CONTRACT_VERSION,
+            dispute_decisions_violations,
+        )
+        test_ids = [d["test_id"] for d in disputes]
+        record_path = self.repo_root / ir_ref / "dispute_meta.json"
+
+        def write_decisions(_refs: NodeRefs, doc: dict[str, Any], *, attempts: int) -> None:
+            holder["decisions"] = doc["decisions"]
+
+        def write_record(_refs: NodeRefs, *, result: str, failure_category: str | None,
+                         failure_excerpt: str | None, attempts: int,
+                         per_attempt: list[dict[str, Any]], leaf_mode: str = "workshop") -> None:
+            record: dict[str, Any] = {
+                "result": result, "failure_category": failure_category, "attempts": attempts,
+                "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION, "leaf_mode": leaf_mode,
+                "record": (self._repair_of.get(refs.node_key) or {}).get("record"),
+                "disputes": disputes, "decisions": holder.get("decisions"),
+                "per_attempt": per_attempt}
+            if failure_excerpt:
+                record["failure_excerpt"] = failure_excerpt
+            prior = _read_json(record_path)
+            if isinstance(prior, dict):
+                record["earlier"] = [*prior.pop("earlier", []), prior]
+            record_path.parent.mkdir(parents=True, exist_ok=True)
+            record_path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+                                   encoding="utf-8")
+
+        return self._LeafReviewerSpec(
+            build_context=lambda r: self._build_leaf_dispute_context(r, ir_ref, disputes),
+            write_project_meta=write_decisions,
+            write_meta=write_record,
+            repair_reason="pure_verdict_repair",
+            attempt_failed_event="test_contract_dispute_attempt_failed",
+            summary_prefix="test_contract_dispute",
+            host_write_failed_reason="test_contract_dispute_host_write_failed",
+            runner_host_authored=_runner_host_authored_m3c,
+            violations=lambda doc: dispute_decisions_violations(doc, test_ids),
+            schema_category=SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
+            status_of=lambda doc: "pass",
+            reply_of=lambda doc, rc: (
+                f"dispute decisions: {len(doc['decisions'])}\nleaf rc={rc}"),
+            summary_of=lambda doc, attempts: (
+                f"test_contract_dispute_pass: {len(doc['decisions'])} decision(s) "
+                f"(attempts={attempts})")[:400],
+            document_name="dispute decisions",
+            **self._workshop_reviewer_fields(
+                "test_contract", "dispute", "", SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION),
+        )
+
+    def _settle_dispute(self, refs: NodeRefs, document: Any, unreadable: str | None,
+                        resolved_dependencies: tuple[dict[str, str], ...],
+                        ) -> Conductor._DisputeOutcome:
+        """Decide a generator's `dispute.yaml` (issue #816 W-4b, plan §2.3-§2.7).
+
+        The document is checked against the run whose record asked for this repair
+        (`dispute_document_violations`); a refusal is the generator's to repair. Each disputed
+        test's decision is read from its record (`_dispute_key`) or, when none stands, asked of
+        one `test_contract.dispute` launch for all of them and recorded before anything acts on
+        it. The decisions then take one route (`_dispute_route`). A translation error the
+        record already held is acted on again only while the contract it was decided over is
+        still the selected one (the run stopped before it acted); on any other contract, a
+        re-derivation stated the same test again, and the run stops
+        (`dispute_correction_not_applied`)."""
+        from tools.leaf_contract import DISPUTE_CONTRACT_VERSION, dispute_document_violations
+        run = self._dispute_run(refs)
+        if run is None:
+            return self._DisputeOutcome("failed", text=(
+                "the record of the run that asked for this repair cannot be read"))
+        record, trial, verdict = run
+        failed = [str(t.get("test_id")) for t in verdict.get("per_test") or []
+                  if isinstance(t, dict) and t.get("status") == "fail"]
+        violations = ([unreadable] if unreadable is not None
+                      else dispute_document_violations(document, failed))
+        if violations:
+            return self._DisputeOutcome("refused", text=(
+                "The host did not accept your dispute.yaml, so nothing was disputed:\n"
+                + "\n".join(f"- {v}" for v in violations)
+                + "\nRepair the source, or write dispute.yaml again under its rules."))
+        ir_ref = str(trial.get("ir_ref") or refs.ir_ref)
+        contract = _read_yaml(self.repo_root / ir_ref / "spec.ir.yaml") or {}
+        entries = document["disputes"]
+        items = {e["test_id"]: self._dispute_item(refs, contract, ir_ref, e["test_id"])
+                 for e in entries}
+        keys = {test_id: _dispute_key(item) for test_id, item in items.items()}
+        decided: dict[str, dict[str, Any]] = {}
+        reused: set[str] = set()
+        for test_id, key in keys.items():
+            held = _read_json(self._dispute_decision_path(refs, key))
+            if isinstance(held, dict) and held.get("decision"):
+                decided[test_id] = held
+                reused.add(test_id)
+        pending = [e for e in entries if e["test_id"] not in decided]
+        if pending:
+            disputes = [{"test_id": e["test_id"], "clause": e["clause"], "reading": e["reading"],
+                         **({"finding": items[e["test_id"]]["finding"]}
+                            if items[e["test_id"]]["finding"] is not None else {})}
+                        for e in pending]
+            holder: dict[str, Any] = {}
+            outcome = self._run_leaf_reviewer_substep(
+                refs, "test_contract", "dispute", resolved_dependencies,
+                self._dispute_spec(refs, ir_ref, disputes, holder))
+            if outcome.status != "pass" or "decisions" not in holder:
+                return self._DisputeOutcome("failed", text="the dispute decider returned no "
+                                            "decisions", decider=outcome)
+            by_test = {e["test_id"]: e for e in pending}
+            for decision in holder["decisions"]:
+                test_id = decision["test_id"]
+                decided[test_id] = self._record_dispute_decision(refs, keys[test_id], {
+                    "dispute_key": keys[test_id], "node_key": refs.node_key,
+                    "test_id": test_id, "decision": decision["decision"],
+                    "clause": decision["clause"], "reason": decision["reason"],
+                    "disputed": {k: by_test[test_id][k] for k in ("clause", "reading")},
+                    # The contract it was decided over, and the run that failed it: a record,
+                    # not a member of the key.
+                    "ir_id": refs.ir_id, "ir_ref": ir_ref, "record": record,
+                    "dispute_contract_version": DISPUTE_CONTRACT_VERSION,
+                    "agent_run_id": outcome.agent_run_id,
+                    "decided_at": datetime.now(timezone.utc).isoformat(),
+                })
+                self.emit("dispute_decided", node_key=refs.node_key, test_id=test_id,
+                          decision=decided[test_id].get("decision"), key=keys[test_id])
+        decisions = [decided[e["test_id"]] for e in entries]
+        route = _dispute_route(decisions)
+        row = {"tests": [{"test_id": d.get("test_id"), "decision": d.get("decision"),
+                          "key": keys[e["test_id"]], "recorded": e["test_id"] in reused}
+                         for e, d in zip(entries, decisions)], "route": route}
+        self.emit("dispute_route", node_key=refs.node_key, route=route,
+                  tests=[e["test_id"] for e in entries], recorded=sorted(reused))
+
+        def lines(which: Collection[str]) -> str:
+            return "\n".join(f"- test {d.get('test_id')} ({d.get('decision')}; clause: "
+                             f"{d.get('clause')}): {d.get('reason')}"
+                             for d in decisions if d.get("decision") in which)
+
+        if route in (DISPUTE_TESTS_MD_CONFLICT, DISPUTE_SPEC_AMBIGUOUS):
+            return self._DisputeOutcome("stop", category=route, row=row, text=(
+                "edit the Controlled Spec or tests.md and --resume; the test reviewer decided "
+                "the disputed test(s):\n" + lines(("tests_md_error", "spec_ambiguous"))))
+        if route == DISPUTE_TRANSLATION_ERROR:
+            stale = [d for e, d in zip(entries, decisions)
+                     if e["test_id"] in reused and d.get("decision") == "translation_error"
+                     and d.get("ir_id") != refs.ir_id]
+            if stale:
+                return self._DisputeOutcome(
+                    "stop", category=DISPUTE_CORRECTION_NOT_APPLIED, row=row, text=(
+                        "the re-derived test contract states again test(s) decided a "
+                        "translation error over contract(s) "
+                        + ", ".join(sorted({str(d.get("ir_id")) for d in stale}))
+                        + "; correct tests.md or the contract by hand and --resume:\n"
+                        + "\n".join(f"- test {d.get('test_id')} (clause: {d.get('clause')}): "
+                                     f"{d.get('reason')}" for d in stale)))
+            return self._DisputeOutcome("translation_error", row=row, text=(
+                "A source-blind test reviewer decided that the test(s) below mistranslate the "
+                "Controlled Spec or tests.md. Write the test contract again with each of them "
+                "corrected as the reason says:\n" + lines(("translation_error",))))
+        return self._DisputeOutcome("test_correct", row=row, text=(
+            "A test reviewer, who reads the Controlled Spec, tests.md and the test contract but "
+            "not your source, decided that each test you disputed is correct:\n"
+            + lines(("test_correct",))
+            + "\nA test decided correct cannot be disputed again: repair the source so that "
+            "it passes each failed test."))
 
     #: How many over-budget commands a cut-read refusal names before it summarizes the rest.
     _CUT_READ_FINDINGS_NAMED = 6
@@ -15482,6 +15971,7 @@ class Conductor:
                              -> runs/<run_id>/trial_meta.json#failure_excerpt
           `build_<category>` (category in BUILD_FAILURE_ROUTING)
                              -> binary/<binary_id>/binary_meta.json#failure_excerpt
+          `dispute_*`        -> source/bundle_meta.json#failure_excerpt (issue #816 W-4b)
         (`judge_semantic_review_fail`, which folded `semantic_review.json#findings[]`, went with
         `validate.judge` in issue #724 PR-2, and no classification produces it any more.)
         Read at the conduct reopen point where `refs` still names the FAILED artifact (rotation
@@ -15499,8 +15989,11 @@ class Conductor:
             # The Generate.gate union verdict: gate_meta.json#failure_excerpt already composes
             # the per-checker sections ([syntax]/[static]) in canonical order.
             meta_path = self.repo_root / refs.source_dir() / "gate_meta.json"
-        elif r.startswith(GENERATE_BUNDLE_REASON_PREFIX):
-            # Z2 pure producer: the exhausted bundle repair's terminal category/excerpt.
+        elif r.startswith((GENERATE_BUNDLE_REASON_PREFIX, "dispute_")):
+            # Z2 pure producer: the exhausted bundle repair's terminal category/excerpt. A
+            # dispute's (issue #816 W-4b) is there too: for `dispute_translation_error`, each
+            # test decided a mistranslation with the clause and the decider's reason, which the
+            # contract's author is told and the revocation records.
             meta_path = self.repo_root / refs.source_dir() / "bundle_meta.json"
         elif r.startswith(TEST_CONTRACT_DOCUMENT_REASON_PREFIX):
             # Z1 pure IR producer: the exhausted document repair's terminal category/excerpt.
@@ -16045,7 +16538,10 @@ class Conductor:
             "issue_severity": demand.severity,
             "repair_strategy": strategy,
             "repair_target_agent_run_id": (producer or "none") if strategy == "reuse" else "none",
-            "repair_reason": "repair_demand",
+            # A run's record (a failed test) is offered the dispute of the test on the default
+            # shape (issue #816 W-4b): the producer loop keeps this reason on that turn, which
+            # selects the template that offers it. A review's finding is not a test.
+            "repair_reason": FAILED_TEST_REPAIR_REASON if demand.from_run else "repair_demand",
         }
         if demand.findings:
             payload["repair_findings"] = demand.findings
@@ -16748,6 +17244,16 @@ class Conductor:
                 # category has no bundle_meta route -> cold restart.
                 meta = _read_json(self.repo_root / refs.source_dir() / "bundle_meta.json") or {}
                 category = str(meta.get("failure_category") or "")
+                # A dispute of a failed test the decider settled (issue #816 W-4b): the contract's
+                # correction, carried back to TestContract with the decision's reason, or a stop
+                # for the operator in both modes, named by its category.
+                if category == DISPUTE_TRANSLATION_ERROR:
+                    return RouteDecision("reopen", target_phase="test_contract",
+                                         repair_strategy="reuse",
+                                         reason=DISPUTE_TRANSLATION_ERROR)
+                if category in (*DISPUTE_STOP_CATEGORIES, DISPUTE_DECISION_FAILED):
+                    return RouteDecision("fail_closed", reason=(
+                        f"{category}: {meta.get('failure_excerpt') or ''}"))
                 route = GENERATE_BUNDLE_FAILURE_ROUTING.get(category)
                 if route:
                     target, strategy = route
@@ -17152,7 +17658,8 @@ class Conductor:
         meta_ref = self._certified_meta_ref("generate", cert, node_key)
         chain = self._repair_chain_length(self.repo_root / meta_ref) if meta_ref else 0
         return RepairDemand(record=repair_of["record"], findings=findings, severity=severity,
-                            repair_of=repair_of, chain=chain)
+                            repair_of=repair_of, chain=chain,
+                            from_run=found[0].name == "trial_meta.json")
 
     def _repair_chain_length(self, source_meta: Path) -> int:
         """How many repairs end at the source whose meta is `source_meta`: the length of its
@@ -17463,6 +17970,10 @@ class Conductor:
                     # Generate's turn found a repair owed to a source that is already the end
                     # of the budget's repairs (`_generate_turn`, issue #816 W-4a).
                     reason_code = "retry_budget_exhausted"
+                elif reason.split(":", 1)[0] in DISPUTE_STOP_CATEGORIES:
+                    # A dispute of a failed test decided for the operator (issue #816 W-4b):
+                    # its own code, which `docs/RUNBOOK.md` routes by.
+                    reason_code = reason.split(":", 1)[0]
                 else:
                     reason_code = "conductor_phase_fail_closed"
                 self.set_status("fail_closed", reason_code=reason_code,
@@ -17509,7 +18020,11 @@ class Conductor:
             # below — same as prod — rather than being mislabeled a dev_phase_rollback. prod
             # keeps today's bounded cross-phase reopen/retry (the C2 backstop's compile reopen
             # stays live for prod and is a no-op here for dev).
-            if self.workflow_mode == "dev" and target_idx < idx:
+            # A dispute decided a translation error (issue #816 W-4b) is carried by its
+            # decision's record, as the routes above are by theirs: dev corrects the contract as
+            # prod does, under the in-memory budget below, rather than stop on F1.
+            record_carried = findings_reason == DISPUTE_TRANSLATION_ERROR
+            if self.workflow_mode == "dev" and target_idx < idx and not record_carried:
                 # REVOKE BEFORE TERMINALIZING. The rollback is a decision that the target's
                 # artifact must be re-derived, and dev declines to act on it in-run — but the
                 # decision still has to reach the artifact, or the operator's `--resume` finds

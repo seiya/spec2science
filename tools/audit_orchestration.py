@@ -1164,6 +1164,11 @@ def _render_pure_leaf_ab(summary: dict[str, Any] | None, lines: list[str]) -> No
         lines.append(f"### test_contract `{node.get('ir_ref')}`")
         _render_pure_leaf_row("generate", node.get("generate") or {}, lines)
         _render_pure_leaf_row("verify", node.get("verify") or {}, lines)
+        # The dispute decider (issue #816 W-4b) runs only when a generator disputes a test of
+        # this contract: rendered when its record was written, as the test reviewer's is.
+        dispute = node.get("dispute") or {}
+        if isinstance(dispute, dict) and dispute.get("found"):
+            _render_pure_leaf_row("dispute", dispute, lines)
         lines.append("")
     for node in nodes:
         lines.append(f"### generate `{node.get('source_dir')}`")

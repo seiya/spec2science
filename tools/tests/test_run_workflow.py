@@ -1298,6 +1298,7 @@ class RunWorkflowTests(unittest.TestCase):
                 "  test_contract:\n    substeps:\n"
                 "      generate:\n        max_wrapper_calls: 30\n        lineage_timeout_s: 2700\n"
                 "      verify:\n        lineage_timeout_s: 2700\n"
+                "      dispute:\n        lineage_timeout_s: 2700\n"
                 "  generate:\n    substeps:\n"
                 "      generate:\n        max_wrapper_calls: 30\n        lineage_timeout_s: 2700\n"
                 "  source_review:\n    substeps:\n"

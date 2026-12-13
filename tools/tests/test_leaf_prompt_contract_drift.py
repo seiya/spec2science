@@ -124,6 +124,8 @@ _TEMPLATE_FILES = (
     "workshop_source_review_verify.txt",
     "workshop_source_review_verify_harness.txt",
     "workshop_source_review_confirm.txt",
+    "workshop_test_contract_dispute.txt",
+    "workshop_bundle_repair_failed_test.txt",
     "workshop_ir_repair.txt",
     "workshop_verdict_repair.txt",
 )
@@ -1325,6 +1327,10 @@ PINNED: dict[str, str] = {
     # turned back over a refused test; the source-blind test reviewer (`source_review.confirm`)
     # and its template are new.
     "leaf-128": "213078214bd6dfbb7ad7efd7b4b7854b6f1ff7ebfa66019562a86877c44bde09",
+    # leaf-129 (issue #816, W-4b): the default generator's repair over the tests its source
+    # failed may dispute a test (`workshop_bundle_repair_failed_test.txt`, `dispute.yaml`), and
+    # the source-blind dispute decider (`test_contract.dispute`) and its template are new.
+    "leaf-129": "a5c0bc707fc77feb1fd25cd6e369f98b8e8b7812ec3d06749dbe27009f8cdf28",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1771,6 +1777,11 @@ ADVISORY_MEMBERS: frozenset[str] = frozenset({
     # The test reviewer reads its template, but its contract is a record on each test a
     # contract revision adds and a member of no key (issue #816 W-3, Q2).
     "templates/workshop_source_review_confirm.txt",
+    # The dispute decider's decision is a record keyed by its own `_dispute_key`, which names
+    # `DISPUTE_CONTRACT_VERSION`, and a member of no phase key (issue #816 W-4b); the repair
+    # turn that offers the dispute is a repair template, as the other two are.
+    "templates/workshop_test_contract_dispute.txt",
+    "templates/workshop_bundle_repair_failed_test.txt",
     "templates/workshop_bundle_repair.txt",
     "templates/workshop_bundle_repair_harness.txt",
     "templates/workshop_test_contract_generate.txt",
@@ -1914,8 +1925,10 @@ class PurePromptContractDriftTests(unittest.TestCase):
     def test_the_reader_tables_follow_the_launch_tables(self) -> None:
         """A template attributed to a reader is one a reading pair launches on, read off the same
         naming the launch uses, so a reader's template cannot be classified advisory."""
-        # The test reviewer keys nothing (issue #816 W-3, Q2): its template is advisory.
-        for step, substep in leaf_contract.WORKSHOP_READING_PAIRS - {("source_review", "confirm")}:
+        # The test reviewer keys nothing (issue #816 W-3, Q2), nor does the dispute decider
+        # (W-4b): their templates are advisory.
+        for step, substep in leaf_contract.WORKSHOP_READING_PAIRS - {
+                ("source_review", "confirm"), ("test_contract", "dispute")}:
             with self.subTest(step=step, substep=substep):
                 self.assertIn(f"templates/workshop_{step}_{substep}.txt", READER_MEMBERS[step])
         # the harness reviewer's template, read off the runtime's template table (issue #750 O20)

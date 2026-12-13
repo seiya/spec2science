@@ -34,13 +34,13 @@ Each phase runs an ordered substep sequence, and there are three launch shapes. 
 | phase | substeps | `LLM` substeps |
 |---|---|---|
 | Compile | none (deterministic) | none |
-| TestContract | `generate` → `static` → `verify` | `generate`, `verify` |
+| TestContract | `generate` → `static` → `verify` | `generate`, `verify`, `dispute` |
 | Generate | `generate` → `gate` | `generate` |
 | SourceReview | `verify` | `verify`, `confirm` |
 | Build | none (a single step) | none |
 | Validate | `execute` → `private_verify` → `post_judge` | none |
 
-The deterministic `TestContract.static` and `Generate.gate` substeps route a violation back to the phase's `generate` substep, so a `verify` leaf is reached only on a deterministically-clean artifact. A `minor` finding of `SourceReview` routes back to `Generate`. A finding the test contract's captures can show may carry a test: `SourceReview.verify` launches `SourceReview.confirm`, a reader of the specification and the test that does not see the source, from inside its own loop (which is why the substep sequence does not list it), and the tests it admits are published in a revision of the test contract that `Validate` runs (issue #816 W-3). The conductor blocks `Validate` before `execute` when the dependency DAG is not ready, `Validate.private_verify` scores the certified source on the node's private verification suite when the node declares one (`<spec_ref>/verification/`, issue #788 §2), and `Validate.post_judge` runs the `--stage pre_judge` gate over a run whose own tests passed and classifies the severity of a violation it finds.
+The deterministic `TestContract.static` and `Generate.gate` substeps route a violation back to the phase's `generate` substep, so a `verify` leaf is reached only on a deterministically-clean artifact. A `minor` finding of `SourceReview` routes back to `Generate`. A finding the test contract's captures can show may carry a test: `SourceReview.verify` launches `SourceReview.confirm`, a reader of the specification and the test that does not see the source, from inside its own loop (which is why the substep sequence does not list it), and the tests it admits are published in a revision of the test contract that `Validate` runs (issue #816 W-3). A repair of a source that failed a test may dispute the test instead: `Generate.generate` then launches `TestContract.dispute`, a reader of the specification, `tests.md` and the test that does not see the source, from inside its own loop; a test it decides mistranslated reopens `TestContract`, and a conflict of `tests.md` with the specification or an ambiguous clause stops the run for the operator (issue #816 W-4b). The conductor blocks `Validate` before `execute` when the dependency DAG is not ready, `Validate.private_verify` scores the certified source on the node's private verification suite when the node declares one (`<spec_ref>/verification/`, issue #788 §2), and `Validate.post_judge` runs the `--stage pre_judge` gate over a run whose own tests passed and classifies the severity of a violation it finds.
 
 ## Running a workflow
 

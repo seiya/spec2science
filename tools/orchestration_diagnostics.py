@@ -786,7 +786,9 @@ PURE_LEAF_META_FILES: dict[str, dict[str, str]] = {
     "generate": {"generate": "bundle_meta.json"},
     "source_review": {"verify": "verdict_meta.json", "confirm": "confirm_meta.json"},
     "test_contract": {"generate": "test_contract_generate_meta.json",
-                "verify": "test_contract_verify_meta.json"},
+                "verify": "test_contract_verify_meta.json",
+                # The dispute decider (issue #816 W-4b), beside the contract it decided over.
+                "dispute": "dispute_meta.json"},
 }
 
 #: Where a REVIEWER substep's verdict is projected, beside its per-attempt record: the file
@@ -843,7 +845,8 @@ def _projected_verdict(artifact_dir: Path, basename: str, field: str
 
 def _fold_earlier(meta: Any) -> Any:
     """`confirm_meta.json` keeps one record per submission of a review's tests, the earlier ones
-    under `earlier[]` (issue #816 W-3). Folded into one row: every submission's attempts, and
+    under `earlier[]` (issue #816 W-3), and `dispute_meta.json` one per dispute decided over a
+    contract (W-4b). Folded into one row: every submission's attempts, and
     one `parts[]` row per submission, since each submission's first launch is no repair turn.
     A record without `earlier` is returned as it is."""
     if not isinstance(meta, dict) or not isinstance(meta.get("earlier"), list):

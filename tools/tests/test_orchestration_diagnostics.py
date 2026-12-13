@@ -1368,11 +1368,12 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
         for phase, mine, theirs in (
             ("generate", ("bundle_meta.json",),
              ("verdict_meta.json", "confirm_meta.json", "test_contract_generate_meta.json",
-              "test_contract_verify_meta.json")),
+              "test_contract_verify_meta.json", "dispute_meta.json")),
             ("source_review", ("verdict_meta.json", "confirm_meta.json"),
              ("bundle_meta.json", "test_contract_generate_meta.json",
-              "test_contract_verify_meta.json")),
-            ("test_contract", ("test_contract_generate_meta.json", "test_contract_verify_meta.json"),
+              "test_contract_verify_meta.json", "dispute_meta.json")),
+            ("test_contract", ("test_contract_generate_meta.json", "test_contract_verify_meta.json",
+                               "dispute_meta.json"),
              ("bundle_meta.json", "verdict_meta.json", "confirm_meta.json")),
         ):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
@@ -1521,7 +1522,7 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
             absent = diag.summarize_pure_leaf_metas(Path(tmp), "test_contract")
         self.assertEqual(out, {"found": False})
         self.assertFalse(absent["found"])
-        self.assertEqual(set(absent) - {"found"}, {"generate", "verify"})
+        self.assertEqual(set(absent) - {"found"}, {"generate", "verify", "dispute"})
 
     def test_the_validate_phase_has_no_record_to_read(self) -> None:
         """Z3 gave `validate` one pure leaf, the judge, whose `judge_meta.json` this table
