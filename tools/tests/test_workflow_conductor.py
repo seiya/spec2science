@@ -2168,6 +2168,10 @@ class GenerateTurnTest(unittest.TestCase):
                 self.assertEqual((repair["issue_severity"], repair["repair_strategy"],
                                   repair["repair_target_agent_run_id"]),
                                  (severity, strategy, target))
+                # The digest is of what the launch is told (U7): a restart is told no findings.
+                self.assertEqual(c._repair_of["component/spec_x@0.1.0"]["feedback_sha256"],
+                                 hashlib.sha256(b"").hexdigest() if strategy == "restart"
+                                 else "0")
 
     def test_a_demand_at_the_end_of_the_budget_stops_before_a_launch(self) -> None:
         c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE)

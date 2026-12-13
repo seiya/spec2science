@@ -16067,7 +16067,11 @@ class Conductor:
         }
         if demand.findings:
             payload["repair_findings"] = demand.findings
-        self._repair_of[node_key] = demand.repair_of
+        # `feedback_sha256` is the digest of what the repair is told: a `restart` launches
+        # cold and is told no findings (`_run_workshop_producer_substep` seeds them only into a
+        # `reuse`), so its digest is the empty text's (round 1 U7).
+        self._repair_of[node_key] = (demand.repair_of if strategy == "reuse" else {
+            **demand.repair_of, "feedback_sha256": hashlib.sha256(b"").hexdigest()})
         if producer:
             self._producer_arid["generate"] = producer
         self.reset_phase(node_key, "generate", self.orchestration_agent_run_id,
