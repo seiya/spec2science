@@ -698,7 +698,7 @@ class FakeLeafTests(unittest.TestCase):
         code, _, out = self._run("validate",
                                  bundles={NODE_KEY: ["bundle_sign.json", "bundle_crash.json"]})
         self.assertNotEqual(code, 0)
-        code, leaves, out = self._run("validate", "--resume")
+        code, _, out = self._run("validate", "--resume")
         self.assertEqual(code, 0, out[-8000:])
         first, crashed, resumed = self._sources()
         self.assertEqual(crashed["verification_status"], "revoked")

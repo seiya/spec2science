@@ -2323,10 +2323,10 @@ class FailedTestNoticeTest(unittest.TestCase):
                                           "error": "e_f is zero"}]})]}
         self.assertEqual(wc._failed_test_notice(ir, doc).splitlines()[1:], [
             "- test t",
-            '  case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; restart {"step": 2}; '
-            'derived {"ia": "inputs.n"}',
-            '    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
-            'where {"e_c": "maxabs(final.h)"}'])
+            ('  case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; restart {"step": 2}; '
+             'derived {"ia": "inputs.n"}'),
+            ('    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
+             'where {"e_c": "maxabs(final.h)"}')])
 
     def test_a_test_s_cases_and_every_failed_test_id_are_bounded_to_the_cap(self) -> None:
         """Round 2 (V8): (a) one failed test over 17 cases (the corpus's largest case set) with
