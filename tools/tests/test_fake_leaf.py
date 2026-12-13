@@ -1272,6 +1272,24 @@ class FakeLeafTests(unittest.TestCase):
         self.assertNotIn("test_contract.dispute", leaves)
         self.assertEqual(leaves.count("generate.generate"), 1)
 
+    def test_repair_turns_spent_on_refused_disputes_stop_for_the_operator(self) -> None:
+        """Round 2 V11: every turn writes a dispute the host refuses; the turns run out on
+        refusals, the run stops `dispute_turns_exhausted` without a decider, and the operator's
+        detail does not tell the generator's words ("write dispute.yaml again")."""
+        empty = [{**_DISPUTE[0], "reading": ""}]
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [empty] * (1 + MAX_BUNDLE_REPAIR_TURNS)})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self._status()["reason_code"], wc.DISPUTE_TURNS_EXHAUSTED)
+        self.assertNotIn("test_contract.dispute", leaves)
+        (meta,) = [m for m in self._metas("source/*/bundle_meta.json")
+                   if m.get("failure_category") == wc.DISPUTE_TURNS_EXHAUSTED]
+        self.assertIn("did not accept your dispute.yaml", meta["failure_excerpt"])
+        self.assertNotIn("write dispute.yaml again", meta["failure_excerpt"])
+        self.assertEqual([a["dispute"]["outcome"] for a in meta["per_attempt"]],
+                         ["refused"] * (1 + MAX_BUNDLE_REPAIR_TURNS))
+
     def _assert_dispute_stops(self, decision: str, reason: str) -> None:
         code, leaves, out = self._run(
             "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
