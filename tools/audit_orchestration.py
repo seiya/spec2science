@@ -710,7 +710,10 @@ def collect_pure_leaf_ab_summary(
     compile_nodes: list[dict[str, Any]] = []
     ir_dirs = _pure_ir_dirs_of(repo_root, orchestration_id)
     for ir_dir in ir_dirs:
-        summary = summarize_pure_leaf_metas(repo_root / ir_dir, "test_contract")
+        # A contract's directory is shared by the orchestrations that select it: its dispute
+        # records are confined to this one's (issue #816 W-4b round 2 V4).
+        summary = summarize_pure_leaf_metas(repo_root / ir_dir, "test_contract",
+                                            orchestration_id=orchestration_id)
         if summary.get("found"):
             compile_nodes.append({**summary, "ir_ref": ir_dir})
     review_nodes: list[dict[str, Any]] = []

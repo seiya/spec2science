@@ -843,12 +843,26 @@ def _projected_verdict(artifact_dir: Path, basename: str, field: str
             by if isinstance(by, str) else "")
 
 
-def _fold_earlier(meta: Any) -> Any:
+#: The per-attempt records whose file other orchestrations share and whose records each name
+#: the orchestration that wrote them (`orchestration_id`): an audit of one orchestration reads
+#: its own records alone (issue #816 W-4b round 2 V4). `dispute_meta.json` sits beside a
+#: contract, which every orchestration that selects it shares.
+ORCHESTRATION_ATTRIBUTED_META_FILES: frozenset[str] = frozenset({"dispute_meta.json"})
+
+
+def _fold_earlier(meta: Any, orchestration_id: str | None = None) -> Any:
     """`confirm_meta.json` keeps one record per submission of a review's tests, the earlier ones
     under `earlier[]` (issue #816 W-3), and `dispute_meta.json` one per dispute decided over a
     contract (W-4b). Folded into one row: every submission's attempts, and
     one `parts[]` row per submission, since each submission's first launch is no repair turn.
-    A record without `earlier` is returned as it is."""
+    A record without `earlier` is returned as it is. With `orchestration_id`, only the records
+    that name it are folded, and None is returned when none does."""
+    if orchestration_id is not None and isinstance(meta, dict):
+        records = [r for r in [*(meta.get("earlier") or []), meta]
+                   if isinstance(r, dict) and r.get("orchestration_id") == orchestration_id]
+        if not records:
+            return None
+        meta = {**records[-1], "earlier": records[:-1]}
     if not isinstance(meta, dict) or not isinstance(meta.get("earlier"), list):
         return meta
     records = [r for r in meta["earlier"] if isinstance(r, dict)] + [meta]
@@ -859,7 +873,8 @@ def _fold_earlier(meta: Any) -> Any:
             "parts": [{"submission": r.get("submission")} for r in records]}
 
 
-def summarize_pure_leaf_metas(artifact_dir: Path, phase: str) -> dict[str, Any]:
+def summarize_pure_leaf_metas(artifact_dir: Path, phase: str,
+                              orchestration_id: str | None = None) -> dict[str, Any]:
     """A/B metrics for one phase's pure producer / reviewer leaves in one artifact directory.
 
     Reads the phase's per-attempt records — the in-repo, ~/.claude-free per-attempt
@@ -892,8 +907,14 @@ def summarize_pure_leaf_metas(artifact_dir: Path, phase: str) -> dict[str, Any]:
     can name no substeps: `{"found": False}`. "Best-effort: never raises" is the contract every
     caller relies on, and a `KeyError` out of a DIAGNOSTICS helper would break an audit rather
     than report a gap.
+
+    `orchestration_id`, when given, confines a file of `ORCHESTRATION_ATTRIBUTED_META_FILES` to
+    the records of that orchestration: such a file is shared, and another orchestration's
+    attempts are not this one's.
     """
-    rows = {substep: _summarize_one_pure_meta(_fold_earlier(_read_json(artifact_dir / basename)))
+    rows = {substep: _summarize_one_pure_meta(_fold_earlier(
+                _read_json(artifact_dir / basename),
+                orchestration_id if basename in ORCHESTRATION_ATTRIBUTED_META_FILES else None))
             for substep, basename in PURE_LEAF_META_FILES.get(phase, {}).items()}
     # A reviewer row carries the verdict as well as the loop outcome (issue #241). The keys are
     # present on every reviewer row that was found — `verdict` is `None` when the projection is

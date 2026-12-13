@@ -1004,6 +1004,30 @@ class PureLeafABSummaryTest(unittest.TestCase):
             out["pure_test_contract_nodes"][1]["generate"]["usage_total"]["total_tokens"], 1000)
         self.assertEqual(out["pure_test_contract_nodes"][1]["verify"]["result"], "pass")
 
+    def test_a_contract_s_dispute_row_counts_this_orchestration_s_launches_alone(
+            self) -> None:
+        """Issue #816 W-4b round 2 V4: the contract's directory, and its `dispute_meta.json`,
+        are shared by every orchestration that selects it; the row counts the dispute launches
+        of the audited orchestration, and there is none when another made them all."""
+        def record(oid: str, arid: str) -> dict:
+            return {"result": "pass", "failure_category": None, "attempts": 1,
+                    "orchestration_id": oid,
+                    "per_attempt": [{"agent_run_id": arid, "model": "m",
+                                     "usage": {"input_tokens": 1, "output_tokens": 2}}]}
+        for earlier, shown in (([record("other", "d1")], 1), ([], None)):
+            with self.subTest(shown=shown), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                self._lay_out(repo, with_metas=False)
+                self._launch(repo, "a1", step="test_contract", ir_ref=self.IR_A)
+                self._compile_metas(repo, self.IR_A)
+                top = (record(self.ORCH, "d2") if shown else record("other", "d3"))
+                (repo / self.IR_A / "dispute_meta.json").write_text(
+                    json.dumps({**top, "earlier": earlier}), encoding="utf-8")
+                out = collect_pure_leaf_ab_summary(
+                    repo, self.ORCH, {"invocation": {"generate_executor": "pure"}})
+                row = out["pure_test_contract_nodes"][0]["dispute"]
+                self.assertEqual(row.get("attempts") if row["found"] else None, shown)
+
     def test_a_workshop_compile_launch_is_discovered_too(self) -> None:
         """Issue #534 step 2: a `test_contract.generate` workshop leaf writes the same
         `test_contract_generate_meta.json` into the `ir_ref` its request names."""

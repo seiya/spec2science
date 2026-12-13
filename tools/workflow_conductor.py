@@ -9828,6 +9828,9 @@ class Conductor:
             record: dict[str, Any] = {
                 "result": result, "failure_category": failure_category, "attempts": attempts,
                 "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION, "leaf_mode": leaf_mode,
+                # The file sits beside a contract that other orchestrations share: the audit of
+                # one counts its own launches alone (round 2 V4).
+                "orchestration_id": self.orchestration_id,
                 "record": (self._repair_of.get(refs.node_key) or {}).get("record"),
                 "disputes": disputes, "decisions": holder.get("decisions"),
                 "per_attempt": per_attempt}

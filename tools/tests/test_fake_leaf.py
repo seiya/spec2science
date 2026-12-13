@@ -1187,6 +1187,10 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("scripted translation_error", author[0]["repair_findings"])
         trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
         self.assertEqual([t["status"] for t in trial], ["fail", "pass"])
+        # The decider's record names the orchestration that launched it (round 2 V4).
+        (record,) = (self.project / "workspace").glob(f"ir/{SAFE}/*/dispute_meta.json")
+        self.assertEqual(json.loads(record.read_text(encoding="utf-8"))["orchestration_id"],
+                         self._status()["orchestration_id"])
         self.assertEqual({t["source"] for t in trial}, {source["output_hash"]})
 
     def test_a_test_decided_correct_is_repaired_on_the_same_lineage(self) -> None:

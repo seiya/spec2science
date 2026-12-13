@@ -1364,6 +1364,29 @@ class PureLeafMetaPhaseTests(unittest.TestCase):
             row = diag.summarize_pure_leaf_metas(d, "source_review")["confirm"]
         self.assertEqual((row["attempts"], row["repair_turns"]), (2, 0))
 
+    def test_a_contract_s_dispute_records_are_counted_for_their_own_orchestration(
+            self) -> None:
+        """Issue #816 W-4b round 2 V4: `dispute_meta.json` sits beside a contract that other
+        orchestrations share; the audit of one counts the dispute launches it made, and finds
+        no row when it made none. Unattributed, every record is folded."""
+        def one(oid: str, n: int) -> dict:
+            return {"result": "pass", "failure_category": None, "attempts": n,
+                    "orchestration_id": oid,
+                    "per_attempt": [{"agent_run_id": f"{oid}-{i}", "model": "m",
+                                     "usage": {"input_tokens": 1, "output_tokens": 2}}
+                                    for i in range(n)]}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "dispute_meta.json").write_text(json.dumps(
+                {**one("o2", 1), "earlier": [one("o1", 2), one("o2", 3)]}), encoding="utf-8")
+            rows = {oid: diag.summarize_pure_leaf_metas(d, "test_contract", orchestration_id=oid)
+                    for oid in ("o1", "o2", "o3")}
+            whole = diag.summarize_pure_leaf_metas(d, "test_contract")
+        self.assertEqual(rows["o1"]["dispute"]["attempts"], 2)
+        self.assertEqual(rows["o2"]["dispute"]["attempts"], 4)
+        self.assertFalse(rows["o3"]["dispute"]["found"])
+        self.assertEqual(whole["dispute"]["attempts"], 6)
+
     def test_each_phase_reads_its_own_two_files(self) -> None:
         for phase, mine, theirs in (
             ("generate", ("bundle_meta.json",),
