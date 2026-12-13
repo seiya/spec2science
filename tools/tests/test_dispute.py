@@ -97,6 +97,10 @@ class DisputeKeyTests(unittest.TestCase):
 
     CONTRACT: ClassVar[dict] = {
         "io_contract": {
+            "raw_requirements": {
+                "required_evidence": [{"artifact": "state_snapshots", "schema": {
+                    "variables": [{"name": "S", "shape_expr": "[ncomp, nx, ny]"}],
+                    "coordinates": [{"name": "x", "expr": "i + 0.5"}]}}]},
             "tests": [{"test_id": "t1", "target_cases": ["c1"]},
                       {"test_id": "t2", "target_cases": ["c2"]}],
             "predicates": [{"test_id": "t1", "expr": "maxabs(final.S + f * hu)", "op": "le",
@@ -106,10 +110,6 @@ class DisputeKeyTests(unittest.TestCase):
                                    {"case_id": "c2", "inputs": {"f": 0}}]},
         "drive": {"step": {"operation": "x__step", "times": 1}},
     }
-    CONTRACT["io_contract"]["raw_requirements"] = {
-        "required_evidence": [{"artifact": "state_snapshots", "schema": {
-            "variables": [{"name": "S", "shape_expr": "[ncomp, nx, ny]"}],
-            "coordinates": [{"name": "x", "expr": "i + 0.5"}]}}]}
 
     def _key(self, root: Path, contract: dict, test_id: str = "t1") -> str:
         refs = SimpleNamespace(spec_path="spec/x", interface_ref="workspace/interface/x/i",
