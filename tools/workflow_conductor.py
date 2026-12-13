@@ -816,7 +816,7 @@ def _dispute_route(decisions: Sequence[Mapping[str, Any]]) -> str:
 def _dispute_key(item: Mapping[str, Any]) -> str:
     """The key of a dispute's decision record (issue #816 W-4b, plan §2.5): the digest of the
     decider's inputs other than the generator's own words — the test entry with its predicates
-    and its cases, the digests of `controlled_spec.md`, `tests.md` and `interface.yaml`, the
+    and its cases, the contract's `drive` and `io_contract.raw_requirements`, the digests of `controlled_spec.md`, `tests.md` and `interface.yaml`, the
     review's finding for a `review` test, and `DISPUTE_CONTRACT_VERSION` (`item`,
     `Conductor._dispute_item`). One key per test. A second dispute of the same test on the same
     inputs finds the decision already made, whatever the generator writes as its reading, and
@@ -9719,8 +9719,9 @@ class Conductor:
                       test_id: str) -> dict[str, Any]:
         """What the decider decides one disputed test from, the generator's words aside: the
         members of its record's key (`_dispute_key`, plan §2.5). The test is its entry, its
-        predicates (where a contract's test states what it asks) and its cases; the documents
-        are digested; a `review` test carries its finding."""
+        predicates (where a contract's test states what it asks), its cases, and the contract's
+        `drive` and `io_contract.raw_requirements` (what the predicates' names mean); the
+        documents are digested; a `review` test carries its finding."""
         from tools.leaf_contract import DISPUTE_CONTRACT_VERSION
 
         def canon(items: Any) -> list[Any]:
@@ -9746,6 +9747,12 @@ class Conductor:
         review = any(t.get("origin") == "review" for t in tests)
         return {
             "test": tests, "predicates": predicates, "cases": cases,
+            # What gives a predicate's names their meaning: how the cases are driven, and the
+            # captured variables and coordinates a predicate reads. A correction there (a
+            # coordinate's origin, a capture's shape) changes the test as a predicate's does,
+            # so it asks again rather than meet the decision made before it.
+            "drive": contract.get("drive") if isinstance(contract, dict) else None,
+            "raw_requirements": io.get("raw_requirements"),
             "controlled_spec": digest(f"{refs.spec_path}/controlled_spec.md"),
             "tests": digest(f"{refs.spec_path}/tests.md"),
             "interface": digest(f"{refs.interface_ref}/interface.yaml"),

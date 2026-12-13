@@ -88,7 +88,12 @@ class DisputeKeyTests(unittest.TestCase):
                            {"test_id": "t2", "expr": "final.x", "op": "eq", "value": 1}]},
         "case": {"test_case_set": [{"case_id": "c1", "inputs": {"f": 1}},
                                    {"case_id": "c2", "inputs": {"f": 0}}]},
+        "drive": {"step": {"operation": "x__step", "times": 1}},
     }
+    CONTRACT["io_contract"]["raw_requirements"] = {
+        "required_evidence": [{"artifact": "state_snapshots", "schema": {
+            "variables": [{"name": "S", "shape_expr": "[ncomp, nx, ny]"}],
+            "coordinates": [{"name": "x", "expr": "i + 0.5"}]}}]}
 
     def _key(self, root: Path, contract: dict, test_id: str = "t1") -> str:
         refs = SimpleNamespace(spec_path="spec/x", interface_ref="workspace/interface/x/i",
@@ -126,6 +131,15 @@ class DisputeKeyTests(unittest.TestCase):
             case = json.loads(json.dumps(self.CONTRACT))
             case["case"]["test_case_set"][0]["inputs"]["f"] = 2
             self.assertNotEqual(self._key(root, case), base)
+            # What gives the predicates' names their meaning (round 1 U3): the drive and the
+            # captured variables and coordinates.
+            drive = json.loads(json.dumps(self.CONTRACT))
+            drive["drive"]["step"]["times"] = 2
+            self.assertNotEqual(self._key(root, drive), base)
+            coord = json.loads(json.dumps(self.CONTRACT))
+            coord["io_contract"]["raw_requirements"]["required_evidence"][0]["schema"][
+                "coordinates"][0]["expr"] = "i"
+            self.assertNotEqual(self._key(root, coord), base)
             (root / "spec/x/tests.md").write_text("edited\n", encoding="utf-8")
             self.assertNotEqual(self._key(root, self.CONTRACT), base)
 
