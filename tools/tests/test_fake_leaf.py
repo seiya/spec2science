@@ -15,6 +15,7 @@ import yaml
 
 from tools import orchestration_runtime as ort
 from tools import workflow_conductor as wc
+from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
 from tools.target_profile import load_target_profile
 from tools.tests import fake_leaf, object_cache
 
@@ -1246,6 +1247,30 @@ class FakeLeafTests(unittest.TestCase):
         self.assertTrue(after - before, "the second run is another orchestration")
         self.assertNotIn("test_contract.dispute", leaves)
         self.assertEqual(self._decisions(), [decision])
+
+    def _status(self) -> dict:
+        """The latest orchestration's `orchestration_meta.json`."""
+        return json.loads(max((self.project / "workspace").glob(
+            "orchestrations/*/orchestration_meta.json")).read_text(encoding="utf-8"))
+
+    def test_repair_turns_spent_on_disputes_stop_for_the_operator(self) -> None:
+        """Round 1 (U2, the operator's decision of 2026-12-13): every turn of the repair
+        disputes a test decided correct; when the lineage's repair turns are spent, the run
+        stops `dispute_turns_exhausted` instead of starting another attempt. A `--resume` runs
+        the repair again from the record, and a repaired source is certified."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE] * (1 + MAX_BUNDLE_REPAIR_TURNS)})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self._status()["reason_code"], wc.DISPUTE_TURNS_EXHAUSTED)
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        self.assertEqual(leaves.count("generate.generate"), 2 + MAX_BUNDLE_REPAIR_TURNS)
+        self.assertEqual(leaves[-1], "generate.generate", leaves)
+        self.assertNotIn("write dispute.yaml again", self._status().get("reason_detail") or "")
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 1)
 
     def _assert_dispute_stops(self, decision: str, reason: str) -> None:
         code, leaves, out = self._run(

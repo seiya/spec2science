@@ -781,8 +781,12 @@ DISPUTE_TRANSLATION_ERROR = "dispute_translation_error"
 DISPUTE_TESTS_MD_CONFLICT = "dispute_tests_md_conflict"
 DISPUTE_SPEC_AMBIGUOUS = "dispute_spec_ambiguous"
 DISPUTE_CORRECTION_NOT_APPLIED = "dispute_correction_not_applied"
+#: The generator's repair turns ran out on disputes (refused, or decided `test_correct`) with
+#: no source repaired: the operator decides (2026-12-13) rather than another attempt run.
+DISPUTE_TURNS_EXHAUSTED = "dispute_turns_exhausted"
 DISPUTE_STOP_CATEGORIES: tuple[str, ...] = (
-    DISPUTE_TESTS_MD_CONFLICT, DISPUTE_SPEC_AMBIGUOUS, DISPUTE_CORRECTION_NOT_APPLIED)
+    DISPUTE_TESTS_MD_CONFLICT, DISPUTE_SPEC_AMBIGUOUS, DISPUTE_CORRECTION_NOT_APPLIED,
+    DISPUTE_TURNS_EXHAUSTED)
 #: The decider returned no decisions (a schema exhaustion, an unassemblable context): the
 #: dispute is not decided, and the run stops. A `--resume` asks the same repair again.
 DISPUTE_DECISION_FAILED = "dispute_decision_failed"
@@ -865,10 +869,6 @@ GENERATE_BUNDLE_FAILURE_CATEGORIES: tuple[str, ...] = (
     # lineage's next turn repairs it by re-running `self_test`, so the route keeps the
     # candidate (`reuse`) rather than starting afresh.
     "self_test_unmet",
-    # A dispute of a failed test the host did not take (issue #816 W-4b) on the lineage's last
-    # repair turn: a `dispute.yaml` that broke the host's checks, or tests the decider had
-    # already decided correct. The next attempt is offered no dispute and repairs the source.
-    "dispute_refused",
 )
 GENERATE_BUNDLE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     category: ("generate", "reuse") for category in GENERATE_BUNDLE_FAILURE_CATEGORIES
@@ -8544,18 +8544,28 @@ class Conductor:
                 if settled.kind in ("refused", "test_correct"):
                     # The same lineage's next turn, still offered the dispute: within the
                     # lineage's repair turns (plan §2.8, no budget of its own). Its source
-                    # changed nothing, so no `repair_of` chain grows.
-                    text = settled.text + (f"\n\nThe tests your source failed:\n"
-                                           f"{failed_test_notice}" if failed_test_notice else "")
-                    attempt_record["failure_category"] = "dispute_refused"
-                    attempt_record["failure_excerpt"] = text[:_LEAF_ATTEMPT_EXCERPT_MAX_CHARS]
+                    # changed nothing, so no `repair_of` chain grows. When those turns are
+                    # spent, the run stops for the operator (`dispute_turns_exhausted`).
+                    attempt_record["failure_category"] = f"dispute_{settled.kind}"
                     if attempt < MAX_BUNDLE_REPAIR_TURNS:
+                        text = settled.text + (
+                            "\nRepair the source, or write dispute.yaml again under its rules."
+                            if settled.kind == "refused" else "") + (
+                            f"\n\nThe tests your source failed:\n{failed_test_notice}"
+                            if failed_test_notice else "")
+                        attempt_record["failure_excerpt"] = text[
+                            :_LEAF_ATTEMPT_EXCERPT_MAX_CHARS]
                         last_excerpt = text
                         repair_target = child_arid
                         machine.after_repair(turn, child_arid)
                         attempt += 1
                         continue
-                    category, this_excerpt = "dispute_refused", text
+                    category = DISPUTE_TURNS_EXHAUSTED
+                    this_excerpt = (
+                        "the generator's repair turns ran out on a dispute with no source "
+                        "repaired; the last: " + settled.text)
+                    attempt_record["failure_excerpt"] = this_excerpt[
+                        :_LEAF_ATTEMPT_EXCERPT_MAX_CHARS]
                 else:
                     category = (settled.category if settled.kind == "stop"
                                 else DISPUTE_TRANSLATION_ERROR
@@ -8581,8 +8591,8 @@ class Conductor:
                     return SubstepOutcome(decider.agent_run_id, "fail", [],
                                           decider.leaf_returncode, decider.infra_error,
                                           len(per_attempt))
-                # The route is the category's (`classify_failure`): a stop, the contract's
-                # correction, or the next attempt's repair.
+                # The route is the category's (`classify_failure`): a stop, or the contract's
+                # correction.
                 return SubstepOutcome(child_arid, "fail", [], 0, None, len(per_attempt))
             category, findings, assembled, infra_error = machine.assemble(turn)
             if assembled is not None:
@@ -9853,8 +9863,7 @@ class Conductor:
         if violations:
             return self._DisputeOutcome("refused", text=(
                 "The host did not accept your dispute.yaml, so nothing was disputed:\n"
-                + "\n".join(f"- {v}" for v in violations)
-                + "\nRepair the source, or write dispute.yaml again under its rules."))
+                + "\n".join(f"- {v}" for v in violations)))
         ir_ref = str(trial.get("ir_ref") or refs.ir_ref)
         contract = _read_yaml(self.repo_root / ir_ref / "spec.ir.yaml") or {}
         entries = document["disputes"]
