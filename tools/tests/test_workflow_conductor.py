@@ -2379,6 +2379,23 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
                 else:
                     self.assertNotIn(refs.node_key, c._repair_of)
 
+    def test_the_seed_reads_certification_unrecorded(self) -> None:
+        """Round 2 (V9): the seed only reads the revocation; asking it recorded logged a
+        certified Generate `skipped_certified` before its turn stopped on the budget."""
+        c = self._conductor(lambda phase: {"certified": True})
+        asked: list[tuple[str, bool]] = []
+        real = c.check_phase_certified
+
+        def check(node_key, phase, *, record=True):  # type: ignore[no-untyped-def]
+            asked.append((phase, record))
+            return real(node_key, phase, record=record)
+
+        c.check_phase_certified = check  # type: ignore[method-assign]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(c._seed_repairs_from_revocations(
+                self._refs(), ["test_contract", "generate"]), {})
+        self.assertEqual(asked, [("test_contract", False), ("generate", False)])
+
     def test_a_multi_line_verify_fold_is_seeded_whole(self) -> None:
         """The SEED step of issue #347's cross-run `--resume` path: given a revocation whose
         `last_fail_reason` is the projection's fold of reason + every finding, the seed hands
@@ -2781,9 +2798,10 @@ class CompileClaimTest(unittest.TestCase):
         # Generate's turn asks unrecorded first, for the demand it may run on (issue #816
         # W-4a), and again recorded when it skips; here it is not certified and runs. The
         # review's and the validation's turns ask unrecorded too, for a newer failed record
-        # (round 2 V2), and again recorded when they skip.
+        # (round 2 V2), and again recorded when they skip; so does the revocation seed, which
+        # only reads (round 2 V9).
         self.assertEqual([phase for phase, unrecorded in flags[:-2] if unrecorded],
-                         ["generate", "source_review", "validate"])
+                         ["test_contract", "generate", "generate", "source_review", "validate"])
 
     def test_a_run_short_of_generate_is_not_asked(self) -> None:
         c = self._conductor()
@@ -3374,7 +3392,7 @@ class ConductHappyPathTest(unittest.TestCase):
         # compile's artifacts are already certified -> run_phase short-circuits. Cold or
         # resumed makes no difference: the predicate reads the artifacts, not a ledger.
         c.check_phase_certified = (  # type: ignore[method-assign]
-            lambda node_key, phase: {"certified": True, "ir_ref": "workspace/ir/x/ir_1"}
+            lambda node_key, phase, **_kw: {"certified": True, "ir_ref": "workspace/ir/x/ir_1"}
             if phase == "test_contract" else {"certified": phase == "compile"}
         )
         c._completed_producer_arid = lambda nk, ph, ref: ""  # type: ignore[method-assign]

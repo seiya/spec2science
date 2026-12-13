@@ -17022,7 +17022,9 @@ class Conductor:
         for phase in ("test_contract", "generate"):
             if phase not in phases:
                 continue
-            cert = self.check_phase_certified(refs.node_key, phase)
+            # Unrecorded: this reads the revocation, and recording would log a certified phase
+            # `skipped_certified` before its own turn decides (round 2 V9).
+            cert = self.check_phase_certified(refs.node_key, phase, record=False)
             findings = cert.get("last_fail_reason")
             findings = findings if isinstance(findings, str) else ""
             # A revoked repair (its Build or its run failed) is re-attempted as the same
