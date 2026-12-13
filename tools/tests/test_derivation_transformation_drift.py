@@ -2962,9 +2962,9 @@ PINNED_EXECUTE: dict[str, str] = {
     "execute-29@e54e7b8b": "e713819c23a6395de8fecf36c94a6607c2c9ae2bfe84fa3b11750569937909f3",
     # execute-29 re-pinned in place by issue #816 (W-4a): `trial_meta.json` names the source and
     # the contract it ran (`source`, `contract`), and a failed test's `failure_excerpt` is the
-    # notice of the failed tests (`_failed_test_notice`). What a passing run certifies is the
-    # same.
-    "execute-29": "7a42b2b1c350ba276eaafa4e400a903d16ef0fff9c76d0e368e42f659b0e6100",
+    # notice of the failed tests (`_failed_test_notice`), bounded case by case rather than by its
+    # tail (round 1 U1). What a passing run certifies is the same.
+    "execute-29": "f1aa101dc41fc2dabbdaae16a41748f90ffa11f5daed19cbcbf5975637d6b7c2",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

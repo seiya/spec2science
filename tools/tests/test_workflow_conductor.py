@@ -2144,6 +2144,46 @@ class FailedTestNoticeTest(unittest.TestCase):
         self.assertNotIn("t_good", notice)
         self.assertNotIn("spec §4", notice)
 
+    def test_every_failed_test_and_case_survives_inputs_over_the_cap(self) -> None:
+        """Round 1 (U1): a case's `inputs` can be megabytes (a SCALE case is 1.65 MB), and a
+        cut of the joined notice's tail dropped the tests and cases it named first. The notice
+        bounds each case instead: every failed test's id and clause and each failed case's id,
+        with a predicate and its value, are in it, and the whole fits the cap — with inputs
+        over the cap, and with more failed lines than the line cap."""
+        big = {"field": [50000.0] * 2000}
+        cases = [{"case_id": f"c{i}", "inputs": big} for i in range(20)]
+        tests = [{"test_id": f"t{i}", "clause": f"spec §{i}"} for i in range(20)]
+        ir = {"case": {"test_case_set": cases}, "io_contract": {"tests": tests}}
+        probe = json.dumps(big, sort_keys=True)
+        self.assertGreater(len(probe), wc._EXECUTE_EXCERPT_MAX_CHARS)
+
+        def record(i: int) -> dict:
+            return {"quantity": f"q{i}", "expr": f"max(final.h{i})", "op": "le",
+                    "satisfied": False,
+                    "evaluated": [{"case": f"c{i}", "value": 5.0, "rhs": 1.0,
+                                   "satisfied": False},
+                                  {"case": f"c{(i + 1) % 20}", "value": 6.0, "rhs": 1.0,
+                                   "satisfied": False}]}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail",
+               "per_test": [self._test(f"t{i}", "fail", record(i)) for i in range(20)]}
+        for n_tests in (1, 12):
+            with self.subTest(failed_tests=n_tests):
+                notice = wc._failed_test_notice(
+                    ir, {**doc, "per_test": doc["per_test"][:n_tests]})
+                self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                self.assertTrue(notice.startswith(wc._VERDICT_FAIL_MARKER), notice[:80])
+                lines = notice.splitlines()
+                for i in range(n_tests):
+                    self.assertIn(f"- test t{i} (clause: spec §{i})", lines)
+                    for c in (i, (i + 1) % 20):
+                        self.assertTrue(any(line.startswith(f"  case c{c}: inputs ")
+                                            for line in lines), (i, c))
+                    self.assertIn(f"    q{i}: max(final.h{i}) le 1.0; actual 5.0", lines)
+                if n_tests > 1:
+                    self.assertGreater(len(lines), wc._EXECUTE_EXCERPT_MAX_LINES)
+                else:  # room for some of each case's inputs
+                    self.assertIn('{"field": [50000.0, ', notice)
+
 
 class SeedRepairsFromRevocationsTest(unittest.TestCase):
     """`_seed_repairs_from_revocations` is the whole of what a resume carries forward about a
@@ -19983,9 +20023,23 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertIn("    max_abs_dev: final.w le ", excerpt)
             self.assertIn("not valued: ", excerpt)
             self.assertIn(excerpt, out["stderr"])
+
             # The B1 routing table keys on failure_category; a verdict failure is NOT one of its
             # categories, and classify_failure's no-verdict branch must never see one here.
             self.assertNotIn("failure_category", meta)
+
+    def test_execute_inproc_records_the_failed_test_notice_whole(self) -> None:
+        """Round 1 (U1): the notice is bounded by its builder per case, so the record keeps it
+        whole: a tail cut of a notice longer than the line cap dropped the tests it named
+        first."""
+        import tempfile
+        from unittest import mock
+        notice = "\n".join([wc._VERDICT_FAIL_MARKER + " head"]
+                           + [f"- test t{i}" for i in range(wc._EXECUTE_EXCERPT_MAX_LINES * 2)])
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(wc, "_failed_test_notice", lambda ir, doc: notice):
+            _out, meta = self._b1_execute(Path(td), self._B1_IR_VERDICT_FAIL, gate_result=(0, ""))
+        self.assertEqual(meta["failure_excerpt"], notice)
 
     def test_a_non_pass_failure_class_fails_execute_and_routes_on_its_branch(self) -> None:
         """Issue #455's premise, executed at the handler: every non-`pass` `failure_class`
@@ -20030,8 +20084,11 @@ class DeterministicBuildTest(unittest.TestCase):
                 _out, meta = self._b1_execute(Path(td), self._B1_IR_CLEAN_VERDICT,
                                               gate_result=(0, ""))
             excerpt = meta["failure_excerpt"]
-            self.assertLessEqual(len(excerpt.splitlines()), wc._EXECUTE_EXCERPT_MAX_LINES)
-            self.assertLess(len(excerpt), wc._EXECUTE_EXCERPT_MAX_CHARS + 200)
+            # Bounded by its builder (round 1 U1): the first failed tests whole, the rest
+            # counted, and each reason cut.
+            self.assertLessEqual(len(excerpt), wc._EXECUTE_EXCERPT_MAX_CHARS)
+            self.assertIn("\n- test t0\n", excerpt)
+            self.assertIn("more failed test(s), not shown", excerpt.splitlines()[-1])
 
     def test_a_predicate_error_verdict_s_report_carries_the_reason(self) -> None:
         # A missing/malformed test or predicate is authored as a structural_violation verdict with

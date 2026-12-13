@@ -483,6 +483,18 @@ def _oracle_disagreement_report(check: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+#: How each level of the failed-test notice bounds a failed case (issue #816 W-4a, round 1): the
+#: characters of the case's `inputs` it shows, and the unsatisfied predicates it lists. The
+#: notice takes the first level that fits `_EXECUTE_EXCERPT_MAX_CHARS`, so a failed test's id
+#: and clause and each failed case's id, with one predicate and its value, are kept while they
+#: fit: a case's `inputs` can be megabytes, and a cut of the joined block's tail dropped the
+#: tests it named first. When even they do not fit, the first failed tests are kept whole and
+#: the rest are counted.
+_NOTICE_CASE_LEVELS: tuple[tuple[int, int], ...] = ((400, 3), (100, 1), (0, 1))
+#: A predicate the host could not value shows at most this much of why.
+_NOTICE_REASON_MAX_CHARS = 300
+
+
 def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     """The `[execute fail: verdict]` notice of a `self_verdict=fail` run, which the host builds
     from the contract and the verdict and a Generate repair is handed (issue #816 W-4a).
@@ -493,7 +505,11 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     right-hand side — with the value the host computed (or why it computed none). A passing
     test, another case, a threshold's provenance and a private suite are not in it. The
     generator reads the specification; what it is told of the contract is where its source
-    fails, and no more (`docs/design/three_phase_workflow.md` §Repair and routes)."""
+    fails, and no more (`docs/design/three_phase_workflow.md` §Repair and routes).
+
+    The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): what it shows of a
+    case's `inputs` and how many of its predicates shrink until the whole fits, and every failed
+    test and case is still named unless their names alone are over the cap."""
     io = ir.get("io_contract") if isinstance(ir, dict) else None
     tests = io.get("tests") if isinstance(io, dict) else None
     clause_of = {t.get("test_id"): t.get("clause") for t in (tests if isinstance(tests, list)
@@ -502,19 +518,21 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     case_set = case.get("test_case_set") if isinstance(case, dict) else None
     inputs_of = {c.get("case_id"): c.get("inputs") for c in (
         case_set if isinstance(case_set, list) else []) if isinstance(c, dict)}
-    lines = [f"{_VERDICT_FAIL_MARKER} the source fails the tests below "
-             f"(failure_class={verdict_doc.get('failure_class')})."]
+    head = [f"{_VERDICT_FAIL_MARKER} the source fails the tests below "
+            f"(failure_class={verdict_doc.get('failure_class')})."]
     error = verdict_doc.get("predicate_error")
     if isinstance(error, str) and error.strip():
-        lines.append(f"predicate_error: {error.strip()}")
+        head.append(f"predicate_error: {error.strip()}")
+    # (test line, [(case id, [predicate lines])]) per failed test.
+    failed_tests: list[tuple[str, list[tuple[Any, list[str]]]]] = []
     per_test = verdict_doc.get("per_test")
     for item in (per_test if isinstance(per_test, list) else []):
         if not isinstance(item, dict) or item.get("status") != "fail":
             continue
         test_id = item.get("test_id")
         clause = clause_of.get(test_id)
-        lines.append(f"- test {test_id}" + (f" (clause: {clause})"
-                                             if isinstance(clause, str) and clause else ""))
+        test_line = f"- test {test_id}" + (f" (clause: {clause})"
+                                           if isinstance(clause, str) and clause else "")
         basis = item.get("basis")
         records = basis.get("predicates") if isinstance(basis, dict) else None
         failed: dict[Any, list[str]] = {}
@@ -531,16 +549,44 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
                     actual = f"actual {json.dumps(ev['value'])}"
                 else:
                     why = "; ".join(str(ev[k]) for k in ("reason", "error") if ev.get(k))
+                    if len(why) > _NOTICE_REASON_MAX_CHARS:
+                        why = why[:_NOTICE_REASON_MAX_CHARS] + " ..."
                     actual = "not valued" + (f": {why}" if why else "")
                 failed.setdefault(ev.get("case"), []).append(f"    {predicate}; {actual}")
-        for case_id, predicates in failed.items():
-            if case_id is None:
-                lines.append("  every case together:")
-            else:
-                lines.append(f"  case {case_id}: inputs "
-                             f"{json.dumps(inputs_of.get(case_id), sort_keys=True)}")
-            lines.extend(predicates)
-    return "\n".join(lines)
+        failed_tests.append((test_line, list(failed.items())))
+
+    def render(inputs_max: int, predicates_max: int, tests_max: int | None = None) -> str:
+        lines = list(head)
+        for test_line, cases in failed_tests[:tests_max]:
+            lines.append(test_line)
+            for case_id, predicates in cases:
+                if case_id is None:
+                    lines.append("  every case together:")
+                else:
+                    shown = json.dumps(inputs_of.get(case_id), sort_keys=True)
+                    if len(shown) > inputs_max:
+                        shown = (shown[:inputs_max] + " ..." if inputs_max else "...") + (
+                            f" [inputs cut, {len(shown)} characters]")
+                    lines.append(f"  case {case_id}: inputs {shown}")
+                lines.extend(predicates[:predicates_max])
+                if len(predicates) > predicates_max:
+                    lines.append(f"    ... {len(predicates) - predicates_max} more "
+                                 "unsatisfied predicate(s) of this case")
+        if tests_max is not None and len(failed_tests) > tests_max:
+            lines.append(f"- ... {len(failed_tests) - tests_max} more failed test(s), not "
+                         "shown: the notice is at its size cap")
+        return "\n".join(lines)
+
+    for inputs_max, predicates_max in _NOTICE_CASE_LEVELS:
+        notice = render(inputs_max, predicates_max)
+        if len(notice) <= _EXECUTE_EXCERPT_MAX_CHARS:
+            return notice
+    # Even the failed tests and cases alone are over the cap: the first ones whole, and a count.
+    shown = len(failed_tests)
+    while shown > 1 and len(notice) > _EXECUTE_EXCERPT_MAX_CHARS:
+        shown -= 1
+        notice = render(*_NOTICE_CASE_LEVELS[-1], tests_max=shown)
+    return notice
 
 
 def _shape_test_disagreement(row: Mapping[str, Any], doc: Mapping[str, Any]) -> str:
@@ -14433,9 +14479,10 @@ class Conductor:
             # VALIDATE_EXECUTE_FAILURE_ROUTING, and classify_failure's no-verdict branch (B1) would
             # then read this run as a structural gate failure. The test failure is the verdict's
             # `failure_class`, beside this record.
+            # Bounded per case by its builder: a tail cut would drop the tests it names first.
             block = _failed_test_notice(ir, verdict_doc)
             trial_meta["status"] = "fail"
-            trial_meta["failure_excerpt"] = _execute_failure_excerpt(block)
+            trial_meta["failure_excerpt"] = block
             (node_dir / "trial_meta.json").write_text(
                 json.dumps(trial_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             stderr += "\n" + block
