@@ -637,12 +637,6 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
         if fits(notice):
             return notice
     return notice
-    # Even the failed tests and cases alone are over the cap: the first ones whole, and a count.
-    shown = len(failed_tests)
-    while shown > 1 and len(notice) > _EXECUTE_EXCERPT_MAX_CHARS:
-        shown -= 1
-        notice = render(*_NOTICE_CASE_LEVELS[-1], tests_max=shown)
-    return notice
 
 
 def _shape_test_disagreement(row: Mapping[str, Any], doc: Mapping[str, Any]) -> str:
@@ -8812,8 +8806,8 @@ class Conductor:
         attempt (proof-of-work: no valid verdict => no meta).
 
         A `fail` revokes nothing (issue #816 W-4a): the record names the source it judged and
-        the contract it judged it under (`source`, and `cases` — `ir` on the harness shape — the
-        member of the review's key that holds the contract), and Generate's turn reads it
+        what else its key held (`source`, and `review_inputs`, `_review_identity`), and
+        Generate's turn reads it
         (`_repair_demand`), in this run or a later one. Written on a `pass` too, so a later
         `pass` of the same pair answers an earlier `fail`.
 
