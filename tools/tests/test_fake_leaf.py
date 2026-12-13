@@ -539,6 +539,13 @@ class FakeLeafTests(unittest.TestCase):
     def _sources(self) -> list[dict]:
         return self._metas("source/*/source_meta.json")
 
+    def _chain(self, source_id: str) -> int:
+        """The length of the `repair_of` chain ending at `source_id`, as the budget counts it
+        (`Conductor._repair_chain_length`, which reads nothing of the conductor)."""
+        (path,) = (self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/source/{source_id}/source_meta.json")
+        return wc.Conductor._repair_chain_length(None, path)  # type: ignore[arg-type]
+
     def _verdicts(self) -> list[dict]:
         return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
             (self.project / "workspace").glob(
@@ -600,6 +607,9 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(repair["repair_findings"], trial["failure_excerpt"])
         parent, repaired = self._sources()
         self._assert_repair_of(repaired, parent, repair["repair_findings"])
+        # One repair long: the resume neither added a link nor started a new chain (U4e).
+        self.assertEqual((self._chain(parent["source_id"]), self._chain(repaired["source_id"])),
+                         (0, 1))
 
     def test_a_resume_after_a_failed_review_repairs_each_finding_once(self) -> None:
         """Row (c): the same over a review's finding without a test. The resume repairs the

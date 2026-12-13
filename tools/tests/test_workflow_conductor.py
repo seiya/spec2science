@@ -1619,6 +1619,32 @@ class RevokeAndResetTest(unittest.TestCase):
         self.assertEqual([(e["certified_by"], e["attempt_id"]) for e in standing],
                          [("src_006", "src_007")])
 
+    def test_a_demanded_repair_whose_attempt_failed_leaves_its_parent_standing(self) -> None:
+        """Issue #816 W-4a, departure 5 (round 1 U4a): a repair a record demands runs over its
+        parent, which stays certified, as a forced attempt runs over the standing output. When
+        the repair's gate or Build fails, its revocation resolves no meta of its own and the
+        parent still certifies Generate: that is the same third reading, not a lost decision,
+        while the node's repair provenance is held (`_repair_of`). Without it the run would stop
+        with `RevocationNotLandedError` on every repair attempt that fails before its source
+        certifies."""
+        for demanded in (True, False):
+            with self.subTest(demanded=demanded):
+                c = self._conductor(self._STANDING)
+                if demanded:
+                    c._repair_of[self._NK] = {"source_id": "src_006"}
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    if demanded:
+                        c.revoke_and_reset(self._NK, "generate", "t1", "r",
+                                           attempt_id="src_007")
+                    else:
+                        with self.assertRaises(wc.RevocationNotLandedError):
+                            c.revoke_and_reset(self._NK, "generate", "t1", "r",
+                                               attempt_id="src_007")
+                standing = [e for e in self._events(buf)
+                            if e["event"] == "revoke_artifact_forced_standing"]
+                self.assertEqual(len(standing), 1 if demanded else 0)
+
     def test_a_forced_phase_still_certified_by_its_own_attempt_is_a_lost_revocation(
             self) -> None:
         """The #177 guard survives `--rederive`: the forced attempt DID certify under its own
@@ -1996,14 +2022,35 @@ class RepairDemandTest(unittest.TestCase):
         self.assertIsNone(self._demand())
 
     def test_the_latest_pass_answers_an_older_fail(self) -> None:
+        """The latest record in the resolver's order decides, whatever order the directory
+        listing returns them in (round 1 U4c): each answer is asked with the candidates listed
+        oldest first and newest first, so a "first match" reading is wrong in one of them."""
+        real = wc_runtime._stage_meta_candidates
+
+        def demand_in_both_orders() -> wc.RepairDemand | None:
+            answers = []
+            for newest_first in (False, True):
+                def listed(*a, _r=newest_first, **kw):  # type: ignore[no-untyped-def]
+                    return sorted(real(*a, **kw), key=lambda item: item[0], reverse=_r)
+                with patch.object(wc_runtime, "_stage_meta_candidates", listed):
+                    answers.append(self._demand())
+            self.assertEqual(answers[0], answers[1])
+            return answers[0]
+
         self._run(1, "structural_violation")
-        self._run(2, "pass")
-        self.assertIsNone(self._demand())
-        self._run(3, "physics_fail")
-        self.assertEqual(self._demand().findings, "notice of run 3")  # type: ignore[union-attr]
+        self._run(2, "physics_fail")
+        self._run(3, "pass")
+        self.assertIsNone(demand_in_both_orders())
+        self._run(4, "physics_fail")
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "notice of run 4")
         self._review(1, "fail")
         self._review(2, "pass")
-        self.assertEqual(self._demand().findings, "notice of run 3")  # type: ignore[union-attr]
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "notice of run 4")
+        self._review(3, "fail", reason="the newest review")
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "the newest review")
 
     def test_a_record_that_is_no_test_failure_is_no_answer(self) -> None:
         # An environment's or the IR's failure, and a record from before W-4a (no pair), create
@@ -2024,6 +2071,19 @@ class RepairDemandTest(unittest.TestCase):
         assert demand is not None
         self.assertEqual((demand.findings, demand.severity), ("the hu term is doubled", "minor"))
         self.assertTrue(demand.record.endswith("/review/rev_20260101_001"), demand.record)
+
+    def test_a_failed_review_is_read_before_a_failed_run(self) -> None:
+        """Departure 4 (round 1 U4d): with a failed review and a failed run of the same source
+        both on record, the review's findings are the repair's, and its grade — the review
+        judges the source against the specification, which a repair of the run's cases alone
+        would leave standing; the run asks again once the review passes."""
+        self._run(1, "physics_fail")
+        self._review(1, "fail", reason="the hu term is doubled")
+        self._run(2, "physics_fail")
+        demand = self._demand()
+        assert demand is not None
+        self.assertEqual((demand.findings, demand.severity), ("the hu term is doubled", "minor"))
+        self.assertIn("/review/", demand.record)
 
     def test_a_review_asking_nothing_lets_the_run_answer(self) -> None:
         self._review(1, "pass")
@@ -2050,7 +2110,7 @@ class GenerateTurnTest(unittest.TestCase):
     """`_generate_turn` (issue #816 W-4a): a demand turns a certified source into a repair,
     the budget of repairs is the chain's length, and a route that finds nothing stops."""
 
-    def _conductor(self, chain: int | None) -> _FakeConductor:
+    def _conductor(self, chain: int | None, severity: str = "major") -> _FakeConductor:
         c = _FakeConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
                            orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
         c.calls = []
@@ -2064,7 +2124,7 @@ class GenerateTurnTest(unittest.TestCase):
                      "record": "workspace/pipelines/p/runs/run_1", "feedback_sha256": "0"}
         c._repair_demand = (  # type: ignore[method-assign]
             lambda refs, cert=None: None if chain is None else wc.RepairDemand(
-                record=repair_of["record"], findings="notice", severity="major",
+                record=repair_of["record"], findings="notice", severity=severity,
                 repair_of=repair_of, chain=chain))
         return c
 
@@ -2086,6 +2146,27 @@ class GenerateTurnTest(unittest.TestCase):
         again = {"repair_strategy": "reuse", "repair_findings": "[syntax] x"}
         cert, repair, stop = c._generate_turn(self._refs(), again)
         self.assertEqual((cert, repair, stop), ({"certified": False}, again, None))
+
+    def test_a_critical_record_forces_a_cold_restart(self) -> None:
+        """Round 1 (U4b): a `critical` review grades the producer's context untrustworthy, so
+        its repair discards it (G5's forced `restart`, no reuse target) whatever the route
+        that brought it here asked; a `major` keeps the route's strategy."""
+        rows = (("critical", None, "restart", "none"),
+                ("critical", {wc.REPAIR_DEMAND_ROUTE: "source_review",
+                              "repair_strategy": "reuse"}, "restart", "none"),
+                ("major", None, "reuse", "GEN"),
+                ("major", {wc.REPAIR_DEMAND_ROUTE: "source_review",
+                           "repair_strategy": "restart"}, "restart", "none"))
+        for severity, route, strategy, target in rows:
+            with self.subTest(severity=severity, route=route):
+                c = self._conductor(chain=0, severity=severity)
+                with redirect_stdout(io.StringIO()):
+                    _cert, repair, stop = c._generate_turn(self._refs(), route)
+                self.assertIsNone(stop)
+                assert repair is not None
+                self.assertEqual((repair["issue_severity"], repair["repair_strategy"],
+                                  repair["repair_target_agent_run_id"]),
+                                 (severity, strategy, target))
 
     def test_a_demand_at_the_end_of_the_budget_stops_before_a_launch(self) -> None:
         c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE)
