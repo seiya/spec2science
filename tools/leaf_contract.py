@@ -1174,8 +1174,6 @@ def confirm_decisions_violations(doc: Any, findings: Sequence[int]) -> list[str]
 #: operator's.
 DISPUTE_DECISIONS: tuple[str, ...] = (
     "test_correct", "translation_error", "tests_md_error", "spec_ambiguous")
-#: The keys of one entry of the dispute decider's `decisions.json`.
-DISPUTE_DECISION_KEYS: tuple[str, ...] = ("test_id", "decision", "clause", "reason")
 
 
 def _nonempty_text(value: Any) -> bool:
@@ -1218,25 +1216,24 @@ def dispute_document_violations(doc: Any, failed: Sequence[str]) -> list[str]:
 
 
 def dispute_decisions_violations(doc: Any, test_ids: Sequence[str]) -> list[str]:
-    """The schema of the dispute decider's `decisions.json` (issue #816 W-4b): exactly
-    `{"decisions": [...]}`, one entry per disputed test (`test_ids`), each exactly `test_id`,
+    """The schema of the dispute decider's `decisions.json` (issue #816 W-4b): an object whose
+    `decisions` holds one entry per disputed test (`test_ids`), each with `test_id`,
     `decision` (one of `DISPUTE_DECISIONS`), `clause` and `reason`, the last two non-empty. A
-    disputed test without a decision would be neither repaired nor corrected."""
+    disputed test without a decision would be neither repaired nor corrected. Other keys are
+    ignored, not refused: nothing reads them, so a refusal would cost the decider a repair turn
+    and gain nothing."""
     if not isinstance(doc, dict):
         return ["decisions document must be a JSON object"]
-    violations = [f"unknown key {key!r} (the document holds `decisions` alone)"
-                  for key in sorted((k for k in doc if k != "decisions"), key=repr)]
+    violations: list[str] = []
     decisions = doc.get("decisions")
     if not isinstance(decisions, list):
-        return [*violations, "decisions must be an array"]
+        return ["decisions must be an array"]
     seen: list[Any] = []
     for index, entry in enumerate(decisions):
         where = f"decisions[{index}]"
         if not isinstance(entry, dict):
             violations.append(f"{where} must be an object")
             continue
-        violations += [f"{where}: unknown key {key!r}" for key in sorted(
-            (k for k in entry if k not in DISPUTE_DECISION_KEYS), key=repr)]
         test_id = entry.get("test_id")
         if not isinstance(test_id, str) or test_id not in test_ids:
             violations.append(f"{where}.test_id must be one of {list(test_ids)}")

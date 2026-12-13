@@ -57,6 +57,11 @@ class DisputeDecisionsTests(unittest.TestCase):
         return {"test_id": "t1", "decision": "test_correct", "clause": "§3", "reason": "r",
                 **over}
 
+    def test_a_key_nothing_reads_is_ignored(self) -> None:
+        """Round 2 V10: as in `dispute.yaml`, an extra key is read by nothing and not refused."""
+        doc = {"decisions": [{**self._decision(), "why": 1}], "x": 1}
+        self.assertEqual(dispute_decisions_violations(doc, ["t1"]), [])
+
     def test_one_decision_per_disputed_test_is_taken(self) -> None:
         doc = {"decisions": [self._decision(), self._decision(test_id="t2",
                                                               decision="translation_error")]}
@@ -76,13 +81,9 @@ class DisputeDecisionsTests(unittest.TestCase):
                                     "test_id must be one of"),
             # Round 1 U12: the remaining branches of the decider's schema.
             "not an object": ([self._decision()], ["t1"], "must be a JSON object"),
-            "another key": ({"decisions": [self._decision()], "x": 1}, ["t1"],
-                            "unknown key 'x'"),
             "not an array": ({"decisions": {}}, ["t1"], "decisions must be an array"),
             "an entry not an object": ({"decisions": ["t1"]}, ["t1"],
                                        "decisions[0] must be an object"),
-            "an entry key": ({"decisions": [{**self._decision(), "why": 1}]}, ["t1"],
-                             "decisions[0]: unknown key 'why'"),
             "an empty clause": ({"decisions": [self._decision(clause=" ")]}, ["t1"],
                                 "clause must be a non-empty string"),
         }
