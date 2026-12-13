@@ -714,8 +714,8 @@ class FakeLeafTests(unittest.TestCase):
         (`phase_failed_record_rerun` for `validate`), and the run after that skips."""
         code, _, out = self._run("validate")
         self.assertEqual(code, 0, out[-8000:])
-        last = sorted((self.project / "workspace").glob(
-            f"pipelines/{SAFE}/fortran_cpu/*/runs/*"))[-1]
+        last = max((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/runs/*"))
         stem, seq = last.name.rsplit("_", 1)
         planted = last.parent / f"{stem}_{int(seq) + 1:03d}"
         shutil.copytree(last, planted)
