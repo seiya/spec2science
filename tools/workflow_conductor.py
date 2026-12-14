@@ -9993,6 +9993,11 @@ class Conductor:
         self.emit("dispute_route", node_key=refs.node_key, route=route,
                   tests=list(test_ids), recorded=sorted(reused))
 
+        def named(which: Sequence[Mapping[str, Any]]) -> str:
+            # The tests first, then the remedy: `reason_detail` keeps 200 characters, and an
+            # operator who sees no test id cannot tell which decision record to read.
+            return "test(s) " + ", ".join(str(d.get("test_id")) for d in which) + ": "
+
         def lines(which: Collection[str]) -> str:
             return "\n".join(f"- test {d.get('test_id')} ({d.get('decision')}; clause: "
                              f"{d.get('clause')}): {d.get('reason')}"
@@ -10000,12 +10005,14 @@ class Conductor:
 
         if route in (DISPUTE_TESTS_MD_CONFLICT, DISPUTE_SPEC_AMBIGUOUS):
             return self._DisputeOutcome("stop", category=route, row=row, text=(
-                "edit the Controlled Spec or tests.md and --resume; the test reviewer decided "
+                named([d for d in decisions
+                       if d.get("decision") in ("tests_md_error", "spec_ambiguous")])
+                + "edit the Controlled Spec or tests.md and --resume; the test reviewer decided "
                 "the disputed test(s):\n" + lines(("tests_md_error", "spec_ambiguous"))))
         if route == DISPUTE_REVIEW_TEST_ERROR:
             return self._DisputeOutcome("stop", category=route, row=row, text=(
-                # The remedy first: `reason_detail` keeps 200 characters.
-                "edit the Controlled Spec or tests.md, or delete the decision record, and "
+                named(review_errors)
+                + "edit the Controlled Spec or tests.md, or delete the decision record, and "
                 "--resume: the test reviewer decided a translation error in test(s) a source "
                 "review's finding added, which deriving the contract again does not correct:\n"
                 + "\n".join(
@@ -10020,8 +10027,8 @@ class Conductor:
             if stale:
                 return self._DisputeOutcome(
                     "stop", category=DISPUTE_CORRECTION_NOT_APPLIED, row=row, text=(
-                        # The remedy first: `reason_detail` keeps 200 characters.
-                        "correct tests.md or the Controlled Spec, then --resume: the re-derived "
+                        named(stale)
+                        + "correct tests.md or the Controlled Spec, then --resume: the re-derived "
                         "test contract states again test(s) decided a translation error over "
                         "contract(s) "
                         + ", ".join(sorted({str(d.get("ir_id")) for d in stale}))

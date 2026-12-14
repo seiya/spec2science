@@ -1305,6 +1305,8 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves.count("test_contract.generate"), 1)
         # The stop's own code, not the token somewhere in the detail (round 1 U4).
         self.assertEqual(self._status()["reason_code"], reason)
+        # The test it is about, within the detail's 200 characters (round 4 X1).
+        self.assertIn(f"test(s) {_DISPUTE_TEST}: ", self._status()["reason_detail"])
 
     def test_a_test_against_tests_md_stops_for_the_operator(self) -> None:
         """Row (e), `tests_md_error`: the run stops `dispute_tests_md_conflict`."""
@@ -1408,6 +1410,9 @@ class FakeLeafTests(unittest.TestCase):
         # The remedy the detail gives is the RUNBOOK's (round 2 V6): not a hand edit.
         self.assertIn("correct tests.md or the Controlled Spec",
                       self._status()["reason_detail"])
+        # And the test it is about, ahead of the remedy (round 4 X1): this stop is met before
+        # any launch, so no bundle_meta.json holds its full text.
+        self.assertIn(f"test(s) {_DISPUTE_TEST}: ", self._status()["reason_detail"])
         self.assertEqual(leaves.count("test_contract.dispute"), 1)
         self.assertEqual(leaves.count("test_contract.generate"), 2)
         metas = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(
@@ -1478,6 +1483,7 @@ class FakeLeafTests(unittest.TestCase):
             dispute_decisions={NODE_KEY: [["translation_error"]] * 2})
         self.assertNotEqual(code, 0)
         self.assertEqual(self._status()["reason_code"], wc.DISPUTE_REVIEW_TEST_ERROR)
+        self.assertIn("test(s) review_hv_source_sign_pass: ", self._status()["reason_detail"])
         self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
         self.assertEqual(leaves.count("test_contract.dispute"), 1)
         self.assertEqual(leaves.count("test_contract.generate"), 1)
