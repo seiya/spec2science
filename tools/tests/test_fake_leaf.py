@@ -1078,6 +1078,24 @@ class FakeLeafTests(unittest.TestCase):
                         meta)
         self.assertEqual([m for m in self._ir_metas().values() if m.get("revision_of")], [])
 
+    @_starts_after("generate")
+    def test_a_rebase_the_static_gate_refuses_stops_unpublished(self) -> None:
+        """Round 1 T6: the tests rebased onto another run's revision go through the static
+        gate again; a refusal there stops the run `test_revision_superseded` naming the
+        finding, and nothing of this run is published over the revision."""
+        code, _, out = self._run("validate", reviews={NODE_KEY: [_tested(_review_test())]},
+                                 publish_before_claim={NODE_KEY: {
+                                     "verdict": _tested(_review_test(case=False),
+                                                        **_OTHER_FINDING),
+                                     "refuse_rebase": "scripted static finding"}})
+        self.assertIn("another run published", out)
+        self.assertNotEqual(code, 0, out[-8000:])
+        (meta,) = [m for m in self._orchestration_metas() if m.get("status") == "fail_closed"]
+        self.assertTrue(str(meta.get("reason_detail")).startswith("test_revision_superseded"),
+                        meta)
+        self.assertIn("which another run published over", out)
+        self.assertEqual(len([m for m in self._ir_metas().values() if m.get("revision_of")]), 1)
+
     @_starts_after("validate")
     def test_a_prediction_change_reruns_validate_alone_and_a_new_case_its_review(self) -> None:
         """Row (m) of issue #816 W-5b (C5 re-execution): a contract whose only change is a

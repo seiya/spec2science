@@ -374,7 +374,9 @@ def main(argv: list[str]) -> int:
         """What another run of the node does over the contract `refs` stands on, as `entry`
         scripts it (`supersede_before_pass`, `publish_before_claim`): a verdict's text publishes
         a revision with its tests; `{"verdict": <text>, "revoke_base": true}` publishes it and
-        then revokes the contract it was published over; `"rederive"` certifies a re-derived
+        then revokes the contract it was published over (`publish_before_claim` also reads
+        `"refuse_rebase": <text>`: the static gate then refuses this run's tests rebased onto
+        it with that finding); `"rederive"` certifies a re-derived
         base under the same key (a copy of the contract with no `revision_of`)."""
         import copy
 
@@ -455,10 +457,22 @@ def main(argv: list[str]) -> int:
 
         def act_then_publish(self, refs, *a, **kw):  # type: ignore[no-untyped-def]
             entry = script["publish_before_claim"].get(refs.node_key)
-            if entry and not current.get("published_before"):
-                current["published_before"] = True
-                another_run(self, refs, entry)
-            return publish_contract(self, refs, *a, **kw)
+            if not (entry and not current.get("published_before")):
+                return publish_contract(self, refs, *a, **kw)
+            current["published_before"] = True
+            another_run(self, refs, entry)
+            refusal = entry.get("refuse_rebase") if isinstance(entry, dict) else None
+            if refusal is None:
+                return publish_contract(self, refs, *a, **kw)
+            # The static gate refuses the tests rebased onto the other run's revision (the gate's
+            # one call inside the publication), as it would a renamed id it does not accept.
+            static = wc.Conductor._revision_static_violations
+            wc.Conductor._revision_static_violations = (  # type: ignore[method-assign]
+                lambda *_a, **_k: [refusal])
+            try:
+                return publish_contract(self, refs, *a, **kw)
+            finally:
+                wc.Conductor._revision_static_violations = static  # type: ignore[method-assign]
 
         wc.Conductor._publish_contract_revision = act_then_publish  # type: ignore[method-assign]
     cache = script.get("fixture_cache")
