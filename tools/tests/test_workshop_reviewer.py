@@ -394,17 +394,21 @@ class CompileVerifyTests(_Base):
 
     def test_a_base_that_carries_tests_seeds_them_and_the_answer(self) -> None:
         """Issue #816 W-5a: the reviewer of a base that carries tests forward is seeded the
-        carried tests and the producer's answer, as the host holds them in `<ir_ref>`."""
-        if (self.PHASE, self.SUBSTEP) != ("test_contract", "verify"):
-            self.skipTest("the source reviewer is seeded no carried tests")
+        carried tests and the producer's answer, as the host holds them in `<ir_ref>`; the
+        source reviewer, which judges a source and not the contract's carry, is seeded
+        neither."""
         ir_dir = self.repo / self.refs.ir_ref
         (ir_dir / "carried_tests.yaml").write_text("tests: [{test_id: review_t}]\n")
         (ir_dir / "carried.yaml").write_text("review_t: {kept: review_t}\n")
         self.run_substep()
         tree = self.paths("child-1").tree
+        seeded = (self.PHASE, self.SUBSTEP) == ("test_contract", "verify")
         for key, name in self.CARRIED.items():
             with self.subTest(key=key):
-                self.assertEqual((tree / name).read_text(), (ir_dir / name).read_text())
+                if seeded:
+                    self.assertEqual((tree / name).read_text(), (ir_dir / name).read_text())
+                else:
+                    self.assertFalse((tree / name).exists())
 
     def test_a_valid_fail_verdict_left_by_a_lineage_its_bound_ended_reaches_the_severity_gate(
             self) -> None:
