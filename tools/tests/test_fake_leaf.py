@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tools import orchestration_runtime as ort
@@ -97,6 +98,20 @@ _OTHER_FINDING = {"summary": "the hu source is nonzero where f is zero",
                   "predicted_observation": "S_2 = hv"}
 
 
+def _component_project(root: Path) -> Path:
+    """A component test runs the repair and reuse scenarios with one thread.
+
+    The full sample thread sweep runs in test_compile_to_validate. The seeded
+    harness and its consumers must use the same profile for certification.
+    """
+    project = fake_leaf.make_project(root, HARNESS, CORIOLIS)
+    target = project / "spec/targets/fortran_cpu.yaml"
+    profile = yaml.safe_load(target.read_text(encoding="utf-8"))
+    profile["execution"] = {"threads_per_rank": 1}
+    target.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+    return project
+
+
 def _certified_harness_workspace() -> Path:
     """A workspace in which the harness alone is certified through Validate: the run the
     component's first `--with-deps` run to `generate` or later makes of it, made once per run
@@ -111,7 +126,7 @@ def _certified_harness_workspace() -> Path:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not entry.is_dir():
             with tempfile.TemporaryDirectory(dir=root) as tmp:
-                project = fake_leaf.make_project(Path(tmp), HARNESS, CORIOLIS)
+                project = _component_project(Path(tmp))
                 done = fake_leaf.run(project, f"spec/{HARNESS}", "validate",
                                      "--target", "fortran_cpu")
                 if done.returncode != 0:
@@ -121,6 +136,7 @@ def _certified_harness_workspace() -> Path:
     return entry
 
 
+@pytest.mark.workflow_e2e
 class FakeLeafTests(unittest.TestCase):
     #: The rows that run the harness's own chain: they assert on its leaves or its trees, or
     #: stop before Generate, where a closure reads its dependencies' interfaces alone. Every
@@ -135,8 +151,10 @@ class FakeLeafTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.project = fake_leaf.make_project(Path(tmp.name), HARNESS, CORIOLIS)
-        if self._testMethodName not in self.HARNESS_CHAIN_ROWS:
+        if self._testMethodName in self.HARNESS_CHAIN_ROWS:
+            self.project = fake_leaf.make_project(Path(tmp.name), HARNESS, CORIOLIS)
+        else:
+            self.project = _component_project(Path(tmp.name))
             shutil.copytree(_certified_harness_workspace(), self.project / "workspace")
         # The rows that recompute a key in this process (`_phase_certified`,
         # `DerivationResolver`) ask the compiler's version through a per-process cache, which a
@@ -1548,6 +1566,7 @@ class FakeLeafTests(unittest.TestCase):
 
 
 
+@pytest.mark.workflow_e2e
 class NetcdfTargetFakeLeafTests(unittest.TestCase):
     """The Coriolis component on `fortran_cpu_netcdf`, whose harness declares the netcdf-fortran
     library, located by the Project's `sites.yaml` in a directory outside the system ones

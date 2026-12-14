@@ -18118,8 +18118,11 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
 
     def setUp(self) -> None:
         from tools import validate_pipeline_semantics as vps
+        from tools import yaml_cache
+
         self.vps = vps
-        patcher = unittest.mock.patch.dict(vps._PARSED_YAML, clear=True)
+        self.cache = yaml_cache
+        patcher = unittest.mock.patch.dict(self.cache._PARSED_YAML, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
         tmp = tempfile.TemporaryDirectory()
@@ -18206,13 +18209,13 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
 
         def no_copy(_x, _memo=None):
             raise RecursionError("too deep")
-        with patch, unittest.mock.patch.object(self.vps.copy, "deepcopy", no_copy):
+        with patch, unittest.mock.patch.object(self.cache.copy, "deepcopy", no_copy):
             self.assertEqual(self.vps._read_yaml(self.path), {"a": [[1]]})   # hit, copy fails
             other = self.path.with_name("other.yaml")
             other.write_text("b: 1\n", encoding="utf-8")
             self.assertEqual(self.vps._read_yaml(other), {"b": 1})          # miss, copy fails
         self.assertEqual(len(calls), 2)
-        self.assertNotIn(hashlib.sha256(b"b: 1\n").hexdigest(), self.vps._PARSED_YAML)
+        self.assertNotIn(hashlib.sha256(b"b: 1\n").hexdigest(), self.cache._PARSED_YAML)
 
     def test_a_hit_whose_copy_and_reparse_both_recurse_is_a_yaml_error(self) -> None:
         self.path.write_text("a: [[1]]\n", encoding="utf-8")
@@ -18220,7 +18223,7 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
 
         def recurse(*_a, **_k):
             raise RecursionError("too deep")
-        with unittest.mock.patch.object(self.vps.copy, "deepcopy", recurse), \
+        with unittest.mock.patch.object(self.cache.copy, "deepcopy", recurse), \
                 unittest.mock.patch.object(self.vps.yaml, "safe_load", recurse):
             with self.assertRaises(yaml.YAMLError):  # not RecursionError
                 self.vps._read_yaml(self.path)
@@ -18230,20 +18233,20 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
         for _ in range(2):
             with self.assertRaises(yaml.YAMLError):
                 self.vps._read_yaml(self.path)
-        self.assertEqual(len(self.vps._PARSED_YAML), 0)
+        self.assertEqual(len(self.cache._PARSED_YAML), 0)
         self.path.write_bytes(b"a: \xff\n")
         for _ in range(2):
             with self.assertRaises(yaml.YAMLError):
                 self.vps._read_yaml(self.path)
 
     def test_the_cache_is_bounded(self) -> None:
-        bound = self.vps._PARSED_YAML_ENTRIES
+        bound = self.cache._PARSED_YAML_ENTRIES
         # a handful: a long-lived conductor must not hold every IR it validated
         self.assertLessEqual(bound, 16)
         for i in range(bound + 3):
             self.path.write_text(f"a: {i}\n", encoding="utf-8")
             self.vps._read_yaml(self.path)
-        self.assertEqual(len(self.vps._PARSED_YAML), bound)
+        self.assertEqual(len(self.cache._PARSED_YAML), bound)
         # the least recently read went first: the newest text still hits
         calls, patch = self._counting()
         with patch:
@@ -18251,7 +18254,7 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def test_a_hit_makes_its_entry_the_most_recently_read(self) -> None:
-        bound = self.vps._PARSED_YAML_ENTRIES
+        bound = self.cache._PARSED_YAML_ENTRIES
         texts = [f"a: {i}\n" for i in range(bound + 1)]
         for text in texts[:bound]:
             self.path.write_text(text, encoding="utf-8")

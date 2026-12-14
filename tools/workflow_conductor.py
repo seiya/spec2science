@@ -57,6 +57,7 @@ from tools.backends import registry as backend_registry
 from tools.derivation import TARGET_FREE_STEPS
 from tools.interface_contract import INTERFACE_SECTIONS, load_interface, merge_ir
 from tools.execution_sites import Site
+from tools.yaml_cache import cached_safe_load
 from tools.framework_root import FRAMEWORK_ROOT, framework_tool
 from tools.host_execution import KERNEL_TRACE_ARTIFACT
 from tools.target_profile import (
@@ -163,7 +164,7 @@ def _read_gate_meta(path: Path) -> dict[str, Any] | None:
 
 def _read_yaml(path: Path) -> dict[str, Any] | None:
     try:
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        loaded = cached_safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return None
     return loaded if isinstance(loaded, dict) else None

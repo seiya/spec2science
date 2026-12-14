@@ -30,6 +30,7 @@ import yaml
 
 try:
     from tools import leaf_netns
+    from tools.yaml_cache import cached_safe_load
     from tools.framework_root import FRAMEWORK_ROOT
     from tools.backends import registry as backend_registry
     from tools.prompt_fragments import parse_fragments
@@ -80,6 +81,7 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
     from tools import leaf_netns
+    from tools.yaml_cache import cached_safe_load
     from tools.framework_root import FRAMEWORK_ROOT
     from tools.backends import registry as backend_registry
     from tools.prompt_fragments import parse_fragments
@@ -2754,7 +2756,7 @@ def _driver_member(repo_root: Path, node_key: str, ir_ref: str, target: TargetPr
         return None
     from tools.host_render import node_runner_text
     try:
-        ir = yaml.safe_load((repo_root / ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
+        ir = cached_safe_load((repo_root / ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
         text = node_runner_text(repo_root, node_key=node_key, ir=ir, target=target,
                                 resolver=resolver)
     except (RuntimeError, OSError, ValueError, yaml.YAMLError) as exc:
@@ -2816,7 +2818,7 @@ def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
     Raises `DerivationInputsUnresolvable` when the document cannot be read."""
     path = repo_root / ir_ref / "spec.ir.yaml"
     try:
-        ir = yaml.safe_load(path.read_text(encoding="utf-8"))
+        ir = cached_safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise DerivationInputsUnresolvable(
             f"derivation_inputs_unresolvable: source_review derivation of {node_key}: the "
@@ -3084,7 +3086,7 @@ def cross_target_agreement(
         run_dir = sel.stage_dir()
         if run_dir is None or not sel.ir_ref:
             return unevaluable("validate_selection_has_no_run")
-        ir = yaml.safe_load((repo_root / sel.ir_ref / "spec.ir.yaml").read_text(
+        ir = cached_safe_load((repo_root / sel.ir_ref / "spec.ir.yaml").read_text(
             encoding="utf-8"))
         ir = ir if isinstance(ir, dict) else {}
         if not cross_target_predicates(ir):
@@ -3450,7 +3452,7 @@ def _validate_direct_deps(repo_root: Path, ir_ref: str, node_key: str,
     with no `dependency` block lists none, as `_resolve_dependency_facts` reads it: the host
     composes the block from the graph (`interface_contract`), so a certified IR's block is the graph's. An IR that does not read is unresolvable."""
     try:
-        ir_doc = yaml.safe_load((repo_root / ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
+        ir_doc = cached_safe_load((repo_root / ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise DerivationInputsUnresolvable(
             f"derivation_inputs_unresolvable: validate derivation of {node_key}: {ir_ref} "
@@ -3970,7 +3972,7 @@ def _resolve_dependency_facts(
         if not ir_path.is_file():
             return []
         try:
-            ir_doc = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
+            ir_doc = cached_safe_load(ir_path.read_text(encoding="utf-8"))
         except Exception:
             return []
         if not isinstance(ir_doc, dict):
@@ -4252,7 +4254,7 @@ def _interface_public_api(
         stage_dir = sel.stage_dir() if sel.ok else None
         if stage_dir is None:
             return None
-        doc = yaml.safe_load((stage_dir / "interface.yaml").read_text(encoding="utf-8"))
+        doc = cached_safe_load((stage_dir / "interface.yaml").read_text(encoding="utf-8"))
         return doc["public_api"]
     except Exception:
         return None
