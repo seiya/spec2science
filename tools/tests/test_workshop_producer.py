@@ -2236,6 +2236,38 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertIn(workshop_tree.IR_DOCUMENT_NAME, ctx.reserved_names)
         self.assertIn(workshop_tree.COMPILE_FAIL_NAME, ctx.reserved_names)
 
+    def test_check_ir_reads_the_answer_against_the_carried_tests(self) -> None:
+        """Round 1 U5 (issue #816 W-5a): `check_ir` checks the tree's `carried.yaml` against the
+        host's `carried_tests.yaml`, which it holds as a sidecar, as `TestContract.static`
+        will: an unanswered carried test is refused, an answered one is not."""
+        from tools import workshop_wrapper
+        ir_dir = self.repo / self.refs.ir_ref
+        ir_dir.mkdir(parents=True, exist_ok=True)
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{test_id: review_t}]\n")
+        frozen: list = []
+        real = wc.Conductor._freeze_ir_check_context
+
+        def spy(conductor, refs, paths, **kw):
+            ctx = real(conductor, refs, paths, **kw)
+            frozen.append(ctx)
+            return ctx
+
+        with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy):
+            self.run_substep()
+        (ctx,) = frozen
+        self.assertIn("carried_tests.yaml", {n for n, _ in ctx.sidecar_texts})
+        tree = ctx.paths.tree
+        self.c.leaf_actions[0](self.c, tree, {})
+        (tree / "carried.yaml").write_text("{}\n")
+        refused = workshop_wrapper._check_ir(ctx)
+        self.assertFalse(refused["ok"], refused)
+        self.assertIn("carried test 'review_t' has no answer", refused["findings"])
+        (tree / "carried.yaml").write_text(
+            "review_t: {retired: {clause: §3, change: removed}}\n")
+        taken = workshop_wrapper._check_ir(ctx)
+        # This fixture's IR is refused on other grounds; none of them is the answer's.
+        self.assertNotIn("carried", str(taken.get("findings")), taken)
+
     def test_a_declaration_is_the_third_exit_and_ends_the_lineage(self) -> None:
         self.c.leaf_actions = [_writes_declaration]
         outcome = self.run_substep()
