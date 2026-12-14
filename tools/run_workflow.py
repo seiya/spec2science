@@ -3505,6 +3505,14 @@ def _format_event_human(payload: dict[str, Any], *, elide_detail: bool = True) -
             return (f"  [phase   ] cross-target unevaluable: {payload.get('error', '?')} — "
                     f"repair the cause per docs/RUNBOOK.md §3-0")
         targets = ",".join(map(str, payload.get("targets") or [])) or "none"
+        if st == "pending":
+            # Issue #816 W-5b: the run passes; the node is not ready as a dependency until
+            # these targets run the current contract.
+            waiting = ",".join(str(p.get("target_id")) for p in payload.get("pending") or []
+                               if isinstance(p, dict)) or "?"
+            return (f"  [phase   ] cross-target pending on {waiting} (compared with: {targets})"
+                    f" — not ready as a dependency until they run this contract "
+                    f"(docs/RUNBOOK.md §3-0)")
         return f"  [phase   ] cross-target {st} (compared with: {targets})"
 
     if status == "info" and event == "launch_check_refused":

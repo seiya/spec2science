@@ -2848,6 +2848,33 @@ def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
         "review_tests": review, "review_predicates": review_predicates}))
 
 
+def additive_ancestors(repo_root: Path, ir_ref: str) -> list[tuple[str, dict[str, Any]]]:
+    """The contracts the test contract at `ir_ref` was published over, nearest first, each as
+    `(ir_ref, ir_meta)` (issue #816 W-5b): its `revision_of` chain, which a contract revision
+    names and a base does not (`Conductor._publish_contract_revision`). The walk stops at the
+    first contract that is not under the same derivation key as `ir_ref`'s, or is not `pass`,
+    or does not read: a re-derived base starts no chain, so a contract reached here differs
+    from `ir_ref`'s only by the review tests the revisions between them added. Empty for a
+    base. A revision lives beside its parent, in one node directory."""
+    meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
+    key = meta.get("derivation_key") if isinstance(meta, dict) else None
+    node_dir = ir_ref.rstrip("/").rsplit("/", 1)[0]
+    out: list[tuple[str, dict[str, Any]]] = []
+    seen = {ir_ref.rstrip("/")}
+    while isinstance(meta, dict) and key:
+        parent = meta.get("revision_of")
+        ref = f"{node_dir}/{parent}" if isinstance(parent, str) and parent else None
+        if ref is None or ref in seen:
+            break
+        seen.add(ref)
+        meta = _read_json_or_none(repo_root / ref / "ir_meta.json")
+        if not (isinstance(meta, dict) and meta.get("derivation_key") == key
+                and meta.get("verification_status") == "pass"):
+            break
+        out.append((ref, meta))
+    return out
+
+
 def _is_harness_node(node_key: str) -> bool:
     """Whether `node_key` is an `infrastructure` node, whose Generate is the harness shape —
     read off the node key, as `Conductor._bundle_shape` and `derivation.transformation_tuple`
@@ -2914,7 +2941,7 @@ class CrossTargetUnevaluable(RuntimeError):
 
 def resolve_comparands(
     repo_root: Path, *, node_key: str, ir_hash: str, target: TargetProfile,
-    spec_refs: Mapping[str, str] | None = None,
+    spec_refs: Mapping[str, str] | None = None, ir_ref: str | None = None,
 ) -> Any:
     """The comparands of `node_key`'s cross-target agreement on `target` (issue #324, R4-d;
     read by `cross_target_agreement` since issue #383): for every OTHER
@@ -2956,7 +2983,10 @@ def resolve_comparands(
 
     The reason recorded for a B that contributes nothing is the first clause above that
     refused: the comparand resolver's Build `reason`, `compile_ir_mismatch`, or
-    `no_eligible_run`.
+    `no_eligible_run`. Such a B is in `pending` instead of `absent` (issue #816 W-5b) when
+    `ir_ref`, the contract whose hash `ir_hash` is, was published over others
+    (`additive_ancestors`) and B holds a run, in any of its pipelines, that the clauses above
+    but the binary's admit over one of theirs.
 
     Cycle-free by construction: B is selected up to BUILD, and whether B's own Validate is
     certified is never asked (issue #788 §2 Q8 b: a Validate of B that is stale — a
@@ -3001,24 +3031,7 @@ def resolve_comparands(
         for run in (runs.iterdir() if runs.is_dir() else ()):
             rkey = _freshness_key_from_id(run.name)
             node_dir = run / safe
-            if rkey is None or not node_dir.is_dir():
-                continue
-            verdict = _read_json_or_none(node_dir / "verdict.json")
-            trial = _read_json_or_none(node_dir / "trial_meta.json")
-            if not (isinstance(verdict, dict) and isinstance(trial, dict)):
-                continue
-            if trial.get("source_binary_id") != build.binary_id:
-                continue
-            if verdict.get("ir_hash") != ir_hash:
-                continue
-            if verdict.get("self_verdict") not in COMPARAND_VERDICTS:
-                continue
-            gate = _read_json_or_none(node_dir / "post_judge_meta.json")
-            if not (isinstance(gate, dict) and gate.get("status") == "pass"):
-                continue
-            meta = _read_json_or_none(node_dir / "validate_meta.json")
-            if isinstance(meta, dict) and str(
-                    meta.get("verification_status", "")).strip().lower() == "revoked":
+            if rkey is None or not _comparand_run(node_dir, {ir_hash}, build.binary_id):
                 continue
             if best is None or rkey > best[0]:
                 best = (rkey, run.name, node_dir)
@@ -3031,7 +3044,42 @@ def resolve_comparands(
         out.append(ComparandEvidence(
             target_id=tid, pipeline_ref=str(build.pipeline_ref), run_id=run_id,
             run_dir=node_dir, output_format=other.output_format))
-    return ComparandResolution(comparands=out, absent=absent)
+    # A target with no evidence over this contract that had it over a contract this one only
+    # adds review tests to (issue #816 W-5b, DN C5): its agreement is pending, not absent. Left
+    # absent, a node whose revision one target has run and another has not reads as having no
+    # comparand, which is ready, and a consumer takes it as a dependency before the other
+    # target's evidence is compared. A target that never ran the chain stays absent: a node
+    # need not run every declared target.
+    ancestors = ({m.get("output_hash") for _, m in additive_ancestors(repo_root, ir_ref)}
+                 - {None}) if ir_ref else set()
+    pending = [a for a in absent if ancestors and any(
+        _comparand_run(node_dir, ancestors)
+        for node_dir in (repo_root / pipelines_dir(safe, a["target_id"])).glob(f"*/runs/*/{safe}"))]
+    return ComparandResolution(comparands=out, absent=[a for a in absent if a not in pending],
+                               pending=pending)
+
+
+def _comparand_run(node_dir: Path, ir_hashes: set[str], binary_id: str | None = None) -> bool:
+    """Whether the run node directory `node_dir` is eligible evidence of its target
+    (`resolve_comparands`): a `verdict.json` over one of `ir_hashes` whose `self_verdict` is in
+    `COMPARAND_VERDICTS`, a passing post-judge gate, a `validate_meta.json` that is not
+    revoked, and, when `binary_id` is given, a `trial_meta.json` naming that binary."""
+    verdict = _read_json_or_none(node_dir / "verdict.json")
+    trial = _read_json_or_none(node_dir / "trial_meta.json")
+    if not (isinstance(verdict, dict) and isinstance(trial, dict)):
+        return False
+    if binary_id is not None and trial.get("source_binary_id") != binary_id:
+        return False
+    if verdict.get("ir_hash") not in ir_hashes:
+        return False
+    if verdict.get("self_verdict") not in COMPARAND_VERDICTS:
+        return False
+    gate = _read_json_or_none(node_dir / "post_judge_meta.json")
+    if not (isinstance(gate, dict) and gate.get("status") == "pass"):
+        return False
+    meta = _read_json_or_none(node_dir / "validate_meta.json")
+    return not (isinstance(meta, dict) and str(
+        meta.get("verification_status", "")).strip().lower() == "revoked")
 
 
 #: The longest cause an `unevaluable` agreement carries into a readiness reason.
@@ -3056,7 +3104,9 @@ def cross_target_agreement(
     Steps: the certified Validate selection (its run node directory holds this target's
     captures) → its IR → `cross_target_predicates` (none: `not_applicable`) →
     `resolve_comparands` over the IR hash the selection's key carries (none: `no_comparand`,
-    with `absent`) → `evaluate_primary_predicates(..., cross_target_only=True)`. A `physics`
+    with `absent`, or `pending` when a target's evidence is pending, issue #816 W-5b) →
+    `evaluate_primary_predicates(..., cross_target_only=True)`; an agreement with a target
+    pending is `pending`. A `physics`
     record against a target is `disagree` naming it; a `structural` record (a comparand run
     without captures, this run's own captures gone), and any exception (a target that does not
     load, an IR that does not read), is `unevaluable` — not ready, with the cause. A Validate
@@ -3099,13 +3149,15 @@ def cross_target_agreement(
         spec = resolver.spec_ref(node_key)
         resolution = resolve_comparands(
             repo_root, node_key=node_key, ir_hash=ir_hash, target=resolver.target,
-            spec_refs={node_key: spec} if spec else None)
+            spec_refs={node_key: spec} if spec else None, ir_ref=sel.ir_ref)
         own_format = resolver.target.output_format
         own_run = {"pipeline_ref": str(sel.pipeline_ref), "run_id": str(sel.run_id)}
         comparands = [c.detail() for c in resolution.comparands]
         absent = list(resolution.absent)
+        pending = list(resolution.pending)
         if not resolution.comparands:
-            return CrossTargetAgreement("no_comparand", [], absent, [], [], own_run, None)
+            return CrossTargetAgreement("pending" if pending else "no_comparand", [], absent,
+                                        [], [], own_run, None, pending)
         records = evaluate_primary_predicates(
             ir, run_dir, output_format=own_format, comparands=resolution.comparands,
             cross_target_only=True)
@@ -3123,8 +3175,11 @@ def cross_target_agreement(
             for ev in (r.get("evaluated") or [])
             if isinstance(ev, dict) and ev.get("comparand") is not None
             and not ev.get("satisfied")})
-        return CrossTargetAgreement("disagree" if disagreeing else "agree", comparands,
-                                    absent, disagreeing, records, own_run, None)
+        # A disagreement found stands whatever is pending; an agreement does not cover a
+        # target whose evidence is pending.
+        return CrossTargetAgreement(
+            "disagree" if disagreeing else ("pending" if pending else "agree"), comparands,
+            absent, disagreeing, records, own_run, None, pending)
     except Exception as exc:  # noqa: BLE001 - an agreement that cannot be evaluated is not ready
         # Repo-relative: an absolute workspace path would spend the readiness reason's budget
         # before the message says why.
@@ -3133,9 +3188,15 @@ def cross_target_agreement(
 
 def cross_target_not_ready_reason(agreement: Any) -> str | None:
     """The readiness reason a not-ready agreement reports (`cross_target_disagreement:<target
-    ids>` / `cross_target_unevaluable:<cause>`), or None when it is ready."""
+    ids>` / `cross_target_unevaluable:<cause>` / `cross_target_pending:<target ids>`), or None
+    when it is ready. A `pending` agreement is not ready as a dependency (`aggregate_verdict`)
+    and does not hold the run's own `pass` (issue #816 W-5b): the completion vouch and the
+    conductor's pre-pass ask leave it out."""
     if agreement.status == "disagree":
         return "cross_target_disagreement:" + ",".join(agreement.disagreeing)
+    if agreement.status == "pending":
+        return "cross_target_pending:" + ",".join(
+            str(p.get("target_id")) for p in agreement.pending)
     if agreement.status == "unevaluable":
         cause = str(agreement.error or "unknown").replace("\n", " ")
         if len(cause) > _CROSS_TARGET_CAUSE_MAX_CHARS:
@@ -10037,8 +10098,11 @@ def _validate_orchestration_completion_for_pass(
             # only by the conductor's pre-pass ask, so a path that misses that ask cannot
             # record `pass` over a disagreement.
             if phase == "validate":
-                not_ready = cross_target_not_ready_reason(
-                    cross_target_agreement(repo_root, node_key, resolver=resolver))
+                agreement = cross_target_agreement(repo_root, node_key, resolver=resolver)
+                # Pending evidence of another target does not hold this run (issue #816
+                # W-5b): its own tests passed, and the agreement is asked again as readiness.
+                not_ready = (None if agreement.status == "pending"
+                             else cross_target_not_ready_reason(agreement))
                 if not_ready is not None:
                     raise RuntimeError(
                         f"cannot mark orchestration pass: {node_key}/validate: {not_ready}")

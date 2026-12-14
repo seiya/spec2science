@@ -945,9 +945,13 @@ class ComparandResolution(NamedTuple):
     `derivation_key_mismatch:ir` from B's Generate when B was generated from an IR other than
     the node's standing certified one —, `revoked`, ...) — `compile_ir_mismatch` (B stands on
     the standing IR and the IR this run validates is not it) or `no_eligible_run`. The record is
-    as of this resolution; nothing of it is keyed (issue #383)."""
+    as of this resolution; nothing of it is keyed (issue #383). `pending` (issue #816 W-5b)
+    holds, in the same form, a target that would be `absent` but has eligible evidence over a
+    contract the current one was published over (`orchestration_runtime.additive_ancestors`);
+    such a target is in `pending` and not in `absent`."""
     comparands: list[ComparandEvidence]
     absent: list[dict[str, str]]
+    pending: tuple[dict[str, str], ...] | list[dict[str, str]] = ()
 
 
 class CrossTargetAgreement(NamedTuple):
@@ -956,8 +960,10 @@ class CrossTargetAgreement(NamedTuple):
     run under the IR's cross-target predicates, evaluated NOW.
 
     `status` is `not_applicable` (the IR declares no cross-target predicate), `no_comparand`
-    (no other target has an eligible run), `agree`, `disagree` or `unevaluable`; only the last
-    two make a node not ready (`orchestration_runtime.cross_target_not_ready_reason`).
+    (no other target has an eligible run), `agree`, `pending` (no comparison failed, and a
+    target in `pending` has evidence only over an earlier revision of the contract, issue #816
+    W-5b), `disagree` or `unevaluable`; the last three make a node not ready as a dependency
+    (`orchestration_runtime.cross_target_not_ready_reason`), and only the last two stop a run.
     `comparands` are the other targets' runs read
     (`ComparandEvidence.detail`), `absent` the other declared targets that contributed none and
     why (`ComparandResolution.absent`), `disagreeing` the target ids a comparison failed
@@ -972,10 +978,13 @@ class CrossTargetAgreement(NamedTuple):
     records: list[dict[str, Any]]
     own_run: dict[str, str] | None
     error: str | None
+    #: `ComparandResolution.pending`.
+    pending: tuple[dict[str, str], ...] | list[dict[str, str]] = ()
 
     def document(self) -> dict[str, Any]:
         return {"status": self.status, "comparands": list(self.comparands),
-                "absent": list(self.absent), "disagreeing": list(self.disagreeing),
+                "absent": list(self.absent), "pending": list(self.pending),
+                "disagreeing": list(self.disagreeing),
                 "records": list(self.records), "own_run": self.own_run, "error": self.error}
 
 
