@@ -325,6 +325,19 @@ class CarriedSetTests(_Workspace):
         (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
         self.assertEqual(item["correction"]["reason"], "the sign is reversed")
 
+    def test_a_newer_decision_over_the_carrying_base_wins(self) -> None:
+        """Round 5 Z1: B2 applied the correction, and a dispute over B2 decided the applied
+        test a translation error again; the next base is handed the newer decision, the one
+        about the test it holds, not the correction B2 recorded."""
+        self.carrying_base({"expr": "final.S + 1"})
+        path = self.root / "workspace/disputes" / _SAFE / "k2" / "decision.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"decision": "translation_error", "clause": "§3",
+                                    "test_id": "review_r", "reason": "the offset is wrong",
+                                    "ir_ref": f"workspace/ir/{_SAFE}/a_20261214_003"}))
+        (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
+        self.assertEqual(item["correction"]["reason"], "the offset is wrong")
+
     def test_no_correction_from_another_decision_contract_or_test(self) -> None:
         self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
         self.decide("k1", "a_20261214_001", "test_correct")
