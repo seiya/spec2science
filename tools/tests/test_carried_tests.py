@@ -45,8 +45,6 @@ class _Host:
     _carried_tests = wc.Conductor._carried_tests
     _carried_record = wc.Conductor._carried_record
     _review_provenance = wc.Conductor._review_provenance
-    _review_records = wc.Conductor._review_records
-    _unapplied_corrections = wc.Conductor._unapplied_corrections
     _review_finding = wc.Conductor._review_finding
     _dispute_item = wc.Conductor._dispute_item
     _dispute_decision_path = wc.Conductor._dispute_decision_path
@@ -290,26 +288,16 @@ class CarriedSetTests(_Workspace):
 
     def test_a_correction_the_author_did_not_apply_is_handed_on(self) -> None:
         """Round 2 B2: the operator edits the spec after dispute_correction_not_applied, and
-        the next base is derived from B2, which kept the test unchanged: the correction is
-        handed on (RUNBOOK's entry for that stop says so)."""
+        the next base is derived from B2, which kept the test unchanged: the correction B2
+        recorded on its `carried[]` entry is handed on (RUNBOOK's entry for that stop says
+        so)."""
         self.carrying_base()
         (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
         self.assertEqual(item["correction"]["reason"], "the sign is reversed")
 
-    def test_a_test_kept_in_another_order_still_holds_the_correction(self) -> None:
-        """Round 3 V1: predicates listed in another order are the same test, as the dispute
-        key reads it, so the correction is still unapplied."""
-        self.carrying_base()
-        b2 = self.root / self.refs("a_20261214_003").ir_ref / "spec.ir.yaml"
-        contract = yaml.safe_load(b2.read_text())
-        contract["io_contract"]["predicates"].reverse()
-        b2.write_text(yaml.safe_dump(contract))
-        (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
-        self.assertIn("correction", item)
-
     def test_a_test_kept_under_another_name_still_holds_the_correction(self) -> None:
-        """Round 3 V3: a test id is not the test; B2 kept `review_r` unchanged as
-        `review_s`, so the correction is still unapplied."""
+        """Round 3 V3: B2 kept `review_r` as `review_s`; the correction is found by the id
+        the test was kept as."""
         self.carrying_base()
         b2 = self.root / self.refs("a_20261214_003").ir_ref
         text = (b2 / "spec.ir.yaml").read_text().replace("review_r", "review_s")
@@ -323,17 +311,19 @@ class CarriedSetTests(_Workspace):
 
     def test_a_revision_over_a_carrying_base_hands_on_its_correction(self) -> None:
         """Round 3 V3: a review published R2 over B2 and added nothing; the previous
-        contract is R2, whose test B2 carried, and B2's unapplied correction still comes."""
+        contract is R2, whose test B2 carried, and B2's recorded correction still comes."""
         self.carrying_base()
         self.contract("a_20261214_004", {**_STAMPED, "revision_of": "a_20261214_003",
                                          "review_tests": []})
         (item,) = self.host._carried_tests(self.refs("a_20261214_005"))["tests"]  # type: ignore[index]
         self.assertEqual(item["correction"]["reason"], "the sign is reversed")
 
-    def test_a_correction_the_author_applied_is_not_handed_on(self) -> None:
+    def test_a_correction_the_author_applied_is_handed_on_too(self) -> None:
+        """Round 4 Y1: B2 applied the correction; the next base is still handed it, or its
+        author, shown the finding alone, would turn the test back to the finding's reading."""
         self.carrying_base({"expr": "final.S + 1"})
         (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
-        self.assertNotIn("correction", item)
+        self.assertEqual(item["correction"]["reason"], "the sign is reversed")
 
     def test_no_correction_from_another_decision_contract_or_test(self) -> None:
         self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})

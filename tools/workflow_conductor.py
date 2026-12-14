@@ -9756,12 +9756,6 @@ class Conductor:
         provenance as the revision that first added it recorded them. More than one when the
         base's author kept two carried findings as one test, which covers both. Empty when no
         contract of the chain names it."""
-        return self._review_records(ir_ref, test_id)[1]
-
-    def _review_records(self, ir_ref: str,
-                        test_id: str) -> tuple[str | None, list[dict[str, Any]]]:
-        """`_review_provenance`'s records, with the `ir_ref` of the contract whose
-        `ir_meta.json` holds them (None with none)."""
         seen: set[str] = set()
         ref: str | None = ir_ref
         while ref and ref not in seen:
@@ -9772,12 +9766,12 @@ class Conductor:
             records += [r for r in meta.get("carried") or []
                         if isinstance(r, dict) and r.get("kept") == test_id]
             if records:
-                return ref, records
+                return records
             parent = meta.get("revision_of")
             # A revision lives beside its base, in the node directory of its version.
             ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
                    if isinstance(parent, str) and parent else None)
-        return None, []
+        return []
 
     def _review_finding(self, refs: NodeRefs, ir_ref: str,
                         test_id: str) -> dict[str, Any] | list[dict[str, Any]] | None:
@@ -9924,18 +9918,17 @@ class Conductor:
         items: list[dict[str, Any]] = []
         for test_id in dict.fromkeys(i for i in ids if isinstance(i, str)):
             tests, predicates, cases = Conductor._test_body(contract, test_id)
-            held_at, records = self._review_records(previous, test_id)
-            # A correction a base was handed and its author did not apply (the kept test is the
-            # test it was handed, unchanged) still stands: the next base is handed it again.
-            unapplied = self._unapplied_corrections(held_at, (tests, predicates, cases))
+            records = self._review_provenance(refs, previous, test_id)
             for record in records or [{}]:
                 item: dict[str, Any] = {
                     "carry_id": f"carry_{len(items) + 1}", "test_id": test_id,
                     "finding": {k: record.get(k) for k in FINDING_FIELDS},
                     "test": tests[0], "predicates": predicates, "cases": cases,
                     "review_ref": record.get("review_ref"), "source": record.get("source")}
-                correction = corrections.get(test_id) or unapplied.get(
-                    str(record.get("carry_id")))
+                # A correction once decided stays with its finding: a base that carried the test
+                # recorded it on its `carried[]` entry, applied or not, and every later base is
+                # handed it again, so an author never undoes it for want of the reason.
+                correction = corrections.get(test_id) or record.get("correction")
                 if correction:
                     item["correction"] = correction
                 items.append(item)
@@ -9948,32 +9941,6 @@ class Conductor:
         path.write_text(yaml.safe_dump(carried, sort_keys=False, allow_unicode=True, width=120),
                         encoding="utf-8")
         return carried
-
-    def _unapplied_corrections(self, base_ref: str | None,
-                               body: tuple[list[Any], list[Any], list[Any]],
-                               ) -> dict[str, dict[str, Any]]:
-        """The corrections the base at `base_ref` was handed (its `carried_tests.yaml`) for a
-        test its author kept as `body` unchanged, by `carry_id`: the test as handed and as
-        kept compare equal apart from its id. Empty when the base carried nothing."""
-        if base_ref is None:
-            return {}
-        seed = _read_yaml(self.repo_root / base_ref / self.CARRIED_TESTS_NAME) or {}
-
-        def bare(tests: Any, predicates: Any, cases: Any) -> str:
-            # In the dispute key's canonical order (`_dispute_item`): a test whose predicates or
-            # cases are only listed in another order is the test the decision was about.
-            def canon(entries: Any) -> list[str]:
-                return sorted(json.dumps({k: v for k, v in e.items() if k != "test_id"},
-                                         sort_keys=True, ensure_ascii=False)
-                              for e in entries if isinstance(e, dict))
-            return json.dumps([canon(tests), canon(predicates), canon(cases)])
-
-        kept = bare(*body)
-        return {str(item.get("carry_id")): item["correction"]
-                for item in seed.get("tests") or []
-                if isinstance(item, dict) and item.get("correction")
-                and bare([item.get("test")], item.get("predicates") or [],
-                         item.get("cases") or []) == kept}
 
     def _carried_record(self, refs: NodeRefs) -> dict[str, Any]:
         """The `ir_meta.json` fields of a base that carried tests forward (issue #816 W-5a):

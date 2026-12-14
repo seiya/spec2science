@@ -229,8 +229,6 @@ class MergedFindingsKeyTests(unittest.TestCase):
             def finding_of(carried: list) -> object:
                 (ir / "ir_meta.json").write_text(json.dumps({"carried": carried}))
                 stub = SimpleNamespace(repo_root=root)
-                stub._review_records = (  # type: ignore[attr-defined]
-                    lambda *a: wc.Conductor._review_records(stub, *a))
                 stub._review_provenance = (  # type: ignore[attr-defined]
                     lambda *a: wc.Conductor._review_provenance(stub, *a))
                 return wc.Conductor._review_finding(
