@@ -270,9 +270,9 @@ In this section, the input of each phase is described separately as `execution i
 - output: `interface.yaml`, `dependency_graph.json`, `dependency_surface.json`, `interface_meta.json`
 
 ### 1-b. TestContract
-- execution input: `controlled_spec.md`, the `controlled_spec.md` of each adopted `profile`, `tests.md`, `deps.yaml`, `interface.yaml`
+- execution input: `controlled_spec.md`, the `controlled_spec.md` of each adopted `profile`, `tests.md`, `deps.yaml`, `interface.yaml`, and the tests a source review added to the node's previous certified contract, when there are any (`phase_01_test_contract.md` §1-1)
 - verification input: `controlled_spec.md`, the `controlled_spec.md` of each adopted `profile`, `tests.md`, `deps.yaml`, `interface.yaml`, the generated `spec.ir.yaml`
-- output: `spec.ir.yaml`, `ir_meta.json`
+- output: `spec.ir.yaml`, `ir_meta.json`, and `carried_tests.yaml` and `carried.yaml` when tests a source review added are carried forward (`phase_01_test_contract.md` §1-1)
 
 ### 2-a. Generate
 - execution input: `controlled_spec.md` (the algorithm) and `interface.yaml` (the calling interface); on an `infrastructure` node also `spec.ir.yaml` (the cases and the I/O contract its self-test runs) and `tests.md`
