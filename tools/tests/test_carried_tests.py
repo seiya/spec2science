@@ -186,6 +186,22 @@ class CarriedSetTests(_Workspace):
                          ("review_old", _FINDING, "review/r1"))
         self.assertEqual(item["test"]["test_id"], "review_r")
 
+    def test_every_review_test_of_the_contract_is_carried(self) -> None:
+        """Round 1 U4: two review tests, each with its own finding and correction."""
+        io = _CONTRACT["io_contract"]
+        second = {"test_id": "review_s", "target_cases": ["c1"], "origin": "review",
+                  "clause": "§4"}
+        self.contract("a_20261214_001", {**_STAMPED, "review_tests": [
+            _REVIEW, {**_REVIEW, "test_id": "review_s", "review_ref": "review/r2"}]}, {
+            **_CONTRACT, "io_contract": {**io, "tests": [*io["tests"], second], "predicates": [
+                *io["predicates"], {"test_id": "review_s", "quantity": "q", "expr": "final.x",
+                                    "op": "eq", "value": 2}]}})
+        self.decide("k1", "a_20261214_001", "translation_error", test_id="review_s")
+        items = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
+        self.assertEqual([(i["test_id"], i["review_ref"], "correction" in i) for i in items],
+                         [("review_r", "review/r1", False), ("review_s", "review/r2", True)])
+        self.assertEqual([[c["case_id"] for c in i["cases"]] for i in items], [["c2"], ["c1"]])
+
     def test_a_retired_test_left_in_the_contract_keeps_its_finding(self) -> None:
         """Round 1 U3: the author answered `retired` but the test is still in the contract as
         a review test; it is carried with its finding, not with an empty one."""
