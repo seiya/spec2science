@@ -1292,7 +1292,7 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # `carried[]`, where it stays once decided until a decision finds the test correct; a kept
     # test takes the clause of a finding it covers). The digest at a5a3ac8d:
     "compile-docs-43@a5a3ac8d": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
-    "compile-docs-43": "53456c3839072f080aa5fd98f5f3f762fa67fd7f56a17b55ac8fe121e7f772ea",
+    "compile-docs-43": "c17ae6402cf0c6631769fc80c99777ed24ea56e17f24930bb6ee1d5588d17d65",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
