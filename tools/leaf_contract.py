@@ -110,7 +110,11 @@ from typing import Any, NamedTuple
 # the previous contract's tests of `origin: review` (`carried_tests.yaml`) and answers for each in
 # `carried.yaml` (kept or retired); its reviewer is seeded both and judges them.
 # `leaf-131` (issue #816, W-5a round 2): a carried item is one finding, under its `carry_id`, and
-# `carried.yaml` is keyed by it.
+# `carried.yaml` is keyed by it; a retired test leaves the IR, whose `origin: review` tests are
+# exactly the kept ones; a correction takes precedence over its finding (producer and
+# reviewer); the dispute decider may be shown a list of findings, each of whose predicted
+# observations the test rejects; a kept test takes the clause of a finding it covers; the
+# carried tests have no `compile_fail` input name.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-131"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what

@@ -1286,7 +1286,11 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # seeded `carried_tests.yaml`, which no certified contract was, so nothing a test role is
     # asked for over any existing contract moves (later rounds of W-5a: the carried tests come
     # from this spec version or an earlier one; one carried item per finding, under its
-    # `carry_id`). The digest at a5a3ac8d:
+    # `carry_id`; a retired test leaves the IR, and the gate holds its `origin: review` tests
+    # equal to the kept ones; a correction takes precedence over its finding, in §1-1 and V10;
+    # a correction comes from a decision over the previous contract's chain or from a base's
+    # `carried[]`, where it stays once decided; a kept test takes the clause of a finding it
+    # covers). The digest at a5a3ac8d:
     "compile-docs-43@a5a3ac8d": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
     "compile-docs-43": "844f5fa77e9e5c76d4433cfca0fdb4f1a5637e568d3877962860b9b388017c3e",
 }

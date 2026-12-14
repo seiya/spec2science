@@ -1337,7 +1337,11 @@ PINNED: dict[str, str] = {
     # answer (V10).
     "leaf-130": "99cbca157ad9d7e85b163d73075658a02d13af0844c71d6cf5ff9c22a2f9ced8",
     # leaf-131 (issue #816, W-5a round 2): a carried item is one finding, under its `carry_id`,
-    # and the producer's `carried.yaml` is keyed by it.
+    # and the producer's `carried.yaml` is keyed by it. Re-pinned in place in later rounds of
+    # W-5a, before any merge: a retired test leaves the IR, whose `origin: review` tests are
+    # exactly the kept ones; a correction takes precedence over its finding (producer and
+    # reviewer); the dispute decider may be shown a list of findings; a kept test takes the
+    # clause of a finding it covers; the carried tests have no `compile_fail` input name.
     "leaf-131": "de3ce169b97aec33b24d46102db1cc17673cad624903c090dfd1ed967a38888f",
 }
 
@@ -1373,8 +1377,9 @@ PINNED_READER: dict[str, str] = {
     # issue #816 c-7693696969): the reviewer's template and part gain V10 and two seeds, which
     # apply only to a base that carries a source review's tests forward. No certified contract has
     # such a seed, so what `valid` means for every contract certified before this change does not
-    # move, and a bump would re-derive every node's test contract for nothing. The digest at
-    # a5a3ac8d:
+    # move, and a bump would re-derive every node's test contract for nothing (later rounds of
+    # W-5a: one carried item per finding, under its `carry_id`; the IR holds no other review
+    # test; a correction takes precedence over its finding). The digest at a5a3ac8d:
     "compile-verify-10@a5a3ac8d": "7abc229299d52ee4898b261fd65879e7ed78c7c38220607a80ba137b49fd9d49",
     "compile-verify-10": "68a546cda840199b4c50f66023f1bdd26d376c518e7faf14ec6cc42c90da1f88",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
