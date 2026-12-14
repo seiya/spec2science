@@ -18391,6 +18391,10 @@ class Conductor:
                 if (superseded is not None and adoptions < MAX_ATTEMPTS_PER_PHASE
                         and self._adopt_additive_revision(refs)):
                     adoptions += 1
+                    # Every phase of this run was derived (or forced) already: going back is
+                    # for what the revision moves, and a `--rederive` named phase forced again
+                    # per adoption would be a billed launch that nothing asked for (round 1 T3).
+                    self.rederive = self.rederive - frozenset(phases)
                     idx = phases.index("generate")
                     continue
                 break

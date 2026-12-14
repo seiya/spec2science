@@ -973,6 +973,19 @@ class FakeLeafTests(unittest.TestCase):
         self.assertNotEqual(first["ir_hash"], last["ir_hash"])
         self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
 
+    @_starts_after("validate")
+    def test_an_adoption_does_not_force_a_rederived_phase_again(self) -> None:
+        """Round 1 T3: a `--rederive generate` run adopts another run's revision before pass and
+        goes back over its phases; Generate, already derived in this run, is not forced again:
+        one generator launch, and the review runs again over the revision."""
+        code, leaves, out = self._run("validate", "--rederive", "generate",
+                                      supersede_before_pass={
+                                          NODE_KEY: _tested(_review_test(case=False))})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(out.count('"event": "contract_revision_adopted"'), 1)
+        self.assertEqual(leaves.count("generate.generate"), 1)
+        self.assertEqual(leaves[-1], "source_review.verify")
+
     @_starts_after("test_contract")
     def test_a_revision_over_a_revoked_contract_is_not_adopted(self) -> None:
         """Row (k), the other half: the contract the revision was published over is revoked
