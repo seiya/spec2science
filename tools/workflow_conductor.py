@@ -9446,17 +9446,19 @@ class Conductor:
                              ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         """The tested findings of `additions` (each with its admission) as they are added to
         `contract`, a revision another run published over the base they were admitted on
-        (issue #816 W-5b, Q5): a test `contract` already holds (`_review_test_in`) is dropped,
-        and a test whose `test_id` `contract` holds with another body takes the first free
-        `<test_id>_r<n>` (n from 2) — on its entry and its predicates — as does its case, when
-        `contract` holds another case under its `case_id`, on the case and on every
-        `target_cases` of the test. Both tests were admitted against the specification, so
+        (issue #816 W-5b, Q5): a test `contract` already holds (`_review_test_in`) is dropped.
+        A case an addition carries whose `case_id` `contract` holds with another body takes the
+        first free `<case_id>_r<n>` (n from 2), decided once for the call and applied to every
+        addition — the case, and every `target_cases` of a test and its predicates, a sibling
+        test that targets the case without carrying it included (round 1 T4). A test whose
+        `test_id` `contract` holds with another body takes `<test_id>_r<n>` likewise, on its
+        entry and its predicates. Both runs' tests were admitted against the specification, so
         both stay (DN C5). Findings that share one test share its new ids."""
         import copy
         io = contract.get("io_contract") or {}
         test_ids = {t.get("test_id") for t in io.get("tests") or [] if isinstance(t, dict)}
-        cases = {c.get("case_id"): c for c in (contract.get("case") or {}).get("test_case_set")
-                 or [] if isinstance(c, dict)}
+        held_cases = {c.get("case_id"): c for c in (contract.get("case") or {}).get(
+            "test_case_set") or [] if isinstance(c, dict)}
 
         def fresh(name: str, used: Any) -> str:
             n = 2
@@ -9464,24 +9466,31 @@ class Conductor:
                 n += 1
             return f"{name}_r{n}"
 
+        kept = [(finding, admission) for finding, admission in additions
+                if not cls._review_test_in(contract, finding["test"])]
+        case_ids = set(held_cases)
+        renamed_cases: dict[str, str] = {}
+        for finding, _ in kept:
+            case = finding["test"].get("case")
+            case_id = case.get("case_id") if isinstance(case, dict) else None
+            if (case_id in held_cases and held_cases[case_id] != case
+                    and case_id not in renamed_cases):
+                renamed_cases[case_id] = fresh(str(case_id), case_ids)
+                case_ids.add(renamed_cases[case_id])
         rebased: dict[str, dict[str, Any]] = {}
         out: list[tuple[dict[str, Any], dict[str, Any]]] = []
-        for finding, admission in additions:
+        for finding, admission in kept:
             proposal = finding["test"]
-            if cls._review_test_in(contract, proposal):
-                continue
             original = json.dumps(proposal, sort_keys=True, ensure_ascii=False)
             if original not in rebased:
                 own = copy.deepcopy(proposal)
                 case = own.get("case")
-                if isinstance(case, dict):
-                    case_id = case.get("case_id")
-                    if case_id in cases and cases[case_id] != case:
-                        case["case_id"] = fresh(str(case_id), cases)
-                        for item in (own["test"], *own["predicates"]):
-                            item["target_cases"] = [case["case_id"] if c == case_id else c
-                                                    for c in item.get("target_cases") or []]
-                    cases.setdefault(case["case_id"], case)
+                if isinstance(case, dict) and case.get("case_id") in renamed_cases:
+                    case["case_id"] = renamed_cases[case["case_id"]]
+                for item in (own["test"], *own["predicates"]):
+                    if "target_cases" in item:
+                        item["target_cases"] = [renamed_cases.get(c, c)
+                                                for c in item["target_cases"] or []]
                 test_id = own["test"].get("test_id")
                 if test_id in test_ids:
                     test_id = fresh(str(test_id), test_ids)

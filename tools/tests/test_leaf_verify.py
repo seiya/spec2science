@@ -2267,6 +2267,39 @@ class TestedFindingContractTests(unittest.TestCase):
         self.assertEqual([c["case_id"] for c in merged["case"]["test_case_set"]],
                          ["review_c", "review_c_r2"])
 
+    def test_a_rebased_case_is_renamed_once_for_every_test_that_reads_it(self) -> None:
+        """Round 1 T4: the case renamed on a rebase is one decision for the call. Two tests
+        carrying the same new case share one renamed case (not `_r2` and `_r3`), and a sibling
+        test that targets the case without carrying it follows the rename instead of reading
+        the other run's case."""
+        other = {"case_id": "review_c", "inputs": {"n": 1}}
+        revision = wc.Conductor._contract_with_review_tests({}, [{**self._FINDING, "test": {
+            "case": other, "test": {"test_id": "review_o", "target_cases": ["review_c"]},
+            "predicates": [{"test_id": "review_o", "target_cases": ["review_c"]}]}}])
+        own_case = {"case_id": "review_c", "inputs": {"n": 2}}
+
+        def finding(test_id: str, *, carries: bool) -> dict:
+            return {**self._FINDING, "clause": test_id, "test": {
+                **({"case": own_case} if carries else {}),
+                "test": {"test_id": test_id, "target_cases": ["review_c"]},
+                "predicates": [{"test_id": test_id, "target_cases": ["review_c"]}]}}
+        admission = {"confirm_agent_run_id": "x"}
+        rebased = wc.Conductor._rebase_review_tests(revision, [
+            (finding("review_a", carries=True), admission),
+            (finding("review_b", carries=True), admission),
+            (finding("review_s", carries=False), admission)])
+        for added, _ in rebased:
+            with self.subTest(added["clause"]):
+                test = added["test"]
+                self.assertEqual(test["test"]["target_cases"], ["review_c_r2"])
+                self.assertEqual([p["target_cases"] for p in test["predicates"]],
+                                 [["review_c_r2"]])
+                if "case" in test:
+                    self.assertEqual(test["case"], {**own_case, "case_id": "review_c_r2"})
+        merged = wc.Conductor._contract_with_review_tests(revision, [f for f, _ in rebased])
+        self.assertEqual([c["case_id"] for c in merged["case"]["test_case_set"]],
+                         ["review_c", "review_c_r2"])
+
     def test_a_proposal_adds_its_own_test_and_nothing_else(self) -> None:
         """Review round 2 (U6): static judges the merged contract and cannot tell a proposal's
         predicate from the base's, so the verdict's schema scopes each proposal to its own
