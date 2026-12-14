@@ -16065,8 +16065,7 @@ class Conductor:
         return payload
 
     def _read_repair_findings(self, refs: NodeRefs, reason: str | None,
-                              phase: str | None = None, *,
-                              carried: str | None = None) -> str | None:
+                              phase: str | None = None) -> str | None:
         """The failing artifact's finding text to inject into the (warm/slim) repair, selected
         by the route reason the HOST classified — after an escalation, the reason that
         escalated, not the diagnostician's directive (issue #353):
@@ -16085,10 +16084,8 @@ class Conductor:
         to the fresh id happens later, inside run_phase -> _ensure_fresh_producer_id). Returns
         None when unavailable so the repair simply falls back to the full prompt.
         `test_contract_declared_fail` matches no clause, by intent: a producer's declaration is not a
-        finding to correct, and it terminalizes before any repair (issue #355). `carried` is
-        the outcome's own findings (`PhaseOutcome.findings`), which answer when given."""
-        if carried is not None:
-            return carried
+        finding to correct, and it terminalizes before any repair (issue #355). An outcome that
+        carries its own findings (`PhaseOutcome.findings`) is not read through here."""
         r = (reason or "")
         field = "failure_excerpt"
         # test_contract_static_ is checked before gate_ for clarity; the two share no prefix, so order
@@ -18171,8 +18168,8 @@ class Conductor:
                 trigger = outcome.failed_substeps[-1] if outcome.failed_substeps else None
                 if trigger and self._revoke_and_reset_or_terminalize(
                         refs, target, trigger, decision.reason or f"{phase}->{target}",
-                        findings=self._read_repair_findings(refs, findings_reason, phase,
-                                                    carried=outcome.findings),
+                        findings=(outcome.findings if outcome.findings is not None
+                                  else self._read_repair_findings(refs, findings_reason, phase)),
                         severity=decision.severity,
                         repair_strategy=decision.repair_strategy,
                         fallback_code="dev_phase_rollback",
@@ -18198,8 +18195,8 @@ class Conductor:
                 if trigger and self._revoke_and_reset_or_terminalize(
                         refs, target, trigger,
                         decision.reason or f"{target}_retry_budget_exhausted",
-                        findings=self._read_repair_findings(refs, findings_reason, phase,
-                                                    carried=outcome.findings),
+                        findings=(outcome.findings if outcome.findings is not None
+                                  else self._read_repair_findings(refs, findings_reason, phase)),
                         severity=decision.severity,
                         repair_strategy=decision.repair_strategy,
                         fallback_code="retry_budget_exhausted",
@@ -18236,8 +18233,8 @@ class Conductor:
                 # verify meta last_fail_reason), selected by the host's route reason — the reason
                 # that escalated when the diagnostician routed, never its directive's free text.
                 # None for a host reason with no findings source -> the repair carries none.
-                findings = self._read_repair_findings(refs, findings_reason, phase,
-                                                    carried=outcome.findings)
+                findings = (outcome.findings if outcome.findings is not None
+                        else self._read_repair_findings(refs, findings_reason, phase))
                 if self._revoke_and_reset_or_terminalize(
                         refs, phase, trigger, decision.reason or "same_phase_reopen",
                         findings=findings, severity=decision.severity,
@@ -18266,8 +18263,8 @@ class Conductor:
             # selected by the host's route reason, which is the escalated reason when the
             # diagnostician routed. Every other cross-phase reason yields None -> the repair falls
             # back to the full prompt, exactly as before.
-            findings = self._read_repair_findings(refs, findings_reason, phase,
-                                                    carried=outcome.findings)
+            findings = (outcome.findings if outcome.findings is not None
+                        else self._read_repair_findings(refs, findings_reason, phase))
             if self._revoke_and_reset_or_terminalize(
                     refs, target, trigger, decision.reason or f"{phase}_reopen",
                     findings=findings, severity=decision.severity,
