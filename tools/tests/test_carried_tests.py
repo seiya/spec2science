@@ -307,6 +307,29 @@ class CarriedSetTests(_Workspace):
         (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
         self.assertIn("correction", item)
 
+    def test_a_test_kept_under_another_name_still_holds_the_correction(self) -> None:
+        """Round 3 V3: a test id is not the test; B2 kept `review_r` unchanged as
+        `review_s`, so the correction is still unapplied."""
+        self.carrying_base()
+        b2 = self.root / self.refs("a_20261214_003").ir_ref
+        text = (b2 / "spec.ir.yaml").read_text().replace("review_r", "review_s")
+        (b2 / "spec.ir.yaml").write_text(text)
+        meta = json.loads((b2 / "ir_meta.json").read_text())
+        meta["carried"][0]["kept"] = "review_s"
+        (b2 / "ir_meta.json").write_text(json.dumps(meta))
+        (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
+        self.assertEqual(item["test_id"], "review_s")
+        self.assertIn("correction", item)
+
+    def test_a_revision_over_a_carrying_base_hands_on_its_correction(self) -> None:
+        """Round 3 V3: a review published R2 over B2 and added nothing; the previous
+        contract is R2, whose test B2 carried, and B2's unapplied correction still comes."""
+        self.carrying_base()
+        self.contract("a_20261214_004", {**_STAMPED, "revision_of": "a_20261214_003",
+                                         "review_tests": []})
+        (item,) = self.host._carried_tests(self.refs("a_20261214_005"))["tests"]  # type: ignore[index]
+        self.assertEqual(item["correction"]["reason"], "the sign is reversed")
+
     def test_a_correction_the_author_applied_is_not_handed_on(self) -> None:
         self.carrying_base({"expr": "final.S + 1"})
         (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
