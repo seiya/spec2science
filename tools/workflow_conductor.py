@@ -9870,9 +9870,10 @@ class Conductor:
         `origin: review` of the previous contract (`_previous_contract`) — those its revisions
         added and, when it is a base, those it carried itself — each with its entry, predicates
         and cases (`_test_body`), the four `FINDING_FIELDS` and the provenance of the finding
-        that added it (`_review_provenance`), and, when a dispute decided it a translation error
-        over that contract (a decision record naming it), a `correction` with the decision's
-        clause and reason. One item per finding, each under its own `carry_id`, the key the
+        that added it (`_review_provenance`), and, when a dispute decided it a translation error,
+        a `correction` with the decision's clause and reason: from a decision record naming the
+        previous contract or a contract it revises, or from the `carried[]` entry of the base
+        that carried the finding, where it stays once decided, applied or not. One item per finding, each under its own `carry_id`, the key the
         author's answer (`carried.yaml`) is keyed by: a test kept for two findings is two items
         with one test, and each finding has its own answer. None when there is nothing to
         carry.

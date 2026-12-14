@@ -1288,7 +1288,7 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # from this spec version or an earlier one; one carried item per finding, under its
     # `carry_id`). The digest at a5a3ac8d:
     "compile-docs-43@a5a3ac8d": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
-    "compile-docs-43": "521f3bcf91db1ba9587441c9cac949c3a23a4f354e17567751715e17d26cb260",
+    "compile-docs-43": "92ec00f4422fb863bd5d2a84cfb7c927d58aa346b6cc93a911c8199a63a17099",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
