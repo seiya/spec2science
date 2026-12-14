@@ -392,8 +392,8 @@ class CarriedAnswerCheckTests(unittest.TestCase):
             "a retirement without a change": ("carry_1: {retired: {clause: §3, change: ' '}}\n",
                                               "change"),
             "a retired test left in the IR": ("carry_1: {retired: {clause: §3, change: x}}\n",
-                                              "'review_r' with `origin: review`, which no answer "
-                                              "keeps"),
+                                              ("'review_r' with `origin: review`, which no "
+                                               "answer keeps")),
             "a review test no answer keeps": ("carry_1: {retired: {clause: §3, change: x}}\n",
                                               "remove a retired test"),
             "a clause given as a list": ("carry_1: {retired: {clause: [§3, §4], change: x}}\n",
