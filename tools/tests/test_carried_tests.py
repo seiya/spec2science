@@ -45,6 +45,8 @@ class _Host:
     _carried_tests = wc.Conductor._carried_tests
     _carried_record = wc.Conductor._carried_record
     _review_provenance = wc.Conductor._review_provenance
+    _review_records = wc.Conductor._review_records
+    _unapplied_corrections = wc.Conductor._unapplied_corrections
     _review_finding = wc.Conductor._review_finding
     _dispute_item = wc.Conductor._dispute_item
     _dispute_decision_path = wc.Conductor._dispute_decision_path
@@ -243,6 +245,41 @@ class CarriedSetTests(_Workspace):
         self.decide("k1", "a_20261214_002", "translation_error")
         (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
         self.assertEqual(item["correction"]["decision"], "translation_error")
+
+    def carrying_base(self, kept: dict[str, Any] | None = None) -> None:
+        """B2 (pass): a base that was handed `review_r` with a correction over the revoked
+        revision 002 and kept it as `kept` (the test as handed when None)."""
+        io = _CONTRACT["io_contract"]
+        self.contract("a_20261214_001", _STAMPED, {
+            **_CONTRACT, "io_contract": {**io, "tests": [io["tests"][0]]}})
+        self.contract("a_20261214_002", {**_STAMPED, "verification_status": "revoked",
+                                         "revision_of": "a_20261214_001",
+                                         "review_tests": [_REVIEW]})
+        self.decide("k1", "a_20261214_002", "translation_error")
+        b2 = self.refs("a_20261214_003")
+        (handed,) = self.host._carried_tests(b2)["tests"]  # type: ignore[index]
+        contract = json.loads(json.dumps(_CONTRACT))
+        if kept is not None:
+            contract["io_contract"]["predicates"][0].update(kept)
+        ir_dir = self.root / b2.ir_ref
+        (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(contract))
+        (ir_dir / "ir_meta.json").write_text(json.dumps({
+            **_STAMPED, "carried_from": f"workspace/ir/{_SAFE}/a_20261214_002", "carried": [
+                {**_REVIEW, "carry_id": "carry_1", "kept": "review_r",
+                 "correction": handed["correction"]}]}))
+
+    def test_a_correction_the_author_did_not_apply_is_handed_on(self) -> None:
+        """Round 2 B2: the operator edits the spec after dispute_correction_not_applied, and
+        the next base is derived from B2, which kept the test unchanged: the correction is
+        handed on (RUNBOOK's entry for that stop says so)."""
+        self.carrying_base()
+        (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
+        self.assertEqual(item["correction"]["reason"], "the sign is reversed")
+
+    def test_a_correction_the_author_applied_is_not_handed_on(self) -> None:
+        self.carrying_base({"expr": "final.S + 1"})
+        (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
+        self.assertNotIn("correction", item)
 
     def test_no_correction_from_another_decision_contract_or_test(self) -> None:
         self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
