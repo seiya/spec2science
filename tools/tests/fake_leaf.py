@@ -24,8 +24,7 @@ then write the derived test again. A reviewer passes, unless the run's `script` 
 `confirms` maps a node to its test reviewer's decisions, one per launch: a list of `accept` /
 `refuse`, one per proposed test in the order `proposals.json` lists them, or a text written as
 `decisions.json` as it is (a test reviewer with none left accepts every test);
-`append` maps a node to text its producer adds at the end of its model; `no_self_test` lists the
-harness nodes whose producer does not call `self_test`. `bundles` maps a node to the bundle files
+`append` maps a node to text its producer adds at the end of its model. `bundles` maps a node to the bundle files
 of `generate.generate`, one per turn, and `contracts` to the contract files of
 `test_contract.generate`, one per turn (each a file of the node's fixture directory; a turn past
 the list takes `bundle.json` / `contract.yaml`). `die_after` maps a node to `validate_fail` or
@@ -35,16 +34,9 @@ or to `dispute_decided`: right after the host records a dispute's decision (issu
 launch whose prompt names `dispute.yaml`): `null` writes the bundle as on any turn, a list writes
 `dispute.yaml` with those entries as `disputes` (and nothing else, calling no operation), a text
 is written as `dispute.yaml` as it is; a turn past the list writes the bundle.
-`unoffered_disputes` maps a node to the same entries for its generator's turns NOT offered the
-dispute, written as `dispute.yaml` beside the bundle (`null`: none), for the rows that ask
-whether such a turn's `dispute.yaml` is read.
 `dispute_decisions` maps a node to its dispute decider's answers, one per launch: a list of
 decisions, one per disputed test in the order `disputes.json` lists them, or a text written as
 `decisions.json` as it is (a decider with none left decides every test `test_correct`).
-`dies` maps a node to steps (`generate.generate`, `test_contract.dispute`, ...; a step followed
-by ` offered` matches only a launch offered the dispute): the next launch the list's first entry
-matches writes its document as above, then exits 1 with a usage limit reported on stderr
-(`llm_usage_limit`, which no retry answers), and the entry leaves the list.
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -123,16 +115,16 @@ def call(url: str, operation: str) -> dict[str, Any]:
 
 
 def reply(step: str, node_key: str, tree: Path, url: str | None,
-          reviews: list[str], append: str, self_test: bool = True,
+          reviews: list[str], append: str,
           confirms: list[Any] | None = None, bundles: list[str] | None = None,
           contracts: list[str] | None = None, disputes: list[Any] | None = None,
           dispute_decisions: list[Any] | None = None,
-          prompt: str = "", unoffered: list[Any] | None = None,
+          prompt: str = "",
           routing: bool = False) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
     is what is left of the node's scripted source reviews, `confirms` of its test reviewer's
     decisions, `bundles` and `contracts` of its producers' documents, `append` what its model
-    ends with, `self_test` whether a harness producer calls `self_test`."""
+    ends with."""
     from tools.workshop_tree import expand_bundle_document
     documents = DOCUMENTS / node_key.split("/", 1)[1].split("@", 1)[0]
     operations: tuple[str, ...] = ()
@@ -151,15 +143,12 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
         name = bundles.pop(0) if bundles else "bundle.json"
         files = expand_bundle_document(
             json.loads((documents / name).read_text(encoding="utf-8")))
-        extra = (unoffered.pop(0) if unoffered and "dispute.yaml" not in prompt else None)
-        if extra is not None:
-            files["dispute.yaml"] = json.dumps({"disputes": extra})
         (model,) = [name for name in files if Path(name).stem.endswith("_model")]
         files[model] += append
         # The harness shape self-tests; the default shape has three operations (issue #816
         # W-2c).
         operations = ("derive", "compile", "syntax_check") + (
-            ("self_test",) if self_test and node_key.startswith("infrastructure/") else ())
+            ("self_test",) if node_key.startswith("infrastructure/") else ())
         # A routing scenario submits the known component straight after derive.
         # The host still syntax-checks the submitted model, builds it and runs its cases.
         # The full-chain and wrapper tests also exercise the producer's optional commands.
@@ -225,14 +214,12 @@ def main(argv: list[str]) -> int:
         results = reply(current["step"], current["node"], current["tree"], url,
                         reviews.get(current["node"], []),
                         script.get("append", {}).get(current["node"], ""),
-                        current["node"] not in script.get("no_self_test", []),
                         confirms.setdefault(current["node"], []),
                         bundles.setdefault(current["node"], []),
                         contracts.setdefault(current["node"], []),
                         disputes.setdefault(current["node"], []),
                         dispute_decisions.setdefault(current["node"], []),
                         prompt if isinstance(prompt, str) else "",
-                        script.get("unoffered_disputes", {}).setdefault(current["node"], []),
                         routing=bool(script.get("fixture_cache")))
         if current["step"] == "test_contract.dispute":
             # The disputed tests the decider was shown, for the rows that ask.
@@ -256,13 +243,6 @@ def main(argv: list[str]) -> int:
         for result in results:
             if not result.get("ok"):
                 print(result, flush=True)
-        dies = script.get("dies", {}).get(current["node"]) or []
-        if dies and dies[0] in (current["step"], f"{current['step']} offered"
-                                if isinstance(prompt, str) and "dispute.yaml" in prompt
-                                else None):
-            dies.pop(0)
-            print("[fake leaf] dies", current["node"], current["step"], flush=True)
-            return wc.ProcResult(1, "", "Claude AI usage limit reached")
         return wc.ProcResult(0, json.dumps({
             "type": "result", "subtype": "success", "is_error": False, "result": "done",
             "session_id": kw.get("session_id"), "usage": {}, "num_turns": 1}), "")

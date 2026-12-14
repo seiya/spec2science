@@ -224,6 +224,174 @@ class _Base(unittest.TestCase):
         return json.loads((self.repo / self.refs.source_dir() / "bundle_meta.json").read_text())
 
 
+class FailedTestDisputeTests(_Base):
+    """Drive a repair from a recorded failed test through the real producer and decider."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        record = self.refs.pipeline_ref + "/runs/failed"
+        node_dir = self.repo / record / self.refs.safe
+        node_dir.mkdir(parents=True)
+        (node_dir / "trial_meta.json").write_text(json.dumps({"ir_ref": self.refs.ir_ref}))
+        (node_dir / "verdict.json").write_text(json.dumps({"per_test": [
+            {"test_id": "c1", "status": "fail"}, {"test_id": "good", "status": "pass"}]}))
+        self.c._repair_of[self.refs.node_key] = {"record": record}
+
+    def dispute(self, test_id="c1", reading="§3 says otherwise", *, dies=False):
+        def write(c, tree, kwargs):
+            doc = {"disputes": [{"test_id": test_id, "clause": "§3", "reading": reading}]}
+            (tree / "dispute.yaml").write_text(json.dumps(doc))
+            if dies:
+                return wc.ProcResult(1, "", "Claude AI usage limit reached")
+        return write
+
+    def decision(self, decision):
+        def write(c, tree, kwargs):
+            doc = {"decisions": [{"test_id": "c1", "decision": decision,
+                                  "clause": "§3", "reason": "the model has the wrong sign"}]}
+            (tree / "decisions.json").write_text(json.dumps(doc))
+        return write
+
+    def run_repair(self, actions, *, initial=_writes_bundle, reason=ort.FAILED_TEST_REPAIR_REASON):
+        self.c.leaf_actions = [initial, *actions]
+        self.assertEqual(self.run_substep().status, "pass")
+        self.fresh_source()
+
+        def read(repo_root, oid, *, agent_run_id):
+            return self.c.evidence.get(f"{agent_run_id}.request.input.json")
+
+        with mock.patch.object(ort, "_read_launch_request_payload", read):
+            return self.run_substep(repair={
+                "repair_strategy": "reuse", "repair_target_agent_run_id": "child-1",
+                "repair_reason": reason, "repair_findings": "failed test c1 (§3)"})
+
+    def steps(self) -> list[tuple[str, str]]:
+        return [(r["step"], r["substep"]) for r in self.requests()]
+
+    def assert_no_decision(self) -> None:
+        self.assertEqual(list((self.repo / "workspace/disputes").glob("*/*/decision.json")), [])
+
+    def test_the_generator_repairs_refused_disputes_without_a_decider(self) -> None:
+        outcome = self.run_repair([self.dispute("good"), self.dispute(reading=""), _writes_bundle])
+        self.assertEqual(outcome.status, "pass", outcome)
+        repairs = self.requests()[2:]
+        self.assertEqual(self.steps(), [("generate", "generate")] * 4)
+        self.assertIn("'good' is not one of the tests your source failed",
+                      repairs[0]["repair_findings"])
+        self.assertIn("reading must be a non-empty string", repairs[1]["repair_findings"])
+        self.assert_no_decision()
+
+    def test_the_last_refusal_stops_the_repair_without_inviting_another_dispute(self) -> None:
+        outcome = self.run_repair([self.dispute(reading="")])
+        self.assertEqual(outcome.status, "fail", outcome)
+        meta = self.bundle_meta()
+        self.assertEqual(meta["failure_category"], wc.DISPUTE_TURNS_EXHAUSTED)
+        route = self.c.classify_failure(self.refs, "generate", [outcome])
+        self.assertEqual(route.action, "fail_closed")
+        self.assertTrue(route.reason.startswith(wc.DISPUTE_TURNS_EXHAUSTED + ": "), route)
+        self.assertIn("did not accept your dispute.yaml", meta["failure_excerpt"])
+        self.assertNotIn("write dispute.yaml again", meta["failure_excerpt"])
+        self.assertEqual([a["dispute"]["outcome"] for a in meta["per_attempt"]],
+                         ["refused"] * (1 + leaf_contract.MAX_BUNDLE_REPAIR_TURNS))
+        self.assertNotIn(("test_contract", "dispute"), self.steps())
+        self.assert_no_decision()
+
+    def test_a_dead_generator_cannot_submit_its_dispute(self) -> None:
+        outcome = self.run_repair([self.dispute(dies=True)])
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.leaf_returncode, 1)
+        self.assertEqual(outcome.infra_error[0], "llm_usage_limit", outcome)
+        self.assertEqual(self.steps(), [("generate", "generate")] * 2)
+        self.assert_no_decision()
+
+    def test_a_dead_decider_returns_its_own_transport_failure(self) -> None:
+        def dies(c, tree, kwargs):
+            return wc.ProcResult(1, "", "Claude AI usage limit reached")
+
+        outcome = self.run_repair([self.dispute(), dies])
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.infra_error[0], "llm_usage_limit", outcome)
+        self.assertEqual(outcome.agent_run_id, self.c.spawns[-1]["child_arid"])
+        self.assertEqual(self.steps()[-1], ("test_contract", "dispute"))
+        self.assert_no_decision()
+
+    def test_invalid_decisions_exhaust_the_decider_and_stop_generation(self) -> None:
+        def invalid(c, tree, kwargs):
+            (tree / "decisions.json").write_text("not a document")
+
+        outcome = self.run_repair([self.dispute(), invalid])
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.leaf_returncode, 0, outcome)
+        self.assertEqual(self.steps()[:2], [("generate", "generate")] * 2)
+        self.assertEqual(self.steps()[2:], [("test_contract", "dispute")]
+                         * (1 + leaf_contract.MAX_BUNDLE_REPAIR_TURNS))
+        route = self.c.classify_failure(self.refs, "generate", [outcome])
+        self.assertEqual(route.action, "fail_closed")
+        self.assertTrue(route.reason.startswith(wc.DISPUTE_DECISION_FAILED + ": "), route)
+        self.assert_no_decision()
+
+    def test_an_unoffered_dispute_does_not_persist_into_the_failed_test_repair(self) -> None:
+        def initial(c, tree, kwargs):
+            _write_bundle(tree)
+            self.dispute()(c, tree, kwargs)
+
+        outcome = self.run_repair([_writes_bundle], initial=initial)
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.steps(), [("generate", "generate")] * 2)
+        self.assertEqual(self.requests()[0]["workshop_lineage_id"],
+                         self.requests()[1]["workshop_lineage_id"])
+        self.assert_no_decision()
+
+    def test_a_repeated_dispute_reads_its_record_before_the_next_bundle_passes(self) -> None:
+        outcome = self.run_repair([self.dispute(), self.decision("test_correct"),
+                                   self.dispute(), _writes_bundle])
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.steps().count(("test_contract", "dispute")), 1)
+        self.assertEqual(self.steps().count(("generate", "generate")), 4)
+        rows = [a["dispute"] for a in self.bundle_meta()["per_attempt"] if a.get("dispute")]
+        self.assertEqual([(r["outcome"], r["tests"][0]["recorded"]) for r in rows],
+                         [("test_correct", False), ("test_correct", True)])
+        self.assertEqual(len(list((self.repo / "workspace/disputes").glob("*/*/decision.json"))), 1)
+
+    def test_an_ambiguous_clause_stops_generation_after_the_decider(self) -> None:
+        outcome = self.run_repair([self.dispute(), self.decision("spec_ambiguous")])
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(self.steps()[-1], ("test_contract", "dispute"))
+        route = self.c.classify_failure(self.refs, "generate", [outcome])
+        self.assertEqual(route.action, "fail_closed")
+        self.assertTrue(route.reason.startswith(wc.DISPUTE_SPEC_AMBIGUOUS + ": test(s) c1: "), route)
+
+    def test_a_defective_bundle_repair_is_not_offered_the_failed_test_dispute(self) -> None:
+        def broken(c, tree, kwargs):
+            _write_bundle(tree, manifest="not a bundle")
+
+        def unoffered(c, tree, kwargs):
+            self.dispute()(c, tree, kwargs)
+            _write_bundle(tree)
+
+        outcome = self.run_repair([broken, unoffered])
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.steps(), [("generate", "generate")] * 3)
+        self.assertEqual([r["repair_reason"] for r in self.requests()[1:]],
+                         [ort.FAILED_TEST_REPAIR_REASON, "pure_bundle_repair"])
+        prompt = ort.render_launch_prompt_text(ort.prepare_launch_request_payload(self.requests()[-1]))
+        self.assertNotIn("dispute.yaml", prompt)
+        self.assert_no_decision()
+
+    def test_a_review_finding_repair_ignores_a_dispute_written_beside_the_bundle(self) -> None:
+        def unoffered(c, tree, kwargs):
+            self.dispute()(c, tree, kwargs)
+            _write_bundle(tree)
+
+        outcome = self.run_repair([unoffered], reason="source_review_verify_minor")
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.steps(), [("generate", "generate")] * 2)
+        for request in self.requests():
+            prompt = ort.render_launch_prompt_text(ort.prepare_launch_request_payload(request))
+            self.assertNotIn("dispute.yaml", prompt)
+        self.assert_no_decision()
+
+
 class HappyPathTests(_Base):
     def test_a_tree_holding_a_clean_bundle_passes_and_is_written(
             self) -> None:

@@ -807,6 +807,22 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertNotIn("warm_resume", req)
         self.assertEqual(req["repair_findings"], self._expected_fold())
 
+    def test_a_revision_that_drops_a_refused_finding_records_a_failed_review(self) -> None:
+        finding = TestedFindingContractTests._FINDING
+        verdict = _verdict("pass")
+        # Exercise both real verify turns. Only the test reviewer's refusal is scripted.
+        with mock.patch.object(wc.Conductor, "_confirm_review_tests",
+                               return_value=wc.Conductor._ReviewTestsGate(refused="bad test")) as confirm:
+            c, refs, outcome = self._run([_envelope({**verdict, "tested_findings": [finding]}),
+                                         _envelope(verdict)])
+        confirm.assert_called_once()
+        self.assertEqual((outcome.status, _spawned(c)), ("fail", 2))
+        review = json.loads((c.repo_root / refs.review_ref / "review_meta.json").read_text())
+        self.assertEqual(review["issue_severity"], "minor")
+        self.assertIn(finding["summary"], review["last_fail_reason"])
+        metas = (c.repo_root / "workspace" / "ir").rglob("ir_meta.json")
+        self.assertFalse(any(json.loads(p.read_text()).get("revision_of") for p in metas))
+
     def test_bounded_repair_recovers_on_second_turn(self) -> None:
         bad = {"verification_status": "pass"}  # schema violation (missing keys)
         c, refs, oc = self._run([_envelope(bad), _envelope(_verdict("pass"))])

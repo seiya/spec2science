@@ -2016,6 +2016,25 @@ class RepairDemandTest(unittest.TestCase):
             "record": f"{self.refs.pipeline_ref}/runs/run_20260101_001",
             "feedback_sha256": hashlib.sha256(b"notice of run 1").hexdigest()})
 
+    def test_validate_reruns_a_newer_failed_record_of_the_certified_pair(self) -> None:
+        # An older pass remains certified. Validate must reach its normal execution
+        # checks until the newest trial of this source and contract passes.
+        certs = {"generate": self.cert, "validate": {"certified": True, "run_id": "old_pass"}}
+        self._run(1, "pass")
+        self._run(2, "physics_fail")
+        with patch.object(self.c, "check_phase_certified",
+                          side_effect=lambda node, phase, **kw: certs[phase]), \
+             patch.object(self.c, "_judge_pre_spawn_dag_block", return_value="dependency missing"), \
+             patch.object(self.c, "emit", wraps=self.c.emit) as emit:
+            outcome = self.c.run_phase(self.refs, "validate")
+            emit.assert_any_call("phase_failed_record_rerun", node_key=self.refs.node_key,
+                                 phase="validate",
+                                 record=f"{self.refs.pipeline_ref}/runs/run_20260101_002")
+            self.assertFalse(outcome.skipped)
+            self.assertEqual(outcome.decision.reason, "validate_pre_judge_dag_incomplete")
+            self._run(3, "pass")
+            self.assertTrue(self.c.run_phase(self.refs, "validate").skipped)
+
     def test_a_record_of_another_pair_is_ignored(self) -> None:
         self._run(1, "physics_fail", source=self.OTHER_S)
         self._run(2, "physics_fail", contract=self.OTHER_C)
@@ -3976,6 +3995,10 @@ class ConductRoutingTest(unittest.TestCase):
              "sandbox_enforcement_violation"),
             (wc.RouteDecision("fail_closed", reason="leaf_transport_error: leaf_exit=1"),
              "leaf_transport_error"),
+            (wc.RouteDecision("fail_closed", reason=f"{wc.DISPUTE_DECISION_FAILED}: no decisions"),
+             "conductor_phase_fail_closed"),
+            (wc.RouteDecision("fail_closed", reason=f"{wc.DISPUTE_SPEC_AMBIGUOUS}: test(s) c1: §3"),
+             "dispute_spec_ambiguous"),
             (directive("bwrap sandbox looked broken"), "conductor_phase_fail_closed"),
             (directive("leaf_transport_error: the producer died"), "conductor_phase_fail_closed"),
             (directive("x_diagnose_sandbox_unavailable"), "conductor_phase_fail_closed"),
@@ -10150,6 +10173,34 @@ class SubstepStatusAndResumeTest(unittest.TestCase):
                 fresh = getattr(refs, name)
                 self.assertNotEqual(fresh, before)
                 self.assertEqual(c.reserve_root.call_args.args[1:3], (phase, fresh))
+
+    def test_a_source_selected_from_another_pipeline_drops_the_prior_stage_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            c = self._real_conductor(root)
+            refs = self._refs()  # The first pipeline has a build and a run.
+            c._write_lineage(refs)
+            first_pipeline = root / refs.pipeline_ref
+            other = first_pipeline.with_name("other_pipeline")
+            other.mkdir()
+            (other / "lineage.json").write_text(json.dumps({
+                "source_id": "other_source", "binary_id": "other_binary", "run_id": "other_run"
+            }), encoding="utf-8")
+            c._adopt_certified_refs(refs, "generate", {
+                "pipeline_ref": other.relative_to(root).as_posix(), "source_id": "other_source"})
+            self.assertTrue(first_pipeline.is_dir())
+            lineage = json.loads((other / "lineage.json").read_text(encoding="utf-8"))
+            self.assertEqual(lineage["source_id"], "other_source")
+            self.assertIsNone(lineage["binary_id"])
+            self.assertIsNone(lineage["run_id"])
+            # The reservation resolves the adopted source, and neither other contract's
+            # binary or validation can be revoked by this run.
+            self.assertEqual(wc_runtime._revocable_stage_meta_path(
+                root, "o", node_key=refs.node_key, step="generate"),
+                other / "source/other_source/source_meta.json")
+            for phase in ("build", "validate"):
+                self.assertIsNone(wc_runtime._revocable_stage_meta_path(
+                    root, "o", node_key=refs.node_key, step=phase))
 
     def test_a_certification_of_another_run_is_adopted_by_its_ids(self) -> None:
         """The interface and the IR another orchestration certified are what this run goes on
