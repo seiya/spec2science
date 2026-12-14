@@ -1338,7 +1338,7 @@ PINNED: dict[str, str] = {
     "leaf-130": "99cbca157ad9d7e85b163d73075658a02d13af0844c71d6cf5ff9c22a2f9ced8",
     # leaf-131 (issue #816, W-5a round 2): a carried item is one finding, under its `carry_id`,
     # and the producer's `carried.yaml` is keyed by it.
-    "leaf-131": "52836b1f1bbca6e6da7f73d959513712a14789f30f6b8d1ac9ed1d506d7c76f3",
+    "leaf-131": "6b8c72ef675ae3ca32de8a5db9a61033cc0f0190eac872c93fe93ce66ba09b0d",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1376,7 +1376,7 @@ PINNED_READER: dict[str, str] = {
     # move, and a bump would re-derive every node's test contract for nothing. The digest at
     # a5a3ac8d:
     "compile-verify-10@a5a3ac8d": "7abc229299d52ee4898b261fd65879e7ed78c7c38220607a80ba137b49fd9d49",
-    "compile-verify-10": "68c6408a1ceb42afa3ed388908c85d2c04382ad5c148ebbfd54a20972485a640",
+    "compile-verify-10": "68a546cda840199b4c50f66023f1bdd26d376c518e7faf14ec6cc42c90da1f88",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",

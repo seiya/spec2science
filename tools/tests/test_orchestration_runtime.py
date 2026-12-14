@@ -18799,11 +18799,13 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # 52951.
         # Raised (issue #816 W-5a): the carried tests — the main file's §1-1 bullet (16318) and
         # the reviewer's V10 with its rubric bullet (24575), measured with `wc -c`; ceilings
-        # the measured size plus about 300 bytes.
-        "docs/workflow/phases/phase_01_test_contract.md": 16650,
+        # the measured size plus about 300 bytes. Review round 2: one item per finding, a
+        # retired test leaves the IR, a correction takes precedence over its finding: the main
+        # file is 16785, the reviewer's part 24898.
+        "docs/workflow/phases/phase_01_test_contract.md": 17100,
         "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 53250,
         "docs/workflow/phases/phase_01_test_contract_gates.md": 19400,
-        "docs/workflow/phases/phase_01_test_contract_verify.md": 24900,
+        "docs/workflow/phases/phase_01_test_contract_verify.md": 25200,
     }
 
     def test_child_context_docs_within_budget(self) -> None:
