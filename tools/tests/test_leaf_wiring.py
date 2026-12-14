@@ -1671,8 +1671,10 @@ class PureRenderTests(unittest.TestCase):
         # that can name it says "whose review takes the IR as a reference". READ: same.
         # (W-4a): the review's `fail` revokes nothing, its record asks for the repair a resume
         # runs, per grade as before. READ: still routing; nothing assigned.
+        # (W-5a): a V10 `major` over a carried test's retirement is destination (i), with the
+        # spec edits that repair it. READ: routing of a value the rubric chose; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #eff29e47d11c"),
+         " #4e81b9300da9"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
