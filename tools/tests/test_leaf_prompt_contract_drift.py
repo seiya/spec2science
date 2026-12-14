@@ -1338,7 +1338,7 @@ PINNED: dict[str, str] = {
     "leaf-130": "99cbca157ad9d7e85b163d73075658a02d13af0844c71d6cf5ff9c22a2f9ced8",
     # leaf-131 (issue #816, W-5a round 2): a carried item is one finding, under its `carry_id`,
     # and the producer's `carried.yaml` is keyed by it.
-    "leaf-131": "b7dfe2621b7b46a3b70f8b070dc612d6e47a9c87125f2fbc30f6416cd7f564e7",
+    "leaf-131": "de3ce169b97aec33b24d46102db1cc17673cad624903c090dfd1ed967a38888f",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
