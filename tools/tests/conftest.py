@@ -189,6 +189,50 @@ def pytest_cmdline_main(config) -> None:
         option.dist = "worksteal"
 
 
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node) -> None:
+    # xdist resets the worker's own dist option to "no".
+    node.workerinput["suite_dist"] = node.config.option.dist
+
+
+def pytest_collection_modifyitems(config, items) -> None:
+    """Spread scripted workflow runs across worksteal's contiguous initial queues.
+
+    At 76d91ef5 with 12 workers, the 63 workflow cases accounted for 3,543 of
+    4,926 aggregate test seconds. Pytest collects them together in one module.
+    """
+    if getattr(config, "workerinput", {}).get("suite_dist") != "worksteal":
+        return
+    workflows = []
+    other = []
+    for item in items:
+        if item.get_closest_marker("workflow_e2e"):
+            workflows.append(item)
+        else:
+            other.append(item)
+    if not workflows or not other:
+        return
+    # Keep the ordinary tests in collection order. Even spacing also distributes
+    # the workflow cases when a worker steals half of another worker's queue.
+    ordered = []
+    for i, item in enumerate(workflows):
+        ordered.append(item)
+        start = i * len(other) // len(workflows)
+        end = (i + 1) * len(other) // len(workflows)
+        ordered.extend(other[start:end])
+    # Only one worker needs to prepare the shared component workspace. Start the
+    # independent cold chains on other workers while it is being certified.
+    count = config.workerinput["workercount"]
+    cold = [item for item in workflows
+            if item.get_closest_marker("workflow_e2e").kwargs.get("independent_setup")]
+    start = 0
+    for worker, cold_item in enumerate(cold[:count - 1]):
+        start += (len(ordered) - start) // (count - worker)
+        at = ordered.index(cold_item)
+        ordered[start], ordered[at] = ordered[at], ordered[start]
+    items[:] = ordered
+
+
 def pytest_configure(config) -> None:
     """Remove the operator's per-run knobs before anything is collected.
 

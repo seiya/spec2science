@@ -127,6 +127,7 @@ class CiEnvTests(unittest.TestCase):
             self.assertNotIn(key, self.env)
         self.assertEqual(self.env["LANG"], "C.UTF-8")
         self.assertEqual(self.env["OMPI_MCA_rmaps_base_oversubscribe"], "1")
+        self.assertEqual(self.env["OPENBLAS_NUM_THREADS"], "1")
 
     def test_path_hides_and_keeps(self) -> None:
         self.assertIsNone(shutil.which("claude", path=self.env["PATH"]))

@@ -129,22 +129,29 @@ They are the sample Project's, under `sample/spec/`. `sample/spec/registry/spec_
 
 ## Tests
 
-From the framework checkout's root. Full suite (the default):
+From the framework checkout, run the full suite in parallel with pytest-xdist.
+The examples use 12 workers. Adjust the count to the cores available for the run.
 
 ```bash
-python3 -m pytest tools/tests/ -q
+python3 -m pytest tools/tests/ -q -n 12
 ```
 
-Fast local loop, deselecting the wall-clock-bound `slow` tests:
+For local feedback between edits, omit the scripted end-to-end workflow runs and the
+wall-clock deadline tests.
 
 ```bash
-python3 -m pytest tools/tests/ -q -m "not slow"
+python3 -m pytest tools/tests/ -q -n 12 -m "not workflow_e2e and not slow"
 ```
 
-`pytest.ini` registers the `slow` marker, sets `-p no:randomly`, and points `testpaths` at
-`tools/tests` so a bare `pytest` at the repository root runs the suite. The marker is
-opt-out because nothing else runs the full set: deselecting it by default would leave the
-leaf deadline / abandon / teardown guards executed by nobody.
+When editing the workflow, run the relevant end-to-end scenario directly. For example,
+this test exercises the sample component and its harness from Compile through Validate.
+
+```bash
+python3 -m pytest -q tools/tests/test_fake_leaf.py::FakeLeafTests::test_compile_to_validate
+```
+
+Both groups run by default and in CI. A bare `pytest` runs the full suite serially.
+`pytest.ini` sets `testpaths` to `tools/tests` and disables the `randomly` plugin.
 
 The review instrument under `.claude/skills/` — `spec2science-review-loop/scripts/mutation_check.py` —
 carries its tests beside it in `scripts/tests/`. Its skill states the command that runs them

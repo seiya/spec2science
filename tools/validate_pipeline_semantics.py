@@ -7,15 +7,12 @@ import argparse
 import hashlib
 import json
 import math
-import copy
 import re
 import shutil
 import subprocess
 import tempfile
-import threading
 
 import yaml
-from collections import OrderedDict
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -31,6 +28,7 @@ try:
     # The neutral seam to whichever language backend host-renders a node's runner glue. Imported
     # for its dispatch functions only — the renderer itself is never named here.
     from tools import host_render
+    from tools.yaml_cache import cached_safe_load
     # The launch seam, for the launch prefix a target's binary runs under (issue #307).
     from tools import host_execution
     from tools import capture_store
@@ -64,6 +62,7 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     # The neutral seam to whichever language backend host-renders a node's runner glue. Imported
     # for its dispatch functions only — the renderer itself is never named here.
     from tools import host_render
+    from tools.yaml_cache import cached_safe_load
     # The launch seam, for the launch prefix a target's binary runs under (issue #307).
     from tools import host_execution
     from tools import capture_store
@@ -2286,40 +2285,10 @@ def _read_yaml(path: Path) -> Any:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise yaml.YAMLError(f"{path}: not valid UTF-8 ({exc})") from exc
-    key = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    with _PARSED_YAML_LOCK:
-        cached = _PARSED_YAML.get(key, _PARSED_YAML_MISS)
-        if cached is not _PARSED_YAML_MISS:
-            _PARSED_YAML.move_to_end(key)
-    if cached is not _PARSED_YAML_MISS:
-        try:
-            return copy.deepcopy(cached)
-        except RecursionError:
-            pass   # too deep to copy here: parse afresh, as an uncached read would
     try:
-        data = yaml.safe_load(text)
+        return cached_safe_load(text)
     except RecursionError as exc:
         raise yaml.YAMLError(f"{path}: structure too deeply nested to parse") from exc
-    try:
-        stored = copy.deepcopy(data)
-    except RecursionError:
-        return data   # too deep to copy: returned as parsed, not stored
-    with _PARSED_YAML_LOCK:
-        _PARSED_YAML[key] = stored
-        _PARSED_YAML.move_to_end(key)
-        while len(_PARSED_YAML) > _PARSED_YAML_ENTRIES:
-            _PARSED_YAML.popitem(last=False)
-    return data
-
-
-#: `_read_yaml`'s parses, by text digest, least recently read first. A handful of entries: one
-#: validation reads one IR and the few documents beside it, and a long-lived conductor process
-#: must not hold every IR it ever validated. The lock: the workshop wrapper serves a leaf's
-#: operations on threads of the conductor's process, so two reads can meet here.
-_PARSED_YAML: "OrderedDict[str, Any]" = OrderedDict()
-_PARSED_YAML_ENTRIES = 8
-_PARSED_YAML_LOCK = threading.Lock()
-_PARSED_YAML_MISS = object()   # a document may parse to None, which is a hit like any other
 
 
 def _ir_document_for_execution(

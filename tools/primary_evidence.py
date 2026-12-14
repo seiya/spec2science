@@ -1385,7 +1385,14 @@ def _load_capture(captures: _Captures, group: str, case_id: str, step: int | Non
 
 def _contains_non_number(value: Any) -> bool:
     if isinstance(value, list):
-        return any(_contains_non_number(v) for v in value)
+        # Captures consist mostly of lists of plain JSON numbers. Walk their
+        # elements here so each scalar costs neither recursion nor a generator yield.
+        for element in value:
+            if type(element) is float or type(element) is int:
+                continue
+            if _contains_non_number(element):
+                return True
+        return False
     return not _is_number(value)
 
 

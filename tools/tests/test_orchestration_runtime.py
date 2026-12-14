@@ -25503,8 +25503,8 @@ class CrossTargetAgreementTests(unittest.TestCase):
             return contextlib.nullcontext()
 
         def ir_unreadable(a: dict, b: dict) -> Any:
-            return mock.patch.object(ort, "yaml", mock.Mock(
-                safe_load=mock.Mock(side_effect=RuntimeError("PyYAML missing"))))
+            (self.repo / a["ir_ref"] / "spec.ir.yaml").write_text("[", encoding="utf-8")
+            return contextlib.nullcontext()
 
         def evaluator_raises(a: dict, b: dict) -> Any:
             return mock.patch("tools.primary_evidence.evaluate_primary_predicates",
@@ -25518,7 +25518,7 @@ class CrossTargetAgreementTests(unittest.TestCase):
                  "rectangular numeric array"),
                 ("own captures removed", own_captures_removed,
                  "structural:cross_target_state_agreement: capture file a.json is absent"),
-                ("the IR does not read", ir_unreadable, "PyYAML missing"),
+                ("the IR does not read", ir_unreadable, "ParserError"),
                 ("the evaluator raises", evaluator_raises, "ZeroDivisionError"))
         for label, breaker, cause in rows:
             with self.subTest(label):

@@ -17,8 +17,8 @@ What this script reproduces:
 * PYTHONPATH carries the user site-packages: under an empty HOME the interpreter no longer finds
   packages installed with `pip install --user`, pytest among them.
 * Every `CLAUDE*` and `CODEX*` variable an agent session sets, and `PYTEST_ADDOPTS` /
-  `PYTEST_PLUGINS`, are removed; `OMPI_MCA_rmaps_base_oversubscribe=1` is set, as CI's suite
-  step sets it.
+  `PYTEST_PLUGINS`, are removed. The MPI oversubscription and OpenBLAS thread settings match
+  CI's suite step.
 * CI's guard: a pristine collection (`-o addopts=`, nothing selecting) is counted first, and
   the run fails unless the report holds exactly that many `<testcase>` elements and none of them
   carries a `<failure>` or `<error>` — so a subset selected by `pytest.ini`'s `addopts`, a
@@ -62,7 +62,7 @@ from pathlib import Path
 DROPPED_VARIABLES = ("PYTEST_ADDOPTS", "PYTEST_PLUGINS")
 DROPPED_PREFIXES = ("CLAUDE", "CODEX")
 #: set as `.github/workflows/tests.yml`'s suite step sets them
-CI_VARIABLES = {"OMPI_MCA_rmaps_base_oversubscribe": "1"}
+CI_VARIABLES = {"OMPI_MCA_rmaps_base_oversubscribe": "1", "OPENBLAS_NUM_THREADS": "1"}
 
 
 def hidden_executables() -> set[str]:
