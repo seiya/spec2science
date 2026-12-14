@@ -9784,9 +9784,13 @@ class Conductor:
         """The four `FINDING_FIELDS` of the review finding that put the `review` test `test_id`
         in the contract at `ir_ref` (`_review_provenance`), or a list of them, in record order,
         when a base kept the test for several carried findings: a dispute of the test is
-        decided against every finding it covers, and each is in the decision's key. One finding
-        stays a mapping, so a dispute key of a test with one finding does not move. None when
-        none is recorded."""
+        decided against every finding it covers, and each is in the decision's key. A test with
+        one recorded finding stays a mapping, as before W-5a. The key of a test with several
+        moved with W-5a: a carried test kept for several findings, and a revision test that two
+        findings of one verdict share (`review_tests[]` holds one entry per finding; the key
+        held the first alone). It moves exactly where the decider's input changed, so no
+        decision taken over one finding is found again for the list. None when none is
+        recorded."""
         from tools.leaf_contract import FINDING_FIELDS
         findings = [{k: r.get(k) for k in FINDING_FIELDS}
                     for r in self._review_provenance(refs, ir_ref, test_id)]
