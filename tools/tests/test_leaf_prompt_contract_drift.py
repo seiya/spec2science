@@ -1342,7 +1342,7 @@ PINNED: dict[str, str] = {
     # exactly the kept ones; a correction takes precedence over its finding (producer and
     # reviewer); the dispute decider may be shown a list of findings; a kept test takes the
     # clause of a finding it covers; the carried tests have no `compile_fail` input name.
-    "leaf-131": "de3ce169b97aec33b24d46102db1cc17673cad624903c090dfd1ed967a38888f",
+    "leaf-131": "1ca36bb3d361f5453ead0ff077434502ad2936d5c32a5dab8f047b15e223b228",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
