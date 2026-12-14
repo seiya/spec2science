@@ -230,6 +230,20 @@ class CarriedSetTests(_Workspace):
         record = self.root / "workspace/disputes" / _SAFE / "k1" / "decision.json"
         self.assertEqual(json.loads(record.read_text())["decision"], "translation_error")
 
+    def test_a_translation_error_over_a_contract_the_previous_one_revises_counts(self) -> None:
+        """Round 2 B1: another target's review published R2 over R1 after a dispute decided
+        the test over R1; the previous contract is R2, and the correction still comes."""
+        io = _CONTRACT["io_contract"]
+        self.contract("a_20261214_001", _STAMPED, {
+            **_CONTRACT, "io_contract": {**io, "tests": [io["tests"][0]]}})
+        self.contract("a_20261214_002", {**_STAMPED, "revision_of": "a_20261214_001",
+                                         "review_tests": [_REVIEW]})
+        self.contract("a_20261214_003", {**_STAMPED, "revision_of": "a_20261214_002",
+                                         "review_tests": []})
+        self.decide("k1", "a_20261214_002", "translation_error")
+        (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
+        self.assertEqual(item["correction"]["decision"], "translation_error")
+
     def test_no_correction_from_another_decision_contract_or_test(self) -> None:
         self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
         self.decide("k1", "a_20261214_001", "test_correct")

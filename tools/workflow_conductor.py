@@ -9890,15 +9890,24 @@ class Conductor:
         io = contract.get("io_contract") or {}
         ids = [t.get("test_id") for t in io.get("tests") or []
                if isinstance(t, dict) and t.get("origin") == "review"]
-        # The dispute records decided over the previous contract, in its node's directory: a
-        # record's key digests the specification it was decided under, which a version bump
-        # or an edit moves, so the record is found by the contract it names.
+        # The dispute records decided over the previous contract or a contract it revises, in
+        # its node's directory: a record's key digests the specification it was decided under,
+        # which a version bump or an edit moves, so the record is found by the contract it
+        # names. A revision only adds tests, so a test an ancestor was decided over is the
+        # same test in the previous contract.
+        chain: set[str] = set()
+        ref: str | None = previous
+        while ref and ref not in chain:
+            chain.add(ref)
+            parent = (_read_json(self.repo_root / ref / "ir_meta.json") or {}).get("revision_of")
+            ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
+                   if isinstance(parent, str) and parent else None)
         corrections: dict[str, dict[str, Any]] = {}
         disputes = self.repo_root / "workspace" / "disputes" / previous.split("/")[2]
         for record_path in (sorted(disputes.glob("*/decision.json"))
                             if disputes.is_dir() else []):
             decision = _read_json(record_path)
-            if (isinstance(decision, dict) and decision.get("ir_ref") == previous
+            if (isinstance(decision, dict) and decision.get("ir_ref") in chain
                     and decision.get("decision") == "translation_error"):
                 corrections.setdefault(str(decision.get("test_id")), {
                     k: decision.get(k) for k in ("decision", "clause", "reason")})
