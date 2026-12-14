@@ -175,14 +175,31 @@ class CarriedSetTests(_Workspace):
 
     def test_a_base_passes_on_what_it_carried(self) -> None:
         """A base that carried a test forward is the record of the finding for the test it kept
-        it as; carried again, the test keeps that finding."""
+        it as; carried again, the test keeps that finding, under the id it was carried as (the
+        id that names the finding), with the test as it is now."""
         self.contract("a_20261214_001", {**_STAMPED, "verification_status": "revoked",
                                          "carried_from": "a_20261214_000",
                                          "carried": [{**_REVIEW, "test_id": "review_old",
                                                       "kept": "review_r"}]})
         (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
         self.assertEqual((item["test_id"], item["finding"], item["review_ref"]),
-                         ("review_r", _FINDING, "review/r1"))
+                         ("review_old", _FINDING, "review/r1"))
+        self.assertEqual(item["test"]["test_id"], "review_r")
+
+    def test_a_test_kept_for_two_carried_tests_carries_both_findings(self) -> None:
+        """Round 1 U2: merging two findings into one test is legitimate, and the next base is
+        handed both, each under the id it was carried as."""
+        other = {**_FINDING, "predicted_observation": "S_3 = 0"}
+        self.contract("a_20261214_001", {
+            **_STAMPED, "carried_from": "a_20261214_000",
+            "carried": [{**_REVIEW, "test_id": "review_a", "kept": "review_r"},
+                        {**other, "test_id": "review_b", "review_ref": "review/r2",
+                         "source": "s2", "kept": "review_r"}]})
+        items = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
+        self.assertEqual([(i["test_id"], i["finding"], i["review_ref"]) for i in items],
+                         [("review_a", _FINDING, "review/r1"),
+                          ("review_b", other, "review/r2")])
+        self.assertEqual({i["test"]["test_id"] for i in items}, {"review_r"})
 
     def test_a_translation_error_over_the_contract_is_its_correction(self) -> None:
         """Found by the contract the record names, not by its key, which digests the

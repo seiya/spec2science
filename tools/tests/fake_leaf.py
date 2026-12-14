@@ -204,16 +204,21 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
 
 def _keep_carried(contract: str, seed: Path, exprs: dict[str, str]) -> dict[str, str]:
     """`spec.ir.yaml` with every test `seed` carries added as it was (a predicate of a test and
-    quantity `exprs` names taking that `expr`), and `carried.yaml` keeping each under its own
-    id."""
+    quantity `exprs` names taking that `expr`), and `carried.yaml` keeping each as its test's
+    own id; two carried tests with one test (a test kept for two findings) add it once."""
     import yaml
     ir = yaml.safe_load(contract)
     carried = yaml.safe_load(seed.read_text(encoding="utf-8"))["tests"]
     cases = ir.setdefault("case", {}).setdefault("test_case_set", [])
     io = ir.setdefault("io_contract", {})
+    added: set[str] = set()
     for item in carried:
+        test_id = item["test"]["test_id"]
+        if test_id in added:
+            continue
+        added.add(test_id)
         io.setdefault("tests", []).append(item["test"])
-        own = exprs.get(item["test_id"]) or {}
+        own = exprs.get(test_id) or {}
         for predicate in item["predicates"]:
             io.setdefault("predicates", []).append(
                 {**predicate, **({"expr": own[predicate["quantity"]]}
@@ -221,7 +226,7 @@ def _keep_carried(contract: str, seed: Path, exprs: dict[str, str]) -> dict[str,
         cases.extend(c for c in item["cases"]
                      if c["case_id"] not in {k.get("case_id") for k in cases})
     return {"spec.ir.yaml": yaml.safe_dump(ir, sort_keys=False, allow_unicode=True),
-            "carried.yaml": yaml.safe_dump({item["test_id"]: {"kept": item["test_id"]}
+            "carried.yaml": yaml.safe_dump({item["test_id"]: {"kept": item["test"]["test_id"]}
                                             for item in carried})}
 
 

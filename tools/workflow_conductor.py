@@ -9747,38 +9747,40 @@ class Conductor:
         return record, trial, verdict
 
     def _review_provenance(self, refs: NodeRefs, ir_ref: str,
-                           test_id: str) -> dict[str, Any] | None:
-        """The record of the review finding that put the `review` test `test_id` in the
+                           test_id: str) -> list[dict[str, Any]]:
+        """The records of the review findings behind the `review` test `test_id` of the
         contract at `ir_ref`: the `review_tests[]` entry of the revision that added it, found
         by walking `revision_of` back (a revision's `review_tests[]` names only its own
-        additions, issue #816 W-3), or the `carried[]` entry of the base that carried it
-        forward under that id (`kept`, issue #816 W-5a), which holds the finding's fields and
-        provenance as the revision that first added it recorded them. None when no contract of
+        additions, issue #816 W-3), or the `carried[]` entries of the base that carried tests
+        forward as it (`kept`, issue #816 W-5a), each holding a finding's fields and provenance
+        as the revision that first added it recorded them. More than one when the base's author
+        kept two carried tests as one, which covers both findings. Empty when no contract of
         the chain names it."""
         seen: set[str] = set()
         ref: str | None = ir_ref
         while ref and ref not in seen:
             seen.add(ref)
             meta = _read_json(self.repo_root / ref / "ir_meta.json") or {}
-            for added in meta.get("review_tests") or []:
-                if isinstance(added, dict) and added.get("test_id") == test_id:
-                    return added
-            for carried in meta.get("carried") or []:
-                if isinstance(carried, dict) and carried.get("kept") == test_id:
-                    return carried
+            records = [r for r in meta.get("review_tests") or []
+                       if isinstance(r, dict) and r.get("test_id") == test_id]
+            records += [r for r in meta.get("carried") or []
+                        if isinstance(r, dict) and r.get("kept") == test_id]
+            if records:
+                return records
             parent = meta.get("revision_of")
             # A revision lives beside its base, in the node directory of its version.
             ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
                    if isinstance(parent, str) and parent else None)
-        return None
+        return []
 
     def _review_finding(self, refs: NodeRefs, ir_ref: str,
                         test_id: str) -> dict[str, Any] | None:
         """The four `FINDING_FIELDS` of the review finding that put the `review` test `test_id`
-        in the contract at `ir_ref` (`_review_provenance`); None when none is recorded."""
+        in the contract at `ir_ref` (`_review_provenance`; the first, for a test kept for two);
+        None when none is recorded."""
         from tools.leaf_contract import FINDING_FIELDS
-        record = self._review_provenance(refs, ir_ref, test_id)
-        return None if record is None else {k: record.get(k) for k in FINDING_FIELDS}
+        records = self._review_provenance(refs, ir_ref, test_id)
+        return {k: records[0].get(k) for k in FINDING_FIELDS} if records else None
 
     @staticmethod
     def _test_body(contract: Any, test_id: str,
@@ -9896,15 +9898,17 @@ class Conductor:
         items: list[dict[str, Any]] = []
         for test_id in dict.fromkeys(i for i in ids if isinstance(i, str)):
             tests, predicates, cases = Conductor._test_body(contract, test_id)
-            record = self._review_provenance(refs, previous, test_id) or {}
-            item: dict[str, Any] = {
-                "test_id": test_id,
-                "finding": {k: record.get(k) for k in FINDING_FIELDS},
-                "test": tests[0], "predicates": predicates, "cases": cases,
-                "review_ref": record.get("review_ref"), "source": record.get("source")}
-            if test_id in corrections:
-                item["correction"] = corrections[test_id]
-            items.append(item)
+            # One item per finding: a test kept for two carried tests is carried as both, under
+            # the ids they were carried as, so neither finding is lost to the next base.
+            for record in self._review_provenance(refs, previous, test_id) or [{}]:
+                item: dict[str, Any] = {
+                    "test_id": record.get("test_id") or test_id,
+                    "finding": {k: record.get(k) for k in FINDING_FIELDS},
+                    "test": tests[0], "predicates": predicates, "cases": cases,
+                    "review_ref": record.get("review_ref"), "source": record.get("source")}
+                if test_id in corrections:
+                    item["correction"] = corrections[test_id]
+                items.append(item)
         if not items:
             return None
         carried = {"carried_from": previous.rsplit("/", 1)[-1], "tests": items}
