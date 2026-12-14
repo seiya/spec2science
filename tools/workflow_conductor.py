@@ -9774,13 +9774,17 @@ class Conductor:
         return []
 
     def _review_finding(self, refs: NodeRefs, ir_ref: str,
-                        test_id: str) -> dict[str, Any] | None:
+                        test_id: str) -> dict[str, Any] | list[dict[str, Any]] | None:
         """The four `FINDING_FIELDS` of the review finding that put the `review` test `test_id`
-        in the contract at `ir_ref` (`_review_provenance`; the first, for a test kept for two);
-        None when none is recorded."""
+        in the contract at `ir_ref` (`_review_provenance`), or a list of them, in record order,
+        when a base kept the test for several carried findings: a dispute of the test is
+        decided against every finding it covers, and each is in the decision's key. One finding
+        stays a mapping, so a dispute key of a test with one finding does not move. None when
+        none is recorded."""
         from tools.leaf_contract import FINDING_FIELDS
-        records = self._review_provenance(refs, ir_ref, test_id)
-        return {k: records[0].get(k) for k in FINDING_FIELDS} if records else None
+        findings = [{k: r.get(k) for k in FINDING_FIELDS}
+                    for r in self._review_provenance(refs, ir_ref, test_id)]
+        return (findings[0] if len(findings) == 1 else findings) if findings else None
 
     @staticmethod
     def _test_body(contract: Any, test_id: str,

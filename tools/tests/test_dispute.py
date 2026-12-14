@@ -213,6 +213,46 @@ class DisputeKeyTests(unittest.TestCase):
                                 key(finding))
 
 
+class MergedFindingsKeyTests(unittest.TestCase):
+    """Issue #816 W-5a round 2 (A3): a test a base kept for two carried findings is disputed
+    against both, and both are in the key; a test with one finding keeps the key it had."""
+
+    def test_every_finding_of_a_merged_test_is_shown_and_keyed(self) -> None:
+        finding = {"clause": "§3", "input_condition": "f > 0", "affected_output": "S",
+                   "predicted_observation": "S_3 = +f hu"}
+        other = {**finding, "predicted_observation": "S_3 = 0"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ir = root / "workspace/ir/x/c"
+            ir.mkdir(parents=True)
+
+            def finding_of(carried: list) -> object:
+                (ir / "ir_meta.json").write_text(json.dumps({"carried": carried}))
+                stub = SimpleNamespace(repo_root=root)
+                stub._review_provenance = (  # type: ignore[attr-defined]
+                    lambda *a: wc.Conductor._review_provenance(stub, *a))
+                return wc.Conductor._review_finding(
+                    stub, SimpleNamespace(safe="x"), "workspace/ir/x/c", "t1")  # type: ignore[arg-type]
+
+            one = finding_of([{**finding, "kept": "t1"}])
+            two = finding_of([{**finding, "kept": "t1"}, {**other, "kept": "t1"}])
+        self.assertEqual(one, finding)
+        self.assertEqual(two, [finding, other])
+        review = json.loads(json.dumps(DisputeKeyTests.CONTRACT))
+        review["io_contract"]["tests"][0]["origin"] = "review"
+        refs = SimpleNamespace(spec_path="spec/x", interface_ref="workspace/interface/x/i",
+                               safe="x")
+
+        def key(found: object) -> str:
+            stub = SimpleNamespace(repo_root=Path("/nonexistent"),
+                                   _review_finding=lambda *a: found)
+            return wc._dispute_key(wc.Conductor._dispute_item(
+                stub, refs, review, "workspace/ir/x/c", "t1"))  # type: ignore[arg-type]
+
+        self.assertNotEqual(key(two), key(one))
+        self.assertNotEqual(key(two), key([finding, {**other, "clause": "§4"}]))
+
+
 class DisputeRecordTests(unittest.TestCase):
     def test_the_first_decision_finalized_stands(self) -> None:
         """Two runs record a decision for one key: the second finds the first and returns it,
