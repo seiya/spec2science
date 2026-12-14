@@ -28,7 +28,22 @@ harness nodes whose producer does not call `self_test`. `bundles` maps a node to
 of `generate.generate`, one per turn, and `contracts` to the contract files of
 `test_contract.generate`, one per turn (each a file of the node's fixture directory; a turn past
 the list takes `bundle.json` / `contract.yaml`). `die_after` maps a node to `validate_fail` or
-`review_fail`: the driver dies right after the node's run or source review records a failure.
+`review_fail`: the driver dies right after the node's run or source review records a failure,
+or to `dispute_decided`: right after the host records a dispute's decision (issue #816 W-4b).
+`disputes` maps a node to what its generator writes on each repair turn offered the dispute (a
+launch whose prompt names `dispute.yaml`): `null` writes the bundle as on any turn, a list writes
+`dispute.yaml` with those entries as `disputes` (and nothing else, calling no operation), a text
+is written as `dispute.yaml` as it is; a turn past the list writes the bundle.
+`unoffered_disputes` maps a node to the same entries for its generator's turns NOT offered the
+dispute, written as `dispute.yaml` beside the bundle (`null`: none), for the rows that ask
+whether such a turn's `dispute.yaml` is read.
+`dispute_decisions` maps a node to its dispute decider's answers, one per launch: a list of
+decisions, one per disputed test in the order `disputes.json` lists them, or a text written as
+`decisions.json` as it is (a decider with none left decides every test `test_correct`).
+`dies` maps a node to steps (`generate.generate`, `test_contract.dispute`, ...; a step followed
+by ` offered` matches only a launch offered the dispute): the next launch the list's first entry
+matches writes its document as above, then exits 1 with a usage limit reported on stderr
+(`llm_usage_limit`, which no retry answers), and the entry leaves the list.
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -109,7 +124,9 @@ def call(url: str, operation: str) -> dict[str, Any]:
 def reply(step: str, node_key: str, tree: Path, url: str | None,
           reviews: list[str], append: str, self_test: bool = True,
           confirms: list[Any] | None = None, bundles: list[str] | None = None,
-          contracts: list[str] | None = None) -> list[dict[str, Any]]:
+          contracts: list[str] | None = None, disputes: list[Any] | None = None,
+          dispute_decisions: list[Any] | None = None,
+          prompt: str = "", unoffered: list[Any] | None = None) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
     is what is left of the node's scripted source reviews, `confirms` of its test reviewer's
     decisions, `bundles` and `contracts` of its producers' documents, `append` what its model
@@ -121,10 +138,20 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
         name = contracts.pop(0) if contracts else "contract.yaml"
         files = {"spec.ir.yaml": (documents / name).read_text(encoding="utf-8")}
         operations = ("check_ir",)
+    elif (step == "generate.generate" and "dispute.yaml" in prompt and disputes
+          and disputes[0] is not None):
+        entry = disputes.pop(0)
+        files = {"dispute.yaml": entry if isinstance(entry, str)
+                 else json.dumps({"disputes": entry})}
     elif step == "generate.generate":
+        if "dispute.yaml" in prompt and disputes:
+            disputes.pop(0)
         name = bundles.pop(0) if bundles else "bundle.json"
         files = expand_bundle_document(
             json.loads((documents / name).read_text(encoding="utf-8")))
+        extra = (unoffered.pop(0) if unoffered and "dispute.yaml" not in prompt else None)
+        if extra is not None:
+            files["dispute.yaml"] = json.dumps({"disputes": extra})
         (model,) = [name for name in files if Path(name).stem.endswith("_model")]
         files[model] += append
         # The harness shape self-tests; the default shape has three operations (issue #816
@@ -140,6 +167,14 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
             "decisions": [{"finding": proposal["finding"], "decision": decision,
                            "reason": f"scripted {decision}"}
                           for proposal, decision in zip(proposals, script)]})}
+    elif step == "test_contract.dispute":
+        disputed = json.loads((tree / "disputes.json").read_text(encoding="utf-8"))
+        script = (dispute_decisions.pop(0) if dispute_decisions
+                  else ["test_correct"] * len(disputed))
+        files = {"decisions.json": script if isinstance(script, str) else json.dumps({
+            "decisions": [{"test_id": d["test_id"], "decision": decision,
+                           "clause": d["clause"], "reason": f"scripted {decision}"}
+                          for d, decision in zip(disputed, script)]})}
     elif step in ("test_contract.verify", "source_review.verify"):
         files = {"verdict.json": json.dumps({
             "verification_status": "pass", "issue_severity": "none",
@@ -162,6 +197,8 @@ def main(argv: list[str]) -> int:
     confirms: dict[str, list[Any]] = script.get("confirms", {})
     bundles: dict[str, list[str]] = script.get("bundles", {})
     contracts: dict[str, list[str]] = script.get("contracts", {})
+    disputes: dict[str, list[Any]] = script.get("disputes", {})
+    dispute_decisions: dict[str, list[Any]] = script.get("dispute_decisions", {})
     current: dict[str, Any] = {}
     spawn_turn = wc.Conductor._spawn_workshop_turn
 
@@ -183,7 +220,15 @@ def main(argv: list[str]) -> int:
                         current["node"] not in script.get("no_self_test", []),
                         confirms.setdefault(current["node"], []),
                         bundles.setdefault(current["node"], []),
-                        contracts.setdefault(current["node"], []))
+                        contracts.setdefault(current["node"], []),
+                        disputes.setdefault(current["node"], []),
+                        dispute_decisions.setdefault(current["node"], []),
+                        prompt if isinstance(prompt, str) else "",
+                        script.get("unoffered_disputes", {}).setdefault(current["node"], []))
+        if current["step"] == "test_contract.dispute":
+            # The disputed tests the decider was shown, for the rows that ask.
+            print("[fake disputes]", current["node"], json.dumps(json.loads(
+                (current["tree"] / "disputes.json").read_text(encoding="utf-8"))), flush=True)
         print("[fake leaf]", current["node"], current["step"],
               [r.get("ok") for r in results], *(["shell"] if kw.get("shell") else []), flush=True)
         if current["step"] == "generate.generate":
@@ -202,6 +247,13 @@ def main(argv: list[str]) -> int:
         for result in results:
             if not result.get("ok"):
                 print(result, flush=True)
+        dies = script.get("dies", {}).get(current["node"]) or []
+        if dies and dies[0] in (current["step"], f"{current['step']} offered"
+                                if isinstance(prompt, str) and "dispute.yaml" in prompt
+                                else None):
+            dies.pop(0)
+            print("[fake leaf] dies", current["node"], current["step"], flush=True)
+            return wc.ProcResult(1, "", "Claude AI usage limit reached")
         return wc.ProcResult(0, json.dumps({
             "type": "result", "subtype": "success", "is_error": False, "result": "done",
             "session_id": kw.get("session_id"), "usage": {}, "num_turns": 1}), "")
@@ -233,6 +285,18 @@ def main(argv: list[str]) -> int:
                 os._exit(17)
 
         wc.Conductor._write_source_review = write_review_and_die  # type: ignore[method-assign]
+    if "dispute_decided" in die_after.values():
+        # ... or right after the host records a dispute's decision, before it acts on it.
+        record_decision = wc.Conductor._record_dispute_decision
+
+        def record_and_die(self, refs, key, record):  # type: ignore[no-untyped-def]
+            out = record_decision(self, refs, key, record)
+            if die_after.get(refs.node_key) == "dispute_decided":
+                print("[fake leaf] driver dies after a dispute's decision", key, flush=True)
+                os._exit(17)
+            return out
+
+        wc.Conductor._record_dispute_decision = record_and_die  # type: ignore[method-assign]
     if "validate_fail" in die_after.values():
         # ... or right after its run records a test it fails.
         execute = wc.Conductor._execute_inproc

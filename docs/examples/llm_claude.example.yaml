@@ -131,6 +131,14 @@ phases:
         model: sonnet
         effort: medium
         lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
+      # The dispute decider (issue #816 W-4b): launched from inside `generate.generate` when
+      # a repair turn over a failed test disputes the test; reads the specification, tests.md
+      # and the contract, never the source, and writes `decisions.json`.
+      dispute:
+        provider: claude_cli
+        model: opus
+        effort: medium
+        lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
 
   generate:
     substeps:

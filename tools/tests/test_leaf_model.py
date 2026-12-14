@@ -217,7 +217,9 @@ class EveryLlmLaunchIsAWorkshopLeafTests(unittest.TestCase):
                     self.assertEqual(outcome.infra_error[0], "node_has_no_bundle_shape",
                                      msg=f"{provider} {phase}.{substep}")
                     self.assertEqual(c.__dict__.get("dispatch"), None)
-                else:
+                elif (phase, substep) not in wc.NESTED_LEAF_PAIRS:
+                    # The dispute decider (issue #816 W-4b) is launched from inside a
+                    # `generate.generate` repair, never through `run_substep`.
                     self.assertEqual(outcome.status, "pass",
                                      msg=f"{provider} {phase}.{substep}")
 

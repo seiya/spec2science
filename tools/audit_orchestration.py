@@ -710,7 +710,10 @@ def collect_pure_leaf_ab_summary(
     compile_nodes: list[dict[str, Any]] = []
     ir_dirs = _pure_ir_dirs_of(repo_root, orchestration_id)
     for ir_dir in ir_dirs:
-        summary = summarize_pure_leaf_metas(repo_root / ir_dir, "test_contract")
+        # A contract's directory is shared by the orchestrations that select it: its dispute
+        # records are confined to this one's (issue #816 W-4b round 2 V4).
+        summary = summarize_pure_leaf_metas(repo_root / ir_dir, "test_contract",
+                                            orchestration_id=orchestration_id)
         if summary.get("found"):
             compile_nodes.append({**summary, "ir_ref": ir_dir})
     review_nodes: list[dict[str, Any]] = []
@@ -1164,6 +1167,11 @@ def _render_pure_leaf_ab(summary: dict[str, Any] | None, lines: list[str]) -> No
         lines.append(f"### test_contract `{node.get('ir_ref')}`")
         _render_pure_leaf_row("generate", node.get("generate") or {}, lines)
         _render_pure_leaf_row("verify", node.get("verify") or {}, lines)
+        # The dispute decider (issue #816 W-4b) runs only when a generator disputes a test of
+        # this contract: rendered when its record was written, as the test reviewer's is.
+        dispute = node.get("dispute") or {}
+        if isinstance(dispute, dict) and dispute.get("found"):
+            _render_pure_leaf_row("dispute", dispute, lines)
         lines.append("")
     for node in nodes:
         lines.append(f"### generate `{node.get('source_dir')}`")

@@ -2524,10 +2524,10 @@ class PureColdRepairPromptTests(unittest.TestCase):
         context document under a label paragraph, which this row also pinned; a workshop
         template has no document slot — `test_workshop_producer.py` `TemplateTests` — so that
         half went with the pure templates in issue #534 PR-J4-b.)"""
-        # The seven workshop pairs with a repair loop: the two producers (with the harness
-        # shape), the two reviewers (with the harness shape), and the test reviewer (issue #816
-        # W-3).
-        self.assertEqual(len(self._repair_loop_pairs()), 7)
+        # The eight workshop pairs with a repair loop: the two producers (with the harness
+        # shape), the two reviewers (with the harness shape), the test reviewer (issue #816
+        # W-3) and the dispute decider (W-4b).
+        self.assertEqual(len(self._repair_loop_pairs()), 8)
         for step, substep, shape in self._repair_loop_pairs():
             with self.subTest(pair=f"{step}.{substep}{('.' + shape) if shape else ''}"):
                 keys = (ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[(step, substep, shape)]

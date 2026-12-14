@@ -2169,7 +2169,8 @@ class WorkshopCompileProducerTests(unittest.TestCase):
 class WorkshopSpecTests(_Base):
     def test_both_generate_shapes_carry_the_same_workshop_half(self) -> None:
         """The same workshop half but for what issue #816 W-2c split by shape: the harness
-        shape alone outputs `dev_cases.yaml`, the default shape alone reserves `deps/`."""
+        shape alone outputs `dev_cases.yaml`, the default shape alone reserves `deps/` and
+        (W-4b) outputs `dispute.yaml`."""
         from tools.self_test import DEV_CASES_NAME
         default = self.c._leaf_producer_spec("generate", "m3c")
         harness = self.c._leaf_producer_spec("generate", "harness")
@@ -2181,7 +2182,8 @@ class WorkshopSpecTests(_Base):
                 if name not in split:
                     self.assertEqual(getattr(harness, name), getattr(default, name))
                 self.assertIsNotNone(getattr(default, name))
-        self.assertEqual(default.workshop_outputs, (workshop_tree.BUNDLE_MANIFEST_NAME,))
+        self.assertEqual(default.workshop_outputs, (workshop_tree.BUNDLE_MANIFEST_NAME,
+                                                    workshop_tree.DISPUTE_DOCUMENT_NAME))
         self.assertEqual(harness.workshop_outputs,
                          (workshop_tree.BUNDLE_MANIFEST_NAME, DEV_CASES_NAME))
         self.assertEqual(default.workshop_reserved_dirs,

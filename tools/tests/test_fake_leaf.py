@@ -15,6 +15,7 @@ import yaml
 
 from tools import orchestration_runtime as ort
 from tools import workflow_conductor as wc
+from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
 from tools.target_profile import load_target_profile
 from tools.tests import fake_leaf, object_cache
 
@@ -80,6 +81,12 @@ def _tested(*tests: dict, **finding: str) -> str:
             "predicted_observation": "S_3 = +f hu",
             **finding,
             "test": test} for test in tests]})
+
+
+#: The test the sign fixtures fail, and a dispute of it (issue #816 W-4b).
+_DISPUTE_TEST = "l0_pointwise_formula_pass"
+_DISPUTE = [{"test_id": _DISPUTE_TEST, "clause": "controlled_spec.md §3, S_3 = -f hu",
+             "reading": "the hv component of S is -f times hu"}]
 
 
 #: Another finding than `_tested`'s (review round 3): the hu component, on a zero f.
@@ -1138,6 +1145,406 @@ class FakeLeafTests(unittest.TestCase):
         meta = json.loads(self._one(f"interface/{SAFE}/*/interface_meta.json").read_text(
             encoding="utf-8"))
         self.assertEqual(meta["verification_status"], "fail", meta)
+
+    # --- the dispute of a failed test (issue #816 W-4b) ---------------------------------
+
+    def _decisions(self) -> list[dict]:
+        """The dispute decisions recorded for the component, oldest key first."""
+        return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"disputes/{SAFE}/*/decision.json"))]
+
+    def _launches(self, out: str, step: str) -> list[str]:
+        return [line for line in out.splitlines()
+                if line.startswith(f"[fake leaf] {NODE_KEY} {step} ")]
+
+    def test_a_mistranslated_test_is_disputed_and_the_contract_corrected(self) -> None:
+        """Row (a): the contract states the opposite sign, so the correct source fails; its
+        repair disputes the test, the decider finds a translation error, the contract is
+        revoked with the reason and derived again, and the same source is certified over it
+        with no second bundle and no repair chain."""
+        code, leaves, out = self._run(
+            "validate", contracts={NODE_KEY: ["contract_sign.yaml"]},
+            disputes={NODE_KEY: [_DISPUTE]},
+            dispute_decisions={NODE_KEY: [["translation_error"]]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        self.assertEqual(leaves.count("test_contract.generate"), 2)
+        (source,) = self._sources()
+        self.assertNotIn("repair_of", source)
+        self.assertEqual(source["verification_status"], "pass")
+        (decision,) = self._decisions()
+        self.assertEqual((decision["test_id"], decision["decision"]),
+                         (_DISPUTE_TEST, "translation_error"))
+        first, _second = sorted((self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))
+        revoked = json.loads(first.read_text(encoding="utf-8"))
+        self.assertEqual(revoked["verification_status"], "revoked")
+        author = [r for r in self._requests() if r.get("repair_findings")
+                  and "mistranslate" in r["repair_findings"]]
+        self.assertEqual(len(author), 1)
+        self.assertIn(f"- test {_DISPUTE_TEST} (translation_error; clause: ",
+                      author[0]["repair_findings"])
+        self.assertIn("scripted translation_error", author[0]["repair_findings"])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([t["status"] for t in trial], ["fail", "pass"])
+        # The decider's record names the orchestration that launched it (round 2 V4).
+        (record,) = (self.project / "workspace").glob(f"ir/{SAFE}/*/dispute_meta.json")
+        self.assertEqual(json.loads(record.read_text(encoding="utf-8"))["orchestration_id"],
+                         self._status()["orchestration_id"])
+        self.assertEqual({t["source"] for t in trial}, {source["output_hash"]})
+
+    def test_a_test_decided_correct_is_repaired_on_the_same_lineage(self) -> None:
+        """Row (b): the wrong-sign source disputes a correct test; the decider decides it
+        correct, and the same lineage's next turn repairs the source, told the reason."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 3)
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        (decision,) = self._decisions()
+        self.assertEqual(decision["decision"], "test_correct")
+        parent, repaired = self._sources()
+        self.assertEqual(repaired["repair_of"]["source_id"], parent["source_id"])
+        self.assertEqual(self._chain(repaired["source_id"]), 1)
+        (meta,) = [m for m in self._metas("source/*/bundle_meta.json")
+                   if any(a.get("dispute") for a in m.get("per_attempt", []))]
+        self.assertEqual(meta["result"], "pass")
+        self.assertEqual(meta["per_attempt"][0]["dispute"]["outcome"], "test_correct")
+        turn = [r for r in self._requests()
+                if "cannot be disputed again" in (r.get("repair_findings") or "")]
+        self.assertEqual(len(turn), 1)
+        self.assertIn("scripted test_correct", turn[0]["repair_findings"])
+        self.assertIn("[execute fail: verdict]", turn[0]["repair_findings"])
+
+    def test_a_test_decided_correct_cannot_be_disputed_again(self) -> None:
+        """Row (c): the turn after the decision disputes the same test again; its record
+        answers, the decider is not launched again, and the next turn repairs the source."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE, _DISPUTE]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        self.assertEqual(leaves.count("generate.generate"), 4)
+        (meta,) = [m for m in self._metas("source/*/bundle_meta.json")
+                   if any(a.get("dispute") for a in m.get("per_attempt", []))]
+        rows = [a["dispute"] for a in meta["per_attempt"] if a.get("dispute")]
+        self.assertEqual([(r["outcome"], r["tests"][0]["recorded"]) for r in rows],
+                         [("test_correct", False), ("test_correct", True)])
+        self.assertEqual(len(self._decisions()), 1)
+
+    def test_a_decision_recorded_by_another_run_is_reused(self) -> None:
+        """Row (d): the driver dies right after the decision is recorded; a run of another
+        orchestration repairs the same failure, disputes the same test, and reads the decision
+        from its record without launching the decider."""
+        code, _, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]}, die_after={NODE_KEY: "dispute_decided"})
+        self.assertNotEqual(code, 0)
+        self.assertIn("driver dies after a dispute's decision", out)
+        (decision,) = self._decisions()
+        self.assertEqual(decision["decision"], "test_correct")
+        before = {p.name for p in (self.project / "workspace/orchestrations").iterdir()}
+        code, leaves, out = self._run("validate", disputes={NODE_KEY: [_DISPUTE]})
+        self.assertEqual(code, 0, out[-8000:])
+        after = {p.name for p in (self.project / "workspace/orchestrations").iterdir()}
+        self.assertTrue(after - before, "the second run is another orchestration")
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(self._decisions(), [decision])
+
+    def _status(self) -> dict:
+        """The latest orchestration's `orchestration_meta.json`."""
+        return json.loads(max((self.project / "workspace").glob(
+            "orchestrations/*/orchestration_meta.json")).read_text(encoding="utf-8"))
+
+    def test_repair_turns_spent_on_disputes_stop_for_the_operator(self) -> None:
+        """Round 1 (U2, the operator's decision of 2026-12-13): every turn of the repair
+        disputes a test decided correct; when the lineage's repair turns are spent, the run
+        stops `dispute_turns_exhausted` instead of starting another attempt. A `--resume` runs
+        the repair again from the record, and a repaired source is certified."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE] * (1 + MAX_BUNDLE_REPAIR_TURNS)})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self._status()["reason_code"], wc.DISPUTE_TURNS_EXHAUSTED)
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        self.assertEqual(leaves.count("generate.generate"), 2 + MAX_BUNDLE_REPAIR_TURNS)
+        self.assertEqual(leaves[-1], "generate.generate", leaves)
+        self.assertNotIn("write dispute.yaml again", self._status().get("reason_detail") or "")
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 1)
+
+    def test_repair_turns_spent_on_refused_disputes_stop_for_the_operator(self) -> None:
+        """Round 2 V11: every turn writes a dispute the host refuses; the turns run out on
+        refusals, the run stops `dispute_turns_exhausted` without a decider, and the operator's
+        detail does not tell the generator's words ("write dispute.yaml again")."""
+        empty = [{**_DISPUTE[0], "reading": ""}]
+        code, leaves, _ = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [empty] * (1 + MAX_BUNDLE_REPAIR_TURNS)})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self._status()["reason_code"], wc.DISPUTE_TURNS_EXHAUSTED)
+        self.assertNotIn("test_contract.dispute", leaves)
+        (meta,) = [m for m in self._metas("source/*/bundle_meta.json")
+                   if m.get("failure_category") == wc.DISPUTE_TURNS_EXHAUSTED]
+        self.assertIn("did not accept your dispute.yaml", meta["failure_excerpt"])
+        self.assertNotIn("write dispute.yaml again", meta["failure_excerpt"])
+        self.assertEqual([a["dispute"]["outcome"] for a in meta["per_attempt"]],
+                         ["refused"] * (1 + MAX_BUNDLE_REPAIR_TURNS))
+
+    def _assert_dispute_stops(self, decision: str, reason: str) -> None:
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]}, dispute_decisions={NODE_KEY: [[decision]]})
+        self.assertNotEqual(code, 0)
+        self.assertIn(reason, out)
+        # Nothing after the decider: no generator, no contract author.
+        self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("test_contract.generate"), 1)
+        # The stop's own code, not the token somewhere in the detail (round 1 U4).
+        self.assertEqual(self._status()["reason_code"], reason)
+        # The test it is about, within the detail's 200 characters (round 4 X1).
+        self.assertIn(f"test(s) {_DISPUTE_TEST}: ", self._status()["reason_detail"])
+
+    def test_a_test_against_tests_md_stops_for_the_operator(self) -> None:
+        """Row (e), `tests_md_error`: the run stops `dispute_tests_md_conflict`."""
+        self._assert_dispute_stops("tests_md_error", "dispute_tests_md_conflict")
+
+    def test_a_decision_deleted_by_the_operator_is_asked_again(self) -> None:
+        """Round 1 U7, the RUNBOOK's procedure: an operator who disagrees with a stop deletes
+        the decision's record and resumes; the generator's dispute of the same test then asks
+        the decider again, whose new decision stands, and the run goes on from it."""
+        self._assert_dispute_stops("tests_md_error", "dispute_tests_md_conflict")
+        # While the record stands, a resume meets it before any launch (round 2 V1): the same
+        # stop, no decider, and no generator, whose repair would otherwise pass the test.
+        code, leaves, _ = self._run("validate", "--resume")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertNotIn("generate.generate", leaves)
+        self.assertEqual(self._status()["reason_code"], "dispute_tests_md_conflict")
+        (record,) = (self.project / "workspace").glob(f"disputes/{SAFE}/*/decision.json")
+        record.unlink()
+        code, leaves, out = self._run(
+            "validate", "--resume", disputes={NODE_KEY: [_DISPUTE]},
+            dispute_decisions={NODE_KEY: [["test_correct"]]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        (decision,) = self._decisions()
+        self.assertEqual(decision["decision"], "test_correct")
+
+    def test_an_ambiguous_clause_stops_for_the_operator(self) -> None:
+        """Row (e), `spec_ambiguous`: the run stops `dispute_spec_ambiguous`."""
+        self._assert_dispute_stops("spec_ambiguous", "dispute_spec_ambiguous")
+
+    def test_a_decider_with_no_valid_decisions_stops_the_run(self) -> None:
+        """Round 2 V7: the decider returns a document the host refuses on every turn it has;
+        the dispute is not decided, nothing is recorded, and the run stops for the operator
+        (`dispute_decision_failed`) instead of starting Generate again."""
+        code, leaves, _ = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]},
+            dispute_decisions={NODE_KEY: ["not a document"] * (1 + MAX_BUNDLE_REPAIR_TURNS)})
+        self.assertNotEqual(code, 0)
+        status = self._status()
+        self.assertEqual(status["reason_code"], "conductor_phase_fail_closed")
+        self.assertTrue(status["reason_detail"].startswith(f"{wc.DISPUTE_DECISION_FAILED}: "),
+                        status)
+        self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertEqual(self._decisions(), [])
+
+    def test_a_decider_that_dies_stops_on_its_own_transport_tag(self) -> None:
+        """Round 2 V8: the decider dies of a usage limit; the run stops on the decider's
+        transport failure with its tag, not on the dispute's `dispute_decision_failed`."""
+        code, leaves, _ = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]}, dies={NODE_KEY: ["test_contract.dispute"]})
+        self.assertNotEqual(code, 0)
+        status = self._status()
+        self.assertEqual(status["reason_code"], "leaf_transport_error", status)
+        self.assertIn("llm_usage_limit", status["reason_detail"])
+        self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
+        self.assertEqual(self._decisions(), [])
+
+    def test_a_dead_generator_s_dispute_is_not_read(self) -> None:
+        """Round 2 V8: the generator writes `dispute.yaml` on a turn offered the dispute and
+        dies; a dead leaf left no answer, so no decider is launched and nothing is decided."""
+        _, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [_DISPUTE]}, dies={NODE_KEY: ["generate.generate offered"]})
+        self.assertIn(f"[fake leaf] dies {NODE_KEY} generate.generate", out)
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertEqual(self._status()["reason_code"], "leaf_transport_error")
+        self.assertEqual(self._decisions(), [])
+
+    def test_a_dispute_the_host_refuses_is_repaired_on_the_same_lineage(self) -> None:
+        """Row (f): a dispute of a test the source passed, then one with an empty reading; the
+        host refuses each without a decider, and the next turn repairs the source."""
+        passed = [{**_DISPUTE[0], "test_id": "l0_zero_f_gives_zero_source_pass"}]
+        empty = [{**_DISPUTE[0], "reading": ""}]
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
+            disputes={NODE_KEY: [passed, empty]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(self._decisions(), [])
+        turns = [r["repair_findings"] for r in self._requests()
+                 if "did not accept your dispute.yaml" in (r.get("repair_findings") or "")]
+        self.assertEqual(len(turns), 2)
+        self.assertTrue(any("l0_zero_f_gives_zero_source_pass" in t for t in turns), turns)
+        self.assertTrue(any("reading" in t for t in turns), turns)
+
+    def test_a_correction_the_author_did_not_apply_stops(self) -> None:
+        """Row (g): the contract is derived again with the same mistranslated test; the
+        generator disputes it again, its record is a translation error over another contract,
+        and the run stops `dispute_correction_not_applied` rather than revoke again."""
+        code, leaves, out = self._run(
+            "validate", contracts={NODE_KEY: ["contract_sign.yaml", "contract_sign.yaml"]},
+            disputes={NODE_KEY: [_DISPUTE, _DISPUTE]},
+            dispute_decisions={NODE_KEY: [["translation_error"]]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("dispute_correction_not_applied", out)
+        # The remedy the detail gives is the RUNBOOK's (round 2 V6): not a hand edit.
+        self.assertIn("correct tests.md or the Controlled Spec",
+                      self._status()["reason_detail"])
+        # And the test it is about, ahead of the remedy (round 4 X1): this stop is met before
+        # any launch, so no bundle_meta.json holds its full text.
+        self.assertIn(f"test(s) {_DISPUTE_TEST}: ", self._status()["reason_detail"])
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        self.assertEqual(leaves.count("test_contract.generate"), 2)
+        metas = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        self.assertEqual([m.get("verification_status") for m in metas], ["revoked", "pass"])
+
+    def test_a_resume_after_the_decision_acts_on_its_record(self) -> None:
+        """Row (h): the driver dies right after a translation error is recorded, before the
+        contract is revoked; the `--resume` reads the decision from its record before any
+        launch (round 2 V1), launches neither the decider nor the generator — whose repair here
+        would make the source pass the mistranslated test — and corrects the contract."""
+        code, _, out = self._run(
+            "validate", contracts={NODE_KEY: ["contract_sign.yaml"]},
+            disputes={NODE_KEY: [_DISPUTE]},
+            dispute_decisions={NODE_KEY: [["translation_error"]]},
+            die_after={NODE_KEY: "dispute_decided"})
+        self.assertNotEqual(code, 0)
+        self.assertIn("driver dies after a dispute's decision", out)
+        code, leaves, out = self._run("validate", "--resume",
+                                      bundles={NODE_KEY: ["bundle_sign.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertNotIn("generate.generate", leaves)
+        self.assertIn("test_contract.generate", leaves)
+        # The contract's author is told the recorded decision: no attempt wrote it anywhere.
+        author = [r for r in self._requests()
+                  if "mistranslate" in (r.get("repair_findings") or "")]
+        self.assertEqual(len(author), 1)
+        self.assertIn("scripted translation_error", author[0]["repair_findings"])
+        (decision,) = self._decisions()
+        self.assertEqual(decision["decision"], "translation_error")
+        (source,) = self._sources()
+        self.assertEqual(source["verification_status"], "pass")
+
+    def test_the_decider_of_a_review_s_test_is_shown_its_finding(self) -> None:
+        """Row (i): a review's test with the opposite sign is admitted, the correct source
+        fails it and disputes it; the decider's `disputes.json` carries the finding's four
+        fields beside the generator's clause and reading."""
+        wrong = _review_test("maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))")
+        dispute = [{**_DISPUTE[0], "test_id": "review_hv_source_sign_pass"}]
+        code, _, out = self._run(
+            "validate", reviews={NODE_KEY: [_tested(wrong)]},
+            disputes={NODE_KEY: [dispute]}, die_after={NODE_KEY: "dispute_decided"})
+        self.assertNotEqual(code, 0)
+        (line,) = [line for line in out.splitlines()
+                   if line.startswith(f"[fake disputes] {NODE_KEY} ")]
+        (shown,) = json.loads(line.split(" ", 3)[3])
+        self.assertEqual(shown["test_id"], "review_hv_source_sign_pass")
+        self.assertEqual(shown["finding"], {
+            "clause": "controlled_spec.md §3, S_3 = -f hu",
+            "input_condition": "a nonzero f and a nonzero hu",
+            "affected_output": "the hv component of S",
+            "predicted_observation": "S_3 = +f hu"})
+        self.assertEqual(shown["reading"], dispute[0]["reading"])
+        (decision,) = self._decisions()
+        self.assertEqual(decision["decision"], "test_correct")
+
+    def test_a_review_s_test_decided_a_translation_error_stops(self) -> None:
+        """Round 2 V2 (the operator's decision of 2026-12-14): a review's test decided a
+        translation error is not the contract author's to correct; the run stops
+        `dispute_review_test_error`, with the test, the reason and the finding in its detail,
+        and no contract author is launched."""
+        wrong = _review_test("maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))")
+        dispute = [{**_DISPUTE[0], "test_id": "review_hv_source_sign_pass"}]
+        code, leaves, _ = self._run(
+            "validate", reviews={NODE_KEY: [_tested(wrong)] * 3},
+            disputes={NODE_KEY: [dispute] * 3},
+            dispute_decisions={NODE_KEY: [["translation_error"]] * 2})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self._status()["reason_code"], wc.DISPUTE_REVIEW_TEST_ERROR)
+        self.assertIn("test(s) review_hv_source_sign_pass: ", self._status()["reason_detail"])
+        self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        self.assertEqual(leaves.count("test_contract.generate"), 1)
+        (meta,) = [m for m in self._metas("source/*/bundle_meta.json")
+                   if m.get("failure_category") == wc.DISPUTE_REVIEW_TEST_ERROR]
+        self.assertIn("- test review_hv_source_sign_pass (clause: ", meta["failure_excerpt"])
+        self.assertIn("scripted translation_error", meta["failure_excerpt"])
+        self.assertIn("S_3 = +f hu", meta["failure_excerpt"])
+        (decision,) = self._decisions()
+        self.assertEqual(decision["decision"], "translation_error")
+
+    def test_a_review_finding_s_repair_is_offered_no_dispute(self) -> None:
+        """Row (j), the review half: the repair of a review's finding without a test is not
+        offered the dispute, and a `dispute.yaml` its generator writes beside the bundle is not
+        read (the harness half is `test_dispute.HarnessShapeTests`)."""
+        code, leaves, out = self._run(
+            "build", reviews={NODE_KEY: [_fail("minor")]},
+            unoffered_disputes={NODE_KEY: [None, _DISPUTE]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        (repair,) = self._repairs()
+        self.assertNotEqual(repair.get("repair_reason"), ort.FAILED_TEST_REPAIR_REASON)
+        prompts = [path.read_text(encoding="utf-8") for path in
+                   (self.project / "workspace").glob("orchestrations/*/launches/*.prompt.txt")]
+        self.assertTrue(prompts)
+        self.assertFalse(any("dispute.yaml" in text for text in prompts))
+        self.assertEqual(self._decisions(), [])
+
+    def test_a_turn_over_a_defective_bundle_is_offered_no_dispute(self) -> None:
+        """Round 1 U8: the repair of a failed test writes a bundle the host refuses; the turn
+        over that bundle is about the document, so it is not offered the dispute, and the
+        `dispute.yaml` it writes beside its bundle is not read: the bundle is certified and no
+        decider is launched."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json", "bundle_bad.json", "bundle.json"]},
+            disputes={NODE_KEY: [None, _DISPUTE]},
+            unoffered_disputes={NODE_KEY: [None, _DISPUTE]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 3)
+        reasons = [r.get("repair_reason") for r in self._repairs()
+                   if r.get("step") == "generate"]
+        self.assertEqual(sorted(reasons), sorted([ort.FAILED_TEST_REPAIR_REASON,
+                                                  "pure_bundle_repair"]), reasons)
+
+    def test_a_dispute_written_on_a_turn_not_offered_one_is_never_read(self) -> None:
+        """Round 1 (U1): the first launch writes `dispute.yaml` beside its wrong-sign bundle; the
+        repair of the failed test is offered the dispute and writes the correct bundle. The
+        stale file was taken out after the turn that wrote it, so the repair's bundle is read
+        and certified, and no decider is launched."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json", "bundle.json"]},
+            unoffered_disputes={NODE_KEY: [_DISPUTE]}, disputes={NODE_KEY: [None]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("test_contract.dispute", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertEqual(self._decisions(), [])
+        parent, repaired = self._sources()
+        self.assertEqual(repaired["verification_status"], "pass")
+        self.assertEqual(repaired["repair_of"]["source_id"], parent["source_id"])
 
 
 

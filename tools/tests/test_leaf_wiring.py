@@ -127,6 +127,7 @@ def _pure_context_for(step: str, substep: str) -> dict[str, str]:
         ("generate", "generate"): _pure_generate_context,
         ("source_review", "verify"): _pure_verify_context,
         ("source_review", "confirm"): _pure_confirm_context,
+        ("test_contract", "dispute"): _pure_dispute_context,
     }[(step, substep)]()
 
 
@@ -163,6 +164,17 @@ def _pure_confirm_context() -> dict[str, str]:
         "ir_document": "case:\n  test_case_set: []\n",
         "ir_schema_document": "case:\n  test_case_set:\n",
         "proposals_document": '[{"finding": 1}]',
+    }
+
+
+def _pure_dispute_context() -> dict[str, str]:
+    return {
+        "controlled_spec_document": "the model conserves mass",
+        "tests_document": "- test: conserves mass",
+        "interface_document": "meta:\n  node_key: component/x@0.1.0\n",
+        "ir_document": "case:\n  test_case_set: []\n",
+        "ir_schema_document": "case:\n  test_case_set:\n",
+        "disputes_document": '[{"test_id": "t1", "clause": "c", "reading": "r"}]',
     }
 
 
@@ -1467,6 +1479,8 @@ class PureRenderTests(unittest.TestCase):
         ("tools/prompt_templates/workshop_bundle_repair.txt", None, None),
         # Issue #816 W-2c: the repair turn split by shape; the harness producer's own.
         ("tools/prompt_templates/workshop_bundle_repair_harness.txt", None, None),
+        # Issue #816 W-4b: the repair turn over failed tests, which offers the dispute.
+        ("tools/prompt_templates/workshop_bundle_repair_failed_test.txt", None, None),
         ("tools/prompt_templates/workshop_test_contract_generate.txt", None, None),
         ("tools/prompt_templates/workshop_ir_repair.txt", None, None),
         # Issue #534 step 3: the reading kind's templates, which carry the reviewers' rules —
@@ -1474,6 +1488,7 @@ class PureRenderTests(unittest.TestCase):
         ("tools/prompt_templates/workshop_test_contract_verify.txt", None, None),
         ("tools/prompt_templates/workshop_source_review_verify.txt", None, None),
         ("tools/prompt_templates/workshop_source_review_confirm.txt", None, None),
+        ("tools/prompt_templates/workshop_test_contract_dispute.txt", None, None),
         ("tools/prompt_templates/workshop_source_review_verify_harness.txt", None, None),
         ("tools/prompt_templates/workshop_verdict_repair.txt", None, None),
         # Issue #289 (R4-b PR-2): the generate templates' language rules moved into fragment

@@ -3474,6 +3474,8 @@ INLINED_DOCUMENT_CLASS: dict[str, str] = {
     "bundle_document": "same-phase",           # the producer's bundle (the reviewer's subject)
     # The tests a source review proposes, which the test reviewer judges (issue #816 W-3).
     "proposals_document": "same-phase",
+    # The tests a generator disputes, which the dispute decider decides (issue #816 W-4b).
+    "disputes_document": "same-phase",
     "harness_capabilities": "input",           # `harness.manifest`
     "target_profile": "input",                 # the target profile's hash (`target.profile`)
     # `runner_document` went in issue #816 W-2c: no generator is shown the host's driver.
@@ -3545,9 +3547,10 @@ class InlinedDocumentCensusTests(unittest.TestCase):
         seen = set()
         readers = set()
         for pair, reader, keys in tables:
-            # The test reviewer is a reader whose contract keys nothing (issue #816 W-3, Q2).
+            # The test reviewer is a reader whose contract keys nothing (issue #816 W-3, Q2), and
+            # so is the dispute decider (W-4b).
             if (pair not in leaf_contract.WORKSHOP_READING_PAIRS
-                    or pair == ("source_review", "confirm")):
+                    or pair in (("source_review", "confirm"), ("test_contract", "dispute"))):
                 continue
             readers.add(reader)
             for key, name in member.items():

@@ -101,7 +101,12 @@ from typing import Any, NamedTuple
 # affected output and predicted observation, and may attach a contract-form test to a finding,
 # which moves it to `tested_findings`; its repair turn carries a refused or static-failing test;
 # `source_review.confirm` is the source-blind test reviewer that admits or refuses each test.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-128"
+# `leaf-129` (issue #816, W-4b): the default-shape generator's repair turn over the tests its
+# source failed (`workshop_bundle_repair_failed_test.txt`) may dispute a failed test in
+# `dispute.yaml` instead of repairing the source, and the launch prompt says that turn is the
+# exception to "a repair turn holds you to the violations it names"; `test_contract.dispute` is
+# the source-blind test reviewer that decides each disputed test.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-129"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -155,6 +160,11 @@ SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
 # admits or refuses each test the source review proposes. Recorded on each test a contract
 # revision adds; not a member of any key (the revision keeps the base contract's key).
 SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
+# The dispute decider's (`workshop_test_contract_dispute.txt`, issue #816 W-4b): it decides each
+# test a generator disputes. A member of the key of the dispute's decision record
+# (`workspace/disputes/<node_key_safe>/<dispute_key>/decision.json`), so a new text decides a
+# test again; a member of no derivation key.
+DISPUTE_CONTRACT_VERSION = "test-contract-dispute-1"
 # The harness reviewer's (`workshop_source_review_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`
 # on, a version name names one reader.
@@ -282,7 +292,8 @@ WORKSHOP_PRODUCING_PAIRS: frozenset[tuple[str, str]] = frozenset({
 #: running a validator or a gate, so there is nothing for an endpoint to serve. The third pair,
 #: `validate.judge`, went with the substep in issue #724 PR-2.
 WORKSHOP_READING_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("test_contract", "verify"), ("source_review", "verify"), ("source_review", "confirm")})
+    ("test_contract", "verify"), ("source_review", "verify"), ("source_review", "confirm"),
+    ("test_contract", "dispute")})
 
 #: The phases whose failure the `escalate` diagnostician may be launched for — the keys of
 #: `orchestration_runtime.STEP_REQUIRED_CHILD_AGENT` but `compile`, whose failures are the
@@ -1153,6 +1164,101 @@ def confirm_decisions_violations(doc: Any, findings: Sequence[int]) -> list[str]
         violations.append(f"no decision for proposed test(s) {missing}")
     if twice:
         violations.append(f"more than one decision for proposed test(s) {twice}")
+    return violations
+
+
+#: The decisions of the dispute decider (`test_contract.dispute`, issue #816 W-4b), one per
+#: disputed test: the test is a correct reading of the Controlled Spec; it mistranslates
+#: `tests.md` or the Controlled Spec (the test contract is re-derived); `tests.md` itself departs
+#: from the Controlled Spec; or the Controlled Spec admits both readings. The last two are the
+#: operator's.
+DISPUTE_DECISIONS: tuple[str, ...] = (
+    "test_correct", "translation_error", "tests_md_error", "spec_ambiguous")
+
+
+def _nonempty_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def dispute_document_violations(doc: Any, failed: Sequence[str]) -> list[str]:
+    """The host's checks of a generator's `dispute.yaml` (issue #816 W-4b): a mapping whose
+    `disputes` is a non-empty array of objects, each `test_id` one of `failed` (the tests the
+    run that asked for this repair failed) and named once, `clause` and `reading` non-empty
+    strings. Each check stops a dispute a decider could not decide or should not be asked: a
+    test that did not fail asks nothing of the source, and a dispute that names no clause or
+    reading gives the decider nothing to weigh against the test. Other keys are ignored, not
+    refused: nothing reads them, so a refusal would cost a repair turn and gain nothing."""
+    if not isinstance(doc, dict):
+        return ["dispute.yaml must be a mapping holding `disputes`"]
+    violations: list[str] = []
+    disputes = doc.get("disputes")
+    if not isinstance(disputes, list) or not disputes:
+        return ["disputes must be a non-empty array"]
+    seen: list[Any] = []
+    for index, entry in enumerate(disputes):
+        where = f"disputes[{index}]"
+        if not isinstance(entry, dict):
+            violations.append(f"{where} must be a mapping")
+            continue
+        test_id = entry.get("test_id")
+        if not isinstance(test_id, str) or test_id not in failed:
+            violations.append(f"{where}.test_id {test_id!r} is not one of the tests your "
+                              f"source failed: {', '.join(failed)}")
+        else:
+            seen.append(test_id)
+        for key in ("clause", "reading"):
+            if not _nonempty_text(entry.get(key)):
+                violations.append(f"{where}.{key} must be a non-empty string")
+                continue
+            try:
+                entry[key].encode("utf-8")
+            except UnicodeEncodeError:
+                # A lone surrogate (a YAML escape) passes the parse and fails the decider's
+                # seed write, which would stop the run as the decider's launch failure; the
+                # generator can correct it on its next turn.
+                violations.append(f"{where}.{key} must be text that encodes as UTF-8 "
+                                  f"(it holds an unpaired surrogate)")
+    twice = sorted({t for t in seen if seen.count(t) > 1})
+    if twice:
+        violations.append(f"test(s) disputed more than once: {', '.join(twice)}")
+    return violations
+
+
+def dispute_decisions_violations(doc: Any, test_ids: Sequence[str]) -> list[str]:
+    """The schema of the dispute decider's `decisions.json` (issue #816 W-4b): an object whose
+    `decisions` holds one entry per disputed test (`test_ids`), each with `test_id`,
+    `decision` (one of `DISPUTE_DECISIONS`), `clause` and `reason`, the last two non-empty. A
+    disputed test without a decision would be neither repaired nor corrected. Other keys are
+    ignored, not refused: nothing reads them, so a refusal would cost the decider a repair turn
+    and gain nothing."""
+    if not isinstance(doc, dict):
+        return ["decisions document must be a JSON object"]
+    violations: list[str] = []
+    decisions = doc.get("decisions")
+    if not isinstance(decisions, list):
+        return ["decisions must be an array"]
+    seen: list[Any] = []
+    for index, entry in enumerate(decisions):
+        where = f"decisions[{index}]"
+        if not isinstance(entry, dict):
+            violations.append(f"{where} must be an object")
+            continue
+        test_id = entry.get("test_id")
+        if not isinstance(test_id, str) or test_id not in test_ids:
+            violations.append(f"{where}.test_id must be one of {list(test_ids)}")
+        seen.append(test_id)
+        if entry.get("decision") not in DISPUTE_DECISIONS:
+            violations.append(f"{where}.decision must be one of {', '.join(DISPUTE_DECISIONS)}")
+        for key in ("clause", "reason"):
+            if not _nonempty_text(entry.get(key)):
+                violations.append(f"{where}.{key} must be a non-empty string")
+    missing = [t for t in test_ids if t not in seen]
+    twice = sorted({t for t in seen if isinstance(t, str) and seen.count(t) > 1
+                    and t in test_ids})
+    if missing:
+        violations.append(f"no decision for disputed test(s) {missing}")
+    if twice:
+        violations.append(f"more than one decision for disputed test(s) {twice}")
     return violations
 
 

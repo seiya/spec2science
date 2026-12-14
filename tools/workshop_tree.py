@@ -57,6 +57,11 @@ BUNDLE_MANIFEST_NAME = "bundle.yaml"
 IR_DOCUMENT_NAME = "spec.ir.yaml"
 COMPILE_FAIL_NAME = "compile_fail.json"
 
+#: What a default-shape `generate.generate` leaf writes at the tree root, in place of a bundle,
+#: on its repair turn over the tests its source failed, to dispute a failed test (issue #816
+#: W-4b): the third exit of that turn, modeled on `COMPILE_FAIL_NAME`.
+DISPUTE_DOCUMENT_NAME = "dispute.yaml"
+
 #: The category of a tree that holds no output file at all (`docs/design/
 #: producer_workshop_leaf.md` §Output files in the tree).
 WORKSHOP_TREE_EMPTY = "workshop_tree_empty"
@@ -618,6 +623,19 @@ def _assemble_ir(root: Path) -> dict[str, Any] | AssemblyFailure:
             f"{IR_DOCUMENT_NAME} must be a YAML mapping holding the IR's top-level sections; "
             f"got {type(ir).__name__}")
     return {"ir": ir, "compile_fail": declared}
+
+
+def read_dispute_document(root: Path) -> tuple[bool, Any, str | None]:
+    """`(present, value, finding)` for the `dispute.yaml` a generator's tree holds (issue #816
+    W-4b): absent gives `(False, None, None)`; a file reached through a link, not regular, not
+    UTF-8, not parseable YAML or holding a value that is not a JSON value gives the finding. What
+    it holds is the caller's to check (`leaf_contract.dispute_document_violations`). Never raises
+    on the tree's content."""
+    try:
+        return _read_tree_document(Path(root), DISPUTE_DOCUMENT_NAME, yaml.safe_load)
+    except (ValueError, UnicodeError, RecursionError, OSError) as exc:
+        return True, None, (f"{DISPUTE_DOCUMENT_NAME} cannot be read: "
+                            f"{type(exc).__name__}: {exc}")
 
 
 # --- the reading kind (issue #534 step 3) ---------------------------------------------
