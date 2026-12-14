@@ -10723,11 +10723,11 @@ class Conductor:
                         gate = self._confirm_review_tests(
                             refs, accepted_verdict, resolved_dependencies, admitted,
                             proposal_turns + 1)
-                        published = (self._publish_contract_revision(
-                            refs, gate.contract, accepted_verdict, gate.admissions)
-                            if gate.contract is not None else None)
-                        if published is not None:
-                            revision["revision"] = published
+                        if gate.contract is not None:
+                            # None when the review's tests were all held already by the
+                            # revision another run published (`_write_source_review` default).
+                            revision["revision"] = self._publish_contract_revision(
+                                refs, gate.contract, accepted_verdict, gate.admissions)
                     except ContractRevisionSuperseded as exc:
                         return SubstepOutcome(child_arid, "fail", [], 1,
                                               ("test_revision_superseded", str(exc)[:200]),
