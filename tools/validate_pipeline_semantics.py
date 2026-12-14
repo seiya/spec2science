@@ -5046,7 +5046,9 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
     (issue #816 W-5a): when ``<ir_dir>/carried_tests.yaml`` (the host's seed) carries any,
     ``carried.yaml`` maps each carried item's ``carry_id`` (one per finding) to EXACTLY one of
     ``kept: <test_id>``, a test of this IR of ``origin: review``, or ``retired: {clause,
-    change}``, both non-empty strings, and names no other key. Without it a re-derived base
+    change}``, both non-empty strings, and names no other key; and the IR's tests of
+    ``origin: review`` are exactly the kept ones, so a retired test does not stay behind for
+    ``Validate`` to run against a source the specification no longer asks it of. Without it a re-derived base
     drops a review's test with no answer at all, which is the loss carrying forward exists to
     prevent. Whether the kept test still covers the finding, and whether a retirement holds,
     is the reviewer's (`TestContract.verify`). No seed, no check."""
@@ -5118,6 +5120,13 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
                     f"{where}: the retirement of {carry_id!r} needs a non-empty `{key}` (the "
                     "clause that stated the obligation, and the change to the specification "
                     "that removed it)")
+    kept_targets = {a.get("kept") for a in answers.values()
+                    if isinstance(a, dict) and isinstance(a.get("kept"), str)}
+    for test_id in sorted(review - kept_targets, key=str):
+        violations.append(
+            f"{where}: io_contract.tests holds {test_id!r} with `origin: review`, which no "
+            "answer keeps: a test of `origin: review` is in the IR only as the test a carried "
+            "finding is kept as; remove a retired test, or keep the finding it covers as it")
 
 
 def _validate_case_ids(ir_dir: Path, violations: list[str]) -> None:

@@ -201,15 +201,6 @@ class CarriedSetTests(_Workspace):
                          [("review_r", "review/r1", False), ("review_s", "review/r2", True)])
         self.assertEqual([[c["case_id"] for c in i["cases"]] for i in items], [["c2"], ["c1"]])
 
-    def test_a_retired_test_left_in_the_contract_keeps_its_finding(self) -> None:
-        """Round 1 U3: the author answered `retired` but the test is still in the contract as
-        a review test; it is carried with its finding, not with an empty one."""
-        self.contract("a_20261214_001", {
-            **_STAMPED, "carried_from": "a_20261214_000",
-            "carried": [{**_REVIEW, "retired": {"clause": "x", "change": "y"}}]})
-        (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
-        self.assertEqual((item["test_id"], item["finding"]), ("review_r", _FINDING))
-
     def test_a_test_kept_for_two_carried_tests_carries_both_findings(self) -> None:
         """Merging two findings into one test is legitimate, and the next base is handed both,
         one item each, under its own `carry_id` (round 2: the answer is keyed per finding)."""
@@ -293,6 +284,8 @@ class CarriedAnswerCheckTests(unittest.TestCase):
 
     def test_a_kept_or_retired_test_passes(self) -> None:
         self.assertEqual(self.check("carry_1: {kept: review_r}\n"), [])
+        # Round 2 A2: a retired finding's test leaves the IR.
+        self.IR = {"io_contract": {"tests": [{"test_id": "t1"}]}}
         self.assertEqual(self.check("carry_1: {retired: {clause: §3, change: removed}}\n"), [])
 
     def test_no_seed_no_check(self) -> None:
@@ -315,6 +308,11 @@ class CarriedAnswerCheckTests(unittest.TestCase):
                                 "which is no test of `origin: review`"),
             "a retirement without a change": ("carry_1: {retired: {clause: §3, change: ' '}}\n",
                                               "change"),
+            "a retired test left in the IR": ("carry_1: {retired: {clause: §3, change: x}}\n",
+                                              "'review_r' with `origin: review`, which no answer "
+                                              "keeps"),
+            "a review test no answer keeps": ("carry_1: {retired: {clause: §3, change: x}}\n",
+                                              "remove a retired test"),
             "a retirement without a clause": ("carry_1: {retired: {change: removed}}\n",
                                               "clause"),
         }
