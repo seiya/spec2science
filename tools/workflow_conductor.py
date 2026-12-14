@@ -9873,7 +9873,8 @@ class Conductor:
         that added it (`_review_provenance`), and, when a dispute decided it a translation error,
         a `correction` with the decision's clause and reason: from a decision record naming the
         previous contract or a contract it revises, or from the `carried[]` entry of the base
-        that carried the finding, where it stays once decided, applied or not. One item per finding, each under its own `carry_id`, the key the
+        that carried the finding, where it stays once decided, applied or not, unless a
+        decision record over the chain decided the test correct. One item per finding, each under its own `carry_id`, the key the
         author's answer (`carried.yaml`) is keyed by: a test kept for two findings is two items
         with one test, and each finding has its own answer. None when there is nothing to
         carry.
@@ -9908,14 +9909,20 @@ class Conductor:
             ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
                    if isinstance(parent, str) and parent else None)
         corrections: dict[str, dict[str, Any]] = {}
+        # A test decided correct over the chain: a correction a base recorded for it was
+        # reversed (the operator deleted the record and the decider was asked again).
+        decided_correct: set[str] = set()
         disputes = self.repo_root / "workspace" / "disputes" / previous.split("/")[2]
         for record_path in (sorted(disputes.glob("*/decision.json"))
                             if disputes.is_dir() else []):
             decision = _read_json(record_path)
-            if (isinstance(decision, dict) and decision.get("ir_ref") in chain
-                    and decision.get("decision") == "translation_error"):
+            if not (isinstance(decision, dict) and decision.get("ir_ref") in chain):
+                continue
+            if decision.get("decision") == "translation_error":
                 corrections.setdefault(str(decision.get("test_id")), {
                     k: decision.get(k) for k in ("decision", "clause", "reason")})
+            elif decision.get("decision") == "test_correct":
+                decided_correct.add(str(decision.get("test_id")))
         items: list[dict[str, Any]] = []
         for test_id in dict.fromkeys(i for i in ids if isinstance(i, str)):
             tests, predicates, cases = Conductor._test_body(contract, test_id)
@@ -9928,8 +9935,10 @@ class Conductor:
                     "review_ref": record.get("review_ref"), "source": record.get("source")}
                 # A correction once decided stays with its finding: a base that carried the test
                 # recorded it on its `carried[]` entry, applied or not, and every later base is
-                # handed it again, so an author never undoes it for want of the reason.
-                correction = corrections.get(test_id) or record.get("correction")
+                # handed it again, so an author never undoes it for want of the reason, until a
+                # decision over the chain finds the test correct.
+                correction = corrections.get(test_id) or (
+                    None if test_id in decided_correct else record.get("correction"))
                 if correction:
                     item["correction"] = correction
                 items.append(item)

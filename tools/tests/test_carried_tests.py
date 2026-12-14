@@ -338,6 +338,15 @@ class CarriedSetTests(_Workspace):
         (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
         self.assertEqual(item["correction"]["reason"], "the offset is wrong")
 
+    def test_a_correction_the_decider_reversed_is_not_handed_on(self) -> None:
+        """Round 5 Z2: B2 kept the test as handed; the operator deleted the record and the
+        decider, asked again over B2, decided the test correct. That decision stands for the
+        next base too: the correction B2 recorded is not handed on."""
+        self.carrying_base()
+        self.decide("k2", "a_20261214_003", "test_correct")
+        (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
+        self.assertNotIn("correction", item)
+
     def test_no_correction_from_another_decision_contract_or_test(self) -> None:
         self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
         self.decide("k1", "a_20261214_001", "test_correct")
