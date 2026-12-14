@@ -157,7 +157,7 @@ class CarriedSetTests(_Workspace):
                                          "review_tests": [_REVIEW]})
         carried = self.host._carried_tests(self.refs())
         assert carried is not None
-        self.assertEqual(carried["carried_from"], "a_20261214_002")
+        self.assertEqual(carried["carried_from"], f"workspace/ir/{_SAFE}/a_20261214_002")
         (item,) = carried["tests"]
         self.assertEqual(item["test_id"], "review_r")
         self.assertEqual(item["finding"], _FINDING)
@@ -254,7 +254,8 @@ class CarriedRecordTests(_Workspace):
         (self.root / refs.ir_ref / workshop_tree.CARRIED_DOCUMENT_NAME).write_text(
             "carry_1: {kept: review_r2}\n")
         record = self.host._carried_record(refs)
-        self.assertEqual(record, {"carried_from": "a_20261214_001", "carried": [
+        self.assertEqual(record, {"carried_from": f"workspace/ir/{_SAFE}/a_20261214_001",
+                                  "carried": [
             {"carry_id": "carry_1", "test_id": "review_r", **_FINDING, "review_ref": "review/r1",
              "source": "s1", "kept": "review_r2"}]})
         # Written into the base's meta, the kept entry is the finding's record of `review_r2`.

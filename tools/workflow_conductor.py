@@ -9916,7 +9916,9 @@ class Conductor:
                 items.append(item)
         if not items:
             return None
-        carried = {"carried_from": previous.rsplit("/", 1)[-1], "tests": items}
+        # The whole `ir_ref`: ids are minted per version directory, so an `ir_id` alone does not
+        # name the contract once a version bump carried from another directory.
+        carried = {"carried_from": previous, "tests": items}
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(carried, sort_keys=False, allow_unicode=True, width=120),
                         encoding="utf-8")
@@ -9924,7 +9926,7 @@ class Conductor:
 
     def _carried_record(self, refs: NodeRefs) -> dict[str, Any]:
         """The `ir_meta.json` fields of a base that carried tests forward (issue #816 W-5a):
-        `carried_from`, the previous contract's `ir_id`, and `carried[]`, one entry per carried
+        `carried_from`, the previous contract's `ir_ref`, and `carried[]`, one entry per carried
         finding: its `carry_id`, the test's id in the previous contract, the finding, its
         provenance and `correction`, with the author's answer for it from `carried.yaml`
         (`kept`, a test's id in this base, or `retired`) when it gave one. `_review_provenance`

@@ -846,7 +846,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertTrue({"carried_tests.yaml", "carried.yaml"}
                         <= set(self._tree(out, step="test_contract.verify")))
         new = self._carrying_base()
-        self.assertEqual(new["carried_from"], meta["ir_id"])
+        self.assertEqual(new["carried_from"], f"workspace/ir/{SAFE}/{meta['ir_id']}")
         (carried,) = new["carried"]
         self.assertEqual((carried["carry_id"], carried["test_id"], carried["kept"]),
                          ("carry_1", "review_hv_source_sign_pass", "review_hv_source_sign_pass"))
@@ -1304,7 +1304,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(revoked["verification_status"], "revoked")
         new = self._carrying_base()
         self.assertEqual((new["carried_from"], new["verification_status"]),
-                         (revision["ir_id"], "pass"))
+                         (f"workspace/ir/{SAFE}/{revision['ir_id']}", "pass"))
         self.assertEqual(new["carried"][0]["kept"], "review_hv_source_sign_pass")
         self.assertNotIn("correction", new["carried"][0])
         trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
@@ -1342,7 +1342,7 @@ class FakeLeafTests(unittest.TestCase):
         _, revision = self._revision()
         new = self._carrying_base()
         self.assertEqual((new["carried_from"], new["verification_status"]),
-                         (revision["ir_id"], "pass"))
+                         (f"workspace/ir/{SAFE}/{revision['ir_id']}", "pass"))
         (carried,) = new["carried"]
         self.assertEqual(carried["correction"], {"decision": "translation_error",
                                                  "clause": decision["clause"],
