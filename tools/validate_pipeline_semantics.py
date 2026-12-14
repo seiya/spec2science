@@ -5104,8 +5104,9 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
             if not (isinstance(kept, str) and kept in review):
                 violations.append(
                     f"{where}: {test_id!r} is kept as {kept!r}, which is no test of "
-                    "`origin: review` in io_contract.tests: write the kept test there under "
-                    "that test_id with `origin: review`")
+                    "`origin: review` in io_contract.tests: `kept` names the carried test as a "
+                    "test of its own with `origin: review` (a test of tests.md does not "
+                    "count), so write that test in io_contract.tests and name its test_id")
             continue
         retired = answer["retired"]
         for key in ("clause", "change"):
