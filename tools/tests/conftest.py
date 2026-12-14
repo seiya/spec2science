@@ -220,6 +220,16 @@ def pytest_collection_modifyitems(config, items) -> None:
         start = i * len(other) // len(workflows)
         end = (i + 1) * len(other) // len(workflows)
         ordered.extend(other[start:end])
+    # Only one worker needs to prepare the shared component workspace. Start the
+    # independent cold chains on other workers while it is being certified.
+    count = config.workerinput["workercount"]
+    cold = [item for item in workflows
+            if item.get_closest_marker("workflow_e2e").kwargs.get("independent_setup")]
+    start = 0
+    for worker, cold_item in enumerate(cold[:count - 1]):
+        start += (len(ordered) - start) // (count - worker)
+        at = ordered.index(cold_item)
+        ordered[start], ordered[at] = ordered[at], ordered[start]
     items[:] = ordered
 
 

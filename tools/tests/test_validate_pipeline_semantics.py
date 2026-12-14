@@ -21546,7 +21546,8 @@ def _seed_drive_repo(repo: Path, ir: dict, which: str, *, tests_md: str | None =
     node_key = ir["meta"]["node_key"]
     ir_dir = repo / "workspace" / "ir" / node_key.replace("/", "__").replace("@", "__") / "x_001"
     ir_dir.mkdir(parents=True)
-    (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir, sort_keys=False), encoding="utf-8")
+    (ir_dir / "spec.ir.yaml").write_text(yaml.dump(
+        ir, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper), sort_keys=False), encoding="utf-8")
     deps = [d["node_key"] for d in (ir.get("dependency") or {}).get("direct_deps") or []]
     _write_dep_graph_sidecar(
         ir_dir, node_key=node_key,

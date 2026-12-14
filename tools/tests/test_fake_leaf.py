@@ -105,6 +105,10 @@ def _component_project(root: Path) -> Path:
     harness and its consumers must use the same profile for certification.
     """
     project = fake_leaf.make_project(root, HARNESS, CORIOLIS)
+    # These scenarios exercise public judgments and repair routing. The full
+    # chain, admitted-review-test and dispute-repair scenarios exercise the private suite.
+    for spec in (HARNESS, CORIOLIS):
+        shutil.rmtree(project / "spec" / spec / "verification")
     target = project / "spec/targets/fortran_cpu.yaml"
     profile = yaml.safe_load(target.read_text(encoding="utf-8"))
     profile["execution"] = {"threads_per_rank": 1}
@@ -112,35 +116,54 @@ def _component_project(root: Path) -> Path:
     return project
 
 
-def _certified_harness_workspace() -> Path:
-    """A workspace in which the harness alone is certified through Validate: the run the
-    component's first `--with-deps` run to `generate` or later makes of it, made once per run
-    of the suite and copied into each row that does not test the harness's own chain (`setUp`).
-    Every such row then skips the certified harness, where its first run re-certified the same
-    fixture bundle (CI time, issue #816 W-4a). It lives in the object cache's directory, which
-    the xdist workers of one run share and its controller removes; a worker that finds another
-    making it waits on the lock rather than make a second."""
+def _certified_workspace(stage: str) -> Path:
+    """Share only completed setup. Each test mutates its own workspace copy.
+
+    All stages are built by the real CLI during this suite run. The reviewed
+    fixture includes one admitted predicate on an existing case.
+    """
     root = object_cache._root()
-    entry = root / "fake_leaf_harness_workspace"
-    with open(root / "fake_leaf_harness_workspace.lock", "w") as lock:
+    entry = root / f"fake_leaf_{stage}_workspace"
+    if entry.is_dir():
+        return entry
+    with open(entry.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not entry.is_dir():
             with tempfile.TemporaryDirectory(dir=root) as tmp:
                 project = _component_project(Path(tmp))
-                done = fake_leaf.run(project, f"spec/{HARNESS}", "validate",
-                                     "--target", "fortran_cpu")
+                script = {"fixture_cache": str(root / "fake-leaf-builds")}
+                if stage == "harness":
+                    spec, phase, extra = HARNESS, "validate", []
+                else:
+                    # Validate starts with the pristine component so its seed has a
+                    # single pipeline, as after one uninterrupted run.
+                    parent = {"source_review": "generate", "generate": "test_contract"}.get(
+                        stage, "harness")
+                    shutil.copytree(_certified_workspace(parent), project / "workspace")
+                    spec, phase, extra = CORIOLIS, stage, ["--with-deps"]
+                    if stage == "source_review":
+                        script["reviews"] = {NODE_KEY: [_tested(_review_test(case=False))]}
+                done = fake_leaf.run(project, f"spec/{spec}", phase, "--target", "fortran_cpu",
+                                     *extra, script=script)
                 if done.returncode != 0:
-                    raise AssertionError(
-                        f"the harness was not certified:\n{done.stdout[-8000:]}")
+                    raise AssertionError(f"{spec} failed at {phase}:\n{done.stdout[-8000:]}")
                 (project / "workspace").rename(entry)
     return entry
+
+
+def _starts_after(stage: str, *, native_builds: bool = False):
+    def mark(method):
+        method.certified_workspace = stage
+        method.native_builds = native_builds
+        return method
+    return mark
 
 
 @pytest.mark.workflow_e2e
 class FakeLeafTests(unittest.TestCase):
     #: The rows that run the harness's own chain: they assert on its leaves or its trees, or
     #: stop before Generate, where a closure reads its dependencies' interfaces alone. Every
-    #: other row starts from `_certified_harness_workspace`.
+    #: other row starts from a certified workspace.
     HARNESS_CHAIN_ROWS = frozenset({
         "test_compile_to_validate",
         "test_the_generator_is_shown_neither_the_test_contract_nor_tests_md",
@@ -155,7 +178,9 @@ class FakeLeafTests(unittest.TestCase):
             self.project = fake_leaf.make_project(Path(tmp.name), HARNESS, CORIOLIS)
         else:
             self.project = _component_project(Path(tmp.name))
-            shutil.copytree(_certified_harness_workspace(), self.project / "workspace")
+            method = getattr(self, self._testMethodName)
+            seed = _certified_workspace(getattr(method, "certified_workspace", "harness"))
+            shutil.copytree(seed, self.project / "workspace")
         # The rows that recompute a key in this process (`_phase_certified`,
         # `DerivationResolver`) ask the compiler's version through a per-process cache, which a
         # row of another file run earlier in the same worker may have filled under a mocked
@@ -171,6 +196,11 @@ class FakeLeafTests(unittest.TestCase):
 
     def _run(self, until: str, *args: str, **script: object) -> tuple[int, list[str], str]:
         """The run's return code, the leaves launched for the component, and its output."""
+        method = getattr(self, self._testMethodName)
+        if getattr(method, "native_builds", False):
+            script["reuse_host_interpreter"] = True
+        elif hasattr(method, "certified_workspace"):
+            script["fixture_cache"] = str(object_cache._root() / "fake-leaf-builds")
         done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", until, "--target", "fortran_cpu",
                              "--with-deps", *args, script=script)
         return done.returncode, [line.split()[3] for line in done.stdout.splitlines()
@@ -188,15 +218,31 @@ class FakeLeafTests(unittest.TestCase):
         """The launch requests that carried findings."""
         return [request for request in self._requests() if request.get("repair_findings")]
 
+    def _full_chain(self) -> str:
+        """The default-profile run supplies both its certification and leaf-tree checks."""
+        root = object_cache._root()
+        entry = root / "sample-full-chain"
+        with (root / "sample-full-chain.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not entry.exists():
+                with tempfile.TemporaryDirectory(dir=root) as tmp:
+                    project = fake_leaf.make_project(Path(tmp), HARNESS, CORIOLIS)
+                    done = fake_leaf.run(project, f"spec/{CORIOLIS}", "validate",
+                                         "--target", "fortran_cpu", "--with-deps")
+                    self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+                    (project / "output").write_text(done.stdout, encoding="utf-8")
+                    project.rename(entry)
+        shutil.copytree(entry / "workspace", self.project / "workspace")
+        return (entry / "output").read_text(encoding="utf-8")
+
+    @pytest.mark.workflow_e2e(independent_setup=True)
     def test_compile_to_validate(self) -> None:
-        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate",
-                             "--target", "fortran_cpu", "--with-deps")
-        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
-        leaves = [line for line in done.stdout.splitlines() if line.startswith("[fake leaf]")]
+        out = self._full_chain()
+        leaves = [line for line in out.splitlines() if line.startswith("[fake leaf]")]
         # Every operation a leaf called passed (`check_ir` judges the merged IR), and the launches
         # of the two producers alone asked for a shell (the launch's `shell` argument; the argv
         # it becomes is not composed here): the source's author tests it itself (W-2c).
-        self.assertTrue(leaves)
+        self.assertIn(f"[fake leaf] {NODE_KEY} generate.generate [True, True, True] shell", leaves)
         self.assertEqual([line for line in leaves if "False" in line], [])
         for line in leaves:
             self.assertEqual(line.endswith(" shell"),
@@ -223,6 +269,11 @@ class FakeLeafTests(unittest.TestCase):
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/private_verify.json").read_text(
                 encoding="utf-8"))
         self.assertEqual(record["status"], "pass", record)
+        (harness_check,) = (self.project / "workspace").glob(
+            "pipelines/infrastructure__harness_fortran_cpu__*/fortran_cpu/*/runs/*/*/private_verify.json")
+        harness_record = json.loads(harness_check.read_text(encoding="utf-8"))
+        self.assertTrue(harness_record["declared"])
+        self.assertEqual(harness_record["status"], "pass")
         (review,) = self._metas("review/*/review_meta.json")
         (source,) = self._metas("source/*/source_meta.json")
         self.assertEqual((review["verification_status"], review["source_id"]),
@@ -231,7 +282,8 @@ class FakeLeafTests(unittest.TestCase):
 
         # A second run of the certified node launches nothing.
         again = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate",
-                              "--target", "fortran_cpu", "--with-deps")
+                              "--target", "fortran_cpu", "--with-deps",
+                              script={"reuse_host_interpreter": True})
         self.assertEqual(again.returncode, 0, again.stdout[-8000:])
         self.assertNotIn("[fake leaf]", again.stdout)
 
@@ -250,7 +302,7 @@ class FakeLeafTests(unittest.TestCase):
         path.write_text(json.dumps({
             **review, "derivation_key": "sha256:" + "0" * 64,
             "derivation_transformation": ["another-contract"]}), encoding="utf-8")
-        code, leaves, out = self._run("validate")
+        code, leaves, out = self._run("validate", reuse_host_interpreter=True)
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves, ["source_review.verify"])
         self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
@@ -267,8 +319,7 @@ class FakeLeafTests(unittest.TestCase):
         """Row (e) of issue #816 W-2c: the default generator's tree holds the interface, the
         Controlled Spec and the dependency's compiled artifacts, and none of `tests.md`, the IR,
         the driver or an exemplar; its answer carries no development cases."""
-        code, _, out = self._run("generate")
-        self.assertEqual(code, 0, out[-8000:])
+        out = self._full_chain()
         tree = self._tree(out)
         for name in ("interface.yaml", "controlled_spec.md", "target_profile.json",
                      "harness_capabilities.json", "CONTRACT.md",
@@ -304,11 +355,10 @@ class FakeLeafTests(unittest.TestCase):
             for case in cases:
                 self.assertNotIn(case, text, name)
 
+    @_starts_after("validate")
     def test_a_tests_md_edit_reuses_the_certified_source(self) -> None:
         """Row (b): an edit of `tests.md` re-derives the test contract, reviews the standing
         source against it and validates it again; no generator is launched."""
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         tests = self.project / "spec" / CORIOLIS / "tests.md"
         tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
                          encoding="utf-8")
@@ -328,14 +378,13 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(sorted((self.project / "workspace").glob(
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
 
+    @_starts_after("validate")
     def test_a_run_over_another_contract_s_pipeline_records_its_own_lineage(self) -> None:
         """A `tests.md` edit and its revert: each run re-points to the pipeline the source was
         certified in, and that pipeline's `lineage.json` names the run's own IR, review and run
         even when every phase is skipped (the revert), so a revocation resolves this run's
         metas; and no pipeline it minted and never used is left (review round 1, R1-2)."""
         import re
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         tests = self.project / "spec" / CORIOLIS / "tests.md"
         original = tests.read_text(encoding="utf-8")
         profile = load_target_profile(self.project, "fortran_cpu")
@@ -363,14 +412,13 @@ class FakeLeafTests(unittest.TestCase):
                 self.assertEqual(ort._revocable_stage_meta_path(
                     self.project, orch, node_key=NODE_KEY, step=step), meta)
 
+    @_starts_after("validate")
     def test_a_source_regenerated_byte_identical_keeps_its_build(self) -> None:
         """A certified node's `tests.md` is edited and the review of the standing source finds a
         `major`: the resume regenerates the same bytes. The standing build's key binds those
         bytes, so Build is skipped onto it and the validation launches over it: the chain binds
         by output hash, and a source id the build does not name refuses nothing (review round
         2, Cluster 1)."""
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         tests = self.project / "spec" / CORIOLIS / "tests.md"
         tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
                          encoding="utf-8")
@@ -388,13 +436,12 @@ class FakeLeafTests(unittest.TestCase):
         self.assertTrue(ok, cert)
         self.assertEqual(cert["binary_id"], binary["binary_id"])
 
+    @_starts_after("validate")
     def test_a_rederive_into_a_fresh_pipeline_validates_over_the_standing_build(self) -> None:
         """A byte-identical source regenerated into the certified pipeline (`--rederive
         generate`), then a rederive of the contract, the source and the validation into a
         fresh pipeline: the standing build is skipped onto, and the validation launches over it
         although the source it was built from has another id (review round 2, Cluster 1)."""
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         code, _, out = self._run("generate", "--rederive", "generate")
         self.assertEqual(code, 0, out[-8000:])
         code, _, out = self._run("validate", "--rederive", "test_contract,generate,validate")
@@ -402,14 +449,13 @@ class FakeLeafTests(unittest.TestCase):
         self.assertNotIn("conductor_error", out)
         self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
 
+    @_starts_after("validate")
     def test_a_run_stopped_before_build_names_no_other_contract_s_binary(self) -> None:
         """A certified node's `tests.md` is edited and the run stops at `source_review`: it
         re-points to the pipeline the source was certified in, and that pipeline's lineage
         names no binary and no run, because both are the other contract's; so a revocation of
         the validation resolves nothing (review round 2, Cluster 1)."""
         import re
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         tests = self.project / "spec" / CORIOLIS / "tests.md"
         tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
                          encoding="utf-8")
@@ -423,6 +469,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIsNone(ort._revocable_stage_meta_path(
             self.project, orch, node_key=NODE_KEY, step="validate"))
 
+    @_starts_after("validate")
     def test_a_re_point_drops_the_ids_of_the_pipeline_it_leaves(self) -> None:
         """A run adopts the certified IR and its pipeline P with all its ids (`prepare_node`),
         then Generate selects a newer byte-identical source in another pipeline Q, whose build
@@ -431,8 +478,6 @@ class FakeLeafTests(unittest.TestCase):
         build or validation resolves nothing rather than the other contract's (issue #816
         W-2c, review round 3: the id reset of `_adopt_certified_refs`)."""
         import re
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         tests = self.project / "spec" / CORIOLIS / "tests.md"
         original = tests.read_text(encoding="utf-8")
         tests.write_text(original + "\n<!-- edited -->\n", encoding="utf-8")
@@ -458,6 +503,7 @@ class FakeLeafTests(unittest.TestCase):
             self.assertIsNone(ort._revocable_stage_meta_path(
                 self.project, orch, node_key=NODE_KEY, step=step), step)
 
+    @_starts_after("test_contract")
     def test_a_generator_on_a_host_that_cannot_run_the_target_is_asked_to_build_alone(
             self) -> None:
         """A `generate` rederive on a host whose `sites.yaml` says its local site does not run
@@ -485,12 +531,11 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("return ok and your own tests build and link — end your turn", text)
         self.assertNotIn("your own tests pass", text)
 
+    @_starts_after("validate", native_builds=True)
     def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(self) -> None:
         """Row (c): the harness's source is regenerated (its `tests.md` moved, and its producer
         writes other bytes); the component is built and validated again, and no leaf of the
         component is launched."""
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         tests = self.project / "spec" / HARNESS / "tests.md"
         tests.write_text(tests.read_text(encoding="utf-8") + "\n<!-- edited -->\n",
                          encoding="utf-8")
@@ -503,6 +548,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(sorted((self.project / "workspace").glob(
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json"))), 2)
 
+    @_starts_after("test_contract", native_builds=True)
     def test_the_wrapper_s_compile_compiles_the_model(self) -> None:
         """The default-shape wrapper's `compile` builds the bundle's model to objects, so a
         model that does not compile is not ok there (review round 1, R1-5)."""
@@ -513,15 +559,17 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(json.loads(first[len(prefix):].split("]")[0].lower() + "]")[1], False,
                          first)
 
+    @pytest.mark.workflow_e2e(independent_setup=True)
     def test_a_harness_source_is_not_accepted_without_its_self_test(self) -> None:
         """Row (d): the harness shape still self-tests, and a producer that never ran
         `self_test` is refused (`self_test_unmet`)."""
-        code, _, out = self._run("generate", no_self_test=[HARNESS_KEY])
+        code, _, out = self._run("generate", no_self_test=[HARNESS_KEY], reuse_host_interpreter=True)
         self.assertNotEqual(code, 0)
         self.assertIn("self_test_unmet", out)
         self.assertIn(f"[fake leaf] {HARNESS_KEY} generate.generate [True, True, True]", out)
         self.assertNotIn(f"[fake leaf] {NODE_KEY} generate.generate", out)
 
+    @_starts_after("harness")
     def test_a_minor_finding_repairs_the_source_and_reviews_it_again(self) -> None:
         """In `dev`, whose other reopens of an earlier phase end the run. The reviewed source
         is not revoked (issue #816 W-4a): its review's record asks for the repair, and the
@@ -543,6 +591,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(second["repair_of"]["output_hash"], first["output_hash"])
         self.assertIn("/review/", second["repair_of"]["record"])
 
+    @_starts_after("test_contract")
     def test_a_major_finding_ends_the_run_and_its_record_asks_the_repair(self) -> None:
         code, leaves, out = self._run("build", reviews={NODE_KEY: [_fail("major")]})
         self.assertNotEqual(code, 0)
@@ -564,6 +613,7 @@ class FakeLeafTests(unittest.TestCase):
         _parent, repaired = self._metas("source/*/source_meta.json")
         self.assertEqual(repaired["repair_of"]["source_id"], source["source_id"])
 
+    @_starts_after("test_contract")
     def test_a_resume_repairs_the_finding_that_stopped_the_run(self) -> None:
         """A `minor` and then a `major`: the resume carries the second, not the first, which
         the review of the first source still names."""
@@ -577,6 +627,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("the factor is doubled", last["repair_findings"])
         self.assertNotIn("the sign of the v term", last["repair_findings"])
 
+    @_starts_after("harness")
     def test_a_finding_about_an_earlier_run_s_source_reaches_the_producer(self) -> None:
         """The review stands on a source another orchestration generated, so the repair has no
         producer session to continue; the findings ride a cold launch."""
@@ -620,6 +671,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(repaired["repair_of"]["feedback_sha256"],
                          hashlib.sha256(findings.encode("utf-8")).hexdigest())
 
+    @_starts_after("test_contract")
     def test_a_source_that_fails_a_test_is_repaired_from_the_failed_cases(self) -> None:
         """Row (a): a source with the sign of one term reversed fails Validate's tests; in
         `dev` too, the failure routes to Generate's repair, told the failed tests' cases, their
@@ -653,6 +705,7 @@ class FakeLeafTests(unittest.TestCase):
                          [parent["output_hash"], repaired["output_hash"]])
         self.assertEqual(len({t["contract"] for t in trial}), 1)
 
+    @_starts_after("test_contract")
     def test_a_resume_after_a_failed_run_repairs_the_same_parent(self) -> None:
         """Row (b): the driver dies right after the run records the failure; a `--resume`
         repairs the same parent with the same notice, and the chain is one repair long."""
@@ -673,6 +726,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual((self._chain(parent["source_id"]), self._chain(repaired["source_id"])),
                          (0, 1))
 
+    @_starts_after("test_contract")
     def test_a_resume_after_a_failed_review_repairs_each_finding_once(self) -> None:
         """Row (c): the same over a review's finding without a test. The resume repairs the
         parent the stopped run reviewed; a second finding on the repair is repaired from the
@@ -695,6 +749,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertNotEqual(repaired["repair_of"]["feedback_sha256"],
                             again["repair_of"]["feedback_sha256"])
 
+    @_starts_after("test_contract")
     def test_a_source_failing_every_repair_spends_the_budget_and_a_resume_runs_nothing(
             self) -> None:
         """Row (d): a source repaired three times fails each time; the run stops with
@@ -713,6 +768,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves, [])
         self.assertEqual(len(self._sources()), 1 + wc.MAX_ATTEMPTS_PER_PHASE)
 
+    @_starts_after("harness")
     def test_a_contract_fixed_after_the_budget_certifies_the_same_source(self) -> None:
         """Row (e): the contract states the opposite sign, so the correct source fails until
         the budget is spent; the contract re-derived with the predicate fixed validates the
@@ -732,6 +788,7 @@ class FakeLeafTests(unittest.TestCase):
                          ("pass", last["output_hash"]))
         self.assertNotEqual(trial[-1]["contract"], trial[0]["contract"])
 
+    @_starts_after("test_contract")
     def test_a_source_failing_a_review_s_test_is_repaired_under_the_same_revision(self) -> None:
         """Row (f): the review's test is admitted and published, the wrong-sign source fails
         it, and the repair passes it under the same revision, which stands."""
@@ -751,6 +808,7 @@ class FakeLeafTests(unittest.TestCase):
         trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
         self.assertEqual({t["contract"] for t in trial}, {meta["output_hash"]})
 
+    @_starts_after("test_contract")
     def test_a_repair_revoked_by_its_run_is_resumed_as_the_same_repair(self) -> None:
         """Round 2 (V3): a source fails a test; its repair crashes at run time, which revokes
         it (with no findings) and stops the run. A `--resume` re-attempts the same repair: the
@@ -768,14 +826,13 @@ class FakeLeafTests(unittest.TestCase):
             self.assertEqual(repair["repair_of"]["source_id"], first["source_id"])
         self.assertEqual(self._chain(resumed["source_id"]), 1)
 
+    @_starts_after("validate")
     def test_a_validation_whose_latest_run_failed_runs_again(self) -> None:
         """Round 3 (W1), the Validate half of V2: a validation passed, and a later run of the
         same source and contract failed its tests (planted: the newest run copied under the
         next id with its record turned into a test failure and its `validate_meta.json`
         dropped). The next run does not skip on the older `pass`: Validate runs again
         (`phase_failed_record_rerun` for `validate`), and the run after that skips."""
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         last = max((self.project / "workspace").glob(
             f"pipelines/{SAFE}/fortran_cpu/*/runs/*"))
         stem, seq = last.name.rsplit("_", 1)
@@ -798,13 +855,12 @@ class FakeLeafTests(unittest.TestCase):
         code, leaves, out = self._run("validate")
         self.assertEqual((code, leaves), (0, []), out[-8000:])
 
+    @_starts_after("validate")
     def test_a_repair_returning_the_same_bytes_is_reviewed_again(self) -> None:
         """Round 2 (V2): a forced review of a certified source fails and stops the run; the next
         run repairs it, and the repair returns the same bytes, so the review's key is the one
         an older `pass` certified. The latest record of the pair is the `fail`, so the review
         runs again rather than skip on the older pass and certify an unrepaired source."""
-        code, _, out = self._run("validate")
-        self.assertEqual(code, 0, out[-8000:])
         code, _, out = self._run("validate", "--rederive", "source_review",
                                  reviews={NODE_KEY: [_fail("major")]})
         self.assertNotEqual(code, 0)
@@ -824,10 +880,13 @@ class FakeLeafTests(unittest.TestCase):
                              / "spec.ir.yaml").read_text(encoding="utf-8"))
         return ir, meta
 
+    @_starts_after("test_contract")
     def test_a_tested_finding_is_published_as_a_revision_that_validate_runs(self) -> None:
         """Rows (a) and (g) of issue #816 W-3: the test is admitted, the revision published under
         the base's key, Validate runs it, and the correct source passes it; a second run launches
         nothing and stands on the revision."""
+        private = Path("spec") / CORIOLIS / "verification"
+        shutil.copytree(fake_leaf.FRAMEWORK / "sample" / private, self.project / private)
         code, leaves, out = self._run("validate", reviews={NODE_KEY: [_tested(_review_test())]})
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves[-3:], ["generate.generate", "source_review.verify",
@@ -867,6 +926,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stdout[-8000:])
         self.assertNotIn("[fake leaf]", again.stdout)
 
+    @_starts_after("test_contract")
     def test_a_source_that_fails_an_admitted_test_fails_validate(self) -> None:
         """Row (b): the test is admitted and published, and the source does not meet it (here
         the predicate states the opposite sign, so the correct source fails): `Validate` judges
@@ -887,6 +947,7 @@ class FakeLeafTests(unittest.TestCase):
             status = {t["test_id"]: t["status"] for t in verdict["per_test"]}
             self.assertEqual(status["review_hv_source_sign_pass"], "fail")
 
+    @_starts_after("generate")
     def test_a_refused_test_is_revised_and_then_admitted(self) -> None:
         """Row (c): the test reviewer refuses, the reviewer's warm turn carries the reason, and
         the revised test is admitted and published."""
@@ -922,6 +983,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual([d["decision"] for d in confirm["earlier"][0]["decisions"]],
                          ["refuse"])
 
+    @_starts_after("test_contract")
     def test_a_test_refused_on_every_submission_reopens_its_finding(self) -> None:
         """Row (d): the test refused on each of its three submissions (two revisions,
         decision 6) exhausts the reviewer's revisions; the finding stays open as a
@@ -942,6 +1004,7 @@ class FakeLeafTests(unittest.TestCase):
             (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
         self.assertEqual([m for m in metas if m.get("revision_of")], [])
 
+    @_starts_after("test_contract")
     def test_a_finding_dropped_on_the_revision_turn_stands_open(self) -> None:
         """Review round 1: after its test is refused, the reviewer answers with a bare `pass`.
         The finding of its earlier verdict is put back as an open finding, so the review fails
@@ -960,6 +1023,7 @@ class FakeLeafTests(unittest.TestCase):
             (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
         self.assertEqual([m for m in metas if m.get("revision_of")], [])
 
+    @_starts_after("generate")
     def test_a_test_reviewer_with_no_valid_decisions_reviews_the_source_again(self) -> None:
         """The test reviewer's document never passes its schema: the review is not concluded,
         its record says `source_review_verdict_schema_violation`, and the review runs again
@@ -980,6 +1044,7 @@ class FakeLeafTests(unittest.TestCase):
             (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
         self.assertEqual([m for m in metas if m.get("revision_of")], [])
 
+    @_starts_after("generate")
     def test_a_test_the_contract_refuses_is_returned_without_a_test_review(self) -> None:
         """Row (f): a proposal the static gate refuses (here its test id lacks the reserved
         prefix) returns to the reviewer in a warm turn before any test reviewer is launched."""
@@ -993,12 +1058,10 @@ class FakeLeafTests(unittest.TestCase):
                    if r.get("repair_reason") == ort.SOURCE_REVIEW_PROPOSAL_REPAIR_REASON]
         self.assertIn("review_", turn["repair_findings"])
 
+    @_starts_after("source_review")
     def test_a_revision_of_predicates_alone_keeps_the_review_s_key(self) -> None:
         """Row (h): a test over a case the contract has adds predicates and no case. The
         review is stamped with the revision's `cases` member, and a second run reuses it."""
-        code, _, out = self._run("source_review",
-                                 reviews={NODE_KEY: [_tested(_review_test(case=False))]})
-        self.assertEqual(code, 0, out[-8000:])
         ir, meta = self._revision()
         base = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / meta["revision_of"]
                                / "spec.ir.yaml").read_text(encoding="utf-8"))
@@ -1012,15 +1075,13 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stdout[-8000:])
         self.assertNotIn("[fake leaf]", again.stdout)
 
+    @_starts_after("source_review")
     def test_a_contract_re_derived_without_the_review_s_tests_reviews_the_source_again(
             self) -> None:
         """A TestContract re-derived under its own key (here `--rederive test_contract`; a
         framework bump does the same) is the base again, without the review's tests. The
         review's key holds those tests, so it moves: the review runs again and its test is put
         back, rather than Validate certifying without it."""
-        code, _, out = self._run("source_review",
-                                 reviews={NODE_KEY: [_tested(_review_test(case=False))]})
-        self.assertEqual(code, 0, out[-8000:])
         code, leaves, out = self._run("validate", "--rederive", "test_contract",
                                       reviews={NODE_KEY: [_tested(_review_test(case=False))]})
         self.assertEqual(code, 0, out[-8000:])
@@ -1034,6 +1095,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("review_hv_source_sign_pass",
                       {t["test_id"] for t in verdict["per_test"]})
 
+    @_starts_after("test_contract")
     def test_a_review_resumed_after_its_tests_were_published_keeps_them(self) -> None:
         """Review round 2 (U1): the driver dies right after the revision is published and
         before the review is recorded. The resumed review, over the revision, proposes the same
@@ -1060,6 +1122,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("review_hv_source_sign_pass",
                       {t["test_id"] for t in verdict["per_test"]})
 
+    @_starts_after("test_contract")
     def test_a_revision_published_by_another_run_stops_the_chain_named(self) -> None:
         """Review round 2 (U3): another run publishes a contract revision while this chain is
         past its TestContract. On the default shape the revision moves Validate's `cases`
@@ -1082,6 +1145,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertTrue(str(meta.get("reason_detail")).startswith(
             "--resume re-derives what the newer IR moves"), meta)
 
+    @_starts_after("source_review")
     def test_an_admitted_test_on_another_finding_is_decided_for_it(self) -> None:
         """Review round 3: a test the contract holds for one finding, attached to another, is
         put to the test reviewer with that finding. Without that the review passed with no
@@ -1090,8 +1154,6 @@ class FakeLeafTests(unittest.TestCase):
         repaired."""
         from tools.leaf_contract import MAX_PROPOSAL_REVISIONS
         test = _review_test(case=False)
-        code, _, out = self._run("source_review", reviews={NODE_KEY: [_tested(test)]})
-        self.assertEqual(code, 0, out[-8000:])
         turns = MAX_PROPOSAL_REVISIONS + 1
         code, leaves, out = self._run(
             "validate", "--rederive", "source_review",
@@ -1103,14 +1165,13 @@ class FakeLeafTests(unittest.TestCase):
         self.assertTrue([r for r in self._repairs() if "the hu source is nonzero" in json.dumps(r)],
                         self._repairs())
 
+    @_starts_after("source_review")
     def test_a_refused_test_replaced_by_an_admitted_one_is_decided_again(self) -> None:
         """Review round 3: the second finding's own test is refused, and its revision attaches
         the test the contract already holds for the first finding; that is put to the test
         reviewer too."""
         from tools.leaf_contract import MAX_PROPOSAL_REVISIONS
         held = _review_test(case=False)
-        code, _, out = self._run("source_review", reviews={NODE_KEY: [_tested(held)]})
-        self.assertEqual(code, 0, out[-8000:])
         own = _review_test(case=False, test_id="review_hu_source_pass")
         turns = MAX_PROPOSAL_REVISIONS + 1
         code, leaves, out = self._run(
@@ -1123,6 +1184,7 @@ class FakeLeafTests(unittest.TestCase):
                          + ["generate.generate", "source_review.verify"])
         self.assertTrue(self._repairs())
 
+    @_starts_after("harness")
     def test_a_malformed_verdict_reviews_the_same_source_again(self) -> None:
         from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
         malformed = ["not a document"] * (MAX_BUNDLE_REPAIR_TURNS + 1)
@@ -1175,6 +1237,7 @@ class FakeLeafTests(unittest.TestCase):
         return [line for line in out.splitlines()
                 if line.startswith(f"[fake leaf] {NODE_KEY} {step} ")]
 
+    @_starts_after("harness")
     def test_a_mistranslated_test_is_disputed_and_the_contract_corrected(self) -> None:
         """Row (a): the contract states the opposite sign, so the correct source fails; its
         repair disputes the test, the decider finds a translation error, the contract is
@@ -1211,13 +1274,20 @@ class FakeLeafTests(unittest.TestCase):
                          self._status()["orchestration_id"])
         self.assertEqual({t["source"] for t in trial}, {source["output_hash"]})
 
+    @_starts_after("test_contract", native_builds=True)
     def test_a_test_decided_correct_is_repaired_on_the_same_lineage(self) -> None:
         """Row (b): the wrong-sign source disputes a correct test; the decider decides it
         correct, and the same lineage's next turn repairs the source, told the reason."""
+        private = Path("spec") / CORIOLIS / "verification"
+        shutil.copytree(fake_leaf.FRAMEWORK / "sample" / private, self.project / private)
         code, leaves, out = self._run(
             "validate", bundles={NODE_KEY: ["bundle_sign.json"]},
             disputes={NODE_KEY: [_DISPUTE]})
         self.assertEqual(code, 0, out[-8000:])
+        private_results = self._metas(f"runs/*/{SAFE}/private_verify.json")
+        self.assertEqual(private_results[-1]["status"], "pass")
+        self.assertTrue(private_results[-1]["declared"])
+
         self.assertEqual(leaves.count("generate.generate"), 3)
         self.assertEqual(leaves.count("test_contract.dispute"), 1)
         (decision,) = self._decisions()
@@ -1235,6 +1305,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("scripted test_correct", turn[0]["repair_findings"])
         self.assertIn("[execute fail: verdict]", turn[0]["repair_findings"])
 
+    @_starts_after("test_contract")
     def test_a_test_decided_correct_cannot_be_disputed_again(self) -> None:
         """Row (c): the turn after the decision disputes the same test again; its record
         answers, the decider is not launched again, and the next turn repairs the source."""
@@ -1251,6 +1322,7 @@ class FakeLeafTests(unittest.TestCase):
                          [("test_correct", False), ("test_correct", True)])
         self.assertEqual(len(self._decisions()), 1)
 
+    @_starts_after("test_contract")
     def test_a_decision_recorded_by_another_run_is_reused(self) -> None:
         """Row (d): the driver dies right after the decision is recorded; a run of another
         orchestration repairs the same failure, disputes the same test, and reads the decision
@@ -1275,6 +1347,7 @@ class FakeLeafTests(unittest.TestCase):
         return json.loads(max((self.project / "workspace").glob(
             "orchestrations/*/orchestration_meta.json")).read_text(encoding="utf-8"))
 
+    @_starts_after("test_contract")
     def test_repair_turns_spent_on_disputes_stop_for_the_operator(self) -> None:
         """Round 1 (U2, the operator's decision of 2026-12-13): every turn of the repair
         disputes a test decided correct; when the lineage's repair turns are spent, the run
@@ -1294,6 +1367,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertNotIn("test_contract.dispute", leaves)
         self.assertEqual(leaves.count("generate.generate"), 1)
 
+    @_starts_after("test_contract")
     def test_repair_turns_spent_on_refused_disputes_stop_for_the_operator(self) -> None:
         """Round 2 V11: every turn writes a dispute the host refuses; the turns run out on
         refusals, the run stops `dispute_turns_exhausted` without a decider, and the operator's
@@ -1326,10 +1400,12 @@ class FakeLeafTests(unittest.TestCase):
         # The test it is about, within the detail's 200 characters (round 4 X1).
         self.assertIn(f"test(s) {_DISPUTE_TEST}: ", self._status()["reason_detail"])
 
+    @_starts_after("harness")
     def test_a_test_against_tests_md_stops_for_the_operator(self) -> None:
         """Row (e), `tests_md_error`: the run stops `dispute_tests_md_conflict`."""
         self._assert_dispute_stops("tests_md_error", "dispute_tests_md_conflict")
 
+    @_starts_after("harness")
     def test_a_decision_deleted_by_the_operator_is_asked_again(self) -> None:
         """Round 1 U7, the RUNBOOK's procedure: an operator who disagrees with a stop deletes
         the decision's record and resumes; the generator's dispute of the same test then asks
@@ -1352,10 +1428,12 @@ class FakeLeafTests(unittest.TestCase):
         (decision,) = self._decisions()
         self.assertEqual(decision["decision"], "test_correct")
 
+    @_starts_after("harness")
     def test_an_ambiguous_clause_stops_for_the_operator(self) -> None:
         """Row (e), `spec_ambiguous`: the run stops `dispute_spec_ambiguous`."""
         self._assert_dispute_stops("spec_ambiguous", "dispute_spec_ambiguous")
 
+    @_starts_after("test_contract")
     def test_a_decider_with_no_valid_decisions_stops_the_run(self) -> None:
         """Round 2 V7: the decider returns a document the host refuses on every turn it has;
         the dispute is not decided, nothing is recorded, and the run stops for the operator
@@ -1373,6 +1451,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves.count("generate.generate"), 2)
         self.assertEqual(self._decisions(), [])
 
+    @_starts_after("test_contract")
     def test_a_decider_that_dies_stops_on_its_own_transport_tag(self) -> None:
         """Round 2 V8: the decider dies of a usage limit; the run stops on the decider's
         transport failure with its tag, not on the dispute's `dispute_decision_failed`."""
@@ -1386,6 +1465,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
         self.assertEqual(self._decisions(), [])
 
+    @_starts_after("test_contract")
     def test_a_dead_generator_s_dispute_is_not_read(self) -> None:
         """Round 2 V8: the generator writes `dispute.yaml` on a turn offered the dispute and
         dies; a dead leaf left no answer, so no decider is launched and nothing is decided."""
@@ -1398,6 +1478,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(self._status()["reason_code"], "leaf_transport_error")
         self.assertEqual(self._decisions(), [])
 
+    @_starts_after("test_contract")
     def test_a_dispute_the_host_refuses_is_repaired_on_the_same_lineage(self) -> None:
         """Row (f): a dispute of a test the source passed, then one with an empty reading; the
         host refuses each without a decider, and the next turn repairs the source."""
@@ -1415,6 +1496,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertTrue(any("l0_zero_f_gives_zero_source_pass" in t for t in turns), turns)
         self.assertTrue(any("reading" in t for t in turns), turns)
 
+    @_starts_after("harness")
     def test_a_correction_the_author_did_not_apply_stops(self) -> None:
         """Row (g): the contract is derived again with the same mistranslated test; the
         generator disputes it again, its record is a translation error over another contract,
@@ -1437,6 +1519,7 @@ class FakeLeafTests(unittest.TestCase):
             (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
         self.assertEqual([m.get("verification_status") for m in metas], ["revoked", "pass"])
 
+    @_starts_after("harness")
     def test_a_resume_after_the_decision_acts_on_its_record(self) -> None:
         """Row (h): the driver dies right after a translation error is recorded, before the
         contract is revoked; the `--resume` reads the decision from its record before any
@@ -1465,6 +1548,7 @@ class FakeLeafTests(unittest.TestCase):
         (source,) = self._sources()
         self.assertEqual(source["verification_status"], "pass")
 
+    @_starts_after("test_contract")
     def test_the_decider_of_a_review_s_test_is_shown_its_finding(self) -> None:
         """Row (i): a review's test with the opposite sign is admitted, the correct source
         fails it and disputes it; the decider's `disputes.json` carries the finding's four
@@ -1488,6 +1572,7 @@ class FakeLeafTests(unittest.TestCase):
         (decision,) = self._decisions()
         self.assertEqual(decision["decision"], "test_correct")
 
+    @_starts_after("harness")
     def test_a_review_s_test_decided_a_translation_error_stops(self) -> None:
         """Round 2 V2 (the operator's decision of 2026-12-14): a review's test decided a
         translation error is not the contract author's to correct; the run stops
@@ -1513,6 +1598,7 @@ class FakeLeafTests(unittest.TestCase):
         (decision,) = self._decisions()
         self.assertEqual(decision["decision"], "translation_error")
 
+    @_starts_after("test_contract")
     def test_a_review_finding_s_repair_is_offered_no_dispute(self) -> None:
         """Row (j), the review half: the repair of a review's finding without a test is not
         offered the dispute, and a `dispute.yaml` its generator writes beside the bundle is not
@@ -1531,6 +1617,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertFalse(any("dispute.yaml" in text for text in prompts))
         self.assertEqual(self._decisions(), [])
 
+    @_starts_after("test_contract")
     def test_a_turn_over_a_defective_bundle_is_offered_no_dispute(self) -> None:
         """Round 1 U8: the repair of a failed test writes a bundle the host refuses; the turn
         over that bundle is about the document, so it is not offered the dispute, and the
@@ -1548,6 +1635,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(sorted(reasons), sorted([ort.FAILED_TEST_REPAIR_REASON,
                                                   "pure_bundle_repair"]), reasons)
 
+    @_starts_after("test_contract")
     def test_a_dispute_written_on_a_turn_not_offered_one_is_never_read(self) -> None:
         """Round 1 (U1): the first launch writes `dispute.yaml` beside its wrong-sign bundle; the
         repair of the failed test is offered the dispute and writes the correct bundle. The
@@ -1576,11 +1664,30 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
     NETCDF_HARNESS = "infrastructure/infra/harness/harness_fortran_cpu_netcdf"
 
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        self.project = fake_leaf.make_project(root, self.NETCDF_HARNESS, CORIOLIS)
+        # Both tests inspect the same generate run and only read its products.
+        cache = object_cache._root()
+        root = cache / "netcdf-generator"
+        self.project = root / "project"
         self.include, self.lib = root / "netcdf" / "include", root / "netcdf" / "lib"
+        log = root / "generate.out"
+        with (cache / "netcdf-generator.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not log.exists():
+                # A failed generation may have left a partial Project.
+                if root.exists():
+                    shutil.rmtree(root)
+                fake_leaf.make_project(root, self.NETCDF_HARNESS, CORIOLIS)
+                self._install_library()
+                done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "generate",
+                                     "--target", "fortran_cpu_netcdf", "--with-deps",
+                                     script={"reuse_host_interpreter": True})
+                self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+                staged = root / "generate.tmp"
+                staged.write_text(done.stdout, encoding="utf-8")
+                staged.replace(log)
+        self.output = log.read_text(encoding="utf-8")
+
+    def _install_library(self):
         self.include.mkdir(parents=True)
         self.lib.mkdir()
         shutil.copy("/usr/include/netcdf.mod", self.include)
@@ -1595,11 +1702,6 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
                 "netcdf_fortran": {"include": str(self.include), "lib": str(self.lib)}}}}}),
             encoding="utf-8")
 
-    def _generate(self) -> tuple[int, str]:
-        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "generate",
-                             "--target", "fortran_cpu_netcdf", "--with-deps")
-        return done.returncode, done.stdout
-
     def _generator_request(self) -> dict:
         (request,) = [r for r in (
             json.loads(path.read_text(encoding="utf-8")) for path in
@@ -1608,11 +1710,10 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
             and (r.get("step"), r.get("substep")) == ("generate", "generate")]
         return request
 
+    @pytest.mark.workflow_e2e(independent_setup=True)
     def test_the_generator_s_sandbox_binds_the_library_roots(self) -> None:
         """The directories the library is linked and its module read from are bound into the
         generator's own sandbox read-only, as into its wrapper's runs."""
-        code, out = self._generate()
-        self.assertEqual(code, 0, out[-8000:])
         request = self._generator_request()
         profile = json.loads((self.project / request["sandbox_profile_ref"]).read_text(
             encoding="utf-8"))
@@ -1628,10 +1729,8 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
         with, whose library variables default to the include and link words of the closure's
         library, and the prompt points the generator at it rather than at a command of its own
         (review round 2, Cluster 2: B F4)."""
-        code, out = self._generate()
-        self.assertEqual(code, 0, out[-8000:])
         prefix = f"[fake tree text] {NODE_KEY} generate.generate "
-        texts = json.loads(next(line for line in out.splitlines()
+        texts = json.loads(next(line for line in self.output.splitlines()
                                 if line.startswith(prefix))[len(prefix):])
         lines = texts["deps/Makefile"].splitlines()
         libinc = next(line for line in lines if line.startswith("LIBINC"))

@@ -1,11 +1,12 @@
 """The fake-leaf testbench (issue #816): the real workflow with a scripted leaf and no model.
 
 `run(project, ...)` starts `tools/run_workflow.py` on a temporary Project in a process of its own
-(`main` below), where one thing is replaced: the launch of a leaf process. In its place `reply`
+(`main` below), where `reply` stands in for the launch of a leaf process. It
 writes the document the substep's leaf would have written into the work tree the host seeded,
 calling the wrapper's operations on the endpoint the launch names, and reports a clean exit.
-Everything else runs: the key computation, the seeds and prompts, the gates, the builds and the
-runs under the sandbox, the certification.
+Routing scenarios can also opt into a reusable host CLI interpreter and compiled fixture
+objects. The real compiler and fresh CLI processes are exercised by the full-chain rows.
+Each scenario exercises the host’s key computation, seeds, prompts, gates and certification.
 
 The documents are `fixtures/fake_leaf/<spec_id>/`: `contract.yaml`, the sections
 `test_contract.generate` authors, and `bundle.json`, the codegen bundle of `generate.generate`.
@@ -126,7 +127,8 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
           confirms: list[Any] | None = None, bundles: list[str] | None = None,
           contracts: list[str] | None = None, disputes: list[Any] | None = None,
           dispute_decisions: list[Any] | None = None,
-          prompt: str = "", unoffered: list[Any] | None = None) -> list[dict[str, Any]]:
+          prompt: str = "", unoffered: list[Any] | None = None,
+          routing: bool = False) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
     is what is left of the node's scripted source reviews, `confirms` of its test reviewer's
     decisions, `bundles` and `contracts` of its producers' documents, `append` what its model
@@ -158,6 +160,12 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
         # W-2c).
         operations = ("derive", "compile", "syntax_check") + (
             ("self_test",) if self_test and node_key.startswith("infrastructure/") else ())
+        # A routing scenario submits the known component straight after derive.
+        # The host still syntax-checks the submitted model, builds it and runs its cases.
+        # The full-chain and wrapper tests also exercise the producer's optional commands.
+        if (routing and node_key.startswith("component/") and not append
+                and name in ("bundle.json", "bundle_sign.json")):
+            operations = ("derive",)
     elif step == "source_review.verify" and reviews:
         files = {"verdict.json": reviews.pop(0)}
     elif step == "source_review.confirm":
@@ -224,7 +232,8 @@ def main(argv: list[str]) -> int:
                         disputes.setdefault(current["node"], []),
                         dispute_decisions.setdefault(current["node"], []),
                         prompt if isinstance(prompt, str) else "",
-                        script.get("unoffered_disputes", {}).setdefault(current["node"], []))
+                        script.get("unoffered_disputes", {}).setdefault(current["node"], []),
+                        routing=bool(script.get("fixture_cache")))
         if current["step"] == "test_contract.dispute":
             # The disputed tests the decider was shown, for the rows that ask.
             print("[fake disputes]", current["node"], json.dumps(json.loads(
@@ -337,6 +346,19 @@ def main(argv: list[str]) -> int:
             return superseded(self, refs, phases)
 
         wc.Conductor._superseded_ir_detail = supersede_then_ask  # type: ignore[method-assign]
+    cache = script.get("fixture_cache")
+    if cache:
+        from tools import build_runtime
+        from tools.tests.fake_leaf_build import reuse_builds
+        build_runtime.tool_compile_project = reuse_builds(
+            build_runtime.tool_compile_project, Path(cache))
+    if cache or script.get("reuse_host_interpreter"):
+        from tools.tests.fake_leaf_runtime import (
+            reuse_fixture_yaml,
+            reuse_host_interpreter,
+        )
+        with reuse_fixture_yaml(), reuse_host_interpreter(routing=bool(cache)):
+            return run_workflow.main(argv)
     return run_workflow.main(argv)
 
 

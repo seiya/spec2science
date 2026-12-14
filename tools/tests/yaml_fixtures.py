@@ -15,6 +15,7 @@ from typing import Any
 
 import yaml
 
+_FIXTURE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 _PARSED: dict[bytes, Any] = {}
 
 
@@ -27,5 +28,5 @@ def load_yaml_fixture(path: Path) -> Any:
     data = Path(path).read_bytes()
     key = hashlib.sha256(data).digest()
     if key not in _PARSED:
-        _PARSED[key] = yaml.safe_load(data.decode("utf-8"))
+        _PARSED[key] = yaml.load(data.decode("utf-8"), Loader=_FIXTURE_LOADER)
     return copy.deepcopy(_PARSED[key])

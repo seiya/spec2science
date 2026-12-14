@@ -149,6 +149,9 @@ jobs:
           # runner has fewer cores than CPUs — inferred from that refusal; the log prints no
           # core count.
           OMPI_MCA_rmaps_base_oversubscribe: "1"
+          # Each pytest worker has one CPU's share; the small evidence arrays
+          # do not benefit from a BLAS thread pool in each Python subprocess.
+          OPENBLAS_NUM_THREADS: "1"
         # `-n 4`: the runner's four CPUs. The suite is run in parallel on the development host
         # every day (`tools/tests/conftest.py` picks the scheduler), and in this job's shape on
         # four pinned cores it took 218 s (measured 2026-11-16 on the development host, load 8)
