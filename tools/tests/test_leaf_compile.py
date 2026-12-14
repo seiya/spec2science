@@ -697,7 +697,9 @@ class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
             set(wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[("test_contract", "verify", "")].values()),
             {"controlled_spec.md", "tests.md", "deps.yaml", "profile_spec.yaml", "interface.yaml",
              "spec.ir.yaml", "dependency_surface.json",
-             "phase_01_test_contract_ir_schema.md", "phase_01_test_contract_verify.md"})
+             "phase_01_test_contract_ir_schema.md", "phase_01_test_contract_verify.md",
+             # A base that carries tests forward alone (issue #816 W-5a).
+             "carried_tests.yaml", "carried.yaml"})
 
 
 class PureCompileProfileContextTests(_Fixture):

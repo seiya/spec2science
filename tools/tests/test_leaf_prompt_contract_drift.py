@@ -1331,6 +1331,11 @@ PINNED: dict[str, str] = {
     # failed may dispute a test (`workshop_bundle_repair_failed_test.txt`, `dispute.yaml`), and
     # the source-blind dispute decider (`test_contract.dispute`) and its template are new.
     "leaf-129": "66d40e49b667c1978c0115242d05ac885548d42d89633b18d209ad1d7cb4740b",
+    # leaf-130 (issue #816, W-5a): a new base carries a source review's tests forward. The test
+    # contract's producer and reviewer are told `carried_tests.yaml` when it is in their tree;
+    # the producer answers each in `carried.yaml` (rule (11)), and the reviewer judges the
+    # answer (V10).
+    "leaf-130": "99cbca157ad9d7e85b163d73075658a02d13af0844c71d6cf5ff9c22a2f9ced8",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1361,7 +1366,14 @@ PINNED_READER: dict[str, str] = {
     "compile-verify-9": "273d0da0321325cd71e058ccaefd1776287dcb87184097f0a362e498a862ff41",
     # compile-verify-10 (issue #816, W-1): the interface sections are the host's, and a derived
     # test is under review.
-    "compile-verify-10": "7abc229299d52ee4898b261fd65879e7ed78c7c38220607a80ba137b49fd9d49",
+    # compile-verify-10 re-pinned in place by issue #816 (W-5a), not bumped (the plan's decision,
+    # issue #816 c-7693696969): the reviewer's template and part gain V10 and two seeds, which
+    # apply only to a base that carries a source review's tests forward. No certified contract has
+    # such a seed, so what `valid` means for every contract certified before this change does not
+    # move, and a bump would re-derive every node's test contract for nothing. The digest at
+    # a5a3ac8d:
+    "compile-verify-10@a5a3ac8d": "7abc229299d52ee4898b261fd65879e7ed78c7c38220607a80ba137b49fd9d49",
+    "compile-verify-10": "9f863edd234f803dda99d88804b9d5ccc4200d94313ee402ec3fdb8bc0af8508",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",

@@ -57,6 +57,12 @@ BUNDLE_MANIFEST_NAME = "bundle.yaml"
 IR_DOCUMENT_NAME = "spec.ir.yaml"
 COMPILE_FAIL_NAME = "compile_fail.json"
 
+#: What a `test_contract.generate` leaf seeded `carried_tests.yaml` writes at the tree root
+#: beside the IR: its answer for each test carried forward from the previous contract, kept
+#: (under its id in the IR) or retired (issue #816 W-5a). The host writes it into `<ir_ref>`,
+#: where `TestContract.static` checks it against the seed.
+CARRIED_DOCUMENT_NAME = "carried.yaml"
+
 #: What a default-shape `generate.generate` leaf writes at the tree root, in place of a bundle,
 #: on its repair turn over the tests its source failed, to dispute a failed test (issue #816
 #: W-4b): the third exit of that turn, modeled on `COMPILE_FAIL_NAME`.
@@ -569,7 +575,9 @@ def assemble_ir_document(root: Path, reserved: Iterable[str] = ()) -> dict[str, 
     refuses as two answers; NEITHER is `workshop_tree_empty`. A file reached through a link,
     not a regular file, not UTF-8, not parseable, or holding a value that is not a JSON value
     is an `ir_document_violation` finding. What passes goes through the same contract a pure
-    reply goes through, which owns every other rule. Never raises on the tree's content."""
+    reply goes through, which owns every other rule. `carried.yaml`, when the tree holds one,
+    is `yaml.safe_load`ed into `carried` under the same reading rules (issue #816 W-5a); its
+    content is `TestContract.static`'s to check. Never raises on the tree's content."""
     try:
         return _assemble_ir(Path(root))
     except (ValueError, UnicodeError, RecursionError, OSError) as exc:
@@ -604,12 +612,14 @@ def _read_tree_document(root: Path, name: str,
 def _assemble_ir(root: Path) -> dict[str, Any] | AssemblyFailure:
     has_ir, ir, ir_why = _read_tree_document(root, IR_DOCUMENT_NAME, yaml.safe_load)
     has_fail, declared, fail_why = _read_tree_document(root, COMPILE_FAIL_NAME, json.loads)
+    has_carried, carried, carried_why = _read_tree_document(root, CARRIED_DOCUMENT_NAME,
+                                                            yaml.safe_load)
     if not has_ir and not has_fail:
         return AssemblyFailure(
             WORKSHOP_TREE_EMPTY,
             f"the tree holds neither {IR_DOCUMENT_NAME} nor {COMPILE_FAIL_NAME}: write the IR "
             f"at the tree root as {IR_DOCUMENT_NAME}")
-    findings = [f for f in (ir_why, fail_why) if f]
+    findings = [f for f in (ir_why, fail_why, carried_why) if f]
     if has_fail and fail_why is None and declared is None:
         # A file that declares nothing is not the absence of a declaration: the contract says
         # a `compile_fail.json` beside an IR is refused, and a `null` one would slip through it.
@@ -622,7 +632,7 @@ def _assemble_ir(root: Path) -> dict[str, Any] | AssemblyFailure:
             IR_DOCUMENT_VIOLATION,
             f"{IR_DOCUMENT_NAME} must be a YAML mapping holding the IR's top-level sections; "
             f"got {type(ir).__name__}")
-    return {"ir": ir, "compile_fail": declared}
+    return {"ir": ir, "compile_fail": declared, **({"carried": carried} if has_carried else {})}
 
 
 def read_dispute_document(root: Path) -> tuple[bool, Any, str | None]:

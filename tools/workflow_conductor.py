@@ -785,14 +785,13 @@ DISPUTE_CORRECTION_NOT_APPLIED = "dispute_correction_not_applied"
 #: The generator's repair turns ran out on disputes (refused, or decided `test_correct`) with
 #: no source repaired: the operator decides (2026-12-13) rather than another attempt run.
 DISPUTE_TURNS_EXHAUSTED = "dispute_turns_exhausted"
-#: A test a source review's finding added (`origin: review`) was decided a translation error: a
-#: re-derivation of the contract drops the test, the review proposes it again, and the run would
-#: blame the contract's author with `dispute_correction_not_applied` (or loop). The operator
-#: decides (2026-12-14); the correction of one test is outside this change.
-DISPUTE_REVIEW_TEST_ERROR = "dispute_review_test_error"
+#: A test a source review's finding added (`origin: review`) decided a translation error takes
+#: the route of any other (issue #816 W-5a, Q4): the re-derived contract carries it forward with
+#: the decision as its `correction` (`Conductor._carried_tests`), and the contract's author
+#: rewrites it. Its stop of W-4b, `dispute_review_test_error`, is deleted.
 DISPUTE_STOP_CATEGORIES: tuple[str, ...] = (
     DISPUTE_TESTS_MD_CONFLICT, DISPUTE_SPEC_AMBIGUOUS, DISPUTE_CORRECTION_NOT_APPLIED,
-    DISPUTE_TURNS_EXHAUSTED, DISPUTE_REVIEW_TEST_ERROR)
+    DISPUTE_TURNS_EXHAUSTED)
 #: The decider returned no decisions (a schema exhaustion, an unassemblable context): the
 #: dispute is not decided, and the run stops. A `--resume` launches the same repair again, whose
 #: dispute, if it disputes again, reaches the decider.
@@ -6944,7 +6943,7 @@ class Conductor:
         `dependency_graph_document` and (through the unfenced `<dependency_facts>` block) the
         published-operations catalog."""
         from tools.orchestration_runtime import WORKFLOW_PHASE_DOC_BY_STEP
-        return {
+        context = {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
             "tests_document": self._leaf_node_document(
@@ -6970,6 +6969,12 @@ class Conductor:
             "test_contract_verify_contract_document": self._leaf_framework_document(
                 "docs/workflow/phases/phase_01_test_contract_verify.md", "test_contract_verify_contract"),
         }
+        # The tests carried forward from the node's previous contract (issue #816 W-5a), when
+        # there are any: the author answers for each in `carried.yaml`.
+        if self._carried_tests(refs) is not None:
+            context["carried_tests_document"] = self._leaf_repo_document(
+                f"{refs.ir_ref}/{self.CARRIED_TESTS_NAME}", "carried_tests")
+        return context
 
     def _build_leaf_test_contract_verify_context(self, refs: NodeRefs) -> dict[str, str]:
         """Assemble the closed context a pure `test_contract.verify` reviewer sees.
@@ -6981,8 +6986,10 @@ class Conductor:
         the phase contract's four files (issue #750 PR-3) it is seeded two: the IR schema and the
         reviewer's own part, which carries the verification items and the severity rubric. The
         rubric is NOT a separate slice here: it is a subsection of that part, and seeding it twice
-        would state one rule in two places."""
-        return {
+        would state one rule in two places. A base that carries tests forward (issue #816 W-5a)
+        adds the carried tests and the author's answer for each, which the reviewer judges."""
+        from tools.workshop_tree import CARRIED_DOCUMENT_NAME
+        context = {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
             "tests_document": self._leaf_node_document(
@@ -7005,6 +7012,12 @@ class Conductor:
             "test_contract_verify_contract_document": self._leaf_framework_document(
                 "docs/workflow/phases/phase_01_test_contract_verify.md", "test_contract_verify_contract"),
         }
+        if (self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME).is_file():
+            context["carried_tests_document"] = self._leaf_repo_document(
+                f"{refs.ir_ref}/{self.CARRIED_TESTS_NAME}", "carried_tests")
+            context["carried_document"] = self._leaf_repo_document(
+                f"{refs.ir_ref}/{CARRIED_DOCUMENT_NAME}", "carried")
+        return context
 
     #: The sections every node's document must carry. This is a SHAPE floor for the bounded
     #: document repair, NOT the schema: `TestContract.static` is the single semantic gate and
@@ -7050,7 +7063,9 @@ class Conductor:
         trip."""
         if not isinstance(doc, dict):
             return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION, "the reply is not a JSON object")
-        extra = sorted(set(doc) - {"ir", "compile_fail"})
+        # `carried`, the answer for the tests carried forward (issue #816 W-5a), is the
+        # assembler's when the tree holds `carried.yaml`; `TestContract.static` checks it.
+        extra = sorted(set(doc) - {"ir", "compile_fail", "carried"})
         missing = sorted({"ir", "compile_fail"} - set(doc))
         if extra or missing:
             clauses = []
@@ -7059,7 +7074,8 @@ class Conductor:
             if extra:
                 clauses.append(f"unexpected top-level key(s): {', '.join(extra)}")
             return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
-                    ("the document must carry EXACTLY the keys `ir` and `compile_fail`; "
+                    ("the document must carry EXACTLY the keys `ir` and `compile_fail`, and "
+                     "`carried` when it answers for carried tests; "
                      + "; ".join(clauses)))
         declaration = doc.get("compile_fail")
         if declaration is not None:
@@ -7191,12 +7207,26 @@ class Conductor:
         the readers that decide whether a dependency is certified compare it against `"pass"`
         exactly — so the producer's own meta must not read as certified before the reviewer has
         looked. The reviewer re-authors this file with its verdict (`_write_verify_ir_meta`)."""
+        from tools.workshop_tree import CARRIED_DOCUMENT_NAME
         ir_dir = self.repo_root / refs.ir_ref
         ir_dir.mkdir(parents=True, exist_ok=True)
         (ir_dir / "spec.ir.yaml").write_text(
             self._merged_ir_yaml(refs)(doc["ir"]), encoding="utf-8")
+        # The author's answer for the tests carried forward (issue #816 W-5a), which
+        # `TestContract.static` checks against `carried_tests.yaml`. An attempt that gives none
+        # leaves none: an earlier attempt's answer is not this IR's.
+        carried = ir_dir / CARRIED_DOCUMENT_NAME
+        if doc.get("carried") is not None:
+            carried.write_text(self._carried_yaml(doc["carried"]), encoding="utf-8")
+        else:
+            carried.unlink(missing_ok=True)
         self._write_ir_meta(refs, verification_status="pending", last_fail_reason=None,
                             issue_severity=None, attempts=attempts)
+
+    @staticmethod
+    def _carried_yaml(carried: Any) -> str:
+        """The author's `carried` answer as the text the host writes (and `check_ir` checks)."""
+        return yaml.safe_dump(carried, sort_keys=False, allow_unicode=True, width=120)
 
     def _write_declared_compile_fail(self, refs: NodeRefs, reason: str, *,
                                      attempts: int) -> None:
@@ -7250,6 +7280,9 @@ class Conductor:
         }
         if issue_severity is not None:
             meta["issue_severity"] = issue_severity
+        # What this base carried forward and from which contract (issue #816 W-5a): a record,
+        # and no member of any key.
+        meta.update(self._carried_record(refs))
         return json.dumps(meta, indent=2, ensure_ascii=False) + "\n"
 
     def _write_verify_ir_meta(self, refs: NodeRefs, verdict: dict[str, Any], *,
@@ -7488,7 +7521,8 @@ class Conductor:
                 declared_fail_category=TEST_CONTRACT_DECLARED_FAIL,
                 declared_fail_event="pure_test_contract_fail_declared",
                 workshop_outputs=(workshop_tree.IR_DOCUMENT_NAME,
-                                  workshop_tree.COMPILE_FAIL_NAME),
+                                  workshop_tree.COMPILE_FAIL_NAME,
+                                  workshop_tree.CARRIED_DOCUMENT_NAME),
                 workshop_document_seeds=self._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"],
                 workshop_assemble=workshop_tree.assemble_ir_document,
                 workshop_freeze_context=self._freeze_ir_check_context,
@@ -7631,6 +7665,8 @@ class Conductor:
             "ir_schema_document": "phase_01_test_contract_ir_schema.md",
             "test_contract_gates_document": "phase_01_test_contract_gates.md",
             "test_contract_verify_contract_document": "phase_01_test_contract_verify.md",
+            # A base that carries tests forward alone (issue #816 W-5a).
+            "carried_tests_document": "carried_tests.yaml",
         }),
     }
     #: The host-composed orientation the pure template splices in, seeded as files.
@@ -9153,6 +9189,9 @@ class Conductor:
             "dependency_surface_document": "dependency_surface.json",
             "ir_schema_document": "phase_01_test_contract_ir_schema.md",
             "test_contract_verify_contract_document": "phase_01_test_contract_verify.md",
+            # A base that carries tests forward alone (issue #816 W-5a).
+            "carried_tests_document": "carried_tests.yaml",
+            "carried_document": "carried.yaml",
         }),
         ("source_review", "verify", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
@@ -9641,9 +9680,12 @@ class Conductor:
             for name in ("dependency_graph.json", "dependency_surface.json"):
                 if (self.repo_root / base_ref / name).is_file():
                     shutil.copy2(self.repo_root / base_ref / name, ir_dir / name)
+            # The base's record of what it carried forward stays the base's: a walk of the
+            # revision's chain reaches it there (`_review_provenance`).
             meta = {k: v for k, v in base_meta.items()
                     if k not in ("artifact_hashes", "output_hash", "derivation_key",
-                                 "derivation_inputs", "derivation_transformation")}
+                                 "derivation_inputs", "derivation_transformation",
+                                 "carried_from", "carried")}
             meta.update({
                 "ir_id": ir_id,
                 "revision_of": refs.ir_id,
@@ -9704,13 +9746,15 @@ class Conductor:
             return None
         return record, trial, verdict
 
-    def _review_finding(self, refs: NodeRefs, ir_ref: str,
-                        test_id: str) -> dict[str, Any] | None:
-        """The four `FINDING_FIELDS` of the review finding that added the `review` test
-        `test_id` to the contract at `ir_ref`, found by walking `revision_of` back to the
-        revision that added it: a revision's `review_tests[]` names only its own additions
-        (issue #816 W-3). None when no revision of the chain names it."""
-        from tools.leaf_contract import FINDING_FIELDS
+    def _review_provenance(self, refs: NodeRefs, ir_ref: str,
+                           test_id: str) -> dict[str, Any] | None:
+        """The record of the review finding that put the `review` test `test_id` in the
+        contract at `ir_ref`: the `review_tests[]` entry of the revision that added it, found
+        by walking `revision_of` back (a revision's `review_tests[]` names only its own
+        additions, issue #816 W-3), or the `carried[]` entry of the base that carried it
+        forward under that id (`kept`, issue #816 W-5a), which holds the finding's fields and
+        provenance as the revision that first added it recorded them. None when no contract of
+        the chain names it."""
         seen: set[str] = set()
         ref: str | None = ir_ref
         while ref and ref not in seen:
@@ -9718,11 +9762,160 @@ class Conductor:
             meta = _read_json(self.repo_root / ref / "ir_meta.json") or {}
             for added in meta.get("review_tests") or []:
                 if isinstance(added, dict) and added.get("test_id") == test_id:
-                    return {k: added.get(k) for k in FINDING_FIELDS}
+                    return added
+            for carried in meta.get("carried") or []:
+                if isinstance(carried, dict) and carried.get("kept") == test_id:
+                    return carried
             parent = meta.get("revision_of")
             ref = (f"workspace/ir/{refs.safe}/{parent}"
                    if isinstance(parent, str) and parent else None)
         return None
+
+    def _review_finding(self, refs: NodeRefs, ir_ref: str,
+                        test_id: str) -> dict[str, Any] | None:
+        """The four `FINDING_FIELDS` of the review finding that put the `review` test `test_id`
+        in the contract at `ir_ref` (`_review_provenance`); None when none is recorded."""
+        from tools.leaf_contract import FINDING_FIELDS
+        record = self._review_provenance(refs, ir_ref, test_id)
+        return None if record is None else {k: record.get(k) for k in FINDING_FIELDS}
+
+    @staticmethod
+    def _test_body(contract: Any, test_id: str,
+                   ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        """The test `test_id` of `contract` as a dispute's item and a carried test state it:
+        its `io_contract.tests` entries, its predicates and the cases they target, each in the
+        contract's order (a carried test keeps the order a review's `cases` key reads its
+        predicates in, `_contract_cases_digest`). A continuation case runs from its base's
+        restart point (`restart.from`): the base's inputs and initial state are what the
+        continuation's tests evaluate too, so the base (and its own base) is among the
+        cases."""
+        io = (contract.get("io_contract") if isinstance(contract, dict) else None) or {}
+        tests = [t for t in io.get("tests") or []
+                 if isinstance(t, dict) and t.get("test_id") == test_id]
+        predicates = [p for p in io.get("predicates") or []
+                      if isinstance(p, dict) and p.get("test_id") == test_id]
+        targets = {c for t in [*tests, *predicates] for c in (t.get("target_cases") or [])
+                   if isinstance(c, str)}
+        case_set = ((contract.get("case") if isinstance(contract, dict) else None)
+                    or {}).get("test_case_set") or []
+        by_id = {c.get("case_id"): c for c in case_set if isinstance(c, dict)}
+        pending = list(targets)
+        while pending:
+            restart = (by_id.get(pending.pop()) or {}).get("restart")
+            base = restart.get("from") if isinstance(restart, dict) else None
+            if isinstance(base, str) and base not in targets:
+                targets.add(base)
+                pending.append(base)
+        cases = [c for c in case_set if isinstance(c, dict) and c.get("case_id") in targets]
+        return tests, predicates, cases
+
+    # --- carrying the review tests forward (issue #816 W-5a) -----------------------------
+    #: The seed a `test_contract.generate` that derives a new base is given, and its reviewer
+    #: too, when the node had a certified contract with tests a source review added; and the
+    #: author's answer for each (`docs/workflow/phases/phase_01_test_contract.md`). Both are
+    #: kept in the base's `<ir_ref>` beside `spec.ir.yaml`, where `TestContract.static` reads
+    #: them.
+    CARRIED_TESTS_NAME: ClassVar[str] = "carried_tests.yaml"
+
+    def _previous_contract(self, refs: NodeRefs) -> str | None:
+        """The `ir_ref` of the contract a new base of the node carries forward from (Q2): the
+        latest, by `(date, seq)`, of the node's contracts that were ever certified — stamped
+        with a derivation and now `pass` or `revoked` — whatever their key, this run's own
+        `ir_id` aside. None when there is none (an empty `workspace/`)."""
+        from tools.orchestration_runtime import _stage_meta_candidates
+        best: tuple[Any, ...] | None = None
+        found: str | None = None
+        for order, path in _stage_meta_candidates(self.repo_root, refs.node_key,
+                                                  "test_contract"):
+            if path.parent.name == refs.ir_id:
+                continue
+            meta = _read_json(path) or {}
+            if not (meta.get("derivation_key")
+                    and meta.get("verification_status") in ("pass", "revoked")):
+                continue
+            if best is None or order > best:
+                best, found = order, f"workspace/ir/{refs.safe}/{path.parent.name}"
+        return found
+
+    def _carried_tests(self, refs: NodeRefs) -> dict[str, Any] | None:
+        """What a new base of the node carries forward (issue #816 W-5a, Q2): every test of
+        `origin: review` of the previous contract (`_previous_contract`) — those its revisions
+        added and, when it is a base, those it carried itself — each with its entry, predicates
+        and cases (`_test_body`), the four `FINDING_FIELDS` and the provenance of the finding
+        that added it (`_review_provenance`), and, when a dispute decided it a translation error
+        over that contract (its decision record, `_dispute_key`), a `correction` with the
+        decision's clause and reason. None when there is nothing to carry.
+
+        Computed once per base and kept as `<ir_ref>/carried_tests.yaml`, which the author and
+        the reviewer are seeded and `TestContract.static` reads: what the author answers and
+        what is checked are the same set however long the derivation takes. It is a member of
+        no key (Q2): a key holding it would read the new base itself as the previous contract
+        on the next computation."""
+        from tools.leaf_contract import FINDING_FIELDS
+        path = self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME
+        if path.is_file():
+            held = _read_yaml(path)
+            return held if isinstance(held, dict) else None
+        previous = self._previous_contract(refs)
+        if previous is None:
+            return None
+        contract = _read_yaml(self.repo_root / previous / "spec.ir.yaml") or {}
+        io = contract.get("io_contract") or {}
+        ids = [t.get("test_id") for t in io.get("tests") or []
+               if isinstance(t, dict) and t.get("origin") == "review"]
+        items: list[dict[str, Any]] = []
+        for test_id in dict.fromkeys(i for i in ids if isinstance(i, str)):
+            tests, predicates, cases = Conductor._test_body(contract, test_id)
+            record = self._review_provenance(refs, previous, test_id) or {}
+            item: dict[str, Any] = {
+                "test_id": test_id,
+                "finding": {k: record.get(k) for k in FINDING_FIELDS},
+                "test": tests[0], "predicates": predicates, "cases": cases,
+                "review_ref": record.get("review_ref"), "source": record.get("source")}
+            decision = _read_json(self._dispute_decision_path(refs, _dispute_key(
+                self._dispute_item(refs, contract, previous, test_id))))
+            if isinstance(decision, dict) and decision.get("decision") == "translation_error":
+                item["correction"] = {k: decision.get(k)
+                                      for k in ("decision", "clause", "reason")}
+            items.append(item)
+        if not items:
+            return None
+        carried = {"carried_from": previous.rsplit("/", 1)[-1], "tests": items}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(carried, sort_keys=False, allow_unicode=True, width=120),
+                        encoding="utf-8")
+        return carried
+
+    def _carried_record(self, refs: NodeRefs) -> dict[str, Any]:
+        """The `ir_meta.json` fields of a base that carried tests forward (issue #816 W-5a):
+        `carried_from`, the previous contract's `ir_id`, and `carried[]`, each carried test's
+        id, finding, provenance and `correction`, with the author's answer for it from
+        `carried.yaml` (`kept`, the test's id in this base, or `retired`) when it gave one.
+        `_review_provenance` reads a `kept` entry as the record of the test it names. Empty
+        when the base carried nothing."""
+        from tools.leaf_contract import FINDING_FIELDS
+        from tools.workshop_tree import CARRIED_DOCUMENT_NAME
+        carried = _read_yaml(self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME)
+        if not isinstance(carried, dict):
+            return {}
+        answers = _read_yaml(self.repo_root / refs.ir_ref / CARRIED_DOCUMENT_NAME)
+        answers = answers if isinstance(answers, dict) else {}
+        record: list[dict[str, Any]] = []
+        for item in carried.get("tests") or []:
+            if not isinstance(item, dict):
+                continue
+            finding = item.get("finding") if isinstance(item.get("finding"), dict) else {}
+            entry: dict[str, Any] = {
+                "test_id": item.get("test_id"),
+                **{k: finding.get(k) for k in FINDING_FIELDS},
+                "review_ref": item.get("review_ref"), "source": item.get("source")}
+            if "correction" in item:
+                entry["correction"] = item["correction"]
+            answer = answers.get(item.get("test_id"))
+            if isinstance(answer, dict):
+                entry.update({k: answer[k] for k in ("kept", "retired") if k in answer})
+            record.append(entry)
+        return {"carried_from": carried.get("carried_from"), "carried": record}
 
     def _dispute_item(self, refs: NodeRefs, contract: Any, ir_ref: str,
                       test_id: str) -> dict[str, Any]:
@@ -9734,8 +9927,7 @@ class Conductor:
         from tools.leaf_contract import DISPUTE_CONTRACT_VERSION
 
         def canon(items: Any) -> list[Any]:
-            return sorted((i for i in items if isinstance(i, dict)),
-                          key=lambda i: json.dumps(i, sort_keys=True, ensure_ascii=False))
+            return sorted(items, key=lambda i: json.dumps(i, sort_keys=True, ensure_ascii=False))
 
         def digest(rel: str) -> str | None:
             try:
@@ -9744,26 +9936,10 @@ class Conductor:
                 return None
 
         io = (contract.get("io_contract") if isinstance(contract, dict) else None) or {}
-        tests = [t for t in io.get("tests") or []
-                 if isinstance(t, dict) and t.get("test_id") == test_id]
-        predicates = canon(p for p in io.get("predicates") or []
-                           if isinstance(p, dict) and p.get("test_id") == test_id)
-        targets = {c for t in [*tests, *predicates] for c in (t.get("target_cases") or [])
-                   if isinstance(c, str)}
-        case_set = ((contract.get("case") if isinstance(contract, dict) else None)
-                    or {}).get("test_case_set") or []
-        by_id = {c.get("case_id"): c for c in case_set if isinstance(c, dict)}
-        # A continuation case runs from its base's restart point (`restart.from`): the base's
-        # inputs and initial state are what the continuation's tests evaluate too, so the base
-        # (and its own base) belongs to the item, or a correction there would keep the key.
-        pending = list(targets)
-        while pending:
-            restart = (by_id.get(pending.pop()) or {}).get("restart")
-            base = restart.get("from") if isinstance(restart, dict) else None
-            if isinstance(base, str) and base not in targets:
-                targets.add(base)
-                pending.append(base)
-        cases = canon(c for c in case_set if isinstance(c, dict) and c.get("case_id") in targets)
+        # A continuation case's base belongs to the item (`_test_body`), or a correction there
+        # would keep the key.
+        tests, predicates, cases = Conductor._test_body(contract, test_id)
+        predicates, cases = canon(predicates), canon(cases)
         review = any(t.get("origin") == "review" for t in tests)
         return {
             "test": tests, "predicates": predicates, "cases": cases,
@@ -9938,7 +10114,7 @@ class Conductor:
                 self.emit("dispute_decided", node_key=refs.node_key, test_id=test_id,
                           decision=decided[test_id].get("decision"), key=keys[test_id])
         return self._dispute_routed(refs, [e["test_id"] for e in entries], decided, keys,
-                                    reused, items)
+                                    reused)
 
     def _held_dispute(self, refs: NodeRefs, record: str) -> Conductor._DisputeOutcome | None:
         """What the standing decision records of the failed tests ask of a repair of them,
@@ -9969,25 +10145,17 @@ class Conductor:
         if not decided:
             return None
         held_ids = [test_id for test_id in failed if test_id in decided]
-        outcome = self._dispute_routed(refs, held_ids, decided, keys, held_ids, items)
+        outcome = self._dispute_routed(refs, held_ids, decided, keys, held_ids)
         return None if outcome.kind == "test_correct" else outcome
 
     def _dispute_routed(self, refs: NodeRefs, test_ids: Sequence[str],
                         decided: Mapping[str, dict[str, Any]], keys: Mapping[str, str],
-                        reused: Collection[str], items: Mapping[str, dict[str, Any]],
-                        ) -> Conductor._DisputeOutcome:
+                        reused: Collection[str]) -> Conductor._DisputeOutcome:
         """The one route of the decisions of `test_ids` (`_dispute_route`, plan §2.6), as the
         outcome `_settle_dispute` returns: `reused` names the tests whose decision a record
         already held."""
         decisions = [decided[tid] for tid in test_ids]
         route = _dispute_route(decisions)
-        review_errors = [d for tid, d in zip(test_ids, decisions)
-                         if d.get("decision") == "translation_error"
-                         and any(t.get("origin") == "review" for t in items[tid]["test"])]
-        if route == DISPUTE_TRANSLATION_ERROR and review_errors:
-            # A review's test is not the contract author's to correct: the stop outweighs the
-            # correction of any other test of the same dispute.
-            route = DISPUTE_REVIEW_TEST_ERROR
         row = {"tests": [{"test_id": d.get("test_id"), "decision": d.get("decision"),
                           "key": keys[tid], "recorded": tid in reused}
                          for tid, d in zip(test_ids, decisions)], "route": route}
@@ -10010,17 +10178,6 @@ class Conductor:
                        if d.get("decision") in ("tests_md_error", "spec_ambiguous")])
                 + "edit the Controlled Spec or tests.md and --resume; the test reviewer decided "
                 "the disputed test(s):\n" + lines(("tests_md_error", "spec_ambiguous"))))
-        if route == DISPUTE_REVIEW_TEST_ERROR:
-            return self._DisputeOutcome("stop", category=route, row=row, text=(
-                named(review_errors)
-                + "edit the Controlled Spec or tests.md, or delete the decision record, and "
-                "--resume: the test reviewer decided a translation error in test(s) a source "
-                "review's finding added, which deriving the contract again does not correct:\n"
-                + "\n".join(
-                    f"- test {d.get('test_id')} (clause: {d.get('clause')}): {d.get('reason')}"
-                    f"; the finding: " + json.dumps(items[str(d.get("test_id"))]["finding"],
-                                                    ensure_ascii=False)
-                    for d in review_errors)))
         if route == DISPUTE_TRANSLATION_ERROR:
             stale = [d for tid, d in zip(test_ids, decisions)
                      if tid in reused and d.get("decision") == "translation_error"
@@ -11697,7 +11854,7 @@ class Conductor:
     #: The host's `<ir_ref>` sidecars a `check_ir` call's scratch IR directory holds beside the
     #: leaf's IR: what the `TestContract.static` validators read there besides the IR and its meta.
     _IR_CHECK_SIDECARS: ClassVar[tuple[str, ...]] = (
-        "dependency_graph.json", "dependency_surface.json")
+        "dependency_graph.json", "dependency_surface.json", "carried_tests.yaml")
 
     def _freeze_ir_check_context(self, refs: NodeRefs, paths: Any, *, agent_run_id: str,
                                  seed_names: tuple[str, ...], reserved_names: frozenset[str],
@@ -11739,6 +11896,7 @@ class Conductor:
             assemble=assemble_ir_document,
             declared_fail=self._leaf_ir_declared_fail,
             ir_yaml=self._merged_ir_yaml(refs),
+            carried_yaml=self._carried_yaml,
             sidecar_texts=tuple(sidecars),
             validate_ir_dir=validate_test_contract_ir_dir,
             seed_texts=tuple(sorted((seed_texts or {}).items())),

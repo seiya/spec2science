@@ -1,0 +1,263 @@
+"""Carrying a source review's tests into a new base of the test contract (issue #816 W-5a):
+which contract the host carries from, what it carries, what the base's `ir_meta.json` records,
+and the static check of the author's answer. The workflow around them is
+`test_fake_leaf.py`'s rows (a)-(g)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, ClassVar
+
+import yaml
+
+from tools import workflow_conductor as wc
+from tools import workshop_tree
+from tools.validate_pipeline_semantics import _validate_carried
+
+_NODE = "component/a@0.1.0"
+_SAFE = "component__a__0.1.0"
+_FINDING = {"clause": "§3, S_3 = -f hu", "input_condition": "f > 0",
+            "affected_output": "S", "predicted_observation": "S_3 = +f hu"}
+_CONTRACT: dict[str, Any] = {
+    "io_contract": {
+        "tests": [{"test_id": "t1", "target_cases": ["c1"]},
+                  {"test_id": "review_r", "target_cases": ["c2"], "origin": "review",
+                   "clause": "§3"}],
+        "predicates": [{"test_id": "review_r", "quantity": "q2", "expr": "final.S",
+                        "op": "le", "value": 1},
+                       {"test_id": "t1", "quantity": "q", "expr": "final.x", "op": "eq",
+                        "value": 1},
+                       {"test_id": "review_r", "quantity": "q1", "expr": "final.S",
+                        "op": "ge", "value": 0}]},
+    "case": {"test_case_set": [{"case_id": "c1"}, {"case_id": "c2"},
+                               {"case_id": "c3", "restart": {"from": "c2"}}]},
+}
+
+
+class _Host:
+    """The conductor's carried-test methods over a temporary workspace."""
+
+    CARRIED_TESTS_NAME = wc.Conductor.CARRIED_TESTS_NAME
+    _previous_contract = wc.Conductor._previous_contract
+    _carried_tests = wc.Conductor._carried_tests
+    _carried_record = wc.Conductor._carried_record
+    _review_provenance = wc.Conductor._review_provenance
+    _review_finding = wc.Conductor._review_finding
+    _dispute_item = wc.Conductor._dispute_item
+    _dispute_decision_path = wc.Conductor._dispute_decision_path
+
+    def __init__(self, root: Path) -> None:
+        self.repo_root = root
+
+
+class _Workspace(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.host = _Host(self.root)
+        (self.root / "spec/a").mkdir(parents=True)
+        for name in ("controlled_spec.md", "tests.md"):
+            (self.root / "spec/a" / name).write_text("text\n", encoding="utf-8")
+        (self.root / "workspace/interface/a/i").mkdir(parents=True)
+        (self.root / "workspace/interface/a/i/interface.yaml").write_text("meta: {}\n")
+
+    def refs(self, ir_id: str = "a_20261214_009") -> SimpleNamespace:
+        return SimpleNamespace(node_key=_NODE, safe=_SAFE, ir_id=ir_id,
+                               ir_ref=f"workspace/ir/{_SAFE}/{ir_id}", spec_path="spec/a",
+                               interface_ref="workspace/interface/a/i")
+
+    def contract(self, ir_id: str, meta: dict[str, Any],
+                 contract: dict[str, Any] | None = None) -> None:
+        ir_dir = self.root / "workspace/ir" / _SAFE / ir_id
+        ir_dir.mkdir(parents=True)
+        (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(contract or _CONTRACT))
+        (ir_dir / "ir_meta.json").write_text(json.dumps(meta))
+
+
+_STAMPED = {"derivation_key": "k", "verification_status": "pass"}
+_REVIEW = {**_FINDING, "test_id": "review_r", "review_ref": "review/r1", "source": "s1"}
+
+
+class PreviousContractTests(_Workspace):
+    def test_the_latest_ever_certified_contract_is_chosen_whatever_its_key(self) -> None:
+        self.contract("a_20261214_001", _STAMPED)
+        self.contract("a_20261214_002", {**_STAMPED, "derivation_key": "other",
+                                         "verification_status": "revoked"})
+        self.assertEqual(self.host._previous_contract(self.refs()),
+                         f"workspace/ir/{_SAFE}/a_20261214_002")
+
+    def test_an_uncertified_contract_and_the_base_itself_are_not_chosen(self) -> None:
+        """A contract never stamped (a failed derivation, a pending one) carries nothing a
+        review admitted over a certified one; the base being derived is not its own past."""
+        self.contract("a_20261214_001", _STAMPED)
+        self.contract("a_20261214_002", {"verification_status": "fail"})
+        self.contract("a_20261214_003", {"verification_status": "revoked"})
+        self.contract("a_20261214_009", _STAMPED)
+        self.assertEqual(self.host._previous_contract(self.refs()),
+                         f"workspace/ir/{_SAFE}/a_20261214_001")
+
+    def test_an_empty_workspace_has_none(self) -> None:
+        self.assertIsNone(self.host._previous_contract(self.refs()))
+        self.assertIsNone(self.host._carried_tests(self.refs()))
+        self.assertFalse((self.root / self.refs().ir_ref).exists())
+
+
+class CarriedSetTests(_Workspace):
+    def test_a_revision_s_tests_are_carried_with_their_finding_in_contract_order(self) -> None:
+        self.contract("a_20261214_001", _STAMPED, {
+            **_CONTRACT, "io_contract": {**_CONTRACT["io_contract"], "tests": [
+                _CONTRACT["io_contract"]["tests"][0]]}})
+        self.contract("a_20261214_002", {**_STAMPED, "revision_of": "a_20261214_001",
+                                         "review_tests": [_REVIEW]})
+        carried = self.host._carried_tests(self.refs())
+        assert carried is not None
+        self.assertEqual(carried["carried_from"], "a_20261214_002")
+        (item,) = carried["tests"]
+        self.assertEqual(item["test_id"], "review_r")
+        self.assertEqual(item["finding"], _FINDING)
+        self.assertEqual((item["review_ref"], item["source"]), ("review/r1", "s1"))
+        # The predicates keep the contract's order, which a review's `cases` key reads.
+        self.assertEqual([p["quantity"] for p in item["predicates"]], ["q2", "q1"])
+        # A continuation case of the test's case is not the test's; its base case is.
+        self.assertEqual([c["case_id"] for c in item["cases"]], ["c2"])
+        self.assertNotIn("correction", item)
+        # Written once beside the base and read back: the seed, the gate and the record agree.
+        path = self.root / self.refs().ir_ref / "carried_tests.yaml"
+        self.assertEqual(yaml.safe_load(path.read_text()), carried)
+        self.contract("a_20261214_003", _STAMPED)
+        self.assertEqual(self.host._carried_tests(self.refs()), carried)
+
+    def test_a_base_passes_on_what_it_carried(self) -> None:
+        """A base that carried a test forward is the record of the finding for the test it kept
+        it as; carried again, the test keeps that finding."""
+        self.contract("a_20261214_001", {**_STAMPED, "verification_status": "revoked",
+                                         "carried_from": "a_20261214_000",
+                                         "carried": [{**_REVIEW, "test_id": "review_old",
+                                                      "kept": "review_r"}]})
+        (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
+        self.assertEqual((item["test_id"], item["finding"], item["review_ref"]),
+                         ("review_r", _FINDING, "review/r1"))
+
+    def test_a_translation_error_over_the_contract_is_its_correction(self) -> None:
+        self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
+        refs, previous = self.refs(), f"workspace/ir/{_SAFE}/a_20261214_001"
+        key = wc._dispute_key(self.host._dispute_item(refs, _CONTRACT, previous, "review_r"))
+        decision = self.host._dispute_decision_path(refs, key)
+        decision.parent.mkdir(parents=True)
+        decision.write_text(json.dumps({"decision": "translation_error", "clause": "§3",
+                                        "reason": "the sign is reversed", "test_id": "review_r"}))
+        (item,) = self.host._carried_tests(refs)["tests"]  # type: ignore[index]
+        self.assertEqual(item["correction"], {"decision": "translation_error", "clause": "§3",
+                                              "reason": "the sign is reversed"})
+
+    def test_a_test_correct_decision_is_no_correction(self) -> None:
+        self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
+        refs, previous = self.refs(), f"workspace/ir/{_SAFE}/a_20261214_001"
+        key = wc._dispute_key(self.host._dispute_item(refs, _CONTRACT, previous, "review_r"))
+        decision = self.host._dispute_decision_path(refs, key)
+        decision.parent.mkdir(parents=True)
+        decision.write_text(json.dumps({"decision": "test_correct", "clause": "§3",
+                                        "reason": "r"}))
+        (item,) = self.host._carried_tests(refs)["tests"]  # type: ignore[index]
+        self.assertNotIn("correction", item)
+
+    def test_a_contract_without_review_tests_carries_nothing(self) -> None:
+        self.contract("a_20261214_001", _STAMPED, {
+            **_CONTRACT, "io_contract": {**_CONTRACT["io_contract"], "tests": [
+                _CONTRACT["io_contract"]["tests"][0]]}})
+        self.assertIsNone(self.host._carried_tests(self.refs()))
+        self.assertEqual(self.host._carried_record(self.refs()), {})
+
+
+class CarriedRecordTests(_Workspace):
+    def test_the_record_holds_each_test_s_finding_provenance_and_answer(self) -> None:
+        self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
+        refs = self.refs()
+        self.host._carried_tests(refs)
+        (self.root / refs.ir_ref / workshop_tree.CARRIED_DOCUMENT_NAME).write_text(
+            "review_r: {kept: review_r2}\n")
+        record = self.host._carried_record(refs)
+        self.assertEqual(record, {"carried_from": "a_20261214_001", "carried": [
+            {"test_id": "review_r", **_FINDING, "review_ref": "review/r1", "source": "s1",
+             "kept": "review_r2"}]})
+        # Written into the base's meta, the kept entry is the finding's record of `review_r2`.
+        (self.root / refs.ir_ref / "ir_meta.json").write_text(json.dumps(record))
+        self.assertEqual(self.host._review_finding(refs, refs.ir_ref, "review_r2"), _FINDING)
+        self.assertIsNone(self.host._review_finding(refs, refs.ir_ref, "review_r"))
+
+
+class CarriedAnswerCheckTests(unittest.TestCase):
+    """`_validate_carried`, the part of `TestContract.static` that reads `carried.yaml`."""
+
+    IR: ClassVar[dict[str, Any]] = {"io_contract": {"tests": [
+        {"test_id": "review_r", "origin": "review"}, {"test_id": "t1"}]}}
+
+    def check(self, answers: str | None, seed: str | None = "tests: [{test_id: review_c}]\n",
+              ) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            ir_dir = Path(tmp)
+            (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(self.IR))
+            if seed is not None:
+                (ir_dir / "carried_tests.yaml").write_text(seed)
+            if answers is not None:
+                (ir_dir / "carried.yaml").write_text(answers)
+            violations: list[str] = []
+            _validate_carried(ir_dir, violations)
+            return [v.replace(f"{tmp}/", "") for v in violations]
+
+    def test_a_kept_or_retired_test_passes(self) -> None:
+        self.assertEqual(self.check("review_c: {kept: review_r}\n"), [])
+        self.assertEqual(self.check("review_c: {retired: {clause: §3, change: removed}}\n"), [])
+
+    def test_no_seed_no_check(self) -> None:
+        self.assertEqual(self.check("anything: 1\n", seed=None), [])
+        self.assertEqual(self.check(None, seed="tests: []\n"), [])
+
+    def test_each_check_names_what_it_refuses(self) -> None:
+        cases = {
+            "no answer file": (None, "carried.yaml: missing: carried_tests.yaml carries 1"),
+            "not a mapping": ("[review_c]\n", "must be a mapping"),
+            "a carried test unanswered": ("{}\n", "carried test 'review_c' has no answer"),
+            "a test not carried": ("review_c: {kept: review_r}\nreview_x: {kept: review_r}\n",
+                                   "'review_x' is not a test carried_tests.yaml carries"),
+            "both answers": ("review_c: {kept: review_r, retired: {clause: a, change: b}}\n",
+                             "must be EXACTLY one of"),
+            "an unknown answer": ("review_c: {moved: review_r}\n", "must be EXACTLY one of"),
+            "kept as a test of tests.md": ("review_c: {kept: t1}\n",
+                                           "which is no test of `origin: review`"),
+            "kept as no test": ("review_c: {kept: review_nope}\n",
+                                "which is no test of `origin: review`"),
+            "a retirement without a change": ("review_c: {retired: {clause: §3, change: ' '}}\n",
+                                              "change"),
+            "a retirement without a clause": ("review_c: {retired: {change: removed}}\n",
+                                              "clause"),
+        }
+        for name, (answers, words) in cases.items():
+            with self.subTest(name):
+                violations = self.check(answers)
+                self.assertTrue(any(words in v for v in violations), violations)
+
+
+class AssemblerTests(unittest.TestCase):
+    def test_the_answer_rides_with_the_ir_only_when_written(self) -> None:
+        """`workshop_tree` reads `carried.yaml` beside `spec.ir.yaml`; the host's IR document
+        holds `carried` only when the author wrote it (W-5a)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = Path(tmp)
+            (snapshot / "spec.ir.yaml").write_text("case: {}\n")
+            doc = workshop_tree._assemble_ir(snapshot)
+            assert isinstance(doc, dict)
+            self.assertNotIn("carried", doc)
+            (snapshot / "carried.yaml").write_text("review_c: {kept: review_r}\n")
+            doc = workshop_tree._assemble_ir(snapshot)
+            assert isinstance(doc, dict)
+            self.assertEqual(doc["carried"], {"review_c": {"kept": "review_r"}})
+
+
+if __name__ == "__main__":
+    unittest.main()

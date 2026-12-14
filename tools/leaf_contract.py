@@ -106,7 +106,10 @@ from typing import Any, NamedTuple
 # `dispute.yaml` instead of repairing the source, and the launch prompt says that turn is the
 # exception to "a repair turn holds you to the violations it names"; `test_contract.dispute` is
 # the source-blind test reviewer that decides each disputed test.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-129"
+# `leaf-130` (issue #816, W-5a): a `test_contract.generate` that derives a new base is seeded
+# the previous contract's tests of `origin: review` (`carried_tests.yaml`) and answers for each in
+# `carried.yaml` (kept or retired); its reviewer is seeded both and judges them.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-130"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

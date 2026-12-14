@@ -12,6 +12,7 @@ the real request builder, renderer and validator are driven for every judging pa
 from __future__ import annotations
 
 import json
+from typing import ClassVar
 import os
 import shutil
 import tempfile
@@ -369,12 +370,20 @@ class CompileVerifyTests(_Base):
         record = workshop_tree.read_lineage_record(self.paths("child-1"))
         self.assertEqual(record["wrapper_calls_used"], 0)
 
+    #: The two seeds of a base that carries tests forward (issue #816 W-5a), absent otherwise.
+    CARRIED: ClassVar[dict[str, str]] = {"carried_tests_document": "carried_tests.yaml",
+                                         "carried_document": "carried.yaml"}
+
     def test_the_tree_holds_every_context_document_under_its_seed_name(self) -> None:
         self.run_substep()
         tree = self.paths("child-1").tree
         context = self.c._build_leaf_test_contract_verify_context(self.refs)
+        self.assertEqual(set(self.seeds()) - set(context), set(self.CARRIED))
         for key, name in self.seeds().items():
             with self.subTest(key=key):
+                if key in self.CARRIED:
+                    self.assertFalse((tree / name).exists())
+                    continue
                 self.assertEqual((tree / name).read_text(), _terminated(
                     wc._indented_json_seed(context[key]) if name.endswith(".json")
                     else context[key]))
@@ -382,6 +391,20 @@ class CompileVerifyTests(_Base):
         # The snapshot holds the reviewer's document and no seed.
         names = sorted(p.name for p in self.paths("child-1").snapshot.iterdir())
         self.assertEqual(names, [self.OUTPUT])
+
+    def test_a_base_that_carries_tests_seeds_them_and_the_answer(self) -> None:
+        """Issue #816 W-5a: the reviewer of a base that carries tests forward is seeded the
+        carried tests and the producer's answer, as the host holds them in `<ir_ref>`."""
+        if (self.PHASE, self.SUBSTEP) != ("test_contract", "verify"):
+            self.skipTest("the source reviewer is seeded no carried tests")
+        ir_dir = self.repo / self.refs.ir_ref
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{test_id: review_t}]\n")
+        (ir_dir / "carried.yaml").write_text("review_t: {kept: review_t}\n")
+        self.run_substep()
+        tree = self.paths("child-1").tree
+        for key, name in self.CARRIED.items():
+            with self.subTest(key=key):
+                self.assertEqual((tree / name).read_text(), (ir_dir / name).read_text())
 
     def test_a_valid_fail_verdict_left_by_a_lineage_its_bound_ended_reaches_the_severity_gate(
             self) -> None:

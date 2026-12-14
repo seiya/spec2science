@@ -5032,8 +5032,89 @@ def _validate_test_contract_ir_dir_impl(repo_root: Path, ir_dir: Path) -> list[s
     _validate_tests_and_predicates(repo_root, ir_dir, violations)
     _validate_case_ids(ir_dir, violations)
     _validate_harness_render_preconditions(repo_root, ir_dir, violations)
+    _validate_carried(ir_dir, violations)
 
     return violations
+
+
+#: The two answers an author gives a test carried forward (issue #816 W-5a).
+CARRIED_ANSWERS: tuple[str, ...] = ("kept", "retired")
+
+
+def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
+    """The author's answer for the tests carried forward from the node's previous contract
+    (issue #816 W-5a): when ``<ir_dir>/carried_tests.yaml`` (the host's seed) names any,
+    ``carried.yaml`` maps each carried ``test_id`` to EXACTLY one of ``kept: <test_id>``, a
+    test of this IR of ``origin: review``, or ``retired: {clause, change}``, both non-empty
+    strings, and names no other test. Without it a re-derived base drops a review's test with
+    no answer at all, which is the loss carrying forward exists to prevent. Whether the kept
+    test still covers the finding, and whether a retirement holds, is the reviewer's
+    (`TestContract.verify`). No seed, no check."""
+    seed_path = ir_dir / "carried_tests.yaml"
+    if not seed_path.is_file():
+        return
+    try:
+        seed = _read_yaml(seed_path)
+    except yaml.YAMLError as exc:
+        violations.append(f"{seed_path}: the host's carried_tests.yaml cannot be read: {exc}")
+        return
+    carried = [t.get("test_id") for t in (seed or {}).get("tests") or []
+               if isinstance(t, dict)] if isinstance(seed, dict) else []
+    if not carried:
+        return
+    path = ir_dir / "carried.yaml"
+    where = f"{path}"
+    if not path.is_file():
+        violations.append(
+            f"{where}: missing: carried_tests.yaml carries {len(carried)} test(s) forward "
+            f"({', '.join(map(str, carried))}); write carried.yaml mapping each to `kept: "
+            "<its test_id in this IR>` or `retired: {clause: ..., change: ...}`")
+        return
+    try:
+        answers = _read_yaml(path)
+    except yaml.YAMLError as exc:
+        violations.append(f"{where}: cannot be parsed: {exc}")
+        return
+    if not isinstance(answers, dict):
+        violations.append(f"{where}: must be a mapping of each carried test_id to its answer")
+        return
+    ir = None
+    try:
+        ir = _read_yaml(ir_dir / "spec.ir.yaml")
+    except yaml.YAMLError:
+        pass  # malformed IR already flagged upstream
+    io = ir.get("io_contract") if isinstance(ir, dict) else None
+    review = {t.get("test_id") for t in (io.get("tests") if isinstance(io, dict) else None) or []
+              if isinstance(t, dict) and t.get("origin") == "review"}
+    for test_id in carried:
+        if test_id not in answers:
+            violations.append(f"{where}: carried test {test_id!r} has no answer: keep it "
+                              "(`kept: <test_id>`) or retire it (`retired: {clause, change}`)")
+    for test_id, answer in answers.items():
+        if test_id not in carried:
+            violations.append(f"{where}: {test_id!r} is not a test carried_tests.yaml carries")
+            continue
+        if not (isinstance(answer, dict) and len(answer) == 1
+                and next(iter(answer)) in CARRIED_ANSWERS):
+            violations.append(f"{where}: the answer for {test_id!r} must be EXACTLY one of "
+                              "`kept: <test_id>` or `retired: {clause, change}`")
+            continue
+        if "kept" in answer:
+            kept = answer["kept"]
+            if not (isinstance(kept, str) and kept in review):
+                violations.append(
+                    f"{where}: {test_id!r} is kept as {kept!r}, which is no test of "
+                    "`origin: review` in io_contract.tests: write the kept test there under "
+                    "that test_id with `origin: review`")
+            continue
+        retired = answer["retired"]
+        for key in ("clause", "change"):
+            text = retired.get(key) if isinstance(retired, dict) else None
+            if not (isinstance(text, str) and text.strip()):
+                violations.append(
+                    f"{where}: the retirement of {test_id!r} needs a non-empty `{key}` (the "
+                    "clause that stated the obligation, and the change to the specification "
+                    "that removed it)")
 
 
 def _validate_case_ids(ir_dir: Path, violations: list[str]) -> None:

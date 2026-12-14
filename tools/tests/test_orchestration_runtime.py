@@ -18797,10 +18797,13 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # `xfail` tests target is evaluated as 1: the IR schema is 52422.
         # Issue #816 W-3: a test of `origin: review`, its `review_` prefix: the IR schema is
         # 52951.
-        "docs/workflow/phases/phase_01_test_contract.md": 15700,
+        # Raised (issue #816 W-5a): the carried tests — the main file's §1-1 bullet (16318) and
+        # the reviewer's V10 with its rubric bullet (24575), measured with `wc -c`; ceilings
+        # the measured size plus about 300 bytes.
+        "docs/workflow/phases/phase_01_test_contract.md": 16650,
         "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 53250,
         "docs/workflow/phases/phase_01_test_contract_gates.md": 19400,
-        "docs/workflow/phases/phase_01_test_contract_verify.md": 22600,
+        "docs/workflow/phases/phase_01_test_contract_verify.md": 24900,
     }
 
     def test_child_context_docs_within_budget(self) -> None:

@@ -1280,7 +1280,13 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # `derived` test), and nothing a test role is asked for moves. The digest at
     # e9418c97:
     "compile-docs-43@e9418c97": "454abc4d19bf7089b444570f029aa5d541243c6b98b0a6c3019115a97c713ece",
-    "compile-docs-43": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
+    # compile-docs-43 re-pinned in place by issue #816 (W-5a), not bumped (the plan's decision,
+    # issue #816 c-7693696969): the parts name the tests a new base carries forward, the gate that
+    # checks the producer's `carried.yaml` and the reviewer's V10. All three apply only to a base
+    # seeded `carried_tests.yaml`, which no certified contract was, so nothing a test role is
+    # asked for over any existing contract moves. The digest at a5a3ac8d:
+    "compile-docs-43@a5a3ac8d": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
+    "compile-docs-43": "ea43fae613a155c6af74de73018d10fe56211270bd4fc8518f53cb481792187c",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
