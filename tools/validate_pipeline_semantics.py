@@ -5087,8 +5087,11 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
     except yaml.YAMLError:
         pass  # malformed IR already flagged upstream
     io = ir.get("io_contract") if isinstance(ir, dict) else None
-    review = {t.get("test_id") for t in (io.get("tests") if isinstance(io, dict) else None) or []
-              if isinstance(t, dict) and t.get("origin") == "review"}
+    tests = io.get("tests") if isinstance(io, dict) else None
+    # A test_id that is no string is the schema check's finding; it names no test here.
+    review = {t["test_id"] for t in (tests if isinstance(tests, list) else [])
+              if isinstance(t, dict) and t.get("origin") == "review"
+              and isinstance(t.get("test_id"), str)}
     for carry_id in carried:
         if carry_id not in answers:
             violations.append(f"{where}: carried finding {carry_id!r} has no answer: keep it "

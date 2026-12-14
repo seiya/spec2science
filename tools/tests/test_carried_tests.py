@@ -288,6 +288,17 @@ class CarriedAnswerCheckTests(unittest.TestCase):
         self.IR = {"io_contract": {"tests": [{"test_id": "t1"}]}}
         self.assertEqual(self.check("carry_1: {retired: {clause: §3, change: removed}}\n"), [])
 
+    def test_a_malformed_test_list_is_a_violation_not_a_crash(self) -> None:
+        """Round 2 C6: a test_id that is a list or a mapping, or tests that are no list, is
+        the author's malformed IR, which a repair turn fixes; it must not raise."""
+        for tests in ([{"test_id": [1, 2], "origin": "review"}],
+                      [{"test_id": {"a": 1}, "origin": "review"}], {"x": 1}, "t"):
+            with self.subTest(tests=tests):
+                self.IR = {"io_contract": {"tests": tests}}
+                violations = self.check("carry_1: {kept: review_r}\n")
+                self.assertTrue(any("which is no test of `origin: review`" in v
+                                    for v in violations), violations)
+
     def test_no_seed_no_check(self) -> None:
         self.assertEqual(self.check("anything: 1\n", seed=None), [])
         self.assertEqual(self.check(None, seed="tests: []\n"), [])
