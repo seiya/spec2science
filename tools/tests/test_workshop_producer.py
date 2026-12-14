@@ -306,10 +306,11 @@ class FailedTestDisputeTests(_Base):
 
     def test_a_dead_decider_returns_its_own_transport_failure(self) -> None:
         def dies(c, tree, kwargs):
-            return wc.ProcResult(1, "", "Claude AI usage limit reached")
+            return wc.ProcResult(19, "", "Claude AI usage limit reached")
 
         outcome = self.run_repair([self.dispute(), dies])
         self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.leaf_returncode, 19)
         self.assertEqual(outcome.infra_error[0], "llm_usage_limit", outcome)
         self.assertEqual(outcome.agent_run_id, self.c.spawns[-1]["child_arid"])
         self.assertEqual(self.steps()[-1], ("test_contract", "dispute"))
