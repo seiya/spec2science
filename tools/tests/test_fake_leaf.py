@@ -821,9 +821,13 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual([m for m in metas if m.get("revision_of")], [])
 
     @_starts_after("source_review")
-    def test_a_predicate_only_revision_is_reused_until_the_base_contract_is_rederived(self) -> None:
-        """Row (h): a test over a case the contract has adds predicates and no case. The
-        revision is reused until re-deriving the base drops the review test and moves its key."""
+    def test_a_predicate_only_revision_is_reused_and_carried_into_a_rederived_base(self) -> None:
+        """Row (h) of W-3 and row (a) of issue #816 W-5a: a test over a case the contract has
+        adds predicates and no case, and the revision is reused. Re-deriving the base carries
+        the review's test forward: the author and the reviewer are seeded it, the author keeps
+        it, the new base holds it under `origin: review` and records where it came from, the
+        source review is reused over the new base (its `cases` key does not move), and Validate
+        runs the test."""
         ir, meta = self._revision()
         base = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / meta["revision_of"]
                                / "spec.ir.yaml").read_text(encoding="utf-8"))
@@ -835,20 +839,41 @@ class FakeLeafTests(unittest.TestCase):
         reused, _, out = self._run("source_review")
         self.assertEqual(reused, 0, out[-8000:])
         self.assertNotIn("[fake leaf]", out)
-        # Re-deriving TestContract selects the base without its review test. The
-        # review must run and publish it again before Validate can certify.
-        code, leaves, out = self._run("validate", "--rederive", "test_contract",
-                                      reviews={NODE_KEY: [_tested(_review_test(case=False))]})
+        code, leaves, out = self._run("validate", "--rederive", "test_contract")
         self.assertEqual(code, 0, out[-8000:])
-        self.assertIn("source_review.verify", leaves)
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify"])
+        self.assertIn("carried_tests.yaml", self._tree(out, step="test_contract.generate"))
+        self.assertTrue({"carried_tests.yaml", "carried.yaml"}
+                        <= set(self._tree(out, step="test_contract.verify")))
+        new = self._carrying_base()
+        self.assertEqual(new["carried_from"], meta["ir_id"])
+        (carried,) = new["carried"]
+        self.assertEqual((carried["test_id"], carried["kept"]),
+                         ("review_hv_source_sign_pass", "review_hv_source_sign_pass"))
+        self.assertEqual(carried["predicted_observation"], "S_3 = +f hu")
+        self.assertEqual(carried["review_ref"], review_ref := meta["review_tests"][0]["review_ref"])
+        self.assertTrue(review_ref)
+        self.assertNotIn("correction", carried)
+        contract = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / new["ir_id"]
+                                   / "spec.ir.yaml").read_text(encoding="utf-8"))
+        (test,) = [t for t in contract["io_contract"]["tests"]
+                   if t["test_id"] == "review_hv_source_sign_pass"]
+        self.assertEqual(test["origin"], "review")
+        # The same source review stands over the new base; no revision is published again.
+        self.assertEqual(len(self._metas("review/*/review_meta.json")), 1)
         metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
             (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
-        self.assertEqual(len([m for m in metas if m.get("revision_of")]), 2)
-        verdict = json.loads(self._one(
-            f"pipelines/{SAFE}/fortran_cpu/*/runs/*/{SAFE}/verdict.json").read_text(
-                encoding="utf-8"))
+        self.assertEqual(len([m for m in metas if m.get("revision_of")]), 1)
+        verdict = self._verdicts()[-1]
+        self.assertEqual(verdict["self_verdict"], "pass")
         self.assertIn("review_hv_source_sign_pass",
                       {t["test_id"] for t in verdict["per_test"]})
+
+    def _carrying_base(self) -> dict:
+        """The `ir_meta.json` of the latest base that carried tests forward."""
+        metas = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        return [m for m in metas if m.get("carried")][-1]
 
     @_starts_after("test_contract")
     def test_a_review_resumed_after_its_tests_were_published_keeps_them(self) -> None:
@@ -1155,47 +1180,191 @@ class FakeLeafTests(unittest.TestCase):
         (source,) = self._sources()
         self.assertEqual(source["verification_status"], "pass")
 
-    @_starts_after("harness")
-    def test_a_review_s_test_decided_a_translation_error_stops(self) -> None:
-        """Round 2 V2 (the operator's decision of 2026-12-14): a review's test decided a
-        translation error is not the contract author's to correct; the run stops
-        `dispute_review_test_error`, with the test, the reason and the finding in its detail,
-        and no contract author is launched."""
-        wrong = _review_test("maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))")
-        dispute = [{**_DISPUTE[0], "test_id": "review_hv_source_sign_pass"}]
+    # --- carrying a review's tests forward (issue #816 W-5a) ------------------------------
+
+    _WRONG_SIGN = "maxabs(is_hv * (final.S - f_cell * roll(initial.U, 1, 0, 0)))"
+    _RIGHT_SIGN = "maxabs(is_hv * (final.S + f_cell * roll(initial.U, 1, 0, 0)))"
+    #: A predicate over magnitudes alone: it accepts the predicted `S_3 = +f hu` (C3, C4).
+    _MAGNITUDE = "maxabs(is_hv * (abs(final.S) - abs(f_cell * roll(initial.U, 1, 0, 0))))"
+
+    @staticmethod
+    def _verify(severity: str, summary: str) -> str:
+        return json.dumps({"verification_status": "fail", "issue_severity": severity,
+                           "last_fail_reason": summary, "findings": [{"summary": summary}]})
+
+    def _ir(self, ir_id: str) -> dict:
+        return yaml.safe_load((self.project / "workspace" / "ir" / SAFE / ir_id
+                               / "spec.ir.yaml").read_text(encoding="utf-8"))
+
+    def _predicate(self, contract: dict, quantity: str = "hv_source_dev") -> str:
+        (predicate,) = [p for p in contract["io_contract"]["predicates"]
+                        if p["test_id"] == "review_hv_source_sign_pass"
+                        and p["quantity"] == quantity]
+        return predicate["expr"]
+
+    @_starts_after("source_review")
+    def test_an_answer_that_does_not_cover_the_carried_tests_is_repaired(self) -> None:
+        """Row (b): the author's `carried.yaml` leaves the carried test unanswered, then keeps
+        it under an id the IR does not hold; `TestContract.static` refuses each, the author is
+        told why, and its third answer keeps the test."""
         code, leaves, out = self._run(
-            "validate", reviews={NODE_KEY: [_tested(wrong)] * 3},
-            disputes={NODE_KEY: [dispute] * 3},
-            dispute_decisions={NODE_KEY: [["translation_error"]] * 2})
-        self.assertNotEqual(code, 0)
-        self.assertIn("source_review.confirm", leaves)
-        self._revision()
-        (verdict,) = self._verdicts()
-        self.assertEqual(verdict["self_verdict"], "fail")
-        self.assertEqual([t["test_id"] for t in verdict["per_test"] if t["status"] == "fail"],
-                         ["review_hv_source_sign_pass"])
-        (line,) = [line for line in out.splitlines()
-                   if line.startswith(f"[fake disputes] {NODE_KEY} ")]
-        (shown,) = json.loads(line.split(" ", 3)[3])
-        self.assertEqual(shown["test_id"], "review_hv_source_sign_pass")
-        self.assertEqual(shown["finding"], {
-            "clause": "controlled_spec.md §3, S_3 = -f hu",
-            "input_condition": "a nonzero f and a nonzero hu",
-            "affected_output": "the hv component of S",
-            "predicted_observation": "S_3 = +f hu"})
-        self.assertEqual(shown["reading"], dispute[0]["reading"])
-        self.assertEqual(self._status()["reason_code"], wc.DISPUTE_REVIEW_TEST_ERROR)
-        self.assertIn("test(s) review_hv_source_sign_pass: ", self._status()["reason_detail"])
-        self.assertEqual(leaves[-1], "test_contract.dispute", leaves)
+            "validate", "--rederive", "test_contract", contracts={NODE_KEY: [
+                {"carried": "{}\n"},
+                {"carried": "review_hv_source_sign_pass: {kept: review_no_such_test}\n"}]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("test_contract.generate"), 3)
+        findings = [r["repair_findings"] for r in self._repairs()
+                    if (r["step"], r["substep"]) == ("test_contract", "generate")]
+        self.assertEqual(len(findings), 2, findings)
+        for words in ("carried test 'review_hv_source_sign_pass' has no answer",
+                      "'review_no_such_test', which is no test of `origin: review`"):
+            self.assertEqual(len([f for f in findings if words in f]), 1, (words, findings))
+        self.assertEqual(self._carrying_base()["carried"][0]["kept"],
+                         "review_hv_source_sign_pass")
+
+    @_starts_after("source_review")
+    def test_a_retirement_the_reviewer_finds_unsupported_stops(self) -> None:
+        """Row (c): the author retires the carried test; the reviewer finds the retirement
+        unsupported (`major`), and the run stops for the operator in `dev`."""
+        retired = ("review_hv_source_sign_pass:\n  retired:\n    clause: controlled_spec.md §3\n"
+                   "    change: the hv source term was removed\n")
+        code, leaves, out = self._run(
+            "validate", "--rederive", "test_contract",
+            contracts={NODE_KEY: [{"carried": retired}]},
+            verifies={NODE_KEY: [self._verify(
+                "major", "the retirement of review_hv_source_sign_pass is not supported: "
+                "controlled_spec.md §3 still states S_3 = -f hu")]})
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify"])
+        (meta,) = [m for m in (json.loads(p.read_text(encoding="utf-8")) for p in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json")))
+            if m.get("carried")]
+        self.assertEqual((meta["verification_status"], meta["issue_severity"]), ("fail", "major"))
+        self.assertEqual(meta["carried"][0]["retired"]["change"],
+                         "the hv source term was removed")
+        status = self._status()
+        self.assertEqual(status["status"], "fail_closed", status)
+
+    @_starts_after("source_review")
+    def test_a_carried_test_that_accepts_the_predicted_error_is_rewritten(self) -> None:
+        """Rows (d) and (h): the author keeps the carried test with a predicate over magnitudes
+        alone, which accepts the predicted `S_3 = +f hu` (the C3 and C4 sign trial's fixture);
+        the reviewer finds it (`minor`, scripted: whether a reviewer does is the role's
+        judgment), the author's repair is told the finding and keeps the test as it was, and
+        the new base is certified with it."""
+        summary = ("review_hv_source_sign_pass compares magnitudes and accepts the predicted "
+                   "S_3 = +f hu")
+        code, leaves, out = self._run(
+            "validate", "--rederive", "test_contract",
+            contracts={NODE_KEY: [{"expr": {"review_hv_source_sign_pass": {"hv_source_dev": self._MAGNITUDE}}}]},
+            verifies={NODE_KEY: [self._verify("minor", summary)]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves[:4], ["test_contract.generate", "test_contract.verify"] * 2)
+        first, second = [m for m in (json.loads(p.read_text(encoding="utf-8")) for p in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))) if m.get("carried")]
+        self.assertEqual(self._predicate(self._ir(first["ir_id"])), self._MAGNITUDE)
+        self.assertEqual(first["issue_severity"], "minor")
+        self.assertEqual(self._predicate(self._ir(second["ir_id"])), self._RIGHT_SIGN)
+        self.assertEqual(second["verification_status"], "pass")
+        self.assertEqual(first["carried_from"], second["carried_from"])
+        (repair,) = [r for r in self._repairs()
+                     if (r["step"], r["substep"]) == ("test_contract", "generate")]
+        self.assertIn(summary, repair["repair_findings"])
+
+    @_starts_after("test_contract")
+    def test_a_translation_error_over_a_revision_carries_its_review_tests(self) -> None:
+        """Row (e): a `tests.md` test of a revision is decided a translation error; the
+        revision is revoked and the base derived again carries the review's test forward from
+        it, so the source review is not run again and Validate runs the test over the same
+        source."""
+        code, leaves, out = self._run(
+            "validate", "--rederive", "test_contract",
+            contracts={NODE_KEY: ["contract_sign.yaml", "contract.yaml"]},
+            reviews={NODE_KEY: [_tested(_review_test(case=False))]},
+            disputes={NODE_KEY: [_DISPUTE]},
+            dispute_decisions={NODE_KEY: [["translation_error"]]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("source_review.verify"), 1)
+        self.assertEqual(leaves.count("test_contract.generate"), 2)
+        _, revision = self._revision()
+        revoked = json.loads((self.project / "workspace" / "ir" / SAFE / revision["ir_id"]
+                              / "ir_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(revoked["verification_status"], "revoked")
+        new = self._carrying_base()
+        self.assertEqual((new["carried_from"], new["verification_status"]),
+                         (revision["ir_id"], "pass"))
+        self.assertEqual(new["carried"][0]["kept"], "review_hv_source_sign_pass")
+        self.assertNotIn("correction", new["carried"][0])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([t["status"] for t in trial], ["fail", "pass"])
+        self.assertEqual(len({t["source"] for t in trial}), 1)
+        self.assertIn("review_hv_source_sign_pass",
+                      {t["test_id"] for t in self._verdicts()[-1]["per_test"]})
+
+    def _correction_run(self, contracts: list, disputes: int) -> tuple[int, list[str], str]:
+        """A review's test with the sign reversed, which the correct source fails, disputed and
+        decided a translation error (the decider's one launch)."""
+        wrong = _review_test(self._WRONG_SIGN)
+        dispute = [{**_DISPUTE[0], "test_id": "review_hv_source_sign_pass"}]
+        return self._run(
+            "validate", reviews={NODE_KEY: [_tested(wrong)]},
+            contracts={NODE_KEY: contracts}, disputes={NODE_KEY: [dispute] * disputes},
+            dispute_decisions={NODE_KEY: [["translation_error"]]})
+
+    @_starts_after("harness")
+    def test_a_review_s_test_decided_a_translation_error_is_corrected(self) -> None:
+        """Row (f), which replaces W-4b's stop (Q4): a review's test decided a translation error
+        takes the route of any other. The revision is revoked, the base derived again is seeded
+        the test with the decision as its `correction`, the author rewrites the predicate, and
+        the same source is certified over it with no second bundle; the rewritten test rejects
+        the source with the sign reversed (C4)."""
+        code, leaves, out = self._correction_run(
+            ["contract.yaml", {"expr": {"review_hv_source_sign_pass": {"hv_source_dev": self._RIGHT_SIGN}}}], 1)
+        self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves.count("test_contract.dispute"), 1)
-        self.assertEqual(leaves.count("test_contract.generate"), 1)
-        (meta,) = [m for m in self._metas("source/*/bundle_meta.json")
-                   if m.get("failure_category") == wc.DISPUTE_REVIEW_TEST_ERROR]
-        self.assertIn("- test review_hv_source_sign_pass (clause: ", meta["failure_excerpt"])
-        self.assertIn("scripted translation_error", meta["failure_excerpt"])
-        self.assertIn("S_3 = +f hu", meta["failure_excerpt"])
+        self.assertEqual(leaves.count("test_contract.generate"), 2)
+        self.assertEqual(leaves.count("generate.generate"), 2)
         (decision,) = self._decisions()
-        self.assertEqual(decision["decision"], "translation_error")
+        self.assertEqual((decision["test_id"], decision["decision"]),
+                         ("review_hv_source_sign_pass", "translation_error"))
+        _, revision = self._revision()
+        new = self._carrying_base()
+        self.assertEqual((new["carried_from"], new["verification_status"]),
+                         (revision["ir_id"], "pass"))
+        (carried,) = new["carried"]
+        self.assertEqual(carried["correction"], {"decision": "translation_error",
+                                                 "clause": decision["clause"],
+                                                 "reason": "scripted translation_error"})
+        self.assertEqual(carried["predicted_observation"], "S_3 = +f hu")
+        seed = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / new["ir_id"]
+                               / "carried_tests.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(seed["tests"][0]["correction"]["decision"], "translation_error")
+        self.assertEqual(self._predicate(self._ir(new["ir_id"])), self._RIGHT_SIGN)
+        (source,) = self._sources()
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([t["status"] for t in trial], ["fail", "pass"])
+        self.assertEqual({t["source"] for t in trial}, {source["output_hash"]})
+        # C4: the corrected test rejects the source whose hv source takes the predicted sign.
+        code, _, out = self._run("validate", "--rederive", "generate",
+                                 bundles={NODE_KEY: ["bundle_sign.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        signed = [v for v in self._verdicts() if v["self_verdict"] == "fail"][-1]
+        self.assertIn("review_hv_source_sign_pass",
+                      {t["test_id"] for t in signed["per_test"] if t["status"] == "fail"})
+
+    @_starts_after("harness")
+    def test_a_review_s_test_the_author_did_not_correct_stops(self) -> None:
+        """Row (g): the author keeps the review's test as it was despite its `correction`; the
+        source fails it again, its record is a translation error over the revoked revision,
+        and the run stops `dispute_correction_not_applied`."""
+        code, leaves, out = self._correction_run(["contract.yaml", "contract.yaml"], 2)
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertEqual(self._status()["reason_code"], wc.DISPUTE_CORRECTION_NOT_APPLIED)
+        self.assertIn("test(s) review_hv_source_sign_pass: ", self._status()["reason_detail"])
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
+        self.assertEqual(leaves.count("test_contract.generate"), 2)
+        self.assertEqual(self._carrying_base()["carried"][0]["correction"]["decision"],
+                         "translation_error")
 
 
 @pytest.mark.workflow_e2e
