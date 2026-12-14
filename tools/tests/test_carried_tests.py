@@ -296,6 +296,17 @@ class CarriedSetTests(_Workspace):
         (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
         self.assertEqual(item["correction"]["reason"], "the sign is reversed")
 
+    def test_a_test_kept_in_another_order_still_holds_the_correction(self) -> None:
+        """Round 3 V1: predicates listed in another order are the same test, as the dispute
+        key reads it, so the correction is still unapplied."""
+        self.carrying_base()
+        b2 = self.root / self.refs("a_20261214_003").ir_ref / "spec.ir.yaml"
+        contract = yaml.safe_load(b2.read_text())
+        contract["io_contract"]["predicates"].reverse()
+        b2.write_text(yaml.safe_dump(contract))
+        (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]
+        self.assertIn("correction", item)
+
     def test_a_correction_the_author_applied_is_not_handed_on(self) -> None:
         self.carrying_base({"expr": "final.S + 1"})
         (item,) = self.host._carried_tests(self.refs("a_20261214_004"))["tests"]  # type: ignore[index]

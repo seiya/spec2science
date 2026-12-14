@@ -9956,9 +9956,13 @@ class Conductor:
         seed = _read_yaml(self.repo_root / base_ref / self.CARRIED_TESTS_NAME) or {}
 
         def bare(tests: Any, predicates: Any, cases: Any) -> str:
-            drop = (lambda entries: [{k: v for k, v in e.items() if k != "test_id"}
-                                     for e in entries if isinstance(e, dict)])
-            return json.dumps([drop(tests), drop(predicates), cases], sort_keys=True)
+            # In the dispute key's canonical order (`_dispute_item`): a test whose predicates or
+            # cases are only listed in another order is the test the decision was about.
+            def canon(entries: Any) -> list[str]:
+                return sorted(json.dumps({k: v for k, v in e.items() if k != "test_id"},
+                                         sort_keys=True, ensure_ascii=False)
+                              for e in entries if isinstance(e, dict))
+            return json.dumps([canon(tests), canon(predicates), canon(cases)])
 
         kept = bare(*body)
         return {str(item.get("carry_id")): item["correction"]
