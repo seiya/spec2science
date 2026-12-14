@@ -1330,7 +1330,7 @@ PINNED: dict[str, str] = {
     # leaf-129 (issue #816, W-4b): the default generator's repair over the tests its source
     # failed may dispute a test (`workshop_bundle_repair_failed_test.txt`, `dispute.yaml`), and
     # the source-blind dispute decider (`test_contract.dispute`) and its template are new.
-    "leaf-129": "a5c0bc707fc77feb1fd25cd6e369f98b8e8b7812ec3d06749dbe27009f8cdf28",
+    "leaf-129": "66d40e49b667c1978c0115242d05ac885548d42d89633b18d209ad1d7cb4740b",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
