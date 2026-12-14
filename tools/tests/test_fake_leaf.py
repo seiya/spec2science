@@ -868,6 +868,18 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(verdict["self_verdict"], "pass")
         self.assertIn("review_hv_source_sign_pass",
                       {t["test_id"] for t in verdict["per_test"]})
+        # Round 1 U6: a review of the carrying base publishes a revision of it, whose meta does
+        # not repeat the base's record of what it carried; the revision's chain reaches it.
+        code, leaves, out = self._run(
+            "source_review", "--rederive", "source_review", reviews={NODE_KEY: [_tested(
+                _review_test(case=False, test_id="review_hu_source_pass"), **_OTHER_FINDING)]})
+        self.assertEqual(code, 0, out[-8000:])
+        (revised,) = [m for m in (json.loads(path.read_text(encoding="utf-8")) for path in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json")))
+            if m.get("revision_of") == new["ir_id"]]
+        self.assertEqual([t["test_id"] for t in revised["review_tests"]],
+                         ["review_hu_source_pass"])
+        self.assertFalse({"carried_from", "carried"} & set(revised), revised)
 
     def _carrying_base(self) -> dict:
         """The `ir_meta.json` of the latest base that carried tests forward."""
