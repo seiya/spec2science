@@ -140,6 +140,7 @@ Episodes for all of the above: `references/round-conduct.md`.
 # right after a fix commit (the default)
 python3 .claude/skills/spec2science-review-loop/scripts/mutation_check.py \
   --range HEAD~1..HEAD --paths <sources you touched> \
+  --witness-cmd "python3 -m pytest tools/tests/<relevant file>::<class>::<regression test> -q -p no:randomly -x" \
   --test-cmd "python3 -m pytest tools/tests/<relevant file> -q -p no:randomly -x"
 # to look at the whole branch at once (three-dot, like the review target: it excludes the
 # commits main gained after you branched)
@@ -149,13 +150,40 @@ python3 .claude/skills/spec2science-review-loop/scripts/mutation_check.py \
 #   python3 -m pytest .claude/skills/spec2science-review-loop/scripts/tests -q -p no:randomly
 ```
 
+For a fix with known regression tests, put their pytest node IDs in `--witness-cmd`
+and their relevant files in `--test-cmd`. The witness command runs on the unmodified
+commit, then on each mutant. A failed test body or subtest reported by pytest
+establishes a kill when the command exits nonzero. This also applies when a
+wrapper such as `make check` translates pytest's exit code. A failure in a
+pytest fixture, a call hook outside the test body, or a unittest setup, teardown
+or cleanup is inconclusive.
+If the witness passes or pytest cannot find the selected node on the mutant, the
+instrument runs the broader command on the unmodified commit and on those mutants.
+For changes without a known regression test, omit `--witness-cmd`.
+
+`--test-runner` selects the verdict source for `--test-cmd`. The default
+`auto` reads pytest reports and uses a direct `python -m unittest` command's
+own exit status. A failing opaque wrapper that supplies no pytest report is
+inconclusive. Use `--test-runner pytest` to require the report on the baseline
+as well. Use `--test-runner command` when the outer command's exit status
+decides the verdict, including a wrapper whose own checks launch pytest.
+
+Each baseline and mutant uses a fresh checkout. The runner stops the command's
+process group on completion, timeout, Ctrl+C and SIGTERM. A detached child can
+retain its old working directory. Later checks run at different paths.
+
+Measured on the fix at `32c2f9db` with `--paths tools/workflow_conductor.py`,
+the file-level check took 52.0 s. Running
+`RepairDemandTest::test_a_review_record_names_the_contract_a_revision_re_pointed`
+as the witness killed the same hunk in 4.5 s including the baseline. A surviving
+hunk still incurs the file-level baseline and a file-level mutant run.
+
 **Pass `-x` — but only with a `--test-cmd` whose baseline is green** (see the handwritten-sweep
-bullet below, which is where that bites). The exit code decides the verdict — the output is read
-only to tell a real failure from a suite that never ran. Hunks run in separate worktrees, `min(cores - 2, 4)` at a
+bullet below, which is where that bites). Hunks run in separate worktrees, `min(cores - 2, 4)` at a
 time by default and never more than the hunk count (`--jobs`); 4 hunks × 805 tests measured 5m52s → 43s. **Do not put a `TMPDIR=` prefix in
-`--test-cmd`**: each job already gets its own temp root, a prefix puts them all back on one, and
+either test command**: each job already gets its own temp root, a prefix puts them all back on one, and
 failures then belong to no hunk and are recorded as `killed` — a false pin (at more than one job
-the script refuses the combination, exit 2). **Never give `--test-cmd` both `-x` and `-n`** (pytest-xdist): `-x` stops the workers mid-test, a `finally` that restores a file is skipped, and the file stays changed in the checkout — measured 2026-09-25 on the backend-boundary baseline. `-n` inside a job also multiplies with `--jobs`, and it is only available where xdist is installed; a kill that a parallel run alone reports is re-run serially before it is banked (the `/tmp/repo` bullet below). **Run the un-mutated baseline first**; a red
+the script refuses the combination, exit 2). **Never give either test command both `-x` and `-n`** (pytest-xdist): `-x` stops the workers mid-test, a `finally` that restores a file is skipped, and the file stays changed in the checkout — measured 2026-09-25 on the backend-boundary baseline. `-n` inside a job also multiplies with `--jobs`, and it is only available where xdist is installed; a kill that a parallel run alone reports is re-run serially before it is banked (the `/tmp/repo` bullet below). **Run the un-mutated baseline first**; a red
 baseline exits 2 (`--skip-baseline` removes the check — write down why).
 
 **Exit codes**: 0 = clean, or the sole survivors are prose-only, or nothing was left to check —
@@ -188,8 +216,8 @@ when a rule does not obviously apply:
   instructions too. **It is PYTEST's flag: it goes inside `--test-cmd`**; given to the script it
   is an argparse error, exit 2, and a background run reports only "failed" (issue #444 lost a
   20-minute sweep slot to it)
-- **The script's baseline is the suite's one SERIAL run — read a red one as a finding about the
-  suite before blaming the harness.** Day-to-day runs use `-n`, which spreads rows over workers
+- **Each test command used by the script has a serial baseline. Read a red baseline as a
+  finding about those tests before blaming the harness.** Day-to-day runs use `-n`, which spreads rows over workers
   and hides an order dependence; the baseline does not. Issue #444's round-0 baseline went red
   on a row that was green under `-n`: a new test dropped `tools.build_runtime` from
   `sys.modules` inside `mock.patch.dict(sys.modules)` and re-imported it, which binds the NEW

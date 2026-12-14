@@ -36,8 +36,16 @@ before the suite.
     python3 mutation_check.py --range HEAD~1..HEAD --paths tools \\
         --test-cmd "python3 -m pytest tools/tests/test_build_runtime.py -q -x"
 
-One test run per hunk is the whole cost, so the hunks are spread over `--jobs`
-worktrees that run at the same time (default: min(cores - 2, 4)). Two more things cut the
+When a pytest regression test is known, pass its command as `--witness-cmd`. Its green
+baseline and reported test failures establish kills directly. Mutants it passes and
+mutants on which pytest cannot find the selected node need the broader `--test-cmd`,
+which gets its own baseline before checking them. A direct python -m unittest uses
+its own exit status. For another command whose exit status is authoritative, pass
+--test-runner command. Use --test-runner pytest to require a report from a wrapper
+on the baseline as well as each mutant.
+An inconclusive or skipped hunk still fails the sweep.
+
+Each baseline and mutant gets a fresh worktree. Up to `--jobs` mutants run at the same time (default: min(cores - 2, 4)). Two more things cut the
 wall clock, and both are the caller's to do: pass `-x` so a killed hunk stops at its
 first failing test instead of finishing the suite, and keep `--test-cmd` narrowed to
 the tests that could plausibly see the change. Measured on a 4-hunk Spec2Science range with
@@ -75,23 +83,27 @@ exits 0. It is not a pass: nothing was tested. Read the hunk count the run print
 exit code alone. A base that does not resolve at all, or a `--repo` that is not one, exits 2.
 
 `--timeout` (default 1800s) applies to each test run; hitting it makes that hunk
-INCONCLUSIVE rather than killing the process.
+INCONCLUSIVE, stops the test process group and retires that worktree.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import fcntl
+import io
 import os
 import re
-import shutil
+import shlex
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import NamedTuple
 
 _HUNK_START = "@@"
 
@@ -112,50 +124,7 @@ def _is_test_file(path: str) -> bool:
 _PARSEABLE_SUFFIXES = frozenset({".py", ".pyi"})
 
 
-_SUITE_DID_NOT_RUN = (
-    "errors during collection",
-    "error during collection",
-    "Interrupted: ",
-    "no tests ran",
-    "ERROR collecting",
-)
-
-
-#: A run that reports failures observed something, whatever else went wrong beside it. Matched
-#: against the TAIL of the output only: pytest puts its counts in the last lines, while the body
-#: carries whatever the tests printed — an assertion message, a captured subprocess log — and a
-#: `3 failed,` anywhere in that body used to outrank a collection marker and score the hunk
-#: `killed` although nothing had run.
-_TESTS_DID_FAIL_RE = re.compile(r"\b\d+ failed\b")
-_SUMMARY_TAIL_LINES = 6
-
-
-def _suite_did_not_run(output: str) -> bool:
-    """True when the test command exited nonzero WITHOUT observing the code under test.
-
-    A reverted hunk can break collection — an import that no longer resolves, a fixture built at
-    class-body scope, a syntax error — and pytest then exits nonzero having run nothing. Scored on
-    the exit code alone that reads as `killed`, which is the worst possible false green: it says a
-    test noticed the change when no test ran at all. A witness census on Spec2Science PR #68 hit exactly
-    this on three mutations; re-run with `--continue-on-collection-errors` they showed 41-47 real
-    failures each, so the verdict was right by accident and would not have been on a fourth.
-
-    A collection marker alone is not the question, though, and reading it as one made the remedy
-    this script prints useless: with `--continue-on-collection-errors` pytest keeps the same
-    `ERROR collecting` line AND runs the rest, so a hunk its tests really killed came back
-    INCONCLUSIVE however many times the reader followed the advice. Reported failures settle it —
-    something ran and noticed — so they win over the marker.
-
-    Two limits, both measured. The counts are read from the TAIL of the output, because a test
-    that prints `3 failed,` (a captured log, an assertion message) would otherwise decide the
-    verdict from the body. And `-x` cancels `--continue-on-collection-errors`: pytest stops at
-    the first error, so a collection error can end the run with nothing else attempted, and the
-    remedy this prints only works if the reader drops `-x` as well.
-    """
-    tail = "\n".join(output.strip().splitlines()[-_SUMMARY_TAIL_LINES:])
-    if _TESTS_DID_FAIL_RE.search(tail):
-        return False
-    return any(marker in output for marker in _SUITE_DID_NOT_RUN)
+_MISSING_NODE = re.compile(r"^ERROR: (?:not found|file or directory not found): ", re.MULTILINE)
 
 
 def _docstring_only(repo: Path, head: str, path: str, patch: str) -> bool:
@@ -245,7 +214,7 @@ def _run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> str:
     if check and proc.returncode != 0:
         detail = proc.stderr.decode("utf-8", "replace").strip().splitlines()
         raise RuntimeError(f"{' '.join(cmd)} failed: "
-                           f"{detail[0] if detail else '(no message)'}")
+                           f"{detail[-1] if detail else '(no message)'}")
     # `surrogateescape`, not `replace`: a latin-1 source file must survive the round trip back
     # into `git apply`, which otherwise refuses the patch and every hunk of that file SKIPs.
     return proc.stdout.decode("utf-8", "surrogateescape")
@@ -341,22 +310,146 @@ def _split_hunks(diff_text: str) -> list[tuple[str, str]]:
     return hunks
 
 
-def _run_tests(cmd: str, worktree: Path, tmpdir: Path,
-               timeout: int) -> subprocess.CompletedProcess[str] | None:
-    """Run the test command in `worktree`; its exit code decides the verdict.
+class _TestRun(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
+    pytest_sessions: list[str]
 
-    Each worker gets its own TMPDIR: jobs run concurrently, and tests that write to a
-    fixed name under the temp root would otherwise fight over it.
-    """
+
+def _direct_runner(cmd: str) -> tuple[str, int, int | None]:
+    """Locate the executable and an isolated Python's -m option in the original shell text."""
+    source = io.StringIO(cmd)
+    words = shlex.shlex(source, posix=True, punctuation_chars=True)
+    words.whitespace_split = True
+    words.commenters = ""
+    in_env = False
     try:
-        return subprocess.run(
-            cmd, cwd=worktree, shell=True, text=True, capture_output=True,
-            timeout=timeout, env={**os.environ, "TMPDIR": str(tmpdir)})
-    except subprocess.TimeoutExpired:
-        # Nothing observed the hunk, so this is INCONCLUSIVE, not a kill. Letting the
-        # exception escape printed a traceback and exited 1 with no summary, which a caller
-        # reading the exit code cannot tell from "an unannotated hunk survived".
-        return None
+        while True:
+            start = source.tell()
+            word = words.get_token()
+            if not word:
+                break
+            if re.match(r"[a-zA-Z_][a-zA-Z0-9_]*=", word):
+                continue
+            name = Path(word).name
+            if name == "env":
+                in_env = True
+                continue
+            if in_env and word in ("-u", "--unset", "-C", "--chdir"):
+                words.get_token()
+                continue
+            if in_env and (word in ("--", "-i", "--ignore-environment")
+                           or word.startswith(("--unset=", "--chdir="))):
+                continue
+            if name in ("pytest", "py.test"):
+                return "pytest", start, None
+            if re.fullmatch(r"python[\d.]*", name):
+                isolated = False
+                option_start = source.tell()
+                option = words.get_token()
+                while option and option != "-m":
+                    if option == "--check-hash-based-pycs":
+                        words.get_token()
+                    else:
+                        # -W and -X take the rest of their token or the next
+                        # word. An E or I inside that value is not a flag.
+                        flags = re.fullmatch(r"-([bBdEiIOPqRsuSvx]*)(?:([WX])(.*))?", option)
+                        if not flags or option == "-":
+                            break
+                        isolated |= "E" in flags[1] or "I" in flags[1]
+                        if flags[2] and not flags[3]:
+                            words.get_token()
+                    option_start = source.tell()
+                    option = words.get_token()
+                if option == "-m":
+                    module = words.get_token()
+                    if module == "pytest":
+                        return module, start, option_start if isolated else None
+                    if module == "unittest" and not re.search(r"[;&|`$()<>\n]", cmd):
+                        return module, start, None
+            break
+    except ValueError:
+        pass  # The shell interprets compound commands and reports its own syntax errors.
+    return "auto", 0, None
+
+
+def _run_tests(cmd: str, worktree: Path, tmp_base: str, timeout: int,
+               cancelled: threading.Event, runner: str, prefix_end: int) -> _TestRun | None:
+    with tempfile.TemporaryDirectory(prefix="m", dir=tmp_base) as tmpdir, \
+            tempfile.TemporaryDirectory(dir=tmp_base) as reports:
+        env = {**os.environ, "TMPDIR": tmpdir}
+        if runner not in ("command", "unittest"):
+            plugin_dir = str(Path(__file__).resolve().parent)
+            # Shell lists can start several pytest sessions. Every component inherits
+            # the report environment, including commands after && or a semicolon.
+            env["MUTATION_CHECK_PYTEST_REPORTS"] = reports
+            for key, prefix, sep in (("PYTEST_PLUGINS", "_mutation_check_report", ","),
+                                     ("PYTHONPATH", plugin_dir, os.pathsep)):
+                env[key] = prefix + (sep + env[key] if key in env else "")
+            if prefix_end:
+                # Expand the first command's explicit env/assignments against the
+                # caller's environment, then install the reporter in that command.
+                # Later commands continue to inherit the instrumented shell env.
+                original = "; ".join(f"export {key}={shlex.quote(os.environ[key])}"
+                                     if key in os.environ else f"unset {key}"
+                                     for key in ("PYTHONPATH", "PYTEST_PLUGINS", "MUTATION_CHECK_PYTEST_REPORTS"))
+                setup = (f"export MUTATION_CHECK_PYTEST_REPORTS={shlex.quote(reports)}; "
+                         f'export PYTHONPATH={shlex.quote(plugin_dir)}${{PYTHONPATH+:"$PYTHONPATH"}}; '
+                         'export PYTEST_PLUGINS=_mutation_check_report${PYTEST_PLUGINS+,"$PYTEST_PLUGINS"}; '
+                         'exec "$@"')
+                launch = shlex.join(["/bin/sh", "-c", setup, "report"])
+                first = original + "; " + cmd[:prefix_end] + launch + ' "$@"'
+                cmd = shlex.join(["/bin/sh", "-c", first, "report"]) + " " + cmd[prefix_end:]
+        with subprocess.Popen(cmd, cwd=worktree, shell=True, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=env, start_new_session=True) as proc:
+            deadline = time.monotonic() + timeout
+            try:
+                while not cancelled.is_set():
+                    remaining = deadline - time.monotonic()
+                    try:
+                        stdout, stderr = proc.communicate(timeout=min(0.5, max(0, remaining)))
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() >= deadline:
+                            return None
+                        continue
+                    break
+                else:
+                    raise KeyboardInterrupt
+            finally:
+                # A successful shell can leave a background service holding its cwd.
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        sessions = [path.read_text() for path in Path(reports).iterdir()]
+        return _TestRun(proc.returncode, stdout, stderr, sessions)
+
+
+def _test_verdict(proc: _TestRun | None, witness: bool, runner: str) -> str:
+    if proc is None:
+        return "INCONCLUSIVE — the test command hit --timeout"
+    if runner in ("command", "unittest"):
+        if witness and proc.returncode:
+            return "INCONCLUSIVE — the witness requires a failing pytest test body"
+        return "killed" if proc.returncode else "SURVIVED — no test noticed this hunk"
+    if proc.returncode == 4 and _MISSING_NODE.search(proc.stderr):
+        if witness:
+            return "witness node missing — queued for --test-cmd"
+        return "INCONCLUSIVE — pytest could not find the selected test"
+    if (runner == "pytest" and not proc.pytest_sessions) or "" in proc.pytest_sessions:
+        return "INCONCLUSIVE — pytest did not finish reporting this run"
+    if proc.returncode == 0:
+        if any(status != "passed" for status in proc.pytest_sessions):
+            return "INCONCLUSIVE — the command returned success after pytest failed"
+        return "SURVIVED — no test noticed this hunk"
+    if proc.pytest_sessions or witness:
+        if "failed" in proc.pytest_sessions:
+            return "killed"
+        return "INCONCLUSIVE — pytest did not report a failing test call"
+    return ("INCONCLUSIVE — no pytest report from this command; for an external check "
+            "whose exit status decides the result, use --test-runner command")
 
 
 def main() -> int:
@@ -366,9 +459,14 @@ def main() -> int:
                 help="git range, two-dot or three-dot: HEAD~1..HEAD, origin/main...HEAD")
     ap.add_argument("--paths", nargs="*", default=[], help="restrict to these paths")
     ap.add_argument("--test-cmd", required=True,
-                    help="run inside the worktree; its exit code decides the verdict and its "
-                         "output is read only to tell a real failure from a suite that never "
-                         "ran, so pass -x (pytest) to stop at the first failure")
+                    help="run inside the worktree; pytest reports failing test calls directly. "
+                         "Pass -x to stop at the first failure")
+    ap.add_argument("--test-runner", choices=("auto", "pytest", "command"), default="auto",
+                    help="verdict source for --test-cmd: detect pytest or unittest, require "
+                         "pytest reports, or use the outer command's exit status")
+    ap.add_argument("--witness-cmd",
+                    help="try a focused pytest command first; retry survivors and missing "
+                         "nodes with --test-cmd")
     ap.add_argument("--repo", default=".", help="repository (default: cwd)")
     ap.add_argument("--workdir", default=str(Path.home() / ".cache" / "mutation-check"),
                     help="where the throwaway worktrees go. The default keeps them under "
@@ -388,7 +486,7 @@ def main() -> int:
     ap.add_argument("--include-tests", action="store_true",
                     help="also revert hunks in test files (reverting a test can only "
                          "remove assertions, so these always survive — off by default)")
-    ap.add_argument("--keep", action="store_true", help="keep the worktrees for inspection")
+    ap.add_argument("--keep", action="store_true", help="keep every baseline and mutant worktree for inspection")
     args = ap.parse_args()
 
     repo = Path(args.repo).resolve()
@@ -425,17 +523,18 @@ def main() -> int:
     # nothing pins. It is the spelling this repository's own suite command has always carried
     # (the skill now tells you to drop it HERE, for this reason), so it is ordinary usage, not
     # a corner: refuse it rather than silently mismeasure.
-    if _TMPDIR_ASSIGNMENT_RE.search(args.test_cmd):
+    commands = [args.witness_cmd, args.test_cmd] if args.witness_cmd else [args.test_cmd]
+    if any(_TMPDIR_ASSIGNMENT_RE.search(cmd) for cmd in commands):
         if jobs > 1:
-            print("--test-cmd sets TMPDIR, which overrides the per-job temp root and makes "
+            print("a test command sets TMPDIR, which overrides the per-job temp root and makes "
                   f"{jobs} jobs share one. Drop the TMPDIR= prefix (this script sets it per "
                   "job, under $TMPDIR), or pass --jobs 1 to accept one shared root.")
             return 2
-        print("note: --test-cmd sets TMPDIR, overriding the per-job temp root. Harmless at "
+        print("note: a test command sets TMPDIR, overriding the per-job temp root. Harmless at "
               "--jobs 1.")
     if "pytest" in args.test_cmd and not re.search(r"(?<![\w-])(-x|--exitfirst)(?![\w-])",
                                                    args.test_cmd):
-        print("hint: the exit code decides the verdict — adding -x to --test-cmd ends each "
+        print("hint: adding -x to --test-cmd ends each "
               "killed hunk at its first failing test")
 
     # `rsplit`, not `split`: `origin/main...HEAD` is the spelling the skill names as the review
@@ -446,14 +545,15 @@ def main() -> int:
     # that owns cleanup, leaving both behind).
     head = _run(["git", "rev-parse", args.range.rsplit("..", 1)[-1] or "HEAD"],
                 cwd=repo).strip()
+    common_dir = repo / _run(["git", "rev-parse", "--git-common-dir"], cwd=repo).rstrip("\n")
 
-    Path(args.workdir).mkdir(parents=True, exist_ok=True)
+    workdir = Path(args.workdir).resolve()
+    workdir.mkdir(parents=True, exist_ok=True)
     # Siblings, not `<root>/wt0` — a nested layout makes every checkout path a few
     # characters longer, and Spec2Science has at least one test whose budget the checkout
     # path feeds into and which sits 1 character from its limit. Each worktree keeps
     # exactly the path shape a single-job run has always had.
-    worktrees = [Path(tempfile.mkdtemp(prefix="mut-", dir=args.workdir))
-                 for _ in range(jobs)]
+    worktrees: dict[Path, tempfile.TemporaryDirectory | None] = {}
     # One TMPDIR per job, since concurrent jobs would otherwise share the temp root.
     # Named as short as `mkdtemp` allows: a Spec2Science test asserts a budget on a message
     # that carries a temp path, and a long temp root alone can fail it.
@@ -470,30 +570,63 @@ def main() -> int:
     # too, and four alternating full-suite runs did not separate them (96.7 / 103.0 s against
     # 102.3 / 93.8 s). On a host where `/tmp` is disk-backed, point TMPDIR at a tmpfs of your
     # choosing rather than assuming this one.
-    tmp_base = os.environ.get("TMPDIR") or tempfile.gettempdir()
-    tmpdirs = {wt: Path(tempfile.mkdtemp(prefix="m", dir=tmp_base)) for wt in worktrees}
-    free: list[Path] = list(worktrees)
+    tmp_base = os.path.abspath(os.environ.get("TMPDIR") or tempfile.gettempdir())
+    cancelled = threading.Event()
+    runner = "auto"
+    prefix_end = 0
     lock = threading.Lock()
     results: dict[int, tuple[str, str, str]] = {}
     started = time.monotonic()
 
-    def check(index: int, path: str, patch: str) -> None:
-        """Revert one hunk in a free worktree and record killed / SURVIVED / SKIP."""
-        first = next((ln for ln in patch.splitlines() if ln.startswith(_HUNK_START)), "")
-        with lock:
-            wt = free.pop()
+    def git_worktree(*args: str, check: bool = True) -> None:
+        # Git enumerates sibling registrations during add/remove and can see a
+        # partially written commondir. Coordinate threads and concurrent sweeps,
+        # including those launched from different linked checkouts.
+        fd = os.open(common_dir, os.O_RDONLY)
         try:
-            # `git checkout -- .` restores tracked files ONLY. A hunk whose revert CREATES a
-            # file — the change deleted or renamed one — leaves that file untracked in this
-            # worktree, and the next hunk scheduled here inherits it: its suite fails for the
-            # leftover and the hunk is scored `killed`. Measured: a two-commit range (one
-            # deletion, one unpinned addition) reported "every hunk is pinned" and exit 0 at
-            # --jobs 1, while --jobs 2 correctly reported the addition as SURVIVED — the
-            # verdict depended on how many jobs the machine chose. `-x` as well as `-fd`,
-            # because a stale ignored artifact (a `__pycache__`, a leftover workspace dir) is
-            # the same class of carry-over.
-            _run(["git", "checkout", "--", "."], cwd=wt, check=False)
-            _run(["git", "clean", "-qfdx"], cwd=wt, check=False)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            _run(["git", "worktree", *args], cwd=repo, check=check)
+        finally:
+            os.close(fd)
+
+    def new_worktree() -> Path:
+        scratch = None if args.keep else tempfile.TemporaryDirectory(prefix="mut-", dir=workdir)
+        wt = Path(scratch.name if scratch else tempfile.mkdtemp(prefix="mut-", dir=workdir))
+        try:
+            git_worktree("add", "--detach", str(wt), head)
+        except BaseException:
+            # An interrupted add may already have registered this path.
+            if scratch:
+                scratch.cleanup()
+                git_worktree("remove", "--force", str(wt), check=False)
+            else:
+                with lock:
+                    worktrees[wt] = None
+            raise
+        with lock:
+            worktrees[wt] = scratch
+        return wt
+
+    def remove_worktree(wt: Path) -> None:
+        with lock:
+            scratch = worktrees[wt]
+        assert scratch is not None
+        # TemporaryDirectory also removes read-only test fixtures. Git can
+        # unregister this exact checkout once its directory has been removed.
+        scratch.cleanup()
+        git_worktree("remove", "--force", str(wt))
+        with lock:
+            del worktrees[wt]
+
+    def check(cmd: str, index: int, witness: bool) -> tuple[str, str, str]:
+        """Revert one hunk in a fresh worktree and run this stage's tests."""
+        path, patch = hunks[index - 1]
+        first = next((ln for ln in patch.splitlines() if ln.startswith(_HUNK_START)), "")
+        if cancelled.is_set():
+            raise KeyboardInterrupt
+        wt = new_worktree()
+        timed_out = False
+        try:
             if _RENAME_HEADER_RE.search(patch):
                 # `git apply -R` reverses the rename along with the hunk, so the suite is
                 # answering about the file's absence at its new path, not about this hunk.
@@ -509,88 +642,122 @@ def main() -> int:
                 if revert.returncode != 0:
                     verdict = "SKIP (cannot revert in isolation)"
                 else:
-                    proc = _run_tests(args.test_cmd, wt, tmpdirs[wt], args.timeout)
-                    if proc is None:
-                        verdict = ("INCONCLUSIVE — the test command hit --timeout, so nothing "
-                                   "observed this hunk")
-                    elif not proc.returncode:
-                        verdict = "SURVIVED — no test noticed this hunk"
-                    elif _suite_did_not_run(proc.stdout + proc.stderr):
-                        verdict = ("INCONCLUSIVE — the suite did not run (collection error / no "
-                                   "tests): nonzero exit, but nothing observed this hunk")
-                    else:
-                        verdict = "killed"
+                    proc = _run_tests(cmd, wt, tmp_base, args.timeout, cancelled, runner, prefix_end)
+                    timed_out = proc is None
+                    verdict = _test_verdict(proc, witness, runner)
         finally:
-            with lock:
-                free.append(wt)
-        with lock:
-            results[index] = (path, first, verdict)
-            print(f"[{len(results)}/{len(hunks)} done] {path} {first[:60]}\n"
-                  f"    {verdict}", flush=True)
+            if not (args.keep or timed_out):
+                remove_worktree(wt)
+        return path, first, verdict
 
     survivors: list[tuple[int, str, str]] = []
     inconclusive: list[tuple[str, str]] = []
     skipped: list[tuple[str, str]] = []
-    baseline_failed = False
-    try:
-        # Inside the block that owns cleanup, not before it: a failure part-way through this
-        # loop used to leave the earlier worktrees REGISTERED in the caller's repository
-        # (`git worktree list` showed them) with only a tidy "cannot run:" line to go on.
-        for wt in worktrees:
-            _run(["git", "worktree", "add", "--detach", str(wt), head], cwd=repo)
-        print(f"{len(hunks)} hunk(s); {jobs} job(s) in {args.workdir}\n")
-        if not args.skip_baseline:
-            base = _run_tests(args.test_cmd, worktrees[0], tmpdirs[worktrees[0]],
-                              args.timeout)
-            if base is None:
-                print(f"BASELINE TIMED OUT after {args.timeout}s with nothing reverted. Every "
-                      f"hunk would time out the same way, so nothing could be measured. Raise "
-                      f"--timeout or narrow --test-cmd.")
-                baseline_failed = True
-            elif base.returncode:
-                print("BASELINE RED — the suite fails with nothing reverted, so every "
-                      "hunk would report 'killed' for a reason that is not the hunk.\n"
-                      "BEFORE fixing the suite, check whether THIS HARNESS caused it: a "
-                      "suite green in your checkout and red here is reading a path this "
-                      "run chose, not one your change made. Two levers, both this "
-                      "script's:\n"
-                      f"  * the per-job scratch root is {tmp_base} — if any test reasons "
-                      "about that path, set TMPDIR to somewhere else and rerun;\n"
-                      f"  * the worktrees are under {args.workdir}, so their filesystem "
-                      "DEPTH differs from your checkout's — a test that resolves `..` or "
-                      "`~` relative to the checkout answers differently. Pass --workdir "
-                      "with a directory at your checkout's own depth.\n"
-                      "If neither is it, fix the suite (or narrow --test-cmd) and rerun. "
-                      "Last lines:\n")
-                print("\n".join((base.stdout + base.stderr).splitlines()[-25:]))
-                baseline_failed = True
-            else:
-                print(f"baseline green in {time.monotonic() - started:.0f}s\n")
-        if not baseline_failed:
-            with ThreadPoolExecutor(max_workers=jobs) as pool:
-                for future in [pool.submit(check, i, f, p)
-                               for i, (f, p) in enumerate(hunks, 1)]:
-                    future.result()
-            survivors = [(i, path, first) for i, (path, first, verdict) in
-                         sorted(results.items()) if verdict.startswith("SURVIVED")]
-            inconclusive = [(path, first) for _i, (path, first, verdict) in
-                            sorted(results.items()) if verdict.startswith("INCONCLUSIVE")]
-            skipped = [(path, first) for _i, (path, first, verdict) in
-                       sorted(results.items()) if verdict.startswith("SKIP")]
-            prose = {i for i, path, _first in survivors
-                     if _docstring_only(repo, head, path, hunks[i - 1][1])}
-    finally:
-        for tmp in tmpdirs.values():
-            shutil.rmtree(tmp, ignore_errors=True)
+
+    def baseline_passes(cmd: str) -> bool:
+        nonlocal runner
+        start = time.monotonic()
+        wt = new_worktree()
+        base = _run_tests(cmd, wt, tmp_base, args.timeout, cancelled, runner, prefix_end)
+        if base is None:
+            print(f"BASELINE TIMED OUT after {args.timeout}s with nothing reverted. Every "
+                  f"hunk would time out the same way, so nothing could be measured. Raise "
+                  f"--timeout or narrow --test-cmd.")
+            return False
+        if base.returncode:
+            print("BASELINE RED — the suite fails with nothing reverted, so every "
+                  "hunk would report 'killed' for a reason that is not the hunk.\n"
+                  "BEFORE fixing the suite, check whether THIS HARNESS caused it: a "
+                  "suite green in your checkout and red here is reading a path this "
+                  "run chose, not one your change made. Two levers, both this "
+                  "script's:\n"
+                  f"  * the per-job scratch root is {tmp_base} — if any test reasons "
+                  "about that path, set TMPDIR to somewhere else and rerun;\n"
+                  f"  * the worktrees are under {args.workdir}, so their filesystem "
+                  "DEPTH differs from your checkout's — a test that resolves `..` or "
+                  "`~` relative to the checkout answers differently. Pass --workdir "
+                  "with a directory at your checkout's own depth.\n"
+                  "If neither is it, fix the suite (or narrow --test-cmd) and rerun. "
+                  "Last lines:\n")
+            print("\n".join((base.stdout + base.stderr).splitlines()[-25:]))
+            return False
+        if (any(status != "passed" for status in base.pytest_sessions)
+                or (runner == "pytest" and not base.pytest_sessions)):
+            print("BASELINE INCONCLUSIVE — the command returned success without a green pytest run")
+            return False
+        if base.pytest_sessions:
+            runner = "pytest"
         if not args.keep:
-            for wt in worktrees:
-                shutil.rmtree(wt, ignore_errors=True)
-            _run(["git", "worktree", "prune"], cwd=repo, check=False)
-        else:
+            remove_worktree(wt)
+        print(f"baseline green in {time.monotonic() - start:.0f}s\n")
+        return True
+
+    try:
+        print(f"{len(hunks)} hunk(s); {jobs} job(s) in {args.workdir}\n")
+        pending = list(range(1, len(hunks) + 1))
+        for stage, cmd in enumerate(commands, 1):
+            if not pending:
+                break
+            witness = stage < len(commands)
+            if args.witness_cmd:
+                label = "--witness-cmd" if witness else "--test-cmd"
+                print(f"{label}: checking {len(pending)} hunk(s)", flush=True)
+            direct, prefix_end, isolated_module = _direct_runner(cmd)
+            if witness or args.test_runner == "auto":
+                runner = direct
+            else:
+                runner = args.test_runner
+            if isolated_module is not None and runner != "command":
+                # -E/-I ignore PYTHONPATH. Keep the caller's interpreter and flags,
+                # adding just the report module's directory before running pytest
+                # as __main__. The original shell still expands all pytest arguments.
+                plugin_dir = str(Path(__file__).resolve().parent)
+                bootstrap = (f"import runpy, sys; sys.path.insert(0, {plugin_dir!r}); "
+                             "del sys.argv[1:3]; "
+                             "runpy.run_module('pytest', run_name='__main__', alter_sys=True)")
+                cmd = cmd[:isolated_module] + "-c " + shlex.quote(bootstrap) + " " + cmd[isolated_module:]
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                try:
+                    # Keep test process creation in workers. Ctrl+C is delivered to
+                    # the main thread, including while a worker is starting a child.
+                    if not args.skip_baseline and not pool.submit(baseline_passes, cmd).result():
+                        return 2
+                    futures = {pool.submit(check, cmd, i, witness): i for i in pending}
+                    for done, future in enumerate(as_completed(futures), 1):
+                        i = futures[future]
+                        results[i] = future.result()
+                        path, first, verdict = results[i]
+                        if witness and verdict.startswith("SURVIVED"):
+                            verdict = "witness passed — queued for --test-cmd"
+                        print(f"[{done}/{len(pending)} done] {path} {first[:60]}\n"
+                              f"    {verdict}", flush=True)
+                except BaseException:
+                    cancelled.set()
+                    pool.shutdown(wait=True, cancel_futures=True)
+                    raise
+            pending = [i for i in pending
+                       if results[i][2].startswith(("SURVIVED", "witness node missing"))]
+        survivors = [(i, path, first) for i, (path, first, verdict) in
+                     sorted(results.items()) if verdict.startswith("SURVIVED")]
+        inconclusive = [(path, first) for _i, (path, first, verdict) in
+                        sorted(results.items()) if verdict.startswith("INCONCLUSIVE")]
+        skipped = [(path, first) for _i, (path, first, verdict) in
+                   sorted(results.items()) if verdict.startswith("SKIP")]
+        prose = {i for i, path, _first in survivors
+                 if _docstring_only(repo, head, path, hunks[i - 1][1])}
+    finally:
+        if not args.keep and worktrees:
+            errors = []
+            for wt in list(worktrees):
+                try:
+                    remove_worktree(wt)
+                except (OSError, RuntimeError) as exc:
+                    errors.append(f"{wt}: {exc}")
+            if errors:
+                raise RuntimeError("worktree cleanup failed: " + ", ".join(errors))
+        elif args.keep:
             print("\nworktrees kept at:\n  " + "\n  ".join(str(w) for w in worktrees))
 
-    if baseline_failed:
-        return 2
     print(f"\n{len(hunks)} hunk(s) in {time.monotonic() - started:.0f}s")
     if skipped:
         print(f"{len(skipped)} SKIPPED hunk(s) — NOTHING was tested for these, for the reason "
@@ -600,10 +767,9 @@ def main() -> int:
             print(f"  {path} {first[:70]}")
     if inconclusive:
         print(f"{len(inconclusive)} INCONCLUSIVE hunk(s) — nothing observed them, for the reason "
-              f"each line gives. A collection error wants `--continue-on-collection-errors` on "
-              f"--test-cmd AND `-x` removed from it (they cancel: -x stops at the first error); "
-              f"a timeout wants a longer --timeout or a narrower --test-cmd. Do NOT read these "
-              f"as killed:")
+              f"each line gives. For a collection error, rerun the affected command with "
+              f"`--continue-on-collection-errors` and remove `-x`. For a timeout, raise "
+              f"--timeout or narrow the affected command:")
         for path, first in inconclusive:
             print(f"  {path} {first[:70]}")
     if survivors:
@@ -646,8 +812,14 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    def terminate(signum: int, _frame: object) -> None:
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, terminate)
     try:
         sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (RuntimeError, OSError) as exc:
         # A git invocation this script depends on failed: a range whose base does not resolve
         # (a stale `origin/main` is the common one), a `--repo` that is not a repository or
