@@ -2017,23 +2017,34 @@ class RepairDemandTest(unittest.TestCase):
             "feedback_sha256": hashlib.sha256(b"notice of run 1").hexdigest()})
 
     def test_validate_reruns_a_newer_failed_record_of_the_certified_pair(self) -> None:
-        # An older pass remains certified. Validate must reach its normal execution
-        # checks until the newest trial of this source and contract passes.
-        certs = {"generate": self.cert, "validate": {"certified": True, "run_id": "old_pass"}}
         self._run(1, "pass")
         self._run(2, "physics_fail")
-        with patch.object(self.c, "check_phase_certified",
-                          side_effect=lambda node, phase, **kw: certs[phase]), \
-             patch.object(self.c, "_judge_pre_spawn_dag_block", return_value="dependency missing"), \
-             patch.object(self.c, "emit", wraps=self.c.emit) as emit:
-            outcome = self.c.run_phase(self.refs, "validate")
+        c = _FakeConductor(repo_root=self.repo, orchestration_id="o",
+                           orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
+        c.calls = []
+        c._contract_identity = self.c._contract_identity
+        certs = {"generate": self.cert, "validate": {"certified": True, "run_id": "run_20260101_001"}}
+        c.cert_fn = certs.__getitem__
+        self.refs.run_id = "run_20260101_003"
+        executions = []
+
+        def complete(refs, phase, substep, child_arid, request):
+            if substep == "execute":
+                executions.append(refs.run_id)
+                self._run(3, "pass")
+                certs["validate"]["run_id"] = refs.run_id
+            return wc.ProcResult(0, "", "")
+
+        with patch.object(c, "_run_deterministic_substep", side_effect=complete), \
+             patch.object(c, "emit", wraps=c.emit) as emit:
+            outcome = c.run_phase(self.refs, "validate")
             emit.assert_any_call("phase_failed_record_rerun", node_key=self.refs.node_key,
                                  phase="validate",
                                  record=f"{self.refs.pipeline_ref}/runs/run_20260101_002")
+            self.assertEqual(outcome.status, "pass", outcome)
             self.assertFalse(outcome.skipped)
-            self.assertEqual(outcome.decision.reason, "validate_pre_judge_dag_incomplete")
-            self._run(3, "pass")
-            self.assertTrue(self.c.run_phase(self.refs, "validate").skipped)
+            self.assertTrue(c.run_phase(self.refs, "validate").skipped)
+            self.assertEqual(executions, ["run_20260101_003"])
 
     def test_a_record_of_another_pair_is_ignored(self) -> None:
         self._run(1, "physics_fail", source=self.OTHER_S)
