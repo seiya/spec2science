@@ -137,6 +137,26 @@ class PreviousContractTests(_Workspace):
         self.assertEqual((item["test_id"], item["finding"]), ("review_r", _FINDING))
         self.assertEqual(item["correction"]["decision"], "translation_error")
 
+    def test_a_bump_walks_the_revision_chain_in_the_previous_version_s_directory(self) -> None:
+        """Round 2 L3: P is a revision of a revision at the earlier version; the walk to the
+        revision that added the test stays in P's directory, or the finding is lost."""
+        io = _CONTRACT["io_contract"]
+        self.contract("a_20261214_001", _STAMPED, {
+            **_CONTRACT, "io_contract": {**io, "tests": [io["tests"][0]]}})
+        self.contract("a_20261214_002", {**_STAMPED, "revision_of": "a_20261214_001",
+                                         "review_tests": [_REVIEW]})
+        self.contract("a_20261214_003", {**_STAMPED, "revision_of": "a_20261214_002",
+                                         "review_tests": []})
+        (item,) = self.host._carried_tests(self.refs(version="0.2.0"))["tests"]  # type: ignore[index]
+        self.assertEqual(item["finding"], _FINDING)
+
+    def test_only_this_run_s_own_contract_is_excluded(self) -> None:
+        """Round 2 L3: ids are minted per version directory, so an earlier version's contract
+        may bear this run's own id; it is still a previous contract."""
+        self.contract("a_20261214_009", _STAMPED, node="component__a__0.0.9")
+        self.assertEqual(self.host._previous_contract(self.refs("a_20261214_009")),
+                         "workspace/ir/component__a__0.0.9/a_20261214_009")
+
     def test_another_spec_s_contract_is_not_carried(self) -> None:
         self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]},
                       node="component__ab__0.1.0")
