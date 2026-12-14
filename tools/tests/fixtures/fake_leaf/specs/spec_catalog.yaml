@@ -1,0 +1,13 @@
+# The catalog entries of the fixture specs under this directory; `fake_leaf.make_project` adds
+# the entry of each one it copies into a Project.
+specs:
+  - spec_kind: component
+    spec_id: dynamics_shallow_water_source_2d_coriolis_doubled
+    spec_version: 0.1.0
+    status: controlled_draft
+    domain: dynamics
+    family: shallow_water
+    controlled_spec_path: spec/component/dynamics/shallow_water/dynamics_shallow_water_source_2d_coriolis_doubled/controlled_spec.md
+    tests_path: spec/component/dynamics/shallow_water/dynamics_shallow_water_source_2d_coriolis_doubled/tests.md
+    deps_path: spec/component/dynamics/shallow_water/dynamics_shallow_water_source_2d_coriolis_doubled/deps.yaml
+    official_releases: []

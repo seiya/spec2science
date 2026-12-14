@@ -1,0 +1,43 @@
+{
+ "bundle_schema_version": "2.0.0",
+ "optimization_unit": {
+  "members": [
+   "component/dynamics_shallow_water_source_2d_coriolis_doubled@0.1.0"
+  ]
+ },
+ "files": [
+  {
+   "logical_path": "dynamics_shallow_water_source_2d_coriolis_doubled_model.f90",
+   "role": "model",
+   "language": "fortran",
+   "member_node_key": "component/dynamics_shallow_water_source_2d_coriolis_doubled@0.1.0",
+   "modules": [
+    "dynamics_shallow_water_source_2d_coriolis_doubled_model"
+   ],
+   "content": "module dynamics_shallow_water_source_2d_coriolis_doubled_model\n  use, intrinsic :: iso_fortran_env, only: real64\n  use dynamics_shallow_water_source_2d_coriolis_model, only: dynamics_shallow_water_source_2d_coriolis__apply\n  implicit none\n  private\n\n  integer, parameter :: dp = real64\n  public :: dynamics_shallow_water_source_2d_coriolis_doubled__apply\n\ncontains\n\n  subroutine dynamics_shallow_water_source_2d_coriolis_doubled__apply(ncomp, nx, ny, f, U, S, guard_pass)\n    implicit none\n    integer, intent(in) :: ncomp, nx, ny\n    real(dp), intent(in) :: f(nx, ny)\n    real(dp), intent(in) :: U(ncomp, nx, ny)\n    real(dp), intent(out) :: S(ncomp, nx, ny)\n    logical, intent(out) :: guard_pass\n\n    call dynamics_shallow_water_source_2d_coriolis__apply(ncomp, nx, ny, f, U, S, guard_pass)\n    if (.not. guard_pass) return\n    S = 2.0_dp * S\n  end subroutine dynamics_shallow_water_source_2d_coriolis_doubled__apply\n\nend module dynamics_shallow_water_source_2d_coriolis_doubled_model\n"
+  }
+ ],
+ "entrypoints": [
+  {
+   "symbol": "dynamics_shallow_water_source_2d_coriolis_doubled__apply",
+   "kind": "operation",
+   "node_key": "component/dynamics_shallow_water_source_2d_coriolis_doubled@0.1.0",
+   "defined_in": "dynamics_shallow_water_source_2d_coriolis_doubled_model.f90",
+   "module": "dynamics_shallow_water_source_2d_coriolis_doubled_model"
+  }
+ ],
+ "target_lowering_plan": {
+  "precision": {
+   "storage": "float64",
+   "compute": "float64"
+  },
+  "state_residency": "host",
+  "parallelization": {
+   "model": "none",
+   "loops": []
+  }
+ },
+ "capability_requirements": [
+  "sync_single_case@1"
+ ]
+}
