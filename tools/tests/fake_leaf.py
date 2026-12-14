@@ -27,7 +27,15 @@ then write the derived test again. A reviewer passes, unless the run's `script` 
 `append` maps a node to text its producer adds at the end of its model. `bundles` maps a node to the bundle files
 of `generate.generate`, one per turn, and `contracts` to the contract files of
 `test_contract.generate`, one per turn (each a file of the node's fixture directory; a turn past
-the list takes `bundle.json` / `contract.yaml`). `die_after` maps a node to `validate_fail` or
+the list takes `bundle.json` / `contract.yaml`). A contract turn whose tree holds
+`carried_tests.yaml` (issue #816 W-5a) keeps every carried test: it adds each test's entry,
+predicates and cases to the contract and writes `carried.yaml` keying each carried item by
+its `carry_id`, `kept` as its test's own id. A `contracts` entry may instead be a mapping: `contract`, the file (default
+`contract.yaml`); `expr`, a `test_id` -> {`quantity` -> the `expr` its carried predicate of
+that quantity takes instead}; and
+`carried`, a text written as `carried.yaml` as it is, in which case no carried test is added.
+`verifies` maps a node to its test-contract reviewer's verdicts, one per launch, each a text
+written as `verdict.json` as it is (a reviewer with none left passes). `die_after` maps a node to `validate_fail` or
 `review_fail`: the driver dies right after the node's run or source review records a failure,
 or to `dispute_decided`: right after the host records a dispute's decision (issue #816 W-4b).
 `disputes` maps a node to what its generator writes on each repair turn offered the dispute (a
@@ -119,7 +127,7 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
           confirms: list[Any] | None = None, bundles: list[str] | None = None,
           contracts: list[str] | None = None, disputes: list[Any] | None = None,
           dispute_decisions: list[Any] | None = None,
-          prompt: str = "",
+          prompt: str = "", verifies: list[str] | None = None,
           routing: bool = False) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
     is what is left of the node's scripted source reviews, `confirms` of its test reviewer's
@@ -129,8 +137,15 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
     documents = DOCUMENTS / node_key.split("/", 1)[1].split("@", 1)[0]
     operations: tuple[str, ...] = ()
     if step == "test_contract.generate":
-        name = contracts.pop(0) if contracts else "contract.yaml"
-        files = {"spec.ir.yaml": (documents / name).read_text(encoding="utf-8")}
+        entry = contracts.pop(0) if contracts else "contract.yaml"
+        entry = entry if isinstance(entry, dict) else {"contract": entry}
+        files = {"spec.ir.yaml": (documents / entry.get("contract", "contract.yaml")).read_text(
+            encoding="utf-8")}
+        if "carried" in entry:
+            files["carried.yaml"] = entry["carried"]
+        elif (tree / "carried_tests.yaml").is_file():
+            files.update(_keep_carried(files["spec.ir.yaml"], tree / "carried_tests.yaml",
+                                       entry.get("expr") or {}))
         operations = ("check_ir",)
     elif (step == "generate.generate" and "dispute.yaml" in prompt and disputes
           and disputes[0] is not None):
@@ -172,6 +187,8 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
             "decisions": [{"test_id": d["test_id"], "decision": decision,
                            "clause": d["clause"], "reason": f"scripted {decision}"}
                           for d, decision in zip(disputed, script)]})}
+    elif step == "test_contract.verify" and verifies:
+        files = {"verdict.json": verifies.pop(0)}
     elif step in ("test_contract.verify", "source_review.verify"):
         files = {"verdict.json": json.dumps({
             "verification_status": "pass", "issue_severity": "none",
@@ -185,6 +202,34 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
     return [call(url, operation) for operation in operations]  # type: ignore[arg-type]
 
 
+def _keep_carried(contract: str, seed: Path, exprs: dict[str, str]) -> dict[str, str]:
+    """`spec.ir.yaml` with every test `seed` carries added as it was (a predicate of a test and
+    quantity `exprs` names taking that `expr`), and `carried.yaml` keeping each carried item
+    (one per finding) as its test's own id; a test two items carry is added once."""
+    import yaml
+    ir = yaml.safe_load(contract)
+    carried = yaml.safe_load(seed.read_text(encoding="utf-8"))["tests"]
+    cases = ir.setdefault("case", {}).setdefault("test_case_set", [])
+    io = ir.setdefault("io_contract", {})
+    added: set[str] = set()
+    for item in carried:
+        test_id = item["test"]["test_id"]
+        if test_id in added:
+            continue
+        added.add(test_id)
+        io.setdefault("tests", []).append(item["test"])
+        own = exprs.get(test_id) or {}
+        for predicate in item["predicates"]:
+            io.setdefault("predicates", []).append(
+                {**predicate, **({"expr": own[predicate["quantity"]]}
+                                 if predicate["quantity"] in own else {})})
+        cases.extend(c for c in item["cases"]
+                     if c["case_id"] not in {k.get("case_id") for k in cases})
+    return {"spec.ir.yaml": yaml.safe_dump(ir, sort_keys=False, allow_unicode=True),
+            "carried.yaml": yaml.safe_dump({item["carry_id"]: {"kept": item["test"]["test_id"]}
+                                            for item in carried})}
+
+
 def main(argv: list[str]) -> int:
     from tools import run_workflow
     from tools import workflow_conductor as wc
@@ -196,6 +241,7 @@ def main(argv: list[str]) -> int:
     contracts: dict[str, list[str]] = script.get("contracts", {})
     disputes: dict[str, list[Any]] = script.get("disputes", {})
     dispute_decisions: dict[str, list[Any]] = script.get("dispute_decisions", {})
+    verifies: dict[str, list[str]] = script.get("verifies", {})
     current: dict[str, Any] = {}
     spawn_turn = wc.Conductor._spawn_workshop_turn
 
@@ -220,6 +266,7 @@ def main(argv: list[str]) -> int:
                         disputes.setdefault(current["node"], []),
                         dispute_decisions.setdefault(current["node"], []),
                         prompt if isinstance(prompt, str) else "",
+                        verifies.setdefault(current["node"], []),
                         routing=bool(script.get("fixture_cache")))
         if current["step"] == "test_contract.dispute":
             # The disputed tests the decider was shown, for the rows that ask.

@@ -1280,7 +1280,19 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # `derived` test), and nothing a test role is asked for moves. The digest at
     # e9418c97:
     "compile-docs-43@e9418c97": "454abc4d19bf7089b444570f029aa5d541243c6b98b0a6c3019115a97c713ece",
-    "compile-docs-43": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
+    # compile-docs-43 re-pinned in place by issue #816 (W-5a), not bumped (the plan's decision,
+    # issue #816 c-7693696969): the parts name the tests a new base carries forward, the gate that
+    # checks the producer's `carried.yaml` and the reviewer's V10. All three apply only to a base
+    # seeded `carried_tests.yaml`, which no certified contract was, so nothing a test role is
+    # asked for over any existing contract moves (later rounds of W-5a: the carried tests come
+    # from this spec version or an earlier one; one carried item per finding, under its
+    # `carry_id`; a retired test leaves the IR, and the gate holds its `origin: review` tests
+    # equal to the kept ones; a correction takes precedence over its finding, in §1-1 and V10;
+    # a correction comes from a decision over the previous contract's chain or from a base's
+    # `carried[]`, where it stays once decided until a decision finds the test correct; a kept
+    # test takes the clause of a finding it covers). The digest at a5a3ac8d:
+    "compile-docs-43@a5a3ac8d": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
+    "compile-docs-43": "c17ae6402cf0c6631769fc80c99777ed24ea56e17f24930bb6ee1d5588d17d65",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

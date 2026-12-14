@@ -2166,7 +2166,9 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.run_substep()
         tree = self.paths("child-1").tree
         names = {p.name for p in tree.iterdir()}
-        expected = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"].values())
+        # The carried tests are seeded only to a base that carries tests forward (W-5a).
+        expected = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"].values()
+                       ) - {"carried_tests.yaml"}
         self.assertTrue(expected <= names, expected - names)
         self.assertEqual((tree / "tests.md").read_text(),
                          (self.repo / self.refs.spec_path / "tests.md").read_text())
@@ -2186,8 +2188,34 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertFalse((self.paths("child-1").tree / "node_model.h").exists())
 
     def test_every_pure_context_key_of_the_compile_producer_has_a_tree_name(self) -> None:
-        self.assertEqual(set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")]),
+        # The required keys, and the carried tests of a base that carries tests forward (W-5a).
+        self.assertEqual(set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")])
+                         | {"carried_tests_document"},
                          set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"]))
+
+    def test_a_base_that_carries_tests_seeds_them_and_takes_the_answer(self) -> None:
+        """Issue #816 W-5a: the host's `<ir_ref>/carried_tests.yaml` is seeded to the author,
+        and the author's `carried.yaml` is written into `<ir_ref>` beside the IR, and is
+        removed when a later attempt gives none."""
+        ir_dir = self.repo / self.refs.ir_ref
+        ir_dir.mkdir(parents=True, exist_ok=True)
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{carry_id: carry_1, test_id: review_t}]\n")
+        write_ir = self.c.leaf_actions[0]
+
+        def answers(c, tree, kwargs):
+            (tree / "carried.yaml").write_text("carry_1: {kept: review_t}\n")
+            return write_ir(c, tree, kwargs)
+
+        self.c.leaf_actions = [answers]
+        self.run_substep()
+        tree = self.paths("child-1").tree
+        self.assertEqual((tree / "carried_tests.yaml").read_text(),
+                         "tests: [{carry_id: carry_1, test_id: review_t}]\n")
+        self.assertEqual(yaml.safe_load((ir_dir / "carried.yaml").read_text()),
+                         {"carry_1": {"kept": "review_t"}})
+        self.c._write_leaf_ir_artifacts(self.refs, {"ir": {}, "compile_fail": None},
+                                        attempts=1)
+        self.assertFalse((ir_dir / "carried.yaml").exists())
 
     def test_the_wrapper_context_serves_the_ir_operations_over_the_host_s_sidecars(
             self) -> None:
@@ -2207,6 +2235,38 @@ class WorkshopCompileProducerTests(unittest.TestCase):
                          {"dependency_graph.json", "dependency_surface.json"})
         self.assertIn(workshop_tree.IR_DOCUMENT_NAME, ctx.reserved_names)
         self.assertIn(workshop_tree.COMPILE_FAIL_NAME, ctx.reserved_names)
+
+    def test_check_ir_reads_the_answer_against_the_carried_tests(self) -> None:
+        """Round 1 U5 (issue #816 W-5a): `check_ir` checks the tree's `carried.yaml` against the
+        host's `carried_tests.yaml`, which it holds as a sidecar, as `TestContract.static`
+        will: an unanswered carried test is refused, an answered one is not."""
+        from tools import workshop_wrapper
+        ir_dir = self.repo / self.refs.ir_ref
+        ir_dir.mkdir(parents=True, exist_ok=True)
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{carry_id: carry_1, test_id: review_t}]\n")
+        frozen: list = []
+        real = wc.Conductor._freeze_ir_check_context
+
+        def spy(conductor, refs, paths, **kw):
+            ctx = real(conductor, refs, paths, **kw)
+            frozen.append(ctx)
+            return ctx
+
+        with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy):
+            self.run_substep()
+        (ctx,) = frozen
+        self.assertIn("carried_tests.yaml", {n for n, _ in ctx.sidecar_texts})
+        tree = ctx.paths.tree
+        self.c.leaf_actions[0](self.c, tree, {})
+        (tree / "carried.yaml").write_text("{}\n")
+        refused = workshop_wrapper._check_ir(ctx)
+        self.assertFalse(refused["ok"], refused)
+        self.assertIn("carried finding 'carry_1' has no answer", refused["findings"])
+        (tree / "carried.yaml").write_text(
+            "carry_1: {retired: {clause: §3, change: removed}}\n")
+        taken = workshop_wrapper._check_ir(ctx)
+        # This fixture's IR is refused on other grounds; none of them is the answer's.
+        self.assertNotIn("carried", str(taken.get("findings")), taken)
 
     def test_a_declaration_is_the_third_exit_and_ends_the_lineage(self) -> None:
         self.c.leaf_actions = [_writes_declaration]

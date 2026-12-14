@@ -201,8 +201,12 @@ class WrapperContext:
     declared_fail: Callable[[dict[str, Any]], str | None] | None = None
     #: (ir object) -> the IR text the host would write: `Conductor._merged_ir_yaml`.
     ir_yaml: Callable[[dict[str, Any]], str] | None = None
+    #: (the document's `carried`) -> the `carried.yaml` text the host would write:
+    #: `Conductor._carried_yaml` (issue #816 W-5a).
+    carried_yaml: Callable[[Any], str] | None = None
     #: `(name, text)` of the host's sidecars the validators read beside the IR
-    #: (`dependency_graph.json`, `dependency_surface.json`), copied from `<ir_ref>`.
+    #: (`dependency_graph.json`, `dependency_surface.json`, and `carried_tests.yaml` when the
+    #: base carries tests forward), copied from `<ir_ref>`.
     sidecar_texts: tuple[tuple[str, str], ...] = ()
     #: (repo_root, ir directory) -> the `TestContract.static` violations:
     #: `validate_pipeline_semantics.validate_test_contract_ir_dir`.
@@ -963,6 +967,9 @@ def _check_ir(ctx: WrapperContext) -> dict[str, Any]:
         return _result(True, declared_fail=declared)
     scratch = _fresh_dir(ctx.paths.home / "check")
     (scratch / "spec.ir.yaml").write_text(ctx.ir_yaml(doc["ir"]), encoding="utf-8")
+    if doc.get("carried") is not None and ctx.carried_yaml is not None:
+        (scratch / workshop_tree.CARRIED_DOCUMENT_NAME).write_text(
+            ctx.carried_yaml(doc["carried"]), encoding="utf-8")
     for name, text in ctx.sidecar_texts:
         (scratch / name).write_text(text, encoding="utf-8")
     violations = [str(v) for v in ctx.validate_ir_dir(ctx.repo_root, scratch)]

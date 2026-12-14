@@ -1059,7 +1059,16 @@ class PureRenderTests(unittest.TestCase):
         #     byte-identical; no value moved.
         #   - issue #816 W-2a, test_contract: the lead names the source review's document and
         #     substep by their new names. READ against 1-9: no value moved.
-        "test_contract": "19a79a878e2c8908852b27afe6f244bd575918f13a6264e2f4bc894317c182e2",
+        #   - issue #816 W-5a, test_contract: a `Carried tests (V10)` bullet grades V10, which
+        #     is new. A kept test that does not cover its finding is `minor` (2: the subject is
+        #     `spec.ir.yaml` and a re-run rewrites it); a retirement the current specification
+        #     does not support, or supports only through an ambiguous requirement, is `major`
+        #     (1, 3: whether the obligation stands is the specification's question, so the
+        #     repair is the operator's — the plan's decision, recorded on issue #816). The
+        #     `minor` universal and its examples ("V1, V3, V4 or V9") are unchanged, and the
+        #     invariant list of §On-failure behavior gains V10. READ against 1-9: no existing
+        #     value moved.
+        "test_contract": "553da010779a271eaf0272092b90c4ad4d473659515873141443effdf01dcb3b",
         #   - issue #589 PR-1b, generate only: the `major` case "`spec.ir.yaml` contradicts the
         #     checks-module contract" and the bullet about a claim the contract overrules go with
         #     the module. READ: the axis, the tie-breaks and the pointer are byte-identical, the
@@ -1129,7 +1138,7 @@ class PureRenderTests(unittest.TestCase):
         self.assertEqual(len(scope), 1, "the scope sentence is not stated once in "
                                         f"{reviewer_part}")
         items = re.findall(r"V\d+", scope[0])
-        self.assertEqual(items, ["V1", "V3", "V4", "V9"],
+        self.assertEqual(items, ["V1", "V3", "V4", "V9", "V10"],
                          "the scope sentence's items changed; re-read this row's premise")
         lines = text.splitlines()
         for item in items:
@@ -1662,8 +1671,10 @@ class PureRenderTests(unittest.TestCase):
         # that can name it says "whose review takes the IR as a reference". READ: same.
         # (W-4a): the review's `fail` revokes nothing, its record asks for the repair a resume
         # runs, per grade as before. READ: still routing; nothing assigned.
+        # (W-5a): a V10 `major` over a carried test's retirement is destination (i), with the
+        # spec edits that repair it. READ: routing of a value the rubric chose; nothing assigned.
         ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #eff29e47d11c"),
+         " #4e81b9300da9"),
         # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
         # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
         # the reason it escalates under (`verify_severity_major`). READ: it states what the
