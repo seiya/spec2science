@@ -1698,7 +1698,9 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
                               reviews={NODE_KEY: [_tested(_review_test(case=False))]})
         self.assertEqual(code, 0, out[-8000:])
         self.assertIn('"event": "test_contract_revised"', out)
-        self.assertIn("cross-target pending", out)
+        # The event names the target it waits on, and the operator's line shows it (round 1
+        # T7: an event without its pending list printed `pending on ?`).
+        self.assertIn("cross-target pending on fortran_cpu_netcdf (compared with: none)", out)
         for target in ("fortran_cpu", "fortran_cpu_netcdf"):
             with self.subTest(target=target):
                 ready, reason = self._readiness(target)

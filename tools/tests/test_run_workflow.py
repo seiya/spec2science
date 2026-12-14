@@ -8484,6 +8484,11 @@ class StdoutFormatTests(unittest.TestCase):
                "error": "CrossTargetUnevaluable: comparand: target t does not load"}),
             "  [phase   ] cross-target unevaluable: CrossTargetUnevaluable: comparand: target t "
             "does not load — repair the cause per docs/RUNBOOK.md §3-0")
+        self.assertEqual(
+            f({"status": "info", "event": "cross_target_agreement", "agreement": "pending",
+               "targets": ["cpp_gpu"], "pending": [{"target_id": "gpu2"}, {"target_id": "t3"}]}),
+            "  [phase   ] cross-target pending on gpu2,t3 (compared with: cpp_gpu) — not ready "
+            "as a dependency until they run this contract (docs/RUNBOOK.md §3-0)")
         for agreement, targets, shown in (("agree", ["cpp_gpu"], "cpp_gpu"),
                                           ("no_comparand", [], "none")):
             self.assertEqual(
