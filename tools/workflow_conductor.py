@@ -9763,8 +9763,10 @@ class Conductor:
             meta = _read_json(self.repo_root / ref / "ir_meta.json") or {}
             records = [r for r in meta.get("review_tests") or []
                        if isinstance(r, dict) and r.get("test_id") == test_id]
+            # A carried test the author retired but left in the contract under its own id is
+            # still the test of its finding.
             records += [r for r in meta.get("carried") or []
-                        if isinstance(r, dict) and r.get("kept") == test_id]
+                        if isinstance(r, dict) and r.get("kept", r.get("test_id")) == test_id]
             if records:
                 return records
             parent = meta.get("revision_of")

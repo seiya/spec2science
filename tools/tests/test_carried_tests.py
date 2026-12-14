@@ -186,6 +186,15 @@ class CarriedSetTests(_Workspace):
                          ("review_old", _FINDING, "review/r1"))
         self.assertEqual(item["test"]["test_id"], "review_r")
 
+    def test_a_retired_test_left_in_the_contract_keeps_its_finding(self) -> None:
+        """Round 1 U3: the author answered `retired` but the test is still in the contract as
+        a review test; it is carried with its finding, not with an empty one."""
+        self.contract("a_20261214_001", {
+            **_STAMPED, "carried_from": "a_20261214_000",
+            "carried": [{**_REVIEW, "retired": {"clause": "x", "change": "y"}}]})
+        (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
+        self.assertEqual((item["test_id"], item["finding"]), ("review_r", _FINDING))
+
     def test_a_test_kept_for_two_carried_tests_carries_both_findings(self) -> None:
         """Round 1 U2: merging two findings into one test is legitimate, and the next base is
         handed both, each under the id it was carried as."""
