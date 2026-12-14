@@ -5120,9 +5120,9 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
             text = retired.get(key) if isinstance(retired, dict) else None
             if not (isinstance(text, str) and text.strip()):
                 violations.append(
-                    f"{where}: the retirement of {carry_id!r} needs a non-empty `{key}` (the "
-                    "clause that stated the obligation, and the change to the specification "
-                    "that removed it)")
+                    f"{where}: the retirement of {carry_id!r} needs `{key}` as one non-empty "
+                    "string (the clause that stated the obligation, and the change to the "
+                    f"specification that removed it); got {text!r}")
     kept_targets = {a.get("kept") for a in answers.values()
                     if isinstance(a, dict) and isinstance(a.get("kept"), str)}
     for test_id in sorted(review - kept_targets, key=str):
