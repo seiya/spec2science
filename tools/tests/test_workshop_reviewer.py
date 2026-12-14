@@ -398,8 +398,8 @@ class CompileVerifyTests(_Base):
         source reviewer, which judges a source and not the contract's carry, is seeded
         neither."""
         ir_dir = self.repo / self.refs.ir_ref
-        (ir_dir / "carried_tests.yaml").write_text("tests: [{test_id: review_t}]\n")
-        (ir_dir / "carried.yaml").write_text("review_t: {kept: review_t}\n")
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{carry_id: carry_1, test_id: review_t}]\n")
+        (ir_dir / "carried.yaml").write_text("carry_1: {kept: review_t}\n")
         self.run_substep()
         tree = self.paths("child-1").tree
         seeded = (self.PHASE, self.SUBSTEP) == ("test_contract", "verify")

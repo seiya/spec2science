@@ -109,7 +109,9 @@ from typing import Any, NamedTuple
 # `leaf-130` (issue #816, W-5a): a `test_contract.generate` that derives a new base is seeded
 # the previous contract's tests of `origin: review` (`carried_tests.yaml`) and answers for each in
 # `carried.yaml` (kept or retired); its reviewer is seeded both and judges them.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-130"
+# `leaf-131` (issue #816, W-5a round 2): a carried item is one finding, under its `carry_id`, and
+# `carried.yaml` is keyed by it.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-131"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

@@ -9866,7 +9866,10 @@ class Conductor:
         and cases (`_test_body`), the four `FINDING_FIELDS` and the provenance of the finding
         that added it (`_review_provenance`), and, when a dispute decided it a translation error
         over that contract (a decision record naming it), a `correction` with the decision's
-        clause and reason. None when there is nothing to carry.
+        clause and reason. One item per finding, each under its own `carry_id`, the key the
+        author's answer (`carried.yaml`) is keyed by: a test kept for two findings is two items
+        with one test, and each finding has its own answer. None when there is nothing to
+        carry.
 
         Computed once per base and kept as `<ir_ref>/carried_tests.yaml`, which the author and
         the reviewer are seeded and `TestContract.static` reads: what the author answers and
@@ -9900,11 +9903,9 @@ class Conductor:
         items: list[dict[str, Any]] = []
         for test_id in dict.fromkeys(i for i in ids if isinstance(i, str)):
             tests, predicates, cases = Conductor._test_body(contract, test_id)
-            # One item per finding: a test kept for two carried tests is carried as both, under
-            # the ids they were carried as, so neither finding is lost to the next base.
             for record in self._review_provenance(refs, previous, test_id) or [{}]:
                 item: dict[str, Any] = {
-                    "test_id": record.get("test_id") or test_id,
+                    "carry_id": f"carry_{len(items) + 1}", "test_id": test_id,
                     "finding": {k: record.get(k) for k in FINDING_FIELDS},
                     "test": tests[0], "predicates": predicates, "cases": cases,
                     "review_ref": record.get("review_ref"), "source": record.get("source")}
@@ -9921,11 +9922,12 @@ class Conductor:
 
     def _carried_record(self, refs: NodeRefs) -> dict[str, Any]:
         """The `ir_meta.json` fields of a base that carried tests forward (issue #816 W-5a):
-        `carried_from`, the previous contract's `ir_id`, and `carried[]`, each carried test's
-        id, finding, provenance and `correction`, with the author's answer for it from
-        `carried.yaml` (`kept`, the test's id in this base, or `retired`) when it gave one.
-        `_review_provenance` reads a `kept` entry as the record of the test it names. Empty
-        when the base carried nothing."""
+        `carried_from`, the previous contract's `ir_id`, and `carried[]`, one entry per carried
+        finding: its `carry_id`, the test's id in the previous contract, the finding, its
+        provenance and `correction`, with the author's answer for it from `carried.yaml`
+        (`kept`, a test's id in this base, or `retired`) when it gave one. `_review_provenance`
+        reads a `kept` entry as a record of the test it names. Empty when the base carried
+        nothing."""
         from tools.leaf_contract import FINDING_FIELDS
         from tools.workshop_tree import CARRIED_DOCUMENT_NAME
         carried = _read_yaml(self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME)
@@ -9939,12 +9941,12 @@ class Conductor:
                 continue
             finding = item.get("finding") if isinstance(item.get("finding"), dict) else {}
             entry: dict[str, Any] = {
-                "test_id": item.get("test_id"),
+                "carry_id": item.get("carry_id"), "test_id": item.get("test_id"),
                 **{k: finding.get(k) for k in FINDING_FIELDS},
                 "review_ref": item.get("review_ref"), "source": item.get("source")}
             if "correction" in item:
                 entry["correction"] = item["correction"]
-            answer = answers.get(item.get("test_id"))
+            answer = answers.get(item.get("carry_id"))
             if isinstance(answer, dict):
                 entry.update({k: answer[k] for k in ("kept", "retired") if k in answer})
             record.append(entry)

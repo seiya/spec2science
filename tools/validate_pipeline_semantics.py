@@ -5042,14 +5042,14 @@ CARRIED_ANSWERS: tuple[str, ...] = ("kept", "retired")
 
 
 def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
-    """The author's answer for the tests carried forward from the node's previous contract
-    (issue #816 W-5a): when ``<ir_dir>/carried_tests.yaml`` (the host's seed) names any,
-    ``carried.yaml`` maps each carried ``test_id`` to EXACTLY one of ``kept: <test_id>``, a
-    test of this IR of ``origin: review``, or ``retired: {clause, change}``, both non-empty
-    strings, and names no other test. Without it a re-derived base drops a review's test with
-    no answer at all, which is the loss carrying forward exists to prevent. Whether the kept
-    test still covers the finding, and whether a retirement holds, is the reviewer's
-    (`TestContract.verify`). No seed, no check."""
+    """The author's answer for the findings carried forward from the node's previous contract
+    (issue #816 W-5a): when ``<ir_dir>/carried_tests.yaml`` (the host's seed) carries any,
+    ``carried.yaml`` maps each carried item's ``carry_id`` (one per finding) to EXACTLY one of
+    ``kept: <test_id>``, a test of this IR of ``origin: review``, or ``retired: {clause,
+    change}``, both non-empty strings, and names no other key. Without it a re-derived base
+    drops a review's test with no answer at all, which is the loss carrying forward exists to
+    prevent. Whether the kept test still covers the finding, and whether a retirement holds,
+    is the reviewer's (`TestContract.verify`). No seed, no check."""
     seed_path = ir_dir / "carried_tests.yaml"
     if not seed_path.is_file():
         return
@@ -5058,7 +5058,7 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
     except yaml.YAMLError as exc:
         violations.append(f"{seed_path}: the host's carried_tests.yaml cannot be read: {exc}")
         return
-    carried = [t.get("test_id") for t in (seed or {}).get("tests") or []
+    carried = [t.get("carry_id") for t in (seed or {}).get("tests") or []
                if isinstance(t, dict)] if isinstance(seed, dict) else []
     if not carried:
         return
@@ -5066,9 +5066,10 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
     where = f"{path}"
     if not path.is_file():
         violations.append(
-            f"{where}: missing: carried_tests.yaml carries {len(carried)} test(s) forward "
-            f"({', '.join(map(str, carried))}); write carried.yaml mapping each to `kept: "
-            "<its test_id in this IR>` or `retired: {clause: ..., change: ...}`")
+            f"{where}: missing: carried_tests.yaml carries {len(carried)} finding(s) forward "
+            f"({', '.join(map(str, carried))}); write carried.yaml mapping each carry_id to "
+            "`kept: <the test_id that covers it in this IR>` or `retired: {clause: ..., "
+            "change: ...}`")
         return
     try:
         answers = _read_yaml(path)
@@ -5076,7 +5077,7 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
         violations.append(f"{where}: cannot be parsed: {exc}")
         return
     if not isinstance(answers, dict):
-        violations.append(f"{where}: must be a mapping of each carried test_id to its answer")
+        violations.append(f"{where}: must be a mapping of each carried carry_id to its answer")
         return
     ir = None
     try:
@@ -5086,24 +5087,25 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
     io = ir.get("io_contract") if isinstance(ir, dict) else None
     review = {t.get("test_id") for t in (io.get("tests") if isinstance(io, dict) else None) or []
               if isinstance(t, dict) and t.get("origin") == "review"}
-    for test_id in carried:
-        if test_id not in answers:
-            violations.append(f"{where}: carried test {test_id!r} has no answer: keep it "
+    for carry_id in carried:
+        if carry_id not in answers:
+            violations.append(f"{where}: carried finding {carry_id!r} has no answer: keep it "
                               "(`kept: <test_id>`) or retire it (`retired: {clause, change}`)")
-    for test_id, answer in answers.items():
-        if test_id not in carried:
-            violations.append(f"{where}: {test_id!r} is not a test carried_tests.yaml carries")
+    for carry_id, answer in answers.items():
+        if carry_id not in carried:
+            violations.append(f"{where}: {carry_id!r} is not a carry_id carried_tests.yaml "
+                              "carries")
             continue
         if not (isinstance(answer, dict) and len(answer) == 1
                 and next(iter(answer)) in CARRIED_ANSWERS):
-            violations.append(f"{where}: the answer for {test_id!r} must be EXACTLY one of "
+            violations.append(f"{where}: the answer for {carry_id!r} must be EXACTLY one of "
                               "`kept: <test_id>` or `retired: {clause, change}`")
             continue
         if "kept" in answer:
             kept = answer["kept"]
             if not (isinstance(kept, str) and kept in review):
                 violations.append(
-                    f"{where}: {test_id!r} is kept as {kept!r}, which is no test of "
+                    f"{where}: {carry_id!r} is kept as {kept!r}, which is no test of "
                     "`origin: review` in io_contract.tests: `kept` names the carried test as a "
                     "test of its own with `origin: review` (a test of tests.md does not "
                     "count), so write that test in io_contract.tests and name its test_id")
@@ -5113,7 +5115,7 @@ def _validate_carried(ir_dir: Path, violations: list[str]) -> None:
             text = retired.get(key) if isinstance(retired, dict) else None
             if not (isinstance(text, str) and text.strip()):
                 violations.append(
-                    f"{where}: the retirement of {test_id!r} needs a non-empty `{key}` (the "
+                    f"{where}: the retirement of {carry_id!r} needs a non-empty `{key}` (the "
                     "clause that stated the obligation, and the change to the specification "
                     "that removed it)")
 

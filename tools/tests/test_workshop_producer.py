@@ -2199,20 +2199,20 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         removed when a later attempt gives none."""
         ir_dir = self.repo / self.refs.ir_ref
         ir_dir.mkdir(parents=True, exist_ok=True)
-        (ir_dir / "carried_tests.yaml").write_text("tests: [{test_id: review_t}]\n")
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{carry_id: carry_1, test_id: review_t}]\n")
         write_ir = self.c.leaf_actions[0]
 
         def answers(c, tree, kwargs):
-            (tree / "carried.yaml").write_text("review_t: {kept: review_t}\n")
+            (tree / "carried.yaml").write_text("carry_1: {kept: review_t}\n")
             return write_ir(c, tree, kwargs)
 
         self.c.leaf_actions = [answers]
         self.run_substep()
         tree = self.paths("child-1").tree
         self.assertEqual((tree / "carried_tests.yaml").read_text(),
-                         "tests: [{test_id: review_t}]\n")
+                         "tests: [{carry_id: carry_1, test_id: review_t}]\n")
         self.assertEqual(yaml.safe_load((ir_dir / "carried.yaml").read_text()),
-                         {"review_t": {"kept": "review_t"}})
+                         {"carry_1": {"kept": "review_t"}})
         self.c._write_leaf_ir_artifacts(self.refs, {"ir": {}, "compile_fail": None},
                                         attempts=1)
         self.assertFalse((ir_dir / "carried.yaml").exists())
@@ -2243,7 +2243,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         from tools import workshop_wrapper
         ir_dir = self.repo / self.refs.ir_ref
         ir_dir.mkdir(parents=True, exist_ok=True)
-        (ir_dir / "carried_tests.yaml").write_text("tests: [{test_id: review_t}]\n")
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{carry_id: carry_1, test_id: review_t}]\n")
         frozen: list = []
         real = wc.Conductor._freeze_ir_check_context
 
@@ -2261,9 +2261,9 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         (tree / "carried.yaml").write_text("{}\n")
         refused = workshop_wrapper._check_ir(ctx)
         self.assertFalse(refused["ok"], refused)
-        self.assertIn("carried test 'review_t' has no answer", refused["findings"])
+        self.assertIn("carried finding 'carry_1' has no answer", refused["findings"])
         (tree / "carried.yaml").write_text(
-            "review_t: {retired: {clause: §3, change: removed}}\n")
+            "carry_1: {retired: {clause: §3, change: removed}}\n")
         taken = workshop_wrapper._check_ir(ctx)
         # This fixture's IR is refused on other grounds; none of them is the answer's.
         self.assertNotIn("carried", str(taken.get("findings")), taken)

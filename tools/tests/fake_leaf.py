@@ -29,8 +29,8 @@ of `generate.generate`, one per turn, and `contracts` to the contract files of
 `test_contract.generate`, one per turn (each a file of the node's fixture directory; a turn past
 the list takes `bundle.json` / `contract.yaml`). A contract turn whose tree holds
 `carried_tests.yaml` (issue #816 W-5a) keeps every carried test: it adds each test's entry,
-predicates and cases to the contract and writes `carried.yaml` naming each `kept` under its own
-id. A `contracts` entry may instead be a mapping: `contract`, the file (default
+predicates and cases to the contract and writes `carried.yaml` keying each carried item by
+its `carry_id`, `kept` as its test's own id. A `contracts` entry may instead be a mapping: `contract`, the file (default
 `contract.yaml`); `expr`, a `test_id` -> {`quantity` -> the `expr` its carried predicate of
 that quantity takes instead}; and
 `carried`, a text written as `carried.yaml` as it is, in which case no carried test is added.
@@ -204,8 +204,8 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
 
 def _keep_carried(contract: str, seed: Path, exprs: dict[str, str]) -> dict[str, str]:
     """`spec.ir.yaml` with every test `seed` carries added as it was (a predicate of a test and
-    quantity `exprs` names taking that `expr`), and `carried.yaml` keeping each as its test's
-    own id; two carried tests with one test (a test kept for two findings) add it once."""
+    quantity `exprs` names taking that `expr`), and `carried.yaml` keeping each carried item
+    (one per finding) as its test's own id; a test two items carry is added once."""
     import yaml
     ir = yaml.safe_load(contract)
     carried = yaml.safe_load(seed.read_text(encoding="utf-8"))["tests"]
@@ -226,7 +226,7 @@ def _keep_carried(contract: str, seed: Path, exprs: dict[str, str]) -> dict[str,
         cases.extend(c for c in item["cases"]
                      if c["case_id"] not in {k.get("case_id") for k in cases})
     return {"spec.ir.yaml": yaml.safe_dump(ir, sort_keys=False, allow_unicode=True),
-            "carried.yaml": yaml.safe_dump({item["test_id"]: {"kept": item["test"]["test_id"]}
+            "carried.yaml": yaml.safe_dump({item["carry_id"]: {"kept": item["test"]["test_id"]}
                                             for item in carried})}
 
 

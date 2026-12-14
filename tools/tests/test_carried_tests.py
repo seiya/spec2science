@@ -175,15 +175,14 @@ class CarriedSetTests(_Workspace):
 
     def test_a_base_passes_on_what_it_carried(self) -> None:
         """A base that carried a test forward is the record of the finding for the test it kept
-        it as; carried again, the test keeps that finding, under the id it was carried as (the
-        id that names the finding), with the test as it is now."""
+        it as; carried again, the test keeps that finding under its id now."""
         self.contract("a_20261214_001", {**_STAMPED, "verification_status": "revoked",
                                          "carried_from": "a_20261214_000",
                                          "carried": [{**_REVIEW, "test_id": "review_old",
                                                       "kept": "review_r"}]})
         (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
-        self.assertEqual((item["test_id"], item["finding"], item["review_ref"]),
-                         ("review_old", _FINDING, "review/r1"))
+        self.assertEqual((item["carry_id"], item["test_id"], item["finding"],
+                          item["review_ref"]), ("carry_1", "review_r", _FINDING, "review/r1"))
         self.assertEqual(item["test"]["test_id"], "review_r")
 
     def test_every_review_test_of_the_contract_is_carried(self) -> None:
@@ -212,8 +211,8 @@ class CarriedSetTests(_Workspace):
         self.assertEqual((item["test_id"], item["finding"]), ("review_r", _FINDING))
 
     def test_a_test_kept_for_two_carried_tests_carries_both_findings(self) -> None:
-        """Round 1 U2: merging two findings into one test is legitimate, and the next base is
-        handed both, each under the id it was carried as."""
+        """Merging two findings into one test is legitimate, and the next base is handed both,
+        one item each, under its own `carry_id` (round 2: the answer is keyed per finding)."""
         other = {**_FINDING, "predicted_observation": "S_3 = 0"}
         self.contract("a_20261214_001", {
             **_STAMPED, "carried_from": "a_20261214_000",
@@ -221,9 +220,10 @@ class CarriedSetTests(_Workspace):
                         {**other, "test_id": "review_b", "review_ref": "review/r2",
                          "source": "s2", "kept": "review_r"}]})
         items = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
-        self.assertEqual([(i["test_id"], i["finding"], i["review_ref"]) for i in items],
-                         [("review_a", _FINDING, "review/r1"),
-                          ("review_b", other, "review/r2")])
+        self.assertEqual([(i["carry_id"], i["test_id"], i["finding"], i["review_ref"])
+                          for i in items],
+                         [("carry_1", "review_r", _FINDING, "review/r1"),
+                          ("carry_2", "review_r", other, "review/r2")])
         self.assertEqual({i["test"]["test_id"] for i in items}, {"review_r"})
 
     def test_a_translation_error_over_the_contract_is_its_correction(self) -> None:
@@ -261,11 +261,11 @@ class CarriedRecordTests(_Workspace):
         refs = self.refs()
         self.host._carried_tests(refs)
         (self.root / refs.ir_ref / workshop_tree.CARRIED_DOCUMENT_NAME).write_text(
-            "review_r: {kept: review_r2}\n")
+            "carry_1: {kept: review_r2}\n")
         record = self.host._carried_record(refs)
         self.assertEqual(record, {"carried_from": "a_20261214_001", "carried": [
-            {"test_id": "review_r", **_FINDING, "review_ref": "review/r1", "source": "s1",
-             "kept": "review_r2"}]})
+            {"carry_id": "carry_1", "test_id": "review_r", **_FINDING, "review_ref": "review/r1",
+             "source": "s1", "kept": "review_r2"}]})
         # Written into the base's meta, the kept entry is the finding's record of `review_r2`.
         (self.root / refs.ir_ref / "ir_meta.json").write_text(json.dumps(record))
         self.assertEqual(self.host._review_finding(refs, refs.ir_ref, "review_r2"), _FINDING)
@@ -278,7 +278,7 @@ class CarriedAnswerCheckTests(unittest.TestCase):
     IR: ClassVar[dict[str, Any]] = {"io_contract": {"tests": [
         {"test_id": "review_r", "origin": "review"}, {"test_id": "t1"}]}}
 
-    def check(self, answers: str | None, seed: str | None = "tests: [{test_id: review_c}]\n",
+    def check(self, answers: str | None, seed: str | None = "tests: [{carry_id: carry_1, test_id: review_c}]\n",
               ) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
             ir_dir = Path(tmp)
@@ -292,8 +292,8 @@ class CarriedAnswerCheckTests(unittest.TestCase):
             return [v.replace(f"{tmp}/", "") for v in violations]
 
     def test_a_kept_or_retired_test_passes(self) -> None:
-        self.assertEqual(self.check("review_c: {kept: review_r}\n"), [])
-        self.assertEqual(self.check("review_c: {retired: {clause: §3, change: removed}}\n"), [])
+        self.assertEqual(self.check("carry_1: {kept: review_r}\n"), [])
+        self.assertEqual(self.check("carry_1: {retired: {clause: §3, change: removed}}\n"), [])
 
     def test_no_seed_no_check(self) -> None:
         self.assertEqual(self.check("anything: 1\n", seed=None), [])
@@ -302,20 +302,20 @@ class CarriedAnswerCheckTests(unittest.TestCase):
     def test_each_check_names_what_it_refuses(self) -> None:
         cases = {
             "no answer file": (None, "carried.yaml: missing: carried_tests.yaml carries 1"),
-            "not a mapping": ("[review_c]\n", "must be a mapping"),
-            "a carried test unanswered": ("{}\n", "carried test 'review_c' has no answer"),
-            "a test not carried": ("review_c: {kept: review_r}\nreview_x: {kept: review_r}\n",
-                                   "'review_x' is not a test carried_tests.yaml carries"),
-            "both answers": ("review_c: {kept: review_r, retired: {clause: a, change: b}}\n",
+            "not a mapping": ("[carry_1]\n", "must be a mapping"),
+            "a carried test unanswered": ("{}\n", "carried finding 'carry_1' has no answer"),
+            "a key not carried": ("carry_1: {kept: review_r}\nreview_x: {kept: review_r}\n",
+                                  "'review_x' is not a carry_id carried_tests.yaml carries"),
+            "both answers": ("carry_1: {kept: review_r, retired: {clause: a, change: b}}\n",
                              "must be EXACTLY one of"),
-            "an unknown answer": ("review_c: {moved: review_r}\n", "must be EXACTLY one of"),
-            "kept as a test of tests.md": ("review_c: {kept: t1}\n",
+            "an unknown answer": ("carry_1: {moved: review_r}\n", "must be EXACTLY one of"),
+            "kept as a test of tests.md": ("carry_1: {kept: t1}\n",
                                            "which is no test of `origin: review`"),
-            "kept as no test": ("review_c: {kept: review_nope}\n",
+            "kept as no test": ("carry_1: {kept: review_nope}\n",
                                 "which is no test of `origin: review`"),
-            "a retirement without a change": ("review_c: {retired: {clause: §3, change: ' '}}\n",
+            "a retirement without a change": ("carry_1: {retired: {clause: §3, change: ' '}}\n",
                                               "change"),
-            "a retirement without a clause": ("review_c: {retired: {change: removed}}\n",
+            "a retirement without a clause": ("carry_1: {retired: {change: removed}}\n",
                                               "clause"),
         }
         for name, (answers, words) in cases.items():

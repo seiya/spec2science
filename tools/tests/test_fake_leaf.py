@@ -848,8 +848,8 @@ class FakeLeafTests(unittest.TestCase):
         new = self._carrying_base()
         self.assertEqual(new["carried_from"], meta["ir_id"])
         (carried,) = new["carried"]
-        self.assertEqual((carried["test_id"], carried["kept"]),
-                         ("review_hv_source_sign_pass", "review_hv_source_sign_pass"))
+        self.assertEqual((carried["carry_id"], carried["test_id"], carried["kept"]),
+                         ("carry_1", "review_hv_source_sign_pass", "review_hv_source_sign_pass"))
         self.assertEqual(carried["predicted_observation"], "S_3 = +f hu")
         self.assertEqual(carried["review_ref"], review_ref := meta["review_tests"][0]["review_ref"])
         self.assertTrue(review_ref)
@@ -1222,13 +1222,13 @@ class FakeLeafTests(unittest.TestCase):
         code, leaves, out = self._run(
             "validate", "--rederive", "test_contract", contracts={NODE_KEY: [
                 {"carried": "{}\n"},
-                {"carried": "review_hv_source_sign_pass: {kept: review_no_such_test}\n"}]})
+                {"carried": "carry_1: {kept: review_no_such_test}\n"}]})
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves.count("test_contract.generate"), 3)
         findings = [r["repair_findings"] for r in self._repairs()
                     if (r["step"], r["substep"]) == ("test_contract", "generate")]
         self.assertEqual(len(findings), 2, findings)
-        for words in ("carried test 'review_hv_source_sign_pass' has no answer",
+        for words in ("carried finding 'carry_1' has no answer",
                       "'review_no_such_test', which is no test of `origin: review`"):
             self.assertEqual(len([f for f in findings if words in f]), 1, (words, findings))
         self.assertEqual(self._carrying_base()["carried"][0]["kept"],
@@ -1238,7 +1238,7 @@ class FakeLeafTests(unittest.TestCase):
     def test_a_retirement_the_reviewer_finds_unsupported_stops(self) -> None:
         """Row (c): the author retires the carried test; the reviewer finds the retirement
         unsupported (`major`), and the run stops for the operator in `dev`."""
-        retired = ("review_hv_source_sign_pass:\n  retired:\n    clause: controlled_spec.md §3\n"
+        retired = ("carry_1:\n  retired:\n    clause: controlled_spec.md §3\n"
                    "    change: the hv source term was removed\n")
         code, leaves, out = self._run(
             "validate", "--rederive", "test_contract",
