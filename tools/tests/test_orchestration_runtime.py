@@ -25590,6 +25590,24 @@ class CrossTargetAgreementTests(unittest.TestCase):
             self.assertFalse(ready)
             self.assertIn("cross_target_pending:t9", str(reason))
 
+    def test_an_agreeing_comparand_does_not_cover_a_pending_target(self) -> None:
+        """Round 1 T5: one target agrees and another is pending; the agreement is `pending`,
+        not `agree`, and a disagreement found beside a pending target stays `disagree`."""
+        self._certify(_TP, [1.0, 2.0], orch="orch_a")
+        b = self._certify(self.b, [1.0, 2.0], orch="orch_b")
+        waiting = [{"target_id": "t9", "reason": "no_eligible_run"}]
+        resolve = ort.resolve_comparands
+
+        def with_pending(*a: Any, **kw: Any) -> Any:
+            return resolve(*a, **kw)._replace(pending=waiting)
+        with mock.patch.object(ort, "resolve_comparands", side_effect=with_pending):
+            agreement = self._agreement(_TP)
+            self.assertEqual((agreement.status, [c["target_id"] for c in agreement.comparands]),
+                             ("pending", [self.b.target_id]))
+            self.assertIn("cross_target_pending:t9", str(self._ready(_TP)[1]))
+            self._capture(b, [1.0, 2.5])
+            self.assertEqual(self._agreement(_TP).status, "disagree")
+
     def test_an_ir_without_a_cross_target_predicate_is_not_asked(self) -> None:
         self._certify(_TP, [1.0, 2.0], orch="orch_a", ir_text=self.PLAIN_IR)
         with mock.patch.object(ort, "resolve_comparands",
