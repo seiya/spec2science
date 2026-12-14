@@ -1237,7 +1237,8 @@ class FakeLeafTests(unittest.TestCase):
     @_starts_after("source_review")
     def test_a_retirement_the_reviewer_finds_unsupported_stops(self) -> None:
         """Row (c): the author retires the carried test; the reviewer finds the retirement
-        unsupported (`major`), and the run stops for the operator in `dev`."""
+        unsupported (`major`, scripted: whether a reviewer does is the role's judgment), and the
+        run stops for the operator in `dev`. What this row pins is the route of that grade."""
         retired = ("carry_1:\n  retired:\n    clause: controlled_spec.md §3\n"
                    "    change: the hv source term was removed\n")
         code, leaves, out = self._run(
