@@ -1284,9 +1284,10 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # issue #816 c-7693696969): the parts name the tests a new base carries forward, the gate that
     # checks the producer's `carried.yaml` and the reviewer's V10. All three apply only to a base
     # seeded `carried_tests.yaml`, which no certified contract was, so nothing a test role is
-    # asked for over any existing contract moves. The digest at a5a3ac8d:
+    # asked for over any existing contract moves (round 1: the carried tests come from this
+    # spec version or an earlier one). The digest at a5a3ac8d:
     "compile-docs-43@a5a3ac8d": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
-    "compile-docs-43": "ea43fae613a155c6af74de73018d10fe56211270bd4fc8518f53cb481792187c",
+    "compile-docs-43": "a98e074cd109d50e89d100710f85b1056e9ad12bff1cb8a32bb3eb9d37ed679e",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

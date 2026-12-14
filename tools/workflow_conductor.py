@@ -9767,7 +9767,8 @@ class Conductor:
                 if isinstance(carried, dict) and carried.get("kept") == test_id:
                     return carried
             parent = meta.get("revision_of")
-            ref = (f"workspace/ir/{refs.safe}/{parent}"
+            # A revision lives beside its base, in the node directory of its version.
+            ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
                    if isinstance(parent, str) and parent else None)
         return None
 
@@ -9818,23 +9819,40 @@ class Conductor:
     CARRIED_TESTS_NAME: ClassVar[str] = "carried_tests.yaml"
 
     def _previous_contract(self, refs: NodeRefs) -> str | None:
-        """The `ir_ref` of the contract a new base of the node carries forward from (Q2): the
-        latest, by `(date, seq)`, of the node's contracts that were ever certified — stamped
-        with a derivation and now `pass` or `revoked` — whatever their key, this run's own
-        `ir_id` aside. None when there is none (an empty `workspace/`)."""
-        from tools.orchestration_runtime import _stage_meta_candidates
+        """The `ir_ref` of the contract a new base of the node carries forward from (Q2): among
+        the contracts of the node's spec at this version or an earlier one that were ever
+        certified — stamped with a derivation and now `pass` or `revoked` — whatever their
+        key, this run's own `ir_id` aside, the latest: the highest version, then the latest
+        `(date, seq)` (ids are minted per version directory, so they order within one alone).
+        A version bump is a change of the specification like any other, and a review's test
+        is carried across it. None when there is none (an empty `workspace/`)."""
+        from tools.orchestration_runtime import (
+            _parse_node_key_strict,
+            _parse_semver,
+            _stage_meta_candidates,
+        )
+        kind, spec_id, version = _parse_node_key_strict(refs.node_key)
+        current = _parse_semver(version)
+        prefix = f"{kind}__{spec_id}__"
+        root = self.repo_root / "workspace" / "ir"
         best: tuple[Any, ...] | None = None
         found: str | None = None
-        for order, path in _stage_meta_candidates(self.repo_root, refs.node_key,
-                                                  "test_contract"):
-            if path.parent.name == refs.ir_id:
+        for node_dir in sorted(root.iterdir()) if root.is_dir() else []:
+            other = node_dir.name.removeprefix(prefix)
+            if other == node_dir.name or "__" in other or _parse_semver(other) > current:
                 continue
-            meta = _read_json(path) or {}
-            if not (meta.get("derivation_key")
-                    and meta.get("verification_status") in ("pass", "revoked")):
-                continue
-            if best is None or order > best:
-                best, found = order, f"workspace/ir/{refs.safe}/{path.parent.name}"
+            for order, path in _stage_meta_candidates(
+                    self.repo_root, f"{kind}/{spec_id}@{other}", "test_contract"):
+                if path.parent.name == refs.ir_id and node_dir.name == refs.safe:
+                    continue
+                meta = _read_json(path) or {}
+                if not (meta.get("derivation_key")
+                        and meta.get("verification_status") in ("pass", "revoked")):
+                    continue
+                rank = (_parse_semver(other), order)
+                if best is None or rank > best:
+                    best = rank
+                    found = f"workspace/ir/{node_dir.name}/{path.parent.name}"
         return found
 
     def _carried_tests(self, refs: NodeRefs) -> dict[str, Any] | None:
@@ -9843,8 +9861,8 @@ class Conductor:
         added and, when it is a base, those it carried itself — each with its entry, predicates
         and cases (`_test_body`), the four `FINDING_FIELDS` and the provenance of the finding
         that added it (`_review_provenance`), and, when a dispute decided it a translation error
-        over that contract (its decision record, `_dispute_key`), a `correction` with the
-        decision's clause and reason. None when there is nothing to carry.
+        over that contract (a decision record naming it), a `correction` with the decision's
+        clause and reason. None when there is nothing to carry.
 
         Computed once per base and kept as `<ir_ref>/carried_tests.yaml`, which the author and
         the reviewer are seeded and `TestContract.static` reads: what the author answers and
@@ -9863,6 +9881,18 @@ class Conductor:
         io = contract.get("io_contract") or {}
         ids = [t.get("test_id") for t in io.get("tests") or []
                if isinstance(t, dict) and t.get("origin") == "review"]
+        # The dispute records decided over the previous contract, in its node's directory: a
+        # record's key digests the specification it was decided under, which a version bump
+        # or an edit moves, so the record is found by the contract it names.
+        corrections: dict[str, dict[str, Any]] = {}
+        disputes = self.repo_root / "workspace" / "disputes" / previous.split("/")[2]
+        for record_path in (sorted(disputes.glob("*/decision.json"))
+                            if disputes.is_dir() else []):
+            decision = _read_json(record_path)
+            if (isinstance(decision, dict) and decision.get("ir_ref") == previous
+                    and decision.get("decision") == "translation_error"):
+                corrections.setdefault(str(decision.get("test_id")), {
+                    k: decision.get(k) for k in ("decision", "clause", "reason")})
         items: list[dict[str, Any]] = []
         for test_id in dict.fromkeys(i for i in ids if isinstance(i, str)):
             tests, predicates, cases = Conductor._test_body(contract, test_id)
@@ -9872,11 +9902,8 @@ class Conductor:
                 "finding": {k: record.get(k) for k in FINDING_FIELDS},
                 "test": tests[0], "predicates": predicates, "cases": cases,
                 "review_ref": record.get("review_ref"), "source": record.get("source")}
-            decision = _read_json(self._dispute_decision_path(refs, _dispute_key(
-                self._dispute_item(refs, contract, previous, test_id))))
-            if isinstance(decision, dict) and decision.get("decision") == "translation_error":
-                item["correction"] = {k: decision.get(k)
-                                      for k in ("decision", "clause", "reason")}
+            if test_id in corrections:
+                item["correction"] = corrections[test_id]
             items.append(item)
         if not items:
             return None

@@ -18,7 +18,6 @@ from tools import workflow_conductor as wc
 from tools import workshop_tree
 from tools.validate_pipeline_semantics import _validate_carried
 
-_NODE = "component/a@0.1.0"
 _SAFE = "component__a__0.1.0"
 _FINDING = {"clause": "§3, S_3 = -f hu", "input_condition": "f > 0",
             "affected_output": "S", "predicted_observation": "S_3 = +f hu"}
@@ -66,17 +65,26 @@ class _Workspace(unittest.TestCase):
         (self.root / "workspace/interface/a/i").mkdir(parents=True)
         (self.root / "workspace/interface/a/i/interface.yaml").write_text("meta: {}\n")
 
-    def refs(self, ir_id: str = "a_20261214_009") -> SimpleNamespace:
-        return SimpleNamespace(node_key=_NODE, safe=_SAFE, ir_id=ir_id,
-                               ir_ref=f"workspace/ir/{_SAFE}/{ir_id}", spec_path="spec/a",
+    def refs(self, ir_id: str = "a_20261214_009",
+             version: str = "0.1.0") -> SimpleNamespace:
+        safe = f"component__a__{version}"
+        return SimpleNamespace(node_key=f"component/a@{version}", safe=safe, ir_id=ir_id,
+                               ir_ref=f"workspace/ir/{safe}/{ir_id}", spec_path="spec/a",
                                interface_ref="workspace/interface/a/i")
 
     def contract(self, ir_id: str, meta: dict[str, Any],
-                 contract: dict[str, Any] | None = None) -> None:
-        ir_dir = self.root / "workspace/ir" / _SAFE / ir_id
+                 contract: dict[str, Any] | None = None, node: str = _SAFE) -> None:
+        ir_dir = self.root / "workspace/ir" / node / ir_id
         ir_dir.mkdir(parents=True)
         (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(contract or _CONTRACT))
         (ir_dir / "ir_meta.json").write_text(json.dumps(meta))
+
+    def decide(self, name: str, ir_id: str, decision: str, test_id: str = "review_r") -> None:
+        path = self.root / "workspace/disputes" / _SAFE / name / "decision.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"decision": decision, "clause": "§3", "test_id": test_id,
+                                    "reason": "the sign is reversed",
+                                    "ir_ref": f"workspace/ir/{_SAFE}/{ir_id}"}))
 
 
 _STAMPED = {"derivation_key": "k", "verification_status": "pass"}
@@ -100,6 +108,39 @@ class PreviousContractTests(_Workspace):
         self.contract("a_20261214_009", _STAMPED)
         self.assertEqual(self.host._previous_contract(self.refs()),
                          f"workspace/ir/{_SAFE}/a_20261214_001")
+
+    def test_an_earlier_version_s_contract_is_carried_across_a_bump(self) -> None:
+        """Q2: a version bump is a change of the specification like any other. Within the
+        versions, the highest one with a certified contract is the latest, whatever the ids
+        (they are minted per version directory)."""
+        self.contract("a_20261214_005", _STAMPED)
+        self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]},
+                      node="component__a__0.0.9")
+        bumped = self.refs(version="0.2.0")
+        self.assertEqual(self.host._previous_contract(bumped),
+                         f"workspace/ir/{_SAFE}/a_20261214_005")
+        self.contract("a_20261214_007", _STAMPED, node="component__a__0.3.0")
+        self.contract("a_20261214_001", _STAMPED, node="component__a__0.1.1")
+        self.assertEqual(self.host._previous_contract(bumped),
+                         "workspace/ir/component__a__0.1.1/a_20261214_001")
+
+    def test_a_bump_carries_the_tests_with_their_findings(self) -> None:
+        self.contract("a_20261214_001", _STAMPED, {
+            **_CONTRACT, "io_contract": {**_CONTRACT["io_contract"], "tests": [
+                _CONTRACT["io_contract"]["tests"][0]]}})
+        self.contract("a_20261214_002", {**_STAMPED, "revision_of": "a_20261214_001",
+                                         "review_tests": [_REVIEW]})
+        self.decide("k1", "a_20261214_002", "translation_error")
+        (item,) = self.host._carried_tests(self.refs(version="0.2.0"))["tests"]  # type: ignore[index]
+        self.assertEqual((item["test_id"], item["finding"]), ("review_r", _FINDING))
+        self.assertEqual(item["correction"]["decision"], "translation_error")
+
+    def test_another_spec_s_contract_is_not_carried(self) -> None:
+        self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]},
+                      node="component__ab__0.1.0")
+        self.contract("a_20261214_002", {**_STAMPED, "review_tests": [_REVIEW]},
+                      node="problem__a__0.1.0")
+        self.assertIsNone(self.host._previous_contract(self.refs()))
 
     def test_an_empty_workspace_has_none(self) -> None:
         self.assertIsNone(self.host._previous_contract(self.refs()))
@@ -144,26 +185,24 @@ class CarriedSetTests(_Workspace):
                          ("review_r", _FINDING, "review/r1"))
 
     def test_a_translation_error_over_the_contract_is_its_correction(self) -> None:
+        """Found by the contract the record names, not by its key, which digests the
+        specification the dispute was decided under."""
         self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
-        refs, previous = self.refs(), f"workspace/ir/{_SAFE}/a_20261214_001"
-        key = wc._dispute_key(self.host._dispute_item(refs, _CONTRACT, previous, "review_r"))
-        decision = self.host._dispute_decision_path(refs, key)
-        decision.parent.mkdir(parents=True)
-        decision.write_text(json.dumps({"decision": "translation_error", "clause": "§3",
-                                        "reason": "the sign is reversed", "test_id": "review_r"}))
-        (item,) = self.host._carried_tests(refs)["tests"]  # type: ignore[index]
+        self.decide("k1", "a_20261214_001", "translation_error")
+        (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
         self.assertEqual(item["correction"], {"decision": "translation_error", "clause": "§3",
                                               "reason": "the sign is reversed"})
+        # Written beside the base, and the record left as it was.
+        self.assertTrue((self.root / self.refs().ir_ref / "carried_tests.yaml").is_file())
+        record = self.root / "workspace/disputes" / _SAFE / "k1" / "decision.json"
+        self.assertEqual(json.loads(record.read_text())["decision"], "translation_error")
 
-    def test_a_test_correct_decision_is_no_correction(self) -> None:
+    def test_no_correction_from_another_decision_contract_or_test(self) -> None:
         self.contract("a_20261214_001", {**_STAMPED, "review_tests": [_REVIEW]})
-        refs, previous = self.refs(), f"workspace/ir/{_SAFE}/a_20261214_001"
-        key = wc._dispute_key(self.host._dispute_item(refs, _CONTRACT, previous, "review_r"))
-        decision = self.host._dispute_decision_path(refs, key)
-        decision.parent.mkdir(parents=True)
-        decision.write_text(json.dumps({"decision": "test_correct", "clause": "§3",
-                                        "reason": "r"}))
-        (item,) = self.host._carried_tests(refs)["tests"]  # type: ignore[index]
+        self.decide("k1", "a_20261214_001", "test_correct")
+        self.decide("k2", "a_20261214_000", "translation_error")
+        self.decide("k3", "a_20261214_001", "translation_error", test_id="t1")
+        (item,) = self.host._carried_tests(self.refs())["tests"]  # type: ignore[index]
         self.assertNotIn("correction", item)
 
     def test_a_contract_without_review_tests_carries_nothing(self) -> None:
