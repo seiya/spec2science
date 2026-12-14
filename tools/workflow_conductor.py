@@ -17038,10 +17038,6 @@ class Conductor:
         node_key = refs.node_key
         if not hasattr(self, "_producer_arid"):
             self._producer_arid: dict[str, str] = {}
-        if phase not in TARGET_FREE_STEPS:
-            # A revision another run published over this chain's contract meanwhile: the phase
-            # is keyed and run on it (issue #816 W-5b, Q6).
-            self._adopt_additive_revision(refs)
         if phase == "generate":
             cert, repair, stop = self._generate_turn(refs, repair)
             if stop is not None:
@@ -18223,11 +18219,15 @@ class Conductor:
         """Re-point `refs` at the contract `TestContract` selects when it is a revision
         published over the contract this chain stands on, with no re-derived base in between
         (`orchestration_runtime.additive_ancestors`; issue #816 W-5b, Q6, DN "a peer already in
-        flight adopts the selected revision"); True when it did. Such a revision only adds
-        review tests, so what the chain derived stands where its key does not move, and the
-        phases whose key does run on it. A re-derived or revoked contract is not adopted: the
-        chain ends `ir_superseded` at the pre-pass ask, as before. TestContract is asked only
-        when the node holds a contract minted after this chain's."""
+        flight adopts the selected revision"); True when it did. Asked only by `conduct` just
+        before `pass` (operator decision 2026-12-15): it then goes back over every pipeline
+        phase, so each phase the revision moves runs again in order; a phase start that
+        re-pointed `refs` alone would key a later phase on a contract its upstream phases were
+        not derived on (a Build or Validate over a source review of the old contract, and a
+        Generate repair whose record names the old one). Such a revision only adds review
+        tests, so what the chain derived stands where its key does not move. A re-derived or
+        revoked contract is not adopted: the chain ends `ir_superseded`, as before.
+        TestContract is asked only when the node holds a contract minted after this chain's."""
         from tools.orchestration_runtime import (
             _freshness_key_from_id,
             additive_ancestors,

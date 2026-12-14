@@ -952,19 +952,26 @@ class FakeLeafTests(unittest.TestCase):
             self.project, f"workspace/ir/{SAFE}/{revision['ir_id']}", NODE_KEY))
 
     @_starts_after("test_contract")
-    def test_a_revision_published_before_a_phase_starts_is_adopted_there(self) -> None:
-        """Row (k), at a phase start: another run publishes a revision over this chain's
-        contract before its source review starts. The phase adopts it at its start, so the
-        review and Validate run once, over the revision, and the pre-pass adopts nothing."""
+    def test_a_revision_published_while_build_runs_is_adopted_before_pass(self) -> None:
+        """Row (k), mid-chain (round 1 T1): another run publishes a revision over this chain's
+        contract after its source review passed, before its Build starts. Build and Validate
+        run on the contract the review was keyed on; just before `pass` the chain adopts the
+        revision and goes back, so the review runs again over it and Validate runs it. A
+        phase-start adoption here keyed Build and Validate on a revision no review of this
+        chain had passed, and the run ended `conductor_error` at the completion vouch."""
         code, leaves, out = self._run("validate", act_before_phase={
-            NODE_KEY: ["source_review", _tested(_review_test(case=False))]})
+            NODE_KEY: ["build", _tested(_review_test(case=False))]})
         self.assertIn("another run published", out)
         self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("conductor_error", out)
         self.assertEqual(out.count('"event": "contract_revision_adopted"'), 1)
-        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify",
+                                  "source_review.verify"])
         _, revision = self._revision()
-        (verdict,) = self._verdicts()
-        self.assertEqual(verdict["ir_hash"], revision["output_hash"])
+        first, last = self._verdicts()
+        self.assertEqual(last["ir_hash"], revision["output_hash"])
+        self.assertNotEqual(first["ir_hash"], last["ir_hash"])
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
 
     @_starts_after("test_contract")
     def test_a_revision_over_a_revoked_contract_is_not_adopted(self) -> None:
