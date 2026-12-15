@@ -1624,7 +1624,7 @@ class FakeLeafTests(unittest.TestCase):
         process Validate starts (`trace_runs`: argv, confinement, whole environment and every
         workspace file under a directory it is handed): none of them is there, nor in the
         driver, and the host's verdict evaluates the planted one."""
-        value = 8.675309e-13
+        value = 8.6753094213e-13
         contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
             encoding="utf-8"))
         (predicate,) = [p for p in contract["io_contract"]["predicates"]
@@ -1643,7 +1643,9 @@ class FakeLeafTests(unittest.TestCase):
                                 / "suite.yaml").read_text(encoding="utf-8"))
         private = sorted({p["expr"] for p in suite["predicates"] if "S_ref" in p["expr"]})
         self.assertTrue(private)
-        judging = ["8675309", predicate["expr"], "S_ref", *private]
+        # `6753094213`: the value's digits in any spelling (`8.6753094213e-13`,
+        # `8.6753094213000005E-13`), long enough that no hash or time stamp holds them.
+        judging = ["6753094213", predicate["expr"], "S_ref", *private]
         runs = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
         # Every execution shape ran and was traced: the thread sweep's counts and the
         # certifying one, the checked build's run, the quality check, and the private suite's
