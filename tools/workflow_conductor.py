@@ -9494,7 +9494,8 @@ class Conductor:
             return (_CASE_AT_RE.sub(at, value) if isinstance(value, str) else value)
 
         def rename_cases(own: dict[str, Any]) -> None:
-            # Every place the IR names a case (phase_01_test_contract_ir_schema.md): a case's
+            # Every place a review test names a case (phase_01_test_contract_ir_schema.md; a
+            # review adds no `drive`, so `step[].cases` is not among them): a case's
             # `case_id` and its continuation base `restart.from`, `target_cases`, a predicate's
             # `case`, the keys of its `value.per_case`, and `at('<case>')` in its `expr` and
             # `bind` (round 2 U3).
@@ -9749,7 +9750,7 @@ class Conductor:
         """Publish `contract` — the base contract with the admitted tests of the source review
         added — as a revision of the base, under the base's own derivation key, in a new
         `ir_id` directory, and re-point this run's `refs.ir_id` at it (issue #816 W-3,
-        decisions 2 and 9). Returns the new `ir_id`.
+        decisions 2 and 9). Returns the new `ir_id`, or None when nothing is published (below).
 
         Under the node's `compile` claim, which a driver holds from Compile's certification
         check until its TestContract passes: two reviews of one node do not publish at once,
