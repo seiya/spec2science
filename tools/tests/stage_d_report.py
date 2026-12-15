@@ -93,7 +93,7 @@ ROWS: list[tuple[str, str, list[str], str]] = [
      "out of scope (issue #816 W-6 Q4)"),
     ("1.1", "judging-only values absent from driver and run (the component and the test-only "
      "consumer coriolis_doubled traced end to end, each run confined; the sample rotating "
-     "consumer shallow_water_rotating: driver and case files only, for all its runs, "
+     "consumer shallow_water2d_rotating: driver and case files only, for all its runs, "
      "continuation included, its runs untraced; SCALE oracle: one-off script outside the "
      "repo)",
      [FL + "test_a_judging_value_reaches_no_run_and_the_host_evaluates_it",
