@@ -147,10 +147,11 @@ ROWS: list[tuple[str, str, list[str], str]] = [
      ""),
     ("5.16", ("profile parameter constraint (advdiff1d_linear): the contract re-derived from "
               "the profile's text alone, its cases carrying the changed bound under the "
-              "profile's selection and judged by it, the source review and the run made again, "
-              "no component touched (the bound the producer writes is scripted: its authoring "
-              "is the model's); new source: not observed, the default-shape generator is "
-              "neither shown the profile nor keyed on it (D-2 report)"),
+              "profile's selection and judged by it, a new source (the generator seeded the "
+              "changed profile text, its key moved by `profiles` alone), the source review "
+              "(seeded the same text) and the run made again, no component touched (the bound "
+              "the producer writes is scripted: its authoring is the model's; the fake "
+              "generator's bytes do not depend on the profile)"),
      [FLL + "ProfileConstraintFakeLeafTests"], ""),
     ("5.17", ("Coriolis consumer on two targets: a repair and a dependency change (the "
               "test-only consumer coriolis_doubled; the sample's shallow_water2d_rotating is not "

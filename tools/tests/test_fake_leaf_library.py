@@ -385,8 +385,11 @@ class ProfileConstraintFakeLeafTests(unittest.TestCase):
                 for safe in (ws / "ir").iterdir()}
 
     def _stage(self, kind: str) -> list[Path]:
-        (pipeline,) = (self.project / "workspace/pipelines" / PROBLEM_SAFE / "fortran_cpu").iterdir()
-        return sorted((pipeline / kind).iterdir())
+        """The problem's `kind` stage directories over every pipeline, oldest first: a new
+        source opens a pipeline, and a Build its bytes reproduce is reused from the old one."""
+        root = self.project / "workspace/pipelines" / PROBLEM_SAFE / "fortran_cpu"
+        return [d for pipeline in sorted(root.iterdir()) if (pipeline / kind).is_dir()
+                for d in sorted((pipeline / kind).iterdir())]
 
     @pytest.mark.workflow_e2e(independent_setup=True)
     def test_a_changed_profile_constraint_rederives_the_contract_and_rejudges_the_source(
@@ -396,7 +399,9 @@ class ProfileConstraintFakeLeafTests(unittest.TestCase):
         is derived again from it, its cases carry the changed constraint and the profile as
         their selection, and the source review and the run are made again over the new
         contract, the run judging each case by the changed constraint; no component is
-        touched. (The source is not generated again: see the stage D report.)"""
+        touched. The profile is part of the scientific specification the generator and the
+        source reviewer read, so the source is generated again from the changed text and
+        reviewed again under it."""
         code, out = self._run(contracts={PROBLEM_KEY: [_contract_under("1.0")]})
         self.assertEqual(code, 0, out[-8000:])
         before = self._workspace()
@@ -405,6 +410,7 @@ class ProfileConstraintFakeLeafTests(unittest.TestCase):
         (old_profile,) = old_ir["derivation_inputs"]["profiles"]
         (old_run,) = self._stage("runs")
         old_values = self._cfl_values(old_run)
+        (old_source,) = self._stage("source")
 
         self._bound("0.99")
         code, out = self._run(contracts={PROBLEM_KEY: [_contract_under("0.99")]})
@@ -422,7 +428,7 @@ class ProfileConstraintFakeLeafTests(unittest.TestCase):
         # profile's text alone, and the producer's tree held that text.
         leaves = [line.split()[3] for line in _lines(out, f"[fake leaf] {PROBLEM_KEY} ")]
         self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
-                                  "source_review.verify"])
+                                  "generate.generate", "source_review.verify"])
         irs = sorted((self.project / "workspace/ir" / PROBLEM_SAFE).iterdir())
         self.assertEqual(len(irs), 2)
         new_ir = _json(irs[-1] / "ir_meta.json")
@@ -434,8 +440,26 @@ class ProfileConstraintFakeLeafTests(unittest.TestCase):
         self.assertNotEqual(old_profile["controlled_spec"], digest)
         self.assertEqual({k: v for k, v in new_ir["derivation_inputs"].items() if k != "profiles"},
                          {k: v for k, v in old_ir["derivation_inputs"].items() if k != "profiles"})
-        self.assertTrue([p for p in (self.root / "homes").glob("**/tree/profile_spec.yaml")
-                         if "of at most 0.99" in p.read_text(encoding="utf-8")])
+        seeded = [p for p in (self.root / "homes").glob("**/tree/profile_spec.yaml")
+                  if "of at most 0.99" in p.read_text(encoding="utf-8")]
+        self.assertTrue(seeded)
+
+        # The source is generated again, keyed on the changed profile text alone: a new source
+        # (in a new pipeline) whose key differs from the old one's by `profiles` only, and the generator's
+        # tree (the one seeded the harness manifest) and the reviewer's (the one seeded the
+        # bundle) held the changed text.
+        sources = self._stage("source")
+        self.assertEqual(len(sources), 2)
+        self.assertEqual(sources[0], old_source)
+        self.assertNotEqual(sources[-1].parent.parent, old_source.parent.parent)
+        old_gen = _json(old_source / "source_meta.json")["derivation_inputs"]
+        new_gen = _json(sources[-1] / "source_meta.json")["derivation_inputs"]
+        self.assertEqual(new_gen["profiles"], [new_profile])
+        self.assertEqual(old_gen["profiles"], [old_profile])
+        self.assertEqual({k: v for k, v in new_gen.items() if k != "profiles"},
+                         {k: v for k, v in old_gen.items() if k != "profiles"})
+        for marker in ("harness_capabilities.json", "bundle_manifest.yaml"):
+            self.assertTrue([p for p in seeded if (p.parent / marker).is_file()], marker)
 
         # Each case carries the changed constraint under the profile's selection.
         contract = yaml.safe_load((irs[-1] / "spec.ir.yaml").read_text(encoding="utf-8"))
@@ -449,8 +473,11 @@ class ProfileConstraintFakeLeafTests(unittest.TestCase):
         new_hash = new_ir["output_hash"]
         reviews, runs = self._stage("review"), self._stage("runs")
         self.assertEqual((len(reviews), len(runs)), (2, 2))
-        self.assertNotEqual(_json(reviews[-1] / "review_meta.json")["derivation_inputs"]["cases"],
-                            _json(reviews[0] / "review_meta.json")["derivation_inputs"]["cases"])
+        new_review = _json(reviews[-1] / "review_meta.json")["derivation_inputs"]
+        old_review = _json(reviews[0] / "review_meta.json")["derivation_inputs"]
+        self.assertNotEqual(new_review["cases"], old_review["cases"])
+        self.assertEqual((old_review["profiles"], new_review["profiles"]),
+                         ([old_profile], [new_profile]))
         self.assertEqual(
             _json(runs[-1] / PROBLEM_SAFE / "validate_meta.json")["derivation_inputs"]["ir"],
             new_hash)

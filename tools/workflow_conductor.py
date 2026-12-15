@@ -6447,7 +6447,8 @@ class Conductor:
         """Assemble the closed context a `generate.generate` leaf of the default shape sees, each
         value a plain string seeded as a file of its tree: the harness capability manifest (A6),
         the target profile (`_leaf_target_profile_document`), the node's interface
-        (`<interface_ref>/interface.yaml`, byte-exact) and its `controlled_spec.md`.
+        (`<interface_ref>/interface.yaml`, byte-exact), its `controlled_spec.md` and the
+        controlled spec of each profile it adopts (`_leaf_profile_spec_document`).
 
         Per phase_02 §2-1 the producer reads controlled_spec.md as the authority for the
         algorithm — what is computed, its guards and refusals included — and the interface for
@@ -6469,6 +6470,10 @@ class Conductor:
                 f"{refs.interface_ref}/interface.yaml", "interface"),
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            # The rest of the scientific specification: each profile the node adopts, read off
+            # the interface's sidecar (this producer reads the interface, not the IR).
+            "profile_spec_document": self._leaf_profile_spec_document(
+                refs, refs.interface_ref),
         }
 
     def _leaf_target_profile_document(self) -> str:
@@ -6927,7 +6932,8 @@ class Conductor:
                 f"(under {Path(rel).parent}/): empty")
         return text
 
-    def _leaf_profile_spec_document(self, refs: NodeRefs) -> str:
+    def _leaf_profile_spec_document(self, refs: NodeRefs, sidecar_ref: str | None = None
+                                    ) -> str:
         """The controlled spec of each `profile` this node ADOPTS, or the host's fixed sentence
         when it adopts none.
 
@@ -6938,7 +6944,9 @@ class Conductor:
 
         WHICH profiles, and at WHICH version, is read from `<ir_ref>/dependency_graph.json`
         (written by `_write_dependency_graph` at phase start, so it is always present by the
-        time a producer launches) rather than re-derived from `deps.yaml` + the catalog. The
+        time a producer launches) rather than re-derived from `deps.yaml` + the catalog.
+        `sidecar_ref` names another directory holding that sidecar: the default-shape
+        generator and its reviewer pass `<interface_ref>`, where Compile wrote it. The
         old derivation looked each `profile_id` up by BARE id, first-wins, with no version
         constraint applied, so it could inline a different catalog entry than the one the
         sidecar pinned — the same fact resolved twice, by two rules.
@@ -6954,11 +6962,12 @@ class Conductor:
         for the same reason, and the same recoverable `pure_context_assembly_failed`."""
         from tools.orchestration_runtime import resolve_spec_ref_for
 
-        graph = _read_json(self.repo_root / refs.ir_ref / "dependency_graph.json")
+        base = sidecar_ref or refs.ir_ref
+        graph = _read_json(self.repo_root / base / "dependency_graph.json")
         if not isinstance(graph, dict) or not isinstance(graph.get("profiles"), list):
             raise RuntimeError(
                 "pure_profile_spec_document_missing: dependency_graph.json "
-                f"(under {refs.ir_ref}/): no readable `profiles` record")
+                f"(under {base}/): no readable `profiles` record")
         profile_ids: list[str] = []
         for entry in graph["profiles"]:
             pid = entry.get("profile_id") if isinstance(entry, dict) else None
@@ -7712,6 +7721,7 @@ class Conductor:
             # #816 W-2c).
             "controlled_spec_document": "controlled_spec.md",
             "interface_document": "interface.yaml",
+            "profile_spec_document": "profile_spec.yaml",
             # The harness producer alone carries this key (`_build_leaf_harness_context`).
             "controlled_spec_sections_document": "controlled_spec_sections.md",
             "runner_output_contract_document": "runner_output_contract.md",
@@ -8934,7 +8944,8 @@ class Conductor:
     def _build_leaf_verify_context(self, refs: NodeRefs) -> dict[str, str]:
         """Assemble the closed context the `source_review.verify` reviewer sees, each value a plain
         string the renderer data-fences. The review is spec-relative (issue #724 change 2): the
-        reviewer reads controlled_spec.md and the tests (its reference), the target profile, the
+        reviewer reads controlled_spec.md with each adopted profile's text and the tests (its
+        reference), the target profile, the
         severity rubric and the producer's `codegen_bundle.json` (the artifact under review). It
         reads the IR, and the schema part of its cases and tests, as what a test it attaches
         to a finding is added to (issue #816 W-3), not as a reference: the published
@@ -8969,6 +8980,10 @@ class Conductor:
         return {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            # Each profile the node adopts: the rest of the scientific specification the
+            # source is judged against, the document its generator was seeded.
+            "profile_spec_document": self._leaf_profile_spec_document(
+                refs, refs.interface_ref),
             "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
             # The target the source was generated for (issue #284) — the producer's own
             # document. The spec-relative review does not judge its `parallel.backend` and
@@ -9290,6 +9305,7 @@ class Conductor:
         }),
         ("source_review", "verify", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
+            "profile_spec_document": "profile_spec.yaml",
             "tests_document": "tests.md",
             "target_profile": "target_profile.json",
             "severity_rubric_document": "SEVERITY_RUBRIC.md",

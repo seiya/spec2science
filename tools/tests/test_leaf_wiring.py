@@ -68,6 +68,7 @@ def _pure_generate_context() -> dict[str, str]:
         "target_profile": "language=fortran build_system=make",
         "interface_document": "meta:\n  node_key: problem/shallow_water2d@0.3.0\n",
         "controlled_spec_document": "the model conserves mass",
+        "profile_spec_document": "This node adopts no profile.",
     }
 
 
@@ -144,6 +145,7 @@ def _pure_diagnose_context() -> dict[str, str]:
 def _pure_verify_context() -> dict[str, str]:
     return {
         "controlled_spec_document": "the model conserves mass",
+        "profile_spec_document": "This node adopts no profile.",
         "tests_document": "- test: conserves mass",
         "severity_rubric_document": (
             "#### Severity of a finding (`issue_severity`)\n"

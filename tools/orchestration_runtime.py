@@ -2192,7 +2192,10 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               the members' objects (`deps/`), but a member's implementation is not an input
 #               of the source: a regenerated member rebuilds and re-validates its consumers
 #               (Build's `closure[].source`) without regenerating them;
-#             libraries — the node's own declarations, when it declares any.
+#             libraries — the node's own declarations, when it declares any;
+#             profiles — when the node adopts a profile, as for test_contract: the producer
+#               is seeded each one's text (`_leaf_profile_spec_document`), and the interface's
+#               output hash does not move when a profile's text alone does.
 #             HARNESS — ir — this node's certified test_contract output hash (`spec.ir.yaml`:
 #               the case set its self-test runs);
 #             spec.{controlled_spec,tests} — the producer is shown both;
@@ -2224,7 +2227,9 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               for generate: the documents the reviewer is seeded;
 #             closure[] — each pipeline closure node's `{node_key, surface}`, and `libraries`,
 #               as for generate: what the reviewer's `DEPENDENCIES.md` states. No `source`:
-#               the reviewer is shown no dependency's implementation.
+#               the reviewer is shown no dependency's implementation;
+#             profiles — on the default shape, as for generate: the model reviewer is seeded
+#               each adopted profile's text.
 #   build     source — this node's certified generate output hash (the leaf's bundle);
 #             driver — on a physics node, the hash of the driver Build renders
 #               (`host_render.node_runner_text`): an IR edit that moves the driver and
@@ -2732,6 +2737,23 @@ def _derived_closure_graph(repo_root: Path, node_key: str, spec_ref: str) -> dic
             f"resolve from deps.yaml + spec_catalog.yaml "
             f"({(error or {}).get('reason')}: {(error or {}).get('detail')})")
     return graph
+
+
+def _adopted_profiles_member(repo_root: Path, graph: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Each `profile` the node adopts, `{node_key, controlled_spec}` (the digest of the
+    profile's `controlled_spec.md`, the text its readers are seeded through
+    `_leaf_profile_spec_document`), in `node_key` order; empty when it adopts none.
+    `build_dependency_graph`'s profile expansion has already resolved each adopted profile to
+    one spec directory (it refuses `profile_spec_ref_unresolved` otherwise)."""
+    profiles: list[dict[str, str]] = []
+    for entry in graph.get("profiles") or []:
+        profile_ref = resolve_spec_ref_for(repo_root, "profile", entry["profile_id"])
+        profiles.append({
+            "node_key": entry["node_key"],
+            "controlled_spec": _spec_file_hash(repo_root, profile_ref, "controlled_spec.md"),
+        })
+    profiles.sort(key=lambda p: p["node_key"])
+    return profiles
 
 
 def _harness_for_key(repo_root: Path, node_key: str, target: TargetProfile) -> str:
@@ -3254,16 +3276,7 @@ def phase_derivation_inputs(
         spec = need("spec_ref", spec_ref)
         graph = _derived_closure_graph(repo_root, node_key, spec)
         signature = _closure_signature(graph)
-        profiles: list[dict[str, str]] = []
-        # `build_dependency_graph`'s profile expansion has already resolved each adopted
-        # profile to one spec directory (it refuses `profile_spec_ref_unresolved` otherwise).
-        for entry in graph.get("profiles") or []:
-            profile_ref = resolve_spec_ref_for(repo_root, "profile", entry["profile_id"])
-            profiles.append({
-                "node_key": entry["node_key"],
-                "controlled_spec": _spec_file_hash(repo_root, profile_ref, "controlled_spec.md"),
-            })
-        profiles.sort(key=lambda p: p["node_key"])
+        profiles = _adopted_profiles_member(repo_root, graph)
         spec_files = {
             "controlled_spec": _spec_file_hash(repo_root, spec, "controlled_spec.md"),
             "deps": _spec_file_hash(repo_root, spec, "deps.yaml"),
@@ -3316,6 +3329,14 @@ def phase_derivation_inputs(
         own_libraries = _own_library_declarations(repo_root, node_key, spec)
         if own_libraries is not None:
             default_inputs["libraries"] = own_libraries
+        # The scientific specification is the node's text and each profile it adopts
+        # (`docs/design/three_phase_workflow.md`): the producer is seeded the profiles' text,
+        # so a profile edit that leaves the interface's bytes as they were still regenerates.
+        # Present only when the node adopts one, so no other node's key moves.
+        profiles = _adopted_profiles_member(
+            repo_root, _derived_closure_graph(repo_root, node_key, spec))
+        if profiles:
+            default_inputs["profiles"] = profiles
         return default_inputs
     ir = need("ir_ref", ir_ref)
     ir_hash = _certified_output_hash(
@@ -3372,6 +3393,12 @@ def phase_derivation_inputs(
         own_libraries = _own_library_declarations(repo_root, node_key, spec)
         if own_libraries is not None:
             review_inputs["libraries"] = own_libraries
+        if not _is_harness_node(node_key):
+            # The model reviewer is seeded each adopted profile's text, as the generator is.
+            profiles = _adopted_profiles_member(
+                repo_root, _derived_closure_graph(repo_root, node_key, spec))
+            if profiles:
+                review_inputs["profiles"] = profiles
         return review_inputs
 
     if step_token == "build":
@@ -8578,12 +8605,14 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
     # The default shape reads neither the test contract nor tests.md (issue #816 W-2c): the
     # interface takes the IR's place, and no driver is rendered for it.
     ("generate", "generate"): ("harness_capabilities", "target_profile",
-                               "interface_document", "controlled_spec_document"),
+                               "interface_document", "controlled_spec_document",
+                               "profile_spec_document"),
     # The test contract and the part of its schema a test is written in (issue #816 W-3): the
     # reviewer may attach a contract-form test to a finding.
-    ("source_review", "verify"): ("controlled_spec_document", "tests_document",
-                             "target_profile", "severity_rubric_document",
-                             "bundle_document", "ir_document", "ir_schema_document"),
+    ("source_review", "verify"): ("controlled_spec_document", "profile_spec_document",
+                                  "tests_document", "target_profile",
+                                  "severity_rubric_document", "bundle_document",
+                                  "ir_document", "ir_schema_document"),
     # The source-blind test reviewer (issue #816 W-3): the specification, the contract the
     # proposed tests are added to and their schema part, and the proposals — never the source.
     ("source_review", "confirm"): ("controlled_spec_document", "tests_document",

@@ -1343,6 +1343,9 @@ PINNED: dict[str, str] = {
     # reviewer); the dispute decider may be shown a list of findings; a kept test takes the
     # clause of a finding it covers; the carried tests have no `compile_fail` input name.
     "leaf-131": "1ca36bb3d361f5453ead0ff077434502ad2936d5c32a5dab8f047b15e223b228",
+    # leaf-132 (issue #816, stage D-2): the default-shape generator and the model source reviewer
+    # are seeded `profile_spec.yaml`, the controlled spec of each profile the node adopts.
+    "leaf-132": "36edd94b5af7946ae1dd476850ee90c18394de6f1fb49f13c7f46cd5fa19bebb",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1505,7 +1508,13 @@ PINNED_READER: dict[str, str] = {
     # generate-verify-19 (issue #816, W-3): the default source reviewer's findings name four
     # fields and may carry a contract-form test; it reads `spec.ir.yaml` and the IR schema's
     # case-and-test part; its turn over a refused test (`proposal_repair`).
-    "generate-verify-19": "a11738cab19b1c080626a9562c0d39b7ba99eaea37c6662ee9355632c9c8daa5",
+    # generate-verify-19 re-pinned in place by issue #816 stage D-2: the reviewer is seeded
+    # `profile_spec.yaml`, each adopted profile's controlled spec, part of the reference it
+    # judges against. A node that adopts none is seeded a sentence saying so, and the key of a
+    # node that adopts one moves by its `profiles` member; the version has not left the
+    # issue-816/workflow branch. The digest at 67808af2:
+    "generate-verify-19@67808af2": "a11738cab19b1c080626a9562c0d39b7ba99eaea37c6662ee9355632c9c8daa5",
+    "generate-verify-19": "361d7976ed1b3cb872e29da52dc3bdb00c1b8827333e79901585ede163f95363",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.

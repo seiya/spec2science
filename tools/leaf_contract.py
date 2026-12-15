@@ -116,7 +116,9 @@ from typing import Any, NamedTuple
 # observations the test rejects unless an earlier decision found the specification allows it;
 # a kept test takes the clause of a finding it covers; the carried tests have no `compile_fail`
 # input name.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-131"
+# `leaf-132` (issue #816, stage D-2): the default-shape generator and the model source reviewer
+# are seeded `profile_spec.yaml`, the controlled spec of each profile the node adopts.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-132"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -165,6 +167,9 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # output and predicted observation, and may attach a contract-form test to a finding the
 # contract's captures can observe; such a finding moves to `tested_findings`, and a verdict
 # whose open findings are all tested is a `pass`. Not measured before it shipped.
+# `generate-verify-19` re-pinned in place by issue #816 stage D-2: the reviewer is seeded each
+# adopted profile's controlled spec (`profile_spec.yaml`). A node that adopts none is seeded a
+# sentence saying so; the key of one that adopts a profile moves by its `profiles` member.
 SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract

@@ -19,6 +19,9 @@ One kind of finding is on the INPUT side and is still yours to make: where the C
 **Controlled spec (the human-authored behavioral contract you verify the generated source against — the reference of this review; its §5.1 states the published interface):**
 In your tree: `controlled_spec.md` (document key `controlled_spec_document`).
 
+**Profile specification (the controlled spec of each `profile` this node adopts, when it adopts one — part of the reference of this review: a source that breaks one of its constraints disagrees with the specification as one that breaks the Controlled Spec does):**
+In your tree: `profile_spec.yaml` (document key `profile_spec_document`).
+
 **Tests:**
 In your tree: `tests.md` (document key `tests_document`).
 

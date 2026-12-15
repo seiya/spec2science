@@ -30,6 +30,9 @@ In your tree: `target_profile.json`.
 **Controlled spec (the human-authored behavioral contract — the authority for the algorithm you implement: what is computed, its guards and refusals included; rule (8)):**
 In your tree: `controlled_spec.md`.
 
+**Profile specification (the controlled spec of each `profile` this node adopts, when it adopts one — the rest of the specification you implement: its parameter and compatibility constraints bind your source as the Controlled Spec's do, and rule (8) reads the two as one; the component set it selects is already resolved into your dependencies):**
+In your tree: `profile_spec.yaml`.
+
 **IR (the interface part of the lowered intermediate representation — its `meta`, `dependency` and `public_api`; every rule above that names the IR means this file, and what else the IR holds is not shown to you):**
 In your tree: `interface.yaml`.
 
