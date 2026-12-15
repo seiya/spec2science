@@ -2999,8 +2999,13 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         publication. The test reviewer's transformation then changes and `fortran_cpu` derives
         the new base B1 (nothing to carry: B0 has no review test). `fortran_cpu_netcdf`,
         resumed under the change (its harness first certified under it), stands on B1, reviews
-        again and publishes the regression once, as a revision R of B1 (the review proposing it
-        again is scripted: it is the reviewer's judgment); nothing is published over B0. Its
+        again and publishes the regression once, as a revision R of B1; nothing is published
+        over B0. The host keeps nothing of the admitted, unpublished proposal across the
+        driver's death (round 2 P-6): the admissions are the review substep's in-process state,
+        no revision and no certified review is written, and the resumed run reviews B1 afresh.
+        The regression reaches R in this order only because the resumed review proposes it
+        again, which is scripted (the reviewer's re-finding, a model judgment): carrying it is
+        not observed as a host carry here. Its
         agreement is pending on `fortran_cpu`, whose evidence is over B1 only, until
         `fortran_cpu` runs R: there a source with the defect fails the regression, the repaired
         one passes it, and the two agree."""
@@ -3010,6 +3015,7 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         self.assertIn("driver dies before publishing", out)
         self.assertEqual(self._leaves(out)[-1], "source_review.confirm")
         stopped = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+        # Nothing of the admitted proposal is published: B0 is the node's one contract.
         (b0,) = self._ir_metas()
         code, out = self._run("fortran_cpu", versions=self._BUMP)
         self.assertEqual(code, 0, out[-8000:])
