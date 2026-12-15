@@ -25,7 +25,9 @@ from tools.tests.test_fake_leaf import (
     HARNESS,
     NODE_KEY,
     SAFE,
+    _add_uniform_operation,
     _certified_workspace,
+    _replace_once,
     _review_test,
     _tested,
     _trace_judging_value,
@@ -169,6 +171,82 @@ class ConsumerFakeLeafTests(unittest.TestCase):
         self.assertEqual(self._consumer_outputs(), (2, 2))
         ok, detail = self._certified(CONSUMER_KEY, "validate")
         self.assertTrue(ok, detail)
+
+
+    # --- issue #816 stage D-2: C5 trial 7, the dependency's published surface ----------------
+
+    def _consumer_ir_metas(self) -> dict[str, dict]:
+        return {path.parent.name: json.loads(path.read_text(encoding="utf-8")) for path in
+                sorted((self.project / "workspace" / "ir" / CONSUMER_SAFE).glob(
+                    "*/ir_meta.json"))}
+
+    def test_a_dependency_text_change_outside_its_surface_leaves_the_consumer_eligible(
+            self) -> None:
+        """C5 trial 7 (5.12), the second half. The dependency's `controlled_spec.md` changes
+        outside its published surface (a sentence added to §6). The dependency's own
+        producers run again on it; its consumer's base and source stay eligible (their keys
+        bind the dependency's surface, which did not move), and the consumer's next run
+        launches nothing and is certified."""
+        spec = self.project / "spec" / CORIOLIS / "controlled_spec.md"
+        _replace_once(spec, "## 7. Traceability",
+                      "Forbid a source that reads `U` outside the cell it writes.\n\n"
+                      "## 7. Traceability")
+        done = _run(self.project, CORIOLIS, "validate")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertIn("generate.generate", self._leaves(done.stdout, NODE_KEY))
+        for step in ("test_contract", "generate"):
+            with self.subTest(step=step):
+                self.assertTrue(self._certified(CONSUMER_KEY, step)[0])
+        done = _run(self.project, CONSUMER, "validate", "--with-deps")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertEqual(self._leaves(done.stdout, CONSUMER_KEY), [])
+        self.assertEqual(self._leaves(done.stdout, NODE_KEY), [])
+        self.assertEqual(len(self._consumer_ir_metas()), 1)
+        ok, detail = self._certified(CONSUMER_KEY, "validate")
+        self.assertTrue(ok, detail)
+
+    def test_an_operation_added_to_the_dependency_re_derives_the_consumer_s_base(
+            self) -> None:
+        """C5 trial 7 (5.12). The consumer holds a review's test (a revision of its base). The
+        dependency then adds a second operation to its §5.1 (`..._apply_uniform`), keeping the
+        one the consumer calls as it was, and is certified with a source of both. The
+        published surface, which the consumer binds whole, moved: the consumer's run derives
+        a new base, its author seeded the review's test and keeping it (scripted), generates
+        and reviews again, and certifies on that base, which holds the test, with no launch
+        of the dependency's leaves."""
+        test = _review_test("maxabs(is_hv * (final.S + 2 * f_cell * roll(initial.U, 1, 0, 0)))",
+                            case=False, test_id="review_doubled_hv_sign_pass")
+        done = _run(self.project, CONSUMER, "validate", "--rederive", "source_review",
+                    reviews={CONSUMER_KEY: [_tested(test)]})
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        (revision,) = [i for i, m in self._consumer_ir_metas().items() if m.get("revision_of")]
+        _add_uniform_operation(self.project)
+        done = _run(self.project, CORIOLIS, "validate",
+                    bundles={NODE_KEY: ["bundle_two_operations.json"]})
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertIn("generate.generate", self._leaves(done.stdout, NODE_KEY))
+        self.assertFalse(self._certified(CONSUMER_KEY, "test_contract")[0])
+        done = _run(self.project, CONSUMER, "validate", "--with-deps")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertEqual(self._leaves(done.stdout, NODE_KEY), [])
+        self.assertEqual(self._leaves(done.stdout, CONSUMER_KEY), [
+            "test_contract.generate", "test_contract.verify", "generate.generate",
+            "source_review.verify"])
+        self.assertIn('carried_tests.yaml"', next(
+            line for line in done.stdout.splitlines()
+            if line.startswith(f"[fake tree] {CONSUMER_KEY} test_contract.generate ")))
+        (base,) = [m for m in self._consumer_ir_metas().values() if m.get("carried")]
+        self.assertEqual(base["carried_from"], f"workspace/ir/{CONSUMER_SAFE}/{revision}")
+        self.assertEqual([(c["test_id"], c["kept"]) for c in base["carried"]],
+                         [("review_doubled_hv_sign_pass", "review_doubled_hv_sign_pass")])
+        ok, detail = self._certified(CONSUMER_KEY, "validate")
+        self.assertTrue(ok, detail)
+        self.assertEqual(detail["ir_ref"], f"workspace/ir/{CONSUMER_SAFE}/{base['ir_id']}")
+        path = (self.project / detail["pipeline_ref"] / "runs" / detail["run_id"]
+                / CONSUMER_SAFE / "verdict.json")
+        verdict = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIn(("review_doubled_hv_sign_pass", "pass"),
+                      [(t["test_id"], t["status"]) for t in verdict["per_test"]])
 
 
 @pytest.mark.workflow_e2e

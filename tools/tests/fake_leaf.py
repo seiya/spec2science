@@ -15,7 +15,11 @@ They were taken from the sample Project's certified outputs of 2026-12-08, ids
 `dynamics-shallow-water-source-2d-coriolis_20261208_001` (bundle `src_20261208_009`), and, for the
 `fortran_cpu_netcdf` rows, `harness-fortran-cpu-netcdf_20261208_001` (bundle `src_20261208_001`).
 The derived
-test of the Coriolis contract (test, case, predicate and guard-coverage line) is written by hand.
+test of the Coriolis contract (test, case, predicate and guard-coverage line) is written by hand,
+and so are the Coriolis bundles `bundle_u_first.json` / `bundle_u_first_sign.json` (`bundle.json`
+/ `bundle_sign.json` with `U` before `f`) and `bundle_two_operations.json` (`bundle.json` with a
+second operation), the sources of the isolated §5.1 revisions of C5 trials 6 and 7 (issue #816
+stage D-2, `test_fake_leaf._put_u_before_f` / `_add_uniform_operation`).
 To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take
 `sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,

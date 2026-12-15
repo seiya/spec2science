@@ -137,6 +137,63 @@ def _cases(project: Path, ir_ref: str) -> list[str]:
     return [c["case_id"] for c in ir["case"]["test_case_set"]]
 
 
+def _rewrite_section51(project: Path, edit) -> Path:  # type: ignore[no-untyped-def]
+    """The Project's copy of the Coriolis `controlled_spec.md` with its §5.1 block rewritten by
+    `edit(block)` (issue #816 stage D-2: an isolated revision of the complete §5.1 fixture, kept
+    in the test's own Project). Returns the file."""
+    spec = project / "spec" / CORIOLIS / "controlled_spec.md"
+    head, rest = spec.read_text(encoding="utf-8").split("### 5.1 Canonical interface block", 1)
+    lead, rest = rest.split("```yaml\n", 1)
+    body, tail = rest.split("\n```\n", 1)
+    block = yaml.safe_load(body)
+    edit(block)
+    spec.write_text(f"{head}### 5.1 Canonical interface block{lead}```yaml\n"
+                    f"{yaml.safe_dump(block, sort_keys=False).rstrip()}\n```\n{tail}",
+                    encoding="utf-8")
+    return spec
+
+
+def _replace_once(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1, (path, old)
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def _put_u_before_f(project: Path) -> None:
+    """C5 trial 6's call-signature change: `U` before `f` in the published argument list, the
+    scientific requirements unchanged (`bundle_u_first*.json` are the sources of it)."""
+    def swap(block: dict) -> None:
+        args = block["procedures"][0]["args"]
+        names = [a["name"] for a in args]
+        i, j = names.index("f"), names.index("U")
+        args[i], args[j] = args[j], args[i]
+    spec = _rewrite_section51(project, swap)
+    _replace_once(spec, "`ncomp`, `nx`, `ny`, `f`, `U`, `S`, `guard_pass`",
+                  "`ncomp`, `nx`, `ny`, `U`, `f`, `S`, `guard_pass`")
+
+
+def _add_uniform_operation(project: Path) -> None:
+    """C5 trial 7's dependency change: a second operation, `..._apply_uniform`, one `f0` for
+    every cell, added to §3, §5 and §5.1 with `..._apply` kept as it was
+    (`bundle_two_operations.json` is a source of both)."""
+    def add(block: dict) -> None:
+        (apply,) = block["procedures"]
+        uniform = yaml.safe_load(yaml.safe_dump(apply, sort_keys=False))
+        uniform["name"] = f"{NODE}__apply_uniform"
+        (f,) = [a for a in uniform["args"] if a["name"] == "f"]
+        f.update(name="f0", rank=0)
+        del f["dims"]
+        block["procedures"].append(uniform)
+    spec = _rewrite_section51(project, add)
+    _replace_once(spec, f"The only published `operation_id` is `{NODE}__apply`.",
+                  f"The published `operation_id`s are `{NODE}__apply` and "
+                  f"`{NODE}__apply_uniform`.")
+    _replace_once(spec, "The evaluation is pointwise:",
+                  f"`{NODE}__apply_uniform` takes one value `f0` in place of `f` and returns "
+                  f"the source `{NODE}__apply` returns for `f` equal to `f0` at every cell. "
+                  "The evaluation is pointwise:")
+
+
 def _component_project(root: Path) -> Path:
     """A component test runs the repair and reuse scenarios with one thread.
 
@@ -2251,6 +2308,80 @@ class FakeLeafTests(unittest.TestCase):
                           for r in self._review_requests(out)],
                          [[f"review_strong_f_{n}" for n in range(k)]
                           for k in range(1 + wc.MAX_ATTEMPTS_PER_PHASE)])
+
+
+    @_starts_after("source_review")
+    def test_a_call_signature_change_re_derives_the_base_and_runs_the_carried_test(
+            self) -> None:
+        """C5 trial 6 (5.11). The node is certified with a review's test on its contract (the
+        revision of the `source_review` workspace), its binary built for `f` before `U`. The
+        published signature then puts `U` before `f` (an isolated revision of §5.1 in this
+        Project, the scientific requirements unchanged). The base is re-derived and the
+        author is seeded the review's test (`carried_tests.yaml`): a contract test names no
+        argument (the host renders the call from the interface), so porting it is keeping it,
+        which the scripted author does, and the reviewer passes it (scripted: confirming the
+        same input condition and observation is its judgment). The source for the new
+        signature is built anew (the old binary is not reused: its call no longer matches),
+        and the host runs the carried test on it: the correct source passes it, a source with
+        the original sign defect fails it. Then the requirement the test exercises is removed
+        from the specification: the author retires the test citing that change (scripted),
+        which the base records, and the test is gone from it."""
+        code, _, out = self._run("validate")
+        self.assertEqual(code, 0, out[-8000:])
+        _, revision = self._revision()
+        _put_u_before_f(self.project)
+        code, leaves, out = self._run("validate", bundles={NODE_KEY: ["bundle_u_first.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
+                                  "generate.generate", "source_review.verify"])
+        self.assertIn("carried_tests.yaml", self._tree(out, step="test_contract.generate"))
+        new = self._carrying_base()
+        self.assertEqual(new["carried_from"], f"workspace/ir/{SAFE}/{revision['ir_id']}")
+        self.assertEqual([(c["test_id"], c["kept"]) for c in new["carried"]],
+                         [("review_hv_source_sign_pass", "review_hv_source_sign_pass")])
+        binaries = self._metas("binary/*/binary_meta.json")
+        self.assertEqual(len(binaries), 2)
+        profile = load_target_profile(self.project, "fortran_cpu")
+        ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "validate",
+                                        target=profile)
+        self.assertTrue(ok, cert)
+        # The host's driver calls the operation with `U` (the state, `st_U`) before `f` (a
+        # derived input, `h4`) in the new binary and the other way round in the old one.
+        orders = {}
+        for runner in (self.project / "workspace").glob(
+                f"pipelines/{SAFE}/fortran_cpu/*/binary/*/src/{NODE}_runner.*"):
+            text = runner.read_text(encoding="utf-8")
+            call = text[text.index(f"call {NODE}__apply("):].split(")", 1)[0]
+            orders[runner.parents[3] == self.project / cert["pipeline_ref"]] = (
+                call.index("st_U") < call.index("h4"))
+        self.assertEqual(orders, {True: True, False: False})
+        self.assertEqual(len({b["output_hash"] for b in binaries}), 2)
+        verdict = self._verdicts()[-1]
+        self.assertEqual(verdict["ir_hash"], new["output_hash"])
+        self.assertEqual({t["test_id"]: t["status"] for t in verdict["per_test"]}[
+            "review_hv_source_sign_pass"], "pass")
+
+        code, leaves, out = self._run("validate", "--rederive", "generate", bundles={
+            NODE_KEY: ["bundle_u_first_sign.json", "bundle_u_first.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        (failed,) = [v for v in self._verdicts() if v["self_verdict"] == "fail"]
+        self.assertEqual({t["test_id"]: t["status"] for t in failed["per_test"]}[
+            "review_hv_source_sign_pass"], "fail")
+
+        spec = self.project / "spec" / CORIOLIS / "controlled_spec.md"
+        _replace_once(spec, r"S_{3,i,j}=-f_{i,j}\,(hu)_{i,j}", "S_{3,i,j}=0")
+        change = "controlled_spec.md §3 now states S_3 = 0: the hv source term was removed"
+        code, leaves, out = self._run("test_contract", contracts={NODE_KEY: [{
+            "carried": f"carry_1:\n  retired:\n    clause: controlled_spec.md §3\n"
+                       f"    change: '{change}'\n"}]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify"])
+        retiring = self._carrying_base()
+        self.assertEqual(retiring["verification_status"], "pass")
+        self.assertEqual(retiring["carried"][0]["retired"], {
+            "clause": "controlled_spec.md §3", "change": change})
+        self.assertNotIn("review_hv_source_sign_pass", [
+            t["test_id"] for t in self._ir(retiring["ir_id"])["io_contract"]["tests"]])
 
 
 @pytest.mark.workflow_e2e
