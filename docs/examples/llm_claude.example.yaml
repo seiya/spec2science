@@ -64,8 +64,9 @@
 # reasoning that it is the smallest leaf, re-ran in 3 of 93 nodes and reads an IR the
 # deterministic `test_contract.static` gate has already proved clean. The operator's decision
 # in issue #816 (stage D, Q1: https://github.com/seiya/spec2science/issues/816#issuecomment-7725199778)
-# withdrew it — the test reviewer runs on the same tier as every other leaf — on the M-R
-# measurement of issue #754 (https://github.com/seiya/spec2science/issues/754#issuecomment-7362256484):
+# withdrew it — it put the test reviewer on the tier of the other leaves (`opus` / gpt-6.2-sol
+# in that decision) — on the M-R measurement of issue #754
+# (https://github.com/seiya/spec2science/issues/754#issuecomment-7362256484):
 # the test reviewer on `sonnet` missed two findings that gpt-6.2-sol named, and a finding missed
 # there is a wrong test that every later leaf builds on. It now runs on `opus` like every other
 # leaf.

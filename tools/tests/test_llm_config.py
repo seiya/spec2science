@@ -204,10 +204,11 @@ class SampleConfigTests(unittest.TestCase):
         `MAX_ATTEMPTS_PER_PHASE` of 3 — where crossing the cap fails the phase rather than
         costing one more attempt — so the writing leaves are the last to economise on any model.
         `test_contract.verify` was the one economy, a lower model tier, until the operator's
-        decision in issue #816 (stage D, Q1) put the test reviewer on the same tier as every
-        other leaf: in issue #754's M-R measurement the `sonnet` test reviewer missed two
-        findings gpt-6.2-sol named, and every later leaf builds on the tests it lets through, so
-        both samples withdrew it.
+        decision in issue #816 (stage D, Q1) put the test reviewer on the tier of the other
+        leaves (gpt-6.2-sol / `opus` in that decision; the codex sample runs every codex leaf on
+        gpt-6.1-sol, so the test reviewer runs there too): in issue #754's M-R measurement the
+        `sonnet` test reviewer missed two findings gpt-6.2-sol named, and every later leaf builds
+        on the tests it lets through, so both samples withdrew it.
         `validate.judge` (deleted in issue #724 PR-2) was NOT economised despite never being
         re-run once in 69 nodes, because nothing followed it to catch what it missed."""
         for name in ("llm_claude.example.yaml", "llm_codex.example.yaml"):
