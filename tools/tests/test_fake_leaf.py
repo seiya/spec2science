@@ -2821,8 +2821,9 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         self.assertFalse(self._readiness("fortran_cpu_c")[0])
 
     #: A changed test-reviewer transformation (C5 trial 8), as the run's `versions` sets it.
-    _BUMP = {"TEST_CONTRACT_VERIFY_CONTRACT_VERSION":
-             f"{leaf_contract.TEST_CONTRACT_VERIFY_CONTRACT_VERSION}-trial-8"}
+    _BUMP: ClassVar[dict[str, str]] = {"TEST_CONTRACT_VERIFY_CONTRACT_VERSION":
+                                       f"{leaf_contract.TEST_CONTRACT_VERIFY_CONTRACT_VERSION}"
+                                       "-trial-8"}
 
     def _bumped_readiness(self, target: str) -> tuple[bool, str | None]:
         """`_readiness` with the changed transformation the runs had."""

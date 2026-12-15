@@ -343,10 +343,11 @@ class TwoTargetConsumerFakeLeafTests(unittest.TestCase):
         done = self._run(CONSUMER, "fortran_cpu_netcdf", "--with-deps",
                          bundles={CONSUMER_KEY: [str(tripled)]})
         self.assertEqual(done.returncode, 0, done.stdout[-8000:])
-        leaves = ConsumerFakeLeafTests._leaves(self, done.stdout, CONSUMER_KEY)  # type: ignore[arg-type]
-        self.assertEqual(leaves.count("generate.generate"), 2)
-        self.assertIn("generate.generate", ConsumerFakeLeafTests._leaves(
-            self, done.stdout, NODE_KEY))  # type: ignore[arg-type]
+        leaves = ConsumerFakeLeafTests._leaves
+        self.assertEqual(leaves(self, done.stdout, CONSUMER_KEY).count(  # type: ignore[arg-type]
+            "generate.generate"), 2)
+        self.assertIn("generate.generate",
+                      leaves(self, done.stdout, NODE_KEY))  # type: ignore[arg-type]
         verdicts = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(
             (self.project / "workspace" / "pipelines" / CONSUMER_SAFE / "fortran_cpu_netcdf")
             .glob(f"*/runs/*/{CONSUMER_SAFE}/verdict.json"))]
