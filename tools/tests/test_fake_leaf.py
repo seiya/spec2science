@@ -2384,6 +2384,12 @@ class FakeLeafTests(unittest.TestCase):
             t["test_id"] for t in self._ir(retiring["ir_id"])["io_contract"]["tests"]])
 
 
+#: The harness of `fortran_cpu_netcdf`, which declares the netcdf-fortran library. A module
+#: constant, so that another test module reads it without importing a TestCase (pytest collects
+#: an imported TestCase in the importing module too).
+NETCDF_HARNESS = "infrastructure/infra/harness/harness_fortran_cpu_netcdf"
+
+
 @pytest.mark.workflow_e2e
 class NetcdfTargetFakeLeafTests(unittest.TestCase):
     """The Coriolis component on `fortran_cpu_netcdf`, whose harness declares the netcdf-fortran
@@ -2391,7 +2397,7 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
     (a copy of the system's files): what the default generator is handed to build its own
     tests with (issue #816 W-2c, review round 2, Cluster 2)."""
 
-    NETCDF_HARNESS = "infrastructure/infra/harness/harness_fortran_cpu_netcdf"
+    NETCDF_HARNESS = NETCDF_HARNESS
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()

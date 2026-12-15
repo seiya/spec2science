@@ -24,9 +24,9 @@ from tools.tests.test_fake_leaf import (
     _NETCDF_LIBS,
     CORIOLIS,
     HARNESS,
+    NETCDF_HARNESS,
     NODE_KEY,
     SAFE,
-    NetcdfTargetFakeLeafTests,
     _add_uniform_operation,
     _certified_workspace,
     _replace_once,
@@ -291,7 +291,7 @@ class TwoTargetConsumerFakeLeafTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         self.project = _consumer_project(root)
-        harness = NetcdfTargetFakeLeafTests.NETCDF_HARNESS
+        harness = NETCDF_HARNESS
         shutil.copytree(fake_leaf.FRAMEWORK / "sample" / "spec" / harness,
                         self.project / "spec" / harness)
         target = self.project / "spec/targets/fortran_cpu_netcdf.yaml"
