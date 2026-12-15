@@ -19941,8 +19941,8 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_structural_execute_failure_keeps_restart_without_category(self) -> None:
         # A passing / absent / unrecognized-category trial_meta is not understood well enough to
-        # guide a warm repair -> the cold restart stands (and a missing trial_meta is exactly the
-        # runner runtime-error case, which _execute_inproc never writes).
+        # guide a warm repair -> the cold restart stands. (A runner runtime error is no longer
+        # such a case: _execute_inproc records it as `runtime_error`.)
         import tempfile
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         cases: list[dict] = [

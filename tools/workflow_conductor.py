@@ -11541,8 +11541,8 @@ class Conductor:
         elif phase == "validate" and substep == "execute":
             # Deterministic execute: trial_meta.status reflects run_program +
             # quality_check + post_execute gate; content failures (rc 0) route via the
-            # validate tables / diagnostician. A run_program runtime error writes no
-            # trial_meta, so the missing-status read fails the substep here too.
+            # validate tables / diagnostician. A run_program runtime error writes a
+            # `status: fail` trial_meta (`runtime_error`), so it fails the substep here too.
             meta = _read_json(self.repo_root / refs.run_node_dir() / "trial_meta.json") or {}
             status = "pass" if (meta.get("status") == "pass"
                                 and _fresh_deliverables_written(allowed_output_paths)) else "fail"

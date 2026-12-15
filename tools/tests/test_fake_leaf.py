@@ -678,8 +678,9 @@ class FakeLeafTests(unittest.TestCase):
     @_starts_after("test_contract")
     def test_a_repair_revoked_by_its_run_is_resumed_as_the_same_repair(self) -> None:
         """Round 2 (V3): a source fails a test; its repair crashes at run time, which revokes
-        it (with no findings) and stops the run. A `--resume` re-attempts the same repair: the
-        source it writes names the first source as its parent, so the chain is one repair
+        it (recording the crash notice as its findings) and stops the run. A `--resume`
+        re-attempts the same repair: the source it writes names the first source as its
+        parent, so the chain is one repair
         long, as the crashed repair's was — the real resolver's answer carries the revoked
         source's `repair_of`."""
         code, _, out = self._run("validate",
