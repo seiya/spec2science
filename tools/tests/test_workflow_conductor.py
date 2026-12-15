@@ -4092,15 +4092,17 @@ class ConductRoutingTest(unittest.TestCase):
 
     def test_terminal_gate_finding_terminalizes_without_a_second_generate_launch(
             self) -> None:
-        """ISSUE #112's ACCEPTANCE CRITERION, stated as a launch count. (Its category was
-        `host_authored_artifact_violation` until issue #816 W-6 deleted it; the row now drives
-        the gate's remaining terminal category, `static_frontend_unavailable`.)
+        """A TERMINAL gate category ends the node on the FIRST Generate launch, stated as a launch
+        count. The category driven is the gate's one remaining terminal category,
+        `static_frontend_unavailable`, a machine condition no regeneration touches.
 
-        The measured incident (`orch_20260827T105454Z_99f63b7e`) spent FOUR `generate.generate`
-        launches on findings that were all in the host-rendered runner, and ended
-        `generate exceeded 3`. Every one of those launches after the first was the defect: the
-        leaf has no write authority over that file, so the loop could not converge, and
-        re-presenting an unsatisfiable verdict is what invites a `leaf shortcut`.
+        History: this row was written as issue #112's acceptance criterion, whose category
+        (`host_authored_artifact_violation`, a finding in the host-rendered runner) issue #816
+        W-6 deleted. #112's measured incident (`orch_20260827T105454Z_99f63b7e`) spent four
+        `generate.generate` launches on findings in a file the leaf cannot write. That case is
+        now held at Build: `test_build_tree.py`'s
+        `test_a_post_build_violation_ends_the_phase_without_a_generate_retry`. This row no
+        longer observes it.
 
         The counter-image of `test_gate_finding_warm_reopens_generate_same_phase` above, which
         asserts TWO launches for a leaf-authored finding. Here it must be exactly ONE: the node
@@ -4110,8 +4112,8 @@ class ConductRoutingTest(unittest.TestCase):
 
         It also pins that NO repair findings are threaded anywhere: `_read_repair_findings` keys
         on the `gate_` reason prefix, which this reason carries, so a route that terminalized but
-        still assembled a repair payload would leave the excerpt about an unwritable file in the
-        record as if a leaf were meant to act on it."""
+        still assembled a repair payload would leave findings in the record as if a leaf were
+        meant to act on them."""
         c = self._conductor()
 
         def status_fn(phase, substep, n):
