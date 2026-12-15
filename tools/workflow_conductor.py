@@ -9764,7 +9764,8 @@ class Conductor:
             the static gate again, and published over it. The test reviewer is not asked again:
             what it admitted each test for — the clause, the case reaching the condition, the
             output read, the correct observations accepted and the predicted error refused —
-            does not depend on the other run's tests. When every test is already there, nothing
+            is taken not to depend on the other run's tests (not measured; design note
+            §Not verified). When every test is already there, nothing
             is published and the run stands on that contract (None is returned);
           - anything else (a re-derived base, a revoked one, nothing certified):
             `ContractRevisionSuperseded`. So is a rebased contract the static gate refuses.
