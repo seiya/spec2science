@@ -1957,6 +1957,31 @@ class FakeLeafTests(unittest.TestCase):
         good = [m for m in self._ir_metas().values() if m.get("verification_status") == "pass"]
         self.assertEqual(trial["contract"], good[-1]["output_hash"])
 
+    @_starts_after("source_review")
+    def test_two_structural_failures_reopen_the_test_contract(self) -> None:
+        """C2 (4.7) on a structural failure: the driver rendered from the marked contract ends
+        normally before its first capture, so the run exits 0 with no captures and the host's
+        own checks fail it with no verdict (not `runtime_error`). The record `_execute_inproc`
+        writes for such a failure is what the count reads, so the second one reopens the test
+        contract, and the corrected contract runs the source the retry left."""
+        faulty = self._faulty_driver_contract()
+        (source,) = self._sources()
+        code, leaves, out = self._run(
+            "validate", "--mode", "prod", "--rederive", "test_contract",
+            contracts={NODE_KEY: [str(faulty), "contract.yaml"]},
+            driver_defect={**self._FAULTY_DRIVER, "text": "stop"})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
+                                  "generate.generate", "test_contract.generate",
+                                  "test_contract.verify"])
+        trials = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([t["status"] for t in trials[-3:]], ["fail", "fail", "pass"])
+        for failed in trials[-3:-1]:
+            self.assertIn(failed["failure_category"], {
+                "post_execute_violation", "snapshot_deliverable_gap", "quality_check_mismatch"})
+        self.assertEqual(self._verdicts()[-1]["self_verdict"], "pass")
+        self.assertEqual(trials[-1]["source"], source["output_hash"])
+
     @_starts_after("test_contract")
     def test_after_a_c2_reopen_an_identical_contract_counts_afresh(self) -> None:
         """C2 (4.7): the reopen's test author may republish the contract byte for byte. The
