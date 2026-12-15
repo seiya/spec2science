@@ -1,0 +1,250 @@
+"""The library-declaring component `dense_solve_lu` and a profile-adopting problem through the
+workflow with scripted leaves and no model (issue #816 stage D, rows 5.15 and 5.16 of the design
+note's C4 / C5 observations; `tools/tests/fake_leaf.py`)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tools.tests import fake_leaf
+
+HARNESS = "infrastructure/infra/harness/harness_fortran_cpu"
+HARNESS_SAFE = "infrastructure__harness_fortran_cpu__0.11.0"
+DSL = "component/numerics/linear_algebra/dense_solve_lu"
+DSL_KEY = "component/dense_solve_lu@0.1.0"
+DSL_SAFE = "component__dense_solve_lu__0.1.0"
+#: The library the host's distribution installs: the file its link name points at, which the
+#: rows copy into a site directory of their own.
+_LAPACK = Path("/usr/lib/x86_64-linux-gnu/liblapack.so.3")
+
+#: The generator's own test of its source (the default shape tests its source itself, issue
+#: #816 W-2c): the `l0_base3` system, whose solution is (1, -2, 3).
+_OWN_DRIVER = """program own_driver
+  use dense_solve_lu_model, only: dp, dense_solve_lu__solve
+  implicit none
+  real(dp) :: a(3, 3), b(3), x(3)
+  logical :: solved
+  a = reshape([4, 0, 2, 1, 5, 1, 2, 3, 6] * 1.0_dp, [3, 3])
+  b = [8.0_dp, -1.0_dp, 18.0_dp]
+  call dense_solve_lu__solve(3, a, b, x, solved)
+  print '(a, l2, 3f8.3)', 'own driver', solved, x
+end program own_driver
+"""
+
+
+def _lines(out: str, prefix: str) -> list[str]:
+    return [line for line in out.splitlines() if line.startswith(prefix)]
+
+
+def _json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.workflow_e2e
+@unittest.skipUnless(_LAPACK.exists() and _LAPACK.with_name("liblapack.so").exists(),
+                     "the host has no lapack library")
+class DenseSolveLuFakeLeafTests(unittest.TestCase):
+    """`dense_solve_lu` on `fortran_cpu`, its declared `lapack` located by the Project's
+    `sites.yaml` in a directory of the row's own (a copy of the host's library, its link name a
+    link to its load name, as the distribution installs it)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.project = fake_leaf.make_project(root, HARNESS, DSL)
+        self.lib = root / "lapack"
+        self.lib.mkdir()
+        shutil.copy(_LAPACK, self.lib / "liblapack.so.3")
+        os.symlink("liblapack.so.3", self.lib / "liblapack.so")
+        self._sites({"lapack": {"lib": str(self.lib)}})
+        from tools import build_runtime
+        build_runtime._syntax_compiler_version.cache_clear()
+
+    def _sites(self, libraries: dict) -> None:
+        (self.project / "sites.yaml").write_text(yaml.safe_dump({
+            "sites_version": 1, "sites": {"local": {"executes": ["cpu"],
+                                                    "libraries": libraries}}}),
+            encoding="utf-8")
+
+    def _run(self, *args: str, **script: object) -> tuple[int, str]:
+        script.setdefault("reuse_host_interpreter", True)
+        done = fake_leaf.run(self.project, f"spec/{DSL}", "validate", "--target", "fortran_cpu",
+                             "--with-deps", *args, script=script)
+        return done.returncode, done.stdout
+
+    def _pipeline(self, safe: str = DSL_SAFE) -> Path:
+        (pipeline,) = (self.project / "workspace/pipelines" / safe / "fortran_cpu").iterdir()
+        return pipeline
+
+    def _ids(self, kind: str, safe: str = DSL_SAFE) -> list[str]:
+        return sorted(p.name for p in (self._pipeline(safe) / kind).iterdir())
+
+    def _run_dir(self, run_id: str) -> Path:
+        return self._pipeline() / "runs" / run_id / DSL_SAFE
+
+    def _leaves(self, out: str) -> list[str]:
+        return [line.split()[3] for line in _lines(out, f"[fake leaf] {DSL_KEY} ")]
+
+    @pytest.mark.workflow_e2e(independent_setup=True)
+    def test_the_generator_s_driver_and_both_certified_builds_run_confined_with_lapack(
+            self) -> None:
+        """C4/C5 (5.15): the generator builds and runs a driver of its own against the site's
+        library in its own sandbox, and the host's normal and checked builds link it and pass,
+        each run confined and loading the site's copy."""
+        command = (
+            # The checkout is hidden from the leaf's shell.
+            f"test ! -e {self.project}/sites.yaml && mkdir -p own && "
+            "gfortran -std=f2008 -O2 -fopenmp -Jown dense_solve_lu_model.f90 own_driver.f90 "
+            "-o own/driver $(sed -n 's/^LIBS *?= *//p' deps/Makefile) && "
+            f"LD_LIBRARY_PATH={self.lib} LD_DEBUG=libs ./own/driver 2>own/loader.txt && "
+            "grep 'calling init: .*liblapack' own/loader.txt")
+        code, out = self._run(own_driver={DSL_KEY: {
+            "files": {"own_driver.f90": _OWN_DRIVER}, "command": command}})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._leaves(out), ["test_contract.generate", "test_contract.verify",
+                                             "generate.generate", "source_review.verify"])
+
+        # The generator's own driver: built with the control file's library words and run in
+        # the launch's sandbox, which binds the site's directory and loads its copy.
+        (line,) = _lines(out, f"[fake own driver] {DSL_KEY} ")
+        own = json.loads(line.split(" ", 4)[4])
+        self.assertEqual(own["returncode"], 0, own["output"])
+        self.assertIn("own driver T   1.000  -2.000   3.000", own["output"])
+        self.assertIn(f"calling init: {self.lib}/liblapack.so.3", own["output"])
+        (request,) = [r for r in (
+            _json(p) for p in (self.project / "workspace").glob(
+                "orchestrations/*/launches/*.request.json"))
+            if r.get("node_key") == DSL_KEY
+            and (r.get("step"), r.get("substep")) == ("generate", "generate")]
+        self.assertIn(str(self.lib), request["toolchain_ro_roots"])
+        profile = _json(self.project / request["sandbox_profile_ref"])
+        self.assertIn(str(self.lib), profile["runtime_ro_bind_paths"])
+
+        # The host's build: the library on the link line of both builds, the node's object
+        # reaching it.
+        (binary_id,) = self._ids("binary")
+        meta = _json(self._pipeline() / "binary" / binary_id / "binary_meta.json")
+        self.assertEqual(meta["verification_status"], "pass")
+        self.assertEqual(meta["library_dirs"], [str(self.lib)])
+        self.assertEqual(meta["library_check"], {
+            "libraries": ["lapack"], "declared": ["lapack"],
+            "objects": ["dense_solve_lu_model.o"], "violations": []})
+        link = f"LIBS={self.lib}/liblapack.so -Wl,-rpath-link,{self.lib}"
+        self.assertIn(link, meta["checked_build"]["argv"])
+        self.assertEqual(meta["checked_build"]["flags"], ["-fcheck=bounds"])
+
+        # The host's runs: the certified binary and the checked one, each confined, the site's
+        # directory bound and on the loader path; the checked row agrees with the reference.
+        (run_id,) = self._ids("runs")
+        run = self._run_dir(run_id)
+        self.assertEqual(_json(run / "verdict.json")["self_verdict"], "pass")
+        commands = [json.loads(line) for line in
+                    (run / "command_log.jsonl").read_text(encoding="utf-8").splitlines()]
+        built = {Path(c["command"][0]).parent.name for c in commands
+                 if c["tool_name"] == "run_program"}
+        self.assertEqual(built, {"bin", "bin_checked"})
+        for c in commands:
+            prefix = c["sandbox_argv_prefix"]
+            self.assertEqual(prefix[0], "bwrap", c["command"])
+            self.assertIn(["--ro-bind", str(self.lib), str(self.lib)],
+                          [prefix[i:i + 3] for i in range(len(prefix))])
+            self.assertIn(["--setenv", "LD_LIBRARY_PATH", str(self.lib)],
+                          [prefix[i:i + 3] for i in range(len(prefix))])
+        (checked,) = [s for s in _json(run / "quality_check.json")["shapes"]
+                      if s["label"] == "checked"]
+        self.assertTrue(checked["run_ok"], checked)
+        self.assertEqual(_json(run / "aggregate_verdict.json")["aggregate_verdict"], "pass")
+
+    @pytest.mark.workflow_e2e(independent_setup=True)
+    def test_a_changed_library_binary_rebuilds_the_reused_source_and_a_removed_one_stops(
+            self) -> None:
+        """C4/C5 (5.15): only the library's file changes, and the next run builds and validates
+        the certified source afresh with no leaf; the site then lists no library, and the run
+        stops on the environment route before any leaf or phase."""
+        code, out = self._run()
+        self.assertEqual(code, 0, out[-8000:])
+        (source_id,) = self._ids("source")
+        (binary_id,) = self._ids("binary")
+        harness_binaries = self._ids("binary", HARNESS_SAFE)
+
+        # The library's file, and nothing else, changes: bytes appended past the end of the
+        # object, which the loader does not read.
+        with open(self.lib / "liblapack.so.3", "ab") as handle:
+            handle.write(b"\0issue 816 stage D\0")
+        digest = hashlib.sha256((self.lib / "liblapack.so.3").read_bytes()).hexdigest()
+        code, out = self._run()
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(_lines(out, "[fake leaf]"), [])
+        self.assertIn("generate skipped", out)
+        self.assertEqual(self._ids("source"), [source_id])
+        binaries = self._ids("binary")
+        self.assertEqual(len(binaries), 2)
+        rebuilt = _json(self._pipeline() / "binary" / binaries[-1] / "binary_meta.json")
+        old = _json(self._pipeline() / "binary" / binary_id / "binary_meta.json")
+        self.assertEqual((rebuilt["verification_status"], rebuilt["source_source_id"]),
+                         ("pass", source_id))
+        self.assertNotEqual(rebuilt["derivation_key"], old["derivation_key"])
+        self.assertIn(digest, json.dumps(rebuilt["derivation_inputs"]))
+        self.assertNotIn(digest, json.dumps(old["derivation_inputs"]))
+        runs = self._ids("runs")
+        self.assertEqual(len(runs), 2)
+        verdict = _json(self._run_dir(runs[-1]) / "verdict.json")
+        self.assertEqual(verdict["self_verdict"], "pass")
+        validate = _json(self._run_dir(runs[-1]) / "validate_meta.json")
+        self.assertIn(rebuilt["output_hash"], json.dumps(validate["derivation_inputs"]))
+        # The harness declares no library: its build stands.
+        self.assertEqual(self._ids("binary", HARNESS_SAFE), harness_binaries)
+
+        # The site no longer lists it: the environment route, decided before any phase.
+        self._sites({})
+        code, out = self._run()
+        self.assertEqual(code, 5, out[-8000:])   # run_workflow.LIBRARY_UNAVAILABLE_EXIT
+        self.assertIn("library_unavailable", out)
+        self.assertIn("library_not_at_site", out)
+        self.assertEqual(_lines(out, "[fake leaf]"), [])
+        self.assertNotIn("[phase", out)
+        self.assertEqual((self._ids("source"), self._ids("binary"), self._ids("runs")),
+                         ([source_id], binaries, runs))
+
+    @pytest.mark.workflow_e2e(independent_setup=True)
+    def test_a_source_that_leaves_lapack_unused_or_replaces_it_returns_to_generate(
+            self) -> None:
+        """C4 (5.15): a source that computes the right result by its own elimination, and one
+        that defines the library's `dgesv` itself, each fail the host's object check at Build
+        and return to Generate (in `prod`, which routes a failure in the run), whose next
+        source passes."""
+        code, out = self._run("--mode", "prod", bundles={DSL_KEY: ["bundle_unused.json",
+                                                 "bundle_interposed.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._leaves(out).count("generate.generate"), 3)
+        metas = [_json(self._pipeline() / "binary" / b / "binary_meta.json")
+                 for b in self._ids("binary")]
+        self.assertEqual([m["verification_status"] for m in metas], ["fail", "fail", "pass"])
+        unused, interposed, _ = (m["library_check"]["violations"] for m in metas)
+        self.assertEqual([v.split(":")[0] for v in unused], ["library_declared_unused"])
+        self.assertIn("library_symbol_interposed", interposed[0])
+        self.assertIn("dgesv_", interposed[0])
+        for meta in metas[:2]:
+            self.assertEqual(meta["failure_category"], "validate_post_build_violation")
+        # The route is a cold relaunch that carries nothing (`phase_03_build.md`, `restart`):
+        # three lineages of the producer, none handed a finding.
+        requests = [r for r in (
+            _json(p) for p in (self.project / "workspace").glob(
+                "orchestrations/*/launches/*.request.json"))
+            if r.get("node_key") == DSL_KEY
+            and (r.get("step"), r.get("substep")) == ("generate", "generate")]
+        self.assertEqual(len({r["workshop_lineage_id"] for r in requests}), 3)
+        self.assertEqual([r.get("repair_findings") for r in requests], [None] * 3)
+        self.assertEqual(out.count("build.step fail"), 2)
+        (run_id,) = self._ids("runs")
+        self.assertEqual(_json(self._run_dir(run_id) / "verdict.json")["self_verdict"], "pass")

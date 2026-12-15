@@ -19,7 +19,13 @@ test of the Coriolis contract (test, case, predicate and guard-coverage line) is
 To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take
 `sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,
-then write the derived test again. `fixtures/fake_leaf/specs/` holds test-only spec nodes the
+then write the derived test again. `dense_solve_lu/` (issue #816 stage D, row 5.15) holds the
+sections of `tools/tests/data/drive_ir/pr3_evidence/ir/dense_solve_lu.yaml` with a
+`guard_coverage` line written by hand, the bundle of the sample's certified source
+`dense-solve-lu_20261208_001` / `src_20261208_002`, and two bundles written by hand: one that
+solves by its own elimination and never reaches the declared library (`bundle_unused.json`),
+and one that defines the library's `dgesv` itself (`bundle_interposed.json`).
+`fixtures/fake_leaf/specs/` holds test-only spec nodes the
 sample has not, with their catalog entries: `make_project` copies one named there into the
 Project and registers it. Their documents (a consumer of the Coriolis component) are written
 by hand. A reviewer passes, unless the run's `script` says otherwise:
@@ -59,6 +65,10 @@ driver rendered from an IR whose JSON holds `when` (every driver without it).
 build runtime, as it starts: its argv, confinement and environment, and the text of every
 file under a directory it is handed but the system's roots and the install roots of the
 target's build tool and compiler, which it finds itself (issue #816 stage D, C1).
+`own_driver` maps a node to the generator's own test (issue #816 stage D, C4): on each
+`generate.generate` launch, once its operations ran, `files` (name -> text) are written into
+the tree and `command` runs under `/bin/sh -c` in the launch's own sandbox, as the CLI's shell
+tool runs one (its output: `[fake own driver] <node> {"returncode", "output"}`).
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -295,6 +305,18 @@ def main(argv: list[str]) -> int:
                         prompt if isinstance(prompt, str) else "",
                         verifies.setdefault(current["node"], []),
                         routing=bool(script.get("fixture_cache")))
+        own = script.get("own_driver", {}).get(current["node"])
+        if own and current["step"] == "generate.generate":
+            # The generator's own test, built and run in its shell: in the launch's own
+            # sandbox, as the CLI's shell tool runs a command (issue #816 stage D, C4).
+            for name, text in own["files"].items():
+                (current["tree"] / name).write_text(text, encoding="utf-8")
+            argv = self._sandboxed_argv(["/bin/sh", "-c", own["command"]], kw["child_arid"],
+                                        entry if entry is not None else self.entry_for(None, None))
+            done = subprocess.run(argv, cwd=self.repo_root, env=env, check=False, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+            print("[fake own driver]", current["node"], json.dumps(
+                {"returncode": done.returncode, "output": done.stdout}), flush=True)
         if current["step"] == "test_contract.dispute":
             # The disputed tests the decider was shown, for the rows that ask.
             print("[fake disputes]", current["node"], json.dumps(json.loads(
