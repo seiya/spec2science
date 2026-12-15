@@ -57,7 +57,8 @@ starts. `driver_defect` (issue #816 stage D) puts a defect into the host's drive
 driver rendered from an IR whose JSON holds `when` (every driver without it).
 `trace_runs` names a file that gets one JSON line per process the host starts through the
 build runtime, as it starts: its argv, confinement and environment, and the text of every
-Project file under a directory it is handed (issue #816 stage D, C1).
+file under a directory it is handed but the fixed system and install roots a confinement head
+binds (issue #816 stage D, C1).
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -507,25 +508,37 @@ def main(argv: list[str]) -> int:
         # Every process the host starts through the build runtime (issue #816 stage D, C1), as
         # it starts: its argv and confinement, its whole environment, and the text of every file
         # under a directory it is handed (its working directory, a path on its argv, a bind of
-        # its confinement) inside the Project root, one JSON line each to `trace`. The whole
-        # Project, not its workspace alone: a bind of the node's spec directory would hand a
-        # run the contract and the private suite.
-        from tools import build_runtime
+        # its confinement), one JSON line each to `trace`. Every handed directory, inside the
+        # Project or not (a staged copy of the contract in `/tmp` is as much a leak as the
+        # node's spec directory), but the fixed roots a confinement head binds for every run:
+        # the system's (`_runtime_ro_bind_paths`) and the install roots of the toolchain and
+        # the libraries it was rendered with.
+        from tools import build_runtime, orchestration_runtime
         run_command = build_runtime._run_command
-        project = Path.cwd().resolve()
+        render = orchestration_runtime._render_sandbox_prefix
+        fixed = [Path(p).resolve() for p in orchestration_runtime._runtime_ro_bind_paths()]
+
+        def render_recording(**kw):  # type: ignore[no-untyped-def]
+            fixed.extend(Path(r).resolve() for r in kw.get("toolchain_ro_roots") or ())
+            return render(**kw)
+
+        orchestration_runtime._render_sandbox_prefix = render_recording
 
         def handed(command, cwd, prefix):  # type: ignore[no-untyped-def]
             roots = {Path(cwd)}
-            # A `--tmpfs` target is a mount point the run sees empty, not a directory handed.
-            words = [*command, *(w for i, w in enumerate(prefix)
-                                 if not (i and prefix[i - 1] == "--tmpfs"))]
+            # A `--tmpfs`, `--proc` or `--dev` target is a mount point the run sees fresh, and a
+            # `--setenv` value is in the traced environment: neither is a directory handed.
+            words = [*command, *(w for i, w in enumerate(prefix) if not (
+                (i and prefix[i - 1] in ("--tmpfs", "--proc", "--dev"))
+                or (i > 1 and prefix[i - 2] == "--setenv")))]
             for word in words:
                 path = Path(word)
                 if path.is_absolute() and path.exists():
                     roots.add(path if path.is_dir() else path.parent)
             files = {}
             for root in roots:
-                if not root.resolve().is_relative_to(project):
+                resolved = root.resolve()
+                if any(resolved.is_relative_to(f) for f in fixed):
                     continue
                 for f in sorted(root.rglob("*")):
                     if f.is_file() and f.stat().st_size < 4 << 20:

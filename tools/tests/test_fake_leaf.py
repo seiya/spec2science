@@ -159,8 +159,9 @@ def _trace_judging_value(case: unittest.TestCase, project: Path, spec: str, node
     Project's full profile with the predicate `predicate_key` (test id, quantity) of its
     contract fixture planted with `value` (`le`) and every build-runtime process traced
     (`trace_runs`). `digits` are the value's in any spelling; they, the predicate's expression
-    and `judging` are in no traced run (argv, confinement, whole environment and every Project
-    file under a directory it is handed) and in none of the node's drivers, and the host's
+    and `judging` are in no traced run (argv, confinement, whole environment and every file
+    under a directory it is handed), each traced run is confined with the Project hidden, they
+    are in none of the node's drivers, and the host's
     verdict evaluates the planted value. Each execution shape of the node ran and was traced:
     the thread sweep's counts and the certifying one, the checked build's run, the quality
     check. Returns every traced run."""
@@ -194,6 +195,18 @@ def _trace_judging_value(case: unittest.TestCase, project: Path, spec: str, node
         text = json.dumps(record)
         for token in judging:
             case.assertNotIn(token, text, (token, record["cwd"], record["command"]))
+    # And every traced run of a built binary — the certifying run, each sweep shape, the
+    # checked build's, the quality check's, the private suite's — was confined with the Project
+    # hidden under an empty tmpfs: an unconfined run would see the whole Project, contract and
+    # private suite included, with none of it among the directories it is handed above. (A
+    # build and the syntax check run no generated code.)
+    hidden = ["--tmpfs", str(project.resolve())]
+    executed = [r for r in runs if r["tool_name"] in ("run_program", "run_quality_checks")]
+    for record in executed:
+        prefix = record["sandbox_argv_prefix"]
+        where = (record["tool_name"], record["cwd"], record["command"][:1])
+        case.assertTrue(prefix and Path(prefix[0]).name == "bwrap", where)
+        case.assertIn(hidden, [prefix[i:i + 2] for i in range(len(prefix) - 1)], where)
     drivers = list(pipelines.glob(f"*/binary/*/src/{node}_runner.*"))
     case.assertTrue(drivers)
     for driver in drivers:
