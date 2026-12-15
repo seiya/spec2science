@@ -150,6 +150,7 @@ _PURE_GENERATE_CONTEXT = {
     "target_profile": "{}",
     "interface_document": "meta:\n  node_key: problem/shallow_water2d@0.3.0\n",
     "controlled_spec_document": "the model conserves mass",
+    "profile_spec_document": "This node adopts no profile.",
 }
 
 _PURE_GENERATE_OVERRIDE["pure_context"] = _PURE_GENERATE_CONTEXT
@@ -20307,6 +20308,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
             "allowed_output_paths": [],
             "pure_context": {
                 "controlled_spec_document": "the model conserves mass",
+                "profile_spec_document": "This node adopts no profile.",
                 "interface_document": "meta:\n  node_key: problem/shallow_water2d@0.3.0\n",
                 "harness_capabilities": "{}",
                 "target_profile": "{}",
@@ -20943,9 +20945,12 @@ class DerivationInputsTests(unittest.TestCase):
                             "dependency_surface"},
                 "test_contract": {"interface", "spec", "profiles", "dependency_graph",
                                   "dependency_surface"},
-                "generate": {"interface", "spec", "target", "harness", "closure"},
+                # The seeded node adopts a profile: its text is part of the scientific
+                # specification the generator and the model reviewer read (stage D-2).
+                "generate": {"interface", "spec", "target", "harness", "closure", "profiles"},
                 # The cases of the contract, not the whole contract (issue #816 W-3).
-                "source_review": {"source", "bundle", "cases", "spec", "target", "closure"},
+                "source_review": {"source", "bundle", "cases", "spec", "target", "closure",
+                                  "profiles"},
                 "build": {"source", "driver", "closure", "toolchain"},
                 "validate": {"binary", "source_review", "ir", "spec", "run_policy", "source"},
             }
