@@ -9803,8 +9803,12 @@ class Conductor:
                 parent = yaml.safe_load((self.repo_root / parent_ref / "spec.ir.yaml").read_text(
                     encoding="utf-8"))
                 additions = self._rebase_review_tests(parent, additions)
-                renamed = {f["test"]["test"].get("test_id") for f, _ in additions} - {
-                    f["test"]["test"].get("test_id") for f in verdict["tested_findings"]}
+                def ids(findings: Any) -> set[str]:
+                    return {f["test"]["test"].get("test_id") for f in findings} | {
+                        f["test"]["case"].get("case_id") for f in findings
+                        if isinstance(f["test"].get("case"), dict)}
+                # The tests and cases that took a new id.
+                renamed = ids([f for f, _ in additions]) - ids(verdict["tested_findings"])
                 if not additions:
                     refs.ir_id = selected
                     self.reserve_root(refs.node_key, "test_contract", selected,

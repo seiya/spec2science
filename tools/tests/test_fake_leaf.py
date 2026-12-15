@@ -1025,7 +1025,10 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(code, 0, out[-8000:])
         self.assertIn("another run published", out)
         self.assertEqual(leaves.count("source_review.confirm"), 1)
-        self.assertIn('"event": "test_contract_rebased"', out)
+        (rebased,) = [json.loads(line) for line in out.splitlines()
+                      if '"event": "test_contract_rebased"' in line]
+        self.assertEqual(rebased["renamed"], sorted(["review_hv_source_sign_pass_r2",
+                                                     f"{_REVIEW_CASE['case_id']}_r2"]))
         metas = self._ir_metas()
         (r2,) = [m for m in metas.values() if m.get("revision_of")
                  and metas[m["revision_of"]].get("revision_of")]
