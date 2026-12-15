@@ -83,7 +83,9 @@ ROWS: list[tuple[str, str, list[str], str]] = [
         ("5.17", "Coriolis consumer on two targets"))],
     ("5.10", "trial 5: static-checker-rule-only change", [],
      "out of scope (issue #816 W-6 Q4)"),
-    ("1.1", "judging-only values absent from driver and run",
+    ("1.1", "judging-only values absent from driver and run (runs traced on a component; the "
+     "rotating consumer and its continuation: driver and case files only, run environment "
+     "untraced; SCALE oracle: one-off script outside the repo)",
      [FL + "test_a_judging_value_reaches_no_run_and_the_host_evaluates_it",
       "tools/tests/test_build_tree.py::RotatingConsumerJudgingValuesTest"], ""),
     ("1.2", "generator shell: self-test, checker, probes",
