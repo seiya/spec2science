@@ -2340,7 +2340,10 @@ class TestedFindingContractTests(unittest.TestCase):
                  "expr": "final.h - at('review_c').final.h + at(\"review_cx\").final.h"},
                 {"test_id": "review_t", "target_cases": cases, "per_case": True,
                  "bind": {"a": "at( 'review_c' ).final.h"}, "expr": "a",
-                 "value": {"per_case": {"review_c": 1, "review_d": 2}}}]}}
+                 "value": {"per_case": {"review_c": 1, "review_d": 2}}},
+                # round 3 V2: a `case:` that names the renamed case
+                {"test_id": "review_t", "target_cases": cases, "case": "review_c",
+                 "expr": "final.h"}]}}
         carried_d = {**self._FINDING, "clause": "d", "test": {
             "case": {"case_id": "review_d", "restart": {"from": "review_c", "step": 3}},
             "test": {"test_id": "review_t", "target_cases": cases},
@@ -2354,7 +2357,9 @@ class TestedFindingContractTests(unittest.TestCase):
              "expr": "final.h - at('review_c_r2').final.h + at(\"review_cx\").final.h"},
             {"test_id": "review_t", "target_cases": renamed, "per_case": True,
              "bind": {"a": "at( 'review_c_r2' ).final.h"}, "expr": "a",
-             "value": {"per_case": {"review_c_r2": 1, "review_d": 2}}}])
+             "value": {"per_case": {"review_c_r2": 1, "review_d": 2}}},
+            {"test_id": "review_t", "target_cases": renamed, "case": "review_c_r2",
+             "expr": "final.h"}])
         self.assertEqual(second["test"]["case"],
                          {"case_id": "review_d", "restart": {"from": "review_c_r2", "step": 3}})
 
