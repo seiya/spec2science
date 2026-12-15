@@ -919,6 +919,13 @@ class FakeLeafTests(unittest.TestCase):
         return [json.loads(path.read_text(encoding="utf-8")) for path in (
             self.project / "workspace" / "orchestrations").glob("*/orchestration_meta.json")]
 
+    def _reserved_ir_id(self, out: str) -> str:
+        """The contract the run of `out` has reserved: what a `--resume` of it reads back."""
+        oid = re.search(r"\borch=(\S+)", out).group(1)
+        return json.loads((self.project / "workspace" / "orchestrations" / oid / "reservations"
+                           / SAFE / "test_contract.json").read_text(encoding="utf-8"))[
+                               "reserved_ir_id"]
+
     def _ir_metas(self) -> dict[str, dict]:
         """Every contract of the node: its `ir_meta.json` by `ir_id`."""
         return {path.parent.name: json.loads(path.read_text(encoding="utf-8")) for path in
@@ -953,11 +960,7 @@ class FakeLeafTests(unittest.TestCase):
             self.project, f"workspace/ir/{SAFE}/{revision['ir_id']}", NODE_KEY))
         # The run's reservation names the revision it adopted, which a `--resume` of this run
         # reads back as its contract (round 2 U8).
-        oid = re.search(r"\borch=(\S+)", out).group(1)
-        reservation = json.loads((self.project / "workspace" / "orchestrations" / oid
-                                  / "reservations" / SAFE / "test_contract.json").read_text(
-                                      encoding="utf-8"))
-        self.assertEqual(reservation["reserved_ir_id"], revision["ir_id"])
+        self.assertEqual(self._reserved_ir_id(out), revision["ir_id"])
 
     @_starts_after("test_contract")
     def test_a_revision_published_before_build_starts_is_adopted_before_pass(self) -> None:
@@ -1030,6 +1033,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves.count("source_review.verify"), 1)
         (revision,) = [m for m in self._ir_metas().values() if m.get("revision_of")]
         self.assertEqual(self._verdicts()[-1]["ir_hash"], revision["output_hash"])
+        self.assertEqual(self._reserved_ir_id(out), revision["ir_id"])  # round 3 V4
 
     @_starts_after("generate")
     def test_two_publications_from_one_base_keep_both_tests(self) -> None:
