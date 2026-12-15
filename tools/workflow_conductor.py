@@ -1373,6 +1373,9 @@ def _harness_controlled_spec_sections(text: str) -> str:
 
 _GATE_GUARDS_HEADING_RE = re.compile(r"^## (?:\d+\.\s+)?Legality and gate guards\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# `at('<case_id>')` in a predicate's `expr` or `bind` (phase_01_test_contract_ir_schema.md): the
+# case a rebase renames is renamed there too (`Conductor._rebase_review_tests`).
+_CASE_AT_RE = re.compile(r"""(\bat\(\s*)(['"])([^'"]*)\2""")
 
 
 def _gate_guards_section(text: str) -> str:
@@ -9448,9 +9451,9 @@ class Conductor:
         `contract`, a revision another run published over the base they were admitted on
         (issue #816 W-5b, Q5). A case an addition carries whose `case_id` `contract` holds
         with another body takes the first free `<case_id>_r<n>` (n from 2), decided once for
-        the call over every addition and applied to every addition — the case, and every
-        `target_cases` of a test and its predicates, a sibling test that targets the case
-        without carrying it included (round 1 T4). Then a test `contract` already holds
+        the call over every addition and applied to every addition, wherever it names the case
+        (`rename_cases` below; round 2 U3), a sibling test that targets the case without
+        carrying it included (round 1 T4). Then a test `contract` already holds
         (`_review_test_in`) is dropped: one that reads a renamed case is not held (round 2
         U2). A test whose `test_id` `contract` holds with another body takes `<test_id>_r<n>`
         likewise, on its entry and its predicates. A new id skips every id `contract` holds
@@ -9483,6 +9486,38 @@ class Conductor:
                     and case_id not in renamed_cases):
                 renamed_cases[case_id] = fresh(str(case_id), case_ids)
                 case_ids.add(renamed_cases[case_id])
+        def at(match: re.Match[str]) -> str:
+            name = renamed_cases.get(match.group(3), match.group(3))
+            return f"{match.group(1)}{match.group(2)}{name}{match.group(2)}"
+
+        def text(value: Any) -> Any:
+            return (_CASE_AT_RE.sub(at, value) if isinstance(value, str) else value)
+
+        def rename_cases(own: dict[str, Any]) -> None:
+            # Every place the IR names a case (phase_01_test_contract_ir_schema.md): a case's
+            # `case_id` and `from`, `target_cases`, a predicate's `case`, the keys of its
+            # `value.per_case`, and `at('<case>')` in its `expr` and `bind` (round 2 U3).
+            case = own.get("case")
+            if isinstance(case, dict):
+                for key in ("case_id", "from"):
+                    if case.get(key) in renamed_cases:
+                        case[key] = renamed_cases[case[key]]
+            for item in (own["test"], *own["predicates"]):
+                if "target_cases" in item:
+                    item["target_cases"] = [renamed_cases.get(c, c)
+                                            for c in item["target_cases"] or []]
+            for predicate in own["predicates"]:
+                if predicate.get("case") in renamed_cases:
+                    predicate["case"] = renamed_cases[predicate["case"]]
+                value = predicate.get("value")
+                if isinstance(value, dict) and isinstance(value.get("per_case"), dict):
+                    value["per_case"] = {renamed_cases.get(k, k): v
+                                         for k, v in value["per_case"].items()}
+                if "expr" in predicate:
+                    predicate["expr"] = text(predicate["expr"])
+                if isinstance(predicate.get("bind"), dict):
+                    predicate["bind"] = {k: text(v) for k, v in predicate["bind"].items()}
+
         # The cases first, then whether the revision holds the test: a test that reads a
         # renamed case is not the revision's test under the same id (round 2 U2).
         rebased: dict[str, dict[str, Any] | None] = {}
@@ -9492,13 +9527,8 @@ class Conductor:
             original = json.dumps(proposal, sort_keys=True, ensure_ascii=False)
             if original not in rebased:
                 own = copy.deepcopy(proposal)
-                case = own.get("case")
-                if isinstance(case, dict) and case.get("case_id") in renamed_cases:
-                    case["case_id"] = renamed_cases[case["case_id"]]
-                for item in (own["test"], *own["predicates"]):
-                    if "target_cases" in item:
-                        item["target_cases"] = [renamed_cases.get(c, c)
-                                                for c in item["target_cases"] or []]
+                if renamed_cases:
+                    rename_cases(own)
                 test_id = own["test"].get("test_id")
                 if cls._review_test_in(contract, own):
                     rebased[original] = None

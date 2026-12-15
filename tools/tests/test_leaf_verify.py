@@ -2322,6 +2322,42 @@ class TestedFindingContractTests(unittest.TestCase):
                           for f, _ in rebased],
                          [("review_a", ["review_c_r2"]), ("review_b_r2", ["review_c_r2"])])
 
+    def test_a_rebased_case_is_renamed_in_every_reference(self) -> None:
+        """Round 2 U3: a renamed case is renamed wherever the contract names it — a
+        predicate's `case:`, the keys of a `value.per_case` map, an `at('<case>')` in `expr`
+        and in `bind`, and a carried case's `from:` — and nowhere else: `at('review_cx')`
+        names another case."""
+        revision = wc.Conductor._contract_with_review_tests({}, [{**self._FINDING, "test": {
+            "case": {"case_id": "review_c", "inputs": {"n": 1}},
+            "test": {"test_id": "review_o", "target_cases": ["review_c"]},
+            "predicates": [{"test_id": "review_o", "target_cases": ["review_c"]}]}}])
+        cases = ["review_c", "review_d"]
+        own = {**self._FINDING, "test": {
+            "case": {"case_id": "review_c", "inputs": {"n": 2}},
+            "test": {"test_id": "review_t", "target_cases": cases},
+            "predicates": [
+                {"test_id": "review_t", "target_cases": cases, "case": "review_d",
+                 "expr": "final.h - at('review_c').final.h + at(\"review_cx\").final.h"},
+                {"test_id": "review_t", "target_cases": cases, "per_case": True,
+                 "bind": {"a": "at( 'review_c' ).final.h"}, "expr": "a",
+                 "value": {"per_case": {"review_c": 1, "review_d": 2}}}]}}
+        carried_d = {**self._FINDING, "clause": "d", "test": {
+            "case": {"case_id": "review_d", "from": "review_c", "step": 3},
+            "test": {"test_id": "review_t", "target_cases": cases},
+            "predicates": own["test"]["predicates"]}}
+        ((first, _), (second, _)) = wc.Conductor._rebase_review_tests(
+            revision, [(own, {}), (carried_d, {})])
+        renamed = ["review_c_r2", "review_d"]
+        self.assertEqual(first["test"]["test"]["target_cases"], renamed)
+        self.assertEqual(first["test"]["predicates"], [
+            {"test_id": "review_t", "target_cases": renamed, "case": "review_d",
+             "expr": "final.h - at('review_c_r2').final.h + at(\"review_cx\").final.h"},
+            {"test_id": "review_t", "target_cases": renamed, "per_case": True,
+             "bind": {"a": "at( 'review_c_r2' ).final.h"}, "expr": "a",
+             "value": {"per_case": {"review_c_r2": 1, "review_d": 2}}}])
+        self.assertEqual(second["test"]["case"],
+                         {"case_id": "review_d", "from": "review_c_r2", "step": 3})
+
     def test_a_rebased_case_skips_an_id_this_run_adds(self) -> None:
         """Round 2 U4: the new id of a clashing case skips the ids this run's own additions
         carry: `review_c` clashes and this run also adds a distinct `review_c_r2`, so the
