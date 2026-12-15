@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import re
 import subprocess
 import tempfile
@@ -126,11 +127,19 @@ class RotatingConsumerJudgingValuesTest(unittest.TestCase):
         self.assertTrue(pe.continuation_cases(ir))
         # Its tests stay (a refusal case is evaluated as the tests' xfail subject); a planted
         # predicate is added, and a value only that predicate would read.
+        # Each planted value is traced by a digit string it holds in every spelling a file
+        # could give it (`json` writes `8.6753094213e-13`, `repr` too, a formatter
+        # `8.6753094213000005E-13`), long enough that no hash or time stamp holds it.
+        bound, token = 8.6753094213e-13, "6753094213"
+        derived, derived_token = 3.4213867539, "4213867539"
+        for value, digits in [(bound, token), (derived, derived_token)]:
+            self.assertIn(digits, json.dumps(value))
+            self.assertIn(digits, repr(value))
         planted = copy.deepcopy(ir)
         planted["io_contract"]["predicates"].append({"predicate_id": _PLANTED,
-                                                     "bound": 8.675309e-7})
+                                                     "bound": bound})
         for case in planted["case"]["test_case_set"]:
-            case.setdefault("derived", {})[_PLANTED] = "8675309.0"
+            case.setdefault("derived", {})[_PLANTED] = repr(derived)
         self.assertEqual(_render(planted, "shallow_water2d_rotating"),
                          _render(ir, "shallow_water2d_rotating"))
         evaluated = pe.evaluate_case_inputs(planted)
@@ -151,10 +160,11 @@ class RotatingConsumerJudgingValuesTest(unittest.TestCase):
                 with self.subTest(path=path.name):
                     text = path.read_text(encoding="utf-8")
                     self.assertNotIn(_PLANTED, text)
-                    self.assertNotIn("8675309", text)
+                    self.assertNotIn(token, text)
+                    self.assertNotIn(derived_token, text)
         # ... and the host's own evaluation of the case holds it.
         for values in evaluated.values():
-            self.assertEqual(values[f"derived.{_PLANTED}"], 8675309.0)
+            self.assertEqual(values[f"derived.{_PLANTED}"], derived)
 
 
 class BuildTreeTest(unittest.TestCase):
