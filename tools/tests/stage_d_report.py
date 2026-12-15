@@ -24,6 +24,7 @@ FL = "tools/tests/test_fake_leaf.py::FakeLeafTests::"
 TT = "tools/tests/test_fake_leaf.py::TwoTargetFakeLeafTests::"
 FLD = "tools/tests/test_fake_leaf_dependency.py::ConsumerFakeLeafTests::"
 BW = "tools/tests/test_bwrap_simulation.py::"
+FLL = "tools/tests/test_fake_leaf_library.py::"
 D2 = "not yet observed (D-2)"
 
 #: (row, observation, node ids, status when no node id observes it).
@@ -89,10 +90,36 @@ ROWS: list[tuple[str, str, list[str], str]] = [
         ("5.11", "trial 6: signature change, ported test"),
         ("5.12", "trial 7: dependency adds an operation"),
         ("5.13", "trial 8: rebase with transformation bump"),
-        ("5.14", "three targets"),
-        ("5.15", "dense_solve_lu library rows"),
-        ("5.16", "profile parameter constraint"),
-        ("5.17", "Coriolis consumer on two targets"))],
+        ("5.14", "three targets"))],
+    ("5.15", ("dense_solve_lu library rows: the generator's own driver built and run in its "
+              "sandbox against the site's lapack; normal and checked builds link it, every run "
+              "confined; a changed lapack binary -> fresh build and verdict on the reused "
+              "source, 0 leaves; the site no longer lists it -> library_unavailable before any "
+              "leaf or phase; an unused declared library and a replaced dgesv -> Build's object "
+              "check -> Generate (a cold relaunch, which carries nothing); on a transitive "
+              "closure (Coriolis on fortran_cpu_netcdf, the harness's library) an undeclared "
+              "import and a replaced symbol -> Generate; the oracle-only library absent from "
+              "the generator and the model builds: unit rows only, no fake oracle fixture"),
+     [FLL + "DenseSolveLuFakeLeafTests",
+      FLL + "TransitiveLibraryFakeLeafTests",
+      ("tools/tests/test_leaf_producer.py::WorkshopWrapperContextTests::"
+       "test_the_wrapper_context_carries_no_oracle_library"),
+      ("tools/tests/test_oracle.py::OracleBuildTest::"
+       "test_the_certified_and_checked_builds_are_not_handed_the_oracle_s_libraries"),
+      ("tools/tests/test_oracle.py::OracleBuildTest::"
+       "test_a_generated_model_that_uses_an_oracle_library_module_fails_the_certified_build"),
+      ("tools/tests/test_oracle.py::OracleBuildTest::"
+       "test_an_oracle_library_installed_beside_a_closure_library_still_fails_the_certified_link")],
+     ""),
+    ("5.16", ("profile parameter constraint (advdiff1d_linear): the contract re-derived from "
+              "the profile's text alone, its cases carrying the changed bound under the "
+              "profile's selection and judged by it, the source review and the run made again, "
+              "no component touched (the bound the producer writes is scripted: its authoring "
+              "is the model's); new source: not observed, the default-shape generator is "
+              "neither shown the profile nor keyed on it (D-2 report)"),
+     [FLL + "ProfileConstraintFakeLeafTests"], ""),
+    *[(row, what, [], D2) for row, what in (
+        ("5.17", "Coriolis consumer on two targets"),)],
     ("5.10", "trial 5: static-checker-rule-only change", [],
      "out of scope (issue #816 W-6 Q4)"),
     ("1.1", ("judging-only values absent from driver and run (the component and the test-only "
