@@ -2988,8 +2988,9 @@ PINNED_EXECUTE: dict[str, str] = {
     # recorded as before, so what a passing run certifies is the same; a failed run certifies
     # nothing and no key selects it. The digest at 076d3fe9 is kept above. Re-pinned again in
     # round 2 of its review, on the same ground (only a failed run's notice changes): the
-    # notice drops the run's standard error.
-    "execute-29": "ca43b923f484edc88a4383b36a29199ace608c52b1be9d32a1e1280a435a94eb",
+    # notice drops the run's standard error, and a run refused for an entry of its directory is
+    # not read for the case it ended in.
+    "execute-29": "9d1ca441db5c1dc7ea216778a1e39f148e34efe7ea2b4e4a60bf59c65a2b98c0",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

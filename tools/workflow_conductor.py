@@ -518,15 +518,17 @@ def _notice_bounded(value: Any, limit: int) -> str:
 _RUNTIME_ERROR_MARKER = "[execute fail: runtime_error]"
 
 
-def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any,
-                          error: Any) -> str:
+def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, error: Any,
+                          case_known: bool = True) -> str:
     """The `[execute fail: runtime_error]` notice of a run that did not exit 0, which a
     Generate repair is handed (`failure_excerpt`, the route of `runtime_error`).
 
     It holds only what the host itself establishes, and discloses no more than a failed test's
     notice (`_failed_test_notice`) does, and less: the case the run ended in with what the
-    contract evaluates it from (shown as that notice shows a case, at its first level), and the
-    run's exit status or the build-runtime library's reason. No test, predicate or value of the
+    contract evaluates it from (shown as that notice shows a case, at its first level; `None`
+    is a run every case of which wrote its final record, and `case_known` False a run whose
+    directory the host did not read, so the case is not known), and the run's exit status or
+    the build-runtime library's reason. No test, predicate or value of the
     contract is in it: the run ended before any was evaluated
     (`docs/design/three_phase_workflow.md` §Repair and routes). The run's own standard error is
     not in it: the certifying run is handed every base case, and what the candidate prints there
@@ -534,7 +536,10 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any,
     log. The whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
     and the reason, last, is cut to what they leave."""
     lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated."]
-    if case_id is None:
+    if not case_known:
+        lines.append("  the case it ended in is not known: the host did not read the run's "
+                     "directory")
+    elif case_id is None:
         lines.append("  every case the run was given wrote its final record before it ended")
     else:
         fields = _notice_case_fields(ir).get(case_id) or {"inputs": None}
@@ -15146,6 +15151,12 @@ class Conductor:
                 notice = _runtime_error_notice(
                     ir, ended["case_id"], return_code=ended.get("return_code"),
                     error=ended.get("error") or ended.get("not_run"))
+            elif str(res_run.get("error") or "").startswith(RUN_DIR_ENTRY_REFUSED):
+                # The directory holds an entry the host refuses to follow: nothing in it is
+                # read, the store included (a reader opens by path), so the case is not known.
+                notice = _runtime_error_notice(
+                    ir, None, case_known=False, return_code=res_run.get("return_code"),
+                    error=res_run.get("error"))
             else:
                 finished = set(capture_store.store(target.output_format).case_ids(
                     capture_store.snapshot_dir(run_tmp), capture_store.FINAL))

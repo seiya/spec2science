@@ -20640,6 +20640,54 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertEqual(wc.VALIDATE_EXECUTE_FAILURE_ROUTING["runtime_error"],
                              ("generate", "reuse"))
 
+    def test_execute_inproc_a_refused_run_directory_is_not_read_for_the_case(self) -> None:
+        """A run whose directory holds an entry the host refuses (`run_dir_entry_refused`) is
+        not read to find the case it ended in: a store's reader opens its files by path and
+        would follow the refused entry. The notice says the case is not known and carries the
+        refusal."""
+        import tempfile
+        from unittest import mock
+        build_runtime = _build_runtime()
+        refusal = (f"{wc.RUN_DIR_ENTRY_REFUSED}: /r/snapshots/final/a.json is neither a regular "
+                   "file nor a directory; a run leaves its outputs as regular files")
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            c = _TargetedConductor(repo_root=repo, orchestration_id="t",
+                             orchestration_agent_run_id="x", llm_config=_cfg("claude"), env={})
+            refs = wc.NodeRefs(target_id=_TARGET_ID,
+                node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
+                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1",
+                run_id="run_1", source_binary_id="bin_1")
+            (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
+            (repo / refs.ir_ref / "spec.ir.yaml").write_text(
+                "impl_defaults:\n  toolchain:\n    language: fortran\n    build_system: make\n"
+                "  target:\n    class: cpu\n", encoding="utf-8")
+            (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
+            real_store, reads = wc.capture_store.store, []
+
+            class _Store:
+                """The real store, recording every read of a case it is asked for."""
+
+                def __init__(self, fmt: str) -> None:
+                    self._module = real_store(fmt)
+
+                def __getattr__(self, name: str):
+                    if name in ("case_ids", "has_record", "read_record"):
+                        reads.append(name)
+                    return getattr(self._module, name)
+
+            with mock.patch.object(build_runtime, "tool_run_program",
+                                   lambda a: {"ok": False, "return_code": 0, "error": refusal}), \
+                    mock.patch.object(wc.capture_store, "store", _Store):
+                _record_build_site(c.repo_root, refs)
+                c._execute_inproc(refs, "child-1")
+            trial = json.loads((repo / refs.run_node_dir() / "trial_meta.json").read_text(
+                encoding="utf-8"))
+            self.assertEqual(trial["failure_excerpt"].splitlines()[1:], [
+                "  the case it ended in is not known: the host did not read the run's directory",
+                f"  {refusal}"])
+            self.assertEqual(reads, [])
+
 
 class ConductorLibraryImportTest(unittest.TestCase):
     """Issue #422 / #444: the conductor resolves the build-runtime library from the code
