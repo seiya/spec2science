@@ -960,7 +960,7 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(reservation["reserved_ir_id"], revision["ir_id"])
 
     @_starts_after("test_contract")
-    def test_a_revision_published_while_build_runs_is_adopted_before_pass(self) -> None:
+    def test_a_revision_published_before_build_starts_is_adopted_before_pass(self) -> None:
         """Row (k), mid-chain (round 1 T1): another run publishes a revision over this chain's
         contract after its source review passed, before its Build starts. Build and Validate
         run on the contract the review was keyed on; just before `pass` the chain adopts the
@@ -1124,11 +1124,12 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len([m for m in self._ir_metas().values() if m.get("revision_of")]), 1)
 
     @_starts_after("validate")
-    def test_a_prediction_change_reruns_validate_alone_and_a_new_case_its_review(self) -> None:
+    def test_a_prediction_reruns_validate_alone_and_a_new_case_keeps_the_binary(self) -> None:
         """Row (m) of issue #816 W-5b (C5 re-execution): a contract whose only change is a
         predicate of a test the source review does not key reuses the review and the build —
-        no binary is added — and Validate alone runs; a revision adding a case runs the review
-        and Validate again over the same binary."""
+        no binary is added — and Validate alone runs; a revision the (forced) review publishes
+        adding a case is run by Validate over the same binary (round 2 U9: the name said the
+        case re-ran the review, which `--rederive` forced here)."""
         contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
             encoding="utf-8"))
         (predicate,) = [p for p in contract["io_contract"]["predicates"]
@@ -1148,10 +1149,12 @@ class FakeLeafTests(unittest.TestCase):
                                       reviews={NODE_KEY: [_tested(_review_test())]})
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves, ["source_review.verify", "source_review.confirm"])
-        self.assertIn("review_strong_f", [c["case_id"] for c in self._revision()[0]["case"][
+        revision, meta = self._revision()
+        self.assertIn("review_strong_f", [c["case_id"] for c in revision["case"][
             "test_case_set"]])
         self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
         self.assertEqual(len(self._verdicts()), 3)
+        self.assertEqual(self._verdicts()[-1]["ir_hash"], meta["output_hash"])
 
     @_starts_after("source_review")
     def test_a_held_test_is_decided_on_the_new_finding_and_on_its_revision(self) -> None:
