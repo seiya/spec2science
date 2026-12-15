@@ -360,6 +360,14 @@ class CarriedSetTests(_Workspace):
             **_CONTRACT, "io_contract": {**_CONTRACT["io_contract"], "tests": [
                 _CONTRACT["io_contract"]["tests"][0]]}})
         self.assertIsNone(self.host._carried_tests(self.refs()))
+        # Nothing is carried, but the base still records the contract it replaces (stage D-2,
+        # DN: a new base records its predecessor): no `carried[]` and no seed.
+        self.assertEqual(self.host._carried_record(self.refs()),
+                         {"carried_from": f"workspace/ir/{_SAFE}/a_20261214_001"})
+        self.assertFalse((self.root / self.refs().ir_ref / self.host.CARRIED_TESTS_NAME).exists())
+
+    def test_the_node_s_first_contract_records_no_predecessor(self) -> None:
+        self.assertIsNone(self.host._carried_tests(self.refs()))
         self.assertEqual(self.host._carried_record(self.refs()), {})
 
 

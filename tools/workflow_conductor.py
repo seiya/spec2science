@@ -7352,8 +7352,9 @@ class Conductor:
         }
         if issue_severity is not None:
             meta["issue_severity"] = issue_severity
-        # What this base carried forward and from which contract (issue #816 W-5a): a record,
-        # and no member of any key.
+        # What this base carried forward and from which contract (issue #816 W-5a; the
+        # contract it replaces even when it carried nothing, stage D-2): a record, and no
+        # member of any key.
         meta.update(self._carried_record(refs))
         return json.dumps(meta, indent=2, ensure_ascii=False) + "\n"
 
@@ -10236,13 +10237,20 @@ class Conductor:
         finding: its `carry_id`, the test's id in the previous contract, the finding, its
         provenance and `correction`, with the author's answer for it from `carried.yaml`
         (`kept`, a test's id in this base, or `retired`) when it gave one. `_review_provenance`
-        reads a `kept` entry as a record of the test it names. Empty when the base carried
-        nothing."""
+        reads a `kept` entry as a record of the test it names.
+
+        A base that carried nothing still records `carried_from`, the contract it replaces
+        (`_previous_contract`), and no `carried[]` (DN: a new base records the revision it
+        carried requirements forward from, or the absence of one on first publication;
+        operator decision of 2026-12-16): `evidence_predecessors` reads a peer's evidence over
+        that contract as behind, not absent, whether or not the contract held a review test.
+        Empty on the node's first contract."""
         from tools.leaf_contract import FINDING_FIELDS
         from tools.workshop_tree import CARRIED_DOCUMENT_NAME
         carried = _read_yaml(self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME)
         if not isinstance(carried, dict):
-            return {}
+            previous = self._previous_contract(refs)
+            return {"carried_from": previous} if previous else {}
         answers = _read_yaml(self.repo_root / refs.ir_ref / CARRIED_DOCUMENT_NAME)
         answers = answers if isinstance(answers, dict) else {}
         record: list[dict[str, Any]] = []

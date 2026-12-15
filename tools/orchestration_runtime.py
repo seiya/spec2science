@@ -2898,11 +2898,12 @@ def evidence_predecessors(repo_root: Path,
                           ir_ref: str) -> list[tuple[str, dict[str, Any]]]:
     """The contracts whose evidence holds the cross-target agreement over `ir_ref` pending
     (issue #816 W-5b and stage D-2, DN C5 trial 8), nearest first, each as `(ir_ref, ir_meta)`:
-    its `additive_ancestors`, then the contract its base carried tests forward from
-    (`ir_meta.json#carried_from`, which a revision does not copy) and that contract's own
-    predecessors, transitively. A base re-derived while a peer published a regression over the
-    contract it replaces carries that contract forward, so a peer whose evidence is over it is
-    behind, not absent. The walk stops at a contract that is not `pass` or does not read."""
+    its `additive_ancestors`, then the contract its base replaced (`ir_meta.json#carried_from`,
+    recorded whether or not the base carried a test, and not copied by a revision) and that
+    contract's own predecessors, transitively. A base re-derived over the contract a peer last
+    ran (a regression the peer published over it included) replaces that contract, so a peer
+    whose evidence is over it is behind, not absent. The walk stops at a contract that is not
+    `pass` or does not read."""
     out: list[tuple[str, dict[str, Any]]] = []
     meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
     ref = ir_ref
@@ -3030,7 +3031,7 @@ def resolve_comparands(
     refused: the comparand resolver's Build `reason`, `compile_ir_mismatch`, or
     `no_eligible_run`. Such a B is in `pending` instead of `absent` (issue #816 W-5b) when
     `ir_ref`, the contract whose hash `ir_hash` is, was published over others or its base
-    carried tests forward from another (`evidence_predecessors`), and B holds a run, in any
+    replaced another (`evidence_predecessors`), and B holds a run, in any
     of its pipelines, that the clauses above but the binary's admit over one of theirs.
 
     Cycle-free by construction: B is selected up to BUILD, and whether B's own Validate is
@@ -3090,8 +3091,9 @@ def resolve_comparands(
             target_id=tid, pipeline_ref=str(build.pipeline_ref), run_id=run_id,
             run_dir=node_dir, output_format=other.output_format))
     # A target with no evidence over this contract that had it over a contract this one only
-    # adds review tests to (issue #816 W-5b, DN C5), or over one its base carried forward
-    # (stage D-2: a base re-derived over a peer's regression): its agreement is pending, not
+    # adds review tests to (issue #816 W-5b, DN C5), or over one its base replaced (stage
+    # D-2: a base re-derived over a peer's regression, or over any contract a peer ran): its
+    # agreement is pending, not
     # absent. Left absent, a node whose revision one target has run and another has not
     # reads as having no comparand, which is ready, and a consumer takes it as a dependency
     # before the other target's evidence is compared. A target that never ran the chain stays absent: a node

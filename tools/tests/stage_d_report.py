@@ -119,9 +119,12 @@ ROWS: list[tuple[str, str, list[str], str]] = [
     ("5.13", ("trial 8, both orders: the regression reaches the re-derived successor once and "
               "fails the defect; the comparison is pending until both targets have evidence on "
               "the successor (order 1: the peer's evidence is over the revision the re-derived "
-              "base carried from; order 2: over the base the revision extends), then agrees"),
+              "base carried from; order 2: over the base the revision extends), then agrees; "
+              "a base re-derived over a contract with no review test (a tests.md change, one "
+              "target run) records it as its predecessor, so the peer is pending there too"),
      [TT + "test_a_regression_published_before_a_rebase_reaches_the_successor_once",
-      TT + "test_a_regression_proposed_before_a_rebase_is_published_on_the_successor_once"],
+      TT + "test_a_regression_proposed_before_a_rebase_is_published_on_the_successor_once",
+      TT + "test_a_base_re_derived_over_a_contract_without_review_tests_holds_the_peer_pending"],
      ""),
     ("5.14", ("three targets: A/B disagree, neither ready, C absent; A/B agree, both ready, C "
               "absent and never started (C: a test-only copy of fortran_cpu)"),

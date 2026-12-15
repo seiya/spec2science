@@ -2530,6 +2530,45 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertEqual(self._readiness(target), (True, None))
 
+    def test_a_base_re_derived_over_a_contract_without_review_tests_holds_the_peer_pending(
+            self) -> None:
+        """C5 (stage D-2, DN: a new base records the revision it replaces): both targets agree
+        on the base B0, which holds no test of `origin: review`. The node's `tests.md` changes
+        and only `fortran_cpu` runs: it derives a new base B1 (its contract states one
+        tolerance otherwise), which carries nothing and still records B0 as its predecessor.
+        `fortran_cpu_netcdf`'s evidence is over B0 only, so the agreement is pending and
+        `fortran_cpu` is not ready alone; once `fortran_cpu_netcdf` runs B1 the two agree and
+        both are ready."""
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        (b0,) = self._ir_metas()
+        tests_md = self.project / "spec" / CORIOLIS / "tests.md"
+        tests_md.write_text(tests_md.read_text(encoding="utf-8")
+                            + "\nThe tolerances above are absolute.\n", encoding="utf-8")
+        loosened = {"replace": [["    value: 1.0e-12\n  - test_id: l0_pointwise_formula_pass",
+                                 "    value: 2.0e-12\n  - test_id: l0_pointwise_formula_pass"]]}
+        code, out = self._run("fortran_cpu", contracts={NODE_KEY: [loosened]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._leaves(out)[:2], ["test_contract.generate", "test_contract.verify"])
+        metas = self._ir_metas()
+        (b1,) = [i for i in metas if i != b0]
+        self.assertNotEqual(metas[b1]["output_hash"], metas[b0]["output_hash"])
+        self.assertEqual(metas[b1]["carried_from"], f"workspace/ir/{SAFE}/{b0}")
+        self.assertNotIn("carried", metas[b1])
+        self.assertFalse((self.project / "workspace" / "ir" / SAFE / b1
+                          / "carried_tests.yaml").exists())
+        self.assertIn("cross-target pending on fortran_cpu_netcdf", out)
+        ready, reason = self._readiness("fortran_cpu")
+        self.assertFalse(ready)
+        self.assertIn("cross_target_pending:fortran_cpu_netcdf", str(reason))
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        for target in ("fortran_cpu", "fortran_cpu_netcdf"):
+            with self.subTest(target=target):
+                self.assertEqual(self._readiness(target), (True, None))
+
     # --- issue #816 stage D-1: the two-target C4 routes ------------------------------------
 
     def _files(self, target: str, pattern: str) -> dict[Path, str]:
@@ -2925,7 +2964,9 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         code, out = self._run("fortran_cpu", versions=self._BUMP)
         self.assertEqual(code, 0, out[-8000:])
         (b1,) = [i for i in self._ir_metas() if i != b0]
-        self.assertNotIn("carried_from", self._ir_metas()[b1])
+        # B1 carries nothing (B0 holds no review test) and records B0 as its predecessor.
+        self.assertEqual(self._ir_metas()[b1]["carried_from"], f"workspace/ir/{SAFE}/{b0}")
+        self.assertNotIn("carried", self._ir_metas()[b1])
         done = fake_leaf.run(self.project, f"spec/{NetcdfTargetFakeLeafTests.NETCDF_HARNESS}",
                              "validate", "--target", "fortran_cpu_netcdf",
                              script={"versions": self._BUMP, "reuse_host_interpreter": True})
