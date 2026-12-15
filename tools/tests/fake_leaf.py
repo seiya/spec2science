@@ -51,8 +51,10 @@ decisions, one per disputed test in the order `disputes.json` lists them, or a t
 `supersede_before_pass` and `publish_before_claim` (issue #816 W-5b) map a node to what another
 run of it does over the contract this run stands on, once: just before the pre-pass asks, or
 just before this run's source review publishes its tests (`another_run` in `main` names the
-forms); `act_before_phase` maps a node to `[phase, what]`: the same, just before that phase
-starts. `driver_defect` (issue #816 stage D) puts a defect into the host's driver renderer:
+forms; a `supersede_before_pass` list acts once per pre-pass, its entries in order);
+`act_before_phase` maps a node to `[phase, what]`: the same, just before that phase
+starts. `die_before_phase` maps a node to a phase the driver dies just before (issue #816
+stage D-2). `driver_defect` (issue #816 stage D) puts a defect into the host's driver renderer:
 `text`, written before the first line holding `before` (at the end without it), in every
 driver rendered from an IR whose JSON holds `when` (every driver without it).
 `trace_runs` names a file that gets one JSON line per process the host starts through the
@@ -441,7 +443,11 @@ def main(argv: list[str]) -> int:
 
         def supersede_then_ask(self, refs, phases):  # type: ignore[no-untyped-def]
             entry = script["supersede_before_pass"].get(refs.node_key)
-            if entry and not current.get("superseded"):
+            if isinstance(entry, list):
+                # One entry per pre-pass, in order (issue #816 stage D-2, C5 trial 2).
+                if entry:
+                    another_run(self, refs, entry.pop(0))
+            elif entry and not current.get("superseded"):
                 current["superseded"] = True
                 another_run(self, refs, entry)
             return superseded(self, refs, phases)
@@ -460,6 +466,18 @@ def main(argv: list[str]) -> int:
             return run_phase(self, refs, phase, *a, **kw)
 
         wc.Conductor.run_phase = act_then_run  # type: ignore[method-assign]
+    if script.get("die_before_phase"):
+        # The driver dies just before a phase of a scripted node starts, as a stopped run does
+        # (issue #816 stage D-2, C5 trial 4: a target stopped after its source review).
+        run_before_death = wc.Conductor.run_phase
+
+        def die_then_run(self, refs, phase, *a, **kw):  # type: ignore[no-untyped-def]
+            if script["die_before_phase"].get(refs.node_key) == phase:
+                print("[fake leaf] driver dies before", phase, flush=True)
+                os._exit(17)
+            return run_before_death(self, refs, phase, *a, **kw)
+
+        wc.Conductor.run_phase = die_then_run  # type: ignore[method-assign]
     if script.get("publish_before_claim"):
         # Just before this run's source review publishes its tests (before the publication takes
         # the compile claim), another run of a scripted node acts on the contract the review
