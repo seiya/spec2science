@@ -1,0 +1,133 @@
+"""The per-observation report of issue #816 stage D: every host row of the design note's C4,
+C5 and C1 observations (`docs/design/three_phase_workflow.md` §Decision Criteria), the rows of
+this suite that observe it, and their status.
+
+    python3 -m tools.tests.stage_d_report [-n N]
+
+runs the named rows (`pytest --junitxml`) and prints one line per observation: `pass`, `fail`
+(an expected failure is a known gap, and is reported as one), `not yet observed (D-2)`, or `out
+of scope` with the decision that put it there. A row the junit file does not hold is `missing`.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+FL = "tools/tests/test_fake_leaf.py::FakeLeafTests::"
+TT = "tools/tests/test_fake_leaf.py::TwoTargetFakeLeafTests::"
+FLD = "tools/tests/test_fake_leaf_dependency.py::ConsumerFakeLeafTests::"
+BW = "tools/tests/test_bwrap_simulation.py::"
+D2 = "not yet observed (D-2)"
+
+#: (row, observation, node ids, status when no node id observes it).
+ROWS: list[tuple[str, str, list[str], str]] = [
+    ("4.1", "implementation defect repaired by Generate",
+     [FL + "test_a_resume_after_a_failed_run_repairs_the_same_parent",
+      FL + "test_a_source_failing_a_review_s_test_is_repaired_under_the_same_revision"], ""),
+    ("4.2", "review test stays eligible through repair",
+     [FL + "test_a_source_failing_a_review_s_test_is_repaired_under_the_same_revision"], ""),
+    ("4.3", "peer verdict not made pending by a repair",
+     [TT + "test_a_repair_on_one_target_leaves_the_peer_s_verdict_standing"], ""),
+    ("4.4", "sign-reversal dispute, corrected predicate replayed",
+     [FL + "test_a_review_s_test_decided_a_translation_error_is_corrected",
+      FL + "test_a_carried_test_that_accepts_the_predicted_error_is_rewritten"], ""),
+    ("4.5", "link failure -> Generate",
+     [FL + "test_a_candidate_that_does_not_link_is_repaired_by_generate"], ""),
+    ("4.6", "crash -> Generate (route; the crash diagnostic is a known gap)",
+     [FL + "test_a_candidate_that_crashes_is_regenerated_in_the_run",
+      FL + "test_a_crashed_candidate_s_repair_is_told_the_crash"], ""),
+    ("4.7", "faulty call sequence -> test contract on 2nd failure",
+     [FL + "test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure"], ""),
+    ("4.8", "unavailable site: environment route, resume",
+     [FL + "test_an_unavailable_execution_site_stops_without_a_leaf_and_resumes"], ""),
+    ("4.9", "source-only blocking finding until repaired",
+     [FL + "test_a_minor_finding_repairs_the_source_and_a_major_stops_until_resume",
+      FL + "test_a_finding_about_an_earlier_run_s_source_reaches_the_producer",
+      FL + "test_a_held_test_is_decided_on_the_new_finding_and_on_its_revision"], ""),
+    ("4.10", "renderer defect: post-build stop, 0 Generate (driver compile: W-4a Q7)",
+     [FL + "test_a_renderer_defect_stops_without_a_generate_retry"], ""),
+    ("4.11", "interrupt and resume repairs each finding once",
+     [FL + "test_a_resume_after_a_failed_run_repairs_the_same_parent",
+      FL + "test_a_resume_after_a_failed_review_repairs_each_finding_once"], ""),
+    ("4.12", "peer's correction clears a target at its budget",
+     [TT + "test_a_peer_s_correction_clears_a_target_stopped_at_its_budget",
+      TT + "test_a_target_still_failing_the_corrected_contract_is_routed_on_its_run"], ""),
+    ("5.1", "dependency model change re-measures consumer",
+     [FLD + "test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it",
+      FL + "test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it"], ""),
+    ("5.2", "dependency case withholds consumer readiness",
+     [FLD + "test_a_case_added_to_the_dependency_withholds_the_consumer_until_it_passes"], ""),
+    ("5.3", "concurrent additions both kept (in-process hook, W-5 plan)",
+     [FL + "test_two_publications_from_one_base_keep_both_tests",
+      FL + "test_a_review_whose_tests_another_run_published_stands_on_that_revision"], ""),
+    ("5.4", "changed predicate / new case executed",
+     [FL + "test_a_prediction_reruns_validate_alone_and_a_new_case_keeps_the_binary"], ""),
+    ("5.5", "agreement pending while a peer lacks evidence",
+     [TT + "test_a_target_with_evidence_only_on_the_earlier_revision_holds_agreement"], ""),
+    *[(row, what, [], D2) for row, what in (
+        ("5.6", "trial 1: case removed reopens review"),
+        ("5.7", "trial 2: peer review adds a case"),
+        ("5.8", "trial 3: spec change, same bytes"),
+        ("5.9", "trial 4: R1 -> R3 full review"),
+        ("5.11", "trial 6: signature change, ported test"),
+        ("5.12", "trial 7: dependency adds an operation"),
+        ("5.13", "trial 8: rebase with transformation bump"),
+        ("5.14", "three targets"),
+        ("5.15", "dense_solve_lu library rows"),
+        ("5.16", "profile parameter constraint"),
+        ("5.17", "Coriolis consumer on two targets"))],
+    ("5.10", "trial 5: static-checker-rule-only change", [],
+     "out of scope (issue #816 W-6 Q4)"),
+    ("1.1", "judging-only values absent from driver and run",
+     [FL + "test_a_judging_value_reaches_no_run_and_the_host_evaluates_it",
+      "tools/tests/test_build_tree.py::RotatingConsumerJudgingValuesTest"], ""),
+    ("1.2", "generator shell: self-test, checker, probes",
+     [BW + "WorkshopLeafCliTests::test_m8_the_shell_reaches_the_tree_and_nothing_else",
+      BW + "CodexWorkshopLeafCliTests::test_mx3_the_shell_writes_the_tree_and_reaches_nothing_else"],
+     ""),
+]
+
+
+def _results(junit: Path) -> dict[str, str]:
+    """`<file>::<class>::<name>` -> pass / fail / skip / xfail, from a junit file."""
+    out: dict[str, str] = {}
+    for case in ET.parse(junit).iter("testcase"):
+        module, _, cls = case.get("classname", "").rpartition(".")
+        key = f"{module.replace('.', '/')}.py::{cls}::{case.get('name')}"
+        kinds = {child.tag: child.get("type", "") for child in case}
+        out[key] = ("fail" if {"failure", "error"} & set(kinds) else
+                    "xfail" if kinds.get("skipped") == "pytest.xfail" else
+                    "skip" if "skipped" in kinds else "pass")
+    return out
+
+
+def _status(ids: list[str], results: dict[str, str]) -> str:
+    per_id = [[s for k, s in results.items() if k == i or k.startswith(i + "::")] for i in ids]
+    if not all(per_id):
+        return "missing: " + ", ".join(i.rsplit("::", 1)[-1] for i, f in zip(ids, per_id)
+                                       if not f)
+    found = [s for f in per_id for s in f]
+    if "fail" in found or "skip" in found:
+        return "fail" if "fail" in found else "skip"
+    return "fail (known gap)" if "xfail" in found else "pass"
+
+
+def main(argv: list[str]) -> int:
+    ids = sorted({i for _, _, nodes, _ in ROWS for i in nodes})
+    with tempfile.TemporaryDirectory() as tmp:
+        junit = Path(tmp) / "junit.xml"
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:randomly",
+                        f"--junitxml={junit}", *argv, *ids], check=False)
+        results = _results(junit)
+    print(f"\n{'row':<5} {'status':<34} observation")
+    for row, what, nodes, fixed in ROWS:
+        print(f"{row:<5} {(_status(nodes, results) if nodes else fixed):<34} {what}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
