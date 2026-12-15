@@ -1750,43 +1750,58 @@ class FakeLeafTests(unittest.TestCase):
         return self._run("validate", "--mode", "prod", bundles={NODE_KEY: ["bundle_crash.json"]})
 
     @_starts_after("test_contract")
-    def test_a_candidate_that_crashes_is_regenerated_in_the_run(self) -> None:
+    def test_a_candidate_that_crashes_is_repaired_in_the_run(self) -> None:
         """C4 (4.6): the first, cold candidate crashes on a valid case; the run, with no
-        verdict, goes back to Generate in the same run, and the regenerated source passes. Its
-        launch discloses nothing of the contract the first launch did not: the two prompts are
-        the same text."""
+        verdict, goes back to Generate in the same run as a warm repair of the producer's
+        session (`runtime_error` -> reuse), and the repaired source passes."""
         code, leaves, out = self._crash_run()
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves.count("generate.generate"), 2)
         self.assertIn("validate.execute fail", out)
-        crashed, regenerated = self._sources()
+        crashed, repaired = self._sources()
         (verdict,) = self._verdicts()
         self.assertEqual(verdict["self_verdict"], "pass")
         trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
-        self.assertEqual([t["source"] for t in trial], [regenerated["output_hash"]])
+        self.assertEqual([(t["source"], t["status"]) for t in trial],
+                         [(crashed["output_hash"], "fail"), (repaired["output_hash"], "pass")])
+        self.assertEqual(trial[0]["failure_category"], "runtime_error")
         first, second = self._generate_requests()
-        self.assertNotIn("repair_findings", second)
-        self.assertEqual(*(r["launch_prompt_full"].replace(r["agent_run_id"], "<arid>")
-                           for r in (first, second)))
+        self.assertEqual(second["repair_strategy"], "reuse")
+        self.assertEqual(second["repair_target_agent_run_id"], first["agent_run_id"])
 
-    @unittest.expectedFailure
     @_starts_after("test_contract")
     def test_a_crashed_candidate_s_repair_is_told_the_crash(self) -> None:
-        """C4 (4.6), the design note's §Repair and routes: the repair of a crash is told it,
-        with no more of the contract than a test finding discloses (the failed case's inputs and
-        no test or predicate of the contract). NOT IMPLEMENTED: a run that wrote no verdict is a
-        cold restart (`validate_execute_fail`), whose launch carries no findings."""
+        """C4 (4.6), the design note's §Repair and routes: the repair of a crash is told it —
+        the case the run ended in with its inputs as a failed test's notice shows a case, that
+        no predicate was evaluated, the exit and the run's own last lines of standard error —
+        and no more of the contract than a test finding discloses: no test, no predicate, no
+        threshold (`_runtime_error_notice`; its disclosure control is
+        `test_workflow_conductor.RuntimeErrorNoticeTests`)."""
         code, _, out = self._crash_run()
         self.assertEqual(code, 0, out[-8000:])
         _, repair = self._generate_requests()
-        notice = repair.get("repair_findings") or ""
-        self.assertIn("error stop", notice)
+        notice = repair["repair_findings"]
+        (trial, _) = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual(notice, trial["failure_excerpt"])
+        self.assertTrue(notice.startswith(
+            "[execute fail: runtime_error] the run ended before any predicate could be "
+            "evaluated.\n"), notice)
+        # The model stops (`error stop 3`) on the first case it is given that it does not
+        # refuse: the run is given the cases in id order, and it refuses `derived_ncomp1`.
+        self.assertIn('  it ended in case l0_general_f: inputs {"f_0": 0.0001, ', notice)
+        self.assertIn("  exit status 3\n", notice)
+        self.assertIn("    ERROR STOP 3\n", notice)
         contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
             encoding="utf-8"))
         for test in contract["io_contract"]["tests"]:
             self.assertNotIn(test["test_id"], notice)
         for predicate in contract["io_contract"]["predicates"]:
             self.assertNotIn(predicate["expr"], notice)
+            self.assertNotIn(predicate["quantity"], notice)
+        # Another case is not shown.
+        for case in contract["case"]["test_case_set"]:
+            if case["case_id"] != "l0_general_f":
+                self.assertNotIn(f"case {case['case_id']}:", notice)
 
     @_starts_after("source_review")
     def test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure(

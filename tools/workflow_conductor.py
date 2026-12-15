@@ -496,6 +496,66 @@ def _review_inputs_digest(inputs: Mapping[str, Any]) -> str:
         rest, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def _notice_case_fields(ir: Any) -> dict[Any, dict[str, Any]]:
+    """What each case of the contract is evaluated from, by case id (round 2 V7 of issue #816
+    W-4a): its `inputs`, and its `initial_state`, `restart` and `derived` where the contract
+    gives them. A notice that names a case shows these and nothing else of it."""
+    case = ir.get("case") if isinstance(ir, dict) else None
+    case_set = case.get("test_case_set") if isinstance(case, dict) else None
+    return {c.get("case_id"): {k: c[k] for k in _NOTICE_CASE_FIELDS if k in c} for c in (
+        case_set if isinstance(case_set, list) else []) if isinstance(c, dict)}
+
+
+def _notice_bounded(value: Any, limit: int) -> str:
+    """`value` as JSON, cut to `limit` characters with the length it had."""
+    shown = json.dumps(value, sort_keys=True)
+    if len(shown) <= limit:
+        return shown
+    return (shown[:limit] + " ..." if limit else "...") + f" [cut, {len(shown)} characters]"
+
+
+#: Marker of the notice of a run that ended before any predicate could be evaluated.
+_RUNTIME_ERROR_MARKER = "[execute fail: runtime_error]"
+
+
+def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, error: Any,
+                          stderr: str) -> str:
+    """The `[execute fail: runtime_error]` notice of a run that did not exit 0, which a
+    Generate repair is handed (`failure_excerpt`, the route of `runtime_error`).
+
+    It discloses no more than a failed test's notice (`_failed_test_notice`) does, and less:
+    the case the run ended in with what the contract evaluates it from (shown as that notice
+    shows a case, at its first level), the run's exit status or the library's reason, and the
+    first and last lines of the run's own standard error. No test, predicate or value of the contract
+    is in it: the run ended before any was evaluated (`docs/design/three_phase_workflow.md`
+    §Repair and routes). Each part is bounded, so the whole is under
+    `_EXECUTE_EXCERPT_MAX_CHARS`."""
+    lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated."]
+    if case_id is None:
+        lines.append("  every case the run was given wrote its final record before it ended")
+    else:
+        fields = _notice_case_fields(ir).get(case_id) or {"inputs": None}
+        inputs_max = _NOTICE_CASE_LEVELS[0][0]
+        lines.append(f"  it ended in case {case_id}: " + "; ".join(
+            f"{k} {_notice_bounded(v, inputs_max)}" for k, v in fields.items()))
+    status = f"exit status {return_code}"
+    if isinstance(return_code, int) and return_code < 0:
+        try:
+            status += f" (signal {signal.Signals(-return_code).name})"
+        except ValueError:
+            pass
+    lines.append(f"  {error}" if error else f"  {status}")
+    # Its first and last lines, as a failed shape's (`_stderr_head_and_tail`): a runtime's
+    # stop message is at the top, and its backtrace below it can fill a tail.
+    err = _stderr_head_and_tail(stderr)
+    shown = err["stderr_head"].splitlines() + (
+        ["..."] + err["stderr_tail"].splitlines() if err["stderr_tail"] else [])
+    if any(line.strip() for line in shown):
+        lines.append("  its standard error, first and last lines:")
+        lines.extend(f"    {line}" for line in shown)
+    return "\n".join(lines)
+
+
 def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     """The `[execute fail: verdict]` notice of a `self_verdict=fail` run, which the host builds
     from the contract and the verdict and a Generate repair is handed (issue #816 W-4a).
@@ -517,12 +577,7 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     tests = io.get("tests") if isinstance(io, dict) else None
     clause_of = {t.get("test_id"): t.get("clause") for t in (tests if isinstance(tests, list)
                                                             else []) if isinstance(t, dict)}
-    case = ir.get("case") if isinstance(ir, dict) else None
-    case_set = case.get("test_case_set") if isinstance(case, dict) else None
-    # What a case is evaluated from (round 2 V7): its `inputs`, and its `initial_state`,
-    # `restart` and `derived` where the contract gives them.
-    case_of = {c.get("case_id"): {k: c[k] for k in _NOTICE_CASE_FIELDS if k in c} for c in (
-        case_set if isinstance(case_set, list) else []) if isinstance(c, dict)}
+    case_of = _notice_case_fields(ir)
     # The contract's predicate a verdict record evaluated: its `bind` (what the names in `expr`
     # measure) and its right-hand side, which an evaluation error's record does not carry.
     contract_predicates = io.get("predicates") if isinstance(io, dict) else None
@@ -573,11 +628,7 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
                     (f"    {predicate}; {actual}", defined.get("bind")))
         failed_tests.append((test_line, list(failed.items())))
 
-    def bounded(value: Any, limit: int) -> str:
-        shown = json.dumps(value, sort_keys=True)
-        if len(shown) <= limit:
-            return shown
-        return (shown[:limit] + " ..." if limit else "...") + f" [cut, {len(shown)} characters]"
+    bounded = _notice_bounded
 
     def render(inputs_max: int, predicates_max: int, cases_max: int | None = None,
                detailed: int | None = None, tests_max: int | None = None) -> str:
@@ -680,10 +731,14 @@ def _cross_target_disagreement_report(cross: Mapping[str, Any]) -> list[str]:
 # defect is in the generated runner/model code, not in a physics predicate (the class the deleted
 # judge table, issue #455, used to send to ("generate", "reuse")). It is routed warm (reuse) with the gate's own violation text threaded through as repair findings
 # (trial_meta.json#failure_excerpt), instead of a blind cold restart that discards the reason
-# the run failed. `_execute_inproc` records the category; an execute failure with NO trial_meta
-# (a runner runtime error, whose cause is in stderr rather than a gate report) keeps the cold
-# restart. The C2 counter / TestContract-reopen backstop runs first and is unaffected.
+# the run failed. `_execute_inproc` records the category. `runtime_error` is a run that did not
+# exit 0 (a crash, a stop, a timeout): its excerpt is the host's notice of the case it ended in
+# and its exit (`_runtime_error_notice`), and it is repaired warm as a failed test is (issue
+# #816 stage D-1; the design note's §Repair and routes). An execute failure with NO category
+# keeps the cold restart. The C2 counter / TestContract-reopen backstop runs first and is
+# unaffected.
 VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
+    "runtime_error": ("generate", "reuse"),
     "post_execute_violation": ("generate", "reuse"),
     "snapshot_deliverable_gap": ("generate", "reuse"),
     "quality_check_mismatch": ("generate", "reuse"),
@@ -14539,9 +14594,9 @@ class Conductor:
         #     classify_failure routes on `verdict.json#failure_class` — a stale verdict would
         #     misroute a runner failure as a predicate failure (escalate/dev fail_closed instead
         #     of the Generate/C2 path).
-        #   - trial_meta.json: the runner runtime-error branch returns WITHOUT authoring one, and
-        #     classify_failure reads `trial_meta.json#failure_category` (B1) — a stale trial_meta
-        #     would misroute a runtime error as a warm, findings-carrying structural repair.
+        #   - trial_meta.json: classify_failure reads `trial_meta.json#failure_category` (B1)
+        #     and its excerpt becomes the repair's findings — a stale copy would route this
+        #     attempt, and tell its repair, by an earlier attempt's failure.
         # run_id rotation (_ensure_fresh_producer_id) already gives each attempt a fresh dir,
         # making this a no-op in practice; enforcing it here removes the reliance on that
         # external invariant for two correctness-critical routing decisions.
@@ -15081,11 +15136,39 @@ class Conductor:
                          "command_log_ref": self._rel(cmd_log)}
         if not res_run.get("ok") or res_qc is None:
             # Runtime error is a CONTENT failure (buggy generated code): rc 0 so run_phase
-            # routes it via the validate tables / diagnostician, not transport fail_closed.
-            # No trial_meta is written, so determine_substep_status fails this substep.
-            # The library's own reason (a timeout) goes with it, into the operator's log only:
-            # the Generate restart this routes to reads no findings.
+            # routes it via the validate tables, not transport fail_closed. Its trial_meta
+            # (`status: fail`, `runtime_error`) fails the substep, and its excerpt, the host's
+            # notice of the case the run ended in and of its exit (`_runtime_error_notice`), is
+            # what the warm Generate repair is told. The case: a continuation's that failed, or
+            # the first of the run's cases that wrote no final record (the run ends in it).
             why = f" ({res_run['error']})" if res_run.get("error") else ""
+            ended = restart_failed.get("run") or restart_failed.get("qc_run")
+            if ended is not None:
+                notice = _runtime_error_notice(
+                    ir, ended["case_id"], return_code=ended.get("return_code"),
+                    error=ended.get("error") or ended.get("not_run"),
+                    stderr="\n".join(ended.get(k) or "" for k in ("stderr_head", "stderr_tail")))
+            else:
+                finished = set(capture_store.store(target.output_format).case_ids(
+                    capture_store.snapshot_dir(run_tmp), capture_store.FINAL))
+                notice = _runtime_error_notice(
+                    ir, next((c for c in base_ids if c not in finished), None),
+                    return_code=res_run.get("return_code"), error=res_run.get("error"),
+                    stderr=res_run.get("stderr") or "")
+            node_dir.mkdir(parents=True, exist_ok=True)
+            (node_dir / "trial_meta.json").write_text(json.dumps({
+                "run_id": refs.run_id,
+                "node_key": refs.node_key,
+                "pipeline_id": refs.pipeline_id,
+                "ir_ref": refs.ir_ref,
+                "source_source_id": refs.source_id,
+                "source_binary_id": refs.source_binary_id,
+                **self._run_identity(refs),
+                "process_trace_ref": self._rel(cmd_log),
+                "status": "fail",
+                "failure_category": "runtime_error",
+                "failure_excerpt": notice,
+            }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             return {"returncode": 0, "stdout": stdout,
                     "stderr": stderr + f"\n[run_program failed: runtime_error]{why}"}
 
@@ -15354,9 +15437,8 @@ class Conductor:
             # category selects a route out of VALIDATE_EXECUTE_FAILURE_ROUTING (or, for the
             # terminal categories, a fail_closed) and the (bounded) excerpt becomes the repair
             # leaf's findings, so the violation text that failed the run is what the leaf gets to
-            # fix. The runner runtime-error branch above returns BEFORE any trial_meta is written
-            # — a MISSING trial_meta is therefore the on-disk discriminator for that
-            # (cold-restart) kind.
+            # fix. The runner runtime-error branch above wrote its own (`runtime_error`) and
+            # returned.
             #
             # PRECEDENCE IS ROUTING-LOAD-BEARING at the top and report-quality only below it. The
             # two leading branches read the post_execute validator's DEDICATED EXIT CODES, which
@@ -17946,9 +18028,10 @@ class Conductor:
                 # B1: below the C2 threshold, split the no-verdict failure by the category
                 # _execute_inproc recorded in trial_meta.json. A recognized structural category
                 # is a code defect the failing gate DESCRIBED, so repair it warm (reuse) with
-                # that description threaded through as findings (_read_repair_findings). A
-                # runner runtime error writes no trial_meta, and an unknown category is not
-                # understood well enough to guide a repair — both keep the cold restart.
+                # that description threaded through as findings (_read_repair_findings); a
+                # runner runtime error (`runtime_error`) is repaired so with the host's notice of
+                # the case it ended in. No trial_meta, or an unknown category, is not understood
+                # well enough to guide a repair — both keep the cold restart.
                 # (`trial` / `category` were read above the C2 counter, which the terminal
                 # categories have to precede.)
                 route = VALIDATE_EXECUTE_FAILURE_ROUTING.get(str(category or ""))
@@ -18025,7 +18108,7 @@ class Conductor:
             # repair, as a gate retry is (issue #816 W-4a, rounds 1 U3 and 2 V3): the new
             # source names the revoked one's parent, so a resume neither adds to the chain nor
             # resets it. The resolver reads the parent off the revoked source's meta, and a
-            # revocation that recorded no findings (a runtime error's) seeds it too.
+            # revocation that recorded no findings seeds it too.
             parent = cert.get("revocation_repair_of") if phase == "generate" else None
             if not (cert.get("revoked") and (findings.strip() or isinstance(parent, dict))):
                 continue

@@ -2515,6 +2515,84 @@ class FailedTestNoticeTest(unittest.TestCase):
                     self.assertIn('{"field": [50000.0, ', notice)
 
 
+class RuntimeErrorNoticeTests(unittest.TestCase):
+    """`_runtime_error_notice` (issue #816 stage D-1, C4 row 4.6): what the repair of a run that
+    did not exit 0 is told, and that it discloses no more of the contract than a failed test's
+    notice — here, nothing of a test or a predicate."""
+
+    #: Each predicate's threshold, `expr` and `bind` are spelled so that no case field holds
+    #: them.
+    IR: ClassVar[dict] = {
+        "case": {"test_case_set": [
+            {"case_id": "a", "inputs": {"n": 3}, "initial_state": {"h": "1 + x"},
+             "derived": {"ia": "inputs.n"}},
+            {"case_id": "b", "inputs": {"n": 4}}]},
+        "io_contract": {
+            "tests": [{"test_id": "t_conservation", "clause": "spec §3"}],
+            "predicates": [{"test_id": "t_conservation", "quantity": "mass_drift",
+                            "expr": "abs(total_mass - m0)", "op": "le", "value": 7.25e-11,
+                            "bind": {"total_mass": "sum(final.h)"}}]}}
+
+    @classmethod
+    def _leaked(cls, notice: str) -> list[str]:
+        """What of the contract's tests and predicates `notice` shows."""
+        io = cls.IR["io_contract"]
+        shown = [t["test_id"] for t in io["tests"] if t["test_id"] in notice]
+        for p in io["predicates"]:
+            shown += [v for v in (p["quantity"], p["expr"], json.dumps(p["value"]),
+                                  *p["bind"].values()) if v in notice]
+        return shown
+
+    def test_the_case_the_run_ended_in_its_exit_and_its_standard_error(self) -> None:
+        notice = wc._runtime_error_notice(
+            self.IR, "a", return_code=-11, error=None,
+            stderr="Program received signal SIGSEGV: Segmentation fault\n#0 0x1 in ???\n")
+        self.assertEqual(notice.splitlines(), [
+            "[execute fail: runtime_error] the run ended before any predicate could be "
+            "evaluated.",
+            ('  it ended in case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; '
+             'derived {"ia": "inputs.n"}'),
+            "  exit status -11 (signal SIGSEGV)",
+            "  its standard error, first and last lines:",
+            "    Program received signal SIGSEGV: Segmentation fault",
+            "    #0 0x1 in ???"])
+        # The library's reason replaces the exit status, and a run whose every case wrote its
+        # final record names none.
+        self.assertEqual(wc._runtime_error_notice(
+            self.IR, None, return_code=None, error="timeout: exceeded 3600 sec",
+            stderr="").splitlines()[1:], [
+                "  every case the run was given wrote its final record before it ended",
+                "  timeout: exceeded 3600 sec"])
+
+    def test_it_discloses_no_test_and_no_predicate_and_the_control_does(self) -> None:
+        """The disclosure check, and its negative control: the same check over the failed-test
+        notice of the same contract finds the predicate it shows, threshold included — so a
+        threshold leaked into the runtime notice would be found."""
+        notice = wc._runtime_error_notice(self.IR, "a", return_code=3, error=None,
+                                          stderr="ERROR STOP 3\n")
+        self.assertEqual(self._leaked(notice), [])
+        self.assertNotIn("case b", notice)
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            {"test_id": "t_conservation", "status": "fail", "basis": {"predicates": [
+                {"quantity": "mass_drift", "expr": "abs(total_mass - m0)", "op": "le",
+                 "satisfied": False, "evaluated": [{"case": "a", "value": 1e-3,
+                                                    "satisfied": False}]}]}}]}
+        control = self._leaked(wc._failed_test_notice(self.IR, doc))
+        self.assertIn(json.dumps(7.25e-11), control)
+        self.assertIn("t_conservation", control)
+
+    def test_it_is_bounded_whatever_the_case_and_the_standard_error_hold(self) -> None:
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"field": [0.5] * 50000},
+                                          "initial_state": {"h": "x" * 9000},
+                                          "restart": {"step": 2, "pad": "y" * 9000},
+                                          "derived": {"d": "z" * 9000}}]}}
+        stderr = "\n".join(f"line {i} " + "e" * 500 for i in range(400))
+        notice = wc._runtime_error_notice(ir, "a", return_code=2, error=None, stderr=stderr)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        self.assertIn("    line 0 ", notice)
+        self.assertIn("    line 399 ", notice)
+
+
 class SeedRepairsFromRevocationsTest(unittest.TestCase):
     """`_seed_repairs_from_revocations` is the whole of what a resume carries forward about a
     prior run's rejection — the `resume_directive` it replaced is gone. If it seeds nothing,
@@ -20479,9 +20557,9 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertIn("io_contract.tests missing/empty", report)
 
     def test_execute_inproc_clears_stale_trial_meta(self) -> None:
-        # The runtime-error discriminator ("no trial_meta") must not depend on the external
-        # run-id rotation invariant: a stale trial_meta in the run node dir is cleared up front,
-        # so a runner runtime error cannot be misrouted as a warm structural repair.
+        # The routing record must not depend on the external run-id rotation invariant: a stale
+        # trial_meta in the run node dir is cleared up front, so a runner runtime error records
+        # its own category and notice, never an earlier attempt's.
         import tempfile
         from unittest import mock
         build_runtime = _build_runtime()
@@ -20505,11 +20583,13 @@ class DeterministicBuildTest(unittest.TestCase):
                                    lambda a: {"ok": False, "stderr": "SIGFPE"}):
                 _record_build_site(c.repo_root, refs)
                 c._execute_inproc(refs, "child-1")
-            self.assertFalse((node_dir / "trial_meta.json").exists())
+            trial = json.loads((node_dir / "trial_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(trial["failure_category"], "runtime_error")
+            self.assertNotIn("stale", trial["failure_excerpt"])
 
-    def test_execute_inproc_runtime_error_writes_no_trial_meta(self) -> None:
-        # The on-disk discriminator for the two no-verdict kinds: a runner runtime error returns
-        # before any trial_meta is authored, so classify_failure keeps its cold restart.
+    def test_execute_inproc_runtime_error_records_its_notice(self) -> None:
+        # A runner runtime error records `runtime_error` with the host's notice, which the warm
+        # Generate repair of `VALIDATE_EXECUTE_FAILURE_ROUTING` is told (issue #816 stage D-1).
         import tempfile
         from unittest import mock
         build_runtime = _build_runtime()
@@ -20533,7 +20613,14 @@ class DeterministicBuildTest(unittest.TestCase):
                 _record_build_site(c.repo_root, refs)
                 out = c._execute_inproc(refs, "child-1")
             self.assertEqual(out["returncode"], 0)
-            self.assertFalse((repo / refs.run_node_dir() / "trial_meta.json").exists())
+            trial = json.loads((repo / refs.run_node_dir() / "trial_meta.json").read_text(
+                encoding="utf-8"))
+            self.assertEqual((trial["status"], trial["failure_category"]),
+                             ("fail", "runtime_error"))
+            self.assertTrue(trial["failure_excerpt"].startswith(wc._RUNTIME_ERROR_MARKER))
+            self.assertIn("    SIGFPE", trial["failure_excerpt"])
+            self.assertEqual(wc.VALIDATE_EXECUTE_FAILURE_ROUTING["runtime_error"],
+                             ("generate", "reuse"))
 
 
 class ConductorLibraryImportTest(unittest.TestCase):
