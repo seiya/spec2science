@@ -25725,6 +25725,17 @@ class CrossTargetAgreementTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("re-run with `--with-deps` to certify the dependency closure", str(reason))
         self.assertIn("a cross-target disagreement is not resolved by re-running", str(reason))
+        # a pending agreement waits on the named target: a `--with-deps` run on this target
+        # revisits the dependency and finds it pending again (round 2 U5)
+        with mock.patch.object(ort, "_stale_dependency_details", return_value=[
+                f"{self.NODE} validate: cross_target_pending:t9,t10"]):
+            ok, reason = ort._dependency_ready(self.repo, "orch_c", step="validate")
+        self.assertFalse(ok)
+        self.assertIn("a pending cross-target agreement waits on the targets it names: run "
+                      "the dependency's Validate on each of them (`--target <target_id>`)",
+                      str(reason))
+        self.assertNotIn("--with-deps", str(reason))
+        self.assertNotIn("not resolved by re-running", str(reason))
 
     def test_the_completion_vouch_refuses_a_disagreeing_node(self) -> None:
         self._preflight(self.repo, oid="orch_a")

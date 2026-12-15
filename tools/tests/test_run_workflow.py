@@ -6273,6 +6273,25 @@ class DependencyClosureTests(unittest.TestCase):
             begin = [e for e in events if e.get("event") == "dependency_node_begin"][0]
             self.assertEqual(begin["failed_stage"], "interface_ref")
 
+    def test_a_pending_dependency_is_told_to_run_the_other_target(self) -> None:
+        """Round 2 U5: a dependency that ran and passed but whose cross-target agreement is
+        pending is not ready until another target runs its contract; the detail says that,
+        not the usual causes of a run that left no readiness."""
+        after = {"failed_stage": "aggregate_verdict",
+                 "detail": "component/x@0.1.0 validate: cross_target_pending:t9"}
+        detail = run_workflow._not_ready_after_run_detail(
+            "component/x@0.1.0", ("pipeline_ref", "aggregate_verdict"), after)
+        self.assertEqual(
+            detail, "component/x@0.1.0 ran (exit 0) but is not ready "
+            "(pipeline_ref/aggregate_verdict): its cross-target agreement is pending; run its "
+            "Validate on each target the detail names (`--target <target_id>`), "
+            "docs/RUNBOOK.md §3-0. stage aggregate_verdict: component/x@0.1.0 validate: "
+            "cross_target_pending:t9")
+        self.assertNotIn("common causes", detail)
+        stale = run_workflow._not_ready_after_run_detail(
+            "component/x@0.1.0", ("pipeline_ref",), {"failed_stage": None, "detail": None})
+        self.assertIn("common causes: --no-run-conductor", stale)
+
     def test_driver_skip_entry_records_the_certified_version(self) -> None:
         """A skipped node records the version that satisfied readiness. Without it the log says
         a node was skipped without saying what was accepted as ready."""

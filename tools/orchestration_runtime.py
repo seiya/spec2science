@@ -5989,8 +5989,9 @@ def _dependency_ready(
                 return False, reason
             disagree = [d for d in details if ": cross_target_disagreement:" in d]
             unevaluable = [d for d in details if ": cross_target_unevaluable:" in d]
+            pending = [d for d in details if ": cross_target_pending:" in d]
             remedies = []
-            if len(disagree) + len(unevaluable) < len(details):
+            if len(disagree) + len(unevaluable) + len(pending) < len(details):
                 remedies.append("re-run with `--with-deps` to certify the dependency closure")
             if disagree:
                 # Re-running does not resolve a disagreement: both variants stand certified
@@ -6003,6 +6004,13 @@ def _dependency_ready(
                     "a cross-target comparison that cannot be evaluated is repaired at the "
                     "cause it names; see docs/RUNBOOK.md §3-0 (certifying one node on several "
                     "targets)")
+            if pending:
+                # A run on this target revisits the dependency and finds it pending again: what
+                # it waits on is the other target's run of the current contract (issue #816 W-5b).
+                remedies.append(
+                    "a pending cross-target agreement waits on the targets it names: run the "
+                    "dependency's Validate on each of them (`--target <target_id>`); see "
+                    "docs/RUNBOOK.md §3-0 (certifying one node on several targets)")
             return False, (
                 f"{reason}; dependency not ready: " + "; ".join(details)
                 + " — " + "; ".join(remedies)
