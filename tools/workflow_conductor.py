@@ -9187,24 +9187,28 @@ class Conductor:
         return {"source": source, "contract": contract}
 
     def _consecutive_execute_failures(self, refs: NodeRefs) -> int:
-        """The C2 backstop's count: how many of the node's and target's latest Validate runs
-        under the contract this run ran, ending with it, failed with no verdict on a category
-        the warm table routes (`VALIDATE_EXECUTE_FAILURE_ROUTING`). Read from the run records
-        (`trial_meta.json`, newest first), so `dev`, which stops at each failure, and its
-        `--resume` count as one `prod` run does (issue #816 stage D-1). A run that recorded no
-        warm-table category ends the count (a pass, a failed test, another category); a run under
-        another contract is not looked at, so a revision of the contract starts it afresh; a
+        """The C2 backstop's count: how many of the node's and target's latest Validate runs,
+        ending with this one, failed with no verdict on a category the warm table routes
+        (`VALIDATE_EXECUTE_FAILURE_ROUTING`). Read from the run records (`trial_meta.json`,
+        newest first), so `dev`, which stops at each failure, and its `--resume` (the same
+        orchestration id) count as one `prod` run does (issue #816 stage D-1). Only this
+        orchestration's runs under the test contract this run ran (its `ir_ref`) count: a run
+        recorded by another orchestration, or under an earlier test contract, ends the count, so
+        it starts afresh in a fresh orchestration and at every reopen of the test contract, which
+        publishes a new one even when its bytes are the old one's. A run that recorded no
+        warm-table category ends the count too (a pass, a failed test, another category); a
         terminal category's run (`VALIDATE_EXECUTE_FAILURE_TERMINAL`, answered before the count)
         neither counts nor ends it."""
         from tools.orchestration_runtime import _stage_meta_candidates
-        current = _read_json(self.repo_root / refs.run_node_dir() / "trial_meta.json") or {}
         count = 0
         for _, path in sorted(_stage_meta_candidates(
                 self.repo_root, refs.node_key, "validate", refs.target_id,
                 meta_name="trial_meta.json"), key=lambda found: found[0], reverse=True):
             meta = _read_json(path)
-            if not isinstance(meta, dict) or meta.get("contract") != current.get("contract"):
-                continue
+            if not isinstance(meta, dict) or (
+                    meta.get("orchestration_id"), meta.get("ir_ref")) != (
+                    self.orchestration_id, refs.ir_ref):
+                break
             category = str(meta.get("failure_category") or "") if meta.get(
                 "status") == "fail" else ""
             if category in VALIDATE_EXECUTE_FAILURE_TERMINAL:
@@ -15207,6 +15211,9 @@ class Conductor:
             node_dir.mkdir(parents=True, exist_ok=True)
             (node_dir / "trial_meta.json").write_text(json.dumps({
                 "run_id": refs.run_id,
+                # Whose run this is: the C2 count reads this orchestration's alone
+                # (`_consecutive_execute_failures`).
+                "orchestration_id": self.orchestration_id,
                 "node_key": refs.node_key,
                 "pipeline_id": refs.pipeline_id,
                 "ir_ref": refs.ir_ref,
@@ -15335,6 +15342,9 @@ class Conductor:
 
         trial_meta = {
             "run_id": refs.run_id,
+            # Whose run this is: the C2 count reads this orchestration's alone
+            # (`_consecutive_execute_failures`).
+            "orchestration_id": self.orchestration_id,
             "node_key": refs.node_key,
             **test_profile,
             "pipeline_id": refs.pipeline_id,
@@ -18036,15 +18046,15 @@ class Conductor:
                 # Backstop (C2): a Generate restart regenerates the RUNNER, which cannot
                 # fix an IR-rooted structural mismatch (the runner keeps emitting its
                 # natural shape; the IR is the wrong side). Count the consecutive execute
-                # (no-verdict) failures of the node and target under this run's contract; once a
-                # Generate repair has already failed to fix one (threshold 2, still within
-                # MAX_ATTEMPTS_PER_PHASE=3), attribute the defect to the IR and reopen
-                # TestContract instead of looping Generate. The count is read from the run
-                # records (`_consecutive_execute_failures`), not kept in memory, so `dev`,
-                # which stops at each failure, and its `--resume` count as `prod` does. A pass
-                # or a verdict-bearing failure ends it, and a contract revision (the reopen's)
-                # starts it afresh: the next execute failure is against fresh artifacts and gets
-                # its own Generate-repair-first cycle.
+                # (no-verdict) failures this orchestration recorded for the node and target
+                # under this run's test contract; once a Generate repair has already failed to
+                # fix one (threshold 2, still within MAX_ATTEMPTS_PER_PHASE=3), attribute the
+                # defect to the IR and reopen TestContract instead of looping Generate. The count
+                # is read from the run records (`_consecutive_execute_failures`), not kept in
+                # memory, so `dev`, which stops at each failure, and its `--resume` count as
+                # `prod` does. A pass or a verdict-bearing failure ends it, and the test contract
+                # the reopen publishes (a new `ir_ref`, whatever its bytes) starts it afresh: the
+                # next execute failure gets its own Generate-repair-first cycle.
                 #
                 # The trial_meta read is hoisted ABOVE the counter because the TERMINAL
                 # categories (`VALIDATE_EXECUTE_FAILURE_TERMINAL`) have to be answered before
@@ -18091,9 +18101,8 @@ class Conductor:
                 # repair that could not apply them.
                 if (str(category) in HOST_RENDERED_RUNNER_UNREPAIRABLE
                         and self._conductor_authors_runner(refs)):
-                    # This TestContract reopen regenerates the IR, so the next execute failure
-                    # is under another contract and its C2 count starts afresh, as after the
-                    # threshold's reopen.
+                    # This TestContract reopen publishes another test contract, so the next
+                    # execute failure's C2 count starts afresh, as after the threshold's reopen.
                     return RouteDecision(
                         "reopen", target_phase="test_contract",
                         reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}_ir")
@@ -18711,8 +18720,8 @@ class Conductor:
             # earlier-phase retry; a same-phase/forward (malformed) reopen is NOT a backward
             # rollback, so it falls through to the `target_idx >= idx` terminal-fail branch
             # below — same as prod — rather than being mislabeled a dev_phase_rollback. prod
-            # keeps today's bounded cross-phase reopen/retry (the C2 backstop's compile reopen
-            # stays live for prod and is a no-op here for dev).
+            # keeps today's bounded cross-phase reopen/retry; dev revokes for the C2 backstop's
+            # TestContract reopen too, and its `--resume` takes it.
             # A dispute decided a translation error (issue #816 W-4b) is carried by its
             # decision's record, as the routes above are by theirs: dev corrects the contract as
             # prod does, under the in-memory budget below, rather than stop on F1.

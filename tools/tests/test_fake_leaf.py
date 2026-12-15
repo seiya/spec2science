@@ -1957,6 +1957,44 @@ class FakeLeafTests(unittest.TestCase):
         good = [m for m in self._ir_metas().values() if m.get("verification_status") == "pass"]
         self.assertEqual(trial["contract"], good[-1]["output_hash"])
 
+    @_starts_after("test_contract")
+    def test_after_a_c2_reopen_an_identical_contract_counts_afresh(self) -> None:
+        """C2 (4.7): the reopen's test author may republish the contract byte for byte. The
+        count starts afresh at the reopen all the same, so the crash that follows it gets a
+        Generate repair instead of a second reopen, and the repaired source certifies."""
+        code, leaves, out = self._run("validate", "--mode", "prod", bundles={NODE_KEY: [
+            "bundle_crash.json", "bundle_crash.json", "bundle.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify",
+                                  "generate.generate", "test_contract.generate",
+                                  "test_contract.verify", "generate.generate",
+                                  "source_review.verify"])
+        trials = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([t["status"] for t in trials], ["fail", "fail", "fail", "pass"])
+        # The republished contract is the one the two failures before the reopen ran, under
+        # the new test contract the reopen published.
+        self.assertEqual(len({t["contract"] for t in trials}), 1)
+        self.assertEqual(trials[0]["ir_ref"], trials[1]["ir_ref"])
+        self.assertNotEqual(trials[1]["ir_ref"], trials[2]["ir_ref"])
+        self.assertEqual(self._verdicts()[-1]["self_verdict"], "pass")
+
+    @_starts_after("test_contract")
+    def test_a_fresh_orchestration_counts_no_earlier_orchestration_failure(self) -> None:
+        """C2: the count is of the failures this orchestration recorded, its `--resume`s
+        included. A fresh run after a `dev` stop on a crash, whose own (repaired) source
+        crashes again under the same contract, counts that crash as its first, so it gets a
+        Generate repair, not the test contract's reopen."""
+        code, leaves, out = self._run("validate", bundles={NODE_KEY: ["bundle_crash.json"]})
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertIn("validate.execute fail", out)
+        code, leaves, out = self._run("validate", "--mode", "prod", bundles={NODE_KEY: [
+            "bundle_crash.json", "bundle.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(out.count("validate.execute fail"), 1, out[-8000:])
+        self.assertNotIn("test_contract.generate", leaves)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertEqual(self._verdicts()[-1]["self_verdict"], "pass")
+
     @_starts_after("source_review")
     def test_an_unavailable_execution_site_stops_without_a_leaf_and_resumes(self) -> None:
         """C4 (4.8): the Project's `sites.yaml` says the local site does not run the target's

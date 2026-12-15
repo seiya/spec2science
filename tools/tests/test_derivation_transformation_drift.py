@@ -2990,8 +2990,10 @@ PINNED_EXECUTE: dict[str, str] = {
     # round 2 of its review, on the same ground (only a failed run's notice changes): the
     # notice drops the run's standard error, and a run refused for an entry of its directory is
     # not read for the case it ended in, and the case a run ended in is the first whose final
-    # record does not read (an incomplete netcdf case file is not finished).
-    "execute-29": "eb1692c041a5dc546eefabecee5bddd295c341a80c63c5d6a2e62d1e46cc663c",
+    # record does not read (an incomplete netcdf case file is not finished). Re-pinned in round
+    # 3: every run record also names its orchestration (`trial_meta.json#orchestration_id`, read
+    # by the C2 count alone); what a run executes, captures and judges is unchanged.
+    "execute-29": "50fed2267d10013b69d7edf2fdc2ef94cec64b90a64a5b9ac3d444ec1083d0f5",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

@@ -1940,7 +1940,7 @@ class RepairDemandTest(unittest.TestCase):
         self.c._phase_derivation = (  # type: ignore[method-assign]
             lambda refs, phase: {"derivation_inputs": dict(self.review_inputs)})
         self.refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
-                                spec_path="spec/component/spec_x", ir_id="ir_20260101_001",
+                                spec_path="spec/component/spec_x", ir_id="x_20260101_001",
                                 pipeline_id=self.PIPE, source_id="src_20260101_001")
         self.cert = {"certified": True, "output_hash": self.S,
                      "pipeline_ref": self.refs.pipeline_ref, "source_id": "src_20260101_001"}
@@ -19706,36 +19706,42 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_recurring_execute_failure_escalates_to_compile(self) -> None:
         # C2 backstop: a first execute failure (no verdict.json) routes to a Generate
-        # repair; a second consecutive one on the same node and contract escalates to a
+        # repair; a second consecutive one on the same node and test contract escalates to a
         # TestContract reopen (the IR is the likely wrong side once a Generate repair did not
         # fix it). The count is read from the run records, so each classification is of a run
-        # of its own, and a NEW conductor (a dev `--resume`) counts as the first did.
+        # of its own, and a NEW conductor of the same orchestration (a dev `--resume`) counts
+        # as the first did.
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
 
-            def classify(run: int, contract: str) -> "wc.RouteDecision":
+            def classify(run: int, ir_id: str, orchestration: str = "o") -> "wc.RouteDecision":
                 refs = self._run_refs(run)
+                refs.ir_id = ir_id
+                # The same contract bytes throughout: a reopen's author may republish them.
                 self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error",
-                                      contract=contract)
-                c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                                      contract="sha256:c", orchestration_id=orchestration)
+                c = _TargetedConductor(repo_root=repo, orchestration_id=orchestration,
                                        orchestration_agent_run_id="O", llm_config=_cfg("claude"),
                                        env={})
                 # execute is the failed substep (index 0): [execute(fail)].
                 return c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
 
-            first = classify(1, "sha256:c1")
+            first = classify(1, "x_20260101_001")
             self.assertEqual((first.action, first.target_phase), ("retry", "generate"))
-            second = classify(2, "sha256:c1")
+            second = classify(2, "x_20260101_001")
             self.assertEqual((second.action, second.target_phase), ("reopen", "test_contract"))
             self.assertEqual(second.reason, "validate_execute_fail_ir")
-            # The TestContract reopen revises the contract, so the next execute failure (fresh
-            # artifacts) gets its own Generate-retry-first cycle rather than immediately
-            # re-escalating on the runs of the old contract.
-            third = classify(3, "sha256:c2")
+            # The TestContract reopen publishes another test contract (here byte-identical), so
+            # the next execute failure gets its own Generate-retry-first cycle rather than
+            # immediately re-escalating on the runs before the reopen.
+            third = classify(3, "x_20260101_002")
             self.assertEqual((third.action, third.target_phase), ("retry", "generate"))
-            fourth = classify(4, "sha256:c2")
+            fourth = classify(4, "x_20260101_002")
             self.assertEqual((fourth.action, fourth.target_phase), ("reopen", "test_contract"))
+            # A fresh orchestration (not a `--resume`) counts none of the earlier one's runs.
+            fifth = classify(5, "x_20260101_002", orchestration="o2")
+            self.assertEqual((fifth.action, fifth.target_phase), ("retry", "generate"))
 
     def test_the_c2_count_ends_at_a_pass_or_a_failed_test(self) -> None:
         """A run that passed, or failed a test (a verdict), ends the run of consecutive
@@ -19770,8 +19776,11 @@ class DeterministicBuildTest(unittest.TestCase):
         return refs
 
     def _seed_trial_meta(self, repo: Path, refs: "wc.NodeRefs", **fields: object) -> None:
+        """A run record of `refs`'s run, recorded by orchestration `o` (the rows' conductors)
+        under `refs`'s test contract unless `fields` say otherwise."""
         node_dir = repo / refs.run_node_dir()
         node_dir.mkdir(parents=True, exist_ok=True)
+        fields = {"orchestration_id": "o", "ir_ref": refs.ir_ref, **fields}
         (node_dir / "trial_meta.json").write_text(json.dumps(fields), encoding="utf-8")
 
     def test_structural_execute_failure_routes_generate_reuse(self) -> None:
@@ -19922,7 +19931,7 @@ class DeterministicBuildTest(unittest.TestCase):
     def test_snapshot_gap_compile_reopen_resets_the_c2_counter(self) -> None:
         """After the M3c snapshot-gap TestContract reopen the C2 count starts afresh, as after
         the threshold's: the reopen regenerates the IR and everything downstream, so the next
-        execute failure is under another contract, whose count the gap's run is not in
+        execute failure is under another test contract, whose count the gap's run is not in
         (`_consecutive_execute_failures`). With a stale count of 1, the next failure —
         typically a leaf-repairable value defect in the regenerated model — would hit
         the C2 threshold and take the findings-less TestContract reopen instead of the warm Generate
@@ -19939,13 +19948,13 @@ class DeterministicBuildTest(unittest.TestCase):
             first = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual(first.reason, "validate_execute_snapshot_deliverable_gap_ir")
 
-            # TestContract+Generate rebuilt (another contract); now a value defect the leaf
+            # TestContract+Generate rebuilt (another test contract); now a value defect the leaf
             # CAN fix, in the next run.
             refs = self._run_refs(2)
+            refs.ir_id = "x_20260101_002"
             self._seed_trial_meta(repo, refs, status="fail",
                                   failure_category="post_execute_violation",
-                                  failure_excerpt="[execute fail]\nall-zero basis",
-                                  contract="sha256:revised")
+                                  failure_excerpt="[execute fail]\nall-zero basis")
             second = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual(
                 (second.action, second.target_phase, second.repair_strategy),
