@@ -145,8 +145,7 @@ jobs:
           count=$(env -u PYTEST_ADDOPTS python3 -m pytest tools/tests/ \
             --collect-only -q -o addopts= -p no:cacheprovider | tail -1 | cut -d' ' -f1)
           mkdir -p "${{ runner.temp }}/shard"
-          printf '{"shard": %s, "of": %s, "collected": %s}\n' \
-            "${{ matrix.shard }}" "${{ strategy.job-total }}" "$count" \
+          printf '{"shard": %s, "collected": %s}\n' "${{ matrix.shard }}" "$count" \
             > "${{ runner.temp }}/shard/reference.json"
           echo "a pristine configuration collects $count tests"
 
@@ -270,8 +269,9 @@ jobs:
     # The other half of the guard above, which no single shard can answer: did the shards
     # TOGETHER run every test a pristine configuration collects, each once. A selection that
     # deals two shards the same tests, or loses one, keeps every shard green and fails here.
-    # ALWAYS, for the guard's own reason: a shard that failed or never ran must turn this red,
-    # not skip it.
+    # A shard that failed already turns the run red on its own job; this job adds only the
+    # count. ALWAYS, so that a shard that was cancelled or never ran, and left no report, is
+    # counted short here rather than skipping the check.
     needs: suite
     if: always()
     runs-on: ubuntu-22.04
@@ -284,10 +284,10 @@ jobs:
 
       - name: Guard — the shards together ran all of the suite, once
         run: |
-          python3 - shards "${{ needs.suite.result }}" <<'GUARD'
+          python3 - shards <<'GUARD'
           import json, sys, xml.etree.ElementTree as ET
           from pathlib import Path
-          root, result = Path(sys.argv[1]), sys.argv[2]
+          root = Path(sys.argv[1])
           references = {}
           ran = []
           for directory in sorted(root.glob("suite-shard-*")):
@@ -306,15 +306,10 @@ jobs:
               # failed a green suite. `<testcase>` elements are one per collected test, which is
               # what `--collect-only` counts, so the two sides are the same unit.
               ran += [(c.get("classname"), c.get("name")) for c in suite.findall("testcase")]
-          totals = {s["of"] for s in references.values()}
           collected = {s["collected"] for s in references.values()}
-          print(f"shards={sorted(references)} of={sorted(totals)} collected={sorted(collected)} "
-                f"ran={len(ran)} distinct={len(set(ran))} shard jobs: {result}")
+          print(f"shards={sorted(references)} collected={sorted(collected)} "
+                f"ran={len(ran)} distinct={len(set(ran))}")
           problems = []
-          if result != "success":
-              problems.append(f"a shard job ended {result}")
-          if len(totals) != 1 or set(references) != set(range(1, min(totals) + 1)):
-              problems.append("a shard left no report")
           if not collected:
               problems.append("no shard left a report")
           elif len(collected) != 1:

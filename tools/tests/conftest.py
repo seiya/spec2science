@@ -165,7 +165,8 @@ def pytest_addoption(parser) -> None:
              "against a knob you have set; expect failures that belong to the knob.")
     parser.addoption(
         "--suite-shard", default=None, metavar="I/N",
-        help="run only shard I of N (1-based): every Nth collected test, starting at the Ith. "
+        help="run only shard I of N (1-based): every Nth collected test, starting at the Ith; "
+             "a serial run reports the rest as deselected. "
              "CI runs the N shards as parallel jobs and checks that together they ran every "
              "collected test.")
 
@@ -202,6 +203,9 @@ def pytest_cmdline_main(config) -> None:
     which would otherwise turn the default `no` into `load`. Returns None: the hook is
     `firstresult`, and a value would end the session.
     """
+    # `--suite-shard` is checked here as well as at collection: under xdist the controller
+    # collects nothing, and a bad value raised in a worker surfaces as "no active workers".
+    _suite_shard(config)
     option = config.option
     if getattr(option, "numprocesses", None) and getattr(option, "dist", None) == "no":
         option.dist = "worksteal"
