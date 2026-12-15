@@ -412,10 +412,15 @@ def main(argv: list[str]) -> int:
         tested = json.loads(verdict)["tested_findings"]
         base = yaml.safe_load((self.repo_root / refs.ir_ref / "spec.ir.yaml").read_text(
             encoding="utf-8"))
-        ir_id = self._publish_contract_revision(
-            copy.copy(refs), self._contract_with_review_tests(base, tested),
-            {"tested_findings": tested},
-            [{"confirm_agent_run_id": "another run"}] * len(tested))
+        # Another run reserves in its own orchestration: this run's reservation stays.
+        self.reserve_root = lambda *_a, **_k: {}  # type: ignore[method-assign]
+        try:
+            ir_id = self._publish_contract_revision(
+                copy.copy(refs), self._contract_with_review_tests(base, tested),
+                {"tested_findings": tested},
+                [{"confirm_agent_run_id": "another run"}] * len(tested))
+        finally:
+            del self.reserve_root
         print("[fake leaf] another run published", ir_id, flush=True)
         if isinstance(entry, dict) and entry.get("revoke_base"):
             _revoke_stage_meta(self.repo_root, self.repo_root / refs.ir_ref / "ir_meta.json",

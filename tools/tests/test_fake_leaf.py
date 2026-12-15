@@ -6,6 +6,7 @@ from __future__ import annotations
 import fcntl
 import itertools
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -950,6 +951,13 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(len(reviews), 2)
         self.assertEqual(reviews[-1]["derivation_inputs"]["cases"], ort._contract_cases_digest(
             self.project, f"workspace/ir/{SAFE}/{revision['ir_id']}", NODE_KEY))
+        # The run's reservation names the revision it adopted, which a `--resume` of this run
+        # reads back as its contract (round 2 U8).
+        oid = re.search(r"\borch=(\S+)", out).group(1)
+        reservation = json.loads((self.project / "workspace" / "orchestrations" / oid
+                                  / "reservations" / SAFE / "test_contract.json").read_text(
+                                      encoding="utf-8"))
+        self.assertEqual(reservation["reserved_ir_id"], revision["ir_id"])
 
     @_starts_after("test_contract")
     def test_a_revision_published_while_build_runs_is_adopted_before_pass(self) -> None:
