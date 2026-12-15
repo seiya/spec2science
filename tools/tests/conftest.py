@@ -172,7 +172,7 @@ def pytest_addoption(parser) -> None:
 
 
 def _suite_shard(config) -> tuple[int, int] | None:
-    value = config.getoption("--suite-shard")
+    value = getattr(config.option, "suite_shard", None)
     if value is None:
         return None
     try:
