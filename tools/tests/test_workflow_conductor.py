@@ -19769,6 +19769,24 @@ class DeterministicBuildTest(unittest.TestCase):
                 d = c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
                 self.assertEqual(d.action, action, between)
 
+    def test_the_c2_count_reads_the_latest_runs_first(self) -> None:
+        """The count runs back from this run: a pass or a failed test BEFORE two consecutive
+        no-verdict failures does not end it, so the second of them reopens the test contract."""
+        import tempfile
+        for earlier in ({"status": "pass"}, {"status": "fail"}):
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                self._seed_trial_meta(repo, self._run_refs(1), **earlier)
+                self._seed_trial_meta(repo, self._run_refs(2), status="fail",
+                                      failure_category="runtime_error")
+                refs = self._run_refs(3)
+                self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error")
+                c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                                       orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                       env={})
+                d = c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
+                self.assertEqual((d.action, d.target_phase), ("reopen", "test_contract"), earlier)
+
     def _run_refs(self, run: int) -> "wc.NodeRefs":
         """`_refs` naming the node's `run`-th Validate run."""
         refs = self._refs()
