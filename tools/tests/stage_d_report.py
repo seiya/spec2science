@@ -84,8 +84,10 @@ ROWS: list[tuple[str, str, list[str], str]] = [
     ("5.6", ("trial 1: a case removed by a re-derived base reopens the source review, whose "
              "blocking finding stops the run; the base with the case back is keyed on the "
              "certified review, which is reused on the same source rather than run again; a "
-             "predicate-only change reuses the review (row 5.4's row). Finding the gap is the "
-             "reviewer's (scripted); a target review rule exists only as the profile hash"),
+             "predicate-only change reuses the review (row 5.4's row). The rerun review's "
+             "blocking finding is a scripted `major` whose text is a fixed sign finding: that "
+             "it names the gap is the model's judgment, not observed; a target review rule "
+             "exists only as the profile hash"),
      [FL + "test_a_removed_case_reopens_the_review_and_its_restoration_clears_it",
       FL + "test_a_prediction_reruns_validate_alone_and_a_new_case_keeps_the_binary"], ""),
     ("5.7", ("trial 2: a case one target's review adds reopens the peer's review once, over "
@@ -96,13 +98,16 @@ ROWS: list[tuple[str, str, list[str], str]] = [
       FL + "test_reviews_reopened_by_added_cases_are_bounded_by_the_run_s_budget"], ""),
     ("5.8", ("trial 3: a spec edit, then a target-profile edit, with the same source bytes: "
              "the review runs again in full and the build is kept (the profile, a generate-key "
-             "member too, also relaunches the generator; naming the reset is the reviewer's, "
-             "scripted)"),
+             "member too, also relaunches the generator); the rerun review's blocking finding "
+             "stops the run, a scripted `major` whose text is a fixed sign finding: that it "
+             "names the reset is the model's judgment, not observed"),
      [FL + "test_a_spec_change_with_the_same_bytes_is_reviewed_again_over_the_standing_build"],
      ""),
     ("5.9", ("trial 4: a target stopped after its review on R1 resumes on R3 (R2 removed the "
-             "case) and reviews R3 whole; no review is incremental on the host (the finding: "
-             "scripted)"),
+             "case) and reviews R3 whole; no review is incremental on the host; the review's "
+             "blocking finding stops the run, a scripted `major` whose text is a fixed sign "
+             "finding: that it names the comparison R2 removed is the model's judgment, not "
+             "observed"),
      [TT + "test_a_target_resumed_over_a_removed_and_an_added_case_reviews_the_revision_in_full"],
      ""),
     ("5.11", ("trial 6: a call-signature change re-derives the base carrying the review's test "
