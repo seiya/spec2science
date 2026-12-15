@@ -2996,7 +2996,10 @@ PINNED_EXECUTE: dict[str, str] = {
     # Re-pinned in place by issue #816 stage D-2: a docstring of `tools/primary_evidence.py`
     # names `evidence_predecessors`; nothing it computes moves. The digest at 67808af2:
     "execute-29@67808af2": "50fed2267d10013b69d7edf2fdc2ef94cec64b90a64a5b9ac3d444ec1083d0f5",
-    "execute-29": "4c5e3d09032d253aa5e9eeb3ada526e6eea927ebfe8db8eaefc26ec27dd5ab01",
+    # execute-29 re-pinned in place again (issue #816 stage D-2 round 1, F4): the docstring of
+    # `ComparandResolution.pending` names the replaced contract; nothing computed moves. At c51422db:
+    "execute-29@c51422db": "4c5e3d09032d253aa5e9eeb3ada526e6eea927ebfe8db8eaefc26ec27dd5ab01",
+    "execute-29": "434ac13f1596b512fcccb3865874a8ac309e73aaf5ec3101c95969ada8168869",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3385,7 +3388,10 @@ PINNED_VERDICT: dict[str, str] = {
     # `tools/primary_evidence.py` names `evidence_predecessors`; nothing it computes moves. The
     # digest at 67808af2:
     "verdict-25@67808af2": "6529354491d018e84faef821f0d00cad58c8827bd74bbb1f296dc3356458b146",
-    "verdict-25": "c6c3bbe083d376e8973ca4fc2d08cb4c211ab019d916b28284a3ac349020d598",
+    # verdict-25 re-pinned in place again (issue #816 stage D-2 round 1, F4): the docstring of
+    # `ComparandResolution.pending` names the replaced contract; nothing computed moves. At c51422db:
+    "verdict-25@c51422db": "c6c3bbe083d376e8973ca4fc2d08cb4c211ab019d916b28284a3ac349020d598",
+    "verdict-25": "36c76205495183092948db5c4f5f3a7530ad7a24257525e95a80adeb9ff28d0a",
 }
 
 
