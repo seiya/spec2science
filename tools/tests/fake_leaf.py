@@ -55,6 +55,9 @@ forms); `act_before_phase` maps a node to `[phase, what]`: the same, just before
 starts. `driver_defect` (issue #816 stage D) puts a defect into the host's driver renderer:
 `text`, written before the first line holding `before` (at the end without it), in every
 driver rendered from an IR whose JSON holds `when` (every driver without it).
+`trace_runs` names a file that gets one JSON line per process the host starts through the
+build runtime, as it starts: its argv, confinement and environment, and the text of every
+workspace file under a directory it is handed (issue #816 stage D, C1).
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -499,6 +502,41 @@ def main(argv: list[str]) -> int:
             return text[:at] + defect["text"] + "\n" + text[at:]
 
         host_render.render_runner = render_with_defect
+    trace = script.get("trace_runs")
+    if trace:
+        # Every process the host starts through the build runtime (issue #816 stage D, C1), as
+        # it starts: its argv and confinement, its whole environment, and the text of every file
+        # under a directory it is handed (its working directory, a path on its argv, a bind of
+        # its confinement inside the Project's workspace), one JSON line each to `trace`.
+        from tools import build_runtime
+        run_command = build_runtime._run_command
+        workspace = (Path.cwd() / "workspace").resolve()
+
+        def handed(command, cwd, prefix):  # type: ignore[no-untyped-def]
+            roots = {Path(cwd)}
+            for word in [*command, *prefix]:
+                path = Path(word)
+                if path.is_absolute() and path.exists():
+                    roots.add(path if path.is_dir() else path.parent)
+            files = {}
+            for root in roots:
+                if not root.resolve().is_relative_to(workspace):
+                    continue
+                for f in sorted(root.rglob("*")):
+                    if f.is_file() and f.stat().st_size < 4 << 20:
+                        files[str(f)] = f.read_bytes().decode("utf-8", errors="replace")
+            return files
+
+        def traced(command, cwd, tool_name, timeout_sec, env, *a, **kw):  # type: ignore[no-untyped-def]
+            prefix = list(kw.get("sandbox_argv_prefix") or (a[3] if len(a) > 3 else None) or [])
+            with open(trace, "a", encoding="utf-8") as out:
+                out.write(json.dumps({"tool_name": tool_name, "command": command, "cwd": cwd,
+                                      "sandbox_argv_prefix": prefix,
+                                      "env": {**os.environ, **(env or {})},
+                                      "files": handed(command, cwd, prefix)}) + "\n")
+            return run_command(command, cwd, tool_name, timeout_sec, env, *a, **kw)
+
+        build_runtime._run_command = traced
     cache = script.get("fixture_cache")
     if cache:
         from tools import build_runtime

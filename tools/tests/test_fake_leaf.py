@@ -1615,6 +1615,73 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(self._carrying_base()["carried"][0]["correction"]["decision"],
                          "translation_error")
 
+    @pytest.mark.workflow_e2e(independent_setup=True)
+    def test_a_judging_value_reaches_no_run_and_the_host_evaluates_it(self) -> None:
+        """C1 (issue #816 stage D, row 1.1), end to end on the sample's full profile: the
+        ordinary run, the checked build's, the thread sweep and the private suite's. A distinct
+        judging-only value (a predicate's threshold) and that predicate's expression, and the
+        private suite's reference input (`S_ref`) and its predicates, are traced through every
+        process Validate starts (`trace_runs`: argv, confinement, whole environment and every
+        workspace file under a directory it is handed): none of them is there, nor in the
+        driver, and the host's verdict evaluates the planted one."""
+        value = 8.675309e-13
+        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
+            encoding="utf-8"))
+        (predicate,) = [p for p in contract["io_contract"]["predicates"]
+                        if (p["test_id"], p["quantity"])
+                        == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
+        predicate.update(op="le", value=value)
+        planted = self.project.parent / "contract_planted.yaml"
+        planted.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+        trace = self.project.parent / "runs.jsonl"
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate",
+                             "--target", "fortran_cpu", "--with-deps",
+                             script={"contracts": {NODE_KEY: [str(planted)]},
+                                     "trace_runs": str(trace)})
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        suite = yaml.safe_load((self.project / "spec" / CORIOLIS / "verification"
+                                / "suite.yaml").read_text(encoding="utf-8"))
+        private = sorted({p["expr"] for p in suite["predicates"] if "S_ref" in p["expr"]})
+        self.assertTrue(private)
+        judging = ["8675309", predicate["expr"], "S_ref", *private]
+        runs = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+        # Every execution shape ran and was traced: the thread sweep's counts and the
+        # certifying one, the checked build's run, the quality check, and the private suite's
+        # runs (its work tree is `private_verify/`).
+        shapes = {(r["tool_name"], r["env"].get("OMP_NUM_THREADS"),
+                   "bin_checked" in json.dumps(r["command"]), "private_verify" in r["cwd"])
+                  for r in runs if r["tool_name"] != "compile_project"}
+        for shape in [("run_program", "2", False, False), ("run_program", "3", False, False),
+                      ("run_program", "4", False, False), ("run_program", "1", True, False),
+                      ("run_quality_checks", "1", False, False)]:
+            self.assertIn(shape, shapes)
+        self.assertTrue(any(private for *_, private in shapes), shapes)
+        for record in runs:
+            text = json.dumps(record)
+            for token in judging:
+                self.assertNotIn(token, text, (token, record["cwd"], record["command"]))
+        (driver,) = (self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/binary/*/src/{NODE}_runner.f90")
+        for token in judging:
+            self.assertNotIn(token, driver.read_text(encoding="utf-8"))
+        # The host evaluates the planted value, and scored the private suite.
+        (verdict,) = self._metas_paths("runs/*/" + SAFE + "/verdict.json")
+        evaluated = [p for t in json.loads(verdict.read_text(encoding="utf-8"))["per_test"]
+                     for p in t["basis"]["predicates"]
+                     if (p["test_id"], p["quantity"])
+                     == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
+        self.assertEqual(len(evaluated), 1)
+        self.assertEqual((evaluated[0]["expr"], evaluated[0]["satisfied"]),
+                         (predicate["expr"], True))
+        self.assertEqual({e["rhs"] for e in evaluated[0]["evaluated"]}, {value})
+        (scored,) = self._metas_paths("runs/*/" + SAFE + "/private_verify.json")
+        scored = json.loads(scored.read_text(encoding="utf-8"))
+        self.assertEqual((scored["declared"], scored["status"]), (True, "pass"))
+
+    def _metas_paths(self, pattern: str) -> list[Path]:
+        return sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/{pattern}"))
+
     # --- issue #816 stage D-1: the C4 routes the design note's §Decision Criteria names -----
     # A row in `prod` mode takes the route in the run: `dev` stops on every cross-phase route
     # its records do not carry (a build or a no-verdict run going back to Generate) and repairs
