@@ -19,7 +19,10 @@ test of the Coriolis contract (test, case, predicate and guard-coverage line) is
 To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take
 `sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,
-then write the derived test again. A reviewer passes, unless the run's `script` says otherwise:
+then write the derived test again. `fixtures/fake_leaf/specs/` holds test-only spec nodes the
+sample has not, with their catalog entries: `make_project` copies one named there into the
+Project and registers it. Their documents (a consumer of the Coriolis component) are written
+by hand. A reviewer passes, unless the run's `script` says otherwise:
 `reviews` maps a node to the texts its source reviewer writes as `verdict.json`, one per turn;
 `confirms` maps a node to its test reviewer's decisions, one per launch: a list of `accept` /
 `refuse`, one per proposed test in the order `proposals.json` lists them, or a text written as
@@ -45,6 +48,11 @@ is written as `dispute.yaml` as it is; a turn past the list writes the bundle.
 `dispute_decisions` maps a node to its dispute decider's answers, one per launch: a list of
 decisions, one per disputed test in the order `disputes.json` lists them, or a text written as
 `decisions.json` as it is (a decider with none left decides every test `test_correct`).
+`supersede_before_pass` and `publish_before_claim` (issue #816 W-5b) map a node to what another
+run of it does over the contract this run stands on, once: just before the pre-pass asks, or
+just before this run's source review publishes its tests (`another_run` in `main` names the
+forms); `act_before_phase` maps a node to `[phase, what]`: the same, just before that phase
+starts.
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -68,6 +76,7 @@ FRAMEWORK = Path(__file__).resolve().parents[2]
 if __name__ == "__main__":
     sys.path.insert(0, str(FRAMEWORK))
 DOCUMENTS = FRAMEWORK / "tools/tests/fixtures/fake_leaf"
+SPECS = DOCUMENTS / "specs"
 
 #: What the preflight asks the CLI: its version, and to refuse an empty prompt.
 _CLAUDE_STUB = """#!/bin/sh
@@ -79,12 +88,24 @@ exit 1
 
 def make_project(root: Path, *spec_dirs: str) -> Path:
     """A Project under `root` with the sample's registry, target profiles and libraries, the
-    spec nodes named, and the claude sample configuration."""
+    spec nodes named (from the sample, else from `SPECS` and registered), and the claude sample
+    configuration."""
     project = root / "project"
     sample = FRAMEWORK / "sample" / "spec"
     for rel in ("registry", "targets", "schema", "libraries", *spec_dirs):
         if (sample / rel).is_dir():
             shutil.copytree(sample / rel, project / "spec" / rel)
+        elif (SPECS / rel).is_dir():
+            # A fixture spec: copied, and its entry added to the copied catalog.
+            import yaml
+            shutil.copytree(SPECS / rel, project / "spec" / rel)
+            catalog = project / "spec/registry/spec_catalog.yaml"
+            entries = yaml.safe_load(catalog.read_text(encoding="utf-8"))
+            entries["specs"] += [
+                entry for entry in yaml.safe_load(
+                    (SPECS / "spec_catalog.yaml").read_text(encoding="utf-8"))["specs"]
+                if entry["controlled_spec_path"].startswith(f"spec/{rel}/")]
+            catalog.write_text(yaml.safe_dump(entries, sort_keys=False), encoding="utf-8")
     shutil.copy(FRAMEWORK / "docs/examples/llm_claude.example.yaml", project / "llm.yaml")
     home = root / "home" / ".claude"
     home.mkdir(parents=True)
@@ -349,30 +370,116 @@ def main(argv: list[str]) -> int:
             return out
 
         wc.Conductor._execute_inproc = execute_and_die  # type: ignore[method-assign]
+    def another_run(self, refs, entry):  # type: ignore[no-untyped-def]
+        """What another run of the node does over the contract `refs` stands on, as `entry`
+        scripts it (`supersede_before_pass`, `publish_before_claim`): a verdict's text publishes
+        a revision with its tests; `{"verdict": <text>, "revoke_base": true}` publishes it and
+        then revokes the contract it was published over (`publish_before_claim` also reads
+        `"refuse_rebase": <text>`: the static gate then refuses this run's tests rebased onto
+        it with that finding); `"rederive"` certifies a re-derived
+        base under the same key (a copy of the contract with no `revision_of`)."""
+        import copy
+
+        import yaml
+
+        from tools.orchestration_runtime import _revoke_stage_meta, _stamp_certification
+        if entry == "rederive":
+            base = self.repo_root / refs.ir_ref
+            meta = json.loads((base / "ir_meta.json").read_text(encoding="utf-8"))
+            safe = refs.ir_ref.split("/")[2]
+            seq = self._mint_dir(self.repo_root / "workspace" / "ir" / safe,
+                                 f"{wc._slug_of(refs.spec_id)}_{wc._today()}")
+            ir_id = f"{wc._slug_of(refs.spec_id)}_{wc._today()}_{seq}"
+            rel = f"workspace/ir/{safe}/{ir_id}"
+            for name in ("spec.ir.yaml", "dependency_graph.json", "dependency_surface.json"):
+                if (base / name).is_file():
+                    shutil.copy2(base / name, self.repo_root / rel / name)
+            (self.repo_root / rel / "ir_meta.json").write_text(json.dumps({
+                **{k: v for k, v in meta.items() if k not in (
+                    "artifact_hashes", "output_hash", "derivation_key", "derivation_inputs",
+                    "derivation_transformation", "revision_of", "revision_of_hash",
+                    "review_tests")},
+                "ir_id": ir_id}), encoding="utf-8")
+            _stamp_certification(
+                self.repo_root, step="test_contract",
+                required_outputs=[f"{rel}/spec.ir.yaml", f"{rel}/ir_meta.json"],
+                derivation={"derivation_key": meta["derivation_key"],
+                            "derivation_inputs": meta["derivation_inputs"],
+                            "transformation": meta["derivation_transformation"]})
+            print("[fake leaf] another run re-derived", ir_id, flush=True)
+            return
+        verdict = entry["verdict"] if isinstance(entry, dict) else entry
+        tested = json.loads(verdict)["tested_findings"]
+        base = yaml.safe_load((self.repo_root / refs.ir_ref / "spec.ir.yaml").read_text(
+            encoding="utf-8"))
+        # Another run reserves in its own orchestration: this run's reservation stays.
+        self.reserve_root = lambda *_a, **_k: {}  # type: ignore[method-assign]
+        try:
+            ir_id = self._publish_contract_revision(
+                copy.copy(refs), self._contract_with_review_tests(base, tested),
+                {"tested_findings": tested},
+                [{"confirm_agent_run_id": "another run"}] * len(tested))
+        finally:
+            del self.reserve_root
+        print("[fake leaf] another run published", ir_id, flush=True)
+        if isinstance(entry, dict) and entry.get("revoke_base"):
+            _revoke_stage_meta(self.repo_root, self.repo_root / refs.ir_ref / "ir_meta.json",
+                               reason="another run", trigger_agent_run_id="another run")
+            print("[fake leaf] another run revoked", refs.ir_id, flush=True)
+
     if script.get("supersede_before_pass"):
-        # Just before `set-status pass`, another run of a scripted node publishes a contract
-        # revision with the scripted verdict's tests over the IR this chain stands on (as another
-        # target's source review does), and the real runtime then answers the pre-pass asks.
+        # Just before `set-status pass`, another run of a scripted node acts on the IR this
+        # chain stands on (`another_run`; as another target's source review does), and the real
+        # runtime then answers the pre-pass asks.
         superseded = wc.Conductor._superseded_ir_detail
 
         def supersede_then_ask(self, refs, phases):  # type: ignore[no-untyped-def]
-            import copy
-
-            import yaml
-            verdict = script["supersede_before_pass"].get(refs.node_key)
-            if verdict and not current.get("superseded"):
+            entry = script["supersede_before_pass"].get(refs.node_key)
+            if entry and not current.get("superseded"):
                 current["superseded"] = True
-                tested = json.loads(verdict)["tested_findings"]
-                base = yaml.safe_load((self.repo_root / refs.ir_ref / "spec.ir.yaml").read_text(
-                    encoding="utf-8"))
-                ir_id = self._publish_contract_revision(
-                    copy.copy(refs), self._contract_with_review_tests(base, tested),
-                    {"tested_findings": tested},
-                    [{"confirm_agent_run_id": "another run"}] * len(tested))
-                print("[fake leaf] another run published", ir_id, flush=True)
+                another_run(self, refs, entry)
             return superseded(self, refs, phases)
 
         wc.Conductor._superseded_ir_detail = supersede_then_ask  # type: ignore[method-assign]
+    if script.get("act_before_phase"):
+        # Just before a phase of a scripted node starts (`[phase, entry]`), another run of it
+        # acts on the contract this run stands on (`another_run`, issue #816 W-5b).
+        run_phase = wc.Conductor.run_phase
+
+        def act_then_run(self, refs, phase, *a, **kw):  # type: ignore[no-untyped-def]
+            scripted = script["act_before_phase"].get(refs.node_key)
+            if scripted and scripted[0] == phase and not current.get("acted_before"):
+                current["acted_before"] = True
+                another_run(self, refs, scripted[1])
+            return run_phase(self, refs, phase, *a, **kw)
+
+        wc.Conductor.run_phase = act_then_run  # type: ignore[method-assign]
+    if script.get("publish_before_claim"):
+        # Just before this run's source review publishes its tests (before the publication takes
+        # the compile claim), another run of a scripted node acts on the contract the review
+        # was written against (`another_run`, issue #816 W-5b).
+        publish_contract = wc.Conductor._publish_contract_revision
+
+        def act_then_publish(self, refs, *a, **kw):  # type: ignore[no-untyped-def]
+            entry = script["publish_before_claim"].get(refs.node_key)
+            if not (entry and not current.get("published_before")):
+                return publish_contract(self, refs, *a, **kw)
+            current["published_before"] = True
+            another_run(self, refs, entry)
+            refusal = entry.get("refuse_rebase") if isinstance(entry, dict) else None
+            if refusal is None:
+                return publish_contract(self, refs, *a, **kw)
+            # The static gate refuses the tests rebased onto the other run's revision (the gate's
+            # one call inside the publication), as it would a renamed id it does not accept.
+            static = wc.Conductor._revision_static_violations
+            wc.Conductor._revision_static_violations = (  # type: ignore[method-assign]
+                lambda *_a, **_k: [refusal])
+            try:
+                return publish_contract(self, refs, *a, **kw)
+            finally:
+                wc.Conductor._revision_static_violations = static  # type: ignore[method-assign]
+
+        wc.Conductor._publish_contract_revision = act_then_publish  # type: ignore[method-assign]
     cache = script.get("fixture_cache")
     if cache:
         from tools import build_runtime

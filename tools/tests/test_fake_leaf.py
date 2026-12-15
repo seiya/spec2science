@@ -6,6 +6,7 @@ from __future__ import annotations
 import fcntl
 import itertools
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -914,28 +915,263 @@ class FakeLeafTests(unittest.TestCase):
         self.assertIn("review_hv_source_sign_pass",
                       {t["test_id"] for t in verdict["per_test"]})
 
+    def _orchestration_metas(self) -> list[dict]:
+        return [json.loads(path.read_text(encoding="utf-8")) for path in (
+            self.project / "workspace" / "orchestrations").glob("*/orchestration_meta.json")]
+
+    def _reserved_ir_id(self, out: str) -> str:
+        """The contract the run of `out` has reserved: what a `--resume` of it reads back."""
+        oid = re.search(r"\borch=(\S+)", out).group(1)
+        return json.loads((self.project / "workspace" / "orchestrations" / oid / "reservations"
+                           / SAFE / "test_contract.json").read_text(encoding="utf-8"))[
+                               "reserved_ir_id"]
+
+    def _ir_metas(self) -> dict[str, dict]:
+        """Every contract of the node: its `ir_meta.json` by `ir_id`."""
+        return {path.parent.name: json.loads(path.read_text(encoding="utf-8")) for path in
+                sorted((self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))}
+
     @_starts_after("test_contract")
-    def test_a_revision_published_by_another_run_stops_the_chain_named(self) -> None:
-        """Review round 2 (U3): another run publishes a contract revision while this chain is
-        past its TestContract. On the default shape the revision moves Validate's `cases`
-        first, not `ir`, and the pre-pass ask read only `derivation_key_mismatch:ir`, so the run
-        ended `conductor_error` at `set-status`. Asked as TestContract's selection, with the
-        real runtime's answers, it ends `ir_superseded` with its remedy."""
-        code, _, out = self._run("validate",
-                                 supersede_before_pass={
-                                     NODE_KEY: _tested(_review_test(case=False))})
+    def test_a_revision_published_by_another_run_is_adopted_in_flight(self) -> None:
+        """Row (k) of issue #816 W-5b (replacing the W-3 row that pinned `ir_superseded`):
+        another run publishes a revision over the contract this chain stands on while it is past
+        its TestContract. Just before `pass` the chain adopts it and goes on in the same run:
+        Generate and Build stand (their keys do not move), the source review and Validate run
+        again over the revision, and the run passes on it."""
+        code, leaves, out = self._run("validate",
+                                      supersede_before_pass={
+                                          NODE_KEY: _tested(_review_test(case=False))})
         self.assertIn("another run published", out)
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn('"event": "contract_revision_adopted"', out)
+        self.assertNotIn("ir_superseded", out)
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify",
+                                  "source_review.verify"])
+        _, revision = self._revision()
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+        first, last = self._verdicts()
+        self.assertEqual(last["ir_hash"], revision["output_hash"])
+        self.assertNotEqual(first["ir_hash"], last["ir_hash"])
+        self.assertEqual({t["test_id"]: t["status"] for t in last["per_test"]}[
+            "review_hv_source_sign_pass"], "pass")
+        reviews = self._metas("review/*/review_meta.json")
+        self.assertEqual(len(reviews), 2)
+        self.assertEqual(reviews[-1]["derivation_inputs"]["cases"], ort._contract_cases_digest(
+            self.project, f"workspace/ir/{SAFE}/{revision['ir_id']}", NODE_KEY))
+        # The run's reservation names the revision it adopted, which a `--resume` of this run
+        # reads back as its contract (round 2 U8).
+        self.assertEqual(self._reserved_ir_id(out), revision["ir_id"])
+
+    @_starts_after("test_contract")
+    def test_a_revision_published_before_build_starts_is_adopted_before_pass(self) -> None:
+        """Row (k), mid-chain (round 1 T1): another run publishes a revision over this chain's
+        contract after its source review passed, before its Build starts. Build and Validate
+        run on the contract the review was keyed on; just before `pass` the chain adopts the
+        revision and goes back, so the review runs again over it and Validate runs it. A
+        phase-start adoption here keyed Build and Validate on a revision no review of this
+        chain had passed, and the run ended `conductor_error` at the completion vouch."""
+        code, leaves, out = self._run("validate", act_before_phase={
+            NODE_KEY: ["build", _tested(_review_test(case=False))]})
+        self.assertIn("another run published", out)
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("conductor_error", out)
+        self.assertEqual(out.count('"event": "contract_revision_adopted"'), 1)
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify",
+                                  "source_review.verify"])
+        _, revision = self._revision()
+        first, last = self._verdicts()
+        self.assertEqual(last["ir_hash"], revision["output_hash"])
+        self.assertNotEqual(first["ir_hash"], last["ir_hash"])
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+
+    @_starts_after("validate")
+    def test_an_adoption_does_not_force_a_rederived_phase_again(self) -> None:
+        """Round 1 T3: a `--rederive generate` run adopts another run's revision before pass and
+        goes back over its phases; Generate, already derived in this run, is not forced again:
+        one generator launch, and the review runs again over the revision."""
+        code, leaves, out = self._run("validate", "--rederive", "generate",
+                                      supersede_before_pass={
+                                          NODE_KEY: _tested(_review_test(case=False))})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(out.count('"event": "contract_revision_adopted"'), 1)
+        self.assertEqual(leaves.count("generate.generate"), 1)
+        self.assertEqual(leaves[-1], "source_review.verify")
+
+    @_starts_after("test_contract")
+    def test_a_re_derived_base_before_pass_stops_the_chain_named(self) -> None:
+        """Round 4 (the narrowing at the pre-pass): another run re-derives the base this chain
+        stands on before it passes. A re-derived base is not a revision over this chain's
+        contract, so nothing is adopted and the run ends `fail` `ir_superseded`, as before
+        W-5b."""
+        code, _, out = self._run("validate", supersede_before_pass={NODE_KEY: "rederive"})
+        self.assertIn("another run re-derived", out)
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertNotIn('"event": "contract_revision_adopted"', out)
+        (meta,) = [m for m in self._orchestration_metas() if m.get("status") == "fail"]
+        self.assertEqual(meta.get("reason_code"), "ir_superseded", meta)
+
+    @_starts_after("test_contract")
+    def test_a_revision_over_a_revoked_contract_is_not_adopted(self) -> None:
+        """Row (k), the other half: the contract the revision was published over is revoked
+        meanwhile, so the revision is no plain addition to this chain's contract; the run ends
+        `ir_superseded` with its remedy, as before W-5b."""
+        code, _, out = self._run("validate", supersede_before_pass={NODE_KEY: {
+            "verdict": _tested(_review_test(case=False)), "revoke_base": True}})
+        self.assertIn("another run revoked", out)
         self.assertNotEqual(code, 0, out[-8000:])
         self.assertNotIn("conductor_error", out)
-        metas = [json.loads(path.read_text(encoding="utf-8")) for path in (
-            self.project / "workspace" / "orchestrations").glob("*/orchestration_meta.json")]
-        superseded = [m for m in metas if m.get("reason_code") == "ir_superseded"]
+        self.assertNotIn('"event": "contract_revision_adopted"', out)
+        superseded = [m for m in self._orchestration_metas()
+                      if m.get("reason_code") == "ir_superseded"]
         self.assertEqual(len(superseded), 1, [
-            (m.get("status"), m.get("reason_code"), m.get("reason_detail")) for m in metas])
+            (m.get("status"), m.get("reason_code"), m.get("reason_detail"))
+            for m in self._orchestration_metas()])
         (meta,) = superseded
         self.assertEqual(meta.get("status"), "fail", meta)
         self.assertTrue(str(meta.get("reason_detail")).startswith(
             "--resume re-derives what the newer IR moves"), meta)
+
+    @_starts_after("generate")
+    def test_a_review_whose_tests_another_run_published_stands_on_that_revision(self) -> None:
+        """Round 2 U7 (departure 3): another run publishes, over the same base, exactly the
+        test this run's review admitted. Nothing is added: no second revision, and this run
+        stands on the other run's, so the review is not run again at the pre-pass and Validate
+        runs the revision."""
+        code, leaves, out = self._run(
+            "validate", reviews={NODE_KEY: [_tested(_review_test())]},
+            publish_before_claim={NODE_KEY: _tested(_review_test())})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("another run published", out)
+        self.assertNotIn('"event": "contract_revision_adopted"', out)
+        self.assertEqual(leaves.count("source_review.verify"), 1)
+        (revision,) = [m for m in self._ir_metas().values() if m.get("revision_of")]
+        self.assertEqual(self._verdicts()[-1]["ir_hash"], revision["output_hash"])
+        self.assertEqual(self._reserved_ir_id(out), revision["ir_id"])  # round 3 V4
+
+    @_starts_after("generate")
+    def test_two_publications_from_one_base_keep_both_tests(self) -> None:
+        """Row (i) of issue #816 W-5b: another run publishes a revision R1 over the base just
+        before this run's review publishes its own test. This run's test is added on top of R1
+        (R2 = R1 + own), with no second test-reviewer launch. The other run's test holds this
+        test's id and its case's id with other bodies, so both of this run's ids take `_r2`;
+        both tests stay and Validate runs both. A walk of R2's chain finds each test's finding,
+        and a re-derived base carries both forward."""
+        other_case = {**_REVIEW_CASE, "inputs": {**_REVIEW_CASE["inputs"], "f_0": 0.003}}
+        other = _review_test()
+        other["case"] = other_case
+        other["predicates"][1]["value"] = 2.0e-12
+        code, leaves, out = self._run(
+            "validate", reviews={NODE_KEY: [_tested(_review_test())]},
+            publish_before_claim={NODE_KEY: _tested(other, **_OTHER_FINDING)})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("another run published", out)
+        self.assertEqual(leaves.count("source_review.confirm"), 1)
+        (rebased,) = [json.loads(line) for line in out.splitlines()
+                      if '"event": "test_contract_rebased"' in line]
+        self.assertEqual(rebased["renamed"], sorted(["review_hv_source_sign_pass_r2",
+                                                     f"{_REVIEW_CASE['case_id']}_r2"]))
+        metas = self._ir_metas()
+        (r2,) = [m for m in metas.values() if m.get("revision_of")
+                 and metas[m["revision_of"]].get("revision_of")]
+        r1 = metas[r2["revision_of"]]
+        self.assertEqual(r2["revision_of_hash"], r1["output_hash"])
+        self.assertEqual(r1["revision_of_hash"], metas[r1["revision_of"]]["output_hash"])
+        self.assertEqual(r2["derivation_key"], r1["derivation_key"])
+        self.assertEqual([t["test_id"] for t in r1["review_tests"]],
+                         ["review_hv_source_sign_pass"])
+        self.assertEqual([t["test_id"] for t in r2["review_tests"]],
+                         ["review_hv_source_sign_pass_r2"])
+        contract = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / r2["ir_id"]
+                                   / "spec.ir.yaml").read_text(encoding="utf-8"))
+        cases = {c["case_id"]: c for c in contract["case"]["test_case_set"]}
+        self.assertEqual(cases["review_strong_f"], other_case)
+        self.assertEqual(cases["review_strong_f_r2"]["inputs"], _REVIEW_CASE["inputs"])
+        own = [p for p in contract["io_contract"]["predicates"]
+               if p["test_id"] == "review_hv_source_sign_pass_r2"]
+        self.assertEqual({tuple(p["target_cases"]) for p in own}, {("review_strong_f_r2",)})
+        (review,) = self._metas("review/*/review_meta.json")
+        self.assertEqual(review["contract_revision"], r2["ir_id"])
+        status = {t["test_id"]: t["status"] for t in self._verdicts()[-1]["per_test"]}
+        self.assertEqual((status["review_hv_source_sign_pass"],
+                          status["review_hv_source_sign_pass_r2"]), ("pass", "pass"))
+        # The dispute's and the carry's walk of R2's chain finds each test's finding.
+        conductor = type("C", (), {"repo_root": self.project})()
+        ref = f"workspace/ir/{SAFE}/{r2['ir_id']}"
+        for test_id, predicted in (("review_hv_source_sign_pass",
+                                    _OTHER_FINDING["predicted_observation"]),
+                                   ("review_hv_source_sign_pass_r2", "S_3 = +f hu")):
+            (record,) = wc.Conductor._review_provenance(conductor, None, ref, test_id)
+            self.assertEqual(record["predicted_observation"], predicted)
+        code, leaves, out = self._run("validate", "--rederive", "test_contract")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(sorted(c["test_id"] for c in self._carrying_base()["carried"]),
+                         ["review_hv_source_sign_pass", "review_hv_source_sign_pass_r2"])
+
+    @_starts_after("generate")
+    def test_a_publication_over_a_re_derived_base_stops_as_before(self) -> None:
+        """Row (j) of issue #816 W-5b: another run certifies a re-derived base under the same
+        key just before this run's review publishes. That base is no revision of the one the
+        test was admitted on, so the run stops `test_revision_superseded` as before W-5b, and
+        nothing of it is published."""
+        code, _, out = self._run("validate", reviews={NODE_KEY: [_tested(_review_test())]},
+                                 publish_before_claim={NODE_KEY: "rederive"})
+        self.assertIn("another run re-derived", out)
+        self.assertNotEqual(code, 0, out[-8000:])
+        (meta,) = [m for m in self._orchestration_metas() if m.get("status") == "fail_closed"]
+        self.assertTrue(str(meta.get("reason_detail")).startswith("test_revision_superseded"),
+                        meta)
+        self.assertEqual([m for m in self._ir_metas().values() if m.get("revision_of")], [])
+
+    @_starts_after("generate")
+    def test_a_rebase_the_static_gate_refuses_stops_unpublished(self) -> None:
+        """Round 1 T6: the tests rebased onto another run's revision go through the static
+        gate again; a refusal there stops the run `test_revision_superseded` naming the
+        finding, and nothing of this run is published over the revision."""
+        code, _, out = self._run("validate", reviews={NODE_KEY: [_tested(_review_test())]},
+                                 publish_before_claim={NODE_KEY: {
+                                     "verdict": _tested(_review_test(case=False),
+                                                        **_OTHER_FINDING),
+                                     "refuse_rebase": "scripted static finding"}})
+        self.assertIn("another run published", out)
+        self.assertNotEqual(code, 0, out[-8000:])
+        (meta,) = [m for m in self._orchestration_metas() if m.get("status") == "fail_closed"]
+        self.assertTrue(str(meta.get("reason_detail")).startswith("test_revision_superseded"),
+                        meta)
+        self.assertIn("which another run published over", out)
+        self.assertEqual(len([m for m in self._ir_metas().values() if m.get("revision_of")]), 1)
+
+    @_starts_after("validate")
+    def test_a_prediction_reruns_validate_alone_and_a_new_case_keeps_the_binary(self) -> None:
+        """Row (m) of issue #816 W-5b (C5 re-execution): a contract whose only change is a
+        predicate of a test the source review does not key reuses the review and the build —
+        no binary is added — and Validate alone runs; a revision the (forced) review publishes
+        adding a case is run by Validate over the same binary (round 2 U9: the name said the
+        case re-ran the review, which `--rederive` forced here)."""
+        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
+            encoding="utf-8"))
+        (predicate,) = [p for p in contract["io_contract"]["predicates"]
+                        if (p["test_id"], p["quantity"])
+                        == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
+        predicate.update(op="le", value=0)
+        changed = self.project.parent / "contract_predicate.yaml"
+        changed.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+        code, leaves, out = self._run("validate", "--rederive", "test_contract",
+                                      contracts={NODE_KEY: [str(changed)]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify"])
+        self.assertEqual(len(self._metas("review/*/review_meta.json")), 1)
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+        self.assertEqual(len(self._verdicts()), 2)
+        code, leaves, out = self._run("validate", "--rederive", "source_review",
+                                      reviews={NODE_KEY: [_tested(_review_test())]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["source_review.verify", "source_review.confirm"])
+        revision, meta = self._revision()
+        self.assertIn("review_strong_f", [c["case_id"] for c in revision["case"][
+            "test_case_set"]])
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+        self.assertEqual(len(self._verdicts()), 3)
+        self.assertEqual(self._verdicts()[-1]["ir_hash"], meta["output_hash"])
 
     @_starts_after("source_review")
     def test_a_held_test_is_decided_on_the_new_finding_and_on_its_revision(self) -> None:
@@ -1445,6 +1681,86 @@ class NetcdfTargetFakeLeafTests(unittest.TestCase):
         self.assertIn(str(self.lib / "libnetcdff.so"), libs)
         self.assertIn("-fopenmp", next(line for line in lines if line.startswith("FFLAGS")))
         self.assertIn("the control file the host built them with", texts["CONTRACT.md"])
+
+
+_NETCDF_LIBS = sorted(Path("/usr/lib/x86_64-linux-gnu").glob("libnetcdff.so*"))
+
+
+@pytest.mark.workflow_e2e
+@unittest.skipUnless(any(p.name == "libnetcdff.so" for p in _NETCDF_LIBS)
+                     and Path("/usr/include/netcdf.mod").is_file(),
+                     "the host has no netcdf-fortran library")
+class TwoTargetFakeLeafTests(unittest.TestCase):
+    """The Coriolis component on two targets, `fortran_cpu` and `fortran_cpu_netcdf`, whose
+    contract is shared and whose agreement is compared (issue #816 W-5b, row (l))."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.project = _component_project(root)
+        shutil.copytree(fake_leaf.FRAMEWORK / "sample" / "spec"
+                        / NetcdfTargetFakeLeafTests.NETCDF_HARNESS,
+                        self.project / "spec" / NetcdfTargetFakeLeafTests.NETCDF_HARNESS)
+        target = self.project / "spec/targets/fortran_cpu_netcdf.yaml"
+        profile = yaml.safe_load(target.read_text(encoding="utf-8"))
+        profile["execution"] = {"threads_per_rank": 1}
+        target.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+        include, lib = root / "netcdf" / "include", root / "netcdf" / "lib"
+        include.mkdir(parents=True)
+        lib.mkdir()
+        shutil.copy("/usr/include/netcdf.mod", include)
+        for path in _NETCDF_LIBS:
+            shutil.copy(path, lib, follow_symlinks=False)
+        (self.project / "sites.yaml").write_text(yaml.safe_dump({
+            "sites_version": 1, "sites": {"local": {"executes": ["cpu"], "libraries": {
+                "netcdf_fortran": {"include": str(include), "lib": str(lib)}}}}}),
+            encoding="utf-8")
+        shutil.copytree(_certified_workspace("validate"), self.project / "workspace")
+        from tools import build_runtime
+        build_runtime._syntax_compiler_version.cache_clear()
+
+    def _run(self, target: str, *args: str, **script: object) -> tuple[int, str]:
+        script["reuse_host_interpreter"] = True
+        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate", "--target", target,
+                             "--with-deps", *args, script=script)
+        return done.returncode, done.stdout
+
+    def _readiness(self, target: str) -> tuple[bool, str | None]:
+        return ort._verify_dep_stage_detail(
+            self.project, "component", NODE, "0.2.1", "aggregate_verdict",
+            target=load_target_profile(self.project, target))
+
+    def test_a_target_with_evidence_only_on_the_earlier_revision_holds_agreement(self) -> None:
+        """Both targets agree on the base. A review on `fortran_cpu` publishes a revision and
+        that run passes on it; `fortran_cpu_netcdf` holds evidence only over the base, so the
+        node's agreement is `pending` and the node is not ready as a dependency (on either
+        target), though the run itself passed. Once `fortran_cpu_netcdf` runs the revision,
+        the two agree and the node is ready."""
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        self.assertEqual(self._readiness("fortran_cpu"), (True, None))
+        code, out = self._run("fortran_cpu", "--rederive", "source_review",
+                              reviews={NODE_KEY: [_tested(_review_test(case=False))]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn('"event": "test_contract_revised"', out)
+        # The event names the target it waits on, and the operator's line shows it (round 1
+        # T7: an event without its pending list printed `pending on ?`).
+        self.assertIn("cross-target pending on fortran_cpu_netcdf (compared with: none)", out)
+        for target in ("fortran_cpu", "fortran_cpu_netcdf"):
+            with self.subTest(target=target):
+                ready, reason = self._readiness(target)
+                self.assertFalse(ready)
+                self.assertIn(
+                    "cross_target_pending:fortran_cpu_netcdf" if target == "fortran_cpu"
+                    else "validate", str(reason))
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        for target in ("fortran_cpu", "fortran_cpu_netcdf"):
+            with self.subTest(target=target):
+                self.assertEqual(self._readiness(target), (True, None))
 
 
 class DependencyArtifactsFragmentTests(unittest.TestCase):

@@ -3289,6 +3289,22 @@ def _run_main(
         )
 
 
+def _not_ready_after_run_detail(label: str, required_stages: Sequence[str],
+                                after: dict[str, Any]) -> str:
+    """The `dependency_not_ready_after_run` detail. A dependency that passed but whose
+    cross-target agreement is pending (issue #816 W-5b) waits on another target's run of its
+    contract, which no run on this target produces; the usual causes would mislead there."""
+    stage = (f" stage {after['failed_stage']}: {after['detail']}"
+             if after.get("failed_stage") else "")
+    if "cross_target_pending:" in str(after.get("detail") or ""):
+        return (f"{label} ran (exit 0) but is not ready ({'/'.join(required_stages)}): its "
+                f"cross-target agreement is pending; run its Validate on each target the "
+                f"detail names (`--target <target_id>`), docs/RUNBOOK.md §3-0." + stage)
+    return (f"{label} ran (exit 0) but did not produce the required readiness "
+            f"({'/'.join(required_stages)}); common causes: --no-run-conductor, or the agent "
+            f"exited without recording a terminal pass (status still running)." + stage)
+
+
 def _format_event_human(payload: dict[str, Any], *, elide_detail: bool = True) -> str | None:
     """Render a structured event payload as a compact human-readable line.
 
@@ -3505,6 +3521,14 @@ def _format_event_human(payload: dict[str, Any], *, elide_detail: bool = True) -
             return (f"  [phase   ] cross-target unevaluable: {payload.get('error', '?')} — "
                     f"repair the cause per docs/RUNBOOK.md §3-0")
         targets = ",".join(map(str, payload.get("targets") or [])) or "none"
+        if st == "pending":
+            # Issue #816 W-5b: the run passes; the node is not ready as a dependency until
+            # these targets run the current contract.
+            waiting = ",".join(str(p.get("target_id")) for p in payload.get("pending") or []
+                               if isinstance(p, dict)) or "?"
+            return (f"  [phase   ] cross-target pending on {waiting} (compared with: {targets})"
+                    f" — not ready as a dependency until they run this contract "
+                    f"(docs/RUNBOOK.md §3-0)")
         return f"  [phase   ] cross-target {st} (compared with: {targets})"
 
     if status == "info" and event == "launch_check_refused":
@@ -5629,13 +5653,7 @@ def _schedule_closure_members(
             _emit({
                 "status": "fail",
                 "reason": "dependency_not_ready_after_run",
-                "detail": (
-                    f"{_label(node)} ran (exit 0) but did not produce the "
-                    f"required readiness ({'/'.join(required_stages)}); "
-                    "common causes: --no-run-conductor, or the agent exited "
-                    "without recording a terminal pass (status still running)."
-                    + (f" stage {after['failed_stage']}: {after['detail']}"
-                       if after["failed_stage"] else "")),
+                "detail": _not_ready_after_run_detail(_label(node), required_stages, after),
                 "failed_dependency_node": _label(node),
                 "spec_ref": node["spec_ref"],
                 "orchestration_id": first_failure["orchestration_id"],
@@ -6048,16 +6066,7 @@ def _run_with_dependency_closure(
                 {
                     "status": "fail",
                     "reason": "dependency_not_ready_after_run",
-                    "detail": (
-                        f"{node_label} ran (exit 0) but did not produce the "
-                        f"required readiness ({'/'.join(required_stages)}); "
-                        "common causes: --no-run-conductor, or the agent exited "
-                        "without recording a terminal pass (status still running)."
-                        + (
-                            f" stage {after['failed_stage']}: {after['detail']}"
-                            if after["failed_stage"] else ""
-                        )
-                    ),
+                    "detail": _not_ready_after_run_detail(node_label, required_stages, after),
                     "failed_dependency_node": node_label,
                     "spec_ref": spec_ref,
                     "orchestration_id": dep_orch_id,

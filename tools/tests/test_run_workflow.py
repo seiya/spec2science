@@ -6273,6 +6273,25 @@ class DependencyClosureTests(unittest.TestCase):
             begin = [e for e in events if e.get("event") == "dependency_node_begin"][0]
             self.assertEqual(begin["failed_stage"], "interface_ref")
 
+    def test_a_pending_dependency_is_told_to_run_the_other_target(self) -> None:
+        """Round 2 U5: a dependency that ran and passed but whose cross-target agreement is
+        pending is not ready until another target runs its contract; the detail says that,
+        not the usual causes of a run that left no readiness."""
+        after = {"failed_stage": "aggregate_verdict",
+                 "detail": "component/x@0.1.0 validate: cross_target_pending:t9"}
+        detail = run_workflow._not_ready_after_run_detail(
+            "component/x@0.1.0", ("pipeline_ref", "aggregate_verdict"), after)
+        self.assertEqual(
+            detail, "component/x@0.1.0 ran (exit 0) but is not ready "
+            "(pipeline_ref/aggregate_verdict): its cross-target agreement is pending; run its "
+            "Validate on each target the detail names (`--target <target_id>`), "
+            "docs/RUNBOOK.md §3-0. stage aggregate_verdict: component/x@0.1.0 validate: "
+            "cross_target_pending:t9")
+        self.assertNotIn("common causes", detail)
+        stale = run_workflow._not_ready_after_run_detail(
+            "component/x@0.1.0", ("pipeline_ref",), {"failed_stage": None, "detail": None})
+        self.assertIn("common causes: --no-run-conductor", stale)
+
     def test_driver_skip_entry_records_the_certified_version(self) -> None:
         """A skipped node records the version that satisfied readiness. Without it the log says
         a node was skipped without saying what was accepted as ready."""
@@ -6627,9 +6646,13 @@ class DependencyClosureTests(unittest.TestCase):
 
             orig = run_workflow._run_node
             run_workflow._run_node = fake_run_node  # type: ignore[assignment]
+            # The detail is the one helper's, which tells a pending dependency apart (round 3:
+            # a call site that spelled the old text survived).
+            detail = mock.patch.object(
+                run_workflow, "_not_ready_after_run_detail", return_value="the helper's detail")
             try:
                 buf = io.StringIO()
-                with redirect_stdout(buf):
+                with redirect_stdout(buf), detail:
                     rc = run_workflow._run_with_dependency_closure(
                         repo_root=repo_root,
                         base_env={"PATH": os.environ.get("PATH", "")},
@@ -6654,6 +6677,7 @@ class DependencyClosureTests(unittest.TestCase):
             last = json.loads(buf.getvalue().strip().splitlines()[-1])
             self.assertEqual(last["reason"], "dependency_not_ready_after_run")
             self.assertEqual(last["failed_dependency_node"], "component/c@0.1.0")
+            self.assertEqual(last["detail"], "the helper's detail")
 
     def test_driver_stops_on_first_dependency_failure(self) -> None:
         from tools.orchestration_runtime import _load_spec_catalog
@@ -7565,11 +7589,15 @@ class ParallelClosureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
-            rc, events, _lines, _marks = self._drive(repo_root, jobs=2, always_unready=True)
+            # The detail is the one helper's (round 3: as in the sequential driver).
+            with mock.patch.object(run_workflow, "_not_ready_after_run_detail",
+                                   return_value="the helper's detail"):
+                rc, events, _lines, _marks = self._drive(repo_root, jobs=2, always_unready=True)
             self.assertEqual(rc, 2)
             self.assertEqual(self._last_target_calls, [])
             last = events[-1]
             self.assertEqual(last["reason"], "dependency_not_ready_after_run")
+            self.assertEqual(last["detail"], "the helper's detail")
             self.assertEqual(last["spec_ref"], "spec/component/c")
             self.assertEqual(last["dependency_runs"][0]["status"], "not_ready_after_run")
 
@@ -8484,6 +8512,11 @@ class StdoutFormatTests(unittest.TestCase):
                "error": "CrossTargetUnevaluable: comparand: target t does not load"}),
             "  [phase   ] cross-target unevaluable: CrossTargetUnevaluable: comparand: target t "
             "does not load — repair the cause per docs/RUNBOOK.md §3-0")
+        self.assertEqual(
+            f({"status": "info", "event": "cross_target_agreement", "agreement": "pending",
+               "targets": ["cpp_gpu"], "pending": [{"target_id": "gpu2"}, {"target_id": "t3"}]}),
+            "  [phase   ] cross-target pending on gpu2,t3 (compared with: cpp_gpu) — not ready "
+            "as a dependency until they run this contract (docs/RUNBOOK.md §3-0)")
         for agreement, targets, shown in (("agree", ["cpp_gpu"], "cpp_gpu"),
                                           ("no_comparand", [], "none")):
             self.assertEqual(

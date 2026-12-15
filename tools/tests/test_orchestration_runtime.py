@@ -25315,6 +25315,98 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertEqual(set(inputs), {"binary", "source_review", "ir", "spec", "run_policy",
                                        "source"})
 
+    # Issue #816 W-5b (Q7): a target with no evidence over the contract a run validates, but
+    # eligible evidence over a contract that one was published over (`additive_ancestors`), is
+    # `pending`, not `absent`; a target that never had evidence over the chain stays absent.
+
+    def _revision(self, base: dict[str, str], *,
+                  status: str = "pass", ir_id: str = "revision_a") -> str:
+        """A contract revision of `base`'s contract: an `ir_meta.json` beside it naming it as
+        `revision_of`, under its key. Returns its `ir_ref`. Its
+        directory name is no canonical id, so the store's selection never reads it: the
+        resolution is asked about it by `ir_ref` alone."""
+        meta = json.loads((self.repo / base["ir_ref"] / "ir_meta.json").read_text())
+        ref = f"{base['ir_ref'].rsplit('/', 1)[0]}/{ir_id}"
+        (self.repo / ref).mkdir(parents=True)
+        (self.repo / ref / "ir_meta.json").write_text(json.dumps({
+            "ir_id": ir_id, "revision_of": base["ir_id"],
+            "derivation_key": meta["derivation_key"], "verification_status": status,
+            "output_hash": "sha256:" + "e" * 64}))
+        return ref
+
+    def _pending(self, ir_ref: str, **kw: Any) -> Any:
+        return self._resolution(ir_hash="sha256:" + "e" * 64, ir_ref=ir_ref, **kw)
+
+    def test_a_target_with_evidence_over_the_parent_is_pending(self) -> None:
+        b = self._seed_b()
+        revision = self._revision(b)
+        resolution = self._pending(revision)
+        self.assertEqual(resolution.comparands, [])
+        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
+        self.assertNotIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        # A revision of a revision: the walk reaches the base through the chain.
+        second = self._revision(b, ir_id="revision_b")
+        meta = json.loads((self.repo / second / "ir_meta.json").read_text())
+        (self.repo / second / "ir_meta.json").write_text(json.dumps(
+            {**meta, "revision_of": revision.rsplit("/", 1)[1]}))
+        self.assertEqual([p["target_id"] for p in self._pending(second).pending],
+                         [self.b.target_id])
+
+    def test_no_chain_or_no_evidence_over_it_stays_absent(self) -> None:
+        b = self._seed_b()
+        for name, ref in (("a base", None),
+                          ("a revoked parent", self._revision(
+                              b, ir_id="revision_c", status="revoked"))):
+            with self.subTest(name):
+                if name == "a revoked parent":
+                    # The parent itself revoked: the chain stops before reaching it.
+                    meta_path = self.repo / b["ir_ref"] / "ir_meta.json"
+                    meta = json.loads(meta_path.read_text())
+                    meta_path.write_text(json.dumps({**meta, "verification_status": "revoked"}))
+                    ref = self._revision(b, ir_id="revision_d")
+                resolution = self._pending(ref) if ref else self._pending(None)
+                self.assertEqual(resolution.pending, [])
+                self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+
+    def test_a_run_that_is_no_comparand_does_not_make_it_pending(self) -> None:
+        b = self._seed_b()
+        revision = self._revision(b)
+        run = (self.repo / b["pipeline_ref"] / "runs" / "run_20260101_001" / b["safe"]
+               / "verdict.json")
+        run.write_text(json.dumps({**json.loads(run.read_text()), "self_verdict": "fail"}))
+        self.assertEqual(self._pending(revision).pending, [])
+
+
+class AdditiveAncestorsTests(unittest.TestCase):
+    """`additive_ancestors` (issue #816 W-5b): the chain a contract revision was published
+    over, while each contract is under the same key and `pass`."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+
+    def _contract(self, ir_id: str, parent: str | None = None, *,
+                  status: str = "pass") -> str:
+        ref = f"workspace/ir/n/{ir_id}"
+        (self.repo / ref).mkdir(parents=True)
+        (self.repo / ref / "ir_meta.json").write_text(json.dumps({
+            "derivation_key": "k", "verification_status": status,
+            **({"revision_of": parent} if parent else {})}))
+        return ref
+
+    def test_the_chain_is_walked_to_its_base(self) -> None:
+        base = self._contract("c_1")
+        r1 = self._contract("c_2", "c_1")
+        r2 = self._contract("c_3", "c_2")
+        self.assertEqual([ref for ref, _ in ort.additive_ancestors(self.repo, r2)], [r1, base])
+        self.assertEqual(ort.additive_ancestors(self.repo, base), [])
+
+    def test_the_walk_stops_at_a_revoked_or_unreadable_contract(self) -> None:
+        self._contract("d_1", status="revoked")
+        self.assertEqual(ort.additive_ancestors(self.repo, self._contract("d_2", "d_1")), [])
+        self.assertEqual(ort.additive_ancestors(self.repo, self._contract("e_2", "e_1")), [])
+
 
 class CrossTargetAgreementTests(unittest.TestCase):
     """Issue #383: `cross_target_agreement` over a fixture store holding two targets'
@@ -25476,6 +25568,58 @@ class CrossTargetAgreementTests(unittest.TestCase):
         self.assertEqual(agreement.own_run["pipeline_ref"], a["pipeline_ref"])
         self.assertEqual(self._ready(_TP), (True, None))
 
+    def test_a_pending_target_holds_readiness(self) -> None:
+        """Issue #816 W-5b: a target `resolve_comparands` puts in `pending` makes the agreement
+        `pending`: not ready as a dependency, naming it."""
+        from tools.primary_evidence import ComparandResolution
+        self._certify(_TP, [1.0, 2.0], orch="orch_a")
+        waiting = [{"target_id": "t9", "reason": "no_eligible_run"}]
+        with mock.patch.object(ort, "resolve_comparands",
+                               return_value=ComparandResolution([], [], waiting)):
+            agreement = self._agreement(_TP)
+            self.assertEqual((agreement.status, agreement.pending), ("pending", waiting))
+            self.assertEqual(agreement.document()["pending"], waiting)
+            ready, reason = self._ready(_TP)
+            self.assertFalse(ready)
+            self.assertIn("cross_target_pending:t9", str(reason))
+
+    def test_an_agreeing_comparand_does_not_cover_a_pending_target(self) -> None:
+        """Round 1 T5: one target agrees and another is pending; the agreement is `pending`,
+        not `agree`, and a disagreement found beside a pending target stays `disagree`."""
+        self._certify(_TP, [1.0, 2.0], orch="orch_a")
+        b = self._certify(self.b, [1.0, 2.0], orch="orch_b")
+        waiting = [{"target_id": "t9", "reason": "no_eligible_run"}]
+        resolve = ort.resolve_comparands
+
+        def with_pending(*a: Any, **kw: Any) -> Any:
+            return resolve(*a, **kw)._replace(pending=waiting)
+        with mock.patch.object(ort, "resolve_comparands", side_effect=with_pending):
+            agreement = self._agreement(_TP)
+            self.assertEqual((agreement.status, [c["target_id"] for c in agreement.comparands]),
+                             ("pending", [self.b.target_id]))
+            self.assertIn("cross_target_pending:t9", str(self._ready(_TP)[1]))
+            self._capture(b, [1.0, 2.5])
+            self.assertEqual(self._agreement(_TP).status, "disagree")
+
+    def test_an_unevaluable_agreement_keeps_its_pending_targets(self) -> None:
+        """Round 2 U6: a comparison that cannot be evaluated against one comparand still
+        records the targets that are pending, which `absent` no longer lists; without them the
+        record does not say what the node waits on once the cause is repaired."""
+        from tools import primary_evidence
+        self._certify(_TP, [1.0, 2.0], orch="orch_a")
+        self._certify(self.b, [1.0, 2.0], orch="orch_b")
+        waiting = [{"target_id": "t9", "reason": "no_eligible_run"}]
+        resolve = ort.resolve_comparands
+
+        def with_pending(*a: Any, **kw: Any) -> Any:
+            return resolve(*a, **kw)._replace(pending=waiting)
+        structural = [{"kind": "structural", "quantity": "q", "evaluated": [{"error": "e"}]}]
+        with mock.patch.object(ort, "resolve_comparands", side_effect=with_pending), \
+                mock.patch.object(primary_evidence, "evaluate_primary_predicates",
+                                  return_value=structural):
+            agreement = self._agreement(_TP)
+        self.assertEqual((agreement.status, list(agreement.pending)), ("unevaluable", waiting))
+
     def test_an_ir_without_a_cross_target_predicate_is_not_asked(self) -> None:
         self._certify(_TP, [1.0, 2.0], orch="orch_a", ir_text=self.PLAIN_IR)
         with mock.patch.object(ort, "resolve_comparands",
@@ -25593,6 +25737,17 @@ class CrossTargetAgreementTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("re-run with `--with-deps` to certify the dependency closure", str(reason))
         self.assertIn("a cross-target disagreement is not resolved by re-running", str(reason))
+        # a pending agreement waits on the named target: a `--with-deps` run on this target
+        # revisits the dependency and finds it pending again (round 2 U5)
+        with mock.patch.object(ort, "_stale_dependency_details", return_value=[
+                f"{self.NODE} validate: cross_target_pending:t9,t10"]):
+            ok, reason = ort._dependency_ready(self.repo, "orch_c", step="validate")
+        self.assertFalse(ok)
+        self.assertIn("a pending cross-target agreement waits on the targets it names: run "
+                      "the dependency's Validate on each of them (`--target <target_id>`)",
+                      str(reason))
+        self.assertNotIn("--with-deps", str(reason))
+        self.assertNotIn("not resolved by re-running", str(reason))
 
     def test_the_completion_vouch_refuses_a_disagreeing_node(self) -> None:
         self._preflight(self.repo, oid="orch_a")
@@ -25649,6 +25804,12 @@ class CrossTargetNotReadyReasonTests(unittest.TestCase):
         for status in ("not_applicable", "no_comparand", "agree"):
             with self.subTest(status=status):
                 self.assertIsNone(ort.cross_target_not_ready_reason(self._agreement(status)))
+
+    def test_a_pending_agreement_names_every_target_it_waits_on(self) -> None:
+        self.assertEqual(ort.cross_target_not_ready_reason(self._agreement(
+            "pending", pending=[{"target_id": "cpp_gpu", "reason": "no_eligible_run"},
+                                {"target_id": "t9", "reason": "binary_not_found"}])),
+            "cross_target_pending:cpp_gpu,t9")
 
     def test_a_disagreement_names_every_target(self) -> None:
         self.assertEqual(ort.cross_target_not_ready_reason(

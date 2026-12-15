@@ -1,0 +1,170 @@
+"""A component that consumes another component, end to end with scripted leaves (issue #816
+W-5b, row (n)): what a change of the dependency does to its certified consumer.
+
+The consumer is the test-only fixture spec
+`tools/tests/fixtures/fake_leaf/specs/component/.../dynamics_shallow_water_source_2d_coriolis_doubled`,
+whose one operation calls the Coriolis component's once and doubles its result."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tools import orchestration_runtime as ort
+from tools.target_profile import load_target_profile
+from tools.tests import fake_leaf, object_cache
+from tools.tests.test_fake_leaf import (
+    CORIOLIS,
+    HARNESS,
+    NODE_KEY,
+    SAFE,
+    _certified_workspace,
+    _review_test,
+    _tested,
+)
+
+CONSUMER_ID = "dynamics_shallow_water_source_2d_coriolis_doubled"
+CONSUMER = f"component/dynamics/shallow_water/{CONSUMER_ID}"
+CONSUMER_KEY = f"component/{CONSUMER_ID}@0.1.0"
+CONSUMER_SAFE = f"component__{CONSUMER_ID}__0.1.0"
+
+
+def _consumer_project(root: Path) -> Path:
+    """`test_fake_leaf._component_project` with the consumer spec added, so the certified
+    workspace of that file's rows is current here too."""
+    project = fake_leaf.make_project(root, HARNESS, CORIOLIS, CONSUMER)
+    for spec in (HARNESS, CORIOLIS):
+        shutil.rmtree(project / "spec" / spec / "verification")
+    target = project / "spec/targets/fortran_cpu.yaml"
+    profile = yaml.safe_load(target.read_text(encoding="utf-8"))
+    profile["execution"] = {"threads_per_rank": 1}
+    target.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+    return project
+
+
+def _run(project: Path, spec: str, until: str, *args: str, **script: object):
+    script["fixture_cache"] = str(object_cache._root() / "fake-leaf-builds")
+    return fake_leaf.run(project, f"spec/{spec}", until, "--target", "fortran_cpu", *args,
+                         script=script)
+
+
+def _consumer_workspace() -> Path:
+    """The workspace in which the consumer is certified through Validate over the certified
+    Coriolis component (`--with-deps`, which launches no leaf of the dependency)."""
+    root = object_cache._root()
+    entry = root / "fake_leaf_consumer_validate_workspace"
+    if entry.is_dir():
+        return entry
+    with open(entry.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not entry.is_dir():
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                project = _consumer_project(Path(tmp))
+                shutil.copytree(_certified_workspace("validate"), project / "workspace")
+                done = _run(project, CONSUMER, "validate", "--with-deps")
+                if done.returncode != 0 or f"[fake leaf] {NODE_KEY} " in done.stdout:
+                    raise AssertionError(f"the consumer's first run:\n{done.stdout[-8000:]}")
+                (project / "workspace").rename(entry)
+    return entry
+
+
+@pytest.mark.workflow_e2e
+class ConsumerFakeLeafTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = _consumer_project(Path(tmp.name))
+        shutil.copytree(_consumer_workspace(), self.project / "workspace")
+        self.profile = load_target_profile(self.project, "fortran_cpu")
+        # As `test_fake_leaf.FakeLeafTests.setUp`: a key recomputed here asks the compiler's
+        # version through a per-process cache another file's row may have filled under a mock.
+        from tools import build_runtime
+        build_runtime._syntax_compiler_version.cache_clear()
+
+    def _certified(self, node_key: str, step: str) -> tuple[bool, object]:
+        ok, detail = ort._phase_certified(self.project, "none", node_key, step,
+                                          target=self.profile)
+        return ok, detail
+
+    def _consumer_outputs(self) -> tuple[int, int]:
+        """The consumer's binaries and its runs' verdicts."""
+        pipelines = self.project / "workspace" / "pipelines" / CONSUMER_SAFE / "fortran_cpu"
+        return (len(list(pipelines.glob("*/binary/*/binary_meta.json"))),
+                len(list(pipelines.glob(f"*/runs/*/{CONSUMER_SAFE}/verdict.json"))))
+
+    def _leaves(self, out: str, node_key: str) -> list[str]:
+        return [line.split()[3] for line in out.splitlines()
+                if line.startswith(f"[fake leaf] {node_key} ")]
+
+    def test_a_case_added_to_the_dependency_withholds_the_consumer_until_it_passes(self) -> None:
+        """(n1) The dependency's source review publishes a contract revision that adds a case.
+        While the dependency's Validate is not current the consumer is not certified; once the
+        dependency passes it, the consumer is certified again on its standing build and run:
+        no consumer leaf, build or run."""
+        self.assertTrue(self._certified(CONSUMER_KEY, "validate")[0])
+        self.assertEqual(self._consumer_outputs(), (1, 1))
+        done = _run(self.project, CORIOLIS, "source_review", "--rederive", "source_review",
+                    reviews={NODE_KEY: [_tested(_review_test())]})
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertEqual(self._leaves(done.stdout, NODE_KEY),
+                         ["source_review.verify", "source_review.confirm"])
+        (revision,) = [meta for meta in (
+            json.loads(path.read_text(encoding="utf-8")) for path in
+            (self.project / "workspace" / "ir" / SAFE).glob("*/ir_meta.json"))
+            if meta.get("revision_of")]
+        contract = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / revision["ir_id"]
+                                   / "spec.ir.yaml").read_text(encoding="utf-8"))
+        self.assertIn("review_strong_f",
+                      [case["case_id"] for case in contract["case"]["test_case_set"]])
+
+        # The dependency's Validate is not current, so the consumer is not certified; its build
+        # binds the dependency's source alone, which did not move.
+        self.assertFalse(self._certified(NODE_KEY, "validate")[0])
+        ok, detail = self._certified(CONSUMER_KEY, "validate")
+        self.assertFalse(ok)
+        self.assertIn("derivation_inputs_unresolvable", str(detail))
+        self.assertTrue(self._certified(CONSUMER_KEY, "build")[0])
+
+        done = _run(self.project, CORIOLIS, "validate")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        ok, detail = self._certified(NODE_KEY, "validate")
+        self.assertTrue(ok, detail)
+        (path,) = (self.project / "workspace" / "pipelines" / SAFE / "fortran_cpu").glob(
+            f"*/runs/{detail['run_id']}/{SAFE}/verdict.json")
+        verdict = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIn(("review_hv_source_sign_pass", "pass"),
+                      [(t["test_id"], t["status"]) for t in verdict["per_test"]])
+        ok, detail = self._certified(CONSUMER_KEY, "validate")
+        self.assertTrue(ok, detail)
+        self.assertEqual(self._consumer_outputs(), (1, 1))
+
+        done = _run(self.project, CONSUMER, "validate", "--with-deps")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertNotIn("[fake leaf]", done.stdout)
+        self.assertEqual(self._consumer_outputs(), (1, 1))
+
+    def test_a_regenerated_dependency_rebuilds_its_consumer_without_regenerating_it(
+            self) -> None:
+        """(n2) The dependency's model source changes: the consumer is built and validated
+        again over it, and no consumer leaf is launched (`test_fake_leaf` row (c), with a
+        component as the dependency)."""
+        done = _run(self.project, CORIOLIS, "validate", "--rederive", "generate",
+                    append={NODE_KEY: "\n! regenerated\n"})
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertIn("generate.generate", self._leaves(done.stdout, NODE_KEY))
+        self.assertFalse(self._certified(CONSUMER_KEY, "build")[0])
+
+        done = _run(self.project, CONSUMER, "validate", "--with-deps")
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        self.assertEqual(self._leaves(done.stdout, CONSUMER_KEY), [])
+        self.assertEqual(self._leaves(done.stdout, NODE_KEY), [])
+        self.assertEqual(self._consumer_outputs(), (2, 2))
+        ok, detail = self._certified(CONSUMER_KEY, "validate")
+        self.assertTrue(ok, detail)

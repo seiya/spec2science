@@ -1373,6 +1373,9 @@ def _harness_controlled_spec_sections(text: str) -> str:
 
 _GATE_GUARDS_HEADING_RE = re.compile(r"^## (?:\d+\.\s+)?Legality and gate guards\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# `at('<case_id>')` in a predicate's `expr` or `bind` (phase_01_test_contract_ir_schema.md): the
+# case a rebase renames is renamed there too (`Conductor._rebase_review_tests`).
+_CASE_AT_RE = re.compile(r"""(\bat\(\s*)(['"])([^'"]*)\2""")
 
 
 def _gate_guards_section(text: str) -> str:
@@ -2310,8 +2313,9 @@ class WorkshopSetupFailed(RuntimeError):
 
 class ContractRevisionSuperseded(RuntimeError):
     """The contract a source review's tests were written against is no longer the one
-    `TestContract` selects when they are to be published (issue #816 W-3): the run stops
-    `test_revision_superseded`. Re-basing the tests on the newer contract is W-5's."""
+    `TestContract` selects when they are to be published, and the one selected is not a
+    revision published over it (issue #816 W-3; W-5b rebases the tests onto such a revision,
+    `Conductor._publish_contract_revision`): the run stops `test_revision_superseded`."""
 
 
 class WorkshopEndpointNotStopped(RuntimeError):
@@ -9425,6 +9429,125 @@ class Conductor:
                 cases.append(copy.deepcopy(proposal["case"]))
         return contract
 
+    def _revision_static_violations(self, base_dir: Path, contract: dict[str, Any]) -> list[str]:
+        """`TestContract.static`'s findings on `contract`, a revision of the contract at
+        `base_dir` not yet published, judged in a scratch directory beside copies of the base's
+        sidecars."""
+        from tools.validate_pipeline_semantics import validate_test_contract_ir_dir
+        with tempfile.TemporaryDirectory(prefix="review_tests_") as tmp:
+            for name in ("dependency_graph.json", "dependency_surface.json"):
+                if (base_dir / name).is_file():
+                    shutil.copy2(base_dir / name, Path(tmp) / name)
+            (Path(tmp) / "spec.ir.yaml").write_text(self._leaf_ir_yaml(contract),
+                                                    encoding="utf-8")
+            return [str(v).replace(f"{tmp}/", "") for v in
+                    validate_test_contract_ir_dir(self.repo_root, Path(tmp))]
+
+    @classmethod
+    def _rebase_review_tests(cls, contract: dict[str, Any],
+                             additions: Sequence[tuple[dict[str, Any], dict[str, Any]]],
+                             ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """The tested findings of `additions` (each with its admission) as they are added to
+        `contract`, a revision another run published over the base they were admitted on
+        (issue #816 W-5b, Q5). A case an addition carries whose `case_id` `contract` holds
+        with another body takes the first free `<case_id>_r<n>` (n from 2), decided once for
+        the call over every addition and applied to every addition, wherever it names the case
+        (`rename_cases` below; round 2 U3), a sibling test that targets the case without
+        carrying it included (round 1 T4). Then a test `contract` already holds
+        (`_review_test_in`) is dropped: one that reads a renamed case is not held (round 2
+        U2). A test whose `test_id` `contract` holds with another body takes `<test_id>_r<n>`
+        likewise, on its entry and its predicates. A new id skips every id `contract` holds
+        and every id the additions carry (round 2 U4). Both runs' tests were admitted against
+        the specification, so both stay (DN C5). Findings that share one test share its new
+        ids."""
+        import copy
+        io = contract.get("io_contract") or {}
+        test_ids = {t.get("test_id") for t in io.get("tests") or [] if isinstance(t, dict)}
+        held_cases = {c.get("case_id"): c for c in (contract.get("case") or {}).get(
+            "test_case_set") or [] if isinstance(c, dict)}
+
+        def fresh(name: str, used: Any) -> str:
+            n = 2
+            while f"{name}_r{n}" in used:
+                n += 1
+            return f"{name}_r{n}"
+
+        # A new id skips this run's own ids as well as the revision's (round 2 U4).
+        case_ids = set(held_cases) | {
+            f["test"]["case"].get("case_id") for f, _ in additions
+            if isinstance(f["test"].get("case"), dict)}
+        held_tests = set(test_ids)
+        test_ids |= {f["test"]["test"].get("test_id") for f, _ in additions}
+        renamed_cases: dict[str, str] = {}
+        for finding, _ in additions:
+            case = finding["test"].get("case")
+            case_id = case.get("case_id") if isinstance(case, dict) else None
+            if (case_id in held_cases and held_cases[case_id] != case
+                    and case_id not in renamed_cases):
+                renamed_cases[case_id] = fresh(str(case_id), case_ids)
+                case_ids.add(renamed_cases[case_id])
+        def at(match: re.Match[str]) -> str:
+            name = renamed_cases.get(match.group(3), match.group(3))
+            return f"{match.group(1)}{match.group(2)}{name}{match.group(2)}"
+
+        def text(value: Any) -> Any:
+            return (_CASE_AT_RE.sub(at, value) if isinstance(value, str) else value)
+
+        def rename_cases(own: dict[str, Any]) -> None:
+            # Every place a review test names a case (phase_01_test_contract_ir_schema.md; a
+            # review adds no `drive`, so `step[].cases` is not among them): a case's
+            # `case_id` and its continuation base `restart.from`, `target_cases`, a predicate's
+            # `case`, the keys of its `value.per_case`, and `at('<case>')` in its `expr` and
+            # `bind` (round 2 U3).
+            case = own.get("case")
+            if isinstance(case, dict):
+                if case.get("case_id") in renamed_cases:
+                    case["case_id"] = renamed_cases[case["case_id"]]
+                restart = case.get("restart")
+                if isinstance(restart, dict) and restart.get("from") in renamed_cases:
+                    restart["from"] = renamed_cases[restart["from"]]
+            for item in (own["test"], *own["predicates"]):
+                if "target_cases" in item:
+                    item["target_cases"] = [renamed_cases.get(c, c)
+                                            for c in item["target_cases"] or []]
+            for predicate in own["predicates"]:
+                if predicate.get("case") in renamed_cases:
+                    predicate["case"] = renamed_cases[predicate["case"]]
+                value = predicate.get("value")
+                if isinstance(value, dict) and isinstance(value.get("per_case"), dict):
+                    value["per_case"] = {renamed_cases.get(k, k): v
+                                         for k, v in value["per_case"].items()}
+                if "expr" in predicate:
+                    predicate["expr"] = text(predicate["expr"])
+                if isinstance(predicate.get("bind"), dict):
+                    predicate["bind"] = {k: text(v) for k, v in predicate["bind"].items()}
+
+        # The cases first, then whether the revision holds the test: a test that reads a
+        # renamed case is not the revision's test under the same id (round 2 U2).
+        rebased: dict[str, dict[str, Any] | None] = {}
+        out: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        for finding, admission in additions:
+            proposal = finding["test"]
+            original = json.dumps(proposal, sort_keys=True, ensure_ascii=False)
+            if original not in rebased:
+                own = copy.deepcopy(proposal)
+                if renamed_cases:
+                    rename_cases(own)
+                test_id = own["test"].get("test_id")
+                if cls._review_test_in(contract, own):
+                    rebased[original] = None
+                    continue
+                if test_id in held_tests:
+                    test_id = fresh(str(test_id), test_ids)
+                    own["test"]["test_id"] = test_id
+                    for predicate in own["predicates"]:
+                        predicate["test_id"] = test_id
+                    test_ids.add(test_id)
+                rebased[original] = own
+            if rebased[original] is not None:
+                out.append(({**finding, "test": rebased[original]}, admission))
+        return out
+
     def _confirm_review_tests(self, refs: NodeRefs, verdict: dict[str, Any],
                               resolved_dependencies: tuple[dict[str, str], ...],
                               admitted: dict[str, dict[str, Any]],
@@ -9440,7 +9563,6 @@ class Conductor:
         (Q3). A refused test goes back to the reviewer with the reason; an admitted one is
         remembered and not asked again."""
         from tools.leaf_contract import FINDING_FIELDS
-        from tools.validate_pipeline_semantics import validate_test_contract_ir_dir
         tested = verdict["tested_findings"]
         base_dir = self.repo_root / refs.ir_ref
         base = yaml.safe_load((base_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
@@ -9452,16 +9574,8 @@ class Conductor:
         present = {number for number, finding in enumerate(tested, start=1)
                    if self._review_test_in(base, finding["test"])}
         contract = self._contract_with_review_tests(base, tested)
-        static: list[str] = []
-        if len(present) < len(tested):
-            with tempfile.TemporaryDirectory(prefix="review_tests_") as tmp:
-                for name in ("dependency_graph.json", "dependency_surface.json"):
-                    if (base_dir / name).is_file():
-                        shutil.copy2(base_dir / name, Path(tmp) / name)
-                (Path(tmp) / "spec.ir.yaml").write_text(self._leaf_ir_yaml(contract),
-                                                        encoding="utf-8")
-                static = [str(v).replace(f"{tmp}/", "") for v in
-                          validate_test_contract_ir_dir(self.repo_root, Path(tmp))]
+        static = (self._revision_static_violations(base_dir, contract)
+                  if len(present) < len(tested) else [])
         if static:
             named = static[:self._REVIEW_TEST_FINDINGS_NAMED]
             rest = len(static) - len(named)
@@ -9632,54 +9746,98 @@ class Conductor:
 
     def _publish_contract_revision(self, refs: NodeRefs, contract: dict[str, Any],
                                    verdict: dict[str, Any],
-                                   admissions: Sequence[dict[str, Any]]) -> str:
+                                   admissions: Sequence[dict[str, Any]]) -> str | None:
         """Publish `contract` — the base contract with the admitted tests of the source review
         added — as a revision of the base, under the base's own derivation key, in a new
         `ir_id` directory, and re-point this run's `refs.ir_id` at it (issue #816 W-3,
-        decisions 2 and 9). Returns the new `ir_id`.
+        decisions 2 and 9). Returns the new `ir_id`, or None when nothing is published (below).
 
         Under the node's `compile` claim, which a driver holds from Compile's certification
-        check until its TestContract passes: two reviews of one node do not both publish over
-        one base, and no revision is stamped while another run of the node derives a contract
-        under the same key. A revocation of the base by another run is not under that claim
-        (W-5). The base must still be the contract `TestContract` selects; else
-        `ContractRevisionSuperseded` (re-basing the tests is W-5's). The revision holds the
-        merged `spec.ir.yaml`, the base's sidecars, and an `ir_meta.json` that is the base's
-        with `ir_id`, `revision_of` and the provenance of each added test (the finding's four
-        fields, the review, the source's output hash, the test reviewer's launch and the
+        check until its TestContract passes: two reviews of one node do not publish at once,
+        and no revision is stamped while another run of the node derives a contract under the
+        same key. A revocation of the base by another run is not under that claim. Under the
+        claim, the contract `TestContract` selects is asked:
+          - the base itself: `contract` is published over it;
+          - a revision another run published over the base, with no re-derived base in between
+            (`orchestration_runtime.additive_ancestors`, issue #816 W-5b, Q5): the tests this
+            review added are added to THAT contract instead (`_rebase_review_tests`, which
+            drops one it holds and renames one whose id it holds with another body), judged by
+            the static gate again, and published over it. The test reviewer is not asked again:
+            what it admitted each test for — the clause, the case reaching the condition, the
+            output read, the correct observations accepted and the predicted error refused —
+            is taken not to depend on the other run's tests (not measured; design note
+            §Not verified). When every test is already there, nothing
+            is published and the run stands on that contract (None is returned);
+          - anything else (a re-derived base, a revoked one, nothing certified):
+            `ContractRevisionSuperseded`. So is a rebased contract the static gate refuses.
+        The revision holds the merged `spec.ir.yaml`, its parent's sidecars, and an
+        `ir_meta.json` that is the base's with `ir_id`, `revision_of`, `revision_of_hash` (the
+        parent's output hash, a record) and the provenance of each added test (the finding's
+        four fields, the review, the source's output hash, the test reviewer's launch and the
         confirm contract version, which is a record and no member of any key: Q2). It is
         stamped with the base's derivation record, so the resolver's "latest of the same key"
-        selects it. The static gate already judged these exact bytes
-        (`_confirm_review_tests`), and `_ir_certification` judges them again whenever the
-        contract is selected."""
+        selects it. The static gate already judged these exact bytes, and `_ir_certification`
+        judges them again whenever the contract is selected."""
         from tools.leaf_contract import (
             FINDING_FIELDS,
             SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION,
         )
-        from tools.orchestration_runtime import _stamp_certification
+        from tools.orchestration_runtime import _stamp_certification, additive_ancestors
         from tools.run_workflow import _exclusive_claim
-        base_ref = refs.ir_ref
-        base_meta = _read_json(self.repo_root / base_ref / "ir_meta.json") or {}
+        base_meta = _read_json(self.repo_root / refs.ir_ref / "ir_meta.json") or {}
         source_meta = _read_json(self.repo_root / refs.source_dir() / "source_meta.json") or {}
+        additions = [(finding, admission) for finding, admission
+                     in zip(verdict["tested_findings"], admissions)
+                     if "in_contract" not in admission]
+        safe, slug = node_key_safe(refs.node_key), _slug_of(refs.spec_id)
         # The compile claim: without it a TestContract another driver is deriving for the same
         # node lands under the same key alongside the revision, and the selection then turns on
         # which was stamped last, not on which holds the review's tests.
         with _exclusive_claim(self.repo_root, "compile", refs.node_key,
                               stdout_format="jsonl", blocking=True):
             cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
-            if not cert.get("certified") or cert.get("ir_id") != refs.ir_id:
-                raise ContractRevisionSuperseded(
-                    f"the contract {refs.ir_id} the review's tests were written against is no "
-                    f"longer the one TestContract selects ({cert.get('ir_id') or cert.get('reason')})")
-            safe, slug = node_key_safe(refs.node_key), _slug_of(refs.spec_id)
+            selected = cert.get("ir_id") if cert.get("certified") else None
+            parent_ref = f"workspace/ir/{safe}/{selected}"
+            if selected != refs.ir_id:
+                if not (isinstance(selected, str) and refs.ir_ref in {
+                        ref for ref, _ in additive_ancestors(self.repo_root, parent_ref)}):
+                    raise ContractRevisionSuperseded(
+                        f"the contract {refs.ir_id} the review's tests were written against is "
+                        f"no longer the one TestContract selects "
+                        f"({selected or cert.get('reason')})")
+                parent = yaml.safe_load((self.repo_root / parent_ref / "spec.ir.yaml").read_text(
+                    encoding="utf-8"))
+                additions = self._rebase_review_tests(parent, additions)
+                def ids(findings: Any) -> set[str]:
+                    return {f["test"]["test"].get("test_id") for f in findings} | {
+                        f["test"]["case"].get("case_id") for f in findings
+                        if isinstance(f["test"].get("case"), dict)}
+                # The tests and cases that took a new id.
+                renamed = ids([f for f, _ in additions]) - ids(verdict["tested_findings"])
+                if not additions:
+                    refs.ir_id = selected
+                    self.reserve_root(refs.node_key, "test_contract", selected,
+                                      self.orchestration_agent_run_id)
+                    self.emit("test_contract_rebased", node_key=refs.node_key,
+                              rebased_on=selected, tests=0, renamed=[])
+                    return None
+                contract = self._contract_with_review_tests(parent, [f for f, _ in additions])
+                static = self._revision_static_violations(self.repo_root / parent_ref, contract)
+                if static:
+                    raise ContractRevisionSuperseded(
+                        f"the review's tests added to {selected}, which another run published "
+                        f"over {refs.ir_id}, are refused by the static gate: {static[0]}")
+                self.emit("test_contract_rebased", node_key=refs.node_key, rebased_on=selected,
+                          tests=len(additions), renamed=sorted(renamed))
+            parent_meta = _read_json(self.repo_root / parent_ref / "ir_meta.json") or {}
             date = _today()
             seq = self._mint_dir(self.repo_root / "workspace" / "ir" / safe, f"{slug}_{date}")
             ir_id = f"{slug}_{date}_{seq}"
             ir_dir = self.repo_root / "workspace" / "ir" / safe / ir_id
             (ir_dir / "spec.ir.yaml").write_text(self._leaf_ir_yaml(contract), encoding="utf-8")
             for name in ("dependency_graph.json", "dependency_surface.json"):
-                if (self.repo_root / base_ref / name).is_file():
-                    shutil.copy2(self.repo_root / base_ref / name, ir_dir / name)
+                if (self.repo_root / parent_ref / name).is_file():
+                    shutil.copy2(self.repo_root / parent_ref / name, ir_dir / name)
             # The base's record of what it carried forward stays the base's: a walk of the
             # revision's chain reaches it there (`_review_provenance`).
             meta = {k: v for k, v in base_meta.items()
@@ -9688,8 +9846,11 @@ class Conductor:
                                  "carried_from", "carried")}
             meta.update({
                 "ir_id": ir_id,
-                "revision_of": refs.ir_id,
-                # The tests this revision adds; one the base already held is not among them.
+                "revision_of": selected,
+                # What the parent was when this revision was made over it: a record (DN
+                # §Publishing a test revision), read by no key and no gate.
+                "revision_of_hash": parent_meta.get("output_hash"),
+                # The tests this revision adds; one the parent already held is not among them.
                 "review_tests": [{
                     "test_id": finding["test"]["test"].get("test_id"),
                     **{k: finding[k] for k in FINDING_FIELDS},
@@ -9697,8 +9858,7 @@ class Conductor:
                     "source": source_meta.get("output_hash"),
                     "confirm_agent_run_id": admission["confirm_agent_run_id"],
                     "confirm_contract_version": SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION,
-                } for finding, admission in zip(verdict["tested_findings"], admissions)
-                    if "in_contract" not in admission],
+                } for finding, admission in additions],
             })
             (ir_dir / "ir_meta.json").write_text(
                 json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -10615,6 +10775,8 @@ class Conductor:
                             refs, accepted_verdict, resolved_dependencies, admitted,
                             proposal_turns + 1)
                         if gate.contract is not None:
+                            # None when the review's tests were all held already by the
+                            # revision another run published (`_write_source_review` default).
                             revision["revision"] = self._publish_contract_revision(
                                 refs, gate.contract, accepted_verdict, gate.admissions)
                     except ContractRevisionSuperseded as exc:
@@ -18113,6 +18275,45 @@ class Conductor:
         if stack is not None:
             stack.close()
 
+    def _adopt_additive_revision(self, refs: NodeRefs) -> bool:
+        """Re-point `refs` at the contract `TestContract` selects when it is a revision
+        published over the contract this chain stands on, with no re-derived base in between
+        (`orchestration_runtime.additive_ancestors`; issue #816 W-5b, Q6, DN "a peer already in
+        flight adopts the selected revision"); True when it did. Asked only by `conduct` just
+        before `pass` (operator decision 2026-12-15): it then goes back over every pipeline
+        phase, so each phase the revision moves runs again in order; a phase start that
+        re-pointed `refs` alone would key a later phase on a contract its upstream phases were
+        not derived on (a Build or Validate over a source review of the old contract, and a
+        Generate repair whose record names the old one). Such a revision only adds review
+        tests, so what the chain derived stands where its key does not move. A re-derived or
+        revoked contract is not adopted: the chain ends `ir_superseded`, as before.
+        TestContract is asked only when the node holds a contract minted after this chain's.
+        A rebase (`_publish_contract_revision`) is not an adoption: there this run's review is
+        the one that adds tests on top of the revision, and its record names the result
+        (design note §Not verified)."""
+        from tools.orchestration_runtime import (
+            _freshness_key_from_id,
+            additive_ancestors,
+        )
+        own = _freshness_key_from_id(refs.ir_id) if refs.ir_id else None
+        node_dir = self.repo_root / "workspace" / "ir" / refs.safe
+        if own is None or not node_dir.is_dir() or not any(
+                (key := _freshness_key_from_id(d.name)) is not None and key > own
+                for d in node_dir.iterdir()):
+            return False
+        cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
+        selected = cert.get("ir_id") if cert.get("certified") else None
+        if not isinstance(selected, str) or selected == refs.ir_id or refs.ir_ref not in {
+                ref for ref, _ in additive_ancestors(
+                    self.repo_root, f"workspace/ir/{refs.safe}/{selected}")}:
+            return False
+        adopted_over, refs.ir_id = refs.ir_id, selected
+        self.reserve_root(refs.node_key, "test_contract", selected,
+                          self.orchestration_agent_run_id)
+        self.emit("contract_revision_adopted", node_key=refs.node_key, ir_id=selected,
+                  adopted_over=adopted_over)
+        return True
+
     def _superseded_ir_detail(self, refs: NodeRefs, phases: Sequence[str]) -> str | None:
         """Why the IR this chain stands on is no longer the standing one, asked just before
         `set-status pass` — else None, and `set-status` vouches as before.
@@ -18136,8 +18337,10 @@ class Conductor:
         TestContract selects an IR other than this chain's. Which of the chain's keys that moves
         differs by shape and by what the newer IR changed (`ir` on the harness shape, `cases`
         first on the default one when a revision added tests), so no key's mismatch tag is read.
-        `--resume` re-derives, on the newer IR, what that IR moves. The re-selection of the
-        contract at each step start is W-5's."""
+        `--resume` re-derives, on the newer IR, what that IR moves. A newer IR that is a
+        revision published over this chain's is adopted instead, and the run goes on over it
+        (`_adopt_additive_revision`, issue #816 W-5b): `conduct` asks that after this answer, and
+        this answer stands only when it adopted none or its budget is spent."""
         if "generate" not in phases:
             return None
         compile_cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
@@ -18173,6 +18376,9 @@ class Conductor:
         moves. On `disagree` / `unevaluable` the run ends `fail` under
         `cross_target_disagreement` / `cross_target_unevaluable`, in dev and prod alike,
         revoking nothing: re-deriving either variant on its own evidence would reproduce it.
+        A `pending` agreement (another target holds evidence only over an earlier revision of
+        the contract, issue #816 W-5b) does not stop the run: its own tests passed, and the
+        node is not ready as a dependency until that target runs the current contract.
         No `cross_target` answer (a runtime that does not report one) is not a conductor
         failure; the completion vouch evaluates the same clause and decides."""
         if "validate" not in phases:
@@ -18207,7 +18413,8 @@ class Conductor:
         # `agreement`, never `status`: the payload's `status` is the event's own (`info`).
         self.emit("cross_target_agreement", node_key=refs.node_key, agreement=status,
                   targets=targets, disagreeing=list(cross.get("disagreeing") or []),
-                  absent=list(cross.get("absent") or []), error=cross.get("error"),
+                  absent=list(cross.get("absent") or []),
+                  pending=list(cross.get("pending") or []), error=cross.get("error"),
                   report=report, record=rel)
         if status == "disagree":
             tids = ",".join(str(t) for t in (cross.get("disagreeing") or []))
@@ -18233,7 +18440,27 @@ class Conductor:
         # the `resume_directive` used to carry (dev F1 deadlock break).
         pending_repair.update(self._seed_repairs_from_revocations(refs, phases))
         idx = 0
-        while idx < len(phases):
+        adoptions = 0
+        superseded: str | None = None
+        while True:
+            if idx >= len(phases):
+                # Just before `set-status pass`: is the contract this chain stands on still the
+                # one TestContract selects? A revision another run published over it meanwhile
+                # is adopted, and the run goes back over the phases (issue #816 W-5b, Q6): each
+                # one whose key the revision does not move is skipped as certified, and the
+                # first that it moves runs again (Source review on the default shape, which a
+                # revision's `cases` moves). Bounded like a phase's attempts.
+                superseded = self._superseded_ir_detail(refs, phases)
+                if (superseded is not None and adoptions < MAX_ATTEMPTS_PER_PHASE
+                        and self._adopt_additive_revision(refs)):
+                    adoptions += 1
+                    # Every phase of this run was derived (or forced) already: going back is
+                    # for what the revision moves, and a `--rederive` named phase forced again
+                    # per adoption would be a billed launch that nothing asked for (round 1 T3).
+                    self.rederive = self.rederive - frozenset(phases)
+                    idx = phases.index("generate")
+                    continue
+                break
             phase = phases[idx]
             self.emit("phase_start", node_key=refs.node_key, phase=phase,
                       attempt=attempts[phase] + 1)
@@ -18509,7 +18736,6 @@ class Conductor:
                 pending_repair[target] = self._repair_payload(
                     decision, self._producer_arid.get(target, "none"), findings=findings)
             idx = target_idx
-        superseded = self._superseded_ir_detail(refs, phases)
         if superseded is not None:
             self.emit("ir_superseded", node_key=refs.node_key, detail=superseded)
             self.set_status("fail", reason_code="ir_superseded",

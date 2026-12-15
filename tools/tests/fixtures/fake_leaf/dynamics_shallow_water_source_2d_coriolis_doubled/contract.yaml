@@ -1,0 +1,138 @@
+schema_version: '1.0'
+case:
+  test_case_set:
+  - case_id: l0_general_f
+    inputs:
+      grid:
+        ncomp: 3
+        nx: 4
+        ny: 3
+      f_0: 0.0001
+      f_j: 2.0e-05
+      f_i: 3.0e-06
+      test_profile_id: dynamics_shallow_water_source_2d_coriolis_doubled_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
+        1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
+        - 2.5)) * (0.3 * (y + 0.5) - 0.05 * (x + 0.5))
+      S: -999
+    derived:
+      f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
+  - case_id: l0_ncomp2
+    inputs:
+      grid:
+        ncomp: 2
+        nx: 4
+        ny: 3
+      f_0: 0.0001
+      f_j: 2.0e-05
+      f_i: 0.0
+      test_profile_id: dynamics_shallow_water_source_2d_coriolis_doubled_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      U: max(0, 1 - abs(c - 0.5)) * (1 + 0.1 * (x + 0.5) + 0.05 * (y + 0.5)) + max(0,
+        1 - abs(c - 1.5)) * (0.1 * (x + 0.5) - 0.2 * (y + 0.5)) + max(0, 1 - abs(c
+        - 2.5)) * (0.3 * (y + 0.5) - 0.05 * (x + 0.5))
+      S: -999
+    derived:
+      f: take(inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5), 0, 0)
+drive:
+  step:
+    operation: dynamics_shallow_water_source_2d_coriolis_doubled__apply
+    result: guard_pass
+    arguments:
+      ncomp: inputs.grid.ncomp
+      nx: inputs.grid.nx
+      ny: inputs.grid.ny
+      f: derived.f
+      U: state.U
+      S: state.S
+      guard_pass: state.guard_pass
+  distribute:
+    axes:
+    - name: x
+      cells: inputs.grid.nx
+      min_block: 1
+    - name: y
+      cells: inputs.grid.ny
+      min_block: 1
+io_contract:
+  raw_requirements:
+    required_evidence:
+    - artifact: state_snapshots
+      required: true
+      schema:
+        variables:
+        - name: U
+          shape_expr: '[ncomp, nx, ny]'
+        - name: S
+          shape_expr: '[ncomp, nx, ny]'
+        - name: guard_pass
+          shape_expr: scalar
+        time_variable: t
+        time_shape_expr: scalar
+        coordinates:
+        - name: c
+          axis: 0
+          rank: 3
+          count: inputs.grid.ncomp
+          length: inputs.grid.ncomp
+          placement: cell_center
+        - name: x
+          axis: 1
+          rank: 3
+          count: inputs.grid.nx
+          length: inputs.grid.nx
+          placement: cell_center
+        - name: y
+          axis: 2
+          rank: 3
+          count: inputs.grid.ny
+          length: inputs.grid.ny
+          placement: cell_center
+  tests:
+  - test_id: l0_doubled_formula_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_general_f
+    quantities:
+    - guard_pass
+    - pointwise_max_dev
+  - test_id: l0_invalid_ncomp_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_ncomp2
+    quantities:
+    - guard_pass
+  predicates:
+  - test_id: l0_doubled_formula_pass
+    quantity: guard_pass
+    target_cases:
+    - l0_general_f
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 1
+  - test_id: l0_doubled_formula_pass
+    quantity: pointwise_max_dev
+    target_cases:
+    - l0_general_f
+    per_case: true
+    bind:
+      f_cell: inputs.f_0 + inputs.f_j * (y - 0.5) + inputs.f_i * (x - 0.5)
+      is_hu: max(0, 1 - abs(c - 1.5))
+      is_hv: max(0, 1 - abs(c - 2.5))
+      hu_cell: roll(initial.U, -1, 0, 0)
+      hv_cell: roll(initial.U, 1, 0, 0)
+    expr: maxabs(final.S - 2 * f_cell * (is_hu * hu_cell - is_hv * hv_cell))
+    op: le
+    value: 1.0e-12
+  - test_id: l0_invalid_ncomp_xfail
+    quantity: guard_pass
+    target_cases:
+    - l0_ncomp2
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 0
