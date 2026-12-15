@@ -42,7 +42,9 @@ ROWS: list[tuple[str, str, list[str], str]] = [
       FL + "test_a_crashed_candidate_s_repair_is_told_the_crash",
       FL + "test_a_crash_in_dev_mode_is_repaired_on_resume_and_told_the_crash",
       "tools/tests/test_workflow_conductor.py::RuntimeErrorNoticeTests"], ""),
-    ("4.7", "faulty call sequence -> test contract on 2nd failure",
+    ("4.7", "a contract's driver crashing twice -> test contract reopened, same source passes "
+     "(a faulty call sequence itself: not observed, TestContract.static refuses each one the "
+     "Coriolis contract can express before a run)",
      [FL + "test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure"], ""),
     ("4.8", "unavailable site: environment route, resume",
      [FL + "test_an_unavailable_execution_site_stops_without_a_leaf_and_resumes"], ""),
