@@ -2993,7 +2993,10 @@ PINNED_EXECUTE: dict[str, str] = {
     # record does not read (an incomplete netcdf case file is not finished). Re-pinned in round
     # 3: every run record also names its orchestration (`trial_meta.json#orchestration_id`, read
     # by the C2 count alone); what a run executes, captures and judges is unchanged.
-    "execute-29": "50fed2267d10013b69d7edf2fdc2ef94cec64b90a64a5b9ac3d444ec1083d0f5",
+    # Re-pinned in place by issue #816 stage D-2: a docstring of `tools/primary_evidence.py`
+    # names `evidence_predecessors`; nothing it computes moves. The digest at 67808af2:
+    "execute-29@67808af2": "50fed2267d10013b69d7edf2fdc2ef94cec64b90a64a5b9ac3d444ec1083d0f5",
+    "execute-29": "4c5e3d09032d253aa5e9eeb3ada526e6eea927ebfe8db8eaefc26ec27dd5ab01",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3378,7 +3381,11 @@ PINNED_VERDICT: dict[str, str] = {
     # Validate.execute or verdict output depends (readiness and the run's record read it); what
     # a run produces is the same. The digest at 665191a2:
     "verdict-25@665191a2": "efd66b08e56ce28bf2e331097935b0b1b5ea990e1efd85aa23133ee2c204cd80",
-    "verdict-25": "6529354491d018e84faef821f0d00cad58c8827bd74bbb1f296dc3356458b146",
+    # verdict-25 re-pinned in place by issue #816 stage D-2: a docstring of
+    # `tools/primary_evidence.py` names `evidence_predecessors`; nothing it computes moves. The
+    # digest at 67808af2:
+    "verdict-25@67808af2": "6529354491d018e84faef821f0d00cad58c8827bd74bbb1f296dc3356458b146",
+    "verdict-25": "c6c3bbe083d376e8973ca4fc2d08cb4c211ab019d916b28284a3ac349020d598",
 }
 
 
