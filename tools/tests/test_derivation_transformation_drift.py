@@ -2968,8 +2968,9 @@ PINNED_EXECUTE: dict[str, str] = {
     # Numeric capture validation visits plain int and float list elements inline.
     "execute-29@76d91ef5": "f1aa101dc41fc2dabbdaae16a41748f90ffa11f5daed19cbcbf5975637d6b7c2",
     # execute-29 re-pinned in place by issue #816 (W-5b): `tools/primary_evidence.py` gains the
-    # `pending` field of the comparand resolution and of the cross-target agreement, which no run
-    # or verdict reads; what a run produces is the same. The digest at 665191a2:
+    # `pending` field of the comparand resolution and of the cross-target agreement, on which no
+    # Validate.execute or verdict output depends (readiness and the run's record read it); what
+    # a run produces is the same. The digest at 665191a2:
     "execute-29@665191a2": "4ad12683dc95cb2a9c01d93d9e37055344c00945a69774feadaddbafd5266f33",
     "execute-29": "1cebdc63a7add7ef12011ff5d678de598aeed18cb9a7f16403d1bd9128673bde",
 }
@@ -3352,8 +3353,9 @@ PINNED_VERDICT: dict[str, str] = {
     # Numeric capture validation visits plain int and float list elements inline.
     "verdict-25@76d91ef5": "94af55fb4bb8cde6c5bc3db6ef6188019bd69953c111adf55e23976ff8460ec4",
     # verdict-25 re-pinned in place by issue #816 (W-5b): `tools/primary_evidence.py` gains the
-    # `pending` field of the comparand resolution and of the cross-target agreement, which no run
-    # or verdict reads; what a run produces is the same. The digest at 665191a2:
+    # `pending` field of the comparand resolution and of the cross-target agreement, on which no
+    # Validate.execute or verdict output depends (readiness and the run's record read it); what
+    # a run produces is the same. The digest at 665191a2:
     "verdict-25@665191a2": "efd66b08e56ce28bf2e331097935b0b1b5ea990e1efd85aa23133ee2c204cd80",
     "verdict-25": "6529354491d018e84faef821f0d00cad58c8827bd74bbb1f296dc3356458b146",
 }
