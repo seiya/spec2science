@@ -1803,6 +1803,31 @@ class FakeLeafTests(unittest.TestCase):
             if case["case_id"] != "l0_general_f":
                 self.assertNotIn(f"case {case['case_id']}:", notice)
 
+    @_starts_after("test_contract")
+    def test_a_crash_in_dev_mode_is_repaired_on_resume_and_told_the_crash(self) -> None:
+        """C4 (4.6) in `dev`, the default mode: the first, cold candidate's crash stops the run
+        (no record carries the route back to Generate), and the `--resume` repairs it, told the
+        same crash notice the run recorded."""
+        code, leaves, out = self._run("validate", bundles={NODE_KEY: ["bundle_crash.json"]})
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 1)
+        self.assertIn("validate.execute fail", out)
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 1)
+        crashed, repaired = self._sources()
+        (verdict,) = self._verdicts()
+        self.assertEqual(verdict["self_verdict"], "pass")
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([(t["source"], t["status"]) for t in trial],
+                         [(crashed["output_hash"], "fail"), (repaired["output_hash"], "pass")])
+        self.assertEqual(trial[0]["failure_category"], "runtime_error")
+        _, repair = self._generate_requests()
+        self.assertEqual(repair["repair_findings"], trial[0]["failure_excerpt"])
+        self.assertTrue(repair["repair_findings"].startswith(
+            "[execute fail: runtime_error] the run ended before any predicate could be "
+            "evaluated.\n"), repair["repair_findings"])
+
     @_starts_after("source_review")
     def test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure(
             self) -> None:

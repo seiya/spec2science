@@ -40,6 +40,7 @@ ROWS: list[tuple[str, str, list[str], str]] = [
     ("4.6", "crash -> Generate repair told the crash, no contract",
      [FL + "test_a_candidate_that_crashes_is_repaired_in_the_run",
       FL + "test_a_crashed_candidate_s_repair_is_told_the_crash",
+      FL + "test_a_crash_in_dev_mode_is_repaired_on_resume_and_told_the_crash",
       "tools/tests/test_workflow_conductor.py::RuntimeErrorNoticeTests"], ""),
     ("4.7", "faulty call sequence -> test contract on 2nd failure",
      [FL + "test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure"], ""),
