@@ -6,7 +6,7 @@ The phase that writes the node's test contract — the cases, the drive and the 
 ## I/O contract
 - execution input: the certified `interface.yaml`, `controlled_spec.md`, the `controlled_spec.md` of each adopted `profile`, `tests.md`, `deps.yaml`, `spec/registry/spec_catalog.yaml`
 - verification input: `interface.yaml`, `controlled_spec.md`, the `controlled_spec.md` of each adopted `profile`, `tests.md`, `deps.yaml`, `spec/registry/spec_catalog.yaml`, the generated `spec.ir.yaml`
-- output: `workspace/ir/<node_key_safe>/<ir_id>/spec.ir.yaml`, `ir_meta.json`; and, on a base that carries tests forward, `carried_tests.yaml` (the host's) and `carried.yaml` (the producer's answer) beside them (§1-1)
+- output: `workspace/ir/<node_key_safe>/<ir_id>/spec.ir.yaml`, `ir_meta.json`, the host's `carried_tests.yaml`; and, on a base that carries tests forward, `carried.yaml` (the producer's answer) (§1-1)
 
 ## substep structure
 - `TestContract.generate`: the LLM substep that writes the contract sections of `spec.ir.yaml`.

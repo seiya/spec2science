@@ -2231,8 +2231,11 @@ class WorkshopCompileProducerTests(unittest.TestCase):
             self.run_substep()
         (ctx,) = frozen
         self.assertEqual(ctx.ops, ("check_ir",))
+        # `carried_tests.yaml` is written at every base's derivation start (stage D-2 round 2,
+        # P-2); here it carries no test, and the wrapper's gate reads it as the host's would.
         self.assertEqual({n for n, _ in ctx.sidecar_texts},
-                         {"dependency_graph.json", "dependency_surface.json"})
+                         {"dependency_graph.json", "dependency_surface.json",
+                          "carried_tests.yaml"})
         self.assertIn(workshop_tree.IR_DOCUMENT_NAME, ctx.reserved_names)
         self.assertIn(workshop_tree.COMPILE_FAIL_NAME, ctx.reserved_names)
 

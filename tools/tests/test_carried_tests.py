@@ -165,7 +165,11 @@ class PreviousContractTests(_Workspace):
     def test_an_empty_workspace_has_none(self) -> None:
         self.assertIsNone(self.host._previous_contract(self.refs()))
         self.assertIsNone(self.host._carried_tests(self.refs()))
-        self.assertFalse((self.root / self.refs().ir_ref).exists())
+        # The derivation's start is recorded, with no predecessor and nothing carried
+        # (stage D-2 round 2, P-2).
+        self.assertEqual(yaml.safe_load((self.root / self.refs().ir_ref
+                                         / self.host.CARRIED_TESTS_NAME).read_text()),
+                         {"carried_from": None, "tests": []})
 
 
 class CarriedSetTests(_Workspace):
@@ -361,10 +365,31 @@ class CarriedSetTests(_Workspace):
                 _CONTRACT["io_contract"]["tests"][0]]}})
         self.assertIsNone(self.host._carried_tests(self.refs()))
         # Nothing is carried, but the base still records the contract it replaces (stage D-2,
-        # DN: a new base records its predecessor): no `carried[]` and no seed.
+        # DN: a new base records its predecessor): no `carried[]`, and a seed file that carries
+        # no test, which no leaf is seeded (`_carried_tests` answers None on it).
         self.assertEqual(self.host._carried_record(self.refs()),
                          {"carried_from": f"workspace/ir/{_SAFE}/a_20261214_001"})
-        self.assertFalse((self.root / self.refs().ir_ref / self.host.CARRIED_TESTS_NAME).exists())
+        self.assertEqual(yaml.safe_load((self.root / self.refs().ir_ref
+                                         / self.host.CARRIED_TESTS_NAME).read_text()),
+                         {"carried_from": f"workspace/ir/{_SAFE}/a_20261214_001", "tests": []})
+        self.assertIsNone(self.host._carried_tests(self.refs()))
+
+    def test_the_predecessor_is_the_one_at_the_derivation_s_start(self) -> None:
+        """Stage D-2 round 2 P-2: B0 certified with no review test; B1's derivation starts
+        (`_carried_tests`, which the author's context asks first); a peer then publishes a
+        revision R over B0, which is now the latest certified contract; B1's meta, written when
+        it passes, still names B0. Recomputed at the meta write it would name R, whose tests B1
+        does not hold."""
+        self.contract("a_20261214_001", _STAMPED, {
+            **_CONTRACT, "io_contract": {**_CONTRACT["io_contract"], "tests": [
+                _CONTRACT["io_contract"]["tests"][0]]}})
+        self.assertIsNone(self.host._carried_tests(self.refs()))
+        self.contract("a_20261214_002", {**_STAMPED, "revision_of": "a_20261214_001",
+                                         "review_tests": [_REVIEW]})
+        self.assertEqual(self.host._previous_contract(self.refs()),
+                         f"workspace/ir/{_SAFE}/a_20261214_002")
+        self.assertEqual(self.host._carried_record(self.refs()),
+                         {"carried_from": f"workspace/ir/{_SAFE}/a_20261214_001"})
 
     def test_the_node_s_first_contract_records_no_predecessor(self) -> None:
         self.assertIsNone(self.host._carried_tests(self.refs()))
