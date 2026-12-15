@@ -52,11 +52,14 @@ decisions, one per disputed test in the order `disputes.json` lists them, or a t
 run of it does over the contract this run stands on, once: just before the pre-pass asks, or
 just before this run's source review publishes its tests (`another_run` in `main` names the
 forms; a `supersede_before_pass` list acts once per pre-pass, its entries in order);
+`publish_before_claim` may also name `"die"`: the driver dies just before the publication.
 `act_before_phase` maps a node to `[phase, what]`: the same, just before that phase
 starts. `die_before_phase` maps a node to a phase the driver dies just before (issue #816
 stage D-2). `driver_defect` (issue #816 stage D) puts a defect into the host's driver renderer:
 `text`, written before the first line holding `before` (at the end without it), in every
 driver rendered from an IR whose JSON holds `when` (every driver without it).
+`versions` maps a name of `tools/leaf_contract.py` to the value it takes in the run's
+process, as a transformation version changed by an upgrade does (issue #816 stage D-2).
 `trace_runs` names a file that gets one JSON line per process the host starts through the
 build runtime, as it starts: its argv, confinement and environment, and the text of every
 file under a directory it is handed but the system's roots and the install roots of the
@@ -488,6 +491,9 @@ def main(argv: list[str]) -> int:
             entry = script["publish_before_claim"].get(refs.node_key)
             if not (entry and not current.get("published_before")):
                 return publish_contract(self, refs, *a, **kw)
+            if entry == "die":
+                print("[fake leaf] driver dies before publishing", flush=True)
+                os._exit(17)
             current["published_before"] = True
             another_run(self, refs, entry)
             refusal = entry.get("refuse_rebase") if isinstance(entry, dict) else None
@@ -578,6 +584,14 @@ def main(argv: list[str]) -> int:
             return run_command(command, cwd, tool_name, timeout_sec, env, *a, **kw)
 
         build_runtime._run_command = traced
+    if script.get("versions"):
+        # A transformation version of the leaf contract changed in this run's process, as after
+        # a framework upgrade (issue #816 stage D-2, C5 trial 8): the keys read it lazily. The
+        # host CLI computes keys too, so its calls must go to the worker, which sets the same
+        # (`fake_leaf_runtime.apply_versions`).
+        from tools.tests.fake_leaf_runtime import apply_versions
+        assert script.get("fixture_cache") or script.get("reuse_host_interpreter"), "versions"
+        apply_versions()
     cache = script.get("fixture_cache")
     if cache:
         from tools import build_runtime
