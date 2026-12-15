@@ -5,11 +5,10 @@ this suite that observe it, and their status.
     python3 -m tools.tests.stage_d_report [-n N]
 
 runs the named rows (`pytest --junitxml`) and prints one line per observation: `pass`, `fail`
-(an expected failure is a known gap, and is reported as one), `not yet observed (D-2)`, or `out
-of scope` with the decision that put it there. A row the junit file does not hold is `missing`.
-It exits nonzero after the table when a row is `fail`, `skip` or `missing`, or pytest ended with
-an error of its own (a collection error, no junit file); a row not yet observed or out of scope
-by decision is no failure.
+(an expected failure is a known gap, and is reported as one), or `out of scope` with the
+decision that put it there. A row the junit file does not hold is `missing`. It exits nonzero
+after the table when a row is `fail`, `skip` or `missing`, or pytest ended with an error of its
+own (a collection error, no junit file); a row out of scope by decision is no failure.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ TT = "tools/tests/test_fake_leaf.py::TwoTargetFakeLeafTests::"
 FLD = "tools/tests/test_fake_leaf_dependency.py::ConsumerFakeLeafTests::"
 TTC = "tools/tests/test_fake_leaf_dependency.py::TwoTargetConsumerFakeLeafTests::"
 BW = "tools/tests/test_bwrap_simulation.py::"
-D2 = "not yet observed (D-2)"
+FLL = "tools/tests/test_fake_leaf_library.py::"
 
 #: (row, observation, node ids, status when no node id observes it).
 ROWS: list[tuple[str, str, list[str], str]] = [
@@ -126,9 +125,33 @@ ROWS: list[tuple[str, str, list[str], str]] = [
     ("5.14", ("three targets: A/B disagree, neither ready, C absent; A/B agree, both ready, C "
               "absent and never started (C: a test-only copy of fortran_cpu)"),
      [TT + "test_three_targets_disagree_or_agree_and_the_third_stays_absent"], ""),
-    *[(row, what, [], D2) for row, what in (
-        ("5.15", "dense_solve_lu library rows"),
-        ("5.16", "profile parameter constraint"))],
+    ("5.15", ("dense_solve_lu library rows: the generator's own driver built and run in its "
+              "sandbox against the site's lapack; normal and checked builds link it, every run "
+              "confined; a changed lapack binary -> fresh build and verdict on the reused "
+              "source, 0 leaves; the site no longer lists it -> library_unavailable before any "
+              "leaf or phase; an unused declared library and a replaced dgesv -> Build's object "
+              "check -> Generate (a cold relaunch, which carries nothing); on a transitive "
+              "closure (Coriolis on fortran_cpu_netcdf, the harness's library) an undeclared "
+              "import and a replaced symbol -> Generate; the oracle-only library absent from "
+              "the generator and the model builds: unit rows only, no fake oracle fixture"),
+     [FLL + "DenseSolveLuFakeLeafTests",
+      FLL + "TransitiveLibraryFakeLeafTests",
+      ("tools/tests/test_leaf_producer.py::WorkshopWrapperContextTests::"
+       "test_the_wrapper_context_carries_no_oracle_library"),
+      ("tools/tests/test_oracle.py::OracleBuildTest::"
+       "test_the_certified_and_checked_builds_are_not_handed_the_oracle_s_libraries"),
+      ("tools/tests/test_oracle.py::OracleBuildTest::"
+       "test_a_generated_model_that_uses_an_oracle_library_module_fails_the_certified_build"),
+      ("tools/tests/test_oracle.py::OracleBuildTest::"
+       "test_an_oracle_library_installed_beside_a_closure_library_still_fails_the_certified_link")],
+     ""),
+    ("5.16", ("profile parameter constraint (advdiff1d_linear): the contract re-derived from "
+              "the profile's text alone, its cases carrying the changed bound under the "
+              "profile's selection and judged by it, the source review and the run made again, "
+              "no component touched (the bound the producer writes is scripted: its authoring "
+              "is the model's); new source: not observed, the default-shape generator is "
+              "neither shown the profile nor keyed on it (D-2 report)"),
+     [FLL + "ProfileConstraintFakeLeafTests"], ""),
     ("5.17", ("Coriolis consumer on two targets: a repair and a dependency change (the "
               "test-only consumer coriolis_doubled; the sample's shallow_water2d_rotating is not "
               "a host fixture: its ~6-node closure, W-5 plan)"),

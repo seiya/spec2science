@@ -1,0 +1,50 @@
+{
+  "bundle_schema_version": "2.0.0",
+  "optimization_unit": {
+    "members": [
+      "component/dense_solve_lu@0.1.0"
+    ]
+  },
+  "files": [
+    {
+      "logical_path": "dense_solve_lu_model.f90",
+      "role": "model",
+      "language": "fortran",
+      "member_node_key": "component/dense_solve_lu@0.1.0",
+      "modules": [
+        "dense_solve_lu_model"
+      ],
+      "content": "! The right result by the node's own elimination with partial pivoting: the declared\n! library is never reached (issue #816 stage D, C4).\nmodule dense_solve_lu_model\n  use, intrinsic :: iso_fortran_env, only: real64\n  implicit none\n  private\n\n  integer, parameter :: dp = real64\n  public :: dp\n  public :: dense_solve_lu__solve\n\ncontains\n\n  subroutine dense_solve_lu__solve(n, a, b, x, solved)\n    implicit none\n    integer, intent(in) :: n\n    real(dp), intent(in) :: a(n, n), b(n)\n    real(dp), intent(out) :: x(n)\n    logical, intent(out) :: solved\n    real(dp), allocatable :: lu(:, :), rhs(:)\n    integer :: column, i, k, p\n\n    solved = .false.\n    if (n < 1) return\n\n    allocate (lu(n, n), rhs(n))\n    !$omp parallel do default(none) shared(n, a, lu) schedule(static)\n    do column = 1, n\n      lu(:, column) = a(:, column)\n    end do\n    !$omp end parallel do\n    rhs = b\n    do k = 1, n\n      p = k - 1 + maxloc(abs(lu(k:n, k)), dim=1)\n      if (lu(p, k) == 0.0_dp) return\n      if (p /= k) then\n        lu([k, p], :) = lu([p, k], :)\n        rhs([k, p]) = rhs([p, k])\n      end if\n      do i = k + 1, n\n        lu(i, k) = lu(i, k) / lu(k, k)\n        lu(i, k + 1:n) = lu(i, k + 1:n) - lu(i, k) * lu(k, k + 1:n)\n        rhs(i) = rhs(i) - lu(i, k) * rhs(k)\n      end do\n    end do\n    do i = n, 1, -1\n      x(i) = (rhs(i) - dot_product(lu(i, i + 1:n), x(i + 1:n))) / lu(i, i)\n    end do\n    solved = .true.\n  end subroutine dense_solve_lu__solve\n\nend module dense_solve_lu_model\n"
+    }
+  ],
+  "entrypoints": [
+    {
+      "symbol": "dense_solve_lu__solve",
+      "kind": "operation",
+      "node_key": "component/dense_solve_lu@0.1.0",
+      "defined_in": "dense_solve_lu_model.f90",
+      "module": "dense_solve_lu_model"
+    }
+  ],
+  "target_lowering_plan": {
+    "precision": {
+      "storage": "float64",
+      "compute": "float64"
+    },
+    "state_residency": "host",
+    "parallelization": {
+      "model": "openmp",
+      "loops": [
+        "Matrix copy over columns in dense_solve_lu__solve"
+      ],
+      "schedule": "static"
+    },
+    "data_layout": {
+      "matrix": "Column-major with leading dimension n",
+      "rhs": "One column with leading dimension n"
+    }
+  },
+  "capability_requirements": [
+    "sync_single_case@1"
+  ]
+}
