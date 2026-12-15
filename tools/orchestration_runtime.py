@@ -2852,24 +2852,21 @@ def additive_ancestors(repo_root: Path, ir_ref: str) -> list[tuple[str, dict[str
     """The contracts the test contract at `ir_ref` was published over, nearest first, each as
     `(ir_ref, ir_meta)` (issue #816 W-5b): its `revision_of` chain, which a contract revision
     names and a base does not (`Conductor._publish_contract_revision`). The walk stops at the
-    first contract that is not under the same derivation key as `ir_ref`'s, or is not `pass`,
-    or does not read: a re-derived base starts no chain, so a contract reached here differs
-    from `ir_ref`'s only by the review tests the revisions between them added. Empty for a
-    base. A revision lives beside its parent, in one node directory."""
+    first contract that is not `pass` or does not read. A revision is stamped under its
+    parent's derivation key and a re-derived base names no parent, so a contract reached here
+    differs from `ir_ref`'s only by the review tests the revisions between them added. A
+    parent is a directory that existed when its revision was minted, so the chain has no
+    cycle. Empty for a base. A revision lives beside its parent, in one node directory."""
     meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
-    key = meta.get("derivation_key") if isinstance(meta, dict) else None
     node_dir = ir_ref.rstrip("/").rsplit("/", 1)[0]
     out: list[tuple[str, dict[str, Any]]] = []
-    seen = {ir_ref.rstrip("/")}
-    while isinstance(meta, dict) and key:
+    while isinstance(meta, dict):
         parent = meta.get("revision_of")
-        ref = f"{node_dir}/{parent}" if isinstance(parent, str) and parent else None
-        if ref is None or ref in seen:
+        if not (isinstance(parent, str) and parent):
             break
-        seen.add(ref)
+        ref = f"{node_dir}/{parent}"
         meta = _read_json_or_none(repo_root / ref / "ir_meta.json")
-        if not (isinstance(meta, dict) and meta.get("derivation_key") == key
-                and meta.get("verification_status") == "pass"):
+        if not (isinstance(meta, dict) and meta.get("verification_status") == "pass"):
             break
         out.append((ref, meta))
     return out

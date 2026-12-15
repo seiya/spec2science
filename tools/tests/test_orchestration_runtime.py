@@ -25319,10 +25319,10 @@ class ResolveComparandsTests(unittest.TestCase):
     # eligible evidence over a contract that one was published over (`additive_ancestors`), is
     # `pending`, not `absent`; a target that never had evidence over the chain stays absent.
 
-    def _revision(self, base: dict[str, str], *, key: str | None = None,
+    def _revision(self, base: dict[str, str], *,
                   status: str = "pass", ir_id: str = "revision_a") -> str:
         """A contract revision of `base`'s contract: an `ir_meta.json` beside it naming it as
-        `revision_of`, under its key unless `key` says otherwise. Returns its `ir_ref`. Its
+        `revision_of`, under its key. Returns its `ir_ref`. Its
         directory name is no canonical id, so the store's selection never reads it: the
         resolution is asked about it by `ir_ref` alone."""
         meta = json.loads((self.repo / base["ir_ref"] / "ir_meta.json").read_text())
@@ -25330,7 +25330,7 @@ class ResolveComparandsTests(unittest.TestCase):
         (self.repo / ref).mkdir(parents=True)
         (self.repo / ref / "ir_meta.json").write_text(json.dumps({
             "ir_id": ir_id, "revision_of": base["ir_id"],
-            "derivation_key": key or meta["derivation_key"], "verification_status": status,
+            "derivation_key": meta["derivation_key"], "verification_status": status,
             "output_hash": "sha256:" + "e" * 64}))
         return ref
 
@@ -25355,7 +25355,6 @@ class ResolveComparandsTests(unittest.TestCase):
     def test_no_chain_or_no_evidence_over_it_stays_absent(self) -> None:
         b = self._seed_b()
         for name, ref in (("a base", None),
-                          ("another key", self._revision(b, key="sha256:" + "0" * 64)),
                           ("a revoked parent", self._revision(
                               b, ir_id="revision_c", status="revoked"))):
             with self.subTest(name):
@@ -25387,12 +25386,12 @@ class AdditiveAncestorsTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.repo = Path(self.tmp.name)
 
-    def _contract(self, ir_id: str, parent: str | None = None, *, key: str = "k",
+    def _contract(self, ir_id: str, parent: str | None = None, *,
                   status: str = "pass") -> str:
         ref = f"workspace/ir/n/{ir_id}"
         (self.repo / ref).mkdir(parents=True)
         (self.repo / ref / "ir_meta.json").write_text(json.dumps({
-            "derivation_key": key, "verification_status": status,
+            "derivation_key": "k", "verification_status": status,
             **({"revision_of": parent} if parent else {})}))
         return ref
 
@@ -25403,16 +25402,10 @@ class AdditiveAncestorsTests(unittest.TestCase):
         self.assertEqual([ref for ref, _ in ort.additive_ancestors(self.repo, r2)], [r1, base])
         self.assertEqual(ort.additive_ancestors(self.repo, base), [])
 
-    def test_the_walk_stops_at_another_key_a_revoked_contract_or_a_cycle(self) -> None:
-        self._contract("c_1", key="other")
-        r1 = self._contract("c_2", "c_1")
-        self.assertEqual(ort.additive_ancestors(self.repo, r1), [])
+    def test_the_walk_stops_at_a_revoked_or_unreadable_contract(self) -> None:
         self._contract("d_1", status="revoked")
         self.assertEqual(ort.additive_ancestors(self.repo, self._contract("d_2", "d_1")), [])
-        self._contract("e_1", "e_2")
-        e2 = self._contract("e_2", "e_1")
-        self.assertEqual([ref for ref, _ in ort.additive_ancestors(self.repo, e2)],
-                         ["workspace/ir/n/e_1"])
+        self.assertEqual(ort.additive_ancestors(self.repo, self._contract("e_2", "e_1")), [])
 
 
 class CrossTargetAgreementTests(unittest.TestCase):
