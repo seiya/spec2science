@@ -1060,9 +1060,10 @@ def verify_verdict_violations(doc: Any) -> list[str]:
 
 
 #: What a finding of the default source reviewer states beside its `summary` (issue #816 W-3):
-#: the clause of the Controlled Spec it departs from, the input on which the source departs, the
-#: output that shows it, and what that output would be. A tested finding must carry all four:
-#: they are what the source-blind test reviewer judges its test against.
+#: the clause of the specification (the Controlled Spec, an adopted profile or the tests) it
+#: departs from, the input on which the source departs, the output that shows it, and what that
+#: output would be. A tested finding must carry all four: they are what the source-blind test
+#: reviewer judges its test against.
 FINDING_FIELDS: tuple[str, ...] = (
     "clause", "input_condition", "affected_output", "predicted_observation")
 #: The keys of a tested finding's `test`: the contract-form test, its predicates, and the case

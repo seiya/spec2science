@@ -1806,9 +1806,11 @@ class PureRenderTests(unittest.TestCase):
         ("tools/prompt_templates/workshop_test_contract_verify.txt: Output contract (verify verdict): "
          "return one JSON object wit #44453a0a4418"),
         # Re-taken for issue #816 W-3: the same severity vocabulary, with the finding fields and
-        # `tested_findings` added to the contract it states. READ: nothing assigned.
+        # `tested_findings` added to the contract it states. READ: nothing assigned. Re-taken for
+        # issue #816 stage D-2 round 2 (P-4): a finding's `clause` and `predicted_observation`
+        # name an adopted profile beside the Controlled Spec. READ: nothing assigned.
         ("tools/prompt_templates/workshop_source_review_verify.txt: Output contract (verify verdict): "
-         "return one JSON object wit #f5399f81dd43"),
+         "return one JSON object wit #a7360d5477cb"),
         ("tools/prompt_templates/workshop_source_review_verify_harness.txt: Output contract (verify "
          "verdict): return one JSON object wit #44453a0a4418"),
     )

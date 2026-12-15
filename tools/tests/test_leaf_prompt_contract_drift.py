@@ -1350,7 +1350,13 @@ PINNED: dict[str, str] = {
     # `profile_spec.yaml` too, and their templates name the adopted profiles beside the
     # Controlled Spec as the reference. The digest at 70ae70ca:
     "leaf-132@70ae70ca": "36edd94b5af7946ae1dd476850ee90c18394de6f1fb49f13c7f46cd5fa19bebb",
-    "leaf-132": "c85fc60d8aae79e47ea3e526a2a3826b13bce2a3655b425ff42190cf6f48ba7c",
+    # leaf-132 re-pinned in place again (stage D-2 round 2, P-4): the source reviewer's output
+    # contract and review scope, the generator's dispute turn, the dispute decider's task, and
+    # the carried-test retirement of the test author and the test reviewer name the adopted
+    # profiles beside the Controlled Spec, as round 1 made them their reference. The digest at
+    # 9856f7af:
+    "leaf-132@9856f7af": "c85fc60d8aae79e47ea3e526a2a3826b13bce2a3655b425ff42190cf6f48ba7c",
+    "leaf-132": "6071473f9ddd1182356a62560e2ceb190d11b6d6d4361b7ca8d4c5a72f5d4a4d",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1389,7 +1395,11 @@ PINNED_READER: dict[str, str] = {
     # W-5a: one carried item per finding, under its `carry_id`; the IR holds no other review
     # test; a correction takes precedence over its finding). The digest at a5a3ac8d:
     "compile-verify-10@a5a3ac8d": "7abc229299d52ee4898b261fd65879e7ed78c7c38220607a80ba137b49fd9d49",
-    "compile-verify-10": "68a546cda840199b4c50f66023f1bdd26d376c518e7faf14ec6cc42c90da1f88",
+    # compile-verify-10 re-pinned in place by issue #816 stage D-2 round 2 (P-4; the version has
+    # not left the issue-816/workflow branch): a retirement is judged against the adopted
+    # profiles too, beside the controlled spec and the tests document. The digest at 9856f7af:
+    "compile-verify-10@9856f7af": "68a546cda840199b4c50f66023f1bdd26d376c518e7faf14ec6cc42c90da1f88",
+    "compile-verify-10": "9a9f2cd6629bed59d89a4c4517822b3b9879619d372c8e94bc8fc807b1222383",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
@@ -1519,7 +1529,11 @@ PINNED_READER: dict[str, str] = {
     # node that adopts one moves by its `profiles` member; the version has not left the
     # issue-816/workflow branch. The digest at 67808af2:
     "generate-verify-19@67808af2": "a11738cab19b1c080626a9562c0d39b7ba99eaea37c6662ee9355632c9c8daa5",
-    "generate-verify-19": "361d7976ed1b3cb872e29da52dc3bdb00c1b8827333e79901585ede163f95363",
+    # generate-verify-19 re-pinned in place again (stage D-2 round 2, P-4): a finding's `clause`
+    # may cite an adopted profile, and the review scope names the profiles as reference; the
+    # phase contract's definition of a finding says so too. The digest at 9856f7af:
+    "generate-verify-19@9856f7af": "361d7976ed1b3cb872e29da52dc3bdb00c1b8827333e79901585ede163f95363",
+    "generate-verify-19": "d920e99f430bd5de625201704380e8568cc587f1f1f78dee6525376c4ae028dc",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
