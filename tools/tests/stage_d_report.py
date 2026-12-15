@@ -117,8 +117,9 @@ ROWS: list[tuple[str, str, list[str], str]] = [
       FLD + "test_a_dependency_text_change_outside_its_surface_leaves_the_consumer_eligible"],
      ""),
     ("5.13", ("trial 8, both orders: the regression reaches the re-derived successor once and "
-              "fails the defect; pending comparison observed in order 2 only (order 1: the host "
-              "reads the peer absent after a re-derived base, not pending; reported, D-2)"),
+              "fails the defect; the comparison is pending until both targets have evidence on "
+              "the successor (order 1: the peer's evidence is over the revision the re-derived "
+              "base carried from; order 2: over the base the revision extends), then agrees"),
      [TT + "test_a_regression_published_before_a_rebase_reaches_the_successor_once",
       TT + "test_a_regression_proposed_before_a_rebase_is_published_on_the_successor_once"],
      ""),

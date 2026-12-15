@@ -25352,6 +25352,39 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertEqual([p["target_id"] for p in self._pending(second).pending],
                          [self.b.target_id])
 
+    def test_a_target_with_evidence_over_what_a_re_derived_base_carried_from_is_pending(
+            self) -> None:
+        """Issue #816 stage D-2 (DN C5 trial 8, order 1): a base re-derived while the other
+        target's regression stood names the revision it carried tests forward from
+        (`carried_from`), and is no revision of it. A target whose evidence is over that
+        revision's chain is pending on the new base, not absent; a carried-from contract that is
+        revoked ends the walk, and the target is absent."""
+        b = self._seed_b()
+        revision = self._revision(b)
+
+        def rebase(ir_id: str, carried_from: str) -> str:
+            ref = f"{b['ir_ref'].rsplit('/', 1)[0]}/{ir_id}"
+            (self.repo / ref).mkdir(parents=True)
+            (self.repo / ref / "ir_meta.json").write_text(json.dumps({
+                "ir_id": ir_id, "derivation_key": "sha256:" + "d" * 64,
+                "verification_status": "pass", "carried_from": carried_from,
+                "output_hash": "sha256:" + "f" * 64}))
+            return ref
+
+        new_base = rebase("rebased_a", revision)
+        resolution = self._resolution(ir_hash="sha256:" + "f" * 64, ir_ref=new_base)
+        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
+        self.assertNotIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        self.assertEqual([ref for ref, _ in ort.evidence_predecessors(self.repo, new_base)],
+                         [revision, b["ir_ref"]])
+        # Carried from a revoked revision: the walk stops there, and the target is absent.
+        meta_path = self.repo / revision / "ir_meta.json"
+        meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()),
+                                         "verification_status": "revoked"}))
+        resolution = self._resolution(ir_hash="sha256:" + "f" * 64, ir_ref=new_base)
+        self.assertEqual(resolution.pending, [])
+        self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+
     def test_no_chain_or_no_evidence_over_it_stays_absent(self) -> None:
         b = self._seed_b()
         for name, ref in (("a base", None),

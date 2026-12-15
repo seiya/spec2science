@@ -2866,14 +2866,10 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         reviewer's transformation changes (`versions`: an upgrade), which moves the contract's
         key: `fortran_cpu`'s run derives a new base B1, seeded R1's review tests, and B1 carries
         the regression exactly once, recording R1 as where it came from. A source with the
-        defect fails it on B1, and the repaired source passes it. `fortran_cpu_netcdf` re-run
-        on B1 agrees, and both are ready.
-
-        Not asserted, a discrepancy reported to the lead (issue #816 stage D-2): between B1's
-        certification and `fortran_cpu_netcdf`'s run on it, the trial requires the comparison
-        to stay pending; the host reads that target absent (its evidence is over R1, which B1
-        carried from but is no revision in B1's chain), so `fortran_cpu` passes with
-        `no_comparand` and is ready alone."""
+        defect fails it on B1, and the repaired source passes it. Until `fortran_cpu_netcdf`
+        has evidence on B1 the comparison is pending (its evidence is over R1, which B1 carried
+        from, `evidence_predecessors`), so `fortran_cpu` is not ready alone; re-run on B1 it
+        agrees, and both are ready."""
         code, out = self._run("fortran_cpu_netcdf", reviews={NODE_KEY: [_tested(_review_test())]})
         self.assertEqual(code, 0, out[-8000:])
         (r1,) = [i for i, m in self._ir_metas().items() if m.get("revision_of")]
@@ -2893,7 +2889,11 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
             "review_hv_source_sign_pass"), 1)
         self.assertEqual(_cases(self.project, f"workspace/ir/{SAFE}/{b1}").count(
             "review_strong_f"), 1)
+        self.assertIn("cross-target pending on fortran_cpu_netcdf", out)
         self._rejects_the_sign_defect()
+        ready, reason = self._bumped_readiness("fortran_cpu")
+        self.assertFalse(ready)
+        self.assertIn("cross_target_pending:fortran_cpu_netcdf", str(reason))
         code, out = self._run("fortran_cpu_netcdf", versions=self._BUMP)
         self.assertEqual(code, 0, out[-8000:])
         self.assertIn("cross-target agree", out)

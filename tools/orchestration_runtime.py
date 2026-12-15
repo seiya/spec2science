@@ -2894,6 +2894,32 @@ def additive_ancestors(repo_root: Path, ir_ref: str) -> list[tuple[str, dict[str
     return out
 
 
+def evidence_predecessors(repo_root: Path,
+                          ir_ref: str) -> list[tuple[str, dict[str, Any]]]:
+    """The contracts whose evidence holds the cross-target agreement over `ir_ref` pending
+    (issue #816 W-5b and stage D-2, DN C5 trial 8), nearest first, each as `(ir_ref, ir_meta)`:
+    its `additive_ancestors`, then the contract its base carried tests forward from
+    (`ir_meta.json#carried_from`, which a revision does not copy) and that contract's own
+    predecessors, transitively. A base re-derived while a peer published a regression over the
+    contract it replaces carries that contract forward, so a peer whose evidence is over it is
+    behind, not absent. The walk stops at a contract that is not `pass` or does not read."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
+    ref = ir_ref
+    while isinstance(meta, dict):
+        chain = additive_ancestors(repo_root, ref)
+        out += chain
+        previous = (chain[-1][1] if chain else meta).get("carried_from")
+        if not (isinstance(previous, str) and previous):
+            break
+        ref = previous
+        meta = _read_json_or_none(repo_root / ref / "ir_meta.json")
+        if not (isinstance(meta, dict) and meta.get("verification_status") == "pass"):
+            break
+        out.append((ref, meta))
+    return out
+
+
 def _is_harness_node(node_key: str) -> bool:
     """Whether `node_key` is an `infrastructure` node, whose Generate is the harness shape —
     read off the node key, as `Conductor._bundle_shape` and `derivation.transformation_tuple`
@@ -3003,9 +3029,9 @@ def resolve_comparands(
     The reason recorded for a B that contributes nothing is the first clause above that
     refused: the comparand resolver's Build `reason`, `compile_ir_mismatch`, or
     `no_eligible_run`. Such a B is in `pending` instead of `absent` (issue #816 W-5b) when
-    `ir_ref`, the contract whose hash `ir_hash` is, was published over others
-    (`additive_ancestors`) and B holds a run, in any of its pipelines, that the clauses above
-    but the binary's admit over one of theirs.
+    `ir_ref`, the contract whose hash `ir_hash` is, was published over others or its base
+    carried tests forward from another (`evidence_predecessors`), and B holds a run, in any
+    of its pipelines, that the clauses above but the binary's admit over one of theirs.
 
     Cycle-free by construction: B is selected up to BUILD, and whether B's own Validate is
     certified is never asked (issue #788 §2 Q8 b: a Validate of B that is stale — a
@@ -3064,12 +3090,13 @@ def resolve_comparands(
             target_id=tid, pipeline_ref=str(build.pipeline_ref), run_id=run_id,
             run_dir=node_dir, output_format=other.output_format))
     # A target with no evidence over this contract that had it over a contract this one only
-    # adds review tests to (issue #816 W-5b, DN C5): its agreement is pending, not absent. Left
-    # absent, a node whose revision one target has run and another has not reads as having no
-    # comparand, which is ready, and a consumer takes it as a dependency before the other
-    # target's evidence is compared. A target that never ran the chain stays absent: a node
+    # adds review tests to (issue #816 W-5b, DN C5), or over one its base carried forward
+    # (stage D-2: a base re-derived over a peer's regression): its agreement is pending, not
+    # absent. Left absent, a node whose revision one target has run and another has not
+    # reads as having no comparand, which is ready, and a consumer takes it as a dependency
+    # before the other target's evidence is compared. A target that never ran the chain stays absent: a node
     # need not run every declared target.
-    ancestors = ({m.get("output_hash") for _, m in additive_ancestors(repo_root, ir_ref)}
+    ancestors = ({m.get("output_hash") for _, m in evidence_predecessors(repo_root, ir_ref)}
                  - {None}) if ir_ref else set()
     pending = [a for a in absent if ancestors and any(
         _comparand_run(node_dir, ancestors)
