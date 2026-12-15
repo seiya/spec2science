@@ -23,6 +23,7 @@ from pathlib import Path
 FL = "tools/tests/test_fake_leaf.py::FakeLeafTests::"
 TT = "tools/tests/test_fake_leaf.py::TwoTargetFakeLeafTests::"
 FLD = "tools/tests/test_fake_leaf_dependency.py::ConsumerFakeLeafTests::"
+TTC = "tools/tests/test_fake_leaf_dependency.py::TwoTargetConsumerFakeLeafTests::"
 BW = "tools/tests/test_bwrap_simulation.py::"
 D2 = "not yet observed (D-2)"
 
@@ -81,18 +82,57 @@ ROWS: list[tuple[str, str, list[str], str]] = [
      [FL + "test_a_prediction_reruns_validate_alone_and_a_new_case_keeps_the_binary"], ""),
     ("5.5", "agreement pending while a peer lacks evidence",
      [TT + "test_a_target_with_evidence_only_on_the_earlier_revision_holds_agreement"], ""),
+    ("5.6", ("trial 1: a case removed by a re-derived base reopens the source review, whose "
+             "blocking finding stops the run; the base with the case back is keyed on the "
+             "certified review, which is reused on the same source rather than run again; a "
+             "predicate-only change reuses the review (row 5.4's row). Finding the gap is the "
+             "reviewer's (scripted); a target review rule exists only as the profile hash"),
+     [FL + "test_a_removed_case_reopens_the_review_and_its_restoration_clears_it",
+      FL + "test_a_prediction_reruns_validate_alone_and_a_new_case_keeps_the_binary"], ""),
+    ("5.7", ("trial 2: a case one target's review adds reopens the peer's review once, over "
+             "the whole revision, and the exchange ends at a review adding none; one run's "
+             "reopened reviews are bounded by its adoptions (MAX_ATTEMPTS_PER_PHASE), then "
+             "ir_superseded (the peer in flight: in-process hook)"),
+     [TT + "test_a_case_one_target_s_review_adds_reopens_the_peer_s_review_in_full",
+      FL + "test_reviews_reopened_by_added_cases_are_bounded_by_the_run_s_budget"], ""),
+    ("5.8", ("trial 3: a spec edit, then a target-profile edit, with the same source bytes: "
+             "the review runs again in full and the build is kept (the profile, a generate-key "
+             "member too, also relaunches the generator; naming the reset is the reviewer's, "
+             "scripted)"),
+     [FL + "test_a_spec_change_with_the_same_bytes_is_reviewed_again_over_the_standing_build"],
+     ""),
+    ("5.9", ("trial 4: a target stopped after its review on R1 resumes on R3 (R2 removed the "
+             "case) and reviews R3 whole; no review is incremental on the host (the finding: "
+             "scripted)"),
+     [TT + "test_a_target_resumed_over_a_removed_and_an_added_case_reviews_the_revision_in_full"],
+     ""),
+    ("5.11", ("trial 6: a call-signature change re-derives the base carrying the review's test "
+              "(kept: a contract test names no argument), builds anew, the carried test passes "
+              "the corrected source and fails the defect; a removed requirement retires it "
+              "citing the change (porting and retiring: scripted)"),
+     [FL + "test_a_call_signature_change_re_derives_the_base_and_runs_the_carried_test"], ""),
+    ("5.12", ("trial 7: an operation added to the dependency's §5.1 re-derives the consumer's "
+              "base, which carries its review's test; a text change outside the surface "
+              "launches nothing of the consumer"),
+     [FLD + "test_an_operation_added_to_the_dependency_re_derives_the_consumer_s_base",
+      FLD + "test_a_dependency_text_change_outside_its_surface_leaves_the_consumer_eligible"],
+     ""),
+    ("5.13", ("trial 8, both orders: the regression reaches the re-derived successor once and "
+              "fails the defect; pending comparison observed in order 2 only (order 1: the host "
+              "reads the peer absent after a re-derived base, not pending; reported, D-2)"),
+     [TT + "test_a_regression_published_before_a_rebase_reaches_the_successor_once",
+      TT + "test_a_regression_proposed_before_a_rebase_is_published_on_the_successor_once"],
+     ""),
+    ("5.14", ("three targets: A/B disagree, neither ready, C absent; A/B agree, both ready, C "
+              "absent and never started (C: a test-only copy of fortran_cpu)"),
+     [TT + "test_three_targets_disagree_or_agree_and_the_third_stays_absent"], ""),
     *[(row, what, [], D2) for row, what in (
-        ("5.6", "trial 1: case removed reopens review"),
-        ("5.7", "trial 2: peer review adds a case"),
-        ("5.8", "trial 3: spec change, same bytes"),
-        ("5.9", "trial 4: R1 -> R3 full review"),
-        ("5.11", "trial 6: signature change, ported test"),
-        ("5.12", "trial 7: dependency adds an operation"),
-        ("5.13", "trial 8: rebase with transformation bump"),
-        ("5.14", "three targets"),
         ("5.15", "dense_solve_lu library rows"),
-        ("5.16", "profile parameter constraint"),
-        ("5.17", "Coriolis consumer on two targets"))],
+        ("5.16", "profile parameter constraint"))],
+    ("5.17", ("Coriolis consumer on two targets: a repair and a dependency change (the "
+              "test-only consumer coriolis_doubled; the sample's shallow_water2d_rotating is not "
+              "a host fixture: its ~6-node closure, W-5 plan)"),
+     [TTC + "test_the_consumer_on_two_targets_is_repaired_and_follows_its_dependency"], ""),
     ("5.10", "trial 5: static-checker-rule-only change", [],
      "out of scope (issue #816 W-6 Q4)"),
     ("1.1", ("judging-only values absent from driver and run (the component and the test-only "
