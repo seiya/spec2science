@@ -203,9 +203,11 @@ class SampleConfigTests(unittest.TestCase):
         leaves that WRITE, and `generate.generate` was seen at 7 attempts against a
         `MAX_ATTEMPTS_PER_PHASE` of 3 — where crossing the cap fails the phase rather than
         costing one more attempt — so the writing leaves are the last to economise on any model.
-        `test_contract.verify` was the one economy, a lower model tier, until issue #816's
-        measurement: on `sonnet` the test reviewer missed two findings `opus` caught, and every
-        later leaf builds on the tests it lets through, so both samples withdrew it.
+        `test_contract.verify` was the one economy, a lower model tier, until the operator's
+        decision in issue #816 (stage D, Q1) put the test reviewer on the same tier as every
+        other leaf: in issue #754's M-R measurement the `sonnet` test reviewer missed two
+        findings gpt-6.2-sol named, and every later leaf builds on the tests it lets through, so
+        both samples withdrew it.
         `validate.judge` (deleted in issue #724 PR-2) was NOT economised despite never being
         re-run once in 69 nodes, because nothing followed it to catch what it missed."""
         for name in ("llm_claude.example.yaml", "llm_codex.example.yaml"):
@@ -215,8 +217,9 @@ class SampleConfigTests(unittest.TestCase):
             for (phase, substep), entry in cfg.entries.items():
                 where = f"{name} {phase}.{substep}"
                 self.assertEqual(entry.effort, top.effort, msg=where)
-                # No sample economises `test_contract.verify` any more: on `sonnet` the test
-                # reviewer missed two findings `opus` caught in issue #816's measurement.
+                # No sample economises `test_contract.verify` any more (issue #816 stage D,
+                # Q1): on `sonnet` the test reviewer missed two findings gpt-6.2-sol named in
+                # issue #754's M-R measurement.
                 self.assertEqual(entry.model, top.model, msg=where)
 
     def test_the_claude_sample_states_the_capability_surface_the_code_declares(self) -> None:
