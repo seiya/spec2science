@@ -163,6 +163,25 @@ def pytest_addoption(parser) -> None:
         help="do not strip the operator's SPEC2SCIENCE_* / CODEX_HOME / CLAUDE_CONFIG_DIR "
              "from the environment (issue #84). For deliberately running the suite "
              "against a knob you have set; expect failures that belong to the knob.")
+    parser.addoption(
+        "--suite-shard", default=None, metavar="I/N",
+        help="run only shard I of N (1-based): every Nth collected test, starting at the Ith; "
+             "a serial run reports the rest as deselected. "
+             "CI runs the N shards as parallel jobs and checks that together they ran every "
+             "collected test.")
+
+
+def _suite_shard(config) -> tuple[int, int] | None:
+    value = getattr(config.option, "suite_shard", None)
+    if value is None:
+        return None
+    try:
+        index, count = (int(part) for part in value.split("/"))
+    except ValueError:
+        index = count = 0
+    if not 1 <= index <= count:
+        raise pytest.UsageError(f"--suite-shard wants I/N with 1 <= I <= N, not {value!r}")
+    return index, count
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -184,6 +203,9 @@ def pytest_cmdline_main(config) -> None:
     which would otherwise turn the default `no` into `load`. Returns None: the hook is
     `firstresult`, and a value would end the session.
     """
+    # `--suite-shard` is checked here as well as at collection: under xdist the controller
+    # collects nothing, and a bad value raised in a worker surfaces as "no active workers".
+    _suite_shard(config)
     option = config.option
     if getattr(option, "numprocesses", None) and getattr(option, "dist", None) == "no":
         option.dist = "worksteal"
@@ -200,7 +222,20 @@ def pytest_collection_modifyitems(config, items) -> None:
 
     At 76d91ef5 with 12 workers, the 63 workflow cases accounted for 3,543 of
     4,926 aggregate test seconds. Pytest collects them together in one module.
+
+    `--suite-shard I/N` first keeps every Nth test of the collection order, so each file's
+    expensive rows, which sit next to each other, are dealt across the shards. Every xdist
+    worker collects the same items and keeps the same ones.
     """
+    shard = _suite_shard(config)
+    if shard is not None:
+        index, count = shard
+        kept = items[index - 1::count]
+        dropped = [item for position, item in enumerate(items)
+                   if position % count != index - 1]
+        if dropped:
+            config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
     if getattr(config, "workerinput", {}).get("suite_dist") != "worksteal":
         return
     workflows = []

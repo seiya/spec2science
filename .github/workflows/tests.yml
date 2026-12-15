@@ -52,10 +52,23 @@ jobs:
     # the wrong one — the profile is what confines a leaf in production, and widening it for a CI
     # image is exactly the shape this repository calls a leaf shortcut when a leaf does it.
     runs-on: ubuntu-22.04
-    # The suite takes about 4 minutes in this job's shape on four cores of the development host.
-    # The ceiling is generous against a
-    # slower shared runner and still far below the 6-hour default, which is long enough that a
-    # hung job would look like an outage rather than a failure.
+    # THREE SHARDS, each a job of its own on its own runner: `--suite-shard I/3` keeps every
+    # third collected test (`tools/tests/conftest.py`). One four-CPU runner is CPU-bound on this
+    # suite — measured 2026-12-15 at 9ea04896 on four pinned cores of the development host:
+    # 573 s under `-n 4` and 440-460 s under `-n 8` or `-n 12`, whose workers were all busy
+    # to within 30 s of the end, so neither more workers nor a better schedule closes the gap;
+    # CI took 458 s for the suite step on the same tree. The three shards took 181, 182 and
+    # 208 s in the same shape. A standard runner costs nothing on a public repository, so the
+    # extra runners trade nothing for the wall time. `suite-complete` below checks that the
+    # shards together ran every collected test.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    name: suite (shard ${{ matrix.shard }}/3)
+    # The ceiling is generous against a slower shared runner and still far below the 6-hour
+    # default, which is long enough that a hung job would look like an outage rather than a
+    # failure.
     timeout-minutes: 30
 
     steps:
@@ -126,12 +139,14 @@ jobs:
         # The GUARD'S REFERENCE, taken before the suite runs and deliberately not through the same
         # configuration: `-o addopts=` discards `pytest.ini`'s, and `PYTEST_ADDOPTS` is unset for
         # this command only. What it produces is the number of tests pytest would collect with
-        # nothing selecting a subset.
-        id: reference
+        # nothing selecting a subset. Every shard takes it, on its own runner, and
+        # `suite-complete` requires the shards to agree on it.
         run: |
           count=$(env -u PYTEST_ADDOPTS python3 -m pytest tools/tests/ \
             --collect-only -q -o addopts= -p no:cacheprovider | tail -1 | cut -d' ' -f1)
-          echo "count=$count" >> "$GITHUB_OUTPUT"
+          mkdir -p "${{ runner.temp }}/shard"
+          printf '{"shard": %s, "collected": %s}\n' "${{ matrix.shard }}" "$count" \
+            > "${{ runner.temp }}/shard/reference.json"
           echo "a pristine configuration collects $count tests"
 
       - name: Run the suite
@@ -140,7 +155,8 @@ jobs:
         # never sees.
         # No retry, deliberately: a retry would hide on a second machine exactly what a second
         # machine is here to expose.
-        # `--junitxml` is what the guard below reads; it selects nothing.
+        # `--junitxml` is what the guards read; it selects nothing. `--suite-shard` does select,
+        # and the subset it selects is what `suite-complete` adds back up.
         env:
           # A fact about the RUNNER, not a change to the launcher backend: the distributed runner
           # rows' `mpirun -n 4` (run only where `sched_getaffinity` reports at least 4 CPUs) was
@@ -158,13 +174,14 @@ jobs:
         # against 1042 s serially (2026-11-11, PR #627).
         # What this gives up is the serial ORDER: a row that FAILS only after an earlier row
         # of the run left something behind is no longer seen here, and is still seen by the
-        # review loop's mutation check, whose baseline is one serial run. The guard below reads
+        # review loop's mutation check, whose baseline is one serial run. The guards read
         # the report and the collected count, which `-n` changes neither of.
         run: >
           python3 -m pytest tools/tests/ -n 4 -q -rs
-          --junitxml="${{ runner.temp }}/pytest-report.xml"
+          --suite-shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          --junitxml="${{ runner.temp }}/shard/pytest-report.xml"
 
-      - name: Guard — the suite really ran, all of it, and really passed
+      - name: Guard — the shard really ran and really passed
         # ALWAYS, because the failures this answers are the ones where the suite step reports
         # success: `continue-on-error`, a never-matching `if:`, a `|| true`, a `set +e … exit 0`.
         if: always()
@@ -175,12 +192,14 @@ jobs:
         # from two lines above. So the question is now one the RUN can answer: did the suite
         # execute, did it execute everything, and did it pass. A configuration that deselects
         # tests changes the count; a shell that swallows the failure does not change the report;
-        # a step that never runs leaves no report at all.
+        # a step that never runs leaves no report at all. Since the suite is sharded, this step
+        # answers the first and the last of the three for its shard, and `suite-complete` the
+        # middle one over the shards' reports.
         #
         # WHAT THIS STILL CANNOT SEE, said rather than implied: a `conftest.py` edit, because
         # both the reference and the run go through it; a retry loop, because the report is the
         # last invocation's. A SKIP is counted on BOTH sides, because a skipped test emits a
-        # `<testcase>`, so the heredoc cannot see one — which is why the step's second command
+        # `<testcase>`, so the count cannot see one — which is why the step's second command
         # reads the same report and refuses every `<skipped>` that is not a probe-reason skip for
         # a dependency absent on this runner (`tools/tests/skip_probes.py`, issue #498). The
         # `sysctl` step above records that losing it produced ten skips AND failed two tests;
@@ -209,7 +228,7 @@ jobs:
         # boundary rules). Editing this file, and the paragraph that describes it, is on whoever
         # does.
         run: |
-          report="${{ runner.temp }}/pytest-report.xml"
+          report="${{ runner.temp }}/shard/pytest-report.xml"
           if [ ! -f "$report" ]; then
             echo "::error::the suite produced no report — it did not run" >&2
             exit 1
@@ -217,28 +236,16 @@ jobs:
           # Both commands run whatever the first says, so a red run still prints which rows
           # did not run; the step fails if either does.
           status=0
-          python3 - "$report" "${{ steps.reference.outputs.count }}" <<'GUARD' || status=1
+          python3 - "$report" <<'GUARD' || status=1
           import sys, xml.etree.ElementTree as ET
-          report, expected = sys.argv[1], int(sys.argv[2])
-          suite = ET.parse(report).getroot()
+          suite = ET.parse(sys.argv[1]).getroot()
           if suite.tag != "testsuite":
               suite = suite.find("testsuite")
-          # COUNT THE ELEMENTS, do not read the `tests` attribute. The attribute counts each
-          # `subTest` as its own case — measured on this workflow's first run with the guard:
-          # 9040 against a collected 5872, which is 5872 + 3168 subtests, and the guard failed a
-          # green suite. `<testcase>` elements are one per collected test, which is what
-          # `--collect-only` counts, so the two sides are the same unit.
           cases = suite.findall("testcase")
-          ran = len(cases)
           failures = sum(1 for c in cases if c.find("failure") is not None
                          or c.find("error") is not None)
           skipped = sum(1 for c in cases if c.find("skipped") is not None)
-          print(f"ran={ran} expected={expected} failures={failures} skipped={skipped}")
-          if ran != expected:
-              raise SystemExit(
-                  f"the suite ran {ran} tests where a pristine configuration collects {expected}. "
-                  "Something selected a subset — PYTEST_ADDOPTS, pytest.ini's addopts, or an "
-                  "argument on the command line.")
+          print(f"ran={len(cases)} failures={failures} skipped={skipped}")
           if failures:
               raise SystemExit(
                   f"the suite reported {failures} failures or errors, and the job reached this "
@@ -246,3 +253,75 @@ jobs:
           GUARD
           python3 -m tools.tests.skip_probes "$report" || status=1
           exit "$status"
+
+      - name: Hand the report to the completeness check
+        # ALWAYS, so that a red shard's report still reaches `suite-complete`, which then names
+        # what it ran; a shard that never got here leaves no artifact, and that is refused too.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  suite-complete:
+    # The other half of the guard above, which no single shard can answer: did the shards
+    # TOGETHER run every test a pristine configuration collects, each once. A selection that
+    # deals two shards the same tests, or loses one, keeps every shard green and fails here.
+    # ALWAYS, so that a shard that failed, was cancelled or never ran turns this job red too,
+    # rather than skipping it or leaving it green beside a red shard: the run is red either way,
+    # and this job is the one place that states the whole suite's outcome.
+    needs: suite
+    if: always()
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: suite-shard-*
+          path: shards
+
+      - name: Guard — the shards together ran all of the suite, once
+        run: |
+          python3 - shards "${{ needs.suite.result }}" <<'GUARD'
+          import json, sys, xml.etree.ElementTree as ET
+          from pathlib import Path
+          root, result = Path(sys.argv[1]), sys.argv[2]
+          references = {}
+          ran = []
+          for directory in sorted(root.glob("suite-shard-*")):
+              reference = directory / "reference.json"
+              report = directory / "pytest-report.xml"
+              if not reference.is_file() or not report.is_file():
+                  continue
+              shard = json.loads(reference.read_text())
+              references[shard["shard"]] = shard
+              suite = ET.parse(report).getroot()
+              if suite.tag != "testsuite":
+                  suite = suite.find("testsuite")
+              # COUNT THE ELEMENTS, do not read the `tests` attribute. The attribute counts each
+              # `subTest` as its own case — measured on this workflow's first run with the guard:
+              # 9040 against a collected 5872, which is 5872 + 3168 subtests, and the guard
+              # failed a green suite. `<testcase>` elements are one per collected test, which is
+              # what `--collect-only` counts, so the two sides are the same unit.
+              ran += [(c.get("classname"), c.get("name")) for c in suite.findall("testcase")]
+          collected = {s["collected"] for s in references.values()}
+          print(f"shards={sorted(references)} collected={sorted(collected)} "
+                f"ran={len(ran)} distinct={len(set(ran))} shard jobs: {result}")
+          problems = []
+          if result != "success":
+              problems.append(f"a shard job ended {result}")
+          if not collected:
+              problems.append("no shard left a report")
+          elif len(collected) != 1:
+              problems.append("the shards collected different suites")
+          elif len(ran) != len(set(ran)) or len(ran) != min(collected):
+              problems.append(
+                  f"the shards ran {len(ran)} tests ({len(set(ran))} distinct) where a pristine "
+                  f"configuration collects {min(collected)}. Something selected a subset — "
+                  "PYTEST_ADDOPTS, pytest.ini's addopts, an argument on the command line, or the "
+                  "shard selection itself.")
+          if problems:
+              raise SystemExit("; ".join(problems))
+          GUARD

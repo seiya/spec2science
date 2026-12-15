@@ -46,5 +46,22 @@ class DefaultSchedulerTests(unittest.TestCase):
         self.assertFalse(hasattr(option, "dist"))
 
 
+class SuiteShardOptionTests(unittest.TestCase):
+    """`--suite-shard I/N` is checked by the same hook, on the controller, because under xdist
+    the controller collects nothing and a value refused only at collection ends the run as
+    "no active workers" without the message."""
+
+    def test_a_shard_within_its_count_is_accepted(self) -> None:
+        for value in ("1/1", "1/3", "3/3"):
+            with self.subTest(value=value):
+                _decide(suite_shard=value)
+
+    def test_a_malformed_shard_is_a_usage_error(self) -> None:
+        import pytest
+        for value in ("0/3", "4/3", "abc", "1/3/2", "/3"):
+            with self.subTest(value=value), self.assertRaises(pytest.UsageError):
+                _decide(suite_shard=value)
+
+
 if __name__ == "__main__":
     unittest.main()
