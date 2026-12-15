@@ -25,6 +25,9 @@ sections of `tools/tests/data/drive_ir/pr3_evidence/ir/dense_solve_lu.yaml` with
 `dense-solve-lu_20261208_001` / `src_20261208_002`, and two bundles written by hand: one that
 solves by its own elimination and never reaches the declared library (`bundle_unused.json`),
 and one that defines the library's `dgesv` itself (`bundle_interposed.json`).
+The Coriolis bundles `bundle_netcdf_import.json` and `bundle_netcdf_interposed.json` (the same
+row) are `bundle.json` with a call into the netcdf-fortran library of the `fortran_cpu_netcdf`
+harness, and with a definition of one of its symbols, each written by hand.
 `fixtures/fake_leaf/specs/` holds test-only spec nodes the
 sample has not, with their catalog entries: `make_project` copies one named there into the
 Project and registers it. Their documents (a consumer of the Coriolis component) are written

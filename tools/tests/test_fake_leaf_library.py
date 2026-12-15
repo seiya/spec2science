@@ -248,3 +248,74 @@ class DenseSolveLuFakeLeafTests(unittest.TestCase):
         self.assertEqual(out.count("build.step fail"), 2)
         (run_id,) = self._ids("runs")
         self.assertEqual(_json(self._run_dir(run_id) / "verdict.json")["self_verdict"], "pass")
+
+
+CORIOLIS = "component/dynamics/shallow_water/dynamics_shallow_water_source_2d_coriolis"
+CORIOLIS_KEY = "component/dynamics_shallow_water_source_2d_coriolis@0.2.1"
+CORIOLIS_SAFE = "component__dynamics_shallow_water_source_2d_coriolis__0.2.1"
+NETCDF_HARNESS = "infrastructure/infra/harness/harness_fortran_cpu_netcdf"
+_NETCDF_LIBS = sorted(Path("/usr/lib/x86_64-linux-gnu").glob("libnetcdff.so*"))
+
+
+@pytest.mark.workflow_e2e
+@unittest.skipUnless(any(p.name == "libnetcdff.so" for p in _NETCDF_LIBS)
+                     and Path("/usr/include/netcdf.mod").is_file(),
+                     "the host has no netcdf-fortran library")
+class TransitiveLibraryFakeLeafTests(unittest.TestCase):
+    """The Coriolis component on `fortran_cpu_netcdf`: a closure whose library the component
+    does not declare and reaches transitively, through its target's harness, which declares
+    netcdf-fortran (located as `NetcdfTargetFakeLeafTests` of `test_fake_leaf.py` locates it)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.project = fake_leaf.make_project(root, NETCDF_HARNESS, CORIOLIS)
+        include, lib = root / "netcdf" / "include", root / "netcdf" / "lib"
+        include.mkdir(parents=True)
+        lib.mkdir()
+        shutil.copy("/usr/include/netcdf.mod", include)
+        for path in _NETCDF_LIBS:
+            shutil.copy(path, lib, follow_symlinks=False)
+        (self.project / "sites.yaml").write_text(yaml.safe_dump({
+            "sites_version": 1, "sites": {"local": {"executes": ["cpu"], "libraries": {
+                "netcdf_fortran": {"include": str(include), "lib": str(lib)}}}}}),
+            encoding="utf-8")
+        from tools import build_runtime
+        build_runtime._syntax_compiler_version.cache_clear()
+
+    @pytest.mark.workflow_e2e(independent_setup=True)
+    def test_an_undeclared_import_or_a_replaced_symbol_of_a_transitive_library_returns_to_generate(
+            self) -> None:
+        """C4 (5.15): a source that calls the harness's library, and one that defines one of
+        its symbols, each fail the host's object check at Build and return to Generate; the
+        harness's own objects, which reach the library, are not the component's."""
+        done = fake_leaf.run(
+            self.project, f"spec/{CORIOLIS}", "validate", "--target", "fortran_cpu_netcdf",
+            "--with-deps", "--mode", "prod", script={
+                "reuse_host_interpreter": True,
+                "bundles": {CORIOLIS_KEY: ["bundle_netcdf_import.json",
+                                           "bundle_netcdf_interposed.json"]}})
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        leaves = [line.split()[3] for line in _lines(done.stdout, f"[fake leaf] {CORIOLIS_KEY} ")]
+        self.assertEqual(leaves.count("generate.generate"), 3)
+        (pipeline,) = (self.project / "workspace/pipelines" / CORIOLIS_SAFE
+                       / "fortran_cpu_netcdf").iterdir()
+        metas = [_json(b / "binary_meta.json") for b in sorted((pipeline / "binary").iterdir())]
+        self.assertEqual([m["verification_status"] for m in metas], ["fail", "fail", "pass"])
+        for meta in metas:
+            self.assertEqual((meta["library_check"]["libraries"],
+                              meta["library_check"]["declared"]), (["netcdf_fortran"], []))
+            self.assertEqual(meta["library_check"]["objects"],
+                             ["dynamics_shallow_water_source_2d_coriolis_model.o"])
+        imported, interposed, passed = (m["library_check"]["violations"] for m in metas)
+        self.assertEqual(len(imported), 1)
+        self.assertTrue(imported[0].startswith("library_symbol_not_declared"), imported)
+        self.assertIn("nf_inq_libvers_", imported[0])
+        self.assertIn("'netcdf_fortran'", imported[0])
+        self.assertEqual(len(interposed), 1)
+        self.assertTrue(interposed[0].startswith("library_symbol_interposed"), interposed)
+        self.assertIn("nf_inq_libvers_", interposed[0])
+        self.assertEqual(passed, [])
+        for meta in metas[:2]:
+            self.assertEqual(meta["failure_category"], "validate_post_build_violation")
