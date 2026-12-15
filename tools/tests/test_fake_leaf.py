@@ -1852,6 +1852,25 @@ class FakeLeafTests(unittest.TestCase):
             "[execute fail: runtime_error] the run ended before any predicate could be "
             "evaluated.\n"), repair["repair_findings"])
 
+    #: The driver defect the 4.7 rows inject: the driver rendered from a contract that holds
+    #: the marker `1.25e-13` stops before its first capture.
+    _FAULTY_DRIVER: ClassVar[dict] = {"text": "error stop 9",
+                                      "before": "call capture_state('initial')",
+                                      "when": "1.25e-13"}
+
+    def _faulty_driver_contract(self) -> Path:
+        """The fixture's contract with one harmless predicate change (`1.25e-13`), which marks
+        it for `_FAULTY_DRIVER`."""
+        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
+            encoding="utf-8"))
+        (predicate,) = [p for p in contract["io_contract"]["predicates"]
+                        if (p["test_id"], p["quantity"])
+                        == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
+        predicate.update(op="le", value=1.25e-13)
+        faulty = self.project.parent / "contract_callseq.yaml"
+        faulty.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+        return faulty
+
     @_starts_after("source_review")
     def test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure(
             self) -> None:
@@ -1866,20 +1885,12 @@ class FakeLeafTests(unittest.TestCase):
         contract here is the fixture with one harmless predicate change (`1.25e-13`, which
         marks it), and the driver rendered from it crashes (`driver_defect`): what is observed
         is the route a driver failure of that contract takes."""
-        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
-            encoding="utf-8"))
-        (predicate,) = [p for p in contract["io_contract"]["predicates"]
-                        if (p["test_id"], p["quantity"])
-                        == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
-        predicate.update(op="le", value=1.25e-13)
-        faulty = self.project.parent / "contract_callseq.yaml"
-        faulty.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+        faulty = self._faulty_driver_contract()
         (source,) = self._sources()
         code, leaves, out = self._run(
             "validate", "--mode", "prod", "--rederive", "test_contract",
             contracts={NODE_KEY: [str(faulty), "contract.yaml"]},
-            driver_defect={"text": "error stop 9", "before": "call capture_state('initial')",
-                           "when": "1.25e-13"})
+            driver_defect=self._FAULTY_DRIVER)
         self.assertEqual(code, 0, out[-8000:])
         self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
                                   "generate.generate", "test_contract.generate",
@@ -1894,6 +1905,42 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(verdict["self_verdict"], "pass")
         trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")[-1]
         self.assertEqual(trial["source"], retried["output_hash"])
+        good = [m for m in self._ir_metas().values() if m.get("verification_status") == "pass"]
+        self.assertEqual(trial["contract"], good[-1]["output_hash"])
+
+    @_starts_after("source_review")
+    def test_a_faulty_driver_contract_reopens_the_test_contract_across_dev_resumes(
+            self) -> None:
+        """C4 (4.7) in `dev`, the default mode, which stops at each failure: the C2 count is
+        read from the run records, so the second no-verdict failure under the faulty contract
+        reopens the test contract though it happens in a `--resume` (a new conductor), and the
+        corrected contract runs the source (the same bytes) the repair left."""
+        faulty = self._faulty_driver_contract()
+        (source,) = self._sources()
+        script = {"contracts": {NODE_KEY: [str(faulty), "contract.yaml"]},
+                  "driver_defect": self._FAULTY_DRIVER}
+        code, leaves, out = self._run("validate", "--rederive", "test_contract", **script)
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify"])
+        code, leaves, out = self._run("validate", "--resume", **script)
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate"])
+        self.assertIn("validate_execute_fail_ir", out)
+        # The test author's corrected contract (each run's script starts its lists afresh).
+        script["contracts"] = {NODE_KEY: ["contract.yaml"]}
+        code, leaves, out = self._run("validate", "--resume", **script)
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves[:2], ["test_contract.generate", "test_contract.verify"])
+        self.assertNotIn("generate.generate", leaves)
+        verdict = self._verdicts()[-1]
+        self.assertEqual(verdict["self_verdict"], "pass")
+        # As in `prod`: the Generate repair regenerated the same bytes, nothing is generated
+        # after the reopen, and the corrected contract runs that source.
+        first, repaired = self._sources()
+        self.assertEqual(first["source_id"], source["source_id"])
+        self.assertEqual(repaired["output_hash"], source["output_hash"])
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")[-1]
+        self.assertEqual(trial["source"], source["output_hash"])
         good = [m for m in self._ir_metas().values() if m.get("verification_status") == "pass"]
         self.assertEqual(trial["contract"], good[-1]["output_hash"])
 

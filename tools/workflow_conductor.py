@@ -9186,6 +9186,36 @@ class Conductor:
             return {}
         return {"source": source, "contract": contract}
 
+    def _consecutive_execute_failures(self, refs: NodeRefs) -> int:
+        """The C2 backstop's count: how many of the node's and target's latest Validate runs
+        under the contract this run ran, ending with it, failed with no verdict on a category
+        the warm table routes (`VALIDATE_EXECUTE_FAILURE_ROUTING`). Read from the run records
+        (`trial_meta.json`, newest first), so `dev`, which stops at each failure, and its
+        `--resume` count as one `prod` run does (issue #816 stage D-1). A run that passed,
+        failed a test (a verdict) or recorded another category ends the count; a run under
+        another contract is not looked at, so a revision of the contract starts it afresh; a
+        terminal category's run (`VALIDATE_EXECUTE_FAILURE_TERMINAL`, answered before the count)
+        neither counts nor ends it."""
+        from tools.orchestration_runtime import _stage_meta_candidates
+        current = _read_json(self.repo_root / refs.run_node_dir() / "trial_meta.json") or {}
+        count = 0
+        for _, path in sorted(_stage_meta_candidates(
+                self.repo_root, refs.node_key, "validate", refs.target_id,
+                meta_name="trial_meta.json"), key=lambda found: found[0], reverse=True):
+            meta = _read_json(path)
+            if not isinstance(meta, dict) or meta.get("contract") != current.get("contract"):
+                continue
+            category = str(meta.get("failure_category") or "") if meta.get(
+                "status") == "fail" else ""
+            if category in VALIDATE_EXECUTE_FAILURE_TERMINAL:
+                continue
+            verdict = _read_json(path.parent / "verdict.json") or {}
+            if (category not in VALIDATE_EXECUTE_FAILURE_ROUTING
+                    or verdict.get("failure_class") in TEST_FAILURE_CLASSES):
+                break
+            count += 1
+        return count
+
     def _contract_identity(self, refs: NodeRefs) -> str:
         """The output hash of the certified contract at `refs.ir_ref`: the `ir` member of a
         Validate key, which a run record names as its `contract` (issue #816 W-4a)."""
@@ -17985,12 +18015,8 @@ class Conductor:
                 fclass = verdict.get("failure_class")
                 if fclass in TEST_FAILURE_CLASSES:
                     # A predicate failure is a DIFFERENT class than a no-verdict runner failure,
-                    # so it breaks any run of consecutive no-verdict failures — reset the C2
-                    # counter so it counts only CONSECUTIVE no-verdict execute failures (else a
-                    # physics fail sandwiched between two runner failures would trip the TestContract
-                    # reopen one attempt early).
-                    if hasattr(self, "_validate_execute_fail_count"):
-                        self._validate_execute_fail_count[refs.node_key] = 0
+                    # so its run ends any run of consecutive no-verdict failures the C2 count
+                    # reads (`_consecutive_execute_failures`).
                     reason = f"{VALIDATE_EXECUTE_REASON_PREFIX}{fclass}"
                     # A `predicate_error` verdict is a missing/malformed `io_contract.tests` / `predicates`
                     # (_evaluate_execute_verdict's guard), i.e. a defect in the already-certified IR
@@ -18011,17 +18037,16 @@ class Conductor:
                 # deterministically rather than escalating with no verdict.
                 # Backstop (C2): a Generate restart regenerates the RUNNER, which cannot
                 # fix an IR-rooted structural mismatch (the runner keeps emitting its
-                # natural shape; the IR is the wrong side). Count execute (no-verdict)
-                # failures per node; once a Generate restart has already failed to fix one
-                # (threshold 2, still within MAX_ATTEMPTS_PER_PHASE=3), attribute the
-                # defect to the IR and reopen TestContract instead of looping Generate.
-                #
-                # The counter resets BOTH (a) when escalating to TestContract here and (b) when
-                # validate advances (conduct, on validate pass). (a) is essential: the
-                # TestContract reopen regenerates the IR (and downstream source), so the next
-                # execute failure is against FRESH artifacts and must get its own
-                # Generate-retry-first cycle rather than immediately re-escalating because
-                # a stale count is still >= 2.
+                # natural shape; the IR is the wrong side). Count the consecutive execute
+                # (no-verdict) failures of the node and target under this run's contract; once a
+                # Generate repair has already failed to fix one (threshold 2, still within
+                # MAX_ATTEMPTS_PER_PHASE=3), attribute the defect to the IR and reopen
+                # TestContract instead of looping Generate. The count is read from the run
+                # records (`_consecutive_execute_failures`), not kept in memory, so `dev`,
+                # which stops at each failure, and its `--resume` count as `prod` does. A pass
+                # or a verdict-bearing failure ends it, and a contract revision (the reopen's)
+                # starts it afresh: the next execute failure is against fresh artifacts and gets
+                # its own Generate-repair-first cycle.
                 #
                 # The trial_meta read is hoisted ABOVE the counter because the TERMINAL
                 # categories (`VALIDATE_EXECUTE_FAILURE_TERMINAL`) have to be answered before
@@ -18048,14 +18073,10 @@ class Conductor:
                         f"classify_failure: a failed validate execute with no verdict records "
                         f"no known failure category (trial_meta status "
                         f"{trial.get('status')!r}, category {category!r}): a host defect")
-                if not hasattr(self, "_validate_execute_fail_count"):
-                    self._validate_execute_fail_count: dict[str, int] = {}
-                count = self._validate_execute_fail_count.get(refs.node_key, 0) + 1
-                if count >= C2_EXECUTE_FAIL_ESCALATION_THRESHOLD:
-                    self._validate_execute_fail_count[refs.node_key] = 0
+                if (self._consecutive_execute_failures(refs)
+                        >= C2_EXECUTE_FAIL_ESCALATION_THRESHOLD):
                     return RouteDecision("reopen", target_phase="test_contract",
                                          reason="validate_execute_fail_ir")
-                self._validate_execute_fail_count[refs.node_key] = count
                 # B1: below the C2 threshold, split the no-verdict failure by the category
                 # _execute_inproc recorded in trial_meta.json. A recognized structural category
                 # is a code defect the failing gate DESCRIBED, so repair it warm (reuse) with
@@ -18072,14 +18093,9 @@ class Conductor:
                 # repair that could not apply them.
                 if (str(category) in HOST_RENDERED_RUNNER_UNREPAIRABLE
                         and self._conductor_authors_runner(refs)):
-                    # Reset the C2 counter for the same reason the threshold branch above
-                    # does: this TestContract reopen regenerates the IR and everything downstream,
-                    # so the next execute failure is against FRESH artifacts and must get its
-                    # own Generate-retry-first cycle. Without the reset the stale count (1)
-                    # would push the very next failure — typically a leaf-repairable value
-                    # defect in the regenerated model — straight into the
-                    # findings-less C2 reopen, skipping the warm repair this table exists for.
-                    self._validate_execute_fail_count[refs.node_key] = 0
+                    # This TestContract reopen regenerates the IR, so the next execute failure
+                    # is under another contract and its C2 count starts afresh, as after the
+                    # threshold's reopen.
                     return RouteDecision(
                         "reopen", target_phase="test_contract",
                         reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}_ir")
@@ -18609,10 +18625,6 @@ class Conductor:
                             reason_detail=f"validate_{stop[0]}: {stop[1]}"[
                                 :_PHASE_REASON_DETAIL_MAX_CHARS])
                         return "fail_closed"
-                # validate advanced: a later, unrelated execute failure should start its
-                # escalation count fresh (C2 backstop counter).
-                if phase == "validate" and hasattr(self, "_validate_execute_fail_count"):
-                    self._validate_execute_fail_count.pop(refs.node_key, None)
                 idx += 1
                 continue
 

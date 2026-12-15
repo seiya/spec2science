@@ -46,7 +46,8 @@ ROWS: list[tuple[str, str, list[str], str]] = [
     ("4.7", "a contract's driver crashing twice -> test contract reopened, same source passes "
      "(a faulty call sequence itself: not observed, TestContract.static refuses each one the "
      "Coriolis contract can express before a run)",
-     [FL + "test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure"], ""),
+     [FL + "test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure",
+      FL + "test_a_faulty_driver_contract_reopens_the_test_contract_across_dev_resumes"], ""),
     ("4.8", "unavailable site: environment route, resume",
      [FL + "test_an_unavailable_execution_site_stops_without_a_leaf_and_resumes"], ""),
     ("4.9", "source-only blocking finding until repaired",

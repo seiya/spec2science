@@ -1411,8 +1411,7 @@ class OracleExecuteTest(unittest.TestCase):
             self.assertEqual((d.action, d.reason),
                              ("fail_closed",
                               f"{wc.VALIDATE_EXECUTE_REASON_PREFIX}{oracle.DISAGREEMENT}"))
-        self.assertEqual(getattr(c, "_validate_execute_fail_count", {}).get(refs.node_key, 0),
-                         0)
+        self.assertEqual(c._consecutive_execute_failures(refs), 0)
         self.assertIsNone(c._read_repair_findings(
             refs, f"{wc.VALIDATE_EXECUTE_REASON_PREFIX}{oracle.DISAGREEMENT}", "validate"))
 
