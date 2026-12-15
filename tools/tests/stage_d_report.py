@@ -41,6 +41,7 @@ ROWS: list[tuple[str, str, list[str], str]] = [
      [FL + "test_a_candidate_that_crashes_is_repaired_in_the_run",
       FL + "test_a_crashed_candidate_s_repair_is_told_the_crash",
       FL + "test_a_crash_in_dev_mode_is_repaired_on_resume_and_told_the_crash",
+      TT + "test_a_crash_on_netcdf_names_the_case_its_file_left_incomplete",
       "tools/tests/test_workflow_conductor.py::RuntimeErrorNoticeTests"], ""),
     ("4.7", "a contract's driver crashing twice -> test contract reopened, same source passes "
      "(a faulty call sequence itself: not observed, TestContract.static refuses each one the "

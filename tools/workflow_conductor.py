@@ -560,6 +560,20 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, err
     return "\n".join([*lines, reason])
 
 
+def _first_unfinished_case(output_format: str, snap_dir: Path,
+                           case_ids: Sequence[str]) -> str | None:
+    """The first of `case_ids` whose final record the store's reader does not return: the case
+    a run that stopped ended in (None when every one reads). A case file that is present but
+    incomplete is unfinished — the reader refuses it, while the store's `case_ids` lists it."""
+    store = capture_store.store(output_format)
+    for case_id in case_ids:
+        try:
+            store.read_record(snap_dir, capture_store.FINAL, case_id)
+        except capture_store.CaptureError:
+            return case_id
+    return None
+
+
 def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     """The `[execute fail: verdict]` notice of a `self_verdict=fail` run, which the host builds
     from the contract and the verdict and a Generate repair is handed (issue #816 W-4a).
@@ -15158,10 +15172,9 @@ class Conductor:
                     ir, None, case_known=False, return_code=res_run.get("return_code"),
                     error=res_run.get("error"))
             else:
-                finished = set(capture_store.store(target.output_format).case_ids(
-                    capture_store.snapshot_dir(run_tmp), capture_store.FINAL))
                 notice = _runtime_error_notice(
-                    ir, next((c for c in base_ids if c not in finished), None),
+                    ir, _first_unfinished_case(target.output_format,
+                                               capture_store.snapshot_dir(run_tmp), base_ids),
                     return_code=res_run.get("return_code"), error=res_run.get("error"))
             node_dir.mkdir(parents=True, exist_ok=True)
             (node_dir / "trial_meta.json").write_text(json.dumps({

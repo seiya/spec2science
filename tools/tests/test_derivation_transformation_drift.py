@@ -2989,8 +2989,9 @@ PINNED_EXECUTE: dict[str, str] = {
     # nothing and no key selects it. The digest at 076d3fe9 is kept above. Re-pinned again in
     # round 2 of its review, on the same ground (only a failed run's notice changes): the
     # notice drops the run's standard error, and a run refused for an entry of its directory is
-    # not read for the case it ended in.
-    "execute-29": "9d1ca441db5c1dc7ea216778a1e39f148e34efe7ea2b4e4a60bf59c65a2b98c0",
+    # not read for the case it ended in, and the case a run ended in is the first whose final
+    # record does not read (an incomplete netcdf case file is not finished).
+    "execute-29": "eb1692c041a5dc546eefabecee5bddd295c341a80c63c5d6a2e62d1e46cc663c",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

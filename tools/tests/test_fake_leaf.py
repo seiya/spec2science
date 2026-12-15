@@ -2214,6 +2214,24 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         self.assertIn("retry_budget_exhausted", status["reason_detail"])
         self.assertIn(f"asked by {run_id}", status["reason_detail"])
 
+    def test_a_crash_on_netcdf_names_the_case_its_file_left_incomplete(self) -> None:
+        """C4 (4.6) on `fortran_cpu_netcdf`: the driver opens a case's file before it calls the
+        model, so the crash in `l0_general_f` leaves that case's file without its final record.
+        The notice names that case, decided by a read of the final record that succeeds (the
+        store's `case_ids` lists an incomplete file too), not the next one."""
+        code, out = self._run("fortran_cpu_netcdf", "--mode", "prod",
+                              bundles={NODE_KEY: ["bundle_crash.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        (trial,) = [json.loads(text) for text in self._files(
+            "fortran_cpu_netcdf", f"runs/*/{SAFE}/trial_meta.json").values()
+            if json.loads(text)["status"] == "fail"]
+        notice = trial["failure_excerpt"]
+        self.assertIn("\n  it ended in case l0_general_f: inputs ", notice)
+        repairs = [json.loads(path.read_text(encoding="utf-8")) for path in
+                   (self.project / "workspace").glob("orchestrations/*/launches/*.request.json")]
+        self.assertEqual([r["repair_findings"] for r in repairs if r.get("repair_findings")],
+                         [notice])
+
 
 class DependencyArtifactsFragmentTests(unittest.TestCase):
     def test_no_fragment_spells_a_build_command(self) -> None:
