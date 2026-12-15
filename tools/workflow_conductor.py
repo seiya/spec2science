@@ -1132,8 +1132,7 @@ def classify_gate_failure(categories: list[str] | None) -> RouteDecision:
       - empty (a FAIL with no parseable category) -> escalate("gate_fail_no_category")
       - any TERMINAL category present             -> fail_closed (dominates a co-occurring warm
                                                      category; the leaf cannot re-author its way
-                                                     out of a machine or host-authored-file
-                                                     condition)
+                                                     out of a machine condition)
       - any UNKNOWN category present              -> escalate (a novel category the tables do not
                                                      cover; the diagnostician decides)
       - all categories known + non-terminal       -> retry ("generate", "reuse")
@@ -17914,12 +17913,12 @@ class Conductor:
                 # The trial_meta read is hoisted ABOVE the counter because the TERMINAL
                 # categories (`VALIDATE_EXECUTE_FAILURE_TERMINAL`) have to be answered before
                 # anything counts or escalates. A machine problem (no front end, a device none of
-                # whose kernels ran) or a host-authored file is not evidence that the IR is
+                # whose kernels ran) is not evidence that the IR is
                 # the wrong side of an IR-rooted mismatch, so counting it toward C2 would let two
                 # of them reopen TestContract — rebuilding the IR and everything downstream over a
                 # condition no regeneration touches. It is not repairable by any leaf either, so
                 # neither the warm table below nor a cold restart applies: fail closed and let
-                # the operator fix the machine (or the producer) and `--resume`.
+                # the operator fix the machine and `--resume`.
                 trial = _read_json(self.repo_root / refs.run_node_dir() / "trial_meta.json") or {}
                 category = trial.get("failure_category") if trial.get("status") == "fail" else None
                 if str(category or "") in VALIDATE_EXECUTE_FAILURE_TERMINAL:
