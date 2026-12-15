@@ -9191,8 +9191,8 @@ class Conductor:
         under the contract this run ran, ending with it, failed with no verdict on a category
         the warm table routes (`VALIDATE_EXECUTE_FAILURE_ROUTING`). Read from the run records
         (`trial_meta.json`, newest first), so `dev`, which stops at each failure, and its
-        `--resume` count as one `prod` run does (issue #816 stage D-1). A run that passed,
-        failed a test (a verdict) or recorded another category ends the count; a run under
+        `--resume` count as one `prod` run does (issue #816 stage D-1). A run that recorded no
+        warm-table category ends the count (a pass, a failed test, another category); a run under
         another contract is not looked at, so a revision of the contract starts it afresh; a
         terminal category's run (`VALIDATE_EXECUTE_FAILURE_TERMINAL`, answered before the count)
         neither counts nor ends it."""
@@ -9209,9 +9209,7 @@ class Conductor:
                 "status") == "fail" else ""
             if category in VALIDATE_EXECUTE_FAILURE_TERMINAL:
                 continue
-            verdict = _read_json(path.parent / "verdict.json") or {}
-            if (category not in VALIDATE_EXECUTE_FAILURE_ROUTING
-                    or verdict.get("failure_class") in TEST_FAILURE_CLASSES):
+            if category not in VALIDATE_EXECUTE_FAILURE_ROUTING:
                 break
             count += 1
         return count
