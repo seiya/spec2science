@@ -161,6 +161,7 @@ def _pure_verify_context() -> dict[str, str]:
 def _pure_confirm_context() -> dict[str, str]:
     return {
         "controlled_spec_document": "the model conserves mass",
+        "profile_spec_document": "This node adopts no profile.",
         "tests_document": "- test: conserves mass",
         "interface_document": "meta:\n  node_key: component/x@0.1.0\n",
         "ir_document": "case:\n  test_case_set: []\n",
@@ -172,6 +173,7 @@ def _pure_confirm_context() -> dict[str, str]:
 def _pure_dispute_context() -> dict[str, str]:
     return {
         "controlled_spec_document": "the model conserves mass",
+        "profile_spec_document": "This node adopts no profile.",
         "tests_document": "- test: conserves mass",
         "interface_document": "meta:\n  node_key: component/x@0.1.0\n",
         "ir_document": "case:\n  test_case_set: []\n",

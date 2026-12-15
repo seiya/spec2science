@@ -150,10 +150,14 @@ ROWS: list[tuple[str, str, list[str], str]] = [
               "the profile's text alone, its cases carrying the changed bound under the "
               "profile's selection and judged by it, a new source (the generator seeded the "
               "changed profile text, its key moved by `profiles` alone), the source review "
-              "(seeded the same text) and the run made again, no component touched (the bound "
+              "(seeded the same text) and the run made again, no component touched; the test "
+              "reviewer and the dispute decider are seeded the profile text and the dispute "
+              "record's key moves with it (unit row, no launch) (the bound "
               "the producer writes is scripted: its authoring is the model's; the fake "
               "generator's bytes do not depend on the profile)"),
-     [FLL + "ProfileConstraintFakeLeafTests"], ""),
+     [FLL + "ProfileConstraintFakeLeafTests",
+      "tools/tests/test_leaf_compile.py::PureCompileProfileContextTests::"
+      "test_the_test_reviewer_and_the_dispute_decider_read_the_adopted_profile"], ""),
     ("5.17", ("Coriolis consumer on two targets: a repair and a dependency change (the "
               "test-only consumer coriolis_doubled; the sample's shallow_water2d_rotating is not "
               "a host fixture: its ~6-node closure, W-5 plan)"),

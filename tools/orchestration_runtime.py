@@ -8642,15 +8642,15 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
                                   "ir_document", "ir_schema_document"),
     # The source-blind test reviewer (issue #816 W-3): the specification, the contract the
     # proposed tests are added to and their schema part, and the proposals — never the source.
-    ("source_review", "confirm"): ("controlled_spec_document", "tests_document",
-                                   "interface_document", "ir_document", "ir_schema_document",
-                                   "proposals_document"),
+    ("source_review", "confirm"): ("controlled_spec_document", "profile_spec_document",
+                                   "tests_document", "interface_document", "ir_document",
+                                   "ir_schema_document", "proposals_document"),
     # The dispute decider (issue #816 W-4b): the specification, the contract the failed run
     # executed and its schema part, and the disputed tests with the generator's reading — never
     # the source, the run's values or the failed-test notice.
-    ("test_contract", "dispute"): ("controlled_spec_document", "tests_document",
-                                   "interface_document", "ir_document", "ir_schema_document",
-                                   "disputes_document"),
+    ("test_contract", "dispute"): ("controlled_spec_document", "profile_spec_document",
+                                   "tests_document", "interface_document", "ir_document",
+                                   "ir_schema_document", "disputes_document"),
     # The escalate diagnostician, one pair per escalatable phase. Its whole closed context is
     # the failure-artifact document the host composes (`_diagnosis_document`); the persona, the
     # directive schema and the decision criteria are static template body.

@@ -118,6 +118,9 @@ from typing import Any, NamedTuple
 # input name.
 # `leaf-132` (issue #816, stage D-2): the default-shape generator and the model source reviewer
 # are seeded `profile_spec.yaml`, the controlled spec of each profile the node adopts.
+# Re-pinned in place (stage D-2 round 1; it has not left issue-816/workflow): the test reviewer
+# and the dispute decider are seeded it too, and their templates name it beside the Controlled
+# Spec as the reference they judge a test against.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-132"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
@@ -174,11 +177,20 @@ SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
 # revision adds; not a member of any key (the revision keeps the base contract's key).
+# `source-review-confirm-1` re-pinned in place by issue #816 stage D-2 (it has not left
+# issue-816/workflow): the reviewer is seeded each adopted profile's controlled spec
+# (`profile_spec.yaml`), part of the reference it judges a test against. It is read within one
+# source review, whose key binds the profiles (`profiles`), so no key of its own moves.
 SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
 # The dispute decider's (`workshop_test_contract_dispute.txt`, issue #816 W-4b): it decides each
 # test a generator disputes. A member of the key of the dispute's decision record
 # (`workspace/disputes/<node_key_safe>/<dispute_key>/decision.json`), so a new text decides a
 # test again; a member of no derivation key.
+# `test-contract-dispute-1` re-pinned in place by issue #816 stage D-2 (it has not left
+# issue-816/workflow): the decider is seeded each adopted profile's controlled spec and measures
+# a test against it as against the Controlled Spec. The key of a node that adopts a profile moves
+# by its `profiles` member; one that adopts none is seeded a sentence saying so, and its key
+# stays.
 DISPUTE_CONTRACT_VERSION = "test-contract-dispute-1"
 # The harness reviewer's (`workshop_source_review_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`

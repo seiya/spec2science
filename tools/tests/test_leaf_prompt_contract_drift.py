@@ -1345,7 +1345,12 @@ PINNED: dict[str, str] = {
     "leaf-131": "1ca36bb3d361f5453ead0ff077434502ad2936d5c32a5dab8f047b15e223b228",
     # leaf-132 (issue #816, stage D-2): the default-shape generator and the model source reviewer
     # are seeded `profile_spec.yaml`, the controlled spec of each profile the node adopts.
-    "leaf-132": "36edd94b5af7946ae1dd476850ee90c18394de6f1fb49f13c7f46cd5fa19bebb",
+    # leaf-132 re-pinned in place (stage D-2 round 1; the version has not left the
+    # issue-816/workflow branch): the test reviewer and the dispute decider are seeded
+    # `profile_spec.yaml` too, and their templates name the adopted profiles beside the
+    # Controlled Spec as the reference. The digest at 70ae70ca:
+    "leaf-132@70ae70ca": "36edd94b5af7946ae1dd476850ee90c18394de6f1fb49f13c7f46cd5fa19bebb",
+    "leaf-132": "c85fc60d8aae79e47ea3e526a2a3826b13bce2a3655b425ff42190cf6f48ba7c",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

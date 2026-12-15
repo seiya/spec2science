@@ -882,8 +882,8 @@ def _dispute_route(decisions: Sequence[Mapping[str, Any]]) -> str:
 def _dispute_key(item: Mapping[str, Any]) -> str:
     """The key of a dispute's decision record (issue #816 W-4b, plan §2.5): the digest of the
     decider's inputs other than the generator's own words — the test entry with its predicates
-    and its cases, the contract's `drive` and `io_contract.raw_requirements`, the digests of `controlled_spec.md`, `tests.md` and `interface.yaml`, the
-    review's finding for a `review` test, and `DISPUTE_CONTRACT_VERSION` (`item`,
+    and its cases, the contract's `drive` and `io_contract.raw_requirements`, the digests of `controlled_spec.md`, `tests.md` and `interface.yaml`, each
+    adopted profile's digest (when the node adopts one), the review's finding for a `review` test, and `DISPUTE_CONTRACT_VERSION` (`item`,
     `Conductor._dispute_item`). One key per test. A second dispute of the same test on the same
     inputs finds the decision already made, whatever the generator writes as its reading, and
     an input that changes — a corrected predicate, an edited `tests.md` — asks again."""
@@ -9023,10 +9023,15 @@ class Conductor:
         issue #816 W-3): the specification, the interface, the contract the tests are added to
         and the schema part they are written in, and the proposals — each the finding's number,
         its four `FINDING_FIELDS` and its test. Never the source, and never a finding's
-        `summary`, which may quote it (Q3)."""
+        `summary`, which may quote it (Q3). The specification is the node's `controlled_spec.md`
+        and each profile it adopts (`_leaf_profile_spec_document`, read off the interface's
+        sidecar as the source reviewer's is): a test resting on a profile's constraint is
+        judged against the text that states it."""
         return {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            "profile_spec_document": self._leaf_profile_spec_document(
+                refs, refs.interface_ref),
             "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
             "interface_document": self._leaf_node_document(
                 f"{refs.interface_ref}/interface.yaml", "interface"),
@@ -9042,10 +9047,14 @@ class Conductor:
         executed (`ir_ref`) and the schema part its tests are written in, and the disputed tests
         — each its id, the generator's clause and reading, and for a `review` test the review's
         finding. Never the source, the run's values or the failed-test notice: the decider is
-        source-blind (plan §2.4)."""
+        source-blind (plan §2.4). The specification is the node's `controlled_spec.md` and each
+        profile it adopts (`_leaf_profile_spec_document`, off the interface's sidecar): a test
+        translating a profile's constraint is measured against the text that states it."""
         return {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            "profile_spec_document": self._leaf_profile_spec_document(
+                refs, refs.interface_ref),
             "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
             "interface_document": self._leaf_node_document(
                 f"{refs.interface_ref}/interface.yaml", "interface"),
@@ -9314,6 +9323,7 @@ class Conductor:
         }),
         ("source_review", "confirm", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
+            "profile_spec_document": "profile_spec.yaml",
             "tests_document": "tests.md",
             "interface_document": "interface.yaml",
             "ir_document": "spec.ir.yaml",
@@ -9322,6 +9332,7 @@ class Conductor:
         }),
         ("test_contract", "dispute", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
+            "profile_spec_document": "profile_spec.yaml",
             "tests_document": "tests.md",
             "interface_document": "interface.yaml",
             "ir_document": "spec.ir.yaml",
@@ -10257,8 +10268,10 @@ class Conductor:
         members of its record's key (`_dispute_key`, plan §2.5). The test is its entry, its
         predicates (where a contract's test states what it asks), its cases, and the contract's
         `drive` and `io_contract.raw_requirements` (what the predicates' names mean); the
-        documents are digested; a `review` test carries its finding."""
+        documents are digested, each adopted profile's among them (`profiles`, read off the
+        interface's sidecar, when the node adopts one); a `review` test carries its finding."""
         from tools.leaf_contract import DISPUTE_CONTRACT_VERSION
+        from tools.orchestration_runtime import _adopted_profiles_member
 
         def canon(items: Any) -> list[Any]:
             return sorted(items, key=lambda i: json.dumps(i, sort_keys=True, ensure_ascii=False))
@@ -10275,6 +10288,9 @@ class Conductor:
         tests, predicates, cases = Conductor._test_body(contract, test_id)
         predicates, cases = canon(predicates), canon(cases)
         review = any(t.get("origin") == "review" for t in tests)
+        graph = _read_json(self.repo_root / refs.interface_ref / "dependency_graph.json")
+        profiles = (_adopted_profiles_member(self.repo_root, graph)
+                    if isinstance(graph, dict) else [])
         return {
             "test": tests, "predicates": predicates, "cases": cases,
             # What gives a predicate's names their meaning: how the cases are driven, and the
@@ -10288,6 +10304,10 @@ class Conductor:
             "interface": digest(f"{refs.interface_ref}/interface.yaml"),
             "finding": self._review_finding(refs, ir_ref, test_id) if review else None,
             "contract_version": DISPUTE_CONTRACT_VERSION,
+            # Each adopted profile's digest, the rest of the specification the decider is
+            # seeded: a profile edit asks again. Present only when the node adopts one, so no
+            # other node's record moves.
+            **({"profiles": profiles} if profiles else {}),
         }
 
     def _dispute_decision_path(self, refs: NodeRefs, key: str) -> Path:
