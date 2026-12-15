@@ -19186,14 +19186,20 @@ class DeterministicBuildTest(unittest.TestCase):
         """A run or a quality-check re-run the build-runtime library stopped at its time bound
         is reported with that reason. The re-run's line is in `trial_meta.json#failure_excerpt`,
         which is what a warm Generate repair reads: without it a re-run that timed out reads as a
-        verdict mismatch against the serial reference (R3 of issue #644). The run's reaches the
-        operator's log only: that branch writes no trial_meta."""
+        verdict mismatch against the serial reference (R3 of issue #644). The run's is the last
+        line of its `runtime_error` notice, in the same field (`_runtime_error_notice`): without
+        it the repair would read "exit status None"."""
         from tools.tests.target_fixtures import profile_with
         target = profile_with(parallel={"backend": "none"})
-        result = self._drive_traced_execute(target, run_error="timeout: exceeded 3600 sec")[0]
+        result, _, node_dir, *_ = self._drive_traced_execute(
+            target, run_error="timeout: exceeded 3600 sec")
         self.assertEqual(result.returncode, 0)
         self.assertIn("[run_program failed: runtime_error] (timeout: exceeded 3600 sec)",
                       result.stderr)
+        trial = json.loads((node_dir / "trial_meta.json").read_text("utf-8"))
+        self.assertEqual(trial["failure_category"], "runtime_error")
+        self.assertEqual(trial["failure_excerpt"].splitlines()[-1],
+                         "  timeout: exceeded 3600 sec")
         result, calls, node_dir, *_ = self._drive_traced_execute(
             target, qc_error="timeout: exceeded 1800 sec")
         self.assertEqual(result.returncode, 0)
