@@ -21376,6 +21376,47 @@ class DerivationInputsTests(unittest.TestCase):
             self.assertEqual(tools_derivation.first_differing_input(before, after),
                              "profiles[0].controlled_spec")
 
+    def test_a_node_adopting_no_profile_has_no_profiles_member(self) -> None:
+        """Stage D-2 round 1 F3: the `profiles` member of the generate and default-shape
+        source_review keys, and of a dispute record's key, is present only when the node adopts
+        a profile, so no other node's key moved when it was added. The same node with its
+        profile dropped from `deps.yaml` (and from the interface's sidecar, which the dispute
+        decider's document is read off) has none in any of the three, and their other members
+        are the ones the adopting node has."""
+        from types import SimpleNamespace
+
+        from tools import workflow_conductor as wc
+        from tools.dependency_graph import build_dependency_graph
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = self._seed(repo)
+            adopting = {step: self._inputs(repo, refs, step)
+                        for step in ("generate", "source_review")}
+            stub = SimpleNamespace(repo_root=repo, _review_finding=lambda *a: None)
+            node = SimpleNamespace(spec_path=self._spec_dir("problem", "spec_x"),
+                                   interface_ref=refs["interface_ref"])
+            contract = {"io_contract": {"tests": [{"test_id": "t1"}]}}
+
+            def item() -> dict[str, Any]:
+                return wc.Conductor._dispute_item(  # type: ignore[arg-type]
+                    stub, node, contract, refs["ir_ref"], "t1")
+
+            self.assertIn("profiles", item())
+            self._seed_registry(repo, adopt_profile=False)
+            graph, err = build_dependency_graph(
+                repo, target_spec_ref=self._spec_dir("problem", "spec_x"),
+                target_node_key=self._NK)
+            self.assertIsNone(err, err)
+            self.assertEqual(graph["profiles"], [])
+            self._write(repo / refs["interface_ref"] / "dependency_graph.json",
+                        json.dumps(graph, indent=2))
+            for step, before in adopting.items():
+                with self.subTest(step=step):
+                    after = self._inputs(repo, refs, step)
+                    self.assertNotIn("profiles", after)
+                    self.assertEqual(set(after), set(before) - {"profiles"})
+            self.assertNotIn("profiles", item())
+
     def test_a_deps_edit_moves_the_graph(self) -> None:
         """The 13a fact under one key: dropping the adopted profile from `deps.yaml` moves the
         derived graph signature (and the deps file hash). (Until issue #284 the edit dropped the
