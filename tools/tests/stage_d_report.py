@@ -91,9 +91,10 @@ ROWS: list[tuple[str, str, list[str], str]] = [
         ("5.17", "Coriolis consumer on two targets"))],
     ("5.10", "trial 5: static-checker-rule-only change", [],
      "out of scope (issue #816 W-6 Q4)"),
-    ("1.1", "judging-only values absent from driver and run (runs traced on a component and a "
-     "consumer; a continuation run: driver and case files only, run environment untraced, as "
-     "no fake-leaf fixture has a continuation case; SCALE oracle: one-off script outside the "
+    ("1.1", "judging-only values absent from driver and run (the component and the test-only "
+     "consumer coriolis_doubled traced end to end, each run confined; the sample rotating "
+     "consumer shallow_water_rotating: driver and case files only, for all its runs, "
+     "continuation included, its runs untraced; SCALE oracle: one-off script outside the "
      "repo)",
      [FL + "test_a_judging_value_reaches_no_run_and_the_host_evaluates_it",
       "tools/tests/test_fake_leaf_dependency.py::ConsumerJudgingValueTests::"
