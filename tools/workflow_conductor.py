@@ -18282,7 +18282,10 @@ class Conductor:
         Generate repair whose record names the old one). Such a revision only adds review
         tests, so what the chain derived stands where its key does not move. A re-derived or
         revoked contract is not adopted: the chain ends `ir_superseded`, as before.
-        TestContract is asked only when the node holds a contract minted after this chain's."""
+        TestContract is asked only when the node holds a contract minted after this chain's.
+        A rebase (`_publish_contract_revision`) is not an adoption: there this run's review is
+        the one that adds tests on top of the revision, and its record names the result
+        (design note §Not verified)."""
         from tools.orchestration_runtime import (
             _freshness_key_from_id,
             additive_ancestors,
