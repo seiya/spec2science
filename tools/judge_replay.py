@@ -42,10 +42,12 @@ recorded requests).
 Refusals print `{"status": "refused", "reason": <code>, "detail": ...}` and exit 2, before
 any launch. Before the orchestration is created: `judge_replay_repeat_invalid` (`--repeat` below
 1); `judge_replay_source_unreadable` / `judge_replay_source_ambiguous` (no such record, or an
-arid prefix naming several); `judge_replay_pair_not_admitted` (not one of the two judging pairs or the four diagnose
-pairs); `judge_replay_no_context` (no `pure_context`, or a non-string value: a warm repair
+arid prefix naming several); `judge_replay_pair_not_admitted` (not one of the two judging pairs or the five diagnose
+pairs; `source_review.confirm` and `test_contract.dispute` are not replayed); `judge_replay_no_context` (no `pure_context`, or a non-string value: a warm repair
 turn — replay its cold launch); `judge_replay_shape_unknown` (a `pure_shape` the current tables
-do not declare); `judge_replay_context_keys_moved` (the key set is not the CURRENT one);
+do not declare); `judge_replay_context_keys_moved` (the key set is not the CURRENT one: every
+required key, and no key beyond the optional ones the conductor adds when present, such as a
+carried base's `carried_tests_document` / `carried_document`);
 `judge_replay_mutation_invalid` / `_unknown_key` / `_not_once` / `_breaks_document` (below);
 `judge_replay_spec_unresolved` (the source's `spec_ref` no longer resolves, through the catalog,
 to the request's node — its spec VERSION moved since the record, so its replay window is
@@ -190,7 +192,8 @@ def load_source(repo_root: Path, orchestration_id: str, agent_run_id: str) -> So
 
 def check_source(source: SourceLaunch) -> None:
     """Refuse a row the replay cannot carry: not a judging pair, not a cold launch with its
-    whole context, or a context whose key set is not the CURRENT one. Which leaf wrote the
+    whole context, or a context whose key set is not the CURRENT one (the required keys, plus
+    any of the optional ones the conductor adds when present). Which leaf wrote the
     record is not a refusal: a pure record's context is what the workshop leaf is seeded."""
     from tools.orchestration_runtime import (
         PURE_CONTEXT_REQUIRED_KEYS, PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE)
@@ -212,12 +215,17 @@ def check_source(source: SourceLaunch) -> None:
         raise ReplayRefused("judge_replay_shape_unknown",
                             f"pure_shape {source.shape!r} is not declared for "
                             f"{'.'.join(source.pair)}")
+    from tools.workflow_conductor import Conductor
     required = (PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[shape_key] if source.shape
                 else PURE_CONTEXT_REQUIRED_KEYS[source.pair])
-    if set(context) != set(required):
+    # The keys the conductor adds only when present (a carried base's two documents, issue
+    # #816 W-5a) are the reviewer's seed-table names beyond the required set.
+    seeded = Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS.get(shape_key, {})
+    if not set(required) <= set(context) <= set(required) | set(seeded):
         raise ReplayRefused(
             "judge_replay_context_keys_moved",
-            f"recorded keys {sorted(context)} != current keys {sorted(required)}")
+            f"recorded keys {sorted(context)} != current keys {sorted(required)}"
+            f" (optional {sorted(set(seeded) - set(required))})")
 
 
 def parse_mutations(text: str | None) -> dict[str, list[tuple[str, str]]]:
