@@ -9446,15 +9446,17 @@ class Conductor:
                              ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         """The tested findings of `additions` (each with its admission) as they are added to
         `contract`, a revision another run published over the base they were admitted on
-        (issue #816 W-5b, Q5): a test `contract` already holds (`_review_test_in`) is dropped.
-        A case an addition carries whose `case_id` `contract` holds with another body takes the
-        first free `<case_id>_r<n>` (n from 2), decided once for the call and applied to every
-        addition — the case, and every `target_cases` of a test and its predicates, a sibling
-        test that targets the case without carrying it included (round 1 T4). A test whose
-        `test_id` `contract` holds with another body takes `<test_id>_r<n>` likewise, on its
-        entry and its predicates. A new id skips every id `contract` holds and every id the
-        additions carry (round 2 U4). Both runs' tests were admitted against the specification, so
-        both stay (DN C5). Findings that share one test share its new ids."""
+        (issue #816 W-5b, Q5). A case an addition carries whose `case_id` `contract` holds
+        with another body takes the first free `<case_id>_r<n>` (n from 2), decided once for
+        the call over every addition and applied to every addition — the case, and every
+        `target_cases` of a test and its predicates, a sibling test that targets the case
+        without carrying it included (round 1 T4). Then a test `contract` already holds
+        (`_review_test_in`) is dropped: one that reads a renamed case is not held (round 2
+        U2). A test whose `test_id` `contract` holds with another body takes `<test_id>_r<n>`
+        likewise, on its entry and its predicates. A new id skips every id `contract` holds
+        and every id the additions carry (round 2 U4). Both runs' tests were admitted against
+        the specification, so both stay (DN C5). Findings that share one test share its new
+        ids."""
         import copy
         io = contract.get("io_contract") or {}
         test_ids = {t.get("test_id") for t in io.get("tests") or [] if isinstance(t, dict)}
@@ -9467,8 +9469,6 @@ class Conductor:
                 n += 1
             return f"{name}_r{n}"
 
-        kept = [(finding, admission) for finding, admission in additions
-                if not cls._review_test_in(contract, finding["test"])]
         # A new id skips this run's own ids as well as the revision's (round 2 U4).
         case_ids = set(held_cases) | {
             f["test"]["case"].get("case_id") for f, _ in additions
@@ -9476,16 +9476,18 @@ class Conductor:
         held_tests = set(test_ids)
         test_ids |= {f["test"]["test"].get("test_id") for f, _ in additions}
         renamed_cases: dict[str, str] = {}
-        for finding, _ in kept:
+        for finding, _ in additions:
             case = finding["test"].get("case")
             case_id = case.get("case_id") if isinstance(case, dict) else None
             if (case_id in held_cases and held_cases[case_id] != case
                     and case_id not in renamed_cases):
                 renamed_cases[case_id] = fresh(str(case_id), case_ids)
                 case_ids.add(renamed_cases[case_id])
-        rebased: dict[str, dict[str, Any]] = {}
+        # The cases first, then whether the revision holds the test: a test that reads a
+        # renamed case is not the revision's test under the same id (round 2 U2).
+        rebased: dict[str, dict[str, Any] | None] = {}
         out: list[tuple[dict[str, Any], dict[str, Any]]] = []
-        for finding, admission in kept:
+        for finding, admission in additions:
             proposal = finding["test"]
             original = json.dumps(proposal, sort_keys=True, ensure_ascii=False)
             if original not in rebased:
@@ -9498,6 +9500,9 @@ class Conductor:
                         item["target_cases"] = [renamed_cases.get(c, c)
                                                 for c in item["target_cases"] or []]
                 test_id = own["test"].get("test_id")
+                if cls._review_test_in(contract, own):
+                    rebased[original] = None
+                    continue
                 if test_id in held_tests:
                     test_id = fresh(str(test_id), test_ids)
                     own["test"]["test_id"] = test_id
@@ -9505,7 +9510,8 @@ class Conductor:
                         predicate["test_id"] = test_id
                     test_ids.add(test_id)
                 rebased[original] = own
-            out.append(({**finding, "test": rebased[original]}, admission))
+            if rebased[original] is not None:
+                out.append(({**finding, "test": rebased[original]}, admission))
         return out
 
     def _confirm_review_tests(self, refs: NodeRefs, verdict: dict[str, Any],

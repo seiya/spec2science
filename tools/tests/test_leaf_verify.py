@@ -2241,8 +2241,10 @@ class TestedFindingContractTests(unittest.TestCase):
         admission = {"confirm_agent_run_id": "x"}
         own = {**self._FINDING, "test": proposal("review_t", 2, 2)}
         second = {**own, "clause": "§4"}
+        # One run never carries two bodies under one case id, so the held test is its own call.
+        self.assertEqual(wc.Conductor._rebase_review_tests(revision, [(held, admission)]), [])
         rebased = wc.Conductor._rebase_review_tests(
-            revision, [(held, admission), (own, admission), (second, admission)])
+            revision, [(own, admission), (second, admission)])
         self.assertEqual(len(rebased), 2)
         (first, f1), (other, _) = rebased
         self.assertIs(f1, admission)
@@ -2299,6 +2301,26 @@ class TestedFindingContractTests(unittest.TestCase):
         merged = wc.Conductor._contract_with_review_tests(revision, [f for f, _ in rebased])
         self.assertEqual([c["case_id"] for c in merged["case"]["test_case_set"]],
                          ["review_c", "review_c_r2"])
+
+    def test_a_held_test_reading_a_renamed_case_is_kept(self) -> None:
+        """Round 2 U2: the revision holds `review_b` over its own `review_c`; this run admitted
+        the same `review_b` entry (no case of its own) over ITS `review_c`, which another test
+        carries with other inputs. The case is renamed first, so `review_b` reads
+        `review_c_r2`, is no longer the revision's test, and is kept under `review_b_r2`
+        rather than dropped onto the revision's inputs."""
+        def finding(test_id: str, inputs: int | None) -> dict:
+            return {**self._FINDING, "clause": test_id, "test": {
+                **({"case": {"case_id": "review_c", "inputs": {"n": inputs}}}
+                   if inputs is not None else {}),
+                "test": {"test_id": test_id, "target_cases": ["review_c"]},
+                "predicates": [{"test_id": test_id, "target_cases": ["review_c"]}]}}
+        revision = wc.Conductor._contract_with_review_tests({}, [finding("review_b", 1)])
+        admission = {"confirm_agent_run_id": "x"}
+        rebased = wc.Conductor._rebase_review_tests(revision, [
+            (finding("review_a", 2), admission), (finding("review_b", None), admission)])
+        self.assertEqual([(f["test"]["test"]["test_id"], f["test"]["test"]["target_cases"])
+                          for f, _ in rebased],
+                         [("review_a", ["review_c_r2"]), ("review_b_r2", ["review_c_r2"])])
 
     def test_a_rebased_case_skips_an_id_this_run_adds(self) -> None:
         """Round 2 U4: the new id of a clashing case skips the ids this run's own additions
