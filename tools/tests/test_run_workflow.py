@@ -6646,9 +6646,13 @@ class DependencyClosureTests(unittest.TestCase):
 
             orig = run_workflow._run_node
             run_workflow._run_node = fake_run_node  # type: ignore[assignment]
+            # The detail is the one helper's, which tells a pending dependency apart (round 3:
+            # a call site that spelled the old text survived).
+            detail = mock.patch.object(
+                run_workflow, "_not_ready_after_run_detail", return_value="the helper's detail")
             try:
                 buf = io.StringIO()
-                with redirect_stdout(buf):
+                with redirect_stdout(buf), detail:
                     rc = run_workflow._run_with_dependency_closure(
                         repo_root=repo_root,
                         base_env={"PATH": os.environ.get("PATH", "")},
@@ -6673,6 +6677,7 @@ class DependencyClosureTests(unittest.TestCase):
             last = json.loads(buf.getvalue().strip().splitlines()[-1])
             self.assertEqual(last["reason"], "dependency_not_ready_after_run")
             self.assertEqual(last["failed_dependency_node"], "component/c@0.1.0")
+            self.assertEqual(last["detail"], "the helper's detail")
 
     def test_driver_stops_on_first_dependency_failure(self) -> None:
         from tools.orchestration_runtime import _load_spec_catalog
@@ -7584,11 +7589,15 @@ class ParallelClosureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
-            rc, events, _lines, _marks = self._drive(repo_root, jobs=2, always_unready=True)
+            # The detail is the one helper's (round 3: as in the sequential driver).
+            with mock.patch.object(run_workflow, "_not_ready_after_run_detail",
+                                   return_value="the helper's detail"):
+                rc, events, _lines, _marks = self._drive(repo_root, jobs=2, always_unready=True)
             self.assertEqual(rc, 2)
             self.assertEqual(self._last_target_calls, [])
             last = events[-1]
             self.assertEqual(last["reason"], "dependency_not_ready_after_run")
+            self.assertEqual(last["detail"], "the helper's detail")
             self.assertEqual(last["spec_ref"], "spec/component/c")
             self.assertEqual(last["dependency_runs"][0]["status"], "not_ready_after_run")
 
