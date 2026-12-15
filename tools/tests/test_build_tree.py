@@ -17,6 +17,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 import tools.orchestration_runtime as ort
 import tools.workflow_conductor as wc
 from tools import primary_evidence as pe
@@ -107,6 +109,52 @@ class JudgingValuesTest(unittest.TestCase):
             self.assertEqual(pe.case_file_payloads({"drive": {}}),
                              {"c1": {"inputs.n": 1, "derived.c1": 1.0},
                               "c2": {"inputs.n": 1, "derived.c2": 2.0}})
+
+
+_ROTATING = _DATA / "drive_ir" / "pr3_evidence" / "ir" / "shallow_water2d_rotating.yaml"
+
+
+class RotatingConsumerJudgingValuesTest(unittest.TestCase):
+    """C1 (issue #816 stage D, row 1.1) over the sample's rotating consumer, a problem with a
+    time loop, histories and a continuation. Every execution shape of a Validate (the ordinary
+    run, the checked build's and each thread count's) runs the one driver over the same case
+    files, and the continuation pass adds its own: a planted judging value reaches none of
+    them, and the host still evaluates it."""
+
+    def test_no_judging_value_reaches_the_driver_or_a_case_file_of_any_pass(self) -> None:
+        ir = load_yaml_fixture(_ROTATING)
+        self.assertTrue(pe.continuation_cases(ir))
+        # Its tests stay (a refusal case is evaluated as the tests' xfail subject); a planted
+        # predicate is added, and a value only that predicate would read.
+        planted = copy.deepcopy(ir)
+        planted["io_contract"]["predicates"].append({"predicate_id": _PLANTED,
+                                                     "bound": 8.675309e-7})
+        for case in planted["case"]["test_case_set"]:
+            case.setdefault("derived", {})[_PLANTED] = "8675309.0"
+        self.assertEqual(_render(planted, "shallow_water2d_rotating"),
+                         _render(ir, "shallow_water2d_rotating"))
+        evaluated = pe.evaluate_case_inputs(planted)
+        with tempfile.TemporaryDirectory() as tmp:
+            shape = Path(tmp)
+            written = pe.write_case_inputs(planted, shape)
+            # The restart point the base's run would have committed: zeros of its extents.
+            shapes = {cid: v.shapes for cid, v in pe._evaluate_cases(planted).items()}
+            time = pe.snapshot_schema(planted)["time_variable"]
+            files, refused = pe.write_continuation_inputs(
+                planted, shape, lambda base, step: ("synthetic", {
+                    pe.STEP_CAPTURE: step, time: 0.0,
+                    **{v: np.zeros(shapes[base][v]).tolist()
+                       for v in pe.restart_variables(planted)}}))
+            self.assertEqual(refused, {})
+            self.assertTrue(written and files)
+            for path in [*written, *(f.path for f in files)]:
+                with self.subTest(path=path.name):
+                    text = path.read_text(encoding="utf-8")
+                    self.assertNotIn(_PLANTED, text)
+                    self.assertNotIn("8675309", text)
+        # ... and the host's own evaluation of the case holds it.
+        for values in evaluated.values():
+            self.assertEqual(values[f"derived.{_PLANTED}"], 8675309.0)
 
 
 class BuildTreeTest(unittest.TestCase):
