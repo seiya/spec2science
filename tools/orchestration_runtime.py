@@ -2898,26 +2898,37 @@ def evidence_predecessors(repo_root: Path,
                           ir_ref: str) -> list[tuple[str, dict[str, Any]]]:
     """The contracts whose evidence holds the cross-target agreement over `ir_ref` pending
     (issue #816 W-5b and stage D-2, DN C5 trial 8), nearest first, each as `(ir_ref, ir_meta)`:
-    its `additive_ancestors`, then the contract its base replaced (`ir_meta.json#carried_from`,
-    recorded whether or not the base carried a test, and not copied by a revision) and that
-    contract's own predecessors, transitively. A base re-derived over the contract a peer last
-    ran (a regression the peer published over it included) replaces that contract, so a peer
-    whose evidence is over it is behind, not absent. The walk stops at a contract that is not
-    `pass` or does not read."""
+    the contract a revision was published over (`revision_of`, in its node directory), and the
+    contract a base replaced (`ir_meta.json#carried_from`, recorded on every base that had a
+    predecessor, whether or not it carried a test, and not copied by a revision; a whole
+    `ir_ref`, so it may name another version's directory), transitively. A peer whose
+    evidence is over any of them is behind, not absent.
+
+    The walk passes a contract whatever its status (operator decision of 2026-12-16): a
+    contract a dispute decided a translation error is revoked, and the base re-derived over it
+    replaces it, so a peer that ran it must run the new base, not be read as never having run.
+    It ends at a contract whose `ir_meta.json` does not read, at one that names neither, and
+    at a contract it has already reached (a record is written once, naming a contract that
+    existed then, so there is no cycle; the guard keeps a hand-edited record from looping)."""
     out: list[tuple[str, dict[str, Any]]] = []
+    seen = {ir_ref}
     meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
     ref = ir_ref
     while isinstance(meta, dict):
-        chain = additive_ancestors(repo_root, ref)
-        out += chain
-        previous = (chain[-1][1] if chain else meta).get("carried_from")
-        if not (isinstance(previous, str) and previous):
+        parent = meta.get("revision_of")
+        previous = meta.get("carried_from")
+        if isinstance(parent, str) and parent:
+            ref = f"{ref.rstrip('/').rsplit('/', 1)[0]}/{parent}"
+        elif isinstance(previous, str) and previous:
+            ref = previous
+        else:
             break
-        ref = previous
+        if ref in seen:
+            break
+        seen.add(ref)
         meta = _read_json_or_none(repo_root / ref / "ir_meta.json")
-        if not (isinstance(meta, dict) and meta.get("verification_status") == "pass"):
-            break
-        out.append((ref, meta))
+        if isinstance(meta, dict):
+            out.append((ref, meta))
     return out
 
 
@@ -3031,8 +3042,9 @@ def resolve_comparands(
     refused: the comparand resolver's Build `reason`, `compile_ir_mismatch`, or
     `no_eligible_run`. Such a B is in `pending` instead of `absent` (issue #816 W-5b) when
     `ir_ref`, the contract whose hash `ir_hash` is, was published over others or its base
-    replaced another (`evidence_predecessors`), and B holds a run, in any
-    of its pipelines, that the clauses above but the binary's admit over one of theirs.
+    replaced another (`evidence_predecessors`, whatever their status), and B holds a run, in
+    any of its pipelines of that contract's own version directory, that the clauses above but
+    the binary's admit over one of theirs.
 
     Cycle-free by construction: B is selected up to BUILD, and whether B's own Validate is
     certified is never asked (issue #788 §2 Q8 b: a Validate of B that is stale — a
@@ -3092,17 +3104,24 @@ def resolve_comparands(
             run_dir=node_dir, output_format=other.output_format))
     # A target with no evidence over this contract that had it over a contract this one only
     # adds review tests to (issue #816 W-5b, DN C5), or over one its base replaced (stage
-    # D-2: a base re-derived over a peer's regression, or over any contract a peer ran): its
-    # agreement is pending, not
-    # absent. Left absent, a node whose revision one target has run and another has not
-    # reads as having no comparand, which is ready, and a consumer takes it as a dependency
-    # before the other target's evidence is compared. A target that never ran the chain stays absent: a node
-    # need not run every declared target.
-    ancestors = ({m.get("output_hash") for _, m in evidence_predecessors(repo_root, ir_ref)}
-                 - {None}) if ir_ref else set()
-    pending = [a for a in absent if ancestors and any(
-        _comparand_run(node_dir, ancestors)
-        for node_dir in (repo_root / pipelines_dir(safe, a["target_id"])).glob(f"*/runs/*/{safe}"))]
+    # D-2: a base re-derived over a peer's regression, over a contract a dispute revoked, or
+    # over any contract a peer ran, of this version or an earlier one): its agreement is
+    # pending, not absent. Left absent, a node whose revision one target has run and another
+    # has not reads as having no comparand, which is ready, and a consumer takes it as a
+    # dependency before the other target's evidence is compared. A target that never ran the
+    # chain stays absent: a node need not run every declared target.
+    # Each predecessor's evidence is searched in its own node directory: one of another
+    # version (a version bump re-derives a base that replaces the old version's contract) was
+    # run under that version's pipelines.
+    ancestors: dict[str, set[str]] = {}
+    for ref, meta in (evidence_predecessors(repo_root, ir_ref) if ir_ref else []):
+        if isinstance(meta.get("output_hash"), str):
+            ancestors.setdefault(ref.rstrip("/").split("/")[-2], set()).add(meta["output_hash"])
+    pending = [a for a in absent if any(
+        _comparand_run(node_dir, hashes)
+        for dir_safe, hashes in ancestors.items()
+        for node_dir in (repo_root / pipelines_dir(dir_safe, a["target_id"])).glob(
+            f"*/runs/*/{dir_safe}"))]
     return ComparandResolution(comparands=out, absent=[a for a in absent if a not in pending],
                                pending=pending)
 

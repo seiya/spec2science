@@ -25403,8 +25403,11 @@ class ResolveComparandsTests(unittest.TestCase):
         """Issue #816 stage D-2 (DN C5 trial 8, order 1): a base re-derived while the other
         target's regression stood names the revision it carried tests forward from
         (`carried_from`), and is no revision of it. A target whose evidence is over that
-        revision's chain is pending on the new base, not absent; a carried-from contract that is
-        revoked ends the walk, and the target is absent."""
+        revision's chain is pending on the new base, not absent. A carried-from contract that is
+        revoked is walked through too (round 2 P-1, operator decision of 2026-12-16, re-pinning
+        this row, which pinned that a revoked one ended the walk and left the target absent): a
+        dispute decided a translation error revokes the contract the re-derived base replaces,
+        and a peer that ran it is behind."""
         b = self._seed_b()
         revision = self._revision(b)
 
@@ -25423,13 +25426,48 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertNotIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
         self.assertEqual([ref for ref, _ in ort.evidence_predecessors(self.repo, new_base)],
                          [revision, b["ir_ref"]])
-        # Carried from a revoked revision: the walk stops there, and the target is absent.
-        meta_path = self.repo / revision / "ir_meta.json"
-        meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()),
-                                         "verification_status": "revoked"}))
+        # Carried from a revoked revision of a revoked base: the walk passes both, and the
+        # target, whose evidence is over the base, is pending.
+        for ref in (revision, b["ir_ref"]):
+            meta_path = self.repo / ref / "ir_meta.json"
+            meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()),
+                                             "verification_status": "revoked"}))
+        self.assertEqual([ref for ref, _ in ort.evidence_predecessors(self.repo, new_base)],
+                         [revision, b["ir_ref"]])
         resolution = self._resolution(ir_hash="sha256:" + "f" * 64, ir_ref=new_base)
-        self.assertEqual(resolution.pending, [])
-        self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
+        self.assertNotIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        # What ends the walk: a contract whose meta does not read, and one already reached.
+        unread = rebase("rebased_b", f"{b['ir_ref'].rsplit('/', 1)[0]}/missing")
+        self.assertEqual(ort.evidence_predecessors(self.repo, unread), [])
+        self.assertEqual(self._resolution(ir_hash="sha256:" + "f" * 64,
+                                          ir_ref=unread).pending, [])
+        loop = rebase("rebased_c", f"{b['ir_ref'].rsplit('/', 1)[0]}/rebased_d")
+        rebase("rebased_d", loop)
+        self.assertEqual([ref for ref, _ in ort.evidence_predecessors(self.repo, loop)],
+                         [f"{b['ir_ref'].rsplit('/', 1)[0]}/rebased_d"])
+
+    def test_a_target_with_evidence_over_another_version_s_contract_is_pending(self) -> None:
+        """Round 2 P-1 (operator decision of 2026-12-16): after a version bump the new
+        version's base replaces the old version's contract (`carried_from` names its whole
+        `ir_ref`, in the old version's directory). A target that ran the old version and not
+        the new one is pending: its evidence is searched in the node directory of the contract
+        it is over, not in the current version's."""
+        b = self._seed_b()
+        node = "component/spec_x@0.2.0"
+        ref = "workspace/ir/component__spec_x__0.2.0/ir_20260201_001"
+        (self.repo / ref).mkdir(parents=True)
+        (self.repo / ref / "ir_meta.json").write_text(json.dumps({
+            "ir_id": "ir_20260201_001", "derivation_key": "sha256:" + "d" * 64,
+            "verification_status": "pass", "carried_from": b["ir_ref"],
+            "output_hash": "sha256:" + "f" * 64}))
+        self.assertEqual([r for r, _ in ort.evidence_predecessors(self.repo, ref)],
+                         [b["ir_ref"]])
+        resolution = ort.resolve_comparands(self.repo, node_key=node,
+                                            ir_hash="sha256:" + "f" * 64, target=_TP,
+                                            ir_ref=ref)
+        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
+        self.assertNotIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
 
     def test_the_walk_reads_a_revision_s_base_and_follows_every_carry_hop(self) -> None:
         """Stage D-2 round 1 F2: the target's evidence is over the revision R1 alone (its run
@@ -25476,21 +25514,19 @@ class ResolveComparandsTests(unittest.TestCase):
                 self.assertNotIn(self.b.target_id,
                                  [a["target_id"] for a in resolution.absent])
 
-    def test_no_chain_or_no_evidence_over_it_stays_absent(self) -> None:
+    def test_no_chain_stays_absent_and_a_revoked_parent_is_walked(self) -> None:
         b = self._seed_b()
-        for name, ref in (("a base", None),
-                          ("a revoked parent", self._revision(
-                              b, ir_id="revision_c", status="revoked"))):
-            with self.subTest(name):
-                if name == "a revoked parent":
-                    # The parent itself revoked: the chain stops before reaching it.
-                    meta_path = self.repo / b["ir_ref"] / "ir_meta.json"
-                    meta = json.loads(meta_path.read_text())
-                    meta_path.write_text(json.dumps({**meta, "verification_status": "revoked"}))
-                    ref = self._revision(b, ir_id="revision_d")
-                resolution = self._pending(ref) if ref else self._pending(None)
-                self.assertEqual(resolution.pending, [])
-                self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        resolution = self._pending(None)
+        self.assertEqual(resolution.pending, [])
+        self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        # A revoked parent no longer ends the walk (round 2 P-1, re-pinning this row's
+        # "a revoked parent" subTest, which read the target absent): a peer that ran it is
+        # behind.
+        meta_path = self.repo / b["ir_ref"] / "ir_meta.json"
+        meta = json.loads(meta_path.read_text())
+        meta_path.write_text(json.dumps({**meta, "verification_status": "revoked"}))
+        resolution = self._pending(self._revision(b, ir_id="revision_d"))
+        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
 
     def test_a_run_that_is_no_comparand_does_not_make_it_pending(self) -> None:
         b = self._seed_b()

@@ -10243,7 +10243,9 @@ class Conductor:
         (`_previous_contract`), and no `carried[]` (DN: a new base records the revision it
         carried requirements forward from, or the absence of one on first publication;
         operator decision of 2026-12-16): `evidence_predecessors` reads a peer's evidence over
-        that contract as behind, not absent, whether or not the contract held a review test.
+        that contract as behind, not absent, whether or not the contract held a review test and
+        whatever its status (a contract a dispute revoked included), and in its own version
+        directory.
         Empty on the node's first contract."""
         from tools.leaf_contract import FINDING_FIELDS
         from tools.workshop_tree import CARRIED_DOCUMENT_NAME

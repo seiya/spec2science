@@ -2569,6 +2569,46 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertEqual(self._readiness(target), (True, None))
 
+    def test_a_target_disputing_a_test_it_fails_holds_the_peer_pending(self) -> None:
+        """Round 2 P-1 (operator decision of 2026-12-16): both targets agree on the base B0.
+        `fortran_cpu` re-derives the contract as B0', which states the opposite sign; its
+        standing source fails it, its repair disputes the test, the decider finds a
+        translation error, B0' is revoked and B1 is derived over it (`carried_from` B0', a
+        revoked contract). `fortran_cpu_netcdf`'s evidence is over B0, which B0' replaced: the
+        walk passes the revoked B0' and reaches it, so the peer is pending and `fortran_cpu`
+        is not ready with `no_comparand`. Once the peer runs B1, the two agree."""
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        (b0,) = self._ir_metas()
+        # B1 states one tolerance otherwise, so its bytes are not B0's (a B1 identical to B0
+        # would find the peer's run over B0 a comparand outright).
+        loosened = {"replace": [["    value: 1.0e-12\n  - test_id: l0_pointwise_formula_pass",
+                                 "    value: 2.0e-12\n  - test_id: l0_pointwise_formula_pass"]]}
+        code, out = self._run("fortran_cpu", "--rederive", "test_contract",
+                              contracts={NODE_KEY: ["contract_sign.yaml", loosened]},
+                              disputes={NODE_KEY: [_DISPUTE]},
+                              dispute_decisions={NODE_KEY: [["translation_error"]]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._leaves(out).count("test_contract.dispute"), 1)
+        metas = self._ir_metas()
+        (sign,) = [i for i, m in metas.items() if m["verification_status"] == "revoked"]
+        (b1,) = [i for i in metas if i not in (b0, sign)]
+        self.assertEqual(metas[sign]["carried_from"], f"workspace/ir/{SAFE}/{b0}")
+        self.assertEqual(metas[b1]["carried_from"], f"workspace/ir/{SAFE}/{sign}")
+        self.assertEqual(metas[b1]["verification_status"], "pass")
+        self.assertNotEqual(metas[b1]["output_hash"], metas[b0]["output_hash"])
+        self.assertIn("cross-target pending on fortran_cpu_netcdf", out)
+        ready, reason = self._readiness("fortran_cpu")
+        self.assertFalse(ready)
+        self.assertIn("cross_target_pending:fortran_cpu_netcdf", str(reason))
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        for target in ("fortran_cpu", "fortran_cpu_netcdf"):
+            with self.subTest(target=target):
+                self.assertEqual(self._readiness(target), (True, None))
+
     # --- issue #816 stage D-1: the two-target C4 routes ------------------------------------
 
     def _files(self, target: str, pattern: str) -> dict[Path, str]:
@@ -2632,8 +2672,12 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         corrected = self.project.parent / "contract_corrected.yaml"
         corrected.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
         repairs = ["bundle.json"] * (wc.MAX_ATTEMPTS_PER_PHASE - 1) + [last]
+        # B1 states one tolerance otherwise, so its bytes are not B0's (a B1 identical to B0
+        # would find the peer's run over B0 a comparand outright).
+        loosened = {"replace": [["    value: 1.0e-12\n  - test_id: l0_pointwise_formula_pass",
+                                 "    value: 2.0e-12\n  - test_id: l0_pointwise_formula_pass"]]}
         code, out = self._run("fortran_cpu", "--rederive", "test_contract",
-                              contracts={NODE_KEY: ["contract_sign.yaml"]},
+                              contracts={NODE_KEY: ["contract_sign.yaml", loosened]},
                               bundles={NODE_KEY: repairs})
         self.assertNotEqual(code, 0)
         self.assertIn("retry_budget_exhausted", out)

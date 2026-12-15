@@ -947,7 +947,8 @@ class ComparandResolution(NamedTuple):
     the standing IR and the IR this run validates is not it) or `no_eligible_run`. The record is
     as of this resolution; nothing of it is keyed (issue #383). `pending` (issue #816 W-5b)
     holds, in the same form, a target that would be `absent` but has eligible evidence over a
-    contract the current one was published over or the contract its base replaced
+    contract the current one was published over or the contract its base replaced, whatever
+    that contract's status, in that contract's own version directory
     (`orchestration_runtime.evidence_predecessors`); such a target is in `pending` and not in
     `absent`."""
     comparands: list[ComparandEvidence]
