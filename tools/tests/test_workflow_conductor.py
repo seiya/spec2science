@@ -2583,6 +2583,16 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
         notice = wc._runtime_error_notice(ir, "a", return_code=2, error=None)
         self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
         self.assertTrue(notice.endswith("\n  exit status 2"), notice)
+        # A long reason of the library's (a refused entry's full path) is cut to what the
+        # case leaves: the case line comes first and stays whole.
+        reason = "run_dir_entry_refused: /" + "deep/" * 2000 + "link is neither ..."
+        notice = wc._runtime_error_notice(ir, "a", return_code=None, error=reason)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        case_line = notice.splitlines()[1]
+        self.assertTrue(case_line.startswith("  it ended in case a: inputs "), case_line)
+        self.assertTrue(case_line.endswith("characters]"), case_line)
+        self.assertIn("\n  run_dir_entry_refused: /deep/", notice)
+        self.assertTrue(notice.endswith(f" [cut, {len(reason)} characters]"), notice[-80:])
 
 
 class SeedRepairsFromRevocationsTest(unittest.TestCase):

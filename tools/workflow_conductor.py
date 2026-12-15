@@ -531,7 +531,8 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any,
     (`docs/design/three_phase_workflow.md` §Repair and routes). The run's own standard error is
     not in it: the certifying run is handed every base case, and what the candidate prints there
     could carry another case's inputs back to its repair; the operator reads it in the command
-    log."""
+    log. The whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
+    and the reason, last, is cut to what they leave."""
     lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated."]
     if case_id is None:
         lines.append("  every case the run was given wrote its final record before it ended")
@@ -546,8 +547,12 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any,
             status += f" (signal {signal.Signals(-return_code).name})"
         except ValueError:
             pass
-    lines.append(f"  {error}" if error else f"  {status}")
-    return "\n".join(lines)
+    reason = f"  {error}" if error else f"  {status}"
+    room = _EXECUTE_EXCERPT_MAX_CHARS - len("\n".join(lines)) - 1
+    if len(reason) > room:
+        cut = f" ... [cut, {len(reason) - 2} characters]"
+        reason = reason[:max(room - len(cut), 0)] + cut
+    return "\n".join([*lines, reason])
 
 
 def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
