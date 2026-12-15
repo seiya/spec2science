@@ -28,6 +28,14 @@ and one that defines the library's `dgesv` itself (`bundle_interposed.json`).
 The Coriolis bundles `bundle_netcdf_import.json` and `bundle_netcdf_interposed.json` (the same
 row) are `bundle.json` with a call into the netcdf-fortran library of the `fortran_cpu_netcdf`
 harness, and with a definition of one of its symbols, each written by hand.
+The closure of `advdiff1d_linear` (row 5.16) — `dynamics_advdiff_flux_1d_upwind_center2`,
+`dynamics_advection_diffusion_boundary_1d_periodic_copy`,
+`dynamics_advection_diffusion_time_update_1d_euler1` and `advdiff1d_linear` — was taken the same
+way from the sample's certified outputs of 2026-12-05 and 2026-12-08: IRs
+`dynamics-advdiff-flux-1d-upwind-center2_20261208_001`,
+`dynamics-advection-diffusion-boundary-1d-periodic-copy_20261205_001`,
+`dynamics-advection-diffusion-time-update-1d-euler1_20261208_001` and
+`advdiff1d-linear_20261208_001`, each with its pipeline's `src_20261208_001`.
 `fixtures/fake_leaf/specs/` holds test-only spec nodes the
 sample has not, with their catalog entries: `make_project` copies one named there into the
 Project and registers it. Their documents (a consumer of the Coriolis component) are written
@@ -44,7 +52,8 @@ the list takes `bundle.json` / `contract.yaml`). A contract turn whose tree hold
 predicates and cases to the contract and writes `carried.yaml` keying each carried item by
 its `carry_id`, `kept` as its test's own id. A `contracts` entry may instead be a mapping: `contract`, the file (default
 `contract.yaml`); `expr`, a `test_id` -> {`quantity` -> the `expr` its carried predicate of
-that quantity takes instead}; and
+that quantity takes instead}; `replace`, `[old, new]` pairs replaced in the file's text, each
+`old` at least once (issue #816 stage D); and
 `carried`, a text written as `carried.yaml` as it is, in which case no carried test is added.
 `verifies` maps a node to its test-contract reviewer's verdicts, one per launch, each a text
 written as `verdict.json` as it is (a reviewer with none left passes). `die_after` maps a node to `validate_fail` or
@@ -179,8 +188,11 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
     if step == "test_contract.generate":
         entry = contracts.pop(0) if contracts else "contract.yaml"
         entry = entry if isinstance(entry, dict) else {"contract": entry}
-        files = {"spec.ir.yaml": (documents / entry.get("contract", "contract.yaml")).read_text(
-            encoding="utf-8")}
+        text = (documents / entry.get("contract", "contract.yaml")).read_text(encoding="utf-8")
+        for old, new in entry.get("replace") or ():
+            assert old in text, old
+            text = text.replace(old, new)
+        files = {"spec.ir.yaml": text}
         if "carried" in entry:
             files["carried.yaml"] = entry["carried"]
         elif (tree / "carried_tests.yaml").is_file():

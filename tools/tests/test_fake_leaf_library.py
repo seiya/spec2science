@@ -319,3 +319,151 @@ class TransitiveLibraryFakeLeafTests(unittest.TestCase):
         self.assertEqual(passed, [])
         for meta in metas[:2]:
             self.assertEqual(meta["failure_category"], "validate_post_build_violation")
+
+
+ADVDIFF = "dynamics/advection_diffusion"
+PROFILE = f"profile/{ADVDIFF}/dynamics_advdiff_profile_1d_upwind_center2_euler1"
+PROFILE_KEY = "profile/dynamics_advdiff_profile_1d_upwind_center2_euler1@0.2.0"
+PROBLEM = f"problem/{ADVDIFF}/advdiff1d_linear"
+PROBLEM_KEY = "problem/advdiff1d_linear@0.5.3"
+PROBLEM_SAFE = "problem__advdiff1d_linear__0.5.3"
+SELECTED = (f"component/{ADVDIFF}/dynamics_advdiff_flux_1d_upwind_center2",
+            f"component/{ADVDIFF}/dynamics_advection_diffusion_boundary_1d_periodic_copy",
+            f"component/{ADVDIFF}/dynamics_advection_diffusion_time_update_1d_euler1")
+#: A parameter constraint of the profile's §3 that the problem's cases use.
+_BOUND = ("- stability: a step that is to pass is taken at a combined Courant number "
+          "$|C|+2D$ of at most {}\n")
+
+
+def _contract_under(bound: str) -> dict:
+    """The problem's contract as its producer writes it under the profile's stability bound
+    `bound`: each case carries the bound as `inputs.cfl_bound` (a value only its tests compare
+    against), and each CFL predicate judges the combined Courant number against the case's own
+    bound (the fixture's predicate over it, divided by it)."""
+    return {"replace": [
+        ["    inputs:\n      grid:\n", f"    inputs:\n      cfl_bound: {bound}\n      grid:\n"],
+        ["maxabs(final.u) / maxabs(initial.u))\n    op:",
+         "maxabs(final.u) / maxabs(initial.u)) / inputs.cfl_bound\n    op:"]]}
+
+
+@pytest.mark.workflow_e2e
+class ProfileConstraintFakeLeafTests(unittest.TestCase):
+    """`advdiff1d_linear` on `fortran_cpu`, a problem with a complete §5.1 that adopts the
+    profile `dynamics_advdiff_profile_1d_upwind_center2_euler1`, with the three components the
+    profile selects (row 5.16)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.project = fake_leaf.make_project(self.root, HARNESS, *SELECTED, PROFILE, PROBLEM)
+        self.profile = self.project / "spec" / PROFILE / "controlled_spec.md"
+        self._bound("1.0")
+        from tools import build_runtime
+        build_runtime._syntax_compiler_version.cache_clear()
+
+    def _bound(self, value: str) -> None:
+        """The profile's §3 with the stability constraint at `value`."""
+        text = self.profile.read_text(encoding="utf-8")
+        anchor = "- boundary condition: periodic mapping\n"
+        head, _, tail = text.partition(anchor)
+        tail = tail.split("\n", 1)[1] if tail.startswith("- stability:") else tail
+        self.profile.write_text(head + anchor + _BOUND.format(value) + tail, encoding="utf-8")
+
+    def _run(self, **script: object) -> tuple[int, str]:
+        done = fake_leaf.run(self.project, f"spec/{PROBLEM}", "validate", "--target",
+                             "fortran_cpu", "--with-deps",
+                             script={"reuse_host_interpreter": True, **script})
+        return done.returncode, done.stdout
+
+    def _workspace(self) -> dict[str, list[str]]:
+        """Every IR and pipeline stage directory of the closure, by node."""
+        ws = self.project / "workspace"
+        return {safe.name: sorted(
+            str(p.relative_to(ws)) for p in (*(ws / "ir" / safe.name).glob("*"),
+                                              *(ws / "pipelines" / safe.name).glob("*/*/*/*")))
+                for safe in (ws / "ir").iterdir()}
+
+    def _stage(self, kind: str) -> list[Path]:
+        (pipeline,) = (self.project / "workspace/pipelines" / PROBLEM_SAFE / "fortran_cpu").iterdir()
+        return sorted((pipeline / kind).iterdir())
+
+    @pytest.mark.workflow_e2e(independent_setup=True)
+    def test_a_changed_profile_constraint_rederives_the_contract_and_rejudges_the_source(
+            self) -> None:
+        """C5 (5.16): with the node text, the selected components and their interfaces fixed,
+        only a parameter constraint of the adopted profile changes. The problem's test contract
+        is derived again from it, its cases carry the changed constraint and the profile as
+        their selection, and the source review and the run are made again over the new
+        contract, the run judging each case by the changed constraint; no component is
+        touched. (The source is not generated again: see the stage D report.)"""
+        code, out = self._run(contracts={PROBLEM_KEY: [_contract_under("1.0")]})
+        self.assertEqual(code, 0, out[-8000:])
+        before = self._workspace()
+        (ir_dir,) = (self.project / "workspace/ir" / PROBLEM_SAFE).iterdir()
+        old_ir = _json(ir_dir / "ir_meta.json")
+        (old_profile,) = old_ir["derivation_inputs"]["profiles"]
+        (old_run,) = self._stage("runs")
+        old_values = self._cfl_values(old_run)
+
+        self._bound("0.99")
+        code, out = self._run(contracts={PROBLEM_KEY: [_contract_under("0.99")]})
+        self.assertEqual(code, 0, out[-8000:])
+        after = self._workspace()
+
+        # No component is touched: no leaf, no stage of theirs.
+        self.assertEqual({line.split()[2] for line in _lines(out, "[fake leaf]")},
+                         {PROBLEM_KEY})
+        for safe, entries in before.items():
+            if safe != PROBLEM_SAFE:
+                self.assertEqual(after[safe], entries, safe)
+
+        # The test contract is derived again, from the changed profile: its key moved by the
+        # profile's text alone, and the producer's tree held that text.
+        leaves = [line.split()[3] for line in _lines(out, f"[fake leaf] {PROBLEM_KEY} ")]
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
+                                  "source_review.verify"])
+        irs = sorted((self.project / "workspace/ir" / PROBLEM_SAFE).iterdir())
+        self.assertEqual(len(irs), 2)
+        new_ir = _json(irs[-1] / "ir_meta.json")
+        (new_profile,) = new_ir["derivation_inputs"]["profiles"]
+        self.assertEqual((old_profile["node_key"], new_profile["node_key"]),
+                         (PROFILE_KEY, PROFILE_KEY))
+        digest = "sha256:" + hashlib.sha256(self.profile.read_bytes()).hexdigest()
+        self.assertEqual(new_profile["controlled_spec"], digest)
+        self.assertNotEqual(old_profile["controlled_spec"], digest)
+        self.assertEqual({k: v for k, v in new_ir["derivation_inputs"].items() if k != "profiles"},
+                         {k: v for k, v in old_ir["derivation_inputs"].items() if k != "profiles"})
+        self.assertTrue([p for p in (self.root / "homes").glob("**/tree/profile_spec.yaml")
+                         if "of at most 0.99" in p.read_text(encoding="utf-8")])
+
+        # Each case carries the changed constraint under the profile's selection.
+        contract = yaml.safe_load((irs[-1] / "spec.ir.yaml").read_text(encoding="utf-8"))
+        for case in contract["case"]["test_case_set"]:
+            self.assertEqual((case["inputs"]["cfl_bound"], case["inputs"]["profile_selection"]),
+                             (0.99, {"profile_id": PROFILE_KEY.split("/")[1].split("@")[0],
+                                     "profile_version": "0.2.0"}), case["case_id"])
+
+        # The source review and the run are made again over the new contract, and the run
+        # judges each case by its changed bound: the same state over 0.99 instead of 1.0.
+        new_hash = new_ir["output_hash"]
+        reviews, runs = self._stage("review"), self._stage("runs")
+        self.assertEqual((len(reviews), len(runs)), (2, 2))
+        self.assertNotEqual(_json(reviews[-1] / "review_meta.json")["derivation_inputs"]["cases"],
+                            _json(reviews[0] / "review_meta.json")["derivation_inputs"]["cases"])
+        self.assertEqual(
+            _json(runs[-1] / PROBLEM_SAFE / "validate_meta.json")["derivation_inputs"]["ir"],
+            new_hash)
+        self.assertEqual(_json(runs[-1] / PROBLEM_SAFE / "verdict.json")["self_verdict"], "pass")
+        new_values = self._cfl_values(runs[-1])
+        self.assertEqual(new_values.keys(), old_values.keys())
+        self.assertTrue(new_values)
+        for key, value in new_values.items():
+            self.assertAlmostEqual(value * 0.99, old_values[key], places=12, msg=key)
+
+    def _cfl_values(self, run: Path) -> dict[tuple[str, str], float]:
+        """Each CFL predicate's value per test and case in the run's verdict."""
+        verdict = _json(run / PROBLEM_SAFE / "verdict.json")
+        return {(t["test_id"], e["case"]): e["value"] for t in verdict["per_test"]
+                for p in t["basis"]["predicates"] if p["quantity"] == "cfl.combined_max"
+                for e in p["evaluated"]}

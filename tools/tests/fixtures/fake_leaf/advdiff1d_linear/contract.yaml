@@ -1,0 +1,1418 @@
+schema_version: '1.0'
+case:
+  test_case_set:
+  - case_id: advdiff1d_guard_nx064_shift000_dts120
+    inputs:
+      grid:
+        nx: 64
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.2
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx064_shift000_dts100
+    inputs:
+      grid:
+        nx: 64
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 41
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx128_shift000_dts100
+    inputs:
+      grid:
+        nx: 128
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx256_shift000_dts100
+    inputs:
+      grid:
+        nx: 256
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_refuse_nx001_shift000_dts100
+    inputs:
+      grid:
+        nx: 1
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_sym_nx128_shift025_dts100
+    inputs:
+      grid:
+        nx: 128
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.25
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx128_shift000_dts100_tend200
+    inputs:
+      grid:
+        nx: 128
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 2.0
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx128_shift000_dts100_amir
+    inputs:
+      grid:
+        nx: 128
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: -1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx064_shift000_dts100_a200
+    inputs:
+      grid:
+        nx: 64
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 2.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx064_shift000_dts100_a000
+    inputs:
+      grid:
+        nx: 64
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 0.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (inputs.time.dt_rule.cfl_dif * derived.dx
+        ** 2 / inputs.constants.nu)
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx064_shift000_dts100_dtneg
+    inputs:
+      grid:
+        nx: 64
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: -0.5
+        dt_rule:
+          dt_scale: -1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
+        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+  - case_id: advdiff1d_ref_nx064_shift000_dts100_cont
+    inputs:
+      grid:
+        nx: 64
+        L: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 41
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.10.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    restart:
+      from: advdiff1d_ref_nx064_shift000_dts100
+      step: 41
+drive:
+  step:
+    operation: advdiff1d_linear__step
+    result: ok
+    arguments:
+      nx: inputs.grid.nx
+      dx: derived.dx
+      a: inputs.a
+      nu: inputs.constants.nu
+      dt: derived.dt
+      t: time
+      u: state.u
+      ok: state.ok
+  loop:
+    n_step: derived.n_step
+    dt: derived.dt
+    t_start: inputs.time.t_start
+    t_end: inputs.time.t_end
+  history: {}
+  restart_points:
+    every: inputs.restart_points.every
+  distribute:
+    axes:
+    - name: x
+      cells: inputs.grid.nx
+      min_block: 2
+io_contract:
+  raw_requirements:
+    required_evidence:
+    - artifact: state_snapshots
+      required: true
+      schema:
+        variables:
+        - name: u
+          shape_expr: '[nx]'
+        - name: ok
+          shape_expr: scalar
+        time_variable: t
+        time_shape_expr: scalar
+        coordinates:
+        - name: x
+          axis: 0
+          count: inputs.grid.nx
+          length: inputs.grid.L
+          placement: cell_center
+    - artifact: state_history
+      required: false
+    - artifact: restart_points
+      required: true
+    - artifact: step_series
+      required: true
+      names:
+      - step
+      - u_min
+      - u_max
+  tests:
+  - test_id: l1_refinement_against_analytic
+    expected_outcome: pass
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    quantities:
+    - cfl.combined_max
+    - convergence.nx128_to_nx256.l1_order
+    - convergence.nx128_to_nx256.l2_order
+    - convergence.nx128_to_nx256.linf_order
+    - convergence.nx64_to_nx128.l1_order
+    - convergence.nx64_to_nx128.l2_order
+    - convergence.nx64_to_nx128.linf_order
+    - errors.analytic.l1_rel_tend.lower
+    - errors.analytic.l1_rel_tend.upper
+    - errors.analytic.l2_rel_tend.lower
+    - errors.analytic.l2_rel_tend.upper
+    - errors.analytic.linf_rel_tend.lower
+    - errors.analytic.linf_rel_tend.upper
+    - errors.mode_scheme_fidelity
+    - metrics.mass_drift_rel
+    - run.n_step
+  - test_id: l2_mass_conservation_long_run
+    expected_outcome: pass
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100_tend200
+    quantities:
+    - cfl.combined_max
+    - errors.analytic.l2_rel_tend
+    - metrics.mass_drift_rel
+    - run.n_step
+  - test_id: l3_translation_equivariance
+    expected_outcome: pass
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_sym_nx128_shift025_dts100
+    quantities:
+    - cfl.combined_max
+    - errors.analytic.l2_rel_tend
+    - errors.symmetry_l2_rel
+    - metrics.mass_drift_rel
+    - run.n_step
+  - test_id: l0_cfl_guard_xfail
+    expected_outcome: xfail
+    target_cases:
+    - advdiff1d_guard_nx064_shift000_dts120
+    quantities:
+    - cfl.combined_max
+  - test_id: l3_mirror_pair
+    expected_outcome: pass
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100_amir
+    quantities:
+    - cfl.combined_max
+    - errors.mirror.l2_rel
+    - errors.mode_scheme_fidelity
+    - metrics.mass_drift_rel
+    - run.n_step
+  - test_id: l1_advection_limited_bands
+    expected_outcome: pass
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    quantities:
+    - cfl.combined_max
+    - errors.analytic.l1_rel_tend.lower
+    - errors.analytic.l1_rel_tend.upper
+    - errors.analytic.l2_rel_tend.lower
+    - errors.analytic.l2_rel_tend.upper
+    - errors.analytic.linf_rel_tend.lower
+    - errors.analytic.linf_rel_tend.upper
+    - errors.mode_scheme_fidelity
+    - metrics.mass_drift_rel
+    - run.n_step
+  - test_id: l0_dt_refusal_xfail
+    expected_outcome: xfail
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_dtneg
+    quantities:
+    - ok
+  - test_id: l0_boundary_refusal_xfail
+    expected_outcome: xfail
+    target_cases:
+    - advdiff1d_refuse_nx001_shift000_dts100
+    quantities:
+    - ok
+  - test_id: l0_flux_refusal_xfail
+    expected_outcome: xfail
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a000
+    quantities:
+    - ok
+  - test_id: l3_restart_equivalence
+    expected_outcome: pass
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx064_shift000_dts100_cont
+    quantities:
+    - restart.u
+    - run.n_step
+  predicates:
+  - test_id: l1_refinement_against_analytic
+    quantity: cfl.combined_max
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *
+      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))
+    op: le
+    value: 1.0
+  - test_id: l1_refinement_against_analytic
+    quantity: convergence.nx128_to_nx256.l1_order
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    case: advdiff1d_ref_nx256_shift000_dts100
+    bind:
+      k1_coarse: 2 * pi / at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      k2_coarse: 4 * pi / at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      offset_coarse: at('advdiff1d_ref_nx128_shift000_dts100').x - at('advdiff1d_ref_nx128_shift000_dts100').inputs.a
+        * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end - at('advdiff1d_ref_nx128_shift000_dts100').inputs.initial.shift_fraction
+        * at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      reference_coarse: exp(-at('advdiff1d_ref_nx128_shift000_dts100').inputs.constants.nu
+        * k1_coarse ** 2 * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end)
+        * sin(k1_coarse * offset_coarse) + 0.5 * exp(-at('advdiff1d_ref_nx128_shift000_dts100').inputs.constants.nu
+        * k2_coarse ** 2 * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end)
+        * sin(k2_coarse * offset_coarse)
+      err_coarse: sum(abs(at('advdiff1d_ref_nx128_shift000_dts100').final.u - reference_coarse))
+        / sum(abs(reference_coarse))
+      k1_fine: 2 * pi / inputs.grid.L
+      k2_fine: 4 * pi / inputs.grid.L
+      offset_fine: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction
+        * inputs.grid.L
+      reference_fine: exp(-inputs.constants.nu * k1_fine ** 2 * inputs.time.t_end)
+        * sin(k1_fine * offset_fine) + 0.5 * exp(-inputs.constants.nu * k2_fine **
+        2 * inputs.time.t_end) * sin(k2_fine * offset_fine)
+      err_fine: sum(abs(final.u - reference_fine)) / sum(abs(reference_fine))
+    expr: log(err_coarse / err_fine) / log(2)
+    op: ge
+    value: 0.5
+  - test_id: l1_refinement_against_analytic
+    quantity: convergence.nx128_to_nx256.l2_order
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    case: advdiff1d_ref_nx256_shift000_dts100
+    bind:
+      k1_coarse: 2 * pi / at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      k2_coarse: 4 * pi / at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      offset_coarse: at('advdiff1d_ref_nx128_shift000_dts100').x - at('advdiff1d_ref_nx128_shift000_dts100').inputs.a
+        * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end - at('advdiff1d_ref_nx128_shift000_dts100').inputs.initial.shift_fraction
+        * at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      reference_coarse: exp(-at('advdiff1d_ref_nx128_shift000_dts100').inputs.constants.nu
+        * k1_coarse ** 2 * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end)
+        * sin(k1_coarse * offset_coarse) + 0.5 * exp(-at('advdiff1d_ref_nx128_shift000_dts100').inputs.constants.nu
+        * k2_coarse ** 2 * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end)
+        * sin(k2_coarse * offset_coarse)
+      err_coarse: norm2(at('advdiff1d_ref_nx128_shift000_dts100').final.u - reference_coarse)
+        / norm2(reference_coarse)
+      k1_fine: 2 * pi / inputs.grid.L
+      k2_fine: 4 * pi / inputs.grid.L
+      offset_fine: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction
+        * inputs.grid.L
+      reference_fine: exp(-inputs.constants.nu * k1_fine ** 2 * inputs.time.t_end)
+        * sin(k1_fine * offset_fine) + 0.5 * exp(-inputs.constants.nu * k2_fine **
+        2 * inputs.time.t_end) * sin(k2_fine * offset_fine)
+      err_fine: norm2(final.u - reference_fine) / norm2(reference_fine)
+    expr: log(err_coarse / err_fine) / log(2)
+    op: ge
+    value: 0.5
+  - test_id: l1_refinement_against_analytic
+    quantity: convergence.nx128_to_nx256.linf_order
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    case: advdiff1d_ref_nx256_shift000_dts100
+    bind:
+      k1_coarse: 2 * pi / at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      k2_coarse: 4 * pi / at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      offset_coarse: at('advdiff1d_ref_nx128_shift000_dts100').x - at('advdiff1d_ref_nx128_shift000_dts100').inputs.a
+        * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end - at('advdiff1d_ref_nx128_shift000_dts100').inputs.initial.shift_fraction
+        * at('advdiff1d_ref_nx128_shift000_dts100').inputs.grid.L
+      reference_coarse: exp(-at('advdiff1d_ref_nx128_shift000_dts100').inputs.constants.nu
+        * k1_coarse ** 2 * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end)
+        * sin(k1_coarse * offset_coarse) + 0.5 * exp(-at('advdiff1d_ref_nx128_shift000_dts100').inputs.constants.nu
+        * k2_coarse ** 2 * at('advdiff1d_ref_nx128_shift000_dts100').inputs.time.t_end)
+        * sin(k2_coarse * offset_coarse)
+      err_coarse: maxabs(at('advdiff1d_ref_nx128_shift000_dts100').final.u - reference_coarse)
+        / maxabs(reference_coarse)
+      k1_fine: 2 * pi / inputs.grid.L
+      k2_fine: 4 * pi / inputs.grid.L
+      offset_fine: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction
+        * inputs.grid.L
+      reference_fine: exp(-inputs.constants.nu * k1_fine ** 2 * inputs.time.t_end)
+        * sin(k1_fine * offset_fine) + 0.5 * exp(-inputs.constants.nu * k2_fine **
+        2 * inputs.time.t_end) * sin(k2_fine * offset_fine)
+      err_fine: maxabs(final.u - reference_fine) / maxabs(reference_fine)
+    expr: log(err_coarse / err_fine) / log(2)
+    op: ge
+    value: 0.5
+  - test_id: l1_refinement_against_analytic
+    quantity: convergence.nx64_to_nx128.l1_order
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    case: advdiff1d_ref_nx128_shift000_dts100
+    bind:
+      k1_coarse: 2 * pi / at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      k2_coarse: 4 * pi / at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      offset_coarse: at('advdiff1d_ref_nx064_shift000_dts100').x - at('advdiff1d_ref_nx064_shift000_dts100').inputs.a
+        * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end - at('advdiff1d_ref_nx064_shift000_dts100').inputs.initial.shift_fraction
+        * at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      reference_coarse: exp(-at('advdiff1d_ref_nx064_shift000_dts100').inputs.constants.nu
+        * k1_coarse ** 2 * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end)
+        * sin(k1_coarse * offset_coarse) + 0.5 * exp(-at('advdiff1d_ref_nx064_shift000_dts100').inputs.constants.nu
+        * k2_coarse ** 2 * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end)
+        * sin(k2_coarse * offset_coarse)
+      err_coarse: sum(abs(at('advdiff1d_ref_nx064_shift000_dts100').final.u - reference_coarse))
+        / sum(abs(reference_coarse))
+      k1_fine: 2 * pi / inputs.grid.L
+      k2_fine: 4 * pi / inputs.grid.L
+      offset_fine: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction
+        * inputs.grid.L
+      reference_fine: exp(-inputs.constants.nu * k1_fine ** 2 * inputs.time.t_end)
+        * sin(k1_fine * offset_fine) + 0.5 * exp(-inputs.constants.nu * k2_fine **
+        2 * inputs.time.t_end) * sin(k2_fine * offset_fine)
+      err_fine: sum(abs(final.u - reference_fine)) / sum(abs(reference_fine))
+    expr: log(err_coarse / err_fine) / log(2)
+    op: ge
+    value: 0.5
+  - test_id: l1_refinement_against_analytic
+    quantity: convergence.nx64_to_nx128.l2_order
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    case: advdiff1d_ref_nx128_shift000_dts100
+    bind:
+      k1_coarse: 2 * pi / at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      k2_coarse: 4 * pi / at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      offset_coarse: at('advdiff1d_ref_nx064_shift000_dts100').x - at('advdiff1d_ref_nx064_shift000_dts100').inputs.a
+        * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end - at('advdiff1d_ref_nx064_shift000_dts100').inputs.initial.shift_fraction
+        * at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      reference_coarse: exp(-at('advdiff1d_ref_nx064_shift000_dts100').inputs.constants.nu
+        * k1_coarse ** 2 * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end)
+        * sin(k1_coarse * offset_coarse) + 0.5 * exp(-at('advdiff1d_ref_nx064_shift000_dts100').inputs.constants.nu
+        * k2_coarse ** 2 * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end)
+        * sin(k2_coarse * offset_coarse)
+      err_coarse: norm2(at('advdiff1d_ref_nx064_shift000_dts100').final.u - reference_coarse)
+        / norm2(reference_coarse)
+      k1_fine: 2 * pi / inputs.grid.L
+      k2_fine: 4 * pi / inputs.grid.L
+      offset_fine: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction
+        * inputs.grid.L
+      reference_fine: exp(-inputs.constants.nu * k1_fine ** 2 * inputs.time.t_end)
+        * sin(k1_fine * offset_fine) + 0.5 * exp(-inputs.constants.nu * k2_fine **
+        2 * inputs.time.t_end) * sin(k2_fine * offset_fine)
+      err_fine: norm2(final.u - reference_fine) / norm2(reference_fine)
+    expr: log(err_coarse / err_fine) / log(2)
+    op: ge
+    value: 0.5
+  - test_id: l1_refinement_against_analytic
+    quantity: convergence.nx64_to_nx128.linf_order
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    case: advdiff1d_ref_nx128_shift000_dts100
+    bind:
+      k1_coarse: 2 * pi / at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      k2_coarse: 4 * pi / at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      offset_coarse: at('advdiff1d_ref_nx064_shift000_dts100').x - at('advdiff1d_ref_nx064_shift000_dts100').inputs.a
+        * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end - at('advdiff1d_ref_nx064_shift000_dts100').inputs.initial.shift_fraction
+        * at('advdiff1d_ref_nx064_shift000_dts100').inputs.grid.L
+      reference_coarse: exp(-at('advdiff1d_ref_nx064_shift000_dts100').inputs.constants.nu
+        * k1_coarse ** 2 * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end)
+        * sin(k1_coarse * offset_coarse) + 0.5 * exp(-at('advdiff1d_ref_nx064_shift000_dts100').inputs.constants.nu
+        * k2_coarse ** 2 * at('advdiff1d_ref_nx064_shift000_dts100').inputs.time.t_end)
+        * sin(k2_coarse * offset_coarse)
+      err_coarse: maxabs(at('advdiff1d_ref_nx064_shift000_dts100').final.u - reference_coarse)
+        / maxabs(reference_coarse)
+      k1_fine: 2 * pi / inputs.grid.L
+      k2_fine: 4 * pi / inputs.grid.L
+      offset_fine: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction
+        * inputs.grid.L
+      reference_fine: exp(-inputs.constants.nu * k1_fine ** 2 * inputs.time.t_end)
+        * sin(k1_fine * offset_fine) + 0.5 * exp(-inputs.constants.nu * k2_fine **
+        2 * inputs.time.t_end) * sin(k2_fine * offset_fine)
+      err_fine: maxabs(final.u - reference_fine) / maxabs(reference_fine)
+    expr: log(err_coarse / err_fine) / log(2)
+    op: ge
+    value: 0.5
+  - test_id: l1_refinement_against_analytic
+    quantity: errors.analytic.l1_rel_tend.lower
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: sum(abs(final.u - reference)) / sum(abs(reference))
+    op: ge
+    value:
+      per_case:
+        advdiff1d_ref_nx064_shift000_dts100: 0.1
+        advdiff1d_ref_nx128_shift000_dts100: 0.068
+        advdiff1d_ref_nx256_shift000_dts100: 0.039
+  - test_id: l1_refinement_against_analytic
+    quantity: errors.analytic.l1_rel_tend.upper
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: sum(abs(final.u - reference)) / sum(abs(reference))
+    op: le
+    value:
+      per_case:
+        advdiff1d_ref_nx064_shift000_dts100: 0.13
+        advdiff1d_ref_nx128_shift000_dts100: 0.084
+        advdiff1d_ref_nx256_shift000_dts100: 0.049
+  - test_id: l1_refinement_against_analytic
+    quantity: errors.analytic.l2_rel_tend.lower
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: norm2(final.u - reference) / norm2(reference)
+    op: ge
+    value:
+      per_case:
+        advdiff1d_ref_nx064_shift000_dts100: 0.1
+        advdiff1d_ref_nx128_shift000_dts100: 0.074
+        advdiff1d_ref_nx256_shift000_dts100: 0.043
+  - test_id: l1_refinement_against_analytic
+    quantity: errors.analytic.l2_rel_tend.upper
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: norm2(final.u - reference) / norm2(reference)
+    op: le
+    value:
+      per_case:
+        advdiff1d_ref_nx064_shift000_dts100: 0.14
+        advdiff1d_ref_nx128_shift000_dts100: 0.091
+        advdiff1d_ref_nx256_shift000_dts100: 0.053
+  - test_id: l1_refinement_against_analytic
+    quantity: errors.analytic.linf_rel_tend.lower
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: maxabs(final.u - reference) / maxabs(reference)
+    op: ge
+    value:
+      per_case:
+        advdiff1d_ref_nx064_shift000_dts100: 0.12
+        advdiff1d_ref_nx128_shift000_dts100: 0.085
+        advdiff1d_ref_nx256_shift000_dts100: 0.049
+  - test_id: l1_refinement_against_analytic
+    quantity: errors.analytic.linf_rel_tend.upper
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: maxabs(final.u - reference) / maxabs(reference)
+    op: le
+    value:
+      per_case:
+        advdiff1d_ref_nx064_shift000_dts100: 0.16
+        advdiff1d_ref_nx128_shift000_dts100: 0.11
+        advdiff1d_ref_nx256_shift000_dts100: 0.061
+  - test_id: l1_refinement_against_analytic
+    quantity: errors.mode_scheme_fidelity
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    bind:
+      courant: inputs.a * derived.dt / derived.dx
+      diffusion: inputs.constants.nu * derived.dt / derived.dx ** 2
+      theta1: 2 * pi * 1 / inputs.grid.nx
+      angle1: 2 * pi * 1 * x / inputs.grid.L
+      gain_real1: 1 + (abs(courant) + 2 * diffusion) * (cos(theta1) - 1)
+      gain_imag1: -courant * sin(theta1)
+      amp1: sqrt(gain_real1 ** 2 + gain_imag1 ** 2) ** derived.n_step
+      phase1: derived.n_step * atan2(gain_imag1, gain_real1)
+      re0_1: sum(initial.u * cos(angle1))
+      im0_1: -sum(initial.u * sin(angle1))
+      re_end1: sum(final.u * cos(angle1))
+      im_end1: -sum(final.u * sin(angle1))
+      re_err1: re_end1 - amp1 * (cos(phase1) * re0_1 - sin(phase1) * im0_1)
+      im_err1: im_end1 - amp1 * (sin(phase1) * re0_1 + cos(phase1) * im0_1)
+      relative1: sqrt(re_err1 ** 2 + im_err1 ** 2) / sqrt(re0_1 ** 2 + im0_1 ** 2)
+      theta2: 2 * pi * 2 / inputs.grid.nx
+      angle2: 2 * pi * 2 * x / inputs.grid.L
+      gain_real2: 1 + (abs(courant) + 2 * diffusion) * (cos(theta2) - 1)
+      gain_imag2: -courant * sin(theta2)
+      amp2: sqrt(gain_real2 ** 2 + gain_imag2 ** 2) ** derived.n_step
+      phase2: derived.n_step * atan2(gain_imag2, gain_real2)
+      re0_2: sum(initial.u * cos(angle2))
+      im0_2: -sum(initial.u * sin(angle2))
+      re_end2: sum(final.u * cos(angle2))
+      im_end2: -sum(final.u * sin(angle2))
+      re_err2: re_end2 - amp2 * (cos(phase2) * re0_2 - sin(phase2) * im0_2)
+      im_err2: im_end2 - amp2 * (sin(phase2) * re0_2 + cos(phase2) * im0_2)
+      relative2: sqrt(re_err2 ** 2 + im_err2 ** 2) / sqrt(re0_2 ** 2 + im0_2 ** 2)
+    expr: max(relative1, relative2)
+    op: le
+    value: 1.0e-10
+  - test_id: l1_refinement_against_analytic
+    quantity: metrics.mass_drift_rel
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    bind:
+      mass_start: sum(initial.u) * derived.dx
+      mass_end: sum(final.u) * derived.dx
+      mass_abs_start: sum(abs(initial.u)) * derived.dx
+    expr: abs(mass_end - mass_start) / max(mass_abs_start, 1.0e-14)
+    op: le
+    value: 1.0e-12
+  - test_id: l1_refinement_against_analytic
+    quantity: run.n_step
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l1_refinement_against_analytic
+    quantity: cross_target_state_agreement
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx256_shift000_dts100
+    per_case: true
+    expr: maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l2_mass_conservation_long_run
+    quantity: cfl.combined_max
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100_tend200
+    per_case: true
+    expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *
+      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))
+    op: le
+    value: 1.0
+  - test_id: l2_mass_conservation_long_run
+    quantity: errors.analytic.l2_rel_tend
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100_tend200
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: norm2(final.u - reference) / norm2(reference)
+    op: le
+    value: 0.23
+  - test_id: l2_mass_conservation_long_run
+    quantity: metrics.mass_drift_rel
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100_tend200
+    per_case: true
+    bind:
+      mass_start: sum(initial.u) * derived.dx
+      mass_end: sum(final.u) * derived.dx
+      mass_abs_start: sum(abs(initial.u)) * derived.dx
+    expr: abs(mass_end - mass_start) / max(mass_abs_start, 1.0e-14)
+    op: le
+    value: 3.0e-12
+  - test_id: l2_mass_conservation_long_run
+    quantity: run.n_step
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100_tend200
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l2_mass_conservation_long_run
+    quantity: cross_target_state_agreement
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100_tend200
+    per_case: true
+    expr: maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_translation_equivariance
+    quantity: cfl.combined_max
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_sym_nx128_shift025_dts100
+    per_case: true
+    expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *
+      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))
+    op: le
+    value: 1.0
+  - test_id: l3_translation_equivariance
+    quantity: errors.analytic.l2_rel_tend
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_sym_nx128_shift025_dts100
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: norm2(final.u - reference) / norm2(reference)
+    op: le
+    value: 0.11
+  - test_id: l3_translation_equivariance
+    quantity: errors.symmetry_l2_rel
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_sym_nx128_shift025_dts100
+    case: advdiff1d_sym_nx128_shift025_dts100
+    bind:
+      base: at('advdiff1d_ref_nx128_shift000_dts100').final.u
+      shift_cells: inputs.initial.shift_fraction * inputs.grid.nx
+    expr: norm2(final.u - roll(base, shift_cells)) / norm2(base)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_translation_equivariance
+    quantity: metrics.mass_drift_rel
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_sym_nx128_shift025_dts100
+    per_case: true
+    bind:
+      mass_start: sum(initial.u) * derived.dx
+      mass_end: sum(final.u) * derived.dx
+      mass_abs_start: sum(abs(initial.u)) * derived.dx
+    expr: abs(mass_end - mass_start) / max(mass_abs_start, 1.0e-14)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_translation_equivariance
+    quantity: run.n_step
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_sym_nx128_shift025_dts100
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_translation_equivariance
+    quantity: cross_target_state_agreement
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_sym_nx128_shift025_dts100
+    per_case: true
+    expr: maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_cfl_guard_xfail
+    quantity: cfl.combined_max
+    target_cases:
+    - advdiff1d_guard_nx064_shift000_dts120
+    per_case: true
+    expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *
+      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))
+    op: gt
+    value: 1.0
+  - test_id: l3_mirror_pair
+    quantity: cfl.combined_max
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100_amir
+    per_case: true
+    expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *
+      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))
+    op: le
+    value: 1.0
+  - test_id: l3_mirror_pair
+    quantity: errors.mirror.l2_rel
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100_amir
+    case: advdiff1d_ref_nx128_shift000_dts100_amir
+    bind:
+      base: at('advdiff1d_ref_nx128_shift000_dts100').final.u
+    expr: norm2(final.u + flip(base, 0)) / norm2(base)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_mirror_pair
+    quantity: errors.mode_scheme_fidelity
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100_amir
+    case: advdiff1d_ref_nx128_shift000_dts100_amir
+    bind:
+      courant: inputs.a * derived.dt / derived.dx
+      diffusion: inputs.constants.nu * derived.dt / derived.dx ** 2
+      theta1: 2 * pi * 1 / inputs.grid.nx
+      angle1: 2 * pi * 1 * x / inputs.grid.L
+      gain_real1: 1 + (abs(courant) + 2 * diffusion) * (cos(theta1) - 1)
+      gain_imag1: -courant * sin(theta1)
+      amp1: sqrt(gain_real1 ** 2 + gain_imag1 ** 2) ** derived.n_step
+      phase1: derived.n_step * atan2(gain_imag1, gain_real1)
+      re0_1: sum(initial.u * cos(angle1))
+      im0_1: -sum(initial.u * sin(angle1))
+      re_end1: sum(final.u * cos(angle1))
+      im_end1: -sum(final.u * sin(angle1))
+      re_err1: re_end1 - amp1 * (cos(phase1) * re0_1 - sin(phase1) * im0_1)
+      im_err1: im_end1 - amp1 * (sin(phase1) * re0_1 + cos(phase1) * im0_1)
+      relative1: sqrt(re_err1 ** 2 + im_err1 ** 2) / sqrt(re0_1 ** 2 + im0_1 ** 2)
+      theta2: 2 * pi * 2 / inputs.grid.nx
+      angle2: 2 * pi * 2 * x / inputs.grid.L
+      gain_real2: 1 + (abs(courant) + 2 * diffusion) * (cos(theta2) - 1)
+      gain_imag2: -courant * sin(theta2)
+      amp2: sqrt(gain_real2 ** 2 + gain_imag2 ** 2) ** derived.n_step
+      phase2: derived.n_step * atan2(gain_imag2, gain_real2)
+      re0_2: sum(initial.u * cos(angle2))
+      im0_2: -sum(initial.u * sin(angle2))
+      re_end2: sum(final.u * cos(angle2))
+      im_end2: -sum(final.u * sin(angle2))
+      re_err2: re_end2 - amp2 * (cos(phase2) * re0_2 - sin(phase2) * im0_2)
+      im_err2: im_end2 - amp2 * (sin(phase2) * re0_2 + cos(phase2) * im0_2)
+      relative2: sqrt(re_err2 ** 2 + im_err2 ** 2) / sqrt(re0_2 ** 2 + im0_2 ** 2)
+    expr: max(relative1, relative2)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_pair
+    quantity: metrics.mass_drift_rel
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100_amir
+    per_case: true
+    bind:
+      mass_start: sum(initial.u) * derived.dx
+      mass_end: sum(final.u) * derived.dx
+      mass_abs_start: sum(abs(initial.u)) * derived.dx
+    expr: abs(mass_end - mass_start) / max(mass_abs_start, 1.0e-14)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_mirror_pair
+    quantity: run.n_step
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100_amir
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_mirror_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - advdiff1d_ref_nx128_shift000_dts100
+    - advdiff1d_ref_nx128_shift000_dts100_amir
+    per_case: true
+    expr: maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l1_advection_limited_bands
+    quantity: cfl.combined_max
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *
+      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))
+    op: le
+    value: 1.0
+  - test_id: l1_advection_limited_bands
+    quantity: errors.analytic.l1_rel_tend.lower
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: sum(abs(final.u - reference)) / sum(abs(reference))
+    op: ge
+    value: 0.12
+  - test_id: l1_advection_limited_bands
+    quantity: errors.analytic.l1_rel_tend.upper
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: sum(abs(final.u - reference)) / sum(abs(reference))
+    op: le
+    value: 0.16
+  - test_id: l1_advection_limited_bands
+    quantity: errors.analytic.l2_rel_tend.lower
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: norm2(final.u - reference) / norm2(reference)
+    op: ge
+    value: 0.13
+  - test_id: l1_advection_limited_bands
+    quantity: errors.analytic.l2_rel_tend.upper
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: norm2(final.u - reference) / norm2(reference)
+    op: le
+    value: 0.18
+  - test_id: l1_advection_limited_bands
+    quantity: errors.analytic.linf_rel_tend.lower
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: maxabs(final.u - reference) / maxabs(reference)
+    op: ge
+    value: 0.16
+  - test_id: l1_advection_limited_bands
+    quantity: errors.analytic.linf_rel_tend.upper
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    bind:
+      k1: 2 * pi / inputs.grid.L
+      k2: 4 * pi / inputs.grid.L
+      offset: x - inputs.a * inputs.time.t_end - inputs.initial.shift_fraction * inputs.grid.L
+      reference: exp(-inputs.constants.nu * k1 ** 2 * inputs.time.t_end) * sin(k1
+        * offset) + 0.5 * exp(-inputs.constants.nu * k2 ** 2 * inputs.time.t_end)
+        * sin(k2 * offset)
+    expr: maxabs(final.u - reference) / maxabs(reference)
+    op: le
+    value: 0.2
+  - test_id: l1_advection_limited_bands
+    quantity: errors.mode_scheme_fidelity
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    bind:
+      courant: inputs.a * derived.dt / derived.dx
+      diffusion: inputs.constants.nu * derived.dt / derived.dx ** 2
+      theta1: 2 * pi * 1 / inputs.grid.nx
+      angle1: 2 * pi * 1 * x / inputs.grid.L
+      gain_real1: 1 + (abs(courant) + 2 * diffusion) * (cos(theta1) - 1)
+      gain_imag1: -courant * sin(theta1)
+      amp1: sqrt(gain_real1 ** 2 + gain_imag1 ** 2) ** derived.n_step
+      phase1: derived.n_step * atan2(gain_imag1, gain_real1)
+      re0_1: sum(initial.u * cos(angle1))
+      im0_1: -sum(initial.u * sin(angle1))
+      re_end1: sum(final.u * cos(angle1))
+      im_end1: -sum(final.u * sin(angle1))
+      re_err1: re_end1 - amp1 * (cos(phase1) * re0_1 - sin(phase1) * im0_1)
+      im_err1: im_end1 - amp1 * (sin(phase1) * re0_1 + cos(phase1) * im0_1)
+      relative1: sqrt(re_err1 ** 2 + im_err1 ** 2) / sqrt(re0_1 ** 2 + im0_1 ** 2)
+      theta2: 2 * pi * 2 / inputs.grid.nx
+      angle2: 2 * pi * 2 * x / inputs.grid.L
+      gain_real2: 1 + (abs(courant) + 2 * diffusion) * (cos(theta2) - 1)
+      gain_imag2: -courant * sin(theta2)
+      amp2: sqrt(gain_real2 ** 2 + gain_imag2 ** 2) ** derived.n_step
+      phase2: derived.n_step * atan2(gain_imag2, gain_real2)
+      re0_2: sum(initial.u * cos(angle2))
+      im0_2: -sum(initial.u * sin(angle2))
+      re_end2: sum(final.u * cos(angle2))
+      im_end2: -sum(final.u * sin(angle2))
+      re_err2: re_end2 - amp2 * (cos(phase2) * re0_2 - sin(phase2) * im0_2)
+      im_err2: im_end2 - amp2 * (sin(phase2) * re0_2 + cos(phase2) * im0_2)
+      relative2: sqrt(re_err2 ** 2 + im_err2 ** 2) / sqrt(re0_2 ** 2 + im0_2 ** 2)
+    expr: max(relative1, relative2)
+    op: le
+    value: 1.0e-10
+  - test_id: l1_advection_limited_bands
+    quantity: metrics.mass_drift_rel
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    bind:
+      mass_start: sum(initial.u) * derived.dx
+      mass_end: sum(final.u) * derived.dx
+      mass_abs_start: sum(abs(initial.u)) * derived.dx
+    expr: abs(mass_end - mass_start) / max(mass_abs_start, 1.0e-14)
+    op: le
+    value: 1.0e-12
+  - test_id: l1_advection_limited_bands
+    quantity: run.n_step
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l1_advection_limited_bands
+    quantity: cross_target_state_agreement
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a200
+    per_case: true
+    expr: maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_dt_refusal_xfail
+    quantity: ok
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_dtneg
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: l0_boundary_refusal_xfail
+    quantity: ok
+    target_cases:
+    - advdiff1d_refuse_nx001_shift000_dts100
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: l0_flux_refusal_xfail
+    quantity: ok
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100_a000
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: restart.u
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx064_shift000_dts100_cont
+    case: advdiff1d_ref_nx064_shift000_dts100_cont
+    expr: maxabs(final.u - at('advdiff1d_ref_nx064_shift000_dts100').final.u)
+    op: le
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: run.n_step
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx064_shift000_dts100_cont
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: cross_target_state_agreement
+    target_cases:
+    - advdiff1d_ref_nx064_shift000_dts100
+    - advdiff1d_ref_nx064_shift000_dts100_cont
+    per_case: true
+    expr: maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u),
+      1)
+    op: le
+    value: 1.0e-12

@@ -1,0 +1,382 @@
+schema_version: '1.0'
+case:
+  test_case_set:
+  - case_id: l0_periodic
+    inputs:
+      nx: 4
+      ng: 1
+      nx_total: 6
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - 0.3
+      - 1.7
+      - 0.2
+      - 2.9
+      - -999
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+  - case_id: l0_periodic_xmir
+    inputs:
+      nx: 4
+      ng: 1
+      nx_total: 6
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - 2.9
+      - 0.2
+      - 1.7
+      - 0.3
+      - -999
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+  - case_id: l0_periodic_ng2
+    inputs:
+      nx: 4
+      ng: 2
+      nx_total: 8
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - -999
+      - 0.3
+      - 1.7
+      - 0.2
+      - 2.9
+      - -999
+      - -999
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+  - case_id: l0_min_nx
+    inputs:
+      nx: 2
+      ng: 1
+      nx_total: 4
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - 0.3
+      - 1.7
+      - -999
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+  - case_id: l0_ng_eq_nx
+    inputs:
+      nx: 2
+      ng: 2
+      nx_total: 6
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - -999
+      - 0.3
+      - 1.7
+      - -999
+      - -999
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+  - case_id: l0_large_nx
+    inputs:
+      nx: 256
+      ng: 1
+      nx_total: 258
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in: -999 + (floor(cell_center) + 1000) * min(1, floor(cell_center), inputs.nx_total
+        - 1 - floor(cell_center))
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+  - case_id: l0_invalid_nx
+    inputs:
+      nx: 1
+      ng: 1
+      nx_total: 3
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - 0.5
+      - -999
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+  - case_id: l0_invalid_ng
+    inputs:
+      nx: 4
+      ng: 0
+      nx_total: 4
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - 0.3
+      - 1.7
+      - 0.2
+      - 2.9
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+  - case_id: l0_invalid_ng_over_nx
+    inputs:
+      nx: 2
+      ng: 3
+      nx_total: 8
+      test_profile_id: dynamics_advection_diffusion_boundary_1d_periodic_copy_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_in:
+      - -999
+      - -999
+      - -999
+      - 0.3
+      - 1.7
+      - -999
+      - -999
+      - -999
+      u_out: -999
+    derived:
+      nx_total: inputs.nx + 2 * inputs.ng
+drive:
+  step:
+    operation: dynamics_advection_diffusion_boundary_1d_periodic_copy__apply
+    result: guard_pass
+    arguments:
+      nx: inputs.nx
+      ng: inputs.ng
+      u_in: state.u_in
+      u_out: state.u_out
+      guard_pass: state.guard_pass
+  distribute:
+    axes: []
+io_contract:
+  raw_requirements:
+    required_evidence:
+    - artifact: state_snapshots
+      required: true
+      schema:
+        variables:
+        - name: u_in
+          shape_expr: '[nx_total]'
+        - name: u_out
+          shape_expr: '[nx_total]'
+        - name: guard_pass
+          shape_expr: scalar
+        time_variable: t
+        time_shape_expr: scalar
+        coordinates:
+        - name: cell_center
+          axis: 0
+          count: inputs.nx_total
+          length: inputs.nx_total
+          placement: cell_center
+  tests:
+  - test_id: l0_periodic_left_wrap_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_ng2
+    - l0_min_nx
+    - l0_ng_eq_nx
+    - l0_large_nx
+    quantities:
+    - guard_pass
+    - left_wrap
+  - test_id: l0_periodic_right_wrap_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_ng2
+    - l0_min_nx
+    - l0_ng_eq_nx
+    - l0_large_nx
+    quantities:
+    - guard_pass
+    - right_wrap
+  - test_id: l0_mirror_pair_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_xmir
+    quantities:
+    - guard_pass
+    - pair_residual
+  - test_id: l0_invalid_nx_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_nx
+    quantities:
+    - guard_pass
+  - test_id: l0_invalid_ng_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ng
+    quantities:
+    - guard_pass
+  - test_id: l0_invalid_ng_over_nx_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_ng_over_nx
+    quantities:
+    - guard_pass
+  predicates:
+  - test_id: l0_periodic_left_wrap_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_ng2
+    - l0_min_nx
+    - l0_ng_eq_nx
+    - l0_large_nx
+    quantity: guard_pass
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 1
+  - test_id: l0_periodic_left_wrap_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_ng2
+    - l0_min_nx
+    - l0_ng_eq_nx
+    - l0_large_nx
+    quantity: left_wrap
+    per_case: true
+    bind:
+      cell: floor(cell_center)
+      ghost_mask: min(1, max(0, inputs.ng - cell))
+      interior_mask: min(1, max(0, cell - inputs.ng + 1), max(0, inputs.ng + inputs.nx
+        - cell))
+      ghost_reference: roll(initial.u_in, -inputs.nx)
+    expr: maxabs(ghost_mask * (final.u_out - ghost_reference)) + maxabs(interior_mask
+      * (final.u_out - initial.u_in))
+    op: eq
+    value: 0
+  - test_id: l0_periodic_left_wrap_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_ng2
+    - l0_min_nx
+    - l0_ng_eq_nx
+    - l0_large_nx
+    quantity: cross_target_state_agreement
+    per_case: true
+    expr: maxabs(final.u_out - comparand.final.u_out) / max(maxabs(final.u_out), maxabs(comparand.final.u_out),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_periodic_right_wrap_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_ng2
+    - l0_min_nx
+    - l0_ng_eq_nx
+    - l0_large_nx
+    quantity: guard_pass
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 1
+  - test_id: l0_periodic_right_wrap_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_ng2
+    - l0_min_nx
+    - l0_ng_eq_nx
+    - l0_large_nx
+    quantity: right_wrap
+    per_case: true
+    bind:
+      cell: floor(cell_center)
+      ghost_mask: min(1, max(0, cell - inputs.ng - inputs.nx + 1))
+      interior_mask: min(1, max(0, cell - inputs.ng + 1), max(0, inputs.ng + inputs.nx
+        - cell))
+      ghost_reference: roll(initial.u_in, inputs.nx)
+    expr: maxabs(ghost_mask * (final.u_out - ghost_reference)) + maxabs(interior_mask
+      * (final.u_out - initial.u_in))
+    op: eq
+    value: 0
+  - test_id: l0_periodic_right_wrap_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_ng2
+    - l0_min_nx
+    - l0_ng_eq_nx
+    - l0_large_nx
+    quantity: cross_target_state_agreement
+    per_case: true
+    expr: maxabs(final.u_out - comparand.final.u_out) / max(maxabs(final.u_out), maxabs(comparand.final.u_out),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_mirror_pair_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_xmir
+    quantity: guard_pass
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 1
+  - test_id: l0_mirror_pair_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_xmir
+    quantity: pair_residual
+    case: l0_periodic_xmir
+    bind:
+      base_output: at('l0_periodic').final.u_out
+    expr: norm2(final.u_out - flip(base_output, 0)) / norm2(base_output)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_mirror_pair_pass
+    target_cases:
+    - l0_periodic
+    - l0_periodic_xmir
+    quantity: cross_target_state_agreement
+    per_case: true
+    expr: maxabs(final.u_out - comparand.final.u_out) / max(maxabs(final.u_out), maxabs(comparand.final.u_out),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_invalid_nx_xfail
+    target_cases:
+    - l0_invalid_nx
+    quantity: guard_pass
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 0
+  - test_id: l0_invalid_ng_xfail
+    target_cases:
+    - l0_invalid_ng
+    quantity: guard_pass
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 0
+  - test_id: l0_invalid_ng_over_nx_xfail
+    target_cases:
+    - l0_invalid_ng_over_nx
+    quantity: guard_pass
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 0

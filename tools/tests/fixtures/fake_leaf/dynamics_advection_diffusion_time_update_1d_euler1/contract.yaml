@@ -1,0 +1,252 @@
+schema_version: '1.0'
+case:
+  test_case_set:
+  - case_id: l0_zero_tendency
+    inputs:
+      nx: 4
+      dt: 0.1
+      test_profile_id: dynamics_advection_diffusion_time_update_1d_euler1_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_n:
+      - 0.5
+      - 1.3
+      - -0.7
+      - 2.1
+      L_flux: 0
+      u_np1: -999
+  - case_id: l0_single_step_formula
+    inputs:
+      nx: 4
+      dt: 0.1
+      test_profile_id: dynamics_advection_diffusion_time_update_1d_euler1_l0
+      test_profile_version: 0.6.0
+      u_np1_expected:
+      - 0.41
+      - 1.66
+      - 0.56
+      - 2.68
+    initial_state:
+      u_n:
+      - 0.3
+      - 1.7
+      - 0.2
+      - 2.9
+      L_flux:
+      - 1.1
+      - -0.4
+      - 3.6
+      - -2.2
+      u_np1: -999
+  - case_id: l0_large_step
+    inputs:
+      nx: 64
+      dt: 0.0061
+      test_profile_id: dynamics_advection_diffusion_time_update_1d_euler1_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_n: 1 + 0.5 * sin(2 * pi * x / inputs.nx)
+      L_flux: cos(2 * pi * x / inputs.nx)
+      u_np1: -999
+  - case_id: l0_invalid_dt
+    inputs:
+      nx: 4
+      dt: -0.1
+      test_profile_id: dynamics_advection_diffusion_time_update_1d_euler1_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_n:
+      - 0.3
+      - 1.7
+      - 0.2
+      - 2.9
+      L_flux:
+      - 1.1
+      - -0.4
+      - 3.6
+      - -2.2
+      u_np1: -999
+  - case_id: l0_invalid_dt_zero
+    inputs:
+      nx: 4
+      dt: 0
+      test_profile_id: dynamics_advection_diffusion_time_update_1d_euler1_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      u_n:
+      - 0.3
+      - 1.7
+      - 0.2
+      - 2.9
+      L_flux:
+      - 1.1
+      - -0.4
+      - 3.6
+      - -2.2
+      u_np1: -999
+drive:
+  step:
+    operation: dynamics_advection_diffusion_time_update_1d_euler1__advance
+    result: guard_pass
+    arguments:
+      nx: inputs.nx
+      u_n: state.u_n
+      L_flux: state.L_flux
+      dt: inputs.dt
+      u_np1: state.u_np1
+      guard_pass: state.guard_pass
+  distribute:
+    axes:
+    - name: x
+      cells: inputs.nx
+      min_block: 1
+io_contract:
+  raw_requirements:
+    required_evidence:
+    - artifact: state_snapshots
+      required: true
+      schema:
+        variables:
+        - name: u_n
+          shape_expr: '[nx]'
+        - name: L_flux
+          shape_expr: '[nx]'
+        - name: u_np1
+          shape_expr: '[nx]'
+        - name: guard_pass
+          shape_expr: scalar
+        time_variable: t
+        time_shape_expr: scalar
+        coordinates:
+        - name: x
+          axis: 0
+          rank: 1
+          count: inputs.nx
+          length: inputs.nx
+          placement: cell_center
+  tests:
+  - test_id: l0_zero_tendency_invariance_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_zero_tendency
+    quantities:
+    - guard_pass
+    - zero_tendency_difference
+  - test_id: l0_single_step_formula_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_single_step_formula
+    quantities:
+    - formula_max_deviation
+    - guard_pass
+  - test_id: l0_large_step_formula_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_large_step
+    quantities:
+    - formula_max_deviation
+    - guard_pass
+  - test_id: l0_invalid_dt_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_dt
+    quantities:
+    - guard_pass
+  - test_id: l0_invalid_dt_zero_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_invalid_dt_zero
+    quantities:
+    - guard_pass
+  predicates:
+  - test_id: l0_zero_tendency_invariance_pass
+    quantity: guard_pass
+    target_cases:
+    - l0_zero_tendency
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 1
+  - test_id: l0_zero_tendency_invariance_pass
+    quantity: zero_tendency_difference
+    target_cases:
+    - l0_zero_tendency
+    per_case: true
+    expr: maxabs(final.u_np1 - final.u_n)
+    op: eq
+    value: 0
+  - test_id: l0_zero_tendency_invariance_pass
+    quantity: cross_target_state_agreement
+    target_cases:
+    - l0_zero_tendency
+    per_case: true
+    expr: maxabs(final.u_np1 - comparand.final.u_np1) / max(maxabs(final.u_np1), maxabs(comparand.final.u_np1),
+      1.0)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_single_step_formula_pass
+    quantity: formula_max_deviation
+    target_cases:
+    - l0_single_step_formula
+    per_case: true
+    expr: maxabs(final.u_np1 - inputs.u_np1_expected)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_single_step_formula_pass
+    quantity: guard_pass
+    target_cases:
+    - l0_single_step_formula
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 1
+  - test_id: l0_single_step_formula_pass
+    quantity: cross_target_state_agreement
+    target_cases:
+    - l0_single_step_formula
+    per_case: true
+    expr: maxabs(final.u_np1 - comparand.final.u_np1) / max(maxabs(final.u_np1), maxabs(comparand.final.u_np1),
+      1.0)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_large_step_formula_pass
+    quantity: formula_max_deviation
+    target_cases:
+    - l0_large_step
+    per_case: true
+    expr: maxabs(final.u_np1 - (final.u_n + inputs.dt * final.L_flux))
+    op: le
+    value: 1.0e-12
+  - test_id: l0_large_step_formula_pass
+    quantity: guard_pass
+    target_cases:
+    - l0_large_step
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 1
+  - test_id: l0_large_step_formula_pass
+    quantity: cross_target_state_agreement
+    target_cases:
+    - l0_large_step
+    per_case: true
+    expr: maxabs(final.u_np1 - comparand.final.u_np1) / max(maxabs(final.u_np1), maxabs(comparand.final.u_np1),
+      1.0)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_invalid_dt_xfail
+    quantity: guard_pass
+    target_cases:
+    - l0_invalid_dt
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 0
+  - test_id: l0_invalid_dt_zero_xfail
+    quantity: guard_pass
+    target_cases:
+    - l0_invalid_dt_zero
+    per_case: true
+    expr: final.guard_pass
+    op: eq
+    value: 0
