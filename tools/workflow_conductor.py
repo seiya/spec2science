@@ -518,18 +518,20 @@ def _notice_bounded(value: Any, limit: int) -> str:
 _RUNTIME_ERROR_MARKER = "[execute fail: runtime_error]"
 
 
-def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, error: Any,
-                          stderr: str) -> str:
+def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any,
+                          error: Any) -> str:
     """The `[execute fail: runtime_error]` notice of a run that did not exit 0, which a
     Generate repair is handed (`failure_excerpt`, the route of `runtime_error`).
 
-    It discloses no more than a failed test's notice (`_failed_test_notice`) does, and less:
-    the case the run ended in with what the contract evaluates it from (shown as that notice
-    shows a case, at its first level), the run's exit status or the library's reason, and the
-    first and last lines of the run's own standard error. No test, predicate or value of the contract
-    is in it: the run ended before any was evaluated (`docs/design/three_phase_workflow.md`
-    §Repair and routes). Each part is bounded, so the whole is under
-    `_EXECUTE_EXCERPT_MAX_CHARS`."""
+    It holds only what the host itself establishes, and discloses no more than a failed test's
+    notice (`_failed_test_notice`) does, and less: the case the run ended in with what the
+    contract evaluates it from (shown as that notice shows a case, at its first level), and the
+    run's exit status or the build-runtime library's reason. No test, predicate or value of the
+    contract is in it: the run ended before any was evaluated
+    (`docs/design/three_phase_workflow.md` §Repair and routes). The run's own standard error is
+    not in it: the certifying run is handed every base case, and what the candidate prints there
+    could carry another case's inputs back to its repair; the operator reads it in the command
+    log."""
     lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated."]
     if case_id is None:
         lines.append("  every case the run was given wrote its final record before it ended")
@@ -545,14 +547,6 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, err
         except ValueError:
             pass
     lines.append(f"  {error}" if error else f"  {status}")
-    # Its first and last lines, as a failed shape's (`_stderr_head_and_tail`): a runtime's
-    # stop message is at the top, and its backtrace below it can fill a tail.
-    err = _stderr_head_and_tail(stderr)
-    shown = err["stderr_head"].splitlines() + (
-        ["..."] + err["stderr_tail"].splitlines() if err["stderr_tail"] else [])
-    if any(line.strip() for line in shown):
-        lines.append("  its standard error, first and last lines:")
-        lines.extend(f"    {line}" for line in shown)
     return "\n".join(lines)
 
 
@@ -15146,15 +15140,13 @@ class Conductor:
             if ended is not None:
                 notice = _runtime_error_notice(
                     ir, ended["case_id"], return_code=ended.get("return_code"),
-                    error=ended.get("error") or ended.get("not_run"),
-                    stderr="\n".join(ended.get(k) or "" for k in ("stderr_head", "stderr_tail")))
+                    error=ended.get("error") or ended.get("not_run"))
             else:
                 finished = set(capture_store.store(target.output_format).case_ids(
                     capture_store.snapshot_dir(run_tmp), capture_store.FINAL))
                 notice = _runtime_error_notice(
                     ir, next((c for c in base_ids if c not in finished), None),
-                    return_code=res_run.get("return_code"), error=res_run.get("error"),
-                    stderr=res_run.get("stderr") or "")
+                    return_code=res_run.get("return_code"), error=res_run.get("error"))
             node_dir.mkdir(parents=True, exist_ok=True)
             (node_dir / "trial_meta.json").write_text(json.dumps({
                 "run_id": refs.run_id,

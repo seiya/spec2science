@@ -2543,24 +2543,19 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
                                   *p["bind"].values()) if v in notice]
         return shown
 
-    def test_the_case_the_run_ended_in_its_exit_and_its_standard_error(self) -> None:
-        notice = wc._runtime_error_notice(
-            self.IR, "a", return_code=-11, error=None,
-            stderr="Program received signal SIGSEGV: Segmentation fault\n#0 0x1 in ???\n")
+    def test_the_case_the_run_ended_in_and_its_exit(self) -> None:
+        notice = wc._runtime_error_notice(self.IR, "a", return_code=-11, error=None)
         self.assertEqual(notice.splitlines(), [
             "[execute fail: runtime_error] the run ended before any predicate could be "
             "evaluated.",
             ('  it ended in case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; '
              'derived {"ia": "inputs.n"}'),
-            "  exit status -11 (signal SIGSEGV)",
-            "  its standard error, first and last lines:",
-            "    Program received signal SIGSEGV: Segmentation fault",
-            "    #0 0x1 in ???"])
+            "  exit status -11 (signal SIGSEGV)"])
         # The library's reason replaces the exit status, and a run whose every case wrote its
         # final record names none.
         self.assertEqual(wc._runtime_error_notice(
-            self.IR, None, return_code=None, error="timeout: exceeded 3600 sec",
-            stderr="").splitlines()[1:], [
+            self.IR, None, return_code=None,
+            error="timeout: exceeded 3600 sec").splitlines()[1:], [
                 "  every case the run was given wrote its final record before it ended",
                 "  timeout: exceeded 3600 sec"])
 
@@ -2568,8 +2563,7 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
         """The disclosure check, and its negative control: the same check over the failed-test
         notice of the same contract finds the predicate it shows, threshold included — so a
         threshold leaked into the runtime notice would be found."""
-        notice = wc._runtime_error_notice(self.IR, "a", return_code=3, error=None,
-                                          stderr="ERROR STOP 3\n")
+        notice = wc._runtime_error_notice(self.IR, "a", return_code=3, error=None)
         self.assertEqual(self._leaked(notice), [])
         self.assertNotIn("case b", notice)
         doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
@@ -2581,16 +2575,14 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
         self.assertIn(json.dumps(7.25e-11), control)
         self.assertIn("t_conservation", control)
 
-    def test_it_is_bounded_whatever_the_case_and_the_standard_error_hold(self) -> None:
+    def test_it_is_bounded_whatever_the_case_holds(self) -> None:
         ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"field": [0.5] * 50000},
                                           "initial_state": {"h": "x" * 9000},
                                           "restart": {"step": 2, "pad": "y" * 9000},
                                           "derived": {"d": "z" * 9000}}]}}
-        stderr = "\n".join(f"line {i} " + "e" * 500 for i in range(400))
-        notice = wc._runtime_error_notice(ir, "a", return_code=2, error=None, stderr=stderr)
+        notice = wc._runtime_error_notice(ir, "a", return_code=2, error=None)
         self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
-        self.assertIn("    line 0 ", notice)
-        self.assertIn("    line 399 ", notice)
+        self.assertTrue(notice.endswith("\n  exit status 2"), notice)
 
 
 class SeedRepairsFromRevocationsTest(unittest.TestCase):
@@ -20633,7 +20625,8 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertEqual((trial["status"], trial["failure_category"]),
                              ("fail", "runtime_error"))
             self.assertTrue(trial["failure_excerpt"].startswith(wc._RUNTIME_ERROR_MARKER))
-            self.assertIn("    SIGFPE", trial["failure_excerpt"])
+            # The run's standard error stays in the operator's log (`_runtime_error_notice`).
+            self.assertNotIn("SIGFPE", trial["failure_excerpt"])
             self.assertEqual(wc.VALIDATE_EXECUTE_FAILURE_ROUTING["runtime_error"],
                              ("generate", "reuse"))
 

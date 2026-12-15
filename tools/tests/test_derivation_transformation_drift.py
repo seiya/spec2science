@@ -2986,8 +2986,10 @@ PINNED_EXECUTE: dict[str, str] = {
     # `trial_meta.json` with `runtime_error` and the host's notice of the case it ended in
     # (`_runtime_error_notice`), where it recorded none. A run that exits 0 is executed and
     # recorded as before, so what a passing run certifies is the same; a failed run certifies
-    # nothing and no key selects it. The digest at 076d3fe9 is kept above.
-    "execute-29": "7bfc27d57bacaf300eb048b50cfea56bfa073e88a8dc6bf23d40348ab2ca0612",
+    # nothing and no key selects it. The digest at 076d3fe9 is kept above. Re-pinned again in
+    # round 2 of its review, on the same ground (only a failed run's notice changes): the
+    # notice drops the run's standard error.
+    "execute-29": "ca43b923f484edc88a4383b36a29199ace608c52b1be9d32a1e1280a435a94eb",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
