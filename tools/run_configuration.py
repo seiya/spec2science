@@ -36,9 +36,9 @@ What it does, in order (each refusal exits 2 before anything runs):
    read by name is never refused as a no-op, even where the evaluated case file does not move
    with it (a `min()` whose other branch binds).
 3. Writes `<out>/case_inputs/<base_case>.json` — the BASE's id, because a driver rendered in
-   the list form stops on an id it does not know — and a copy of the certified IR as
-   `<out>/spec.ir.yaml`, then runs the certified binary with `--cases <out>/spec.ir.yaml
-   <base_case>` in `<out>`, under the target's launch environment over this process's own. It
+   the list form stops on an id it does not know — then runs the certified binary with
+   `--cases <out>/cases <base_case>` in `<out>` (the program reads the path's directory alone,
+   as at `Validate.execute`), under the target's launch environment over this process's own. It
    starts the process itself (no 3600 s bound of the build-runtime library); `--timeout-sec`
    is the only bound. On the bound, on SIGINT, and on SIGTERM or SIGHUP to the tool (a `kill`,
    a closed terminal), the binary's process group is killed and the record says so; a SIGKILL
@@ -96,7 +96,6 @@ import hashlib
 import json
 import math
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -521,6 +520,7 @@ def continuation_payload(ir2: dict[str, Any], base: str, payload: dict[str, Any]
     scratch directory) takes the case file it writes."""
     from tools.primary_evidence import (
         CASE_INPUTS_DIRNAME,
+        CASES_ARGUMENT_BASENAME,
         RESTART_DIRNAME,
         STEP_CAPTURE,
         PrimaryEvidenceError,
@@ -720,6 +720,7 @@ def run_configuration(repo_root: Path, spec_ref: str, target_id: str, config: Pa
     """The tool (module docstring). Raises `ConfigurationRefused` before anything runs."""
     from tools.primary_evidence import (
         CASE_INPUTS_DIRNAME,
+        CASES_ARGUMENT_BASENAME,
         ContinuationFile,
         _write_case_files,
         continuation_start_violation,
@@ -761,14 +762,13 @@ def run_configuration(repo_root: Path, spec_ref: str, target_id: str, config: Pa
     # nothing is written under <out> before every refusal has had its turn
     out.mkdir(parents=True, exist_ok=True)
     _write_case_files({base: payload}, out / CASE_INPUTS_DIRNAME)
-    shutil.copyfile(ir_path, out / "spec.ir.yaml")
     # the directories the host-rendered driver opens its captures in
     for parts in capture_store.run_dirs(output_format):
         out.joinpath(*parts).mkdir(parents=True, exist_ok=True)
 
     # The launcher is refused above, so the launch prefix holds at most a device trace's
     # profiling half, which a person's run does not take.
-    cmd = [str(sel.binary), "--cases", str(out / "spec.ir.yaml"), base]
+    cmd = [str(sel.binary), "--cases", str(out / CASES_ARGUMENT_BASENAME), base]
     # The closure's external libraries (issue #644): their directories ahead of the inherited
     # loader path, as the certifying run had them; recorded as the directories alone.
     from tools import external_library as xl

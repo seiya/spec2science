@@ -269,8 +269,10 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual(rec["configuration"]["inputs"], {"n_step": 8, "t_end": 3.0})
         self.assertIn("n_step: 8", rec["configuration"]["text"])
         self.assertEqual(rec["command"][1:], ["--cases",
-                                              str((self.tmp / "out").resolve() / "spec.ir.yaml"),
+                                              str((self.tmp / "out").resolve() / "cases"),
                                               "m0"])
+        # No copy of the IR: the program reads the `--cases` path's directory alone.
+        self.assertFalse((self.tmp / "out" / "spec.ir.yaml").exists())
         self.assertIsNone(rec["restart"])
 
     def test_the_cli_prints_a_refusal_and_exits_two(self) -> None:
@@ -882,11 +884,6 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual(rec["sha256"], hashlib.sha256(sample.read_bytes()).hexdigest())
         self.assertEqual((rec["source_kind"], rec["step"]), ("restart_point", 1))
         self.assertEqual(rec["source_run"], str((self.tmp / "full").resolve()))
-        ir_files = list((self.repo / "workspace" / "ir" / "component__drv_toy__0.1.0")
-                        .rglob("spec.ir.yaml"))
-        self.assertEqual(len(ir_files), 1)
-        self.assertEqual((self.tmp / "cont" / "spec.ir.yaml").read_bytes(),
-                         ir_files[0].read_bytes())
 
     # --- review round 2 ---------------------------------------------------------------------
 

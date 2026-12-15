@@ -19221,19 +19221,18 @@ class DirectExecutionBootstrapTests(unittest.TestCase):
             "run as a script from outside the repository, which no test can reach")
 
 
-class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
-    """The terminal classification channel for a violation about a file THIS REPOSITORY authors.
+class HostAuthoredFileFindingTests(unittest.TestCase):
+    """A violation about a file THIS REPOSITORY authors, and where it is reported.
 
     Issue #112. On an M3c node the driver is host-rendered, so a finding against it cannot be
     repaired by re-authoring the leaf's source; routed as an ordinary content failure it spent
     the Generate retry budget and converged on nothing (issue #110: four launches ending
     `generate exceeded 3`). Build writes the driver (issue #816 W-2b), so the finding is
     `--stage post_build`'s, over the build tree; `--stage post_generate` reads the leaf's files
-    alone.
+    alone. Its caller stops the Build on any nonzero exit code (`host_build_files_invalid`), so
+    the dedicated exit code 5 the finding answered until issue #816 W-6 decided nothing.
 
-    Every row here drives the REAL CLI in a REAL subprocess: the channel is the violation's
-    Python TYPE, so a helper-level assertion would stay green while an unwrapped
-    `violations.append` or a list rebuild degraded production to exit code 1.
+    Every row here drives the REAL CLI in a REAL subprocess.
 
     THE FIXTURE IS DELIBERATELY DIRTY. Its model opens a file and its IR names no
     `controlled_spec`, so a post_generate row always has ordinary (rc 1) violations.
@@ -19317,13 +19316,11 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
     def _bullets(stdout: str) -> list[str]:
         return [line for line in stdout.splitlines() if line.startswith("- ")]
 
-    def test_host_rendered_runner_finding_answers_the_dedicated_exit_code_in_a_real_subprocess(
-            self) -> None:
+    def test_host_rendered_runner_finding_fails_post_build_in_a_real_subprocess(self) -> None:
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
             proc = self._run_cli(tmp, self._seed(tmp, spec_kind="component"), "post_build")
-        self.assertEqual(proc.returncode, vps.HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                         (proc.stdout, proc.stderr))
+        self.assertEqual(proc.returncode, 1, (proc.stdout, proc.stderr))
         # The marker and the producer's name stay in the message for a human reader; neither
         # carries a decision.
         self.assertIn(vps.HOST_AUTHORED_ARTIFACT_MARKER, proc.stdout, proc.stdout)
@@ -19370,39 +19367,6 @@ class HostAuthoredArtifactExitCodeTests(unittest.TestCase):
         self.assertIn("runner source must be named advx_runner.f90", proc.stdout, proc.stdout)
         self.assertNotIn(vps.HOST_AUTHORED_ARTIFACT_MARKER, proc.stdout, proc.stdout)
         self.assertEqual(proc.returncode, 1, proc.stdout)
-
-    def test_the_wrapped_violation_is_string_equal_to_its_message(self) -> None:
-        """`str` subclassing is what keeps every existing message pin and formatter working.
-
-        Pinned directly, because the LIMIT the class documents is the other side of this: the
-        channel lives in the object, so anything that rebuilds the list loses it while the text
-        stays identical."""
-        wrapped = vps._as_host_authored("x_runner.f90: boom", "some.producer")
-        self.assertIsInstance(wrapped, str)
-        self.assertIsInstance(wrapped, vps.HostAuthoredArtifactViolation)
-        self.assertTrue(wrapped.startswith("x_runner.f90: boom"))
-        self.assertIn(vps.HOST_AUTHORED_ARTIFACT_MARKER, wrapped)
-        self.assertIn("some.producer", wrapped)
-        # A list rebuild degrades it — the documented limit, pinned so it is not discovered in
-        # production.
-        self.assertFalse(any(isinstance(v, vps.HostAuthoredArtifactViolation)
-                             for v in [str(v) for v in [wrapped]]))
-
-    def test_the_exit_code_is_decided_by_the_violation_type(self) -> None:
-        """`_exit_code_for_violations` answers the host-authored code for a list carrying the
-        type, whatever plain violations co-occur, and 1 for plain violations alone; and it is the
-        function `_main_dispatch` calls. (The stale-IR half of this row, 4 over 5, went with the
-        code in issue #643 PR-5.)"""
-        host = vps._as_host_authored("x_runner.f90: boom", "some.producer")
-        self.assertEqual(vps.HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                         vps._exit_code_for_violations([host, "an ordinary violation"]))
-        self.assertEqual(vps.HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                         vps._exit_code_for_violations(["an ordinary violation", host]))
-        self.assertEqual(1, vps._exit_code_for_violations(["an ordinary violation"]))
-        # And the function `_main_dispatch` actually calls is this one — an extraction nothing
-        # called would pin nothing.
-        import inspect
-        self.assertIn("_exit_code_for_violations", inspect.getsource(vps._main_dispatch))
 
 
 class ValidatorExitCodeTests(unittest.TestCase):
@@ -20551,18 +20515,21 @@ class DeviceKernelExecutionGateTests(unittest.TestCase):
             '25,1,1,1,1,1,1,0,"void update_kernel<float>(T1 *)"\n'
         self.assertEqual([], self._gate(sources=sources, csv_text=csv))
 
-    def test_the_absent_code_ranks_below_host_authored(self) -> None:
+    def test_the_absent_code_outranks_an_ordinary_violation(self) -> None:
+        """`_exit_code_for_violations` answers 6 for a list carrying the type, whatever plain
+        violations co-occur, and 1 for plain violations alone; and it is the function
+        `_main_dispatch` calls. (The host-authored half of this row, 5 over 6, went with that
+        code in issue #816 W-6.)"""
         absent = vps.DeviceKernelsAbsentViolation("kernel_trace.csv: none ran")
-        host = vps._as_host_authored("x_runner.cu: boom", "some.producer")
         plain = "an ordinary violation"
         for violations, expected in (
-                ([absent, host], vps.HOST_AUTHORED_ARTIFACT_EXIT_CODE),
-                ([host, absent], vps.HOST_AUTHORED_ARTIFACT_EXIT_CODE),
                 ([plain, absent], vps.DEVICE_KERNELS_ABSENT_EXIT_CODE),
                 ([absent, plain], vps.DEVICE_KERNELS_ABSENT_EXIT_CODE),
                 ([plain], 1)):
             with self.subTest(violations=[type(v).__name__ for v in violations]):
                 self.assertEqual(expected, vps._exit_code_for_violations(violations))
+        import inspect
+        self.assertIn("_exit_code_for_violations", inspect.getsource(vps._main_dispatch))
 
     def test_the_cli_answers_6_in_a_real_subprocess(self) -> None:
         """Through the real CLI at `--stage post_execute`, with the target read from the

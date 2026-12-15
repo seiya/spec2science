@@ -973,28 +973,9 @@ class DecisionTableTest(unittest.TestCase):
         # An absent Fortran structure front end is terminal for the same reason and a different
         # owner: the machine running the gate lacks `tree-sitter` / `tree-sitter-fortran`, so no
         # source the leaf can author makes the three `problem` gates readable again.
-        # A finding whose SUBJECT is a file this repository authors is terminal for the third
-        # version of the same reason (issue #112): re-authoring the leaf's own source cannot
-        # change a verdict about a file the leaf has no write authority over. It dominates a
-        # co-occurring warm one, because the warm one cannot be repaired while the unrepairable
-        # one is still there. (The two lint attribution categories left with lint, issue #769.)
-        for cat in ("host_authored_artifact_violation",):
-            self.assertIn(cat, wc.GATE_FAILURE_TERMINAL, cat)
-            self.assertNotIn(cat, wc.GATE_FAILURE_ROUTING, cat)
-            self.assertIn(cat, wc._GATE_CATEGORY_CANON_ORDER, cat)
-            self.assertEqual(wc.classify_gate_failure([cat]).action, "fail_closed", cat)
-            self.assertEqual(
-                wc.classify_gate_failure(["syntax_error", cat]).action, "fail_closed", cat)
-        # The reason string is the canonical order, so a repair reader keys on a stable value.
-        self.assertEqual(
-            wc.classify_gate_failure(["host_authored_artifact_violation", "syntax_error"]).reason,
-            "gate_syntax_error+host_authored_artifact_violation")
-        # The RELATIVE order of the two terminal categories, which the row above cannot see
-        # because it pairs one with `syntax_error` instead of with the other.
-        self.assertEqual(
-            wc.classify_gate_failure(
-                ["host_authored_artifact_violation", "static_frontend_unavailable"]).reason,
-            "gate_static_frontend_unavailable+host_authored_artifact_violation")
+        # (A finding whose SUBJECT is a file this repository authors was terminal here until
+        # issue #816 W-6: since W-2b the gate's source holds none, and the category left. The two
+        # lint attribution categories left with lint, issue #769.)
         d = wc.classify_gate_failure(["static_frontend_unavailable"])
         self.assertEqual(d.action, "fail_closed")
         d = wc.classify_gate_failure(["post_generate_violation", "static_frontend_unavailable"])
@@ -4109,9 +4090,11 @@ class ConductRoutingTest(unittest.TestCase):
         self.assertNotIn("repair_findings", gen_launches[0])
         self.assertEqual(gen_launches[1].get("repair_findings"), "Error: 'u_l' has no type")
 
-    def test_host_authored_gate_finding_terminalizes_without_a_second_generate_launch(
+    def test_terminal_gate_finding_terminalizes_without_a_second_generate_launch(
             self) -> None:
-        """ISSUE #112's ACCEPTANCE CRITERION, stated as a launch count.
+        """ISSUE #112's ACCEPTANCE CRITERION, stated as a launch count. (Its category was
+        `host_authored_artifact_violation` until issue #816 W-6 deleted it; the row now drives
+        the gate's remaining terminal category, `static_frontend_unavailable`.)
 
         The measured incident (`orch_20260827T105454Z_99f63b7e`) spent FOUR `generate.generate`
         launches on findings that were all in the host-rendered runner, and ended
@@ -4136,7 +4119,7 @@ class ConductRoutingTest(unittest.TestCase):
 
         c.status_fn = status_fn
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "fail_closed", reason="gate_host_authored_artifact_violation")
+            "fail_closed", reason="gate_static_frontend_unavailable")
         status = c.conduct(self._refs(), "generate")
         self.assertNotEqual(status, "pass")
         self.assertEqual([], [cap for s, cap in c.calls if s == "reopen-phase"])
@@ -4152,10 +4135,10 @@ class ConductRoutingTest(unittest.TestCase):
         # The reason the classifier actually produces for this category is the one used above,
         # so the row cannot pass on a hand-picked string the route never emits.
         self.assertEqual(
-            wc.classify_gate_failure(["host_authored_artifact_violation"]).reason,
-            "gate_host_authored_artifact_violation")
+            wc.classify_gate_failure(["static_frontend_unavailable"]).reason,
+            "gate_static_frontend_unavailable")
         self.assertEqual(
-            wc.classify_gate_failure(["host_authored_artifact_violation"]).action, "fail_closed")
+            wc.classify_gate_failure(["static_frontend_unavailable"]).action, "fail_closed")
 
     def test_structural_execute_failure_warm_reopens_generate_cross_phase(self) -> None:
         # B1 end to end (prod): a structural validate.execute failure cross-phase revokes
@@ -20073,28 +20056,24 @@ class DeterministicBuildTest(unittest.TestCase):
         # The post_execute validator answers dedicated exit codes for the two conditions no leaf
         # can repair by re-authoring source. `_execute_inproc` classifies on those codes, so the
         # gate's TEXT never decides. rc 3 is reachable here (the `problem` model gates raise the
-        # front-end error); rc 5 is not reachable from post_execute today — it is wired so the
-        # day a post_execute gate reports one it fails closed rather than arriving warm. rc 5
-        # (issue #112) is a violation whose subject is a file this repository authors.
-        # rc 6 (issue #307) is reachable here and nowhere earlier: the traced run executed none
-        # of the kernels the node defines. rc 4 (a stale certified IR) left the validator in
-        # issue #643 PR-5 and takes the generic category, as any unlisted code does.
+        # front-end error). rc 6 (issue #307) is reachable here and nowhere earlier: the traced
+        # run executed none of the kernels the node defines. rc 4 (a stale certified IR) left the
+        # validator in issue #643 PR-5, and rc 5 (a host-authored file) in issue #816 W-6; both
+        # take the generic category, as any unlisted code does.
         import tempfile
         from tools.validate_pipeline_semantics import (
             DEVICE_KERNELS_ABSENT_EXIT_CODE,
             SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
-            HOST_AUTHORED_ARTIFACT_EXIT_CODE,
         )
-        with tempfile.TemporaryDirectory() as td:
-            _out, meta = self._b1_execute(
-                Path(td), self._B1_IR_MINIMAL,
-                gate_result=(4, "pipeline semantic validation: FAIL\n- boom"))
-        self.assertEqual(meta["failure_category"], "post_execute_violation")
-        self.assertIn(meta["failure_category"], wc.VALIDATE_EXECUTE_FAILURE_ROUTING)
+        for rc in (4, 5):
+            with tempfile.TemporaryDirectory() as td:
+                _out, meta = self._b1_execute(
+                    Path(td), self._B1_IR_MINIMAL,
+                    gate_result=(rc, "pipeline semantic validation: FAIL\n- boom"))
+            self.assertEqual(meta["failure_category"], "post_execute_violation", rc)
+            self.assertIn(meta["failure_category"], wc.VALIDATE_EXECUTE_FAILURE_ROUTING)
         for rc, expected in ((SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
                               "static_frontend_unavailable"),
-                             (HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                              "host_authored_artifact_violation"),
                              (DEVICE_KERNELS_ABSENT_EXIT_CODE, "device_kernels_absent")):
             with tempfile.TemporaryDirectory() as td:
                 out, meta = self._b1_execute(
@@ -20553,47 +20532,6 @@ class DeterministicBuildTest(unittest.TestCase):
                 out = c._execute_inproc(refs, "child-1")
             self.assertEqual(out["returncode"], 0)
             self.assertFalse((repo / refs.run_node_dir() / "trial_meta.json").exists())
-
-
-class GateRoutingTerminalCategoryTests(unittest.TestCase):
-    """The gate's host-attribution verdict, pinned in the code that answers it.
-
-    This class was `GateRoutingIsStatedToTheLeafTests` and coupled that verdict to the SENTENCE
-    a leaf reads. Issue #112 changed what a `Generate.gate` finding does to a run, the same
-    sentence was stated in five places, and three were left false across two review rounds —
-    the threshold at which discipline has already lost. The audience decided which site was
-    checked: `skills/workflow-generate-generate/SKILL.md`, because it was delivered INTO the
-    leaf's launch prompt while none of the documents reached a leaf at all.
-
-    Z4 (issue #171) deleted that SKILL with the agentic leaf, and the coupling has no target.
-    The honest accounting, because "the rule now reaches nobody" is the defect this repository
-    names (`spec2science-enforcement-change` surface 12) and has to be ruled out rather than assumed:
-
-      * the statement was ALREADY dead for production. Every in-tree node's `generate.generate`
-        has run pure since issue #169, and a pure leaf reads no SKILL — so no live leaf had
-        received this sentence for some time before Z4;
-      * and it is not needed by the leaf that replaced it. The rule says what the gate's verdict
-        DOES: a leaf-attributed finding comes back as a repair turn, a host-attributed one
-        terminalizes. A pure leaf does not run the gate and cannot act on either branch — when
-        the first happens it is re-launched with the findings inlined, and when the second
-        happens it is not re-launched at all. There is no decision the sentence informs.
-
-    What remains is the CODE half, which was always the authority ("the rule is defined in the
-    CODE; this file is checked against it, never the reverse"), and it is what this class keeps.
-    The host-side verdict it pinned was the lint attribution's `host_rendered_lint_findings`
-    until issue #769 deleted static lint from the gate; the surviving host-attribution verdict
-    is the static checker's `host_authored_artifact_violation`.
-    """
-
-    #: The gate's host-side verdict (the static checker's, since issue #769).
-    _HOST_CATEGORY = "host_authored_artifact_violation"
-
-    def test_the_category_this_row_couples_on_is_the_one_the_code_answers(self) -> None:
-        """The rule is defined in the CODE; this file is checked against it, never the reverse."""
-        self.assertIn(self._HOST_CATEGORY, wc.GATE_FAILURE_TERMINAL)
-        self.assertNotIn(self._HOST_CATEGORY, wc.GATE_FAILURE_ROUTING)
-        self.assertEqual(
-            "fail_closed", wc.classify_gate_failure([self._HOST_CATEGORY]).action)
 
 
 class ConductorLibraryImportTest(unittest.TestCase):
@@ -21997,93 +21935,31 @@ class DeterministicStaticTest(unittest.TestCase):
                              payload)
 
     def test_gate_static_check_routes_a_retired_exit_code_as_an_ordinary_violation(self) -> None:
-        # Exit code 4 (a stale certified IR) left the validator in issue #643 PR-5, and with it
-        # this function's arm: a 4 is now an unlisted non-zero code, which takes the generic
-        # category and its warm route, as any other code without an arm does.
+        # Exit code 4 (a stale certified IR) left the validator in issue #643 PR-5, and 5 (a
+        # host-authored file) in issue #816 W-6, and with each this function's arm: either is now
+        # an unlisted non-zero code, which takes the generic category and its warm route, as any
+        # other code without an arm does.
         import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
+        for rc in (4, 5):
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                refs = self._refs()
+                self._seed(repo, refs)
+                c = self._conductor(repo)
 
-            def run(cmd, **kwargs):
-                script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_pipeline_semantics.py"):
-                    return wc.subprocess.CompletedProcess(
-                        cmd, 4, "pipeline semantic validation: FAIL\n- x_model.f90: boom", "")
-                raise AssertionError(f"unexpected subprocess: {cmd}")
+                def run(cmd, _rc=rc, **kwargs):
+                    script = next((x for x in cmd if x.endswith(".py")), "")
+                    if script.endswith("validate_pipeline_semantics.py"):
+                        return wc.subprocess.CompletedProcess(
+                            cmd, _rc, "pipeline semantic validation: FAIL\n- x_model.f90: boom",
+                            "")
+                    raise AssertionError(f"unexpected subprocess: {cmd}")
 
-            with self._patch_run(run):
-                out = c._gate_static_check(refs, "child-1")
-        self.assertEqual(out["status"], "fail")
-        self.assertEqual(out["failure_category"], "post_generate_violation")
-        self.assertEqual("retry", wc.classify_gate_failure([out["failure_category"]]).action)
-
-    def test_gate_static_check_maps_the_host_authored_exit_code_to_a_terminal_category(
-            self) -> None:
-        """A post_generate violation about a file this repository authors is TERMINAL (#112).
-
-        The channel is the validator's exit code, imported from the module that sets it — never
-        the literal 5, and never the output text (the marker below is in the text on purpose, so
-        a mapping that regressed to scanning would still pass this row; the forgery rows are what
-        catch that)."""
-        import tempfile
-        from tools.validate_pipeline_semantics import (
-            HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-            HOST_AUTHORED_ARTIFACT_MARKER,
-        )
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-
-            def run(cmd, **kwargs):
-                script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_pipeline_semantics.py"):
-                    return wc.subprocess.CompletedProcess(
-                        cmd, HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                        "pipeline semantic validation: FAIL\n"
-                        f"- x_runner.f90: forbidden runner output write detected — "
-                        f"{HOST_AUTHORED_ARTIFACT_MARKER} this file is authored by THIS "
-                        "REPOSITORY", "")
-                raise AssertionError(f"unexpected subprocess: {cmd}")
-
-            with self._patch_run(run):
-                out = c._gate_static_check(refs, "child-1")
-        self.assertEqual(out["status"], "fail")
-        self.assertEqual(out["failure_category"], "host_authored_artifact_violation")
-        self.assertEqual("fail_closed",
-                         wc.classify_gate_failure([out["failure_category"]]).action)
-
-    def test_no_gate_output_text_can_forge_the_host_authored_classification(self) -> None:
-        """The marker in a LEAF-CHOSEN path must not terminalize an ordinary content failure.
-
-        The twin of the front-end marker's forgery row above, and the reason is identical: a
-        violation interpolates a path the leaf wrote, so a model source named after the marker would let a
-        leaf convert its own warm-repairable finding into a dead run. rc 1 is the whole answer."""
-        import tempfile
-        from tools.validate_pipeline_semantics import HOST_AUTHORED_ARTIFACT_MARKER
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-            forged = ("pipeline semantic validation: FAIL\n"
-                      f"- src/{HOST_AUTHORED_ARTIFACT_MARKER}_model.f90: literal metric value\n")
-            def run(cmd, **kwargs):
-                script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_pipeline_semantics.py"):
-                    # rc 1: an ORDINARY violation run. The marker is in the text and decides
-                    # nothing.
-                    return wc.subprocess.CompletedProcess(cmd, 1, forged, "")
-                raise AssertionError(f"unexpected subprocess: {cmd}")
-
-            with self._patch_run(run):
-                out = c._gate_static_check(refs, "child-1")
-        self.assertEqual(out["failure_category"], "post_generate_violation")
-        self.assertEqual("retry", wc.classify_gate_failure([out["failure_category"]]).action)
+                with self._patch_run(run):
+                    out = c._gate_static_check(refs, "child-1")
+            self.assertEqual(out["status"], "fail", rc)
+            self.assertEqual(out["failure_category"], "post_generate_violation", rc)
+            self.assertEqual("retry", wc.classify_gate_failure([out["failure_category"]]).action)
 
 class DeterministicGateTest(unittest.TestCase):
     """generate.gate unions the syntax / static checkers into ONE gate_meta.json
@@ -23165,7 +23041,6 @@ class G3JudgeGateSubstepTest(unittest.TestCase):
         from tools.validate_pipeline_semantics import (
             DEVICE_KERNELS_ABSENT_EXIT_CODE,
             SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
-            HOST_AUTHORED_ARTIFACT_EXIT_CODE,
         )
         unknown_bullet = ("pipeline semantic validation: FAIL\n"
                           "- workspace/runs/n/perf.json: review_method must be "
@@ -23174,8 +23049,6 @@ class G3JudgeGateSubstepTest(unittest.TestCase):
             ["workspace/runs/n/perf.json: review_method must be llm_semantic_review"]), "unknown")
         for rc, expected in ((SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
                               "static_frontend_unavailable"),
-                             (HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                              "host_authored_artifact_violation"),
                              (DEVICE_KERNELS_ABSENT_EXIT_CODE, "device_kernels_absent")):
             with tempfile.TemporaryDirectory() as td:
                 repo, refs = Path(td), self._refs()

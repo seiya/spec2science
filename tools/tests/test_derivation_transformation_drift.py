@@ -684,7 +684,11 @@ def interface_tuple() -> dict[str, str]:
 
 
 PINNED_INTERFACE: dict[str, str] = {
-    "interface-1": "b648a864f3a09301d811965e6490f8a0b78a7d4e63dfeae17c7e47c4576bb2de",
+    # interface-1 re-pinned in place by issue #816 (W-6): `tools/interface_contract.py` loses
+    # `CONTRACT_SECTIONS`, a constant nothing read; what Compile composes is the same. The
+    # digest at 7ddcd41b:
+    "interface-1@7ddcd41b": "b648a864f3a09301d811965e6490f8a0b78a7d4e63dfeae17c7e47c4576bb2de",
+    "interface-1": "0bae65981cbb4d75a0458d24c781ad32413f5176d6ec8ab75e440b34d404435f",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {
@@ -2972,7 +2976,12 @@ PINNED_EXECUTE: dict[str, str] = {
     # Validate.execute or verdict output depends (readiness and the run's record read it); what
     # a run produces is the same. The digest at 665191a2:
     "execute-29@665191a2": "4ad12683dc95cb2a9c01d93d9e37055344c00945a69774feadaddbafd5266f33",
-    "execute-29": "1cebdc63a7add7ef12011ff5d678de598aeed18cb9a7f16403d1bd9128673bde",
+    # execute-29 re-pinned in place by issue #816 (W-6): `_execute_inproc` drops the arm for
+    # the validator's exit code 5, which `--stage post_execute` never answered (only
+    # `--stage post_build` did, and the code is deleted); what a run produces is the same. The
+    # digest at 7ddcd41b:
+    "execute-29@7ddcd41b": "1cebdc63a7add7ef12011ff5d678de598aeed18cb9a7f16403d1bd9128673bde",
+    "execute-29": "cb47ad13c4255a860dc42d1bb9e95178be7fc239e05131205a6fe678456ca008",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
