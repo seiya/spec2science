@@ -2381,6 +2381,12 @@ class TestedFindingContractTests(unittest.TestCase):
             (finding("review_a", "review_c", 2), {}), (finding("review_b", "review_c_r2", 3), {})])
         self.assertEqual([f["test"]["case"]["case_id"] for f, _ in rebased],
                          ["review_c_r3", "review_c_r2"])
+        # The same for a test id (round 3 V3): `review_o` clashes and this run also adds its
+        # own `review_o_r2`, so the clashing test takes `review_o_r3`.
+        rebased = wc.Conductor._rebase_review_tests(revision, [
+            (finding("review_o", "review_e", 4), {}), (finding("review_o_r2", "review_f", 5), {})])
+        self.assertEqual([f["test"]["test"]["test_id"] for f, _ in rebased],
+                         ["review_o_r3", "review_o_r2"])
 
     def test_a_proposal_adds_its_own_test_and_nothing_else(self) -> None:
         """Review round 2 (U6): static judges the merged contract and cannot tell a proposal's
