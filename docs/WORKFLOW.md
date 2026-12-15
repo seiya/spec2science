@@ -1,6 +1,6 @@
 # Overall workflow: Spec -> Compile -> TestContract -> Generate -> SourceReview -> Build -> Validate
 
-The ultimate goal of the `workflow` is to generate executable code (`model` + `runner`) from the natural-language `Controlled Spec`, and to confirm via the execution result that it satisfies the behavior required by `tests`. For this goal, this workflow consists of 5 phases, and each phase, as an **observable primary producer**, produces exactly one kind of primary artifact.
+The ultimate goal of the `workflow` is to generate executable code (`model` + `runner`) from the natural-language `Controlled Spec`, and to confirm via the execution result that it satisfies the behavior required by `tests`. For this goal, this workflow consists of the manual `Spec` and six phases after it, and each phase, as an **observable primary producer**, produces exactly one kind of primary artifact.
 
 The contract body of the workflow is split and placed under `docs/workflow/`. This file is its entry point. For terms, refer to `GLOSSARY.md`.
 
@@ -11,7 +11,8 @@ The contract body of the workflow is split and placed under `docs/workflow/`. Th
 | 0 | Spec | manual writing of the natural-language specification | `controlled_spec.md` / `tests.md` / `deps.yaml` |
 | 1-a | Compile | specification → interface (deterministic) | `interface.yaml` |
 | 1-b | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
-| 2 | Generate | Controlled Spec + interface → source code (the IR and `tests.md` on an `infrastructure` node only) | `source/<source_id>/` |
+| 2-a | Generate | Controlled Spec + interface → source code (the IR and `tests.md` on an `infrastructure` node only) | `source/<source_id>/` |
+| 2-b | SourceReview | source → review verdict against `controlled_spec.md` and `tests.md` | `review/<review_id>/source_review.json` |
 | 3 | Build | source → binary (deterministic) | `binary/<binary_id>/bin/` |
 | 4 | Validate | execution + pass/fail judgment | `verdict.json` / `aggregate_verdict.json` |
 

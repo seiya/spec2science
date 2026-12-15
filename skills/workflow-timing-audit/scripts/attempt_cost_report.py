@@ -36,7 +36,9 @@ is a first launch too, and the part's rows are a substep of their own in the tab
 A row's part is the `pure_part` its launch request (`launches/<agent_run_id>.request.json`)
 carries; the conductor stamps it on every launch of a part, warm repair turns included. A row with
 no readable request, or none carrying it, is the substep's own. Across the issue #526 boundary the
-`compile.generate` figure changes meaning (the whole IR before, the core after).
+`compile.generate` figure changes meaning (the whole IR before, the core after). `compile.generate`
+is the IR producer as records written before issue #816 W-1 name it (`test_contract.generate`
+since, when the pure parts were already gone with issue #534 PR-J4-b).
 
 CAUSE: a retry is attributed to the most recent non-`pass` substep row of the same node in the
 same segment that precedes it -- the proximate failure that sent the run back, not necessarily

@@ -293,7 +293,7 @@ _FULL_CAPTURE_LIMIT: int = 50_000_000
 
 
 def child_agent_role(step: str) -> str:
-    """The agent_role of the leaf child for a phase: build => step, else substep.
+    """The agent_role of the leaf child for a phase: compile and build => step, else substep.
 
     Read from `STEP_REQUIRED_CHILD_AGENT`, the runtime's table, rather than restated as
     `"step" if step == "build" else "substep"`: those would be two definitions of one fact.
