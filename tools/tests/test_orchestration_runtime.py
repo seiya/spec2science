@@ -25390,6 +25390,43 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertEqual(resolution.pending, [])
         self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
 
+    def test_the_walk_reads_a_revision_s_base_and_follows_every_carry_hop(self) -> None:
+        """Stage D-2 round 1 F2: the target's evidence is over the revision R1 alone (its run
+        names R1's hash). (a) A revision R2 published over a base B1 that carried from R1: a
+        revision does not copy `carried_from`, so the walk reads it off the base its chain
+        ends at, not off R2. (b) A base B3 carried from B2, which carried from R1: the walk
+        follows every hop, not the first alone. Either way the target is pending."""
+        b = self._seed_b()
+        r1 = self._revision(b)
+        run = (self.repo / b["pipeline_ref"] / "runs" / "run_20260101_001" / b["safe"]
+               / "verdict.json")
+        run.write_text(json.dumps({**json.loads(run.read_text()), "ir_hash": "sha256:" + "e" * 64}))
+        node_dir = b["ir_ref"].rsplit("/", 1)[0]
+
+        def contract(ir_id: str, **fields: str) -> str:
+            ref = f"{node_dir}/{ir_id}"
+            (self.repo / ref).mkdir(parents=True)
+            (self.repo / ref / "ir_meta.json").write_text(json.dumps({
+                "ir_id": ir_id, "derivation_key": "sha256:" + "d" * 64,
+                "verification_status": "pass", "output_hash": f"sha256:{ir_id[-1] * 64}",
+                **fields}))
+            return ref
+
+        b1 = contract("base_1", carried_from=r1)
+        r2 = contract("revision_2", revision_of="base_1")
+        b2 = contract("base_2", carried_from=r1)
+        b3 = contract("base_3", carried_from=b2)
+        for name, ref, walk in (("a revision over a carrying base", r2, [b1, r1, b["ir_ref"]]),
+                                ("two carry hops", b3, [b2, r1, b["ir_ref"]])):
+            with self.subTest(name):
+                self.assertEqual([r for r, _ in ort.evidence_predecessors(self.repo, ref)],
+                                 walk)
+                resolution = self._resolution(ir_hash="sha256:" + "f" * 64, ir_ref=ref)
+                self.assertEqual([p["target_id"] for p in resolution.pending],
+                                 [self.b.target_id])
+                self.assertNotIn(self.b.target_id,
+                                 [a["target_id"] for a in resolution.absent])
+
     def test_no_chain_or_no_evidence_over_it_stays_absent(self) -> None:
         b = self._seed_b()
         for name, ref in (("a base", None),
