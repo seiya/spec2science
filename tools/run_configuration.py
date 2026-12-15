@@ -520,7 +520,6 @@ def continuation_payload(ir2: dict[str, Any], base: str, payload: dict[str, Any]
     scratch directory) takes the case file it writes."""
     from tools.primary_evidence import (
         CASE_INPUTS_DIRNAME,
-        CASES_ARGUMENT_BASENAME,
         RESTART_DIRNAME,
         STEP_CAPTURE,
         PrimaryEvidenceError,

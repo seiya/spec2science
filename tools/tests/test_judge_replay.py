@@ -862,7 +862,7 @@ class SourceRefusalTests(unittest.TestCase):
                                      pure_context=context))
         # Still refused: a required key missing, an unknown key, or a carried key on a pair
         # whose conductor never adds one.
-        some_required = sorted(required)[0]
+        some_required = min(required)
         for name, request in (
                 ("missing", {"step": "test_contract", "substep": "verify",
                              "pure_context": {k: v for k, v in context.items()
