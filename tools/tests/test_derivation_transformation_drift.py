@@ -2981,7 +2981,19 @@ PINNED_EXECUTE: dict[str, str] = {
     # `--stage post_build` did, and the code is deleted); what a run produces is the same. The
     # digest at 7ddcd41b:
     "execute-29@7ddcd41b": "1cebdc63a7add7ef12011ff5d678de598aeed18cb9a7f16403d1bd9128673bde",
-    "execute-29": "cb47ad13c4255a860dc42d1bb9e95178be7fc239e05131205a6fe678456ca008",
+    "execute-29@076d3fe9": "cb47ad13c4255a860dc42d1bb9e95178be7fc239e05131205a6fe678456ca008",
+    # execute-29 re-pinned in place by issue #816 (stage D-1): a run that did not exit 0 records
+    # `trial_meta.json` with `runtime_error` and the host's notice of the case it ended in
+    # (`_runtime_error_notice`), where it recorded none. A run that exits 0 is executed and
+    # recorded as before, so what a passing run certifies is the same; a failed run certifies
+    # nothing and no key selects it. The digest at 076d3fe9 is kept above. Re-pinned again in
+    # round 2 of its review, on the same ground (only a failed run's notice changes): the
+    # notice drops the run's standard error, and a run refused for an entry of its directory is
+    # not read for the case it ended in, and the case a run ended in is the first whose final
+    # record does not read (an incomplete netcdf case file is not finished). Re-pinned in round
+    # 3: every run record also names its orchestration (`trial_meta.json#orchestration_id`, read
+    # by the C2 count alone); what a run executes, captures and judges is unchanged.
+    "execute-29": "50fed2267d10013b69d7edf2fdc2ef94cec64b90a64a5b9ac3d444ec1083d0f5",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

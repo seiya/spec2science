@@ -58,12 +58,18 @@
 # 7 attempts against a `MAX_ATTEMPTS_PER_PHASE` of 3. Crossing that cap does not cost one more
 # attempt — it fails the phase and re-runs the node. So the cheapest setting per attempt is not
 # the cheapest expected bill, and the leaves that write are the LAST to economise on any model.
-# That is why the one economy below is a model tier on a single leaf, not a lower effort on the
-# expensive ones.
+# That is why no leaf below economises by a lower effort on the expensive ones.
 #
-# `test_contract.verify` is where it goes: the smallest leaf, re-run in 3 of 93 nodes, reading an IR
-# the deterministic `test_contract.static` gate has already proved clean — and an `infrastructure`
-# node's `generate.generate` producer reads that same IR afterwards (as the harness reviewer does).
+# `test_contract.verify` used to be the one economy, a lower model tier (`sonnet`), on the
+# reasoning that it is the smallest leaf, re-ran in 3 of 93 nodes and reads an IR the
+# deterministic `test_contract.static` gate has already proved clean. The operator's decision
+# in issue #816 (stage D, Q1: https://github.com/seiya/spec2science/issues/816#issuecomment-7725199778)
+# withdrew it — it put the test reviewer on the tier of the other leaves (`opus` / gpt-6.2-sol
+# in that decision) — on the M-R measurement of issue #754
+# (https://github.com/seiya/spec2science/issues/754#issuecomment-7362256484):
+# the test reviewer on `sonnet` missed two findings that gpt-6.2-sol named, and a finding missed
+# there is a wrong test that every later leaf builds on. It now runs on `opus` like every other
+# leaf.
 #
 # Raising `generate.generate` above `medium` is the obvious next question and is deliberately
 # left open. Each notch costs on every attempt, so it only pays if it lifts the first-try rate,
@@ -122,13 +128,13 @@ phases:
         max_wrapper_calls: 30      # wrapper calls per lineage (its cold launch + resumes)
         lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
       # The IR reviewer. Semantic cross-reference (V1/V3/V5) over a deterministically-clean IR
-      # seeded in its tree, written as one verdict document, `verdict.json`. The cheapest leaf
-      # to be wrong in: 3 of 93 nodes re-ran it, and an `infrastructure` node's
-      # `generate.generate` producer reads the same IR afterwards. The only leaf this file economises, and it does so by model tier —
-      # effort stays at the generation default here as everywhere else.
+      # seeded in its tree, written as one verdict document, `verdict.json`. On `opus`, the tier
+      # of every other leaf (issue #816 stage D, Q1): on `sonnet` it missed two findings
+      # gpt-6.2-sol named in issue #754's M-R measurement, and every later leaf builds on the
+      # tests it lets through.
       verify:
         provider: claude_cli
-        model: sonnet
+        model: opus
         effort: medium
         lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
       # The dispute decider (issue #816 W-4b): launched from inside `generate.generate` when

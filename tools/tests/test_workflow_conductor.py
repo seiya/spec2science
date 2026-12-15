@@ -812,8 +812,8 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
     def test_read_repair_findings_reads_execute_trial_meta_excerpt(self) -> None:
         # B1: a structural validate.execute failure keeps its excerpt in the failed RUN's
         # trial_meta.json. Matched on the category suffix — the reasons that merely share the
-        # `validate_execute_` prefix (the cold restart, the per-test predicate classes) must NOT
-        # pick it up, since their repairs are cold / not a Generate repair at all.
+        # `validate_execute_` prefix (the C2 backstop's `validate_execute_fail_ir`, the per-test
+        # predicate classes) must NOT pick it up: none of them is a repair told an excerpt here.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
@@ -835,8 +835,8 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
             # A failed test (`physics_fail`, `structural_violation`) carries none here: its run's
             # record carries it, read at Generate's turn (`_repair_demand`, issue #816 W-4a).
             # Neither does the `_ir`-suffixed variant — the IR-rooted one Generate cannot fix —
-            # nor the cold restart.
-            for reason in ("validate_execute_fail", "validate_execute_physics_fail",
+            # nor the C2 backstop's.
+            for reason in ("validate_execute_fail_ir", "validate_execute_physics_fail",
                            "validate_execute_structural_violation",
                            "validate_execute_structural_violation_ir"):
                 self.assertIsNone(c._read_repair_findings(refs, reason, "validate"), reason)
@@ -1940,7 +1940,7 @@ class RepairDemandTest(unittest.TestCase):
         self.c._phase_derivation = (  # type: ignore[method-assign]
             lambda refs, phase: {"derivation_inputs": dict(self.review_inputs)})
         self.refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
-                                spec_path="spec/component/spec_x", ir_id="ir_20260101_001",
+                                spec_path="spec/component/spec_x", ir_id="x_20260101_001",
                                 pipeline_id=self.PIPE, source_id="src_20260101_001")
         self.cert = {"certified": True, "output_hash": self.S,
                      "pipeline_ref": self.refs.pipeline_ref, "source_id": "src_20260101_001"}
@@ -2513,6 +2513,86 @@ class FailedTestNoticeTest(unittest.TestCase):
                     self.assertGreater(len(lines), wc._EXECUTE_EXCERPT_MAX_LINES)
                 else:  # room for some of each case's inputs
                     self.assertIn('{"field": [50000.0, ', notice)
+
+
+class RuntimeErrorNoticeTests(unittest.TestCase):
+    """`_runtime_error_notice` (issue #816 stage D-1, C4 row 4.6): what the repair of a run that
+    did not exit 0 is told, and that it discloses no more of the contract than a failed test's
+    notice — here, nothing of a test or a predicate."""
+
+    #: Each predicate's threshold, `expr` and `bind` are spelled so that no case field holds
+    #: them.
+    IR: ClassVar[dict] = {
+        "case": {"test_case_set": [
+            {"case_id": "a", "inputs": {"n": 3}, "initial_state": {"h": "1 + x"},
+             "derived": {"ia": "inputs.n"}},
+            {"case_id": "b", "inputs": {"n": 4}}]},
+        "io_contract": {
+            "tests": [{"test_id": "t_conservation", "clause": "spec §3"}],
+            "predicates": [{"test_id": "t_conservation", "quantity": "mass_drift",
+                            "expr": "abs(total_mass - m0)", "op": "le", "value": 7.25e-11,
+                            "bind": {"total_mass": "sum(final.h)"}}]}}
+
+    @classmethod
+    def _leaked(cls, notice: str) -> list[str]:
+        """What of the contract's tests and predicates `notice` shows."""
+        io = cls.IR["io_contract"]
+        shown = [t["test_id"] for t in io["tests"] if t["test_id"] in notice]
+        for p in io["predicates"]:
+            shown += [v for v in (p["quantity"], p["expr"], json.dumps(p["value"]),
+                                  *p["bind"].values()) if v in notice]
+        return shown
+
+    def test_the_case_the_run_ended_in_and_its_exit(self) -> None:
+        notice = wc._runtime_error_notice(self.IR, "a", return_code=-11, error=None)
+        self.assertEqual(notice.splitlines(), [
+            ("[execute fail: runtime_error] the run ended before any predicate could be "
+             "evaluated."),
+            ('  it ended in case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; '
+             'derived {"ia": "inputs.n"}'),
+            "  exit status -11 (signal SIGSEGV)"])
+        # The library's reason replaces the exit status, and a run whose every case wrote its
+        # final record names none.
+        self.assertEqual(wc._runtime_error_notice(
+            self.IR, None, return_code=None,
+            error="timeout: exceeded 3600 sec").splitlines()[1:], [
+                "  every case the run was given wrote its final record before it ended",
+                "  timeout: exceeded 3600 sec"])
+
+    def test_it_discloses_no_test_and_no_predicate_and_the_control_does(self) -> None:
+        """The disclosure check, and its negative control: the same check over the failed-test
+        notice of the same contract finds the predicate it shows, threshold included — so a
+        threshold leaked into the runtime notice would be found."""
+        notice = wc._runtime_error_notice(self.IR, "a", return_code=3, error=None)
+        self.assertEqual(self._leaked(notice), [])
+        self.assertNotIn("case b", notice)
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            {"test_id": "t_conservation", "status": "fail", "basis": {"predicates": [
+                {"quantity": "mass_drift", "expr": "abs(total_mass - m0)", "op": "le",
+                 "satisfied": False, "evaluated": [{"case": "a", "value": 1e-3,
+                                                    "satisfied": False}]}]}}]}
+        control = self._leaked(wc._failed_test_notice(self.IR, doc))
+        self.assertIn(json.dumps(7.25e-11), control)
+        self.assertIn("t_conservation", control)
+
+    def test_it_is_bounded_whatever_the_case_holds(self) -> None:
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"field": [0.5] * 50000},
+                                          "initial_state": {"h": "x" * 9000},
+                                          "restart": {"step": 2, "pad": "y" * 9000},
+                                          "derived": {"d": "z" * 9000}}]}}
+        notice = wc._runtime_error_notice(ir, "a", return_code=2, error=None)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        self.assertTrue(notice.endswith("\n  exit status 2"), notice)
+        # A long reason of the library's (a refused entry's full path) is cut to what the
+        # case leaves: the case line comes first and stays whole.
+        reason = "run_dir_entry_refused: /" + "deep/" * 2000 + "link is neither ..."
+        notice = wc._runtime_error_notice(ir, "a", return_code=None, error=reason)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        case_line = notice.splitlines()[1]
+        self.assertTrue(case_line.startswith("  it ended in case a: inputs "), case_line)
+        self.assertTrue(case_line.endswith("characters]"), case_line)
+        self.assertIn("\n  run_dir_entry_refused: /deep/", notice)
+        self.assertTrue(notice.endswith(f" [cut, {len(reason)} characters]"), notice[-80:])
 
 
 class SeedRepairsFromRevocationsTest(unittest.TestCase):
@@ -4949,8 +5029,17 @@ class DevPhaseRollbackTest(unittest.TestCase):
         c = self._conductor("dev")
         c.status_fn = lambda phase, substep, n: (
             "fail" if (phase == "validate" and substep == "execute") else "pass")
-        # use the real classify_failure (no verdict.json -> retry generate)
-        status = c.conduct(self._refs(), "validate")
+        # use the real classify_failure (no verdict.json, a `runtime_error` trial_meta -> retry
+        # generate)
+        read_json = wc._read_json
+
+        def _trial(path):
+            if Path(path).name == "trial_meta.json":
+                return {"status": "fail", "failure_category": "runtime_error"}
+            return read_json(path)
+
+        with mock.patch.object(wc, "_read_json", side_effect=_trial):
+            status = c.conduct(self._refs(), "validate")
         self.assertEqual(status, "fail_closed")
         self.assertEqual(self._last_set_status(c)["--reason-code"], "dev_phase_rollback")
         # The rollback still fail_closes, but it REVOKES the target first (issue
@@ -5885,7 +5974,7 @@ class TransportFailureTest(unittest.TestCase):
                 c.status_fn = lambda phase, substep, n, status=status: (
                     status if (phase == "validate" and substep == "execute") else "pass")
                 c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-                    "escalate", reason="validate_execute_fail")
+                    "escalate", reason="validate_execute_runtime_error")
                 oc = c.run_phase(self._refs(), "validate")
                 launched = [cap["--request-json"].get("substep") for s, cap in c.calls
                             if s == "record-launch"
@@ -5897,7 +5986,7 @@ class TransportFailureTest(unittest.TestCase):
                     self.assertEqual(launched, ["execute"])
                     self.assertEqual(len(oc.substep_arids), 1)
                     self.assertEqual((oc.status, oc.decision.action, oc.decision.reason),
-                                     ("fail", "escalate", "validate_execute_fail"))
+                                     ("fail", "escalate", "validate_execute_runtime_error"))
 
     def test_pass_path_unchanged(self) -> None:
         c = self._conductor()
@@ -19097,14 +19186,20 @@ class DeterministicBuildTest(unittest.TestCase):
         """A run or a quality-check re-run the build-runtime library stopped at its time bound
         is reported with that reason. The re-run's line is in `trial_meta.json#failure_excerpt`,
         which is what a warm Generate repair reads: without it a re-run that timed out reads as a
-        verdict mismatch against the serial reference (R3 of issue #644). The run's reaches the
-        operator's log only: that branch writes no trial_meta."""
+        verdict mismatch against the serial reference (R3 of issue #644). The run's is the last
+        line of its `runtime_error` notice, in the same field (`_runtime_error_notice`): without
+        it the repair would read "exit status None"."""
         from tools.tests.target_fixtures import profile_with
         target = profile_with(parallel={"backend": "none"})
-        result = self._drive_traced_execute(target, run_error="timeout: exceeded 3600 sec")[0]
+        result, _, node_dir, *_ = self._drive_traced_execute(
+            target, run_error="timeout: exceeded 3600 sec")
         self.assertEqual(result.returncode, 0)
         self.assertIn("[run_program failed: runtime_error] (timeout: exceeded 3600 sec)",
                       result.stderr)
+        trial = json.loads((node_dir / "trial_meta.json").read_text("utf-8"))
+        self.assertEqual(trial["failure_category"], "runtime_error")
+        self.assertEqual(trial["failure_excerpt"].splitlines()[-1],
+                         "  timeout: exceeded 3600 sec")
         result, calls, node_dir, *_ = self._drive_traced_execute(
             target, qc_error="timeout: exceeded 1800 sec")
         self.assertEqual(result.returncode, 0)
@@ -19294,7 +19389,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_execute_failure_routes_to_generate(self) -> None:
         # An execute-substep failure (no verdict.json) is a runner code
-        # defect -> retry Generate (restart), not escalate/fail_closed.
+        # defect -> retry Generate (a warm repair), not escalate/fail_closed.
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
@@ -19303,11 +19398,12 @@ class DeterministicBuildTest(unittest.TestCase):
             refs = self._refs()
             # execute is the failed substep (index 0): outcomes == [execute(fail)].
             # No verdict.json under the run node dir -> runner code defect.
+            self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error")
             ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
             decision = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual(decision.action, "retry")
             self.assertEqual(decision.target_phase, "generate")
-            self.assertEqual(decision.repair_strategy, "restart")
+            self.assertEqual(decision.repair_strategy, "reuse")
 
     def test_classify_failure_raises_on_a_failed_gate_substep(self) -> None:
         # Issue #643 PR-5: run_phase's skip-write branch classifies a failed post_judge from
@@ -19609,39 +19705,107 @@ class DeterministicBuildTest(unittest.TestCase):
                              "validate_execute_physics_fail")
 
     def test_recurring_execute_failure_escalates_to_compile(self) -> None:
-        # C2 backstop: a first execute failure (no verdict.json) routes to Generate
-        # restart; a second consecutive one on the same node escalates to a TestContract
-        # reopen (the IR is the likely wrong side once a Generate restart did not fix it).
+        # C2 backstop: a first execute failure (no verdict.json) routes to a Generate
+        # repair; a second consecutive one on the same node and test contract escalates to a
+        # TestContract reopen (the IR is the likely wrong side once a Generate repair did not
+        # fix it). The count is read from the run records, so each classification is of a run
+        # of its own, and a NEW conductor of the same orchestration (a dev `--resume`) counts
+        # as the first did.
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            c = _TargetedConductor(repo_root=repo, orchestration_id="o",
-                             orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
-            refs = self._refs()
-            # execute is the failed substep (index 0): [execute(fail)].
-            ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
-            first = c.classify_failure(refs, "validate", ex_fail)
+
+            def classify(run: int, ir_id: str, orchestration: str = "o") -> wc.RouteDecision:
+                refs = self._run_refs(run)
+                refs.ir_id = ir_id
+                # The same contract bytes throughout: a reopen's author may republish them.
+                self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error",
+                                      contract="sha256:c", orchestration_id=orchestration)
+                c = _TargetedConductor(repo_root=repo, orchestration_id=orchestration,
+                                       orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                       env={})
+                # execute is the failed substep (index 0): [execute(fail)].
+                return c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
+
+            first = classify(1, "x_20260101_001")
             self.assertEqual((first.action, first.target_phase), ("retry", "generate"))
-            second = c.classify_failure(refs, "validate", ex_fail)
+            second = classify(2, "x_20260101_001")
             self.assertEqual((second.action, second.target_phase), ("reopen", "test_contract"))
             self.assertEqual(second.reason, "validate_execute_fail_ir")
-            # After escalating to TestContract the counter resets: the TestContract reopen
-            # regenerates the IR, so the next execute failure (fresh artifacts) gets its
-            # own Generate-retry-first cycle rather than immediately re-escalating.
-            third = c.classify_failure(refs, "validate", ex_fail)
+            # The TestContract reopen publishes another test contract (here byte-identical), so
+            # the next execute failure gets its own Generate-retry-first cycle rather than
+            # immediately re-escalating on the runs before the reopen.
+            third = classify(3, "x_20260101_002")
             self.assertEqual((third.action, third.target_phase), ("retry", "generate"))
-            fourth = c.classify_failure(refs, "validate", ex_fail)
+            fourth = classify(4, "x_20260101_002")
             self.assertEqual((fourth.action, fourth.target_phase), ("reopen", "test_contract"))
+            # A fresh orchestration (not a `--resume`) counts none of the earlier one's runs.
+            fifth = classify(5, "x_20260101_002", orchestration="o2")
+            self.assertEqual((fifth.action, fifth.target_phase), ("retry", "generate"))
+
+    def test_the_c2_count_ends_at_a_pass_or_a_failed_test(self) -> None:
+        """A run that passed, or failed a test (a verdict), ends the run of consecutive
+        no-verdict failures; a terminal category's run neither counts nor ends it."""
+        import tempfile
+        for between, verdict, action in (
+                ({"status": "pass"}, None, "retry"),
+                ({"status": "fail"}, "physics_fail", "retry"),
+                ({"status": "fail", "failure_category": "static_frontend_unavailable"}, None,
+                 "reopen")):
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                self._seed_trial_meta(repo, self._run_refs(1), status="fail",
+                                      failure_category="runtime_error", contract="sha256:c")
+                self._seed_trial_meta(repo, self._run_refs(2), contract="sha256:c", **between)
+                if verdict:
+                    (repo / self._run_refs(2).run_node_dir() / "verdict.json").write_text(
+                        json.dumps({"failure_class": verdict}), encoding="utf-8")
+                refs = self._run_refs(3)
+                self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error",
+                                      contract="sha256:c")
+                c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                                       orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                       env={})
+                d = c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
+                self.assertEqual(d.action, action, between)
+
+    def test_the_c2_count_reads_the_latest_runs_first(self) -> None:
+        """The count runs back from this run: a pass or a failed test BEFORE two consecutive
+        no-verdict failures does not end it, so the second of them reopens the test contract."""
+        import tempfile
+        for earlier in ({"status": "pass"}, {"status": "fail"}):
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                self._seed_trial_meta(repo, self._run_refs(1), **earlier)
+                self._seed_trial_meta(repo, self._run_refs(2), status="fail",
+                                      failure_category="runtime_error")
+                refs = self._run_refs(3)
+                self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error")
+                c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                                       orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                       env={})
+                d = c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
+                self.assertEqual((d.action, d.target_phase), ("reopen", "test_contract"), earlier)
+
+    def _run_refs(self, run: int) -> wc.NodeRefs:
+        """`_refs` naming the node's `run`-th Validate run."""
+        refs = self._refs()
+        refs.run_id = f"run_20260101_{run:03d}"
+        return refs
 
     def _seed_trial_meta(self, repo: Path, refs: "wc.NodeRefs", **fields: object) -> None:
+        """A run record of `refs`'s run, recorded by orchestration `o` (the rows' conductors)
+        under `refs`'s test contract unless `fields` say otherwise."""
         node_dir = repo / refs.run_node_dir()
         node_dir.mkdir(parents=True, exist_ok=True)
+        fields = {"orchestration_id": "o", "ir_ref": refs.ir_ref, **fields}
         (node_dir / "trial_meta.json").write_text(json.dumps(fields), encoding="utf-8")
 
     def test_structural_execute_failure_routes_generate_reuse(self) -> None:
         # B1: a no-verdict execute failure whose trial_meta names a recognized structural
-        # category is repaired WARM (reuse) with the gate's own text as findings, instead of
-        # the blind cold restart the category-less case still gets. On a node whose runner is
+        # category is repaired WARM (reuse) with the gate's own text as findings; one with no
+        # known category is a host defect and raises
+        # (`test_execute_failure_without_a_known_category_is_a_host_defect`). On a node whose runner is
         # leaf-authored (an `infrastructure` node); an M3c node's snapshot gap is the IR's
         # (`test_snapshot_gap_on_host_rendered_runner_reopens_compile`).
         import tempfile
@@ -19681,12 +19845,14 @@ class DeterministicBuildTest(unittest.TestCase):
                     self.assertEqual(d.action, "fail_closed", (category, call))
                     self.assertIsNone(d.target_phase, (category, call))
                     self.assertEqual(d.reason, f"validate_execute_{category}", (category, call))
-                # The counter is untouched, so a LATER ordinary failure still gets its own
-                # Generate-retry-first cycle rather than inheriting a count from the machine
-                # problem.
-                self.assertEqual(
-                    getattr(c, "_validate_execute_fail_count", {}).get(refs.node_key, 0), 0,
-                    category)
+                # Nor does it count: a LATER ordinary failure under the same contract still
+                # gets its own Generate-retry-first cycle rather than inheriting a count from
+                # the machine problem (`_consecutive_execute_failures`).
+                later = self._run_refs(2)
+                self._seed_trial_meta(repo, later, status="fail",
+                                      failure_category="runtime_error")
+                self.assertEqual(c.classify_failure(refs=later, phase="validate",
+                                                    outcomes=ex_fail).action, "retry", category)
 
     def test_terminal_execute_set_matches_the_gate_set_and_is_disjoint_from_the_warm_tables(
             self) -> None:
@@ -19781,9 +19947,10 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertIsNone(c._read_repair_findings(refs, d.reason, "validate"))
 
     def test_snapshot_gap_compile_reopen_resets_the_c2_counter(self) -> None:
-        """The M3c snapshot-gap TestContract reopen must reset the C2 counter exactly like the
-        threshold branch does: it regenerates the IR and everything downstream, so the next
-        execute failure is against fresh artifacts. With a stale count of 1, the next failure —
+        """After the M3c snapshot-gap TestContract reopen the C2 count starts afresh, as after
+        the threshold's: the reopen regenerates the IR and everything downstream, so the next
+        execute failure is under another test contract, whose count the gap's run is not in
+        (`_consecutive_execute_failures`). With a stale count of 1, the next failure —
         typically a leaf-repairable value defect in the regenerated model — would hit
         the C2 threshold and take the findings-less TestContract reopen instead of the warm Generate
         repair the routing table exists to provide."""
@@ -19798,9 +19965,11 @@ class DeterministicBuildTest(unittest.TestCase):
                                   failure_excerpt="[execute fail]\nmissing case_b.json")
             first = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual(first.reason, "validate_execute_snapshot_deliverable_gap_ir")
-            self.assertEqual(c._validate_execute_fail_count[refs.node_key], 0)
 
-            # TestContract+Generate rebuilt; now a value defect the leaf CAN fix.
+            # TestContract+Generate rebuilt (another test contract); now a value defect the leaf
+            # CAN fix, in the next run.
+            refs = self._run_refs(2)
+            refs.ir_id = "x_20260101_002"
             self._seed_trial_meta(repo, refs, status="fail",
                                   failure_category="post_execute_violation",
                                   failure_excerpt="[execute fail]\nall-zero basis")
@@ -19861,10 +20030,11 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertEqual((d.action, d.target_phase, d.repair_strategy),
                              ("retry", "generate", "reuse"))
 
-    def test_structural_execute_failure_keeps_restart_without_category(self) -> None:
-        # A passing / absent / unrecognized-category trial_meta is not understood well enough to
-        # guide a warm repair -> the cold restart stands (and a missing trial_meta is exactly the
-        # runner runtime-error case, which _execute_inproc never writes).
+    def test_execute_failure_without_a_known_category_is_a_host_defect(self) -> None:
+        # `_execute_inproc` records a category on every failure it authors, so a passing /
+        # category-less / unrecognized-category trial_meta beside a failed execute is a host
+        # defect: raised, before the C2 counter, so no Generate attempt and no TestContract
+        # reopen is spent on it.
         import tempfile
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         cases: list[dict] = [
@@ -19879,9 +20049,11 @@ class DeterministicBuildTest(unittest.TestCase):
                                  orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
                 refs = self._refs()
                 self._seed_trial_meta(repo, refs, **fields)
-                d = c.classify_failure(refs, "validate", ex_fail)
-                self.assertEqual((d.action, d.target_phase, d.repair_strategy, d.reason),
-                                 ("retry", "generate", "restart", "validate_execute_fail"), fields)
+                # A prior no-verdict failure: the raise precedes the count's reopen too.
+                self._seed_trial_meta(repo, self._run_refs(0), status="fail",
+                                      failure_category="runtime_error")
+                with self.assertRaisesRegex(RuntimeError, "host defect"):
+                    c.classify_failure(refs, "validate", ex_fail)
 
     def test_structural_execute_reuse_runs_after_c2_threshold(self) -> None:
         # C2 ordering is load-bearing and unchanged: the second CONSECUTIVE no-verdict execute
@@ -19899,6 +20071,10 @@ class DeterministicBuildTest(unittest.TestCase):
             ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
             first = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual(first.repair_strategy, "reuse")
+            refs = self._run_refs(2)
+            self._seed_trial_meta(repo, refs, status="fail",
+                                  failure_category="post_execute_violation",
+                                  failure_excerpt="missing a1")
             second = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual((second.action, second.target_phase, second.reason),
                              ("reopen", "test_contract", "validate_execute_fail_ir"))
@@ -20479,9 +20655,9 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertIn("io_contract.tests missing/empty", report)
 
     def test_execute_inproc_clears_stale_trial_meta(self) -> None:
-        # The runtime-error discriminator ("no trial_meta") must not depend on the external
-        # run-id rotation invariant: a stale trial_meta in the run node dir is cleared up front,
-        # so a runner runtime error cannot be misrouted as a warm structural repair.
+        # The routing record must not depend on the external run-id rotation invariant: a stale
+        # trial_meta in the run node dir is cleared up front, so a runner runtime error records
+        # its own category and notice, never an earlier attempt's.
         import tempfile
         from unittest import mock
         build_runtime = _build_runtime()
@@ -20505,11 +20681,13 @@ class DeterministicBuildTest(unittest.TestCase):
                                    lambda a: {"ok": False, "stderr": "SIGFPE"}):
                 _record_build_site(c.repo_root, refs)
                 c._execute_inproc(refs, "child-1")
-            self.assertFalse((node_dir / "trial_meta.json").exists())
+            trial = json.loads((node_dir / "trial_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(trial["failure_category"], "runtime_error")
+            self.assertNotIn("stale", trial["failure_excerpt"])
 
-    def test_execute_inproc_runtime_error_writes_no_trial_meta(self) -> None:
-        # The on-disk discriminator for the two no-verdict kinds: a runner runtime error returns
-        # before any trial_meta is authored, so classify_failure keeps its cold restart.
+    def test_execute_inproc_runtime_error_records_its_notice(self) -> None:
+        # A runner runtime error records `runtime_error` with the host's notice, which the warm
+        # Generate repair of `VALIDATE_EXECUTE_FAILURE_ROUTING` is told (issue #816 stage D-1).
         import tempfile
         from unittest import mock
         build_runtime = _build_runtime()
@@ -20533,7 +20711,63 @@ class DeterministicBuildTest(unittest.TestCase):
                 _record_build_site(c.repo_root, refs)
                 out = c._execute_inproc(refs, "child-1")
             self.assertEqual(out["returncode"], 0)
-            self.assertFalse((repo / refs.run_node_dir() / "trial_meta.json").exists())
+            trial = json.loads((repo / refs.run_node_dir() / "trial_meta.json").read_text(
+                encoding="utf-8"))
+            self.assertEqual((trial["status"], trial["failure_category"]),
+                             ("fail", "runtime_error"))
+            self.assertTrue(trial["failure_excerpt"].startswith(wc._RUNTIME_ERROR_MARKER))
+            # The run's standard error stays in the operator's log (`_runtime_error_notice`).
+            self.assertNotIn("SIGFPE", trial["failure_excerpt"])
+            self.assertEqual(wc.VALIDATE_EXECUTE_FAILURE_ROUTING["runtime_error"],
+                             ("generate", "reuse"))
+
+    def test_execute_inproc_a_refused_run_directory_is_not_read_for_the_case(self) -> None:
+        """A run whose directory holds an entry the host refuses (`run_dir_entry_refused`) is
+        not read to find the case it ended in: a store's reader opens its files by path and
+        would follow the refused entry. The notice says the case is not known and carries the
+        refusal."""
+        import tempfile
+        from unittest import mock
+        build_runtime = _build_runtime()
+        refusal = (f"{wc.RUN_DIR_ENTRY_REFUSED}: /r/snapshots/final/a.json is neither a regular "
+                   "file nor a directory; a run leaves its outputs as regular files")
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            c = _TargetedConductor(repo_root=repo, orchestration_id="t",
+                             orchestration_agent_run_id="x", llm_config=_cfg("claude"), env={})
+            refs = wc.NodeRefs(target_id=_TARGET_ID,
+                node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
+                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1",
+                run_id="run_1", source_binary_id="bin_1")
+            (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
+            (repo / refs.ir_ref / "spec.ir.yaml").write_text(
+                "impl_defaults:\n  toolchain:\n    language: fortran\n    build_system: make\n"
+                "  target:\n    class: cpu\n", encoding="utf-8")
+            (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
+            real_store, reads = wc.capture_store.store, []
+
+            class _Store:
+                """The real store, recording every read of a case it is asked for."""
+
+                def __init__(self, fmt: str) -> None:
+                    self._module = real_store(fmt)
+
+                def __getattr__(self, name: str):
+                    if name in ("case_ids", "has_record", "read_record"):
+                        reads.append(name)
+                    return getattr(self._module, name)
+
+            with mock.patch.object(build_runtime, "tool_run_program",
+                                   lambda a: {"ok": False, "return_code": 0, "error": refusal}), \
+                    mock.patch.object(wc.capture_store, "store", _Store):
+                _record_build_site(c.repo_root, refs)
+                c._execute_inproc(refs, "child-1")
+            trial = json.loads((repo / refs.run_node_dir() / "trial_meta.json").read_text(
+                encoding="utf-8"))
+            self.assertEqual(trial["failure_excerpt"].splitlines()[1:], [
+                "  the case it ended in is not known: the host did not read the run's directory",
+                f"  {refusal}"])
+            self.assertEqual(reads, [])
 
 
 class ConductorLibraryImportTest(unittest.TestCase):

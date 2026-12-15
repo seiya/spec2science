@@ -496,6 +496,84 @@ def _review_inputs_digest(inputs: Mapping[str, Any]) -> str:
         rest, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def _notice_case_fields(ir: Any) -> dict[Any, dict[str, Any]]:
+    """What each case of the contract is evaluated from, by case id (round 2 V7 of issue #816
+    W-4a): its `inputs`, and its `initial_state`, `restart` and `derived` where the contract
+    gives them. A notice that names a case shows these and nothing else of it."""
+    case = ir.get("case") if isinstance(ir, dict) else None
+    case_set = case.get("test_case_set") if isinstance(case, dict) else None
+    return {c.get("case_id"): {k: c[k] for k in _NOTICE_CASE_FIELDS if k in c} for c in (
+        case_set if isinstance(case_set, list) else []) if isinstance(c, dict)}
+
+
+def _notice_bounded(value: Any, limit: int) -> str:
+    """`value` as JSON, cut to `limit` characters with the length it had."""
+    shown = json.dumps(value, sort_keys=True)
+    if len(shown) <= limit:
+        return shown
+    return (shown[:limit] + " ..." if limit else "...") + f" [cut, {len(shown)} characters]"
+
+
+#: Marker of the notice of a run that ended before any predicate could be evaluated.
+_RUNTIME_ERROR_MARKER = "[execute fail: runtime_error]"
+
+
+def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, error: Any,
+                          case_known: bool = True) -> str:
+    """The `[execute fail: runtime_error]` notice of a run that did not exit 0, which a
+    Generate repair is handed (`failure_excerpt`, the route of `runtime_error`).
+
+    It holds only what the host itself establishes, and discloses no more than a failed test's
+    notice (`_failed_test_notice`) does, and less: the case the run ended in with what the
+    contract evaluates it from (shown as that notice shows a case, at its first level; `None`
+    is a run every case of which wrote its final record, and `case_known` False a run whose
+    directory the host did not read, so the case is not known), and the run's exit status or
+    the build-runtime library's reason. No test, predicate or value of the
+    contract is in it: the run ended before any was evaluated
+    (`docs/design/three_phase_workflow.md` §Repair and routes). The run's own standard error is
+    not in it: the certifying run is handed every base case, and what the candidate prints there
+    could carry another case's inputs back to its repair; the operator reads it in the command
+    log. The whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
+    and the reason, last, is cut to what they leave."""
+    lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated."]
+    if not case_known:
+        lines.append("  the case it ended in is not known: the host did not read the run's "
+                     "directory")
+    elif case_id is None:
+        lines.append("  every case the run was given wrote its final record before it ended")
+    else:
+        fields = _notice_case_fields(ir).get(case_id) or {"inputs": None}
+        inputs_max = _NOTICE_CASE_LEVELS[0][0]
+        lines.append(f"  it ended in case {case_id}: " + "; ".join(
+            f"{k} {_notice_bounded(v, inputs_max)}" for k, v in fields.items()))
+    status = f"exit status {return_code}"
+    if isinstance(return_code, int) and return_code < 0:
+        try:
+            status += f" (signal {signal.Signals(-return_code).name})"
+        except ValueError:
+            pass
+    reason = f"  {error}" if error else f"  {status}"
+    room = _EXECUTE_EXCERPT_MAX_CHARS - len("\n".join(lines)) - 1
+    if len(reason) > room:
+        cut = f" ... [cut, {len(reason) - 2} characters]"
+        reason = reason[:max(room - len(cut), 0)] + cut
+    return "\n".join([*lines, reason])
+
+
+def _first_unfinished_case(output_format: str, snap_dir: Path,
+                           case_ids: Sequence[str]) -> str | None:
+    """The first of `case_ids` whose final record the store's reader does not return: the case
+    a run that stopped ended in (None when every one reads). A case file that is present but
+    incomplete is unfinished — the reader refuses it, while the store's `case_ids` lists it."""
+    store = capture_store.store(output_format)
+    for case_id in case_ids:
+        try:
+            store.read_record(snap_dir, capture_store.FINAL, case_id)
+        except capture_store.CaptureError:
+            return case_id
+    return None
+
+
 def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     """The `[execute fail: verdict]` notice of a `self_verdict=fail` run, which the host builds
     from the contract and the verdict and a Generate repair is handed (issue #816 W-4a).
@@ -517,12 +595,7 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     tests = io.get("tests") if isinstance(io, dict) else None
     clause_of = {t.get("test_id"): t.get("clause") for t in (tests if isinstance(tests, list)
                                                             else []) if isinstance(t, dict)}
-    case = ir.get("case") if isinstance(ir, dict) else None
-    case_set = case.get("test_case_set") if isinstance(case, dict) else None
-    # What a case is evaluated from (round 2 V7): its `inputs`, and its `initial_state`,
-    # `restart` and `derived` where the contract gives them.
-    case_of = {c.get("case_id"): {k: c[k] for k in _NOTICE_CASE_FIELDS if k in c} for c in (
-        case_set if isinstance(case_set, list) else []) if isinstance(c, dict)}
+    case_of = _notice_case_fields(ir)
     # The contract's predicate a verdict record evaluated: its `bind` (what the names in `expr`
     # measure) and its right-hand side, which an evaluation error's record does not carry.
     contract_predicates = io.get("predicates") if isinstance(io, dict) else None
@@ -573,11 +646,7 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
                     (f"    {predicate}; {actual}", defined.get("bind")))
         failed_tests.append((test_line, list(failed.items())))
 
-    def bounded(value: Any, limit: int) -> str:
-        shown = json.dumps(value, sort_keys=True)
-        if len(shown) <= limit:
-            return shown
-        return (shown[:limit] + " ..." if limit else "...") + f" [cut, {len(shown)} characters]"
+    bounded = _notice_bounded
 
     def render(inputs_max: int, predicates_max: int, cases_max: int | None = None,
                detailed: int | None = None, tests_max: int | None = None) -> str:
@@ -680,10 +749,14 @@ def _cross_target_disagreement_report(cross: Mapping[str, Any]) -> list[str]:
 # defect is in the generated runner/model code, not in a physics predicate (the class the deleted
 # judge table, issue #455, used to send to ("generate", "reuse")). It is routed warm (reuse) with the gate's own violation text threaded through as repair findings
 # (trial_meta.json#failure_excerpt), instead of a blind cold restart that discards the reason
-# the run failed. `_execute_inproc` records the category; an execute failure with NO trial_meta
-# (a runner runtime error, whose cause is in stderr rather than a gate report) keeps the cold
-# restart. The C2 counter / TestContract-reopen backstop runs first and is unaffected.
+# the run failed. `_execute_inproc` records the category. `runtime_error` is a run that did not
+# exit 0 (a crash, a stop, a timeout): its excerpt is the host's notice of the case it ended in
+# and its exit (`_runtime_error_notice`), and it is repaired warm as a failed test is (issue
+# #816 stage D-1; the design note's §Repair and routes). An execute failure with no category
+# this table or the terminal set knows is a host defect, and `classify_failure` raises on it.
+# The C2 counter / TestContract-reopen backstop runs first and is unaffected.
 VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
+    "runtime_error": ("generate", "reuse"),
     "post_execute_violation": ("generate", "reuse"),
     "snapshot_deliverable_gap": ("generate", "reuse"),
     "quality_check_mismatch": ("generate", "reuse"),
@@ -741,7 +814,7 @@ VALIDATE_EXECUTE_FAILURE_TERMINAL: frozenset[str] = frozenset(
 )
 
 # Route-reason prefix for the table above: `<prefix><failure_category>`. Also the prefix of the
-# no-category `validate_execute_fail` restart reason and of the per-test predicate reasons
+# C2 backstop's `validate_execute_fail_ir` and of the per-test predicate reasons
 # (`validate_execute_physics_fail` / `validate_execute_structural_violation`), so consumers must
 # match on the CATEGORY suffix (a table key), never on the prefix alone.
 VALIDATE_EXECUTE_REASON_PREFIX = "validate_execute_"
@@ -9113,6 +9186,38 @@ class Conductor:
             return {}
         return {"source": source, "contract": contract}
 
+    def _consecutive_execute_failures(self, refs: NodeRefs) -> int:
+        """The C2 backstop's count: how many of the node's and target's latest Validate runs,
+        ending with this one, failed with no verdict on a category the warm table routes
+        (`VALIDATE_EXECUTE_FAILURE_ROUTING`). Read from the run records (`trial_meta.json`,
+        newest first), so `dev`, which stops at each failure, and its `--resume` (the same
+        orchestration id) count as one `prod` run does (issue #816 stage D-1). Only this
+        orchestration's runs under the test contract this run ran (its `ir_ref`) count: a run
+        recorded by another orchestration, or under an earlier test contract, ends the count, so
+        it starts afresh in a fresh orchestration and at every reopen of the test contract, which
+        publishes a new one even when its bytes are the old one's. A run that recorded no
+        warm-table category ends the count too (a pass, a failed test, another category); a
+        terminal category's run (`VALIDATE_EXECUTE_FAILURE_TERMINAL`, answered before the count)
+        neither counts nor ends it."""
+        from tools.orchestration_runtime import _stage_meta_candidates
+        count = 0
+        for _, path in sorted(_stage_meta_candidates(
+                self.repo_root, refs.node_key, "validate", refs.target_id,
+                meta_name="trial_meta.json"), key=lambda found: found[0], reverse=True):
+            meta = _read_json(path)
+            if not isinstance(meta, dict) or (
+                    meta.get("orchestration_id"), meta.get("ir_ref")) != (
+                    self.orchestration_id, refs.ir_ref):
+                break
+            category = str(meta.get("failure_category") or "") if meta.get(
+                "status") == "fail" else ""
+            if category in VALIDATE_EXECUTE_FAILURE_TERMINAL:
+                continue
+            if category not in VALIDATE_EXECUTE_FAILURE_ROUTING:
+                break
+            count += 1
+        return count
+
     def _contract_identity(self, refs: NodeRefs) -> str:
         """The output hash of the certified contract at `refs.ir_ref`: the `ir` member of a
         Validate key, which a run record names as its `contract` (issue #816 W-4a)."""
@@ -11486,8 +11591,8 @@ class Conductor:
         elif phase == "validate" and substep == "execute":
             # Deterministic execute: trial_meta.status reflects run_program +
             # quality_check + post_execute gate; content failures (rc 0) route via the
-            # validate tables / diagnostician. A run_program runtime error writes no
-            # trial_meta, so the missing-status read fails the substep here too.
+            # validate tables / diagnostician. A run_program runtime error writes a
+            # `status: fail` trial_meta (`runtime_error`), so it fails the substep here too.
             meta = _read_json(self.repo_root / refs.run_node_dir() / "trial_meta.json") or {}
             status = "pass" if (meta.get("status") == "pass"
                                 and _fresh_deliverables_written(allowed_output_paths)) else "fail"
@@ -11531,12 +11636,22 @@ class Conductor:
                     if isinstance(value, str) and value.strip():
                         context_id = value.strip()
                     break
+        # The row's `started_at` is the launch's (its response, which `record_launch`
+        # persisted as the leaf started): this row is written when the leaf has finished, and
+        # a start taken here made every wall time zero (issue #816 stage D).
+        from tools.orchestration_runtime import _launch_refs
+        try:
+            launched = json.loads((self.repo_root / _launch_refs(
+                self.orchestration_id, child_arid)[1]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            launched = None
+        started = launched.get("started_at") if isinstance(launched, dict) else None
         payload: dict[str, Any] = {
             "agent_run_id": child_arid,
             "agent_role": child_agent_role(phase),
             "agent_backend": entry.backend_token,
             "status": status,
-            "started_at": _iso_now(),
+            "started_at": started if isinstance(started, str) and started else _iso_now(),
             "finished_at": _iso_now(),
             "agent_session_id": session_id,
             "context_id": context_id,
@@ -14529,9 +14644,9 @@ class Conductor:
         #     classify_failure routes on `verdict.json#failure_class` — a stale verdict would
         #     misroute a runner failure as a predicate failure (escalate/dev fail_closed instead
         #     of the Generate/C2 path).
-        #   - trial_meta.json: the runner runtime-error branch returns WITHOUT authoring one, and
-        #     classify_failure reads `trial_meta.json#failure_category` (B1) — a stale trial_meta
-        #     would misroute a runtime error as a warm, findings-carrying structural repair.
+        #   - trial_meta.json: classify_failure reads `trial_meta.json#failure_category` (B1)
+        #     and its excerpt becomes the repair's findings — a stale copy would route this
+        #     attempt, and tell its repair, by an earlier attempt's failure.
         # run_id rotation (_ensure_fresh_producer_id) already gives each attempt a fresh dir,
         # making this a no-op in practice; enforcing it here removes the reliance on that
         # external invariant for two correctness-critical routing decisions.
@@ -15071,11 +15186,45 @@ class Conductor:
                          "command_log_ref": self._rel(cmd_log)}
         if not res_run.get("ok") or res_qc is None:
             # Runtime error is a CONTENT failure (buggy generated code): rc 0 so run_phase
-            # routes it via the validate tables / diagnostician, not transport fail_closed.
-            # No trial_meta is written, so determine_substep_status fails this substep.
-            # The library's own reason (a timeout) goes with it, into the operator's log only:
-            # the Generate restart this routes to reads no findings.
+            # routes it via the validate tables, not transport fail_closed. Its trial_meta
+            # (`status: fail`, `runtime_error`) fails the substep, and its excerpt, the host's
+            # notice of the case the run ended in and of its exit (`_runtime_error_notice`), is
+            # what the warm Generate repair is told. The case: a continuation's that failed, or
+            # the first of the run's cases that wrote no final record (the run ends in it).
             why = f" ({res_run['error']})" if res_run.get("error") else ""
+            ended = restart_failed.get("run") or restart_failed.get("qc_run")
+            if ended is not None:
+                notice = _runtime_error_notice(
+                    ir, ended["case_id"], return_code=ended.get("return_code"),
+                    error=ended.get("error") or ended.get("not_run"))
+            elif str(res_run.get("error") or "").startswith(RUN_DIR_ENTRY_REFUSED):
+                # The directory holds an entry the host refuses to follow: nothing in it is
+                # read, the store included (a reader opens by path), so the case is not known.
+                notice = _runtime_error_notice(
+                    ir, None, case_known=False, return_code=res_run.get("return_code"),
+                    error=res_run.get("error"))
+            else:
+                notice = _runtime_error_notice(
+                    ir, _first_unfinished_case(target.output_format,
+                                               capture_store.snapshot_dir(run_tmp), base_ids),
+                    return_code=res_run.get("return_code"), error=res_run.get("error"))
+            node_dir.mkdir(parents=True, exist_ok=True)
+            (node_dir / "trial_meta.json").write_text(json.dumps({
+                "run_id": refs.run_id,
+                # Whose run this is: the C2 count reads this orchestration's alone
+                # (`_consecutive_execute_failures`).
+                "orchestration_id": self.orchestration_id,
+                "node_key": refs.node_key,
+                "pipeline_id": refs.pipeline_id,
+                "ir_ref": refs.ir_ref,
+                "source_source_id": refs.source_id,
+                "source_binary_id": refs.source_binary_id,
+                **self._run_identity(refs),
+                "process_trace_ref": self._rel(cmd_log),
+                "status": "fail",
+                "failure_category": "runtime_error",
+                "failure_excerpt": notice,
+            }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             return {"returncode": 0, "stdout": stdout,
                     "stderr": stderr + f"\n[run_program failed: runtime_error]{why}"}
 
@@ -15193,6 +15342,9 @@ class Conductor:
 
         trial_meta = {
             "run_id": refs.run_id,
+            # Whose run this is: the C2 count reads this orchestration's alone
+            # (`_consecutive_execute_failures`).
+            "orchestration_id": self.orchestration_id,
             "node_key": refs.node_key,
             **test_profile,
             "pipeline_id": refs.pipeline_id,
@@ -15344,9 +15496,8 @@ class Conductor:
             # category selects a route out of VALIDATE_EXECUTE_FAILURE_ROUTING (or, for the
             # terminal categories, a fail_closed) and the (bounded) excerpt becomes the repair
             # leaf's findings, so the violation text that failed the run is what the leaf gets to
-            # fix. The runner runtime-error branch above returns BEFORE any trial_meta is written
-            # — a MISSING trial_meta is therefore the on-disk discriminator for that
-            # (cold-restart) kind.
+            # fix. The runner runtime-error branch above wrote its own (`runtime_error`) and
+            # returned.
             #
             # PRECEDENCE IS ROUTING-LOAD-BEARING at the top and report-quality only below it. The
             # two leading branches read the post_execute validator's DEDICATED EXIT CODES, which
@@ -16486,7 +16637,7 @@ class Conductor:
         elif (r.startswith(VALIDATE_EXECUTE_REASON_PREFIX)
               and r[len(VALIDATE_EXECUTE_REASON_PREFIX):] in VALIDATE_EXECUTE_FAILURE_ROUTING):
             # A structural validate.execute failure (B1). Matched on the CATEGORY suffix, not
-            # the prefix: the cold-restart `validate_execute_fail` and the per-test predicate
+            # the prefix: the C2 backstop's `validate_execute_fail_ir` and the per-test predicate
             # reasons share the prefix and must NOT pick up an excerpt here — a failed test is
             # carried by its run's record (`_repair_demand`, issue #816 W-4a), and an
             # `_ir`-suffixed reason is the contract's.
@@ -17872,12 +18023,8 @@ class Conductor:
                 fclass = verdict.get("failure_class")
                 if fclass in TEST_FAILURE_CLASSES:
                     # A predicate failure is a DIFFERENT class than a no-verdict runner failure,
-                    # so it breaks any run of consecutive no-verdict failures — reset the C2
-                    # counter so it counts only CONSECUTIVE no-verdict execute failures (else a
-                    # physics fail sandwiched between two runner failures would trip the TestContract
-                    # reopen one attempt early).
-                    if hasattr(self, "_validate_execute_fail_count"):
-                        self._validate_execute_fail_count[refs.node_key] = 0
+                    # so its run ends any run of consecutive no-verdict failures the C2 count
+                    # reads (`_consecutive_execute_failures`).
                     reason = f"{VALIDATE_EXECUTE_REASON_PREFIX}{fclass}"
                     # A `predicate_error` verdict is a missing/malformed `io_contract.tests` / `predicates`
                     # (_evaluate_execute_verdict's guard), i.e. a defect in the already-certified IR
@@ -17898,17 +18045,16 @@ class Conductor:
                 # deterministically rather than escalating with no verdict.
                 # Backstop (C2): a Generate restart regenerates the RUNNER, which cannot
                 # fix an IR-rooted structural mismatch (the runner keeps emitting its
-                # natural shape; the IR is the wrong side). Count execute (no-verdict)
-                # failures per node; once a Generate restart has already failed to fix one
-                # (threshold 2, still within MAX_ATTEMPTS_PER_PHASE=3), attribute the
-                # defect to the IR and reopen TestContract instead of looping Generate.
-                #
-                # The counter resets BOTH (a) when escalating to TestContract here and (b) when
-                # validate advances (conduct, on validate pass). (a) is essential: the
-                # TestContract reopen regenerates the IR (and downstream source), so the next
-                # execute failure is against FRESH artifacts and must get its own
-                # Generate-retry-first cycle rather than immediately re-escalating because
-                # a stale count is still >= 2.
+                # natural shape; the IR is the wrong side). Count the consecutive execute
+                # (no-verdict) failures this orchestration recorded for the node and target
+                # under this run's test contract; once a Generate repair has already failed to
+                # fix one (threshold 2, still within MAX_ATTEMPTS_PER_PHASE=3), attribute the
+                # defect to the IR and reopen TestContract instead of looping Generate. The count
+                # is read from the run records (`_consecutive_execute_failures`), not kept in
+                # memory, so `dev`, which stops at each failure, and its `--resume` count as
+                # `prod` does. A pass or a verdict-bearing failure ends it, and the test contract
+                # the reopen publishes (a new `ir_ref`, whatever its bytes) starts it afresh: the
+                # next execute failure gets its own Generate-repair-first cycle.
                 #
                 # The trial_meta read is hoisted ABOVE the counter because the TERMINAL
                 # categories (`VALIDATE_EXECUTE_FAILURE_TERMINAL`) have to be answered before
@@ -17917,7 +18063,7 @@ class Conductor:
                 # the wrong side of an IR-rooted mismatch, so counting it toward C2 would let two
                 # of them reopen TestContract — rebuilding the IR and everything downstream over a
                 # condition no regeneration touches. It is not repairable by any leaf either, so
-                # neither the warm table below nor a cold restart applies: fail closed and let
+                # the warm table below does not apply: fail closed and let
                 # the operator fix the machine and `--resume`.
                 trial = _read_json(self.repo_root / refs.run_node_dir() / "trial_meta.json") or {}
                 category = trial.get("failure_category") if trial.get("status") == "fail" else None
@@ -17925,49 +18071,45 @@ class Conductor:
                     return RouteDecision(
                         "fail_closed",
                         reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}")
-                if not hasattr(self, "_validate_execute_fail_count"):
-                    self._validate_execute_fail_count: dict[str, int] = {}
-                count = self._validate_execute_fail_count.get(refs.node_key, 0) + 1
-                if count >= C2_EXECUTE_FAIL_ESCALATION_THRESHOLD:
-                    self._validate_execute_fail_count[refs.node_key] = 0
+                # `_execute_inproc` records a category on every failure it authors, so a
+                # failed execute with no verdict and no category the tables know (a trial_meta
+                # saying `pass` beside stale deliverables, an unwritten or unknown category) is
+                # a host defect. Raised, as the judge branch below is, before the C2 counter:
+                # neither a Generate attempt nor a TestContract reopen is spent on it.
+                if str(category or "") not in VALIDATE_EXECUTE_FAILURE_ROUTING:
+                    raise RuntimeError(
+                        f"classify_failure: a failed validate execute with no verdict records "
+                        f"no known failure category (trial_meta status "
+                        f"{trial.get('status')!r}, category {category!r}): a host defect")
+                if (self._consecutive_execute_failures(refs)
+                        >= C2_EXECUTE_FAIL_ESCALATION_THRESHOLD):
                     return RouteDecision("reopen", target_phase="test_contract",
                                          reason="validate_execute_fail_ir")
-                self._validate_execute_fail_count[refs.node_key] = count
                 # B1: below the C2 threshold, split the no-verdict failure by the category
                 # _execute_inproc recorded in trial_meta.json. A recognized structural category
                 # is a code defect the failing gate DESCRIBED, so repair it warm (reuse) with
-                # that description threaded through as findings (_read_repair_findings). A
-                # runner runtime error writes no trial_meta, and an unknown category is not
-                # understood well enough to guide a repair — both keep the cold restart.
-                # (`trial` / `category` were read above the C2 counter, which the terminal
-                # categories have to precede.)
-                route = VALIDATE_EXECUTE_FAILURE_ROUTING.get(str(category or ""))
-                if route:
-                    # On an M3c node the runner is host-rendered, so a category the table sends to
-                    # Generate may be structurally unrepairable there; attribute it to the IR and
-                    # reopen TestContract (the `_ir` reason suffix, as the C2 backstop uses). The suffix
-                    # also keeps it out of the reuse set that `_read_repair_findings` and the dev
-                    # B2 resume directive key on, so neither threads findings into a Generate
-                    # repair that could not apply them.
-                    if (str(category) in HOST_RENDERED_RUNNER_UNREPAIRABLE
-                            and self._conductor_authors_runner(refs)):
-                        # Reset the C2 counter for the same reason the threshold branch above
-                        # does: this TestContract reopen regenerates the IR and everything downstream,
-                        # so the next execute failure is against FRESH artifacts and must get its
-                        # own Generate-retry-first cycle. Without the reset the stale count (1)
-                        # would push the very next failure — typically a leaf-repairable value
-                        # defect in the regenerated model — straight into the
-                        # findings-less C2 reopen, skipping the warm repair this table exists for.
-                        self._validate_execute_fail_count[refs.node_key] = 0
-                        return RouteDecision(
-                            "reopen", target_phase="test_contract",
-                            reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}_ir")
-                    target, strategy = route
-                    return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
-                                         reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}")
-                return RouteDecision("retry", target_phase="generate", repair_strategy="restart",
-                                     reason="validate_execute_fail")
-            # After the execute branch, which returns on every path, a validate failure is
+                # that description threaded through as findings (_read_repair_findings); a
+                # runner runtime error (`runtime_error`) is repaired so with the host's notice of
+                # the case it ended in. (`trial` / `category` were read above the C2 counter,
+                # which the terminal categories and the host-defect raise have to precede.)
+                route = VALIDATE_EXECUTE_FAILURE_ROUTING[str(category)]
+                # On an M3c node the runner is host-rendered, so a category the table sends to
+                # Generate may be structurally unrepairable there; attribute it to the IR and
+                # reopen TestContract (the `_ir` reason suffix, as the C2 backstop uses). The suffix
+                # also keeps it out of the reuse set that `_read_repair_findings` and the dev
+                # B2 resume directive key on, so neither threads findings into a Generate
+                # repair that could not apply them.
+                if (str(category) in HOST_RENDERED_RUNNER_UNREPAIRABLE
+                        and self._conductor_authors_runner(refs)):
+                    # This TestContract reopen publishes another test contract, so the next
+                    # execute failure's C2 count starts afresh, as after the threshold's reopen.
+                    return RouteDecision(
+                        "reopen", target_phase="test_contract",
+                        reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}_ir")
+                target, strategy = route
+                return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
+                                     reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}")
+            # After the execute branch, which returns or raises on every path, a validate failure is
             # nothing else: the `judge` branch (`judge_semantic_review_fail` /
             # `judge_fail_unclassified`) went with that substep in issue #724 PR-2. Raised, as
             # the gate-substep branch above is, rather than routed as something it is not.
@@ -18015,7 +18157,7 @@ class Conductor:
             # repair, as a gate retry is (issue #816 W-4a, rounds 1 U3 and 2 V3): the new
             # source names the revoked one's parent, so a resume neither adds to the chain nor
             # resets it. The resolver reads the parent off the revoked source's meta, and a
-            # revocation that recorded no findings (a runtime error's) seeds it too.
+            # revocation that recorded no findings seeds it too.
             parent = cert.get("revocation_repair_of") if phase == "generate" else None
             if not (cert.get("revoked") and (findings.strip() or isinstance(parent, dict))):
                 continue
@@ -18490,10 +18632,6 @@ class Conductor:
                             reason_detail=f"validate_{stop[0]}: {stop[1]}"[
                                 :_PHASE_REASON_DETAIL_MAX_CHARS])
                         return "fail_closed"
-                # validate advanced: a later, unrelated execute failure should start its
-                # escalation count fresh (C2 backstop counter).
-                if phase == "validate" and hasattr(self, "_validate_execute_fail_count"):
-                    self._validate_execute_fail_count.pop(refs.node_key, None)
                 idx += 1
                 continue
 
@@ -18582,8 +18720,8 @@ class Conductor:
             # earlier-phase retry; a same-phase/forward (malformed) reopen is NOT a backward
             # rollback, so it falls through to the `target_idx >= idx` terminal-fail branch
             # below — same as prod — rather than being mislabeled a dev_phase_rollback. prod
-            # keeps today's bounded cross-phase reopen/retry (the C2 backstop's compile reopen
-            # stays live for prod and is a no-op here for dev).
+            # keeps today's bounded cross-phase reopen/retry; dev revokes for the C2 backstop's
+            # TestContract reopen too, and its `--resume` takes it.
             # A dispute decided a translation error (issue #816 W-4b) is carried by its
             # decision's record, as the routes above are by theirs: dev corrects the contract as
             # prod does, under the in-memory budget below, rather than stop on F1.

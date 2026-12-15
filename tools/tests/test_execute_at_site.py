@@ -604,7 +604,12 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
         self.assertEqual(out["returncode"], 0)
         self.assertIn("[run_program failed: runtime_error]", out["stderr"])
         self.assertIn("runner err", out["stderr"])
-        self.assertFalse((n.node_dir / "trial_meta.json").exists())
+        # The repair is told the exit (`runtime_error`), and not the run's own standard error,
+        # which the operator reads above (`_runtime_error_notice`).
+        trial = json.loads((n.node_dir / "trial_meta.json").read_text())
+        self.assertEqual((trial["status"], trial["failure_category"]), ("fail", "runtime_error"))
+        self.assertTrue(trial["failure_excerpt"].endswith("\n  exit status 3"))
+        self.assertNotIn("runner err", trial["failure_excerpt"])
         run_log = n.log_entries(n.node_dir / "command_log.jsonl")
         self.assertEqual([(e["tool_name"], e["return_code"]) for e in run_log],
                          [("run_program", 3)])
@@ -950,7 +955,9 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
             self.assertIn("[run_program failed: runtime_error]", out["stderr"])
             self.assertIn(wc.RUN_DIR_ENTRY_REFUSED, out["stderr"])
             self.assertIn("linked.json", out["stderr"])
-            self.assertFalse((n.node_dir / "trial_meta.json").exists())
+            trial = json.loads((n.node_dir / "trial_meta.json").read_text())
+            self.assertEqual(trial["failure_category"], "runtime_error")
+            self.assertIn(wc.RUN_DIR_ENTRY_REFUSED, trial["failure_excerpt"])
 
     def test_the_ir_directory_is_neither_written_nor_handed_to_a_run(self) -> None:
         """The IR holds the judging values (issue #816, C1): no run is given its path, and the
@@ -1635,7 +1642,10 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             out = self._execute(n, FAIL_CASE="m0_cont")
             self.assertIn("[run_program failed: runtime_error]", out["stderr"])
             self.assertIn("second pass: continuation 'm0_cont' failed", out["stderr"])
-            self.assertFalse((n.node_dir / "trial_meta.json").exists())
+            # The case the repair is told is the continuation's.
+            trial = json.loads((n.node_dir / "trial_meta.json").read_text())
+            self.assertEqual(trial["failure_category"], "runtime_error")
+            self.assertIn("  it ended in case m0_cont: ", trial["failure_excerpt"])
 
     def test_a_failing_continuation_in_the_quality_check_s_re_run_fails_the_run(self) -> None:
         """Round 1 (axis B, F2): the quality check's re-run is the reference, so its second pass

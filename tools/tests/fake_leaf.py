@@ -52,7 +52,13 @@ decisions, one per disputed test in the order `disputes.json` lists them, or a t
 run of it does over the contract this run stands on, once: just before the pre-pass asks, or
 just before this run's source review publishes its tests (`another_run` in `main` names the
 forms); `act_before_phase` maps a node to `[phase, what]`: the same, just before that phase
-starts.
+starts. `driver_defect` (issue #816 stage D) puts a defect into the host's driver renderer:
+`text`, written before the first line holding `before` (at the end without it), in every
+driver rendered from an IR whose JSON holds `when` (every driver without it).
+`trace_runs` names a file that gets one JSON line per process the host starts through the
+build runtime, as it starts: its argv, confinement and environment, and the text of every
+file under a directory it is handed but the system's roots and the install roots of the
+target's build tool and compiler, which it finds itself (issue #816 stage D, C1).
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -480,6 +486,80 @@ def main(argv: list[str]) -> int:
                 wc.Conductor._revision_static_violations = static  # type: ignore[method-assign]
 
         wc.Conductor._publish_contract_revision = act_then_publish  # type: ignore[method-assign]
+    defect = script.get("driver_defect")
+    if defect:
+        # The host's driver renderer, with a defect (issue #816 stage D, C4): `text` is written
+        # as lines just before the first line holding `before` (at the end without it), into
+        # every driver rendered from an IR whose JSON holds `when` (into every one without it).
+        from tools import host_render
+        render = host_render.render_runner
+
+        def render_with_defect(language, ir, *a, **kw):  # type: ignore[no-untyped-def]
+            text = render(language, ir, *a, **kw)
+            if defect.get("when") and defect["when"] not in json.dumps(ir):
+                return text
+            at = text.rfind("\n", 0, text.index(defect["before"])) + 1 \
+                if defect.get("before") else len(text)
+            return text[:at] + defect["text"] + "\n" + text[at:]
+
+        host_render.render_runner = render_with_defect
+    trace = script.get("trace_runs")
+    if trace:
+        # Every process the host starts through the build runtime (issue #816 stage D, C1), as
+        # it starts: its argv and confinement, its whole environment, and the text of every file
+        # under a directory it is handed (its working directory, a path on its argv, a bind of
+        # its confinement), one JSON line each to `trace`. Every handed directory, inside the
+        # Project or not (a staged copy of the contract in `/tmp` is as much a leak as the
+        # node's spec directory), but the fixed roots a confinement head binds for every run:
+        # the system's (`_runtime_ro_bind_paths`) and the install roots of the target's build
+        # tool and compiler. Those are found here from the target profile, not taken from the
+        # roots the host hands a run, so a judging directory the host added to them is scanned.
+        # A launcher's or a library's directories are not skipped: the traced target declares
+        # neither, and a directory of theirs a run is handed is scanned like any other.
+        from tools import build_runtime, orchestration_runtime
+        from tools.target_profile import load_target_profile
+        run_command = build_runtime._run_command
+        target = load_target_profile(Path.cwd(), argv[argv.index("--target") + 1])
+        executables = [
+            build_runtime.build_system_executable(str(target.toolchain["build_system"])),
+            wc.build_compiler({"backend": target.parallel_backend,
+                               "compiler": str(target.toolchain.get("compiler") or ""),
+                               "language": str(target.toolchain["language"])})]
+        fixed = [Path(p).resolve() for p in (
+            *orchestration_runtime._runtime_ro_bind_paths(),
+            *orchestration_runtime.wrapper_toolchain_ro_roots(executables, Path.cwd()))]
+
+        def handed(command, cwd, prefix):  # type: ignore[no-untyped-def]
+            roots = {Path(cwd)}
+            # A `--tmpfs`, `--proc` or `--dev` target is a mount point the run sees fresh, and a
+            # `--setenv` value is in the traced environment: neither is a directory handed.
+            words = [*command, *(w for i, w in enumerate(prefix) if not (
+                (i and prefix[i - 1] in ("--tmpfs", "--proc", "--dev"))
+                or (i > 1 and prefix[i - 2] == "--setenv")))]
+            for word in words:
+                path = Path(word)
+                if path.is_absolute() and path.exists():
+                    roots.add(path if path.is_dir() else path.parent)
+            files = {}
+            for root in roots:
+                resolved = root.resolve()
+                if any(resolved.is_relative_to(f) for f in fixed):
+                    continue
+                for f in sorted(root.rglob("*")):
+                    if f.is_file() and f.stat().st_size < 4 << 20:
+                        files[str(f)] = f.read_bytes().decode("utf-8", errors="replace")
+            return files
+
+        def traced(command, cwd, tool_name, timeout_sec, env, *a, **kw):  # type: ignore[no-untyped-def]
+            prefix = list(kw.get("sandbox_argv_prefix") or (a[3] if len(a) > 3 else None) or [])
+            with open(trace, "a", encoding="utf-8") as out:
+                out.write(json.dumps({"tool_name": tool_name, "command": command, "cwd": cwd,
+                                      "sandbox_argv_prefix": prefix,
+                                      "env": {**os.environ, **(env or {})},
+                                      "files": handed(command, cwd, prefix)}) + "\n")
+            return run_command(command, cwd, tool_name, timeout_sec, env, *a, **kw)
+
+        build_runtime._run_command = traced
     cache = script.get("fixture_cache")
     if cache:
         from tools import build_runtime

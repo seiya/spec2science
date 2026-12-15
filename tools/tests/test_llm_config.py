@@ -189,7 +189,7 @@ class SampleConfigTests(unittest.TestCase):
             self.assertTrue(entry.model)
             self.assertNotEqual(entry.model.lower(), "codex")
 
-    def test_the_cli_samples_economise_only_the_leaf_the_measurements_allow(self) -> None:
+    def test_the_cli_samples_economise_no_leaf(self) -> None:
         """Two separate claims, and the difference between them is the point.
 
         EFFORT is uniform at the current generation's own default. Both CLIs default to
@@ -199,16 +199,18 @@ class SampleConfigTests(unittest.TestCase):
         were recorded almost entirely on Opus 4.8, and a re-run rate belongs to the
         (model, effort, task) triple.
 
-        MODEL is where the one economy goes, because the argument for it is structural rather
-        than generational: re-runs were ~20% of every token spent and concentrated in the leaves
-        that WRITE, and `generate.generate` was seen at 7 attempts against a
+        MODEL is uniform too. Re-runs were ~20% of every token spent and concentrated in the
+        leaves that WRITE, and `generate.generate` was seen at 7 attempts against a
         `MAX_ATTEMPTS_PER_PHASE` of 3 — where crossing the cap fails the phase rather than
-        costing one more attempt. So the writing leaves are the last to economise on any model,
-        and `test_contract.verify` is the safe one: smallest, re-ran in 3 of 93 nodes, reads an IR the
-        deterministic `test_contract.static` gate already proved clean, and re-read downstream by two
-        other leaves. `validate.judge` (deleted in issue #724 PR-2) was NOT economised despite
-        never being re-run once in 69 nodes, because nothing followed it to catch what it
-        missed."""
+        costing one more attempt — so the writing leaves are the last to economise on any model.
+        `test_contract.verify` was the one economy, a lower model tier, until the operator's
+        decision in issue #816 (stage D, Q1) put the test reviewer on the tier of the other
+        leaves (gpt-6.2-sol / `opus` in that decision; the codex sample runs every codex leaf on
+        gpt-6.1-sol, so the test reviewer runs there too): in issue #754's M-R measurement the
+        `sonnet` test reviewer missed two findings gpt-6.2-sol named, and every later leaf builds
+        on the tests it lets through, so both samples withdrew it.
+        `validate.judge` (deleted in issue #724 PR-2) was NOT economised despite never being
+        re-run once in 69 nodes, because nothing followed it to catch what it missed."""
         for name in ("llm_claude.example.yaml", "llm_codex.example.yaml"):
             cfg = lc.load_llm_config(SAMPLE_DIR / name)
             top = cfg.entry_for("generate", "generate")
@@ -216,10 +218,9 @@ class SampleConfigTests(unittest.TestCase):
             for (phase, substep), entry in cfg.entries.items():
                 where = f"{name} {phase}.{substep}"
                 self.assertEqual(entry.effort, top.effort, msg=where)
-                if (phase, substep) == ("test_contract", "verify"):
-                    self.assertNotEqual(entry.model, top.model,
-                                        msg=f"{where} is the leaf meant to be economised")
-                    continue
+                # No sample economises `test_contract.verify` any more (issue #816 stage D,
+                # Q1): on `sonnet` the test reviewer missed two findings gpt-6.2-sol named in
+                # issue #754's M-R measurement.
                 self.assertEqual(entry.model, top.model, msg=where)
 
     def test_the_claude_sample_states_the_capability_surface_the_code_declares(self) -> None:

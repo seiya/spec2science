@@ -38,18 +38,25 @@
 # WHY `medium`. It is `default_reasoning_level` of gpt-6.1-sol, as it was of every gpt-5.6
 # model, and the earlier gpt-5.5 defaulted to `xhigh`: the vendor lowered the default as the
 # model got better. A sample should not override that without evidence about the model it will
-# run on. The one exception is gpt-6.1-terra, which defaults to `low`: its one entry below
-# (`test_contract.verify`) is held at `medium` so that the economy there is the model tier alone, as
-# stated below, rather than a lower effort that no measurement backs.
+# run on.
 #
 # The measured table in `llm_claude.example.yaml` is NOT that evidence: it was recorded almost
 # entirely on Opus 4.8, and a re-run rate belongs to the (model, effort, task) triple. What it does
 # establish is structural and survives a model change — re-runs were 20% of every token spent and
 # they concentrate in the leaves that WRITE, so `generate.generate` (45% of tokens, seen at 7
 # attempts against a `MAX_ATTEMPTS_PER_PHASE` of 3, where crossing the cap fails the PHASE rather
-# than costing one more attempt) is the last place to save money, not the first. Hence the single
-# economy is a model tier on `test_contract.verify`: smallest leaf, re-ran in 3 of 93 nodes, reads an
-# IR the deterministic gate already proved clean, and re-read downstream by two other leaves.
+# than costing one more attempt) is the last place to save money, not the first.
+#
+# `test_contract.verify` used to be the one economy, a lower model tier (gpt-6.1-terra), on the
+# reasoning that it is the smallest leaf, re-ran in 3 of 93 nodes and reads an IR the
+# deterministic gate already proved clean. The operator's decision in issue #816 (stage D, Q1:
+# https://github.com/seiya/spec2science/issues/816#issuecomment-7725199778) withdrew it from both
+# samples — it put the test reviewer on the tier of the other leaves (gpt-6.2-sol / `opus` in
+# that decision) — on the M-R measurement
+# of issue #754 (https://github.com/seiya/spec2science/issues/754#issuecomment-7362256484):
+# the test reviewer on the claude CLI's lower tier (`sonnet`) missed two findings that
+# gpt-6.2-sol named, and a finding missed there is a wrong test that every later leaf builds on.
+# This sample runs every codex leaf on gpt-6.1-sol, so the test reviewer runs there too.
 #
 # Every LLM leaf is a WORKSHOP leaf (issue #534) and works in a host-seeded tree. The two
 # producing substeps, `test_contract.generate` and `generate.generate`, edit that tree with codex's own
@@ -96,13 +103,13 @@ phases:
         max_wrapper_calls: 30      # wrapper calls per lineage (its cold launch + resumes)
         lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
       # The IR reviewer. Semantic cross-reference (V1/V3/V5) over a deterministically-clean IR
-      # seeded in its tree, written as one verdict document, `verdict.json`. The cheapest leaf
-      # to be wrong in: 3 of 93 nodes re-ran it, and an `infrastructure` node's
-      # `generate.generate` producer reads the same IR afterwards. The only leaf this file economises, and it does so by model tier —
-      # effort stays at `medium` here as everywhere else, above terra's own default of `low`.
+      # seeded in its tree, written as one verdict document, `verdict.json`. On gpt-6.1-sol, the
+      # tier of every other leaf (issue #816 stage D, Q1): on a lower tier (`sonnet`, in issue
+      # #754's M-R measurement) it missed two findings gpt-6.2-sol named, and every later leaf
+      # builds on the tests it lets through.
       verify:
         provider: codex_cli
-        model: gpt-6.1-terra
+        model: gpt-6.1-sol
         effort: medium
         lineage_timeout_s: 2700    # seconds per lineage, from its cold launch
       # The dispute decider (issue #816 W-4b): launched from inside `generate.generate` when
