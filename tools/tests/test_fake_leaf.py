@@ -1008,6 +1008,22 @@ class FakeLeafTests(unittest.TestCase):
             "--resume re-derives what the newer IR moves"), meta)
 
     @_starts_after("generate")
+    def test_a_review_whose_tests_another_run_published_stands_on_that_revision(self) -> None:
+        """Round 2 U7 (departure 3): another run publishes, over the same base, exactly the
+        test this run's review admitted. Nothing is added: no second revision, and this run
+        stands on the other run's, so the review is not run again at the pre-pass and Validate
+        runs the revision."""
+        code, leaves, out = self._run(
+            "validate", reviews={NODE_KEY: [_tested(_review_test())]},
+            publish_before_claim={NODE_KEY: _tested(_review_test())})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("another run published", out)
+        self.assertNotIn('"event": "contract_revision_adopted"', out)
+        self.assertEqual(leaves.count("source_review.verify"), 1)
+        (revision,) = [m for m in self._ir_metas().values() if m.get("revision_of")]
+        self.assertEqual(self._verdicts()[-1]["ir_hash"], revision["output_hash"])
+
+    @_starts_after("generate")
     def test_two_publications_from_one_base_keep_both_tests(self) -> None:
         """Row (i) of issue #816 W-5b: another run publishes a revision R1 over the base just
         before this run's review publishes its own test. This run's test is added on top of R1
