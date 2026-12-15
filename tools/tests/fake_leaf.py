@@ -57,8 +57,8 @@ starts. `driver_defect` (issue #816 stage D) puts a defect into the host's drive
 driver rendered from an IR whose JSON holds `when` (every driver without it).
 `trace_runs` names a file that gets one JSON line per process the host starts through the
 build runtime, as it starts: its argv, confinement and environment, and the text of every
-file under a directory it is handed but the fixed system and install roots a confinement head
-binds (issue #816 stage D, C1).
+file under a directory it is handed but the system's roots and the install roots of the
+target's build tool and compiler, which it finds itself (issue #816 stage D, C1).
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -511,18 +511,23 @@ def main(argv: list[str]) -> int:
         # its confinement), one JSON line each to `trace`. Every handed directory, inside the
         # Project or not (a staged copy of the contract in `/tmp` is as much a leak as the
         # node's spec directory), but the fixed roots a confinement head binds for every run:
-        # the system's (`_runtime_ro_bind_paths`) and the install roots of the toolchain and
-        # the libraries it was rendered with.
+        # the system's (`_runtime_ro_bind_paths`) and the install roots of the target's build
+        # tool and compiler. Those are found here from the target profile, not taken from the
+        # roots the host hands a run, so a judging directory the host added to them is scanned.
+        # A launcher's or a library's directories are not skipped: the traced target declares
+        # neither, and a directory of theirs a run is handed is scanned like any other.
         from tools import build_runtime, orchestration_runtime
+        from tools.target_profile import load_target_profile
         run_command = build_runtime._run_command
-        render = orchestration_runtime._render_sandbox_prefix
-        fixed = [Path(p).resolve() for p in orchestration_runtime._runtime_ro_bind_paths()]
-
-        def render_recording(**kw):  # type: ignore[no-untyped-def]
-            fixed.extend(Path(r).resolve() for r in kw.get("toolchain_ro_roots") or ())
-            return render(**kw)
-
-        orchestration_runtime._render_sandbox_prefix = render_recording
+        target = load_target_profile(Path.cwd(), argv[argv.index("--target") + 1])
+        executables = [
+            build_runtime.build_system_executable(str(target.toolchain["build_system"])),
+            wc.build_compiler({"backend": target.parallel_backend,
+                               "compiler": str(target.toolchain.get("compiler") or ""),
+                               "language": str(target.toolchain["language"])})]
+        fixed = [Path(p).resolve() for p in (
+            *orchestration_runtime._runtime_ro_bind_paths(),
+            *orchestration_runtime.wrapper_toolchain_ro_roots(executables, Path.cwd()))]
 
         def handed(command, cwd, prefix):  # type: ignore[no-untyped-def]
             roots = {Path(cwd)}
