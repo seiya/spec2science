@@ -57,7 +57,7 @@ starts. `driver_defect` (issue #816 stage D) puts a defect into the host's drive
 driver rendered from an IR whose JSON holds `when` (every driver without it).
 `trace_runs` names a file that gets one JSON line per process the host starts through the
 build runtime, as it starts: its argv, confinement and environment, and the text of every
-workspace file under a directory it is handed (issue #816 stage D, C1).
+Project file under a directory it is handed (issue #816 stage D, C1).
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -507,20 +507,25 @@ def main(argv: list[str]) -> int:
         # Every process the host starts through the build runtime (issue #816 stage D, C1), as
         # it starts: its argv and confinement, its whole environment, and the text of every file
         # under a directory it is handed (its working directory, a path on its argv, a bind of
-        # its confinement inside the Project's workspace), one JSON line each to `trace`.
+        # its confinement) inside the Project root, one JSON line each to `trace`. The whole
+        # Project, not its workspace alone: a bind of the node's spec directory would hand a
+        # run the contract and the private suite.
         from tools import build_runtime
         run_command = build_runtime._run_command
-        workspace = (Path.cwd() / "workspace").resolve()
+        project = Path.cwd().resolve()
 
         def handed(command, cwd, prefix):  # type: ignore[no-untyped-def]
             roots = {Path(cwd)}
-            for word in [*command, *prefix]:
+            # A `--tmpfs` target is a mount point the run sees empty, not a directory handed.
+            words = [*command, *(w for i, w in enumerate(prefix)
+                                 if not (i and prefix[i - 1] == "--tmpfs"))]
+            for word in words:
                 path = Path(word)
                 if path.is_absolute() and path.exists():
                     roots.add(path if path.is_dir() else path.parent)
             files = {}
             for root in roots:
-                if not root.resolve().is_relative_to(workspace):
+                if not root.resolve().is_relative_to(project):
                     continue
                 for f in sorted(root.rglob("*")):
                     if f.is_file() and f.stat().st_size < 4 << 20:

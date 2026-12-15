@@ -1622,7 +1622,7 @@ class FakeLeafTests(unittest.TestCase):
         judging-only value (a predicate's threshold) and that predicate's expression, and the
         private suite's reference input (`S_ref`) and its predicates, are traced through every
         process Validate starts (`trace_runs`: argv, confinement, whole environment and every
-        workspace file under a directory it is handed): none of them is there, nor in the
+        Project file under a directory it is handed): none of them is there, nor in the
         driver, and the host's verdict evaluates the planted one."""
         value = 8.6753094213e-13
         contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
