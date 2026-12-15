@@ -3125,9 +3125,10 @@ def cross_target_agreement(
     def unevaluable(error: str, *, comparands: list[dict[str, str]] | None = None,
                     absent: list[dict[str, str]] | None = None,
                     records: list[dict[str, Any]] | None = None,
-                    own_run: dict[str, str] | None = None) -> Any:
+                    own_run: dict[str, str] | None = None,
+                    pending: list[dict[str, str]] | None = None) -> Any:
         return CrossTargetAgreement("unevaluable", comparands or [], absent or [], [],
-                                    records or [], own_run, error)
+                                    records or [], own_run, error, pending or [])
 
     try:
         sel = resolver.select(node_key, "validate")
@@ -3169,7 +3170,8 @@ def cross_target_agreement(
             return unevaluable(
                 f"structural:{structural[0].get('quantity')}: "
                 f"{errors[0] if errors else 'not evaluated'}".replace(f"{repo_root}/", ""),
-                comparands=comparands, absent=absent, records=records, own_run=own_run)
+                comparands=comparands, absent=absent, records=records, own_run=own_run,
+                pending=pending)
         disagreeing = sorted({
             str(ev.get("comparand")) for r in records
             for ev in (r.get("evaluated") or [])

@@ -25608,6 +25608,25 @@ class CrossTargetAgreementTests(unittest.TestCase):
             self._capture(b, [1.0, 2.5])
             self.assertEqual(self._agreement(_TP).status, "disagree")
 
+    def test_an_unevaluable_agreement_keeps_its_pending_targets(self) -> None:
+        """Round 2 U6: a comparison that cannot be evaluated against one comparand still
+        records the targets that are pending, which `absent` no longer lists; without them the
+        record does not say what the node waits on once the cause is repaired."""
+        from tools import primary_evidence
+        self._certify(_TP, [1.0, 2.0], orch="orch_a")
+        self._certify(self.b, [1.0, 2.0], orch="orch_b")
+        waiting = [{"target_id": "t9", "reason": "no_eligible_run"}]
+        resolve = ort.resolve_comparands
+
+        def with_pending(*a: Any, **kw: Any) -> Any:
+            return resolve(*a, **kw)._replace(pending=waiting)
+        structural = [{"kind": "structural", "quantity": "q", "evaluated": [{"error": "e"}]}]
+        with mock.patch.object(ort, "resolve_comparands", side_effect=with_pending), \
+                mock.patch.object(primary_evidence, "evaluate_primary_predicates",
+                                  return_value=structural):
+            agreement = self._agreement(_TP)
+        self.assertEqual((agreement.status, list(agreement.pending)), ("unevaluable", waiting))
+
     def test_an_ir_without_a_cross_target_predicate_is_not_asked(self) -> None:
         self._certify(_TP, [1.0, 2.0], orch="orch_a", ir_text=self.PLAIN_IR)
         with mock.patch.object(ort, "resolve_comparands",
