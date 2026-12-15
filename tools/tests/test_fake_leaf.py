@@ -100,6 +100,42 @@ _OTHER_FINDING = {"summary": "the hu source is nonzero where f is zero",
                   "predicted_observation": "S_2 = hv"}
 
 
+def _contract_without(where: Path, case_id: str) -> Path:
+    """The Coriolis contract fixture with `case_id` removed, with it every test and predicate
+    that targets that case alone, written under `where` (issue #816 stage D-2: a case is removed
+    by re-deriving the base, since a revision only adds, W-5 Q5)."""
+    contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
+        encoding="utf-8"))
+    contract["case"]["test_case_set"] = [
+        c for c in contract["case"]["test_case_set"] if c["case_id"] != case_id]
+    io = contract["io_contract"]
+    for entry in (*io["tests"], *io["predicates"]):
+        entry["target_cases"] = [c for c in entry["target_cases"] if c != case_id]
+    io["tests"] = [t for t in io["tests"] if t["target_cases"]]
+    io["predicates"] = [p for p in io["predicates"] if p["target_cases"]]
+    path = where / f"contract_without_{case_id}.yaml"
+    path.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def _case_test(n: int) -> dict:
+    """`_review_test()` on a case of its own, `review_strong_f_<n>` (another `f_0`), under the
+    test id `review_hv_source_sign_<n>_pass`: each adds a case no other one adds."""
+    case_id = f"review_strong_f_{n}"
+    test = _review_test(test_id=f"review_hv_source_sign_{n}_pass")
+    test["case"] = {**_REVIEW_CASE, "case_id": case_id,
+                    "inputs": {**_REVIEW_CASE["inputs"], "f_0": 0.002 + 0.001 * (n + 1)}}
+    for entry in (test["test"], *test["predicates"]):
+        entry["target_cases"] = [case_id]
+    return test
+
+
+def _cases(project: Path, ir_ref: str) -> list[str]:
+    """The case ids of the contract at `ir_ref`."""
+    ir = yaml.safe_load((project / ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
+    return [c["case_id"] for c in ir["case"]["test_case_set"]]
+
+
 def _component_project(root: Path) -> Path:
     """A component test runs the repair and reuse scenarios with one thread.
 
@@ -2072,6 +2108,149 @@ class FakeLeafTests(unittest.TestCase):
         (trial,) = self._metas(f"runs/*/{SAFE}/trial_meta.json")
         self.assertEqual((trial["status"], trial["source"]), ("pass", source["output_hash"]))
 
+    # --- issue #816 stage D-2: the C5 test-contract trials ---------------------------------
+
+    def _review_requests(self, out: str) -> list[dict]:
+        """The source reviewer's launch requests of the component's run in `out`, in launch
+        order."""
+        orch = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+        paths = (self.project / "workspace" / "orchestrations" / orch / "launches").glob(
+            "*.request.json")
+        requests = [json.loads(path.read_text(encoding="utf-8"))
+                    for path in sorted(paths, key=lambda path: path.stat().st_mtime_ns)]
+        return [r for r in requests if r.get("node_key") == NODE_KEY
+                and (r.get("step"), r.get("substep")) == ("source_review", "verify")]
+
+    @_starts_after("validate")
+    def test_a_removed_case_reopens_the_review_and_its_restoration_clears_it(self) -> None:
+        """C5 trial 1 (issue #816 stage D-2, 5.6). The certified contract has one case whose
+        `f` varies by row alone, `l0_row_f`. A base re-derived without it (a revision only
+        adds, so a removal is a re-derived base) moves the source review's `cases` key: the
+        review runs again, over the same source and the new base, and its blocking finding
+        (`major`, scripted: that the reviewer finds the comparison no longer exercised is the
+        role's judgment, outside the host) stops the run before Build, with no Generate launch
+        and the node not certified. The base re-derived with the case back holds the cases the
+        certified review was keyed on, so that review clears the finding on the same source: it
+        is reused rather than run again, no repair is dispatched, and Validate stands on it. A
+        predicate-only change that keeps the review is row 5.4's
+        (`test_a_prediction_reruns_validate_alone_and_a_new_case_keeps_the_binary`)."""
+        (source,) = self._sources()
+        profile = load_target_profile(self.project, "fortran_cpu")
+        code, leaves, out = self._run(
+            "validate", "--rederive", "test_contract",
+            contracts={NODE_KEY: [str(_contract_without(self.project.parent, "l0_row_f"))]},
+            reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("dev_verify_major", out)
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
+                                  "source_review.verify"])
+        (request,) = self._review_requests(out)
+        self.assertEqual(request["source_id"], source["source_id"])
+        self.assertNotIn("l0_row_f", _cases(self.project, request["ir_ref"]))
+        reviews = sorted((self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/review/*/review_meta.json"))
+        self.assertEqual([json.loads(path.read_text(encoding="utf-8"))["verification_status"]
+                          for path in reviews], ["pass", "fail"])
+        self.assertFalse(ort._phase_certified(self.project, "none", NODE_KEY, "validate",
+                                              target=profile)[0])
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+        self.assertEqual(len(self._verdicts()), 1)
+
+        code, leaves, out = self._run("validate", "--rederive", "test_contract")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify"])
+        self.assertEqual([s["source_id"] for s in self._sources()], [source["source_id"]])
+        self.assertEqual([r for r in self._repairs() if r.get("node_key") == NODE_KEY], [])
+        ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "validate",
+                                        target=profile)
+        self.assertTrue(ok, cert)
+        self.assertIn("l0_row_f", _cases(self.project, cert["ir_ref"]))
+        self.assertEqual(self.project / cert["review_ref"] / "review_meta.json", reviews[0])
+
+    @_starts_after("validate")
+    def test_a_spec_change_with_the_same_bytes_is_reviewed_again_over_the_standing_build(
+            self) -> None:
+        """C5 trial 3 (5.8). The certified node's `controlled_spec.md` is edited (standing for
+        a new requirement that an operation reset its state). Its producers are launched again
+        (the spec is a member of both keys) and the generator returns the same bytes; the source
+        review runs again in full over the new spec and its finding (`major`, scripted: that the
+        reviewer names the missing reset is the role's judgment) stops the run before Build. The
+        resume's repair returns the same bytes again (a scripted producer writes no reset), the
+        review passes, and Build is skipped onto the standing binary.
+
+        Then the target profile changes on otherwise identical inputs. A target's review rule
+        exists on the host only as the profile's hash in the review key (no rule document is
+        rendered for a reviewer), so the change here is a profile field that names no toolchain
+        (the harness's version constraint, widened). The profile is a member of the generate key
+        too, so the generator is launched again besides the review (the plan's "review relaunch
+        only" is not the host's reading): the same bytes, the review runs again and its finding
+        stops the run, and the resume builds nothing new."""
+        (source,) = self._sources()
+        (binary,) = self._metas("binary/*/binary_meta.json")
+        spec = self.project / "spec" / CORIOLIS / "controlled_spec.md"
+        spec.write_text(spec.read_text(encoding="utf-8")
+                        + "\n<!-- the operation resets S before it accumulates -->\n",
+                        encoding="utf-8")
+        code, leaves, out = self._run("validate", reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("dev_verify_major", out)
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
+                                  "generate.generate", "source_review.verify"])
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+        self.assertEqual({s["output_hash"] for s in self._sources()}, {source["output_hash"]})
+        self.assertEqual(len(self._sources()), 3)
+        profile = load_target_profile(self.project, "fortran_cpu")
+        ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "build", target=profile)
+        self.assertTrue(ok, cert)
+        self.assertEqual(cert["binary_id"], binary["binary_id"])
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+
+        target = self.project / "spec/targets/fortran_cpu.yaml"
+        document = yaml.safe_load(target.read_text(encoding="utf-8"))
+        document["harness"]["version_constraint"] = ">=0.3.0 <2.0.0"
+        target.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        code, leaves, out = self._run("validate", "--with-deps",
+                                      reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("dev_verify_major", out)
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+        code, leaves, out = self._run("validate", "--with-deps", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
+        self.assertEqual({s["output_hash"] for s in self._sources()}, {source["output_hash"]})
+        self.assertEqual(len(self._metas("binary/*/binary_meta.json")), 1)
+
+    @_starts_after("validate")
+    def test_reviews_reopened_by_added_cases_are_bounded_by_the_run_s_budget(self) -> None:
+        """C5 trial 2 (5.7), the budget half. While this run is in flight, another target's
+        review publishes a revision adding a case of its own just before each of this run's
+        pre-pass asks (the in-process hook of row 5.3, `supersede_before_pass` as a list; the
+        publication is the host's own `_publish_contract_revision`). Each adoption reopens this
+        run's source review over the new revision in full (its `cases` key moved; the launch
+        stands on the whole revision). `MAX_ATTEMPTS_PER_PHASE` adoptions are the budget: the
+        next revision ends the run unresolved, `ir_superseded`, with no further review. On the
+        host the reopened reviews of a run are counted by its adoptions, not by
+        `source_review`'s attempt counter, which stays at 1."""
+        added = [_tested(_case_test(n)) for n in range(wc.MAX_ATTEMPTS_PER_PHASE + 1)]
+        code, leaves, out = self._run("validate", "--rederive", "source_review",
+                                      supersede_before_pass={NODE_KEY: added})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(out.count("another run published"), wc.MAX_ATTEMPTS_PER_PHASE + 1)
+        self.assertEqual(leaves, ["source_review.verify"] * (1 + wc.MAX_ATTEMPTS_PER_PHASE))
+        self.assertEqual(out.count('"event": "contract_revision_adopted"'),
+                         wc.MAX_ATTEMPTS_PER_PHASE)
+        self.assertNotIn("[phase   ] source_review (attempt 2)", out)
+        status = self._status()
+        self.assertEqual((status["status"], status["reason_code"]), ("fail", "ir_superseded"))
+        # Each review stands on the revision adopted before it, every case of it seeded.
+        self.assertEqual([sorted(c for c in _cases(self.project, r["ir_ref"])
+                                 if c.startswith("review_strong_f_"))
+                          for r in self._review_requests(out)],
+                         [[f"review_strong_f_{n}" for n in range(k)]
+                          for k in range(1 + wc.MAX_ATTEMPTS_PER_PHASE)])
+
 
 @pytest.mark.workflow_e2e
 class NetcdfTargetFakeLeafTests(unittest.TestCase):
@@ -2337,6 +2516,177 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
                              / "orchestration_meta.json").read_text(encoding="utf-8"))
         self.assertIn("retry_budget_exhausted", status["reason_detail"])
         self.assertIn(f"asked by {run_id}", status["reason_detail"])
+
+    # --- issue #816 stage D-2: the two-target C5 trials ------------------------------------
+
+    def _leaves(self, out: str) -> list[str]:
+        return [line.split()[3] for line in out.splitlines()
+                if line.startswith(f"[fake leaf] {NODE_KEY} ")]
+
+    def _review_requests(self, out: str) -> list[dict]:
+        return FakeLeafTests._review_requests(self, out)  # type: ignore[arg-type]
+
+    def _ir_metas(self) -> dict[str, dict]:
+        return {path.parent.name: json.loads(path.read_text(encoding="utf-8")) for path in
+                sorted((self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))}
+
+    def test_a_case_one_target_s_review_adds_reopens_the_peer_s_review_in_full(self) -> None:
+        """C5 trial 2 (5.7) on two targets. Both certify the base and agree. `fortran_cpu`'s
+        review adds a `review` case (a revision), and `fortran_cpu_netcdf` is pending. Its next
+        run reviews again, once, in full: the launch stands on the whole revision, and its key
+        on the revision's cases. That review adds no case, which ends the exchange: the next
+        `fortran_cpu` run launches nothing, and the two agree and are ready. The bound on
+        reopened reviews is `FakeLeafTests.test_reviews_reopened_by_added_cases_are_bounded_by_
+        the_run_s_budget`."""
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        self.assertEqual(self._leaves(out).count("source_review.verify"), 1)
+        code, out = self._run("fortran_cpu", "--rederive", "source_review",
+                              reviews={NODE_KEY: [_tested(_review_test())]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target pending on fortran_cpu_netcdf", out)
+        (revision,) = [m for m in self._ir_metas().values() if m.get("revision_of")]
+        ref = f"workspace/ir/{SAFE}/{revision['ir_id']}"
+        self.assertIn("review_strong_f", _cases(self.project, ref))
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._leaves(out), ["source_review.verify"])
+        (request,) = self._review_requests(out)
+        self.assertEqual(request["ir_ref"], ref)
+        (review,) = [json.loads(text) for text in self._files(
+            "fortran_cpu_netcdf", "review/*/review_meta.json").values()][-1:]
+        self.assertEqual(review["derivation_inputs"]["cases"],
+                         ort._contract_cases_digest(self.project, ref, NODE_KEY))
+        self.assertIn("cross-target agree", out)
+        self.assertEqual([m for m in self._ir_metas().values() if m.get("revision_of")],
+                         [revision])
+        code, out = self._run("fortran_cpu")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertNotIn("[fake leaf]", out)
+        for target in ("fortran_cpu", "fortran_cpu_netcdf"):
+            with self.subTest(target=target):
+                self.assertEqual(self._readiness(target), (True, None))
+
+    def test_a_target_resumed_over_a_removed_and_an_added_case_reviews_the_revision_in_full(
+            self) -> None:
+        """C5 trial 4 (5.9). `fortran_cpu_netcdf` (B) completes its source review on R1, the
+        certified base, whose `l0_row_f` alone has `f` vary by row, and is stopped (the driver
+        dies before Build). `fortran_cpu` (A) then re-derives the base without that case (R2;
+        a removal is a re-derived base, W-5 Q5) and its review adds a case that does not vary
+        `f` by row (R3, a revision of R2). B's `--resume` stands directly on R3 (TestContract
+        selects it; R3 is no revision of R1's, so nothing is adopted) and its review runs again
+        over R3 in full, the launch standing on R3, whose every case is seeded, and its blocking
+        finding (`major`, scripted: naming the comparison the removed case exercised is the
+        reviewer's judgment) stops it before Build. No review is incremental on the host: a
+        reopened review is always over the whole current contract (DN §Not verified, W-5b)."""
+        code, out = self._run("fortran_cpu_netcdf", die_before_phase={NODE_KEY: "build"})
+        self.assertEqual(code, 17, out[-8000:])
+        self.assertEqual(self._leaves(out), ["generate.generate", "source_review.verify"])
+        stopped = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+        (r1,) = self._ir_metas()
+        code, out = self._run(
+            "fortran_cpu", "--rederive", "test_contract",
+            contracts={NODE_KEY: [str(_contract_without(self.project.parent, "l0_row_f"))]},
+            reviews={NODE_KEY: [_tested(_review_test())]})
+        self.assertEqual(code, 0, out[-8000:])
+        metas = self._ir_metas()
+        (r3,) = [i for i, m in metas.items() if m.get("revision_of")]
+        r2 = metas[r3]["revision_of"]
+        self.assertEqual(sorted(metas), sorted([r1, r2, r3]))
+        self.assertNotIn("revision_of", metas[r2])
+        cases = {i: _cases(self.project, f"workspace/ir/{SAFE}/{i}") for i in (r1, r2, r3)}
+        self.assertIn("l0_row_f", cases[r1])
+        self.assertEqual(set(cases[r1]) - set(cases[r2]), {"l0_row_f"})
+        self.assertEqual(set(cases[r3]) - set(cases[r2]), {"review_strong_f"})
+
+        code, out = self._run("fortran_cpu_netcdf", "--resume", "--orchestration-id", stopped,
+                              reviews={NODE_KEY: [_fail("major")]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("dev_verify_major", out)
+        self.assertNotIn('"event": "contract_revision_adopted"', out)
+        self.assertEqual(self._leaves(out), ["source_review.verify"])
+        # The stopped run's review and the resume's, in the one orchestration.
+        self.assertEqual([r["ir_ref"] for r in self._review_requests(out)],
+                         [f"workspace/ir/{SAFE}/{r}" for r in (r1, r3)])
+        first, again = [json.loads(text) for text in self._files(
+            "fortran_cpu_netcdf", "review/*/review_meta.json").values()]
+        self.assertEqual((first["verification_status"], again["verification_status"]),
+                         ("pass", "fail"))
+        self.assertEqual(first["derivation_inputs"]["cases"], ort._contract_cases_digest(
+            self.project, f"workspace/ir/{SAFE}/{r1}", NODE_KEY))
+        self.assertEqual(again["source"], first["source"])
+        self.assertEqual(self._files("fortran_cpu_netcdf", "binary/*/binary_meta.json"), {})
+        self.assertFalse(self._readiness("fortran_cpu_netcdf")[0])
+
+    def test_three_targets_disagree_or_agree_and_the_third_stays_absent(self) -> None:
+        """C5 three targets (5.14). A third target, `fortran_cpu_c`, a test-only copy of the
+        `fortran_cpu` profile, is declared and never run. The contract's cross-target tolerance
+        is tightened to 1e-15 (a re-derived base), and `fortran_cpu_netcdf`'s source scales
+        `S` by 1 + 1e-11, which each target's own tests accept and the comparison does not:
+        A and B disagree, neither is ready, and C is absent (`source_not_found`), not pending.
+        `fortran_cpu_netcdf` regenerated with the shared source then agrees with `fortran_cpu`:
+        both are ready, recorded with C still absent and never started (no pipeline, no
+        leaf)."""
+        profile = yaml.safe_load((self.project / "spec/targets/fortran_cpu.yaml").read_text(
+            encoding="utf-8"))
+        profile["target_id"] = "fortran_cpu_c"
+        (self.project / "spec/targets/fortran_cpu_c.yaml").write_text(
+            yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
+            encoding="utf-8"))
+        for predicate in contract["io_contract"]["predicates"]:
+            if predicate["quantity"] == "cross_target_state_agreement":
+                predicate["value"] = 1.0e-15
+        tight = self.project.parent / "contract_tight.yaml"
+        tight.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+        bundle = json.loads((fake_leaf.DOCUMENTS / NODE / "bundle.json").read_text(
+            encoding="utf-8"))
+        (model,) = [f for f in bundle["files"] if f["role"] == "model"]
+        for term in ("* U(3, i, j)", "* U(2, i, j)"):
+            self.assertIn(term, model["content"])
+            model["content"] = model["content"].replace(term, f"{term} * (1.0_dp + 1.0e-11_dp)")
+        scaled = self.project.parent / "bundle_scaled.json"
+        scaled.write_text(json.dumps(bundle), encoding="utf-8")
+        code, out = self._run("fortran_cpu", "--rederive", "test_contract",
+                              contracts={NODE_KEY: [str(tight)]})
+        self.assertEqual(code, 0, out[-8000:])
+        code, out = self._run("fortran_cpu_netcdf", bundles={NODE_KEY: [str(scaled)]})
+        self.assertNotEqual(code, 0)
+        self.assertIn("cross-target disagree with fortran_cpu", out)
+        (verdict,) = [json.loads(text) for text in self._files(
+            "fortran_cpu_netcdf", f"runs/*/{SAFE}/verdict.json").values()]
+        self.assertEqual(verdict["self_verdict"], "pass")
+
+        def agreement(target: str):  # type: ignore[no-untyped-def]
+            return ort.cross_target_agreement(self.project, NODE_KEY, resolver=(
+                ort.DerivationResolver(self.project,
+                                       target=load_target_profile(self.project, target))))
+
+        for target, peer in (("fortran_cpu", "fortran_cpu_netcdf"),
+                             ("fortran_cpu_netcdf", "fortran_cpu")):
+            with self.subTest(target=target):
+                ready, reason = self._readiness(target)
+                self.assertFalse(ready)
+                self.assertIn(f"cross_target_disagreement:{peer}", str(reason))
+                found = agreement(target)
+                self.assertEqual((found.status, found.pending), ("disagree", []))
+                self.assertIn({"target_id": "fortran_cpu_c", "reason": "source_not_found"},
+                              found.absent)
+        self.assertIn("source_not_found", str(self._readiness("fortran_cpu_c")[1]))
+        code, out = self._run("fortran_cpu_netcdf", "--rederive", "generate")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree (compared with: fortran_cpu)", out)
+        for target in ("fortran_cpu", "fortran_cpu_netcdf"):
+            with self.subTest(target=target):
+                self.assertEqual(self._readiness(target), (True, None))
+                found = agreement(target)
+                self.assertEqual((found.status, found.pending), ("agree", []))
+                self.assertIn({"target_id": "fortran_cpu_c", "reason": "source_not_found"},
+                              found.absent)
+        self.assertFalse((self.project / "workspace" / "pipelines" / SAFE
+                          / "fortran_cpu_c").exists())
+        self.assertFalse(self._readiness("fortran_cpu_c")[0])
 
     def test_a_crash_on_netcdf_names_the_case_its_file_left_incomplete(self) -> None:
         """C4 (4.6) on `fortran_cpu_netcdf`: the driver opens a case's file before it calls the
