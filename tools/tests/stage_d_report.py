@@ -129,10 +129,16 @@ ROWS: list[tuple[str, str, list[str], str]] = [
               "driver's death, and the regression reaches the successor because the resumed "
               "review proposes it again, which is scripted: not observed as a host carry); "
               "a base re-derived over a contract with no review test (a tests.md change, one "
-              "target run) records it as its predecessor, so the peer is pending there too"),
+              "target run) records it as its predecessor, so the peer is pending there too; "
+              "so is a peer whose evidence is over a contract the walk reaches through one a "
+              "dispute's translation error revoked (fake-leaf row), or over an earlier "
+              "version's contract (unit row)"),
      [TT + "test_a_regression_published_before_a_rebase_reaches_the_successor_once",
       TT + "test_a_regression_proposed_before_a_rebase_is_published_on_the_successor_once",
-      TT + "test_a_base_re_derived_over_a_contract_without_review_tests_holds_the_peer_pending"],
+      TT + "test_a_base_re_derived_over_a_contract_without_review_tests_holds_the_peer_pending",
+      TT + "test_a_target_disputing_a_test_it_fails_holds_the_peer_pending",
+      ("tools/tests/test_orchestration_runtime.py::ResolveComparandsTests::"
+       "test_a_target_with_evidence_over_another_version_s_contract_is_pending")],
      ""),
     ("5.14", ("three targets: A/B disagree, neither ready, C absent; A/B agree, both ready, C "
               "absent and never started (C: a test-only copy of fortran_cpu)"),
