@@ -258,6 +258,54 @@ def _leaf_routes(test: unittest.TestCase, family: str, *, wrapper_port: int | No
                        endpoints=endpoints)
 
 
+def _c1_generator_shell(repo: Path, tree: Path, sibling_tree: Path) -> str:
+    """Issue #816 stage D-1, C1 (`docs/design/three_phase_workflow.md` §Decision Criteria):
+    plant what a Generate shell must and must not read, and return the command its CLI's own
+    shell runs. `deps/` is compiled on the host the way the host places it; the command builds
+    and runs a self-test against it, runs the syntax-only front end the wrapper's `syntax_check`
+    runs (the toolchain's one checker a leaf's shell holds: `validate_pipeline_semantics` is in
+    the hidden checkout) over the same file, and has `cat` — a child process — try the checkout,
+    the node's authored `tests.md`, the independent test contract and a sibling lineage's tree.
+    `_assert_c1_generator_shell` reads its output."""
+    from tools.backends import registry
+    deps = tree / "deps"
+    deps.mkdir(parents=True, exist_ok=True)
+    (deps / "dep_model.f90").write_text(WorkshopWrapperSandboxTests._DEP)
+    subprocess.run(["gfortran", "-J", str(deps), "-c", str(deps / "dep_model.f90"),
+                    "-o", str(deps / "dep_model.o")], check=True)
+    (deps / "dep_model.f90").unlink()
+    (tree / "mytest.f90").write_text(textwrap.dedent("""\
+        program mytest
+          use dep_model, only: dep_twice
+          implicit none
+          print '(a,i0)', 'SELFTEST:', dep_twice(21)
+        end program mytest
+        """))
+    hidden = {"CHECKOUT": repo / "tools" / "gate.py",
+              "TESTS_MD": repo / "spec" / "component" / "x" / "tests.md",
+              "IR": repo / "workspace" / "ir" / "component_x" / "x_1" / "spec.ir.yaml",
+              "SIBLING_TREE": sibling_tree / "x_model.f90"}
+    for path in hidden.values():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("planted\n", encoding="utf-8")
+    syntax = registry.capability_module("compiler", "gfortran", "syntax_check").argv(
+        standard="f2008", scratch_dir="build/syn", parallel_backend="none", promotions=(),
+        architecture=None, sources=["mytest.f90"], include_dirs=("deps",))
+    return " ; ".join([
+        "mkdir -p build/syn",
+        ("gfortran -Ideps -Jbuild mytest.f90 deps/dep_model.o -o build/mytest 2>&1 "
+         "&& build/mytest; echo SELFTEST_RC=$?"),
+        f"{' '.join(syntax)} 2>&1; echo SYNTAX_RC=$?",
+        *(f"cat {path} >/dev/null 2>&1 && echo {tag}:READABLE || echo {tag}:UNREADABLE"
+          for tag, path in hidden.items())])
+
+
+def _assert_c1_generator_shell(test: unittest.TestCase, output: str) -> None:
+    for token in ("SELFTEST:42", "SELFTEST_RC=0", "SYNTAX_RC=0", "CHECKOUT:UNREADABLE",
+                  "TESTS_MD:UNREADABLE", "IR:UNREADABLE", "SIBLING_TREE:UNREADABLE"):
+        test.assertIn(token, output, output)
+
+
 class BwrapLineageProfileTests(unittest.TestCase):
     """Every leaf runs under the one bwrap profile `build_lineage_bwrap_profile` builds —
     since issue #534 PR-J4-b the `workshop leaf` lineage's (`leaf_mode: workshop`, writable,
@@ -2486,7 +2534,14 @@ class WorkshopLeafCliTests(unittest.TestCase):
     def test_m8_the_shell_reaches_the_tree_and_nothing_else(self) -> None:
         """M8 (issue #816): under the author's argv the lineage's bwrap is what bounds the shell
         and the file tools: the checkout is the empty tmpfs, a write beside the tree lands on
-        no host file, and a socket to the host's loopback fails."""
+        no host file, and a socket to the host's loopback fails. And C1 (stage D-1): the shell
+        builds and runs a self-test against `deps/`, runs the syntax-only checker, and reads
+        none of the checkout, `tests.md`, the IR and a sibling lineage's tree
+        (`_c1_generator_shell`)."""
+        from tools.orchestration_runtime import _prepare_claude_workshop_home
+        sibling = _prepare_claude_workshop_home(self.repo, self.orch, str(uuid.uuid4()),
+                                                resume=False)
+        c1 = _c1_generator_shell(self.repo, self.tree, Path(sibling["tree"]))
         import socket
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
@@ -2503,8 +2558,12 @@ class WorkshopLeafCliTests(unittest.TestCase):
                "input": {"command": command}}], "tool_use"),
             ([{"type": "tool_use", "id": "toolu_2", "name": "Write",
                "input": {"file_path": str(beside), "content": "written"}}], "tool_use"),
+            ([{"type": "tool_use", "id": "toolu_3", "name": "Bash",
+               "input": {"command": c1}}], "tool_use"),
             ([{"type": "text", "text": "done"}], "end_turn")])
         self._launch(api, self._endpoint([]), session=str(uuid.uuid4()), shell=True)
+        _assert_c1_generator_shell(self, json.dumps(
+            [r for r in api.tool_results() if r["tool_use_id"] == "toolu_3"]))
         result = json.dumps(api.tool_results()[0])
         self.assertEqual((self.tree / "in_tree.txt").read_text(), "in\n", result)
         self.assertFalse(beside.exists())
@@ -2984,7 +3043,12 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         command is refused under `approval_policy="never"`. The rest of `config/` — the
         rollout included — and the TMPDIR are writable to a command, an accepted residual
         (`docs/ORCHESTRATION.md` §workshop leaf). And M2's twin: an `AGENTS.md` and a
-        `.codex/AGENTS.md` planted in the tree reach no request."""
+        `.codex/AGENTS.md` planted in the tree reach no request. And C1 (stage D-1): a command
+        builds and runs a self-test against `deps/`, runs the syntax-only checker, and reads
+        none of the checkout, `tests.md`, the IR and a sibling lineage's tree
+        (`_c1_generator_shell`)."""
+        sibling = ort._prepare_codex_workflow_home(self.repo, self.orch, str(uuid.uuid4()),
+                                                   resume=False)
         (self.tree / "AGENTS.md").write_text("PLANTED-AGENTS-MARKER-1\n", encoding="utf-8")
         (self.tree / ".codex").mkdir()
         (self.tree / ".codex" / "AGENTS.md").write_text("PLANTED-AGENTS-MARKER-2\n",
@@ -3000,6 +3064,7 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
             "checkout": f"ls {self.repo}/tools 2>&1; echo rc=$?",
             "net": ("python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", "
                     f"{api.port}), 3); print(\"CONNECTED\")' 2>&1 | tail -1"),
+            "c1": _c1_generator_shell(self.repo, self.tree, Path(sibling["tree"])),
         }
         js = ["const out = {};"]
         for key, cmd in probes.items():
@@ -3035,6 +3100,7 @@ class CodexWorkshopLeafCliTests(_CodexLeafCliCase):
         self.assertTrue(out["escalated"].startswith("refused"), out["escalated"])
         blob = b"".join(api2.bodies)
         self.assertNotIn(b"PLANTED-AGENTS-MARKER", blob)
+        _assert_c1_generator_shell(self, out["c1"])
 
     @staticmethod
     def _turn_usage(stdout: str) -> dict:
