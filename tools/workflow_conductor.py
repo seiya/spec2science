@@ -734,9 +734,9 @@ def _cross_target_disagreement_report(cross: Mapping[str, Any]) -> list[str]:
 # the run failed. `_execute_inproc` records the category. `runtime_error` is a run that did not
 # exit 0 (a crash, a stop, a timeout): its excerpt is the host's notice of the case it ended in
 # and its exit (`_runtime_error_notice`), and it is repaired warm as a failed test is (issue
-# #816 stage D-1; the design note's §Repair and routes). An execute failure with NO category
-# keeps the cold restart. The C2 counter / TestContract-reopen backstop runs first and is
-# unaffected.
+# #816 stage D-1; the design note's §Repair and routes). An execute failure with no category
+# this table or the terminal set knows is a host defect, and `classify_failure` raises on it.
+# The C2 counter / TestContract-reopen backstop runs first and is unaffected.
 VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "runtime_error": ("generate", "reuse"),
     "post_execute_violation": ("generate", "reuse"),
@@ -796,7 +796,7 @@ VALIDATE_EXECUTE_FAILURE_TERMINAL: frozenset[str] = frozenset(
 )
 
 # Route-reason prefix for the table above: `<prefix><failure_category>`. Also the prefix of the
-# no-category `validate_execute_fail` restart reason and of the per-test predicate reasons
+# C2 backstop's `validate_execute_fail_ir` and of the per-test predicate reasons
 # (`validate_execute_physics_fail` / `validate_execute_structural_violation`), so consumers must
 # match on the CATEGORY suffix (a table key), never on the prefix alone.
 VALIDATE_EXECUTE_REASON_PREFIX = "validate_execute_"
@@ -16578,7 +16578,7 @@ class Conductor:
         elif (r.startswith(VALIDATE_EXECUTE_REASON_PREFIX)
               and r[len(VALIDATE_EXECUTE_REASON_PREFIX):] in VALIDATE_EXECUTE_FAILURE_ROUTING):
             # A structural validate.execute failure (B1). Matched on the CATEGORY suffix, not
-            # the prefix: the cold-restart `validate_execute_fail` and the per-test predicate
+            # the prefix: the C2 backstop's `validate_execute_fail_ir` and the per-test predicate
             # reasons share the prefix and must NOT pick up an excerpt here — a failed test is
             # carried by its run's record (`_repair_demand`, issue #816 W-4a), and an
             # `_ir`-suffixed reason is the contract's.
@@ -18009,7 +18009,7 @@ class Conductor:
                 # the wrong side of an IR-rooted mismatch, so counting it toward C2 would let two
                 # of them reopen TestContract — rebuilding the IR and everything downstream over a
                 # condition no regeneration touches. It is not repairable by any leaf either, so
-                # neither the warm table below nor a cold restart applies: fail closed and let
+                # the warm table below does not apply: fail closed and let
                 # the operator fix the machine and `--resume`.
                 trial = _read_json(self.repo_root / refs.run_node_dir() / "trial_meta.json") or {}
                 category = trial.get("failure_category") if trial.get("status") == "fail" else None
@@ -18017,6 +18017,16 @@ class Conductor:
                     return RouteDecision(
                         "fail_closed",
                         reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}")
+                # `_execute_inproc` records a category on every failure it authors, so a
+                # failed execute with no verdict and no category the tables know (a trial_meta
+                # saying `pass` beside stale deliverables, an unwritten or unknown category) is
+                # a host defect. Raised, as the judge branch below is, before the C2 counter:
+                # neither a Generate attempt nor a TestContract reopen is spent on it.
+                if str(category or "") not in VALIDATE_EXECUTE_FAILURE_ROUTING:
+                    raise RuntimeError(
+                        f"classify_failure: a failed validate execute with no verdict records "
+                        f"no known failure category (trial_meta status "
+                        f"{trial.get('status')!r}, category {category!r}): a host defect")
                 if not hasattr(self, "_validate_execute_fail_count"):
                     self._validate_execute_fail_count: dict[str, int] = {}
                 count = self._validate_execute_fail_count.get(refs.node_key, 0) + 1
@@ -18030,37 +18040,32 @@ class Conductor:
                 # is a code defect the failing gate DESCRIBED, so repair it warm (reuse) with
                 # that description threaded through as findings (_read_repair_findings); a
                 # runner runtime error (`runtime_error`) is repaired so with the host's notice of
-                # the case it ended in. No trial_meta, or an unknown category, is not understood
-                # well enough to guide a repair — both keep the cold restart.
-                # (`trial` / `category` were read above the C2 counter, which the terminal
-                # categories have to precede.)
-                route = VALIDATE_EXECUTE_FAILURE_ROUTING.get(str(category or ""))
-                if route:
-                    # On an M3c node the runner is host-rendered, so a category the table sends to
-                    # Generate may be structurally unrepairable there; attribute it to the IR and
-                    # reopen TestContract (the `_ir` reason suffix, as the C2 backstop uses). The suffix
-                    # also keeps it out of the reuse set that `_read_repair_findings` and the dev
-                    # B2 resume directive key on, so neither threads findings into a Generate
-                    # repair that could not apply them.
-                    if (str(category) in HOST_RENDERED_RUNNER_UNREPAIRABLE
-                            and self._conductor_authors_runner(refs)):
-                        # Reset the C2 counter for the same reason the threshold branch above
-                        # does: this TestContract reopen regenerates the IR and everything downstream,
-                        # so the next execute failure is against FRESH artifacts and must get its
-                        # own Generate-retry-first cycle. Without the reset the stale count (1)
-                        # would push the very next failure — typically a leaf-repairable value
-                        # defect in the regenerated model — straight into the
-                        # findings-less C2 reopen, skipping the warm repair this table exists for.
-                        self._validate_execute_fail_count[refs.node_key] = 0
-                        return RouteDecision(
-                            "reopen", target_phase="test_contract",
-                            reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}_ir")
-                    target, strategy = route
-                    return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
-                                         reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}")
-                return RouteDecision("retry", target_phase="generate", repair_strategy="restart",
-                                     reason="validate_execute_fail")
-            # After the execute branch, which returns on every path, a validate failure is
+                # the case it ended in. (`trial` / `category` were read above the C2 counter,
+                # which the terminal categories and the host-defect raise have to precede.)
+                route = VALIDATE_EXECUTE_FAILURE_ROUTING[str(category)]
+                # On an M3c node the runner is host-rendered, so a category the table sends to
+                # Generate may be structurally unrepairable there; attribute it to the IR and
+                # reopen TestContract (the `_ir` reason suffix, as the C2 backstop uses). The suffix
+                # also keeps it out of the reuse set that `_read_repair_findings` and the dev
+                # B2 resume directive key on, so neither threads findings into a Generate
+                # repair that could not apply them.
+                if (str(category) in HOST_RENDERED_RUNNER_UNREPAIRABLE
+                        and self._conductor_authors_runner(refs)):
+                    # Reset the C2 counter for the same reason the threshold branch above
+                    # does: this TestContract reopen regenerates the IR and everything downstream,
+                    # so the next execute failure is against FRESH artifacts and must get its
+                    # own Generate-retry-first cycle. Without the reset the stale count (1)
+                    # would push the very next failure — typically a leaf-repairable value
+                    # defect in the regenerated model — straight into the
+                    # findings-less C2 reopen, skipping the warm repair this table exists for.
+                    self._validate_execute_fail_count[refs.node_key] = 0
+                    return RouteDecision(
+                        "reopen", target_phase="test_contract",
+                        reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}_ir")
+                target, strategy = route
+                return RouteDecision("retry", target_phase=target, repair_strategy=strategy,
+                                     reason=f"{VALIDATE_EXECUTE_REASON_PREFIX}{category}")
+            # After the execute branch, which returns or raises on every path, a validate failure is
             # nothing else: the `judge` branch (`judge_semantic_review_fail` /
             # `judge_fail_unclassified`) went with that substep in issue #724 PR-2. Raised, as
             # the gate-substep branch above is, rather than routed as something it is not.
