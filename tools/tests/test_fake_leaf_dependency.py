@@ -28,6 +28,7 @@ from tools.tests.test_fake_leaf import (
     _certified_workspace,
     _review_test,
     _tested,
+    _trace_judging_value,
 )
 
 CONSUMER_ID = "dynamics_shallow_water_source_2d_coriolis_doubled"
@@ -168,3 +169,29 @@ class ConsumerFakeLeafTests(unittest.TestCase):
         self.assertEqual(self._consumer_outputs(), (2, 2))
         ok, detail = self._certified(CONSUMER_KEY, "validate")
         self.assertTrue(ok, detail)
+
+
+@pytest.mark.workflow_e2e
+class ConsumerJudgingValueTests(unittest.TestCase):
+    @pytest.mark.workflow_e2e(independent_setup=True)
+    def test_a_consumer_s_judging_value_reaches_no_run_and_the_host_evaluates_it(self) -> None:
+        """C1 (issue #816 stage D, row 1.1) over the consumer, end to end from a cold
+        workspace on the sample's full profile: its ordinary run, its checked build's, its
+        thread sweep and its quality check are traced, as are its dependencies' (the private
+        suite's runs among them: the consumer declares none). A planted threshold and its
+        predicate's expression reach none of them nor the consumer's driver, and the host's
+        verdict evaluates the threshold (`test_fake_leaf._trace_judging_value`). The consumer
+        has no continuation case, and no fake-leaf fixture does: the continuation run's
+        environment is observed at unit level alone (`test_build_tree`)."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        project = fake_leaf.make_project(Path(tmp.name), HARNESS, CORIOLIS, CONSUMER)
+        self.assertFalse((project / "spec" / CONSUMER / "verification").exists())
+        from tools import build_runtime
+        build_runtime._syntax_compiler_version.cache_clear()
+        # `1827364519`: the value's digits in any spelling, as in the component's row.
+        runs = _trace_judging_value(
+            self, project, CONSUMER, CONSUMER_KEY, CONSUMER_SAFE,
+            ("l0_doubled_formula_pass", "pointwise_max_dev"), 9.1827364519e-13, "1827364519")
+        # The dependency's private suite ran under the same trace.
+        self.assertTrue(any("private_verify" in r["cwd"] for r in runs))

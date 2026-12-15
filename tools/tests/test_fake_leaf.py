@@ -152,6 +152,65 @@ def _certified_workspace(stage: str) -> Path:
     return entry
 
 
+def _trace_judging_value(case: unittest.TestCase, project: Path, spec: str, node_key: str,
+                         safe: str, predicate_key: tuple[str, str], value: float, digits: str,
+                         judging: tuple[str, ...] = ()) -> list[dict]:
+    """C1 (issue #816 stage D, row 1.1): `node_key`'s Validate, run `--with-deps` on the
+    Project's full profile with the predicate `predicate_key` (test id, quantity) of its
+    contract fixture planted with `value` (`le`) and every build-runtime process traced
+    (`trace_runs`). `digits` are the value's in any spelling; they, the predicate's expression
+    and `judging` are in no traced run (argv, confinement, whole environment and every Project
+    file under a directory it is handed) and in none of the node's drivers, and the host's
+    verdict evaluates the planted value. Each execution shape of the node ran and was traced:
+    the thread sweep's counts and the certifying one, the checked build's run, the quality
+    check. Returns every traced run."""
+    node = node_key.split("/", 1)[1].split("@", 1)[0]
+    contract = yaml.safe_load((fake_leaf.DOCUMENTS / node / "contract.yaml").read_text(
+        encoding="utf-8"))
+    (predicate,) = [p for p in contract["io_contract"]["predicates"]
+                    if (p["test_id"], p["quantity"]) == predicate_key]
+    predicate.update(op="le", value=value)
+    case.assertIn(digits, repr(value))
+    planted = project.parent / "contract_planted.yaml"
+    planted.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+    trace = project.parent / "runs.jsonl"
+    done = fake_leaf.run(project, f"spec/{spec}", "validate", "--target", "fortran_cpu",
+                         "--with-deps", script={"contracts": {node_key: [str(planted)]},
+                                                "trace_runs": str(trace)})
+    case.assertEqual(done.returncode, 0, done.stdout[-8000:])
+    judging = [digits, predicate["expr"], *judging]
+    runs = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    pipelines = project / "workspace" / "pipelines" / safe / "fortran_cpu"
+    shapes = {(r["tool_name"], r["env"].get("OMP_NUM_THREADS"),
+               "bin_checked" in json.dumps(r["command"]))
+              for r in runs if r["tool_name"] != "compile_project"
+              and str(pipelines) in json.dumps([r["cwd"], r["command"]])}
+    for shape in [("run_program", "2", False), ("run_program", "3", False),
+                  ("run_program", "4", False), ("run_program", "1", True),
+                  ("run_quality_checks", "1", False)]:
+        case.assertIn(shape, shapes, sorted({(r["tool_name"], r["cwd"], *r["command"][:1])
+                                             for r in runs}))
+    for record in runs:
+        text = json.dumps(record)
+        for token in judging:
+            case.assertNotIn(token, text, (token, record["cwd"], record["command"]))
+    drivers = list(pipelines.glob(f"*/binary/*/src/{node}_runner.*"))
+    case.assertTrue(drivers)
+    for driver in drivers:
+        for token in judging:
+            case.assertNotIn(token, driver.read_text(encoding="utf-8"), driver)
+    # The host evaluates the planted value.
+    (verdict,) = sorted(pipelines.glob(f"*/runs/*/{safe}/verdict.json"))
+    evaluated = [p for t in json.loads(verdict.read_text(encoding="utf-8"))["per_test"]
+                 for p in t["basis"]["predicates"]
+                 if (p["test_id"], p["quantity"]) == predicate_key]
+    case.assertEqual(len(evaluated), 1)
+    case.assertEqual((evaluated[0]["expr"], evaluated[0]["satisfied"]),
+                     (predicate["expr"], True))
+    case.assertEqual({e["rhs"] for e in evaluated[0]["evaluated"]}, {value})
+    return runs
+
+
 def _starts_after(stage: str, *, native_builds: bool = False):
     def mark(method):
         method.certified_workspace = stage
@@ -1625,58 +1684,19 @@ class FakeLeafTests(unittest.TestCase):
         process Validate starts (`trace_runs`: argv, confinement, whole environment and every
         Project file under a directory it is handed): none of them is there, nor in the
         driver, and the host's verdict evaluates the planted one."""
-        value = 8.6753094213e-13
-        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
-            encoding="utf-8"))
-        (predicate,) = [p for p in contract["io_contract"]["predicates"]
-                        if (p["test_id"], p["quantity"])
-                        == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
-        predicate.update(op="le", value=value)
-        planted = self.project.parent / "contract_planted.yaml"
-        planted.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
-        trace = self.project.parent / "runs.jsonl"
-        done = fake_leaf.run(self.project, f"spec/{CORIOLIS}", "validate",
-                             "--target", "fortran_cpu", "--with-deps",
-                             script={"contracts": {NODE_KEY: [str(planted)]},
-                                     "trace_runs": str(trace)})
-        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
         suite = yaml.safe_load((self.project / "spec" / CORIOLIS / "verification"
                                 / "suite.yaml").read_text(encoding="utf-8"))
         private = sorted({p["expr"] for p in suite["predicates"] if "S_ref" in p["expr"]})
         self.assertTrue(private)
         # `6753094213`: the value's digits in any spelling (`8.6753094213e-13`,
         # `8.6753094213000005E-13`), long enough that no hash or time stamp holds them.
-        judging = ["6753094213", predicate["expr"], "S_ref", *private]
-        runs = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
-        # Every execution shape ran and was traced: the thread sweep's counts and the
-        # certifying one, the checked build's run, the quality check, and the private suite's
-        # runs (its work tree is `private_verify/`).
-        shapes = {(r["tool_name"], r["env"].get("OMP_NUM_THREADS"),
-                   "bin_checked" in json.dumps(r["command"]), "private_verify" in r["cwd"])
-                  for r in runs if r["tool_name"] != "compile_project"}
-        for shape in [("run_program", "2", False, False), ("run_program", "3", False, False),
-                      ("run_program", "4", False, False), ("run_program", "1", True, False),
-                      ("run_quality_checks", "1", False, False)]:
-            self.assertIn(shape, shapes)
-        self.assertTrue(any(private for *_, private in shapes), shapes)
-        for record in runs:
-            text = json.dumps(record)
-            for token in judging:
-                self.assertNotIn(token, text, (token, record["cwd"], record["command"]))
-        (driver,) = (self.project / "workspace").glob(
-            f"pipelines/{SAFE}/fortran_cpu/*/binary/*/src/{NODE}_runner.f90")
-        for token in judging:
-            self.assertNotIn(token, driver.read_text(encoding="utf-8"))
-        # The host evaluates the planted value, and scored the private suite.
-        (verdict,) = self._metas_paths("runs/*/" + SAFE + "/verdict.json")
-        evaluated = [p for t in json.loads(verdict.read_text(encoding="utf-8"))["per_test"]
-                     for p in t["basis"]["predicates"]
-                     if (p["test_id"], p["quantity"])
-                     == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
-        self.assertEqual(len(evaluated), 1)
-        self.assertEqual((evaluated[0]["expr"], evaluated[0]["satisfied"]),
-                         (predicate["expr"], True))
-        self.assertEqual({e["rhs"] for e in evaluated[0]["evaluated"]}, {value})
+        runs = _trace_judging_value(
+            self, self.project, CORIOLIS, NODE_KEY, SAFE,
+            ("l0_zero_f_gives_zero_source_pass", "max_abs_s"), 8.6753094213e-13, "6753094213",
+            ("S_ref", *private))
+        # The private suite's runs were traced (their work tree is `private_verify/`), and the
+        # host scored the suite.
+        self.assertTrue(any("private_verify" in r["cwd"] for r in runs))
         (scored,) = self._metas_paths("runs/*/" + SAFE + "/private_verify.json")
         scored = json.loads(scored.read_text(encoding="utf-8"))
         self.assertEqual((scored["declared"], scored["status"]), (True, "pass"))
