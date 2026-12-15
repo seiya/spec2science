@@ -604,11 +604,12 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
         self.assertEqual(out["returncode"], 0)
         self.assertIn("[run_program failed: runtime_error]", out["stderr"])
         self.assertIn("runner err", out["stderr"])
-        # The repair is told the exit and the run's own standard error (`runtime_error`).
+        # The repair is told the exit (`runtime_error`), and not the run's own standard error,
+        # which the operator reads above (`_runtime_error_notice`).
         trial = json.loads((n.node_dir / "trial_meta.json").read_text())
         self.assertEqual((trial["status"], trial["failure_category"]), ("fail", "runtime_error"))
-        self.assertIn("  exit status 3\n", trial["failure_excerpt"])
-        self.assertIn("runner err", trial["failure_excerpt"])
+        self.assertTrue(trial["failure_excerpt"].endswith("\n  exit status 3"))
+        self.assertNotIn("runner err", trial["failure_excerpt"])
         run_log = n.log_entries(n.node_dir / "command_log.jsonl")
         self.assertEqual([(e["tool_name"], e["return_code"]) for e in run_log],
                          [("run_program", 3)])
