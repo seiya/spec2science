@@ -1615,6 +1615,179 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(self._carrying_base()["carried"][0]["correction"]["decision"],
                          "translation_error")
 
+    # --- issue #816 stage D-1: the C4 routes the design note's §Decision Criteria names -----
+    # A row in `prod` mode takes the route in the run: `dev` stops on every cross-phase route
+    # its records do not carry (a build or a no-verdict run going back to Generate) and repairs
+    # it on `--resume` (`conduct`, F1).
+
+    def _generate_requests(self) -> list[dict]:
+        """The component's `generate.generate` launch requests, oldest first."""
+        return sorted((r for r in self._requests() if r.get("node_key") == NODE_KEY
+                       and (r.get("step"), r.get("substep")) == ("generate", "generate")),
+                      key=lambda r: r["source_id"])
+
+    @_starts_after("test_contract")
+    def test_a_candidate_that_does_not_link_is_repaired_by_generate(self) -> None:
+        """C4 (4.5): the candidate calls a procedure nothing defines. The wrapper's compile
+        builds objects and passes; the certification build's link fails, and the route takes the
+        source back to Generate, whose repair is told the link diagnostic and passes."""
+        code, leaves, out = self._run("validate", "--mode", "prod",
+                                      bundles={NODE_KEY: ["bundle_link.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        first = next(line for line in out.splitlines()
+                     if line.startswith(f"[fake leaf] {NODE_KEY} generate.generate "))
+        self.assertIn("[True, True, True]", first)
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertIn("build.step fail", out)
+        _, repair = self._generate_requests()
+        self.assertIn("undefined reference to "
+                      "`dynamics_shallow_water_source_2d_coriolis_no_such_routine_'",
+                      repair["repair_findings"])
+        _, repaired = self._sources()
+        (verdict,) = self._verdicts()
+        self.assertEqual(verdict["self_verdict"], "pass")
+        (trial,) = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual(trial["source"], repaired["output_hash"])
+
+    def _crash_run(self) -> tuple[int, list[str], str]:
+        """The first candidate stops the run (`error stop`) on every case; prod routes it."""
+        return self._run("validate", "--mode", "prod", bundles={NODE_KEY: ["bundle_crash.json"]})
+
+    @_starts_after("test_contract")
+    def test_a_candidate_that_crashes_is_regenerated_in_the_run(self) -> None:
+        """C4 (4.6): the first, cold candidate crashes on a valid case; the run, with no
+        verdict, goes back to Generate in the same run, and the regenerated source passes. Its
+        launch discloses nothing of the contract the first launch did not: the two prompts are
+        the same text."""
+        code, leaves, out = self._crash_run()
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("generate.generate"), 2)
+        self.assertIn("validate.execute fail", out)
+        crashed, regenerated = self._sources()
+        (verdict,) = self._verdicts()
+        self.assertEqual(verdict["self_verdict"], "pass")
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual([t["source"] for t in trial], [regenerated["output_hash"]])
+        first, second = self._generate_requests()
+        self.assertNotIn("repair_findings", second)
+        self.assertEqual(*(r["launch_prompt_full"].replace(r["agent_run_id"], "<arid>")
+                           for r in (first, second)))
+
+    @unittest.expectedFailure
+    @_starts_after("test_contract")
+    def test_a_crashed_candidate_s_repair_is_told_the_crash(self) -> None:
+        """C4 (4.6), the design note's §Repair and routes: the repair of a crash is told it,
+        with no more of the contract than a test finding discloses (the failed case's inputs and
+        no test or predicate of the contract). NOT IMPLEMENTED: a run that wrote no verdict is a
+        cold restart (`validate_execute_fail`), whose launch carries no findings."""
+        code, _, out = self._crash_run()
+        self.assertEqual(code, 0, out[-8000:])
+        _, repair = self._generate_requests()
+        notice = repair.get("repair_findings") or ""
+        self.assertIn("error stop", notice)
+        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
+            encoding="utf-8"))
+        for test in contract["io_contract"]["tests"]:
+            self.assertNotIn(test["test_id"], notice)
+        for predicate in contract["io_contract"]["predicates"]:
+            self.assertNotIn(predicate["expr"], notice)
+
+    @_starts_after("source_review")
+    def test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure(
+            self) -> None:
+        """C4 (4.7), as implemented (Q5 of stage D): a contract whose driver fails before any
+        predicate is judged spends one Generate retry; the second such run reopens the test
+        contract (the C2 backstop), whose author's corrected contract runs the same source.
+
+        A call-sequence or binding defect of this one-operation node does not reach a run:
+        `TestContract.static` refuses each that the contract can express (swapped extents,
+        swapped state arguments, a real bound to an integer, a missing input — measured while
+        writing this row) and returns it to the test author before any Generate. So the faulty
+        contract here is the fixture with one harmless predicate change (`1.25e-13`, which
+        marks it), and the driver rendered from it crashes (`driver_defect`): what is observed
+        is the route a driver failure of that contract takes."""
+        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
+            encoding="utf-8"))
+        (predicate,) = [p for p in contract["io_contract"]["predicates"]
+                        if (p["test_id"], p["quantity"])
+                        == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
+        predicate.update(op="le", value=1.25e-13)
+        faulty = self.project.parent / "contract_callseq.yaml"
+        faulty.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+        (source,) = self._sources()
+        code, leaves, out = self._run(
+            "validate", "--mode", "prod", "--rederive", "test_contract",
+            contracts={NODE_KEY: [str(faulty), "contract.yaml"]},
+            driver_defect={"text": "error stop 9", "before": "call capture_state('initial')",
+                           "when": "1.25e-13"})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify",
+                                  "generate.generate", "test_contract.generate",
+                                  "test_contract.verify"])
+        self.assertEqual(out.count("validate.execute fail"), 2)
+        # The Generate retry regenerated the same bytes; after the reopen nothing is generated,
+        # and the corrected contract runs the source the retry left.
+        first, retried = self._sources()
+        self.assertEqual(first["source_id"], source["source_id"])
+        self.assertEqual(retried["output_hash"], source["output_hash"])
+        verdict = self._verdicts()[-1]
+        self.assertEqual(verdict["self_verdict"], "pass")
+        trial = self._metas(f"runs/*/{SAFE}/trial_meta.json")[-1]
+        self.assertEqual(trial["source"], retried["output_hash"])
+        good = [m for m in self._ir_metas().values() if m.get("verification_status") == "pass"]
+        self.assertEqual(trial["contract"], good[-1]["output_hash"])
+
+    @_starts_after("source_review")
+    def test_an_unavailable_execution_site_stops_without_a_leaf_and_resumes(self) -> None:
+        """C4 (4.8): the Project's `sites.yaml` says the local site does not run the target's
+        class. The run stops on the environment route before any phase, with no leaf; once the
+        operator restores the site, `--resume` validates the standing source with no Generate
+        launch."""
+        sites = self.project / "sites.yaml"
+        sites.write_text(yaml.safe_dump({"sites_version": 1, "sites": {
+            "local": {"executes": ["gpu"]}}}), encoding="utf-8")
+        code, leaves, out = self._run("validate")
+        self.assertNotEqual(code, 0)
+        self.assertIn("target_profile_invalid", out)
+        self.assertIn("cpu is not executed at the site target fortran_cpu runs at", out)
+        self.assertNotIn("[fake leaf]", out)
+        self.assertEqual(self._verdicts(), [])
+        sites.unlink()
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, [])
+        (source,) = self._sources()
+        (verdict,) = self._verdicts()
+        self.assertEqual(verdict["self_verdict"], "pass")
+        (trial,) = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual(trial["source"], source["output_hash"])
+
+    @_starts_after("source_review")
+    def test_a_renderer_defect_stops_without_a_generate_retry(self) -> None:
+        """C4 (4.10), the post-build half (a driver that fails to COMPILE goes to Generate by
+        decision W-4a Q7): the host's driver renderer writes a line the post-build check
+        refuses. Build stops naming the host's artifact, with no Generate launch; with the
+        renderer fixed, `--resume` builds and validates the same source."""
+        (source,) = self._sources()
+        code, leaves, out = self._run("validate", driver_defect={"text": "! writes verdict.json"})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(leaves, [])
+        self.assertEqual(self._status()["status"], "fail_closed")
+        # The build's record names the host's renderer and the rule its driver breaks.
+        (text,) = [text for text in (path.read_text(encoding="utf-8") for path in (
+            self.project / "workspace").glob(
+                "orchestrations/*/agents/*/dialogs/deterministic.stderr.log"))
+            if "host_build_files_invalid" in text]
+        self.assertIn("forbidden runner output write detected (verdict.json)", text)
+        self.assertIn("tools/host_render.render_runner", text)
+        self.assertEqual(self._metas("binary/*/binary_meta.json"), [])
+        code, leaves, out = self._run("validate", "--resume")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, [])
+        self.assertEqual([s["source_id"] for s in self._sources()], [source["source_id"]])
+        (trial,) = self._metas(f"runs/*/{SAFE}/trial_meta.json")
+        self.assertEqual((trial["status"], trial["source"]), ("pass", source["output_hash"]))
+
 
 @pytest.mark.workflow_e2e
 class NetcdfTargetFakeLeafTests(unittest.TestCase):
@@ -1761,6 +1934,125 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         for target in ("fortran_cpu", "fortran_cpu_netcdf"):
             with self.subTest(target=target):
                 self.assertEqual(self._readiness(target), (True, None))
+
+    # --- issue #816 stage D-1: the two-target C4 routes ------------------------------------
+
+    def _files(self, target: str, pattern: str) -> dict[Path, str]:
+        """The text of each file of `target`'s pipelines that `pattern` names, oldest first."""
+        return {path: path.read_text(encoding="utf-8") for path in sorted(
+            (self.project / "workspace").glob(f"pipelines/{SAFE}/{target}/*/{pattern}"),
+            key=lambda path: path.stat().st_mtime_ns)}
+
+    def _generations(self, out: str) -> int:
+        return out.count(f"[fake leaf] {NODE_KEY} generate.generate ")
+
+    def test_a_repair_on_one_target_leaves_the_peer_s_verdict_standing(self) -> None:
+        """C4 (4.3): both targets pass a revision holding a review's test. A source on
+        `fortran_cpu` then fails that test and is repaired under the same revision; the peer's
+        verdict is not made pending by it: its records are untouched, and the node stays ready
+        on both targets. (Both sources of the repair end with a comment the first source has
+        not, so the repair is built and run rather than skipped onto that source's run.)"""
+        code, out = self._run("fortran_cpu", "--rederive", "source_review",
+                              reviews={NODE_KEY: [_tested(_review_test(case=False))]})
+        self.assertEqual(code, 0, out[-8000:])
+        code, out = self._run("fortran_cpu_netcdf")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        peer = self._files("fortran_cpu_netcdf", f"runs/*/{SAFE}/*.json")
+        revisions = [p for p in (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json")
+                     if json.loads(p.read_text(encoding="utf-8")).get("revision_of")]
+        self.assertEqual(len(revisions), 1)
+        code, out = self._run("fortran_cpu", "--rederive", "generate",
+                              bundles={NODE_KEY: ["bundle_sign.json", "bundle.json"]},
+                              append={NODE_KEY: "\n! repaired\n"})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._generations(out), 2)
+        failed, passed = [json.loads(text) for text in self._files(
+            "fortran_cpu", f"runs/*/{SAFE}/verdict.json").values()][-2:]
+        self.assertEqual([{t["test_id"]: t["status"] for t in v["per_test"]}[
+            "review_hv_source_sign_pass"] for v in (failed, passed)], ["fail", "pass"])
+        self.assertEqual(failed["ir_hash"], passed["ir_hash"])
+        (revision,) = revisions
+        meta = json.loads(revision.read_text(encoding="utf-8"))
+        self.assertEqual((passed["ir_hash"], meta["verification_status"]),
+                         (meta["output_hash"], "pass"))
+        self.assertEqual(self._files("fortran_cpu_netcdf", f"runs/*/{SAFE}/*.json"), peer)
+        self.assertNotIn("cross-target pending", out)
+        for target in ("fortran_cpu_netcdf", "fortran_cpu"):
+            with self.subTest(target=target):
+                self.assertEqual(self._readiness(target), (True, None))
+
+    def _stop_at_the_budget_then_correct_on_the_peer(self, last: str) -> dict:
+        """`fortran_cpu`'s contract states the opposite sign: its source fails until the retry
+        budget is spent, the last repair writing `last`. `fortran_cpu_netcdf`'s generator then
+        disputes the test, the decider finds a translation error, and the peer passes the
+        corrected contract, which its author writes other than the first contract (one
+        predicate is written `le 1.25e-13` for `eq 0`), so no run over that one answers for it.
+        The stopped target's last source, and its orchestration."""
+        contract = yaml.safe_load((fake_leaf.DOCUMENTS / NODE / "contract.yaml").read_text(
+            encoding="utf-8"))
+        (predicate,) = [p for p in contract["io_contract"]["predicates"]
+                        if (p["test_id"], p["quantity"])
+                        == ("l0_zero_f_gives_zero_source_pass", "max_abs_s")]
+        predicate.update(op="le", value=1.25e-13)
+        corrected = self.project.parent / "contract_corrected.yaml"
+        corrected.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+        repairs = ["bundle.json"] * (wc.MAX_ATTEMPTS_PER_PHASE - 1) + [last]
+        code, out = self._run("fortran_cpu", "--rederive", "test_contract",
+                              contracts={NODE_KEY: ["contract_sign.yaml"]},
+                              bundles={NODE_KEY: repairs})
+        self.assertNotEqual(code, 0)
+        self.assertIn("retry_budget_exhausted", out)
+        self.assertEqual(self._generations(out), wc.MAX_ATTEMPTS_PER_PHASE)
+        orchestration = re.search(r"\borch=(\S+)", out).group(1)
+        stopped = [json.loads(text) for text in self._files(
+            "fortran_cpu", "source/*/source_meta.json").values()]
+        code, out = self._run("fortran_cpu_netcdf", disputes={NODE_KEY: [_DISPUTE]},
+                              contracts={NODE_KEY: [str(corrected)]},
+                              dispute_decisions={NODE_KEY: [["translation_error"]]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(out.count(f"[fake leaf] {NODE_KEY} test_contract.dispute"), 1)
+        self.assertEqual(out.count(f"[fake leaf] {NODE_KEY} test_contract.generate"), 1)
+        return max(stopped, key=lambda s: s["source_id"]), orchestration
+
+    def _corrected_contract(self) -> dict:
+        metas = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(
+            (self.project / "workspace").glob(f"ir/{SAFE}/*/ir_meta.json"))]
+        return [m for m in metas if m.get("verification_status") == "pass"][-1]
+
+    def test_a_peer_s_correction_clears_a_target_stopped_at_its_budget(self) -> None:
+        """C4 (4.12): a target stopped at its retry budget on a mistranslated test; the peer's
+        dispute corrects the predicate. `--resume` of the stopped target runs Validate on the
+        same source under the corrected contract, and it passes with no Generate launch."""
+        last, stopped = self._stop_at_the_budget_then_correct_on_the_peer("bundle.json")
+        code, out = self._run("fortran_cpu", "--resume", "--orchestration-id", stopped)
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._generations(out), 0)
+        trial = json.loads(list(self._files(
+            "fortran_cpu", f"runs/*/{SAFE}/trial_meta.json").values())[-1])
+        self.assertEqual((trial["status"], trial["source"], trial["contract"]),
+                         ("pass", last["output_hash"], self._corrected_contract()["output_hash"]))
+
+    def test_a_target_still_failing_the_corrected_contract_is_routed_on_its_run(self) -> None:
+        """C4 (4.12), the other half: the stopped target's last source is wrong under both
+        contracts (`bundle_hu.json` doubles the hu source). Its `--resume` runs that source
+        under the corrected contract, which it fails, and the route reads that run: the
+        failed-test route, whose budget the stopped target has spent, so the run stops again,
+        naming the run over the corrected contract, with no Generate launch."""
+        last, stopped = self._stop_at_the_budget_then_correct_on_the_peer("bundle_hu.json")
+        code, out = self._run("fortran_cpu", "--resume", "--orchestration-id", stopped)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self._generations(out), 0)
+        corrected = self._corrected_contract()["output_hash"]
+        runs = [(path.parts[-3], json.loads(text)) for path, text in self._files(
+            "fortran_cpu", f"runs/*/{SAFE}/trial_meta.json").items()]
+        ((run_id, trial),) = [(r, t) for r, t in runs if t["contract"] == corrected]
+        self.assertEqual((trial["status"], trial["source"]), ("fail", last["output_hash"]))
+        # The stop is the failed-test route's, read from that run: its budget is spent.
+        status = json.loads((self.project / "workspace" / "orchestrations" / stopped
+                             / "orchestration_meta.json").read_text(encoding="utf-8"))
+        self.assertIn("retry_budget_exhausted", status["reason_detail"])
+        self.assertIn(f"asked by {run_id}", status["reason_detail"])
 
 
 class DependencyArtifactsFragmentTests(unittest.TestCase):

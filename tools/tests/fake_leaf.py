@@ -52,7 +52,9 @@ decisions, one per disputed test in the order `disputes.json` lists them, or a t
 run of it does over the contract this run stands on, once: just before the pre-pass asks, or
 just before this run's source review publishes its tests (`another_run` in `main` names the
 forms); `act_before_phase` maps a node to `[phase, what]`: the same, just before that phase
-starts.
+starts. `driver_defect` (issue #816 stage D) puts a defect into the host's driver renderer:
+`text`, written before the first line holding `before` (at the end without it), in every
+driver rendered from an IR whose JSON holds `when` (every driver without it).
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -480,6 +482,23 @@ def main(argv: list[str]) -> int:
                 wc.Conductor._revision_static_violations = static  # type: ignore[method-assign]
 
         wc.Conductor._publish_contract_revision = act_then_publish  # type: ignore[method-assign]
+    defect = script.get("driver_defect")
+    if defect:
+        # The host's driver renderer, with a defect (issue #816 stage D, C4): `text` is written
+        # as lines just before the first line holding `before` (at the end without it), into
+        # every driver rendered from an IR whose JSON holds `when` (into every one without it).
+        from tools import host_render
+        render = host_render.render_runner
+
+        def render_with_defect(language, ir, *a, **kw):  # type: ignore[no-untyped-def]
+            text = render(language, ir, *a, **kw)
+            if defect.get("when") and defect["when"] not in json.dumps(ir):
+                return text
+            at = text.rfind("\n", 0, text.index(defect["before"])) + 1 \
+                if defect.get("before") else len(text)
+            return text[:at] + defect["text"] + "\n" + text[at:]
+
+        host_render.render_runner = render_with_defect
     cache = script.get("fixture_cache")
     if cache:
         from tools import build_runtime
