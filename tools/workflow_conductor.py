@@ -9452,7 +9452,8 @@ class Conductor:
         addition — the case, and every `target_cases` of a test and its predicates, a sibling
         test that targets the case without carrying it included (round 1 T4). A test whose
         `test_id` `contract` holds with another body takes `<test_id>_r<n>` likewise, on its
-        entry and its predicates. Both runs' tests were admitted against the specification, so
+        entry and its predicates. A new id skips every id `contract` holds and every id the
+        additions carry (round 2 U4). Both runs' tests were admitted against the specification, so
         both stay (DN C5). Findings that share one test share its new ids."""
         import copy
         io = contract.get("io_contract") or {}
@@ -9468,7 +9469,12 @@ class Conductor:
 
         kept = [(finding, admission) for finding, admission in additions
                 if not cls._review_test_in(contract, finding["test"])]
-        case_ids = set(held_cases)
+        # A new id skips this run's own ids as well as the revision's (round 2 U4).
+        case_ids = set(held_cases) | {
+            f["test"]["case"].get("case_id") for f, _ in additions
+            if isinstance(f["test"].get("case"), dict)}
+        held_tests = set(test_ids)
+        test_ids |= {f["test"]["test"].get("test_id") for f, _ in additions}
         renamed_cases: dict[str, str] = {}
         for finding, _ in kept:
             case = finding["test"].get("case")
@@ -9492,12 +9498,12 @@ class Conductor:
                         item["target_cases"] = [renamed_cases.get(c, c)
                                                 for c in item["target_cases"] or []]
                 test_id = own["test"].get("test_id")
-                if test_id in test_ids:
+                if test_id in held_tests:
                     test_id = fresh(str(test_id), test_ids)
                     own["test"]["test_id"] = test_id
                     for predicate in own["predicates"]:
                         predicate["test_id"] = test_id
-                test_ids.add(test_id)
+                    test_ids.add(test_id)
                 rebased[original] = own
             out.append(({**finding, "test": rebased[original]}, admission))
         return out

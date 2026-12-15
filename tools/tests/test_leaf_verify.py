@@ -2300,6 +2300,25 @@ class TestedFindingContractTests(unittest.TestCase):
         self.assertEqual([c["case_id"] for c in merged["case"]["test_case_set"]],
                          ["review_c", "review_c_r2"])
 
+    def test_a_rebased_case_skips_an_id_this_run_adds(self) -> None:
+        """Round 2 U4: the new id of a clashing case skips the ids this run's own additions
+        carry: `review_c` clashes and this run also adds a distinct `review_c_r2`, so the
+        clashing case takes `review_c_r3`."""
+        revision = wc.Conductor._contract_with_review_tests({}, [{**self._FINDING, "test": {
+            "case": {"case_id": "review_c", "inputs": {"n": 1}},
+            "test": {"test_id": "review_o", "target_cases": ["review_c"]},
+            "predicates": [{"test_id": "review_o", "target_cases": ["review_c"]}]}}])
+
+        def finding(test_id: str, case_id: str, n: int) -> dict:
+            return {**self._FINDING, "clause": test_id, "test": {
+                "case": {"case_id": case_id, "inputs": {"n": n}},
+                "test": {"test_id": test_id, "target_cases": [case_id]},
+                "predicates": [{"test_id": test_id, "target_cases": [case_id]}]}}
+        rebased = wc.Conductor._rebase_review_tests(revision, [
+            (finding("review_a", "review_c", 2), {}), (finding("review_b", "review_c_r2", 3), {})])
+        self.assertEqual([f["test"]["case"]["case_id"] for f, _ in rebased],
+                         ["review_c_r3", "review_c_r2"])
+
     def test_a_proposal_adds_its_own_test_and_nothing_else(self) -> None:
         """Review round 2 (U6): static judges the merged contract and cannot tell a proposal's
         predicate from the base's, so the verdict's schema scopes each proposal to its own
