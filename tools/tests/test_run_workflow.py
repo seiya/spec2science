@@ -9046,9 +9046,6 @@ class SubstepEventTests(unittest.TestCase):
             def emit(self, event, **fields):
                 captured.append({"event": event, **fields})
 
-            def _adopt_additive_revision(self, *_a, **_k):
-                return False
-
             def check_phase_certified(self, *_a, **_k):
                 return {"certified": False}
 
@@ -9137,9 +9134,6 @@ class SubstepEventTests(unittest.TestCase):
 
             def emit(self, event, **fields):
                 captured.append({"event": event, **fields})
-
-            def _adopt_additive_revision(self, *_a, **_k):
-                return False
 
             def check_phase_certified(self, *_a, **_k):
                 return {"certified": False}
