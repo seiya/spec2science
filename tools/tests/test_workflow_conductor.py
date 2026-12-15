@@ -2546,8 +2546,8 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
     def test_the_case_the_run_ended_in_and_its_exit(self) -> None:
         notice = wc._runtime_error_notice(self.IR, "a", return_code=-11, error=None)
         self.assertEqual(notice.splitlines(), [
-            "[execute fail: runtime_error] the run ended before any predicate could be "
-            "evaluated.",
+            ("[execute fail: runtime_error] the run ended before any predicate could be "
+             "evaluated."),
             ('  it ended in case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; '
              'derived {"ia": "inputs.n"}'),
             "  exit status -11 (signal SIGSEGV)"])
@@ -19715,7 +19715,7 @@ class DeterministicBuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
 
-            def classify(run: int, ir_id: str, orchestration: str = "o") -> "wc.RouteDecision":
+            def classify(run: int, ir_id: str, orchestration: str = "o") -> wc.RouteDecision:
                 refs = self._run_refs(run)
                 refs.ir_id = ir_id
                 # The same contract bytes throughout: a reopen's author may republish them.
@@ -19787,7 +19787,7 @@ class DeterministicBuildTest(unittest.TestCase):
                 d = c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
                 self.assertEqual((d.action, d.target_phase), ("reopen", "test_contract"), earlier)
 
-    def _run_refs(self, run: int) -> "wc.NodeRefs":
+    def _run_refs(self, run: int) -> wc.NodeRefs:
         """`_refs` naming the node's `run`-th Validate run."""
         refs = self._refs()
         refs.run_id = f"run_20260101_{run:03d}"

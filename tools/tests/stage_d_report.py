@@ -46,10 +46,10 @@ ROWS: list[tuple[str, str, list[str], str]] = [
       FL + "test_a_crash_in_dev_mode_is_repaired_on_resume_and_told_the_crash",
       TT + "test_a_crash_on_netcdf_names_the_case_its_file_left_incomplete",
       "tools/tests/test_workflow_conductor.py::RuntimeErrorNoticeTests"], ""),
-    ("4.7", "two consecutive no-verdict run failures (a driver crash, or a structural failure) -> "
-     "test contract reopened, same source passes "
-     "(a faulty call sequence itself: not observed, TestContract.static refuses each one the "
-     "Coriolis contract can express before a run)",
+    ("4.7", ("two consecutive no-verdict run failures (a driver crash, or a structural failure) "
+             "-> test contract reopened, same source passes (a faulty call sequence itself: not "
+             "observed, TestContract.static refuses each one the Coriolis contract can express "
+             "before a run)"),
      [FL + "test_a_faulty_call_sequence_reopens_the_test_contract_on_its_second_failure",
       FL + "test_a_faulty_driver_contract_reopens_the_test_contract_across_dev_resumes",
       FL + "test_two_structural_failures_reopen_the_test_contract",
@@ -95,14 +95,14 @@ ROWS: list[tuple[str, str, list[str], str]] = [
         ("5.17", "Coriolis consumer on two targets"))],
     ("5.10", "trial 5: static-checker-rule-only change", [],
      "out of scope (issue #816 W-6 Q4)"),
-    ("1.1", "judging-only values absent from driver and run (the component and the test-only "
-     "consumer coriolis_doubled traced end to end, each run confined; the sample rotating "
-     "consumer shallow_water2d_rotating: driver and case files only, for all its runs, "
-     "continuation included, its runs untraced; SCALE oracle: one-off script outside the "
-     "repo)",
+    ("1.1", ("judging-only values absent from driver and run (the component and the test-only "
+             "consumer coriolis_doubled traced end to end, each run confined; the sample rotating "
+             "consumer shallow_water2d_rotating: driver and case files only, for all its runs, "
+             "continuation included, its runs untraced; SCALE oracle: one-off script outside the "
+             "repo)"),
      [FL + "test_a_judging_value_reaches_no_run_and_the_host_evaluates_it",
-      "tools/tests/test_fake_leaf_dependency.py::ConsumerJudgingValueTests::"
-      "test_a_consumer_s_judging_value_reaches_no_run_and_the_host_evaluates_it",
+      ("tools/tests/test_fake_leaf_dependency.py::ConsumerJudgingValueTests::"
+       "test_a_consumer_s_judging_value_reaches_no_run_and_the_host_evaluates_it"),
       "tools/tests/test_build_tree.py::RotatingConsumerJudgingValuesTest"], ""),
     ("1.2", "generator shell: self-test, checker, probes",
      [BW + "WorkshopLeafCliTests::test_m8_the_shell_reaches_the_tree_and_nothing_else",
