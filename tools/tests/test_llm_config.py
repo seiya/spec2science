@@ -206,7 +206,8 @@ class SampleConfigTests(unittest.TestCase):
         costing one more attempt. So the writing leaves are the last to economise on any model,
         and `test_contract.verify` is the safe one: smallest, re-ran in 3 of 93 nodes, reads an IR the
         deterministic `test_contract.static` gate already proved clean, and re-read downstream by two
-        other leaves. `validate.judge` (deleted in issue #724 PR-2) was NOT economised despite
+        other leaves — on the codex sample; the claude sample withdrew it in issue #816 (see
+        the loop). `validate.judge` (deleted in issue #724 PR-2) was NOT economised despite
         never being re-run once in 69 nodes, because nothing followed it to catch what it
         missed."""
         for name in ("llm_claude.example.yaml", "llm_codex.example.yaml"):
@@ -216,7 +217,11 @@ class SampleConfigTests(unittest.TestCase):
             for (phase, substep), entry in cfg.entries.items():
                 where = f"{name} {phase}.{substep}"
                 self.assertEqual(entry.effort, top.effort, msg=where)
-                if (phase, substep) == ("test_contract", "verify"):
+                # The claude sample no longer economises it: on `sonnet` the test reviewer
+                # missed two findings `opus` caught in issue #816's measurement. The codex
+                # sample still does (its entry is the operator's to move).
+                if (phase, substep) == ("test_contract", "verify") \
+                        and name == "llm_codex.example.yaml":
                     self.assertNotEqual(entry.model, top.model,
                                         msg=f"{where} is the leaf meant to be economised")
                     continue
