@@ -269,9 +269,9 @@ jobs:
     # The other half of the guard above, which no single shard can answer: did the shards
     # TOGETHER run every test a pristine configuration collects, each once. A selection that
     # deals two shards the same tests, or loses one, keeps every shard green and fails here.
-    # A shard that failed already turns the run red on its own job; this job adds only the
-    # count. ALWAYS, so that a shard that was cancelled or never ran, and left no report, is
-    # counted short here rather than skipping the check.
+    # ALWAYS, so that a shard that failed, was cancelled or never ran turns this job red too,
+    # rather than skipping it or leaving it green beside a red shard: the run is red either way,
+    # and this job is the one place that states the whole suite's outcome.
     needs: suite
     if: always()
     runs-on: ubuntu-22.04
@@ -284,10 +284,10 @@ jobs:
 
       - name: Guard — the shards together ran all of the suite, once
         run: |
-          python3 - shards <<'GUARD'
+          python3 - shards "${{ needs.suite.result }}" <<'GUARD'
           import json, sys, xml.etree.ElementTree as ET
           from pathlib import Path
-          root = Path(sys.argv[1])
+          root, result = Path(sys.argv[1]), sys.argv[2]
           references = {}
           ran = []
           for directory in sorted(root.glob("suite-shard-*")):
@@ -308,8 +308,10 @@ jobs:
               ran += [(c.get("classname"), c.get("name")) for c in suite.findall("testcase")]
           collected = {s["collected"] for s in references.values()}
           print(f"shards={sorted(references)} collected={sorted(collected)} "
-                f"ran={len(ran)} distinct={len(set(ran))}")
+                f"ran={len(ran)} distinct={len(set(ran))} shard jobs: {result}")
           problems = []
+          if result != "success":
+              problems.append(f"a shard job ended {result}")
           if not collected:
               problems.append("no shard left a report")
           elif len(collected) != 1:
