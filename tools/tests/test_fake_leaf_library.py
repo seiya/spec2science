@@ -335,15 +335,25 @@ _BOUND = ("- stability: a step that is to pass is taken at a combined Courant nu
           "$|C|+2D$ of at most {}\n")
 
 
+#: The fixture's CFL evidence (sample `tests.md` 6: `max(|C|+2D, amplitude ratio)`, at most 1).
+_CFL_EXPR = ("expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *\n"
+             "      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))\n")
+#: Its amplitude-ratio term, which the profile's stability bound does not change.
+_AMPLITUDE = "maxabs(final.u) / maxabs(initial.u)"
+
+
 def _contract_under(bound: str) -> dict:
     """The problem's contract as its producer writes it under the profile's stability bound
     `bound`: each case carries the bound as `inputs.cfl_bound` (a value only its tests compare
     against), and each CFL predicate judges the combined Courant number against the case's own
-    bound (the fixture's predicate over it, divided by it)."""
+    bound (that term of the fixture's predicate divided by it). The amplitude-ratio term is
+    the max-norm bound of the node's own `controlled_spec.md` §5, not the profile's
+    constraint, and stays held to 1 (round 2 P-5: dividing the whole predicate held it to the
+    bound too)."""
     return {"replace": [
         ["    inputs:\n      grid:\n", f"    inputs:\n      cfl_bound: {bound}\n      grid:\n"],
-        ["maxabs(final.u) / maxabs(initial.u))\n    op:",
-         "maxabs(final.u) / maxabs(initial.u)) / inputs.cfl_bound\n    op:"]]}
+        [_CFL_EXPR, _CFL_EXPR.replace("max(abs(", "max((abs(").replace(
+            f", {_AMPLITUDE})", f") / inputs.cfl_bound, {_AMPLITUDE})")]]}
 
 
 @pytest.mark.workflow_e2e
@@ -468,8 +478,20 @@ class ProfileConstraintFakeLeafTests(unittest.TestCase):
                              (0.99, {"profile_id": PROFILE_KEY.split("/")[1].split("@")[0],
                                      "profile_version": "0.2.0"}), case["case_id"])
 
+        # Each CFL predicate divides the Courant term alone by the case's bound: the amplitude
+        # ratio stays held to 1, the threshold the node's own max-norm bound sets.
+        cfl = [p for p in contract["io_contract"]["predicates"]
+               if p["quantity"] == "cfl.combined_max"]
+        self.assertTrue(cfl)
+        for predicate in cfl:
+            # 1.0 for both directions: `le` in a pass test, `gt` in the guard test (6-4).
+            self.assertEqual(predicate["value"], 1.0, predicate["test_id"])
+            self.assertIn(f") / inputs.cfl_bound, {_AMPLITUDE})", " ".join(
+                predicate["expr"].split()), predicate["test_id"])
+
         # The source review and the run are made again over the new contract, and the run
-        # judges each case by its changed bound: the same state over 0.99 instead of 1.0.
+        # judges each case by its changed bound: the same Courant term over 0.99 instead of
+        # 1.0, where it is the larger term; where the amplitude ratio is, the value is the same.
         new_hash = new_ir["output_hash"]
         reviews, runs = self._stage("review"), self._stage("runs")
         self.assertEqual((len(reviews), len(runs)), (2, 2))
@@ -485,8 +507,14 @@ class ProfileConstraintFakeLeafTests(unittest.TestCase):
         new_values = self._cfl_values(runs[-1])
         self.assertEqual(new_values.keys(), old_values.keys())
         self.assertTrue(new_values)
+        scaled = 0
         for key, value in new_values.items():
-            self.assertAlmostEqual(value * 0.99, old_values[key], places=12, msg=key)
+            if abs(value * 0.99 - old_values[key]) <= 1e-12:
+                scaled += 1
+            else:
+                self.assertAlmostEqual(value, old_values[key], places=12, msg=key)
+                self.assertLessEqual(value, 1.0, key)
+        self.assertTrue(scaled)
 
     def _cfl_values(self, run: Path) -> dict[tuple[str, str], float]:
         """Each CFL predicate's value per test and case in the run's verdict."""

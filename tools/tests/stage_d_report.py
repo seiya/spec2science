@@ -151,7 +151,8 @@ ROWS: list[tuple[str, str, list[str], str]] = [
      ""),
     ("5.16", ("profile parameter constraint (advdiff1d_linear): the contract re-derived from "
               "the profile's text alone, its cases carrying the changed bound under the "
-              "profile's selection and judged by it, a new source (the generator seeded the "
+              "profile's selection and their Courant term judged by it (the amplitude-ratio "
+              "term still by 1), a new source (the generator seeded the "
               "changed profile text, its key moved by `profiles` alone), the source review "
               "(seeded the same text) and the run made again, no component touched; the test "
               "reviewer and the dispute decider are seeded the profile text and the dispute "
