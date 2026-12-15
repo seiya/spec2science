@@ -16,6 +16,7 @@ from typing import ClassVar
 import pytest
 import yaml
 
+from tools import leaf_contract
 from tools import orchestration_runtime as ort
 from tools import workflow_conductor as wc
 from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
@@ -2687,6 +2688,135 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         self.assertFalse((self.project / "workspace" / "pipelines" / SAFE
                           / "fortran_cpu_c").exists())
         self.assertFalse(self._readiness("fortran_cpu_c")[0])
+
+    #: A changed test-reviewer transformation (C5 trial 8), as the run's `versions` sets it.
+    _BUMP = {"TEST_CONTRACT_VERIFY_CONTRACT_VERSION":
+             f"{leaf_contract.TEST_CONTRACT_VERIFY_CONTRACT_VERSION}-trial-8"}
+
+    def _bumped_readiness(self, target: str) -> tuple[bool, str | None]:
+        """`_readiness` with the changed transformation the runs had."""
+        from unittest import mock
+        (name, value), = self._BUMP.items()
+        with mock.patch.object(leaf_contract, name, value):
+            return self._readiness(target)
+
+    def _rejects_the_sign_defect(self) -> None:
+        """`fortran_cpu`'s source with the hv source's sign reversed fails the review's test
+        `review_hv_source_sign_pass` (the regression), and the certified run of its repair
+        passes it."""
+        before = set(self._files("fortran_cpu", f"runs/*/{SAFE}/verdict.json"))
+        code, out = self._run("fortran_cpu", "--rederive", "generate", versions=self._BUMP,
+                              bundles={NODE_KEY: ["bundle_sign.json"]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._leaves(out).count("generate.generate"), 2)
+        (failed,) = [verdict for verdict in (json.loads(text) for path, text in self._files(
+            "fortran_cpu", f"runs/*/{SAFE}/verdict.json").items() if path not in before)
+            if verdict["self_verdict"] == "fail"]
+        self.assertEqual([t["status"] for t in failed["per_test"]
+                          if t["test_id"] == "review_hv_source_sign_pass"], ["fail"])
+        # The repair is the first source's bytes again, so it may stand on that source's run.
+        from unittest import mock
+        (name, value), = self._BUMP.items()
+        with mock.patch.object(leaf_contract, name, value):
+            ok, cert = ort._phase_certified(self.project, "none", NODE_KEY, "validate",
+                                            target=load_target_profile(self.project,
+                                                                       "fortran_cpu"))
+        self.assertTrue(ok, cert)
+        (verdict,) = (self.project / "workspace" / "pipelines" / SAFE / "fortran_cpu").glob(
+            f"*/runs/{cert['run_id']}/{SAFE}/verdict.json")
+        self.assertEqual([t["status"] for t in json.loads(verdict.read_text(
+            encoding="utf-8"))["per_test"] if t["test_id"] == "review_hv_source_sign_pass"],
+            ["pass"])
+
+    def test_a_regression_published_before_a_rebase_reaches_the_successor_once(self) -> None:
+        """C5 trial 8 (5.13), order 1: `fortran_cpu_netcdf`'s review publishes a regression
+        (a `review` test and its case) as a revision R1 of the base B0. Then the test
+        reviewer's transformation changes (`versions`: an upgrade), which moves the contract's
+        key: `fortran_cpu`'s run derives a new base B1, seeded R1's review tests, and B1 carries
+        the regression exactly once, recording R1 as where it came from. A source with the
+        defect fails it on B1, and the repaired source passes it. `fortran_cpu_netcdf` re-run
+        on B1 agrees, and both are ready.
+
+        Not asserted, a discrepancy reported to the lead (issue #816 stage D-2): between B1's
+        certification and `fortran_cpu_netcdf`'s run on it, the trial requires the comparison
+        to stay pending; the host reads that target absent (its evidence is over R1, which B1
+        carried from but is no revision in B1's chain), so `fortran_cpu` passes with
+        `no_comparand` and is ready alone."""
+        code, out = self._run("fortran_cpu_netcdf", reviews={NODE_KEY: [_tested(_review_test())]})
+        self.assertEqual(code, 0, out[-8000:])
+        (r1,) = [i for i, m in self._ir_metas().items() if m.get("revision_of")]
+        b0 = self._ir_metas()[r1]["revision_of"]
+        code, out = self._run("fortran_cpu", versions=self._BUMP)
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._leaves(out)[:2], ["test_contract.generate", "test_contract.verify"])
+        metas = self._ir_metas()
+        (b1,) = [i for i in metas if i not in (b0, r1)]
+        self.assertNotEqual(metas[b1]["derivation_key"], metas[b0]["derivation_key"])
+        self.assertEqual(metas[b1]["carried_from"], f"workspace/ir/{SAFE}/{r1}")
+        self.assertEqual([c["test_id"] for c in metas[b1]["carried"]],
+                         ["review_hv_source_sign_pass"])
+        contract = yaml.safe_load((self.project / "workspace" / "ir" / SAFE / b1
+                                   / "spec.ir.yaml").read_text(encoding="utf-8"))
+        self.assertEqual([t["test_id"] for t in contract["io_contract"]["tests"]].count(
+            "review_hv_source_sign_pass"), 1)
+        self.assertEqual(_cases(self.project, f"workspace/ir/{SAFE}/{b1}").count(
+            "review_strong_f"), 1)
+        self._rejects_the_sign_defect()
+        code, out = self._run("fortran_cpu_netcdf", versions=self._BUMP)
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertIn("cross-target agree", out)
+        self.assertEqual([m for m in self._ir_metas().values() if m.get("revision_of")],
+                         [metas[r1]])
+        for target in ("fortran_cpu", "fortran_cpu_netcdf"):
+            with self.subTest(target=target):
+                self.assertEqual(self._bumped_readiness(target), (True, None))
+
+    def test_a_regression_proposed_before_a_rebase_is_published_on_the_successor_once(
+            self) -> None:
+        """C5 trial 8 (5.13), order 2: `fortran_cpu_netcdf`'s review proposes the regression
+        against the base B0 and its test reviewer admits it, but the driver dies before the
+        publication. The test reviewer's transformation then changes and `fortran_cpu` derives
+        the new base B1 (nothing to carry: B0 has no review test). `fortran_cpu_netcdf`,
+        resumed under the change (its harness first certified under it), stands on B1, reviews
+        again and publishes the regression once, as a revision R of B1 (the review proposing it
+        again is scripted: it is the reviewer's judgment); nothing is published over B0. Its
+        agreement is pending on `fortran_cpu`, whose evidence is over B1 only, until
+        `fortran_cpu` runs R: there a source with the defect fails the regression, the repaired
+        one passes it, and the two agree."""
+        code, out = self._run("fortran_cpu_netcdf", reviews={NODE_KEY: [_tested(_review_test())]},
+                              publish_before_claim={NODE_KEY: "die"})
+        self.assertEqual(code, 17, out[-8000:])
+        self.assertIn("driver dies before publishing", out)
+        self.assertEqual(self._leaves(out)[-1], "source_review.confirm")
+        stopped = re.findall(rf"spec=spec/{CORIOLIS} \S+ orch=(\S+)", out)[-1]
+        (b0,) = self._ir_metas()
+        code, out = self._run("fortran_cpu", versions=self._BUMP)
+        self.assertEqual(code, 0, out[-8000:])
+        (b1,) = [i for i in self._ir_metas() if i != b0]
+        self.assertNotIn("carried_from", self._ir_metas()[b1])
+        done = fake_leaf.run(self.project, f"spec/{NetcdfTargetFakeLeafTests.NETCDF_HARNESS}",
+                             "validate", "--target", "fortran_cpu_netcdf",
+                             script={"versions": self._BUMP, "reuse_host_interpreter": True})
+        self.assertEqual(done.returncode, 0, done.stdout[-8000:])
+        code, out = self._run("fortran_cpu_netcdf", "--resume", "--orchestration-id", stopped,
+                              versions=self._BUMP, reviews={NODE_KEY: [_tested(_review_test())]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(self._leaves(out), ["source_review.verify", "source_review.confirm"])
+        self.assertEqual(self._review_requests(out)[-1]["ir_ref"], f"workspace/ir/{SAFE}/{b1}")
+        metas = self._ir_metas()
+        (r,) = [i for i, m in metas.items() if m.get("revision_of")]
+        self.assertEqual(metas[r]["revision_of"], b1)
+        self.assertEqual([t["test_id"] for t in metas[r]["review_tests"]],
+                         ["review_hv_source_sign_pass"])
+        self.assertIn("cross-target pending on fortran_cpu", out)
+        ready, reason = self._bumped_readiness("fortran_cpu_netcdf")
+        self.assertFalse(ready)
+        self.assertIn("cross_target_pending:fortran_cpu", str(reason))
+        self._rejects_the_sign_defect()
+        self.assertEqual(sorted(self._ir_metas()), sorted([b0, b1, r]))
+        for target in ("fortran_cpu", "fortran_cpu_netcdf"):
+            with self.subTest(target=target):
+                self.assertEqual(self._bumped_readiness(target), (True, None))
 
     def test_a_crash_on_netcdf_names_the_case_its_file_left_incomplete(self) -> None:
         """C4 (4.6) on `fortran_cpu_netcdf`: the driver opens a case's file before it calls the
