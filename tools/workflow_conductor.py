@@ -9495,13 +9495,16 @@ class Conductor:
 
         def rename_cases(own: dict[str, Any]) -> None:
             # Every place the IR names a case (phase_01_test_contract_ir_schema.md): a case's
-            # `case_id` and `from`, `target_cases`, a predicate's `case`, the keys of its
-            # `value.per_case`, and `at('<case>')` in its `expr` and `bind` (round 2 U3).
+            # `case_id` and its continuation base `restart.from`, `target_cases`, a predicate's
+            # `case`, the keys of its `value.per_case`, and `at('<case>')` in its `expr` and
+            # `bind` (round 2 U3).
             case = own.get("case")
             if isinstance(case, dict):
-                for key in ("case_id", "from"):
-                    if case.get(key) in renamed_cases:
-                        case[key] = renamed_cases[case[key]]
+                if case.get("case_id") in renamed_cases:
+                    case["case_id"] = renamed_cases[case["case_id"]]
+                restart = case.get("restart")
+                if isinstance(restart, dict) and restart.get("from") in renamed_cases:
+                    restart["from"] = renamed_cases[restart["from"]]
             for item in (own["test"], *own["predicates"]):
                 if "target_cases" in item:
                     item["target_cases"] = [renamed_cases.get(c, c)
