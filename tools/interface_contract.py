@@ -23,9 +23,6 @@ INTERFACE_SCHEMA_VERSION = "1.0"
 #: The IR sections the host composes. An author's document that carries one is refused.
 INTERFACE_SECTIONS: tuple[str, ...] = ("meta", "dependency", "public_api")
 
-#: The IR sections the author writes.
-CONTRACT_SECTIONS: tuple[str, ...] = ("schema_version", "case", "drive", "io_contract")
-
 
 class InterfaceError(ValueError):
     """The spec does not state an interface: `violations` says why, one entry per finding."""

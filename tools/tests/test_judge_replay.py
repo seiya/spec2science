@@ -1,6 +1,6 @@
 """The judge replay tool (`tools/judge_replay.py`, issue #534 step 3 PR-J1-b).
 
-MR3: a replay of a recorded `generate.verify` launch, run end to end through the tool's own
+MR3: a replay of a recorded `source_review.verify` launch, run end to end through the tool's own
 `main` over a certified node — the REAL orchestration creation (`init`, the configuration
 snapshot, `preflight`, each runtime command run in-process), the REAL `record_launch` and
 `finalize-child`, the REAL reviewer loop — with only the leaf process scripted. It pins that
@@ -14,7 +14,8 @@ writes no step result and no reservation, and is invisible to the source's A/B r
 `--resume`'s latest-orchestration choice and to the audit. (Through PR-J4-a the tool had a
 second arm, the pure leaf, whose rendered prompt was compared with the record's; that arm and
 the comparison went in PR-J4-b. Until issue #724 PR-2 the source record was a `validate.judge`
-launch; it is the generate reviewer's since, the judging pair that carries dependency facts.)
+launch; it is the source reviewer's since (the generate reviewer's until issue #816 W-2a), the
+judging pair that carries dependency facts.)
 
 MR4: the read-coverage reader over a two-file claude lineage.
 """
@@ -850,6 +851,28 @@ class SourceRefusalTests(unittest.TestCase):
             with self.subTest(code=code), self.assertRaises(jr.ReplayRefused) as ctx:
                 jr.check_source(self._source(**request))
             self.assertEqual(ctx.exception.code, code)
+
+    def test_a_carried_base_test_contract_verify_record_is_admitted(self) -> None:
+        # The conductor adds a carried base's two documents only when the base carries tests
+        # forward (issue #816 W-5a); they are optional on that pair alone.
+        required = ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "verify")]
+        carried = ("carried_tests_document", "carried_document")
+        context = {key: "x" for key in (*required, *carried)}
+        jr.check_source(self._source(step="test_contract", substep="verify",
+                                     pure_context=context))
+        # Still refused: a required key missing, an unknown key, or a carried key on a pair
+        # whose conductor never adds one.
+        some_required = min(required)
+        for name, request in (
+                ("missing", {"step": "test_contract", "substep": "verify",
+                             "pure_context": {k: v for k, v in context.items()
+                                              if k != some_required}}),
+                ("unknown", {"step": "test_contract", "substep": "verify",
+                             "pure_context": {**context, "extra_document": "x"}}),
+                ("other pair", {"pure_context": {**_CONTEXT, carried[0]: "x"}})):
+            with self.subTest(name), self.assertRaises(jr.ReplayRefused) as ctx:
+                jr.check_source(self._source(**request))
+            self.assertEqual(ctx.exception.code, "judge_replay_context_keys_moved")
 
     def test_a_diagnose_launch_with_its_context_is_admitted(self) -> None:
         from tools.leaf_contract import WORKSHOP_DIAGNOSE_PAIRS

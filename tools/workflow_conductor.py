@@ -11,7 +11,8 @@ output accumulates in its context and is re-read every turn (cache_read grows
 O(turns^2)). Moving the deterministic loop into Python removes the parent LLM's
 turns, its ~70K static-protocol-doc resident load, and the per-turn accumulation;
 the LLM is invoked only as a leaf for the judgement-bearing substeps
-(generate/verify) and, on an unclassifiable failure, a one-shot diagnostician.
+(the `test_contract` and `generate` producers, the `test_contract` and `source_review`
+reviewers) and, on an unclassifiable failure, a one-shot diagnostician.
 
 This module is intentionally self-contained: it reuses the existing
 orchestration_runtime.py subcommands (the stable CLI contract) and the
@@ -292,7 +293,7 @@ _FULL_CAPTURE_LIMIT: int = 50_000_000
 
 
 def child_agent_role(step: str) -> str:
-    """The agent_role of the leaf child for a phase: build => step, else substep.
+    """The agent_role of the leaf child for a phase: compile and build => step, else substep.
 
     Read from `STEP_REQUIRED_CHILD_AGENT`, the runtime's table, rather than restated as
     `"step" if step == "build" else "substep"`: those would be two definitions of one fact.
@@ -351,23 +352,11 @@ GATE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # — from the FILE, because the two versions are measured (`MEASURED_PACKAGE_VERSIONS`) — then a
 # resume.
 # A terminal category dominates any co-occurring warm-retry category in classify_gate_failure.
-# `host_authored_artifact_violation` — the finding's SUBJECT is a file this repository authors,
-# not the leaf: the runner glue this host renders, or the build control file it writes. (Its
-# lint twin `host_rendered_lint_findings`, and `lint_finding_unattributed`, left with lint in
-# issue #769.)
-# `build_launch_request` removes both from the leaf's
-# `allowed_output_paths`, so a warm retry re-authors the two files that were never the cause and
-# meets the identical verdict; issue #110 measured that as four `generate.generate` launches
-# ending in `generate exceeded 3`. Worse than the tokens: re-presenting a verdict the leaf has no
-# honest means to change is the pressure that produces a `leaf shortcut` (`AGENTS.md`
-# §Development premises). The fix is in this repository's renderer, so the run stops here and the
-# reason names it. (An alternative was considered and not taken: `HOST_RENDERED_RUNNER_UNREPAIRABLE`
-# below routes the same shape at Validate.execute to a COMPILE REOPEN, on the ground that the
-# runner is a pure function of the IR. `classify_gate_failure` has no reopen arm, and issue #112
-# asks for a fail_closed that names the producer, so that route is left for a later change.)
-GATE_FAILURE_TERMINAL: frozenset[str] = frozenset(
-    {"static_frontend_unavailable", "host_authored_artifact_violation"}
-)
+# (`host_authored_artifact_violation`, a finding about a file this repository authors, left in
+# issue #816 W-6: since W-2b the gate's source holds no such file, and the one stage that
+# reports one, `--stage post_build`, stops the Build on any nonzero rc as
+# `host_build_files_invalid`.)
+GATE_FAILURE_TERMINAL: frozenset[str] = frozenset({"static_frontend_unavailable"})
 
 # Canonical ordering of gate failure categories in the route reason and the composed excerpt
 # sections: syntax_error -> static-family categories. `_gate_inproc` records
@@ -378,7 +367,6 @@ _GATE_CATEGORY_CANON_ORDER: tuple[str, ...] = (
     "syntax_error",
     "post_generate_violation",
     "static_frontend_unavailable",
-    "host_authored_artifact_violation",
 )
 
 
@@ -705,16 +693,16 @@ VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # route out of the table above. Each names a condition NO leaf can repair by re-authoring source:
 # `static_frontend_unavailable` is an uninstalled structure front end on the machine running
 # the gate (see `GATE_FAILURE_TERMINAL` above). `_execute_inproc` records
-# each from the post_execute validator's dedicated exit codes (3 / 5 / 6), which no leaf can
-# write. (`stale_dependency_ir`, exit code 4, left in issue #643 PR-5.)
+# each from the post_execute validator's dedicated exit codes (3 / 6), which no leaf can
+# write. (`stale_dependency_ir`, exit code 4, left in issue #643 PR-5;
+# `host_authored_artifact_violation`, exit code 5, in issue #816 W-6.)
 #
 # DELIBERATELY A SEPARATE SET FROM `GATE_FAILURE_TERMINAL`, not an alias of it: that one is the
 # Generate.gate subsystem's contract and this one is Validate.execute's, and the two are free to
 # diverge as either grows a category the other has no counterpart for. THEY DIVERGED IN ISSUE
-# #112, which is what the separation was for. This set gains
-# `host_authored_artifact_violation`, because `_execute_inproc` reads the same validator exit
-# code (5) and must fail closed on it. (The two lint-attribution categories it did not gain left
-# `GATE_FAILURE_TERMINAL` with lint in issue #769.) The relationship is now
+# #112, which is what the separation was for. (The two lint-attribution categories this set did
+# not gain left `GATE_FAILURE_TERMINAL` with lint in issue #769, and the host-authored category
+# both shared left both in issue #816 W-6.) The relationship is now
 # pinned as a strict subset plus the named difference, so a category added to either is still a
 # decision about the other rather than a silent drift.
 #
@@ -749,8 +737,7 @@ VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
 # regeneration of the IR addresses. Nothing is revoked; the operator triages and resumes
 # (`docs/workflow/phases/phase_04_validate.md` §4-1).
 VALIDATE_EXECUTE_FAILURE_TERMINAL: frozenset[str] = frozenset(
-    {"static_frontend_unavailable",
-     "host_authored_artifact_violation", "device_kernels_absent", "oracle_disagreement"}
+    {"static_frontend_unavailable", "device_kernels_absent", "oracle_disagreement"}
 )
 
 # Route-reason prefix for the table above: `<prefix><failure_category>`. Also the prefix of the
@@ -1145,8 +1132,7 @@ def classify_gate_failure(categories: list[str] | None) -> RouteDecision:
       - empty (a FAIL with no parseable category) -> escalate("gate_fail_no_category")
       - any TERMINAL category present             -> fail_closed (dominates a co-occurring warm
                                                      category; the leaf cannot re-author its way
-                                                     out of a machine or host-authored-file
-                                                     condition)
+                                                     out of a machine condition)
       - any UNKNOWN category present              -> escalate (a novel category the tables do not
                                                      cover; the diagnostician decides)
       - all categories known + non-terminal       -> retry ("generate", "reuse")
@@ -13813,21 +13799,17 @@ class Conductor:
              "--pipeline-root", refs.pipeline_ref, "--source-id", refs.source_id or ""],
             cwd=self.repo_root, env=self.env, text=True, capture_output=True, check=False)
         if pg.returncode != 0:
-            from tools.validate_pipeline_semantics import (
-                SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
-                HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-            )
+            from tools.validate_pipeline_semantics import SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE
             status = "fail"
-            # TERMINAL conditions the leaf cannot repair by re-authoring its source:
+            # The TERMINAL condition the leaf cannot repair by re-authoring its source:
             # `static_frontend_unavailable` is an absent parser on the machine running the
-            # gate, without which the Fortran gates read NOTHING; `host_authored_artifact_
-            # violation` is a finding about a file this repository authors (the source holds
-            # none since issue #816 W-2b, so this stage reports none).
-            # classify_gate_failure fail_closes any union verdict carrying either
+            # gate, without which the Fortran gates read NOTHING.
+            # classify_gate_failure fail_closes any union verdict carrying it
             # (GATE_FAILURE_TERMINAL). (rc 4, a stale certified IR, went with issue #643
-            # PR-5; no gate emitted it after PR-4.)
+            # PR-5; rc 5, a host-authored file, with issue #816 W-6: only `--stage
+            # post_build` reported it, and its caller stops on any nonzero rc.)
             #
-            # BOTH ARE CLASSIFIED ON AN EXIT CODE, NOT ON THE OUTPUT TEXT, and that is the
+            # IT IS CLASSIFIED ON AN EXIT CODE, NOT ON THE OUTPUT TEXT, and that is the
             # answer this finding took five versions to reach. Most violations interpolate a
             # path the LEAF chose, so scanning the text let a model source named for a marker
             # turn its own mis-naming into a terminal verdict — killing the run instead of
@@ -13839,12 +13821,10 @@ class Conductor:
             # of the same prose; an exit code is set by the branch that knows and no leaf can
             # write into it, so the class is closed rather than sampled again.
             #
-            # Neither marker string is imported here any more: nothing in this function reads
+            # No marker string is imported here any more: nothing in this function reads
             # the gate's output to decide anything.
             if pg.returncode == SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE:
                 failure_category = "static_frontend_unavailable"
-            elif pg.returncode == HOST_AUTHORED_ARTIFACT_EXIT_CODE:
-                failure_category = "host_authored_artifact_violation"
             else:
                 failure_category = "post_generate_violation"
             failure_excerpt = "\n".join((pg.stdout + pg.stderr).splitlines()[-50:])
@@ -15369,34 +15349,29 @@ class Conductor:
             # (cold-restart) kind.
             #
             # PRECEDENCE IS ROUTING-LOAD-BEARING at the top and report-quality only below it. The
-            # three leading branches read the post_execute validator's DEDICATED EXIT CODES, which
+            # two leading branches read the post_execute validator's DEDICATED EXIT CODES, which
             # say the failure is not the leaf's to repair: rc 3 is an uninstalled structure front
-            # end (a machine problem — the gates that need it read nothing), rc 5 a file this
-            # repository authors, rc 6 a traced run none of whose kernels ran (below). All must
+            # end (a machine problem — the gates that need it read nothing), rc 6 a traced run
+            # none of whose kernels ran (below). Both must
             # dominate a co-occurring `quality_check`/snapshot symptom, because those
             # symptoms are downstream of the same unrepairable condition and routing them warm
             # spends the leaf's budget re-authoring source that was never the cause. Below them
             # the three warm categories route identically: a gate report is the most specific,
             # a snapshot gap next, quality_check last.
             #
-            # rc 5 is UNREACHABLE from this stage today: the host-authored wrap is constructed in
-            # `--stage post_build` alone (issue #112, issue #816 W-2b). It is wired here anyway so that the day this stage reports one,
-            # it fails closed rather than arriving as a warm retry the leaf cannot converge on.
             # rc 3 IS reachable: the front-end error is raised from the `problem` model gates
             # that post_execute runs. (rc 4, a stale certified IR, went with issue #643 PR-5; no
-            # gate emitted it after PR-4.)
+            # gate emitted it after PR-4. rc 5, a host-authored file, went with issue #816 W-6:
+            # only `--stage post_build` reported it, and its caller stops on any nonzero rc.)
             #
             # rc 6 IS reachable, and is this stage's own: the traced run executed none of the
             # kernels the node defines (`_validate_device_kernel_execution`, issue #307).
             from tools.validate_pipeline_semantics import (
                 DEVICE_KERNELS_ABSENT_EXIT_CODE,
                 SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
-                HOST_AUTHORED_ARTIFACT_EXIT_CODE,
             )
             if gate.returncode == SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE:
                 failure_category = "static_frontend_unavailable"
-            elif gate.returncode == HOST_AUTHORED_ARTIFACT_EXIT_CODE:
-                failure_category = "host_authored_artifact_violation"
             elif gate.returncode == DEVICE_KERNELS_ABSENT_EXIT_CODE:
                 failure_category = "device_kernels_absent"
             elif gate.returncode != 0:
@@ -16870,13 +16845,12 @@ class Conductor:
         `recoverable`, named the judge's own `semantic_review.json` and went with the judge
         (issue #724 PR-2).
 
-        Three exit codes are answered BEFORE the bullets are read at all, because they say the
+        Two exit codes are answered BEFORE the bullets are read at all, because they say the
         gate never reached a verdict about this run's conformance: rc 3 (the structure front end
-        is not installed), rc 5 (a file this repository authors) and rc 6 (a traced run none of
-        whose kernels executed, issue #307). Their bullets describe a machine, producer or
-        device condition, and the severity rules classify by
+        is not installed) and rc 6 (a traced run none of whose kernels executed, issue #307).
+        Their bullets describe a machine or device condition, and the severity rules classify by
         artifact PATH — so left to the bullet path they would be classified as if they were
-        conformance findings. All write `disposition: "fail_closed"` with
+        conformance findings. Both write `disposition: "fail_closed"` with
         their own `failure_category`, the same shape as the OSError launch-failure branch."""
         # G6: the conductor authors the deterministically-derivable artifacts (aggregate_verdict
         # / summary / validate_meta) from the host's verdict.json + the dependency set BEFORE
@@ -16932,24 +16906,21 @@ class Conductor:
         violations = [ln[2:] for ln in combined.splitlines() if ln.startswith("- ")]
         # TERMINAL EXIT CODES FIRST, and on the CODE rather than on any bullet: the bullets carry
         # leaf-chosen paths, and the severity rules below classify by path prefix, so a bullet
-        # could be graded `unknown` (escalate) over what is really a machine, producer or device
+        # could be graded `unknown` (escalate) over what is really a machine or device
         # problem. The violations are still recorded, for observation only.
         #
-        # rc 5 is UNREACHABLE from this stage today: it is constructed in `--stage post_build`
-        # alone. It is wired so that the day a pre_judge gate reports one, it
-        # fails closed rather than being graded by the bullet rules. (rc 4, a stale certified
-        # IR, went with issue #643 PR-5; no gate emitted it after PR-4.) rc 3 IS
+        # (rc 4, a stale certified IR, went with issue #643 PR-5; no gate emitted it after
+        # PR-4. rc 5, a host-authored file, went with issue #816 W-6: only `--stage post_build`
+        # reported it, and its caller stops on any nonzero rc.) rc 3 IS
         # reachable: `--stage pre_judge` runs gates that read source through the front end.
         # rc 6 (issue #307) is answered by a gate this stage runs too, over the same trace the
         # post_execute stage already passed, so it is reached only if the two stages disagree.
         from tools.validate_pipeline_semantics import (
             DEVICE_KERNELS_ABSENT_EXIT_CODE,
             SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
-            HOST_AUTHORED_ARTIFACT_EXIT_CODE,
         )
         terminal_category = {
             SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE: "static_frontend_unavailable",
-            HOST_AUTHORED_ARTIFACT_EXIT_CODE: "host_authored_artifact_violation",
             DEVICE_KERNELS_ABSENT_EXIT_CODE: "device_kernels_absent",
         }.get(gate.returncode)
         if terminal_category:
@@ -17942,12 +17913,12 @@ class Conductor:
                 # The trial_meta read is hoisted ABOVE the counter because the TERMINAL
                 # categories (`VALIDATE_EXECUTE_FAILURE_TERMINAL`) have to be answered before
                 # anything counts or escalates. A machine problem (no front end, a device none of
-                # whose kernels ran) or a host-authored file is not evidence that the IR is
+                # whose kernels ran) is not evidence that the IR is
                 # the wrong side of an IR-rooted mismatch, so counting it toward C2 would let two
                 # of them reopen TestContract — rebuilding the IR and everything downstream over a
                 # condition no regeneration touches. It is not repairable by any leaf either, so
                 # neither the warm table below nor a cold restart applies: fail closed and let
-                # the operator fix the machine (or the producer) and `--resume`.
+                # the operator fix the machine and `--resume`.
                 trial = _read_json(self.repo_root / refs.run_node_dir() / "trial_meta.json") or {}
                 category = trial.get("failure_category") if trial.get("status") == "fail" else None
                 if str(category or "") in VALIDATE_EXECUTE_FAILURE_TERMINAL:

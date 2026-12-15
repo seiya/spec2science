@@ -222,7 +222,9 @@ class HostBuildFilesAreTheHostsTest(unittest.TestCase):
                     self.assertEqual(argv[argv.index("--stage") + 1:],
                                      ["post_build", "--pipeline-root", n.refs.pipeline_ref,
                                       "--binary-id", n.refs.binary_id])
-                    return subprocess.CompletedProcess(argv, 5, "x" * 2000 + "\n", "")
+                    # Rc 1, what the stage answers for a host-authored violation since issue
+                    # #816 W-6 deleted the dedicated code 5.
+                    return subprocess.CompletedProcess(argv, 1, "x" * 2000 + "\n", "")
                 return real(argv, *a, **k)
 
             with n.env(), mock.patch.object(subprocess, "run", run):

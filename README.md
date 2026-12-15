@@ -20,14 +20,14 @@ The core workflow is seven phases. Each phase produces exactly one kind of prima
 | 0 | Spec | manual authoring of the natural-language specification | `controlled_spec.md` / `tests.md` / `deps.yaml` (a `profile` has no `tests.md`) |
 | 1-a | Compile | specification → interface (deterministic) | `interface.yaml` |
 | 1-b | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
-| 2-a | Generate | IR → source code | `source/<source_id>/` |
+| 2-a | Generate | Controlled Spec + interface → source code (the IR on an `infrastructure` node) | `source/<source_id>/` |
 | 2-b | SourceReview | independent review of the source | `source_review.json` |
 | 3 | Build | source → binary (deterministic) | `binary/<binary_id>/bin/` |
 | 4 | Validate | execution and pass/fail judgment | `verdict.json` / `aggregate_verdict.json` |
 
 `Tune` (implementation-variant exploration) and `Promote` (publication to `releases/`) are optional flows outside the core workflow. Neither is implemented: their contracts are deferred (`docs/WORKFLOW.md` §Optional flows), and no `spec` in this tree carries an official release.
 
-From `Generate` onward, `spec.ir.yaml` is the contract for the calling interface, the cases and the I/O contract. `Generate` and `SourceReview` alone also read `controlled_spec.md`: the producer takes the algorithm from it, and the reviewer judges the source against it.
+From `SourceReview` onward, `spec.ir.yaml` is the contract for the calling interface, the cases and the I/O contract; a default-shape `Generate` producer reads the calling interface from `interface.yaml` and is shown neither the IR nor `tests.md`. `Generate` and `SourceReview` alone also read `controlled_spec.md`: the producer takes the algorithm from it, and the reviewer judges the source against it.
 
 Each phase runs an ordered substep sequence, and there are three launch shapes. Every `LLM` substep runs as a `workshop leaf` ([issue #534](https://github.com/seiya/spec2science/issues/534); since PR-J4-b there is no other leaf model and no `leaf:` field to write — the `pure-function leaf` it replaced took a host-inlined closed context and returned one JSON document with no tools). A deterministic substep runs in the conductor's own process. The two producing substeps, `TestContract.generate` and `Generate.generate`, run the producing kind: an agent that edits a host-seeded work tree outside the checkout — on `Generate.generate` asking the host to derive, compile, syntax-check and run its bundle, on `TestContract.generate` writing the whole IR and asking the host to check it as `TestContract.static` will — after which the host snapshots the tree into one document and runs the gates. The two judging substeps, `TestContract.verify` and `SourceReview.verify`, run the reading kind (adopted on the A/B of 2026-10-25), on every provider: it reads its documents as files in a host-seeded tree, is served no host operation, and writes its one verdict document there, which the host checks and writes as it does a returned one (`docs/ORCHESTRATION.md` §workshop leaf). The agentic leaf of the pre-Z4 design ([issue #171](https://github.com/seiya/spec2science/issues/171)), which ran in the checkout with tools and a hook layer around it, is retired, and a node with no bundle shape fails closed rather than falling back to one.
 
@@ -55,7 +55,7 @@ cd sample
 cp ../docs/examples/llm_claude.example.yaml llm.yaml
 ```
 
-Every `LLM` leaf is a billed provider call. One node spends at least five of them per full `TestContract` → `Validate` pass — more when a phase re-rolls — a `--with-deps` closure spends them per node, and a leaf that dies on a provider quota terminalizes the run unless `--wait-usage-reset` is passed.
+Every `LLM` leaf is a billed provider call. One node spends at least four of them per full `TestContract` → `Validate` pass — more when a phase re-rolls — a `--with-deps` closure spends them per node, and a leaf that dies on a provider quota terminalizes the run unless `--wait-usage-reset` is passed.
 
 Start a run:
 

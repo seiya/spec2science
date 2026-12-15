@@ -3337,8 +3337,8 @@ def _find_command_log_record(
     if not log_path.exists():
         return None
 
-    # Leaf-writable artifact (it is in the generate/verify `allowed_output_paths`): decode
-    # leniently so a stray byte is a missing/!matching command record — a finding — not a traceback.
+    # Decode leniently so a stray byte is a missing/!matching command record — a finding — not a
+    # traceback. (The file was leaf-writable while a generate leaf held write authority.)
     for raw_line in log_path.read_text(encoding="utf-8", errors="ignore").splitlines():
         line = raw_line.strip()
         if not line:
@@ -4130,20 +4130,14 @@ def _exit_code_for_violations(violations: list[str]) -> int:
     through the function that consumes it gets moved somewhere it can be called; this is that
     move, and the test now builds a mixed list and reads the answer.
 
-    PRECEDENCE, and it is deliberate. 5 (a host-authored artifact) precedes `1` so that it,
-    co-occurring with ordinary leaf-repairable violations, still routes TERMINAL — the leaf cannot
-    clear it, so a warm retry would spend the whole budget and fail anyway. The accepted cost is
-    that the co-findings lose their warm repair; they are still PRINTED, so they reach
-    `gate_meta.failure_excerpt` and the operator. (4, a stale certified IR, preceded 5 until
-    issue #643 PR-5 removed it.)
-
-    6 (no kernel ran on the device, issue #307) comes after 5: a wrong host-authored file is a
-    cause the operator fixes FIRST, and can be why the kernels did not run. It precedes `1` for
-    the same reason 5 does — a warm retry meets the same device. Pinned by
-    `test_the_absent_code_ranks_below_host_authored`.
+    PRECEDENCE, and it is deliberate. 6 (no kernel ran on the device, issue #307) precedes `1`
+    so that it, co-occurring with ordinary leaf-repairable violations, still routes TERMINAL — a
+    warm retry meets the same device, so it would spend the whole budget and fail anyway. The
+    accepted cost is that the co-findings lose their warm repair; they are still PRINTED, so they
+    reach the failure excerpt and the operator. (4, a stale certified IR, left in issue #643 PR-5,
+    and 5, a host-authored file, in issue #816 W-6: only `--stage post_build` answered 5, and its
+    caller stops on any nonzero code.)
     """
-    if any(isinstance(v, HostAuthoredArtifactViolation) for v in violations):
-        return HOST_AUTHORED_ARTIFACT_EXIT_CODE
     if any(isinstance(v, DeviceKernelsAbsentViolation) for v in violations):
         return DEVICE_KERNELS_ABSENT_EXIT_CODE
     return 1
@@ -5502,46 +5496,16 @@ SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE = 3
 
 #: Exit code 4 was a stale certified IR (`stale_dependency_ir`). No gate emitted it after issue
 #: #643 PR-4 removed its two emit sites, and PR-5 removed the code, its violation type and the
-#: conductor's arms; the number is not reused, so 5 and 6 keep their meaning in old records.
+#: conductor's arms. Exit code 5 was a host-authored file (`host_authored_artifact_violation`,
+#: issue #112). Only `--stage post_build` answered it, and its caller stops the Build on any
+#: nonzero code, so issue #816 W-6 removed the code, its violation type and the conductor's
+#: arms, which no stage reached. Neither number is reused, so 6 keeps its meaning in old records.
 
 
-#: Sentinel embedded in a host-authored-artifact violation so a HUMAN reader sees, in the message
-#: itself, why re-running Generate is futile. It carries NO decision — the conductor routes this
-#: failure as TERMINAL on `HOST_AUTHORED_ARTIFACT_EXIT_CODE` and on nothing in the text.
+#: Sentinel embedded in a host-authored-file violation so a HUMAN reader sees, in the message
+#: itself, why re-running Generate is futile. It carries NO decision: `--stage post_build`'s
+#: caller stops on any nonzero exit code.
 HOST_AUTHORED_ARTIFACT_MARKER = "[host-authored-artifact]"
-
-#: `main`'s exit code when a violation's SUBJECT is a file this repository authors rather than the
-#: Generate leaf — the host-rendered driver and the build control file
-#: (`workflow_conductor._write_host_build_files`), which `--stage post_build` reads. The leaf has no write authority over it, so a warm
-#: `generate.generate` retry re-authors the files that were never the cause and meets the identical
-#: verdict: issue #110 measured four launches ending in `generate exceeded 3`. Distinct from
-#: 0/1/2/3/4, so a caller tells all six apart without reading the output. (Issue #112.)
-HOST_AUTHORED_ARTIFACT_EXIT_CODE = 5
-
-
-class HostAuthoredArtifactViolation(str):
-    """A violation string whose TYPE says its subject is a file this repository authors.
-
-    The channel design, and the reason for it: violations
-    embed a leaf-chosen path (``f"{loc}: ..."``), so any classification that scans the validator's
-    output text is forgeable by naming a model file after the marker. The failure's type is not —
-    a leaf writes bytes into the message, never a Python class. ``main`` maps the presence of an
-    instance in ``violations`` to :data:`HOST_AUTHORED_ARTIFACT_EXIT_CODE`, and that exit code is
-    the only thing the conductor reads.
-
-    ATTRIBUTION IS POSITIONAL, NOT LEXICAL. An instance is constructed only where the caller
-    already knows, from the node's shape, that the gate it just ran was given nothing but a
-    host-authored file to talk about. Nothing anywhere parses a violation string to decide this.
-
-    Subclassing ``str`` keeps the message byte-identical and equal to the plain string it wraps,
-    so every existing message pin and every consumer that formats violations is unaffected.
-
-    LIMIT: the channel lives in the object, so REBUILDING the ``violations`` list (``[str(v) for v
-    in violations]``, a JSON round-trip, ``sorted`` into new strings) silently drops it back to
-    exit code 1. ``test_host_authored_runner_finding_answers_the_dedicated_exit_code_in_a_real_subprocess``
-    drives the real CLI end to end, so such a rebuild fails loudly rather than degrading in
-    production.
-    """
 
 
 #: `main`'s exit code when a traced run recorded no kernel on the device while the node's sources
@@ -5549,15 +5513,18 @@ class HostAuthoredArtifactViolation(str):
 #: environment — a binary the site's device and driver could not run, whose every launch
 #: failed — which no re-authored source clears, so the conductor routes it TERMINAL (`device_kernels_absent`).
 #: A run in which SOME defined kernels ran is an ordinary violation (1): that is the model's.
-#: Distinct from 0/1/2/3/4/5, so a caller tells all seven apart without reading the output.
+#: Distinct from 0/1/2/3, so a caller tells the five apart without reading the output.
 DEVICE_KERNELS_ABSENT_EXIT_CODE = 6
 
 
 class DeviceKernelsAbsentViolation(str):
     """A violation string whose TYPE says the traced run executed no kernel on the device.
 
-    Same channel as :class:`HostAuthoredArtifactViolation`:
-    the message embeds a path, so nothing scans it; ``main`` maps the presence of an instance to
+    The channel design, and the reason for it: violations embed a leaf-chosen path
+    (``f"{loc}: ..."``), so any classification that scans the validator's output text is
+    forgeable by naming a model file after a marker. The failure's type is not — a leaf writes
+    bytes into the message, never a Python class. Subclassing ``str`` keeps the message
+    byte-identical. ``main`` maps the presence of an instance to
     :data:`DEVICE_KERNELS_ABSENT_EXIT_CODE`. Constructed at one site, the branch that read an
     empty kernel summary against a non-empty set of defined kernels. The same LIMIT holds: a
     rebuilt ``violations`` list drops the type back to exit code 1, which
@@ -5565,14 +5532,12 @@ class DeviceKernelsAbsentViolation(str):
     """
 
 
-def _as_host_authored(violation: str, producer: str) -> HostAuthoredArtifactViolation:
-    """Wrap one violation as host-authored and append the sentence that says what to do.
-
-    ONE owner for the wrap and the wording together, so a caller cannot mark a violation terminal
-    without also telling its reader why re-running Generate would not help. The added text is a
-    SUFFIX: the leading ``f"{path}: "`` prefix and every existing substring pin survive it.
+def _as_host_authored(violation: str, producer: str) -> str:
+    """Append to one violation the sentence that says it is about a host-authored file and what
+    to do. The added text is a SUFFIX: the leading ``f"{path}: "`` prefix and every existing
+    substring pin survive it.
     """
-    return HostAuthoredArtifactViolation(
+    return (
         f"{violation} — {HOST_AUTHORED_ARTIFACT_MARKER} this file is authored by THIS "
         f"REPOSITORY ({producer}), not by the Generate leaf, which has no write authority over "
         f"it. Re-running Generate cannot change this finding. The defect is in the producer, or "
@@ -6254,7 +6219,7 @@ def validate_post_build_stage(
 ) -> list[str]:
     """The rules over what the host wrote into a Build's tree (`binary/<binary_id>/src`): the
     build control file and, on a node whose driver it renders, the driver. Every violation is
-    this repository's (`HostAuthoredArtifactViolation`): no leaf writes either file."""
+    this repository's (`_as_host_authored`): no leaf writes either file."""
     violations: list[str] = []
     pipeline_dir = _resolve_cli_path(repo_root, pipeline_ref)
 
@@ -6551,14 +6516,13 @@ def main(argv: list[str] | None = None) -> int:
             "  2  argparse usage error\n"
             f"  {SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE}  the source-structure front end is not "
             "available on this machine — an OPERATOR problem\n"
-            f"  {HOST_AUTHORED_ARTIFACT_EXIT_CODE}  a violation's subject is a file this "
-            "repository authors, not the leaf — fix the producer\n"
             f"  {DEVICE_KERNELS_ABSENT_EXIT_CODE}  the traced run executed none of the kernels "
             "the node defines — check the device\n"
             "\n"
-            "A caller routes codes 3, 5 and 6 TERMINAL: 3 and 5 name conditions no re-authored\n"
-            "source can clear, and 6 one whose measured cause is the site's device and driver,\n"
-            "which a retry meets again (4, a stale certified IR, is no longer answered). They\n"
+            "A caller routes codes 3 and 6 TERMINAL: 3 names a condition no re-authored source\n"
+            "can clear, and 6 one whose measured cause is the site's device and driver, which\n"
+            "a retry meets again (4, a stale certified IR, and 5, a host-authored file, are no\n"
+            "longer answered). They\n"
             "are answered by the branch that knows; nothing in the output text carries the\n"
             "decision.\n"
         ),

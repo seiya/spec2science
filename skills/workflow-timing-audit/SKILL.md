@@ -206,6 +206,8 @@ attributed to the failure that sent the run back (for example
 every launch of that substep after the first within one run segment — counted per part for
 `compile.generate`, whose IR core and verification parts (one per group of tests) are separate
 launches by design (issue #526; the parts are their own row, `compile.generate[verification]`).
+`compile.generate` is the IR producer as records written before issue #816 W-1 name it; it is
+`test_contract.generate` since, and `compile` is a host step with no leaf.
 The script's docstring
 states what counts and what is excluded. It cuts a run at each operator `--resume`, and it
 corrects a warm-resumed row that the conductor recorded as the session's running total
