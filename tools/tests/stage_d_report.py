@@ -7,6 +7,9 @@ this suite that observe it, and their status.
 runs the named rows (`pytest --junitxml`) and prints one line per observation: `pass`, `fail`
 (an expected failure is a known gap, and is reported as one), `not yet observed (D-2)`, or `out
 of scope` with the decision that put it there. A row the junit file does not hold is `missing`.
+It exits nonzero after the table when a row is `fail`, `skip` or `missing`, or pytest ended with
+an error of its own (a collection error, no junit file); a row not yet observed or out of scope
+by decision is no failure.
 """
 
 from __future__ import annotations
@@ -131,13 +134,18 @@ def main(argv: list[str]) -> int:
     ids = sorted({i for _, _, nodes, _ in ROWS for i in nodes})
     with tempfile.TemporaryDirectory() as tmp:
         junit = Path(tmp) / "junit.xml"
-        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:randomly",
-                        f"--junitxml={junit}", *argv, *ids], check=False)
-        results = _results(junit)
+        done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:randomly",
+                               f"--junitxml={junit}", *argv, *ids], check=False)
+        results = _results(junit) if junit.is_file() else {}
     print(f"\n{'row':<5} {'status':<34} observation")
+    failed = done.returncode not in (0, 1)  # 1: some test failed, which a row shows
     for row, what, nodes, fixed in ROWS:
-        print(f"{row:<5} {(_status(nodes, results) if nodes else fixed):<34} {what}")
-    return 0
+        status = _status(nodes, results) if nodes else fixed
+        failed = failed or status.startswith(("fail", "skip", "missing"))
+        print(f"{row:<5} {status:<34} {what}")
+    if done.returncode not in (0, 1):
+        print(f"pytest ended with exit status {done.returncode}")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
