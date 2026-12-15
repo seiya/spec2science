@@ -737,11 +737,12 @@ class FakeLeafTests(unittest.TestCase):
     @_starts_after("test_contract")
     def test_a_repair_revoked_by_its_run_is_resumed_as_the_same_repair(self) -> None:
         """Round 2 (V3): a source fails a test; its repair crashes at run time, which revokes
-        it (recording the crash notice as its findings) and stops the run. A `--resume`
-        re-attempts the same repair: the source it writes names the first source as its
-        parent, so the chain is one repair
-        long, as the crashed repair's was — the real resolver's answer carries the revoked
-        source's `repair_of`."""
+        it and stops the run. A `--resume` re-attempts the same repair: the source it writes
+        names the first source as its parent, so the chain is one repair long, as the crashed
+        repair's was — the real resolver's answer carries the revoked source's `repair_of`.
+        What the revocation records and the resume's repair is told of the crash (its notice)
+        is not asserted here; the 4.6 dev row
+        (`test_a_crash_in_dev_mode_is_repaired_on_resume_and_told_the_crash`) observes it."""
         code, _, out = self._run("validate",
                                  bundles={NODE_KEY: ["bundle_sign.json", "bundle_crash.json"]})
         self.assertNotEqual(code, 0)

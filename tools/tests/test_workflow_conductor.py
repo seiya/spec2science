@@ -812,8 +812,8 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
     def test_read_repair_findings_reads_execute_trial_meta_excerpt(self) -> None:
         # B1: a structural validate.execute failure keeps its excerpt in the failed RUN's
         # trial_meta.json. Matched on the category suffix — the reasons that merely share the
-        # `validate_execute_` prefix (the cold restart, the per-test predicate classes) must NOT
-        # pick it up, since their repairs are cold / not a Generate repair at all.
+        # `validate_execute_` prefix (the C2 backstop's `validate_execute_fail_ir`, the per-test
+        # predicate classes) must NOT pick it up: none of them is a repair told an excerpt here.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
@@ -19729,8 +19729,9 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_structural_execute_failure_routes_generate_reuse(self) -> None:
         # B1: a no-verdict execute failure whose trial_meta names a recognized structural
-        # category is repaired WARM (reuse) with the gate's own text as findings, instead of
-        # the blind cold restart the category-less case still gets. On a node whose runner is
+        # category is repaired WARM (reuse) with the gate's own text as findings; one with no
+        # known category is a host defect and raises
+        # (`test_execute_failure_without_a_known_category_is_a_host_defect`). On a node whose runner is
         # leaf-authored (an `infrastructure` node); an M3c node's snapshot gap is the IR's
         # (`test_snapshot_gap_on_host_rendered_runner_reopens_compile`).
         import tempfile
