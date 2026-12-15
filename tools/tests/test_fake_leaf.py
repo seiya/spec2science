@@ -1682,6 +1682,33 @@ class FakeLeafTests(unittest.TestCase):
         return sorted((self.project / "workspace").glob(
             f"pipelines/{SAFE}/fortran_cpu/*/{pattern}"))
 
+    @_starts_after("harness")
+    def test_a_leaf_s_run_row_spans_its_launch(self) -> None:
+        """A leaf's `agent_runs` row starts when its launch did and finishes after it (issue
+        #816 stage D): a row stamped twice at its finish reads every wall time as zero."""
+        code, leaves, out = self._run("test_contract")
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves, ["test_contract.generate", "test_contract.verify"])
+        # This run's orchestration: the certified workspace holds the earlier ones.
+        runs = max((self.project / "workspace").glob("orchestrations/*/agent_runs.jsonl"),
+                   key=lambda path: path.stat().st_mtime)
+        rows = {}
+        for line in runs.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            if row.get("finished_at"):
+                rows[row["agent_run_id"]] = row
+        launched = 0
+        for arid, row in rows.items():
+            response = runs.parent / "launches" / f"{arid}.response.json"
+            if not response.is_file():
+                continue
+            launched += 1
+            started = json.loads(response.read_text(encoding="utf-8"))["started_at"]
+            self.assertEqual(row["started_at"], started, arid)
+            self.assertLess(row["started_at"], row["finished_at"], arid)
+        self.assertGreaterEqual(launched, 2)
+
+
     # --- issue #816 stage D-1: the C4 routes the design note's §Decision Criteria names -----
     # A row in `prod` mode takes the route in the run: `dev` stops on every cross-phase route
     # its records do not carry (a build or a no-verdict run going back to Generate) and repairs

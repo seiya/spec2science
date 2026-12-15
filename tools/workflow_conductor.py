@@ -11531,12 +11531,22 @@ class Conductor:
                     if isinstance(value, str) and value.strip():
                         context_id = value.strip()
                     break
+        # The row's `started_at` is the launch's (its response, which `record_launch`
+        # persisted as the leaf started): this row is written when the leaf has finished, and
+        # a start taken here made every wall time zero (issue #816 stage D).
+        from tools.orchestration_runtime import _launch_refs
+        try:
+            launched = json.loads((self.repo_root / _launch_refs(
+                self.orchestration_id, child_arid)[1]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            launched = None
+        started = launched.get("started_at") if isinstance(launched, dict) else None
         payload: dict[str, Any] = {
             "agent_run_id": child_arid,
             "agent_role": child_agent_role(phase),
             "agent_backend": entry.backend_token,
             "status": status,
-            "started_at": _iso_now(),
+            "started_at": started if isinstance(started, str) and started else _iso_now(),
             "finished_at": _iso_now(),
             "agent_session_id": session_id,
             "context_id": context_id,
