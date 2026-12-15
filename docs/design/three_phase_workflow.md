@@ -1,6 +1,6 @@
 # Three-phase workflow for generating and certifying a kernel
 
-Status: **proposed**. Nothing in this note is implemented as stated. The current workflow already holds isolated work trees, a host-rendered driver, host-evaluated predicates over host-captured state, deterministic builds, an independent review of what judges (`Compile.verify`), a spec-relative review of the source (`Generate.verify`), private verification suites and oracles; §Decisions this note revisits states what moves. The [current workflow](../WORKFLOW.md) remains the operating contract until §Decision Criteria is met.
+Status: **proposed**. The integration branch `issue-816/workflow` ([issue #816](https://github.com/seiya/spec2science/issues/816)) implements the first decision of §Decision Criteria: a `component` or `problem` node whose §5.1 is complete, with the host Compile, the test contract, the source review, the default-shape generator shown neither the test contract nor `tests.md`, the routes and the carried tests. On `main` the [current workflow](../WORKFLOW.md) remains the operating contract until C4 to C6 of §Decision Criteria are met (stage D of issue #816). C7, the delegated ABI, is not implemented.
 
 ## Purpose
 
