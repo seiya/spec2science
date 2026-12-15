@@ -25436,7 +25436,8 @@ class ResolveComparandsTests(unittest.TestCase):
         names R1's hash). (a) A revision R2 published over a base B1 that carried from R1: a
         revision does not copy `carried_from`, so the walk reads it off the base its chain
         ends at, not off R2. (b) A base B3 carried from B2, which carried from R1: the walk
-        follows every hop, not the first alone. Either way the target is pending."""
+        follows every hop, not the first alone. (c) Two revisions over B1: the carry is read off
+        the base the whole chain ends at. Either way the target is pending."""
         b = self._seed_b()
         r1 = self._revision(b)
         run = (self.repo / b["pipeline_ref"] / "runs" / "run_20260101_001" / b["safe"]
@@ -25457,8 +25458,15 @@ class ResolveComparandsTests(unittest.TestCase):
         r2 = contract("revision_2", revision_of="base_1")
         b2 = contract("base_2", carried_from=r1)
         b3 = contract("base_3", carried_from=b2)
+        # (c) A chain of two revisions over a carrying base: R4 revises R3, which revises B1,
+        # which carried from R1. The carry is read off the base the WHOLE chain ends at, not
+        # off its first hop, R3 (round 2 P-3: a walk reading `chain[0]` passed a chain of one).
+        r3 = contract("revision_3", revision_of="base_1")
+        r4 = contract("revision_4", revision_of="revision_3")
         for name, ref, walk in (("a revision over a carrying base", r2, [b1, r1, b["ir_ref"]]),
-                                ("two carry hops", b3, [b2, r1, b["ir_ref"]])):
+                                ("two carry hops", b3, [b2, r1, b["ir_ref"]]),
+                                ("two revisions over a carrying base", r4,
+                                 [r3, b1, r1, b["ir_ref"]])):
             with self.subTest(name):
                 self.assertEqual([r for r, _ in ort.evidence_predecessors(self.repo, ref)],
                                  walk)
