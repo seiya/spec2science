@@ -998,6 +998,19 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves[-1], "source_review.verify")
 
     @_starts_after("test_contract")
+    def test_a_re_derived_base_before_pass_stops_the_chain_named(self) -> None:
+        """Round 4 (the narrowing at the pre-pass): another run re-derives the base this chain
+        stands on before it passes. A re-derived base is not a revision over this chain's
+        contract, so nothing is adopted and the run ends `fail` `ir_superseded`, as before
+        W-5b."""
+        code, _, out = self._run("validate", supersede_before_pass={NODE_KEY: "rederive"})
+        self.assertIn("another run re-derived", out)
+        self.assertNotEqual(code, 0, out[-8000:])
+        self.assertNotIn('"event": "contract_revision_adopted"', out)
+        (meta,) = [m for m in self._orchestration_metas() if m.get("status") == "fail"]
+        self.assertEqual(meta.get("reason_code"), "ir_superseded", meta)
+
+    @_starts_after("test_contract")
     def test_a_revision_over_a_revoked_contract_is_not_adopted(self) -> None:
         """Row (k), the other half: the contract the revision was published over is revoked
         meanwhile, so the revision is no plain addition to this chain's contract; the run ends
