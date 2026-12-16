@@ -1,6 +1,6 @@
 # Three-phase workflow for generating and certifying a kernel
 
-Status: **proposed**. The integration branch `issue-816/workflow` ([issue #816](https://github.com/seiya/spec2science/issues/816)) implements the first decision of §Decision Criteria: a `component` or `problem` node whose §5.1 is complete, with the host Compile, the test contract, the source review, the default-shape generator shown neither the test contract nor `tests.md`, the routes and the carried tests. On `main` the [current workflow](../WORKFLOW.md) remains the operating contract until C4 to C6 of §Decision Criteria are met (stage D of issue #816). C7, the delegated ABI, is not implemented.
+Status: **proposed**. The first decision of §Decision Criteria was adopted by the operator on 2026-12-17 and is implemented ([issue #816](https://github.com/seiya/spec2science/issues/816), which holds the measurements): a `component` or `problem` node whose §5.1 is complete runs with the host Compile, the test contract, the source review, the default-shape generator shown neither the test contract nor `tests.md`, the routes and the carried tests, under the [workflow documents](../WORKFLOW.md). One observation of C4 is not met and is accepted as a limit: on the codex family, a false `major` of the test reviewer stopped a correct contract, in the dispute observation on `dynamics_tstep_short_heve_3d_cd4`. The second decision, the delegated ABI (C7), is neither measured nor implemented, so §5.1 stays mandatory.
 
 ## Purpose
 
@@ -21,7 +21,7 @@ This design does not rest on a misreading made in `Compile` reaching a certified
 
 ## Terms of this note
 
-These terms are local to this note and are not entries of `docs/GLOSSARY.md` until the design is adopted.
+These terms are local to this note. `docs/GLOSSARY.md` holds the terms the workflow documents use.
 
 - **scientific specification**: the node's complete `controlled_spec.md` and each scientific `profile` it adopts. §Phases and artifacts states how the host resolves and supplies it.
 - **interface contract**: the node's target-free public operations and types and their application binary interface (ABI). A **public entry** is one published operation or type of a contract. A contract names no clause and restates no requirement: the whole scientific specification of its node gives its entries their meaning. The host supplies each resolved dependency's contract alongside the node's own contract, and with it the scientific specification of a dependency that delegates its ABI. Their identities are recorded separately in §Derivation and reuse.
