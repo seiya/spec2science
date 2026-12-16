@@ -2562,14 +2562,8 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
         self.assertNotEqual(metas[b1]["output_hash"], metas[b0]["output_hash"])
         self.assertEqual(metas[b1]["carried_from"], f"workspace/ir/{SAFE}/{b0}")
         self.assertNotIn("carried", metas[b1])
-        # The predecessor fixed at the derivation's start, with no test (round 2 P-2), and no
-        # seed: the author's tree holds no `carried_tests.yaml`.
-        self.assertEqual(yaml.safe_load((self.project / "workspace" / "ir" / SAFE / b1
-                                         / "carried_tests.yaml").read_text(encoding="utf-8")),
-                         {"carried_from": f"workspace/ir/{SAFE}/{b0}", "tests": []})
-        self.assertNotIn("carried_tests.yaml", "".join(
-            line for line in out.splitlines()
-            if line.startswith(f"[fake tree] {NODE_KEY} test_contract.")))
+        self.assertFalse((self.project / "workspace" / "ir" / SAFE / b1
+                          / "carried_tests.yaml").exists())
         self.assertIn("cross-target pending on fortran_cpu_netcdf", out)
         ready, reason = self._readiness("fortran_cpu")
         self.assertFalse(ready)

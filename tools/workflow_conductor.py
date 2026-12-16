@@ -7084,7 +7084,7 @@ class Conductor:
             "test_contract_verify_contract_document": self._leaf_framework_document(
                 "docs/workflow/phases/phase_01_test_contract_verify.md", "test_contract_verify_contract"),
         }
-        if self._carried_tests(refs) is not None:
+        if (self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME).is_file():
             context["carried_tests_document"] = self._leaf_repo_document(
                 f"{refs.ir_ref}/{self.CARRIED_TESTS_NAME}", "carried_tests")
             context["carried_document"] = self._leaf_repo_document(
@@ -10158,80 +10158,78 @@ class Conductor:
         with one test, and each finding has its own answer. None when there is nothing to
         carry.
 
-        Computed once per base, at its derivation's start, and kept as
-        `<ir_ref>/carried_tests.yaml`, which the author and the reviewer are seeded when it
-        carries a test and `TestContract.static` reads: what the author answers and what is
-        checked are the same set however long the derivation takes. The file is written when
-        nothing is carried too, with no test, so that `carried_from` (`_carried_record`) is the
-        predecessor as of the derivation's start: recomputed at the meta write, it would name a
-        revision a peer published during the derivation, whose tests this base does not hold
-        (stage D-2 round 2, P-2). It is a member of no key (Q2): a key holding it would read
-        the new base itself as the previous contract on the next computation."""
+        Computed once per base and kept as `<ir_ref>/carried_tests.yaml`, which the author and
+        the reviewer are seeded and `TestContract.static` reads: what the author answers and
+        what is checked are the same set however long the derivation takes. It is a member of
+        no key (Q2): a key holding it would read the new base itself as the previous contract
+        on the next computation."""
         from tools.leaf_contract import FINDING_FIELDS
         path = self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME
         if path.is_file():
             held = _read_yaml(path)
-            return held if isinstance(held, dict) and held.get("tests") else None
+            return held if isinstance(held, dict) else None
         previous = self._previous_contract(refs)
+        if previous is None:
+            return None
+        contract = _read_yaml(self.repo_root / previous / "spec.ir.yaml") or {}
+        io = contract.get("io_contract") or {}
+        ids = [t.get("test_id") for t in io.get("tests") or []
+               if isinstance(t, dict) and t.get("origin") == "review"]
+        # The dispute records decided over the previous contract or a contract it revises, in
+        # its node's directory: a record's key digests the specification it was decided under,
+        # which a version bump or an edit moves, so the record is found by the contract it
+        # names. A revision only adds tests, so a test an ancestor was decided over is the
+        # same test in the previous contract.
+        chain: set[str] = set()
+        ref: str | None = previous
+        while ref and ref not in chain:
+            chain.add(ref)
+            parent = (_read_json(self.repo_root / ref / "ir_meta.json") or {}).get("revision_of")
+            ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
+                   if isinstance(parent, str) and parent else None)
+        corrections: dict[str, dict[str, Any]] = {}
+        # A test decided correct over the chain: a correction a base recorded for it was
+        # reversed (the operator deleted the record and the decider was asked again).
+        decided_correct: set[str] = set()
+        disputes = self.repo_root / "workspace" / "disputes" / previous.split("/")[2]
+        for record_path in (sorted(disputes.glob("*/decision.json"))
+                            if disputes.is_dir() else []):
+            decision = _read_json(record_path)
+            if not (isinstance(decision, dict) and decision.get("ir_ref") in chain):
+                continue
+            if decision.get("decision") == "translation_error":
+                corrections.setdefault(str(decision.get("test_id")), {
+                    k: decision.get(k) for k in ("decision", "clause", "reason")})
+            elif decision.get("decision") == "test_correct":
+                decided_correct.add(str(decision.get("test_id")))
         items: list[dict[str, Any]] = []
-        if previous is not None:
-            contract = _read_yaml(self.repo_root / previous / "spec.ir.yaml") or {}
-            io = contract.get("io_contract") or {}
-            ids = [t.get("test_id") for t in io.get("tests") or []
-                   if isinstance(t, dict) and t.get("origin") == "review"]
-            # The dispute records decided over the previous contract or a contract it revises, in
-            # its node's directory: a record's key digests the specification it was decided under,
-            # which a version bump or an edit moves, so the record is found by the contract it
-            # names. A revision only adds tests, so a test an ancestor was decided over is the
-            # same test in the previous contract.
-            chain: set[str] = set()
-            ref: str | None = previous
-            while ref and ref not in chain:
-                chain.add(ref)
-                parent = (_read_json(self.repo_root / ref / "ir_meta.json")
-                          or {}).get("revision_of")
-                ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
-                       if isinstance(parent, str) and parent else None)
-            corrections: dict[str, dict[str, Any]] = {}
-            # A test decided correct over the chain: a correction a base recorded for it was
-            # reversed (the operator deleted the record and the decider was asked again).
-            decided_correct: set[str] = set()
-            disputes = self.repo_root / "workspace" / "disputes" / previous.split("/")[2]
-            for record_path in (sorted(disputes.glob("*/decision.json"))
-                                if disputes.is_dir() else []):
-                decision = _read_json(record_path)
-                if not (isinstance(decision, dict) and decision.get("ir_ref") in chain):
-                    continue
-                if decision.get("decision") == "translation_error":
-                    corrections.setdefault(str(decision.get("test_id")), {
-                        k: decision.get(k) for k in ("decision", "clause", "reason")})
-                elif decision.get("decision") == "test_correct":
-                    decided_correct.add(str(decision.get("test_id")))
-            for test_id in dict.fromkeys(i for i in ids if isinstance(i, str)):
-                tests, predicates, cases = Conductor._test_body(contract, test_id)
-                records = self._review_provenance(refs, previous, test_id)
-                for record in records or [{}]:
-                    item: dict[str, Any] = {
-                        "carry_id": f"carry_{len(items) + 1}", "test_id": test_id,
-                        "finding": {k: record.get(k) for k in FINDING_FIELDS},
-                        "test": tests[0], "predicates": predicates, "cases": cases,
-                        "review_ref": record.get("review_ref"), "source": record.get("source")}
-                    # A correction once decided stays with its finding: a base that carried the test
-                    # recorded it on its `carried[]` entry, applied or not, and every later base is
-                    # handed it again, so an author never undoes it for want of the reason, until a
-                    # decision over the chain finds the test correct.
-                    correction = corrections.get(test_id) or (
-                        None if test_id in decided_correct else record.get("correction"))
-                    if correction:
-                        item["correction"] = correction
-                    items.append(item)
+        for test_id in dict.fromkeys(i for i in ids if isinstance(i, str)):
+            tests, predicates, cases = Conductor._test_body(contract, test_id)
+            records = self._review_provenance(refs, previous, test_id)
+            for record in records or [{}]:
+                item: dict[str, Any] = {
+                    "carry_id": f"carry_{len(items) + 1}", "test_id": test_id,
+                    "finding": {k: record.get(k) for k in FINDING_FIELDS},
+                    "test": tests[0], "predicates": predicates, "cases": cases,
+                    "review_ref": record.get("review_ref"), "source": record.get("source")}
+                # A correction once decided stays with its finding: a base that carried the test
+                # recorded it on its `carried[]` entry, applied or not, and every later base is
+                # handed it again, so an author never undoes it for want of the reason, until a
+                # decision over the chain finds the test correct.
+                correction = corrections.get(test_id) or (
+                    None if test_id in decided_correct else record.get("correction"))
+                if correction:
+                    item["correction"] = correction
+                items.append(item)
+        if not items:
+            return None
         # The whole `ir_ref`: ids are minted per version directory, so an `ir_id` alone does not
         # name the contract once a version bump carried from another directory.
         carried = {"carried_from": previous, "tests": items}
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(carried, sort_keys=False, allow_unicode=True, width=120),
                         encoding="utf-8")
-        return carried if items else None
+        return carried
 
     def _carried_record(self, refs: NodeRefs) -> dict[str, Any]:
         """The `ir_meta.json` fields of a base that carried tests forward (issue #816 W-5a):
@@ -10248,18 +10246,12 @@ class Conductor:
         that contract as behind, not absent, whether or not the contract held a review test and
         whatever its status (a contract a dispute revoked included), and in its own version
         directory.
-        Empty on the node's first contract. The predecessor is the one `_carried_tests` fixed
-        at the derivation's start (`carried_tests.yaml`, written there whether or not anything
-        is carried); a base whose derivation wrote none (one begun before stage D-2 round 2)
-        has it computed here."""
+        Empty on the node's first contract."""
         from tools.leaf_contract import FINDING_FIELDS
         from tools.workshop_tree import CARRIED_DOCUMENT_NAME
         carried = _read_yaml(self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME)
         if not isinstance(carried, dict):
             previous = self._previous_contract(refs)
-            return {"carried_from": previous} if previous else {}
-        if not carried.get("tests"):
-            previous = carried.get("carried_from")
             return {"carried_from": previous} if previous else {}
         answers = _read_yaml(self.repo_root / refs.ir_ref / CARRIED_DOCUMENT_NAME)
         answers = answers if isinstance(answers, dict) else {}
