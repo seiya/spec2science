@@ -613,7 +613,8 @@ class EvaluationTest(unittest.TestCase):
     def test_a_derived_field_beside_a_take_reduces_on_a_grid_of_extent_1(self) -> None:
         """Issue #816 stage D-5, L7: `derived.f` (`[nx, ny]`) beside a `take` of the state
         `[3, nx, ny]` on a 2 by 1 grid. The right source passes and a wrong cell fails, in
-        either operand order and through `max`; on a grid with no extent 1 nothing changes."""
+        either operand order; on a grid with no extent 1 nothing changes. A function of arrays
+        (`max` of three) keeps the admission as an operator does."""
         variables = [{"name": n, "shape_expr": "[ncomp, nx, ny]"} for n in ("U", "S")]
         expr = ("max(maxabs(take(final.S, 0, 0)), "
                 "maxabs(take(final.S, 0, 1) - derived.f * take(initial.U, 0, 2)), "
@@ -636,6 +637,8 @@ class EvaluationTest(unittest.TestCase):
                         run.root, case, pe.snapshot_schema(_ir([], variables=variables)),
                         {"f": f}, output_format="json")
                     self.assertEqual(pe.evaluate(pe.parse_expr(expr), env), value)
+                    self.assertEqual(pe.evaluate(pe.parse_expr(
+                        "min(max(derived.f, derived.f - 1, take(final.S, 0, 0)))"), env), 1.0)
 
     def test_two_takes_of_a_one_cell_state_reduce(self) -> None:
         """Issue #803: a chain of `take`s deletes one axis each; `[2, 3, 1, 1]` taken twice is
@@ -667,7 +670,8 @@ class EvaluationTest(unittest.TestCase):
         s = np.ones((4, 3, 5))
         w = np.ones((4, 3, 5, 1))
         env = pe.CaseEnv(case_id="c", initial=None, final={"s": s, "w": w}, inputs={},
-                         coordinates={}, derived={"vw": np.ones((4, 3, 1))}, state_rank=4,
+                         coordinates={}, derived={"vw": np.ones((4, 3, 1)),
+                                                    "one": np.ones((1, 1, 1))}, state_rank=4,
                          captured_shapes=frozenset({s.shape, w.shape}))
         self.assertEqual(pe.evaluate(pe.parse_expr("sum(take(final.w, 2, 0))"), env), 12.0)
         for expr in ("sum(derived.vw)", "sum(take(derived.vw, 0, 0))",
@@ -676,7 +680,8 @@ class EvaluationTest(unittest.TestCase):
                      "sum(derived.vw) - sum(take(final.w, 2, 0))",
                      "sum((take(final.w, 2, 0) - derived.vw) - derived.vw) + sum(derived.vw)",
                      "sum(derived.vw * mean(take(final.s, 2, 0)))",
-                     "sum(derived.vw + 0 * maxabs(take(final.w, 2, 0)))"):
+                     "sum(derived.vw + 0 * maxabs(take(final.w, 2, 0)))",
+                     "sum(derived.one * mean(take(final.w, 2, 0)))"):
             with self.subTest(expr=expr), \
                     self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
                 pe.evaluate(pe.parse_expr(expr), env)
