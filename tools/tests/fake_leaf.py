@@ -90,6 +90,21 @@ target's build tool and compiler, which it finds itself (issue #816 stage D, C1)
 `generate.generate` launch, once its operations ran, `files` (name -> text) are written into
 the tree and `command` runs under `/bin/sh -c` in the launch's own sandbox, as the CLI's shell
 tool runs one (its output: `[fake own driver] <node> {"returncode", "output"}`).
+`real_leaves` (issue #816 stage D-3) hands every launch the script holds no answer for to the
+CLI the Project's `llm.yaml` names, on either provider: an answer left in `contracts`,
+`verifies`, `bundles`, `disputes` (on a turn offered the dispute; a `null` there is the CLI's
+turn unless a bundle is left), `dispute_decisions`, `reviews` or `confirms` is written as ever,
+and nothing is answered by default. A seeded first document thus meets real reviewers, deciders
+and repairs. Each launch prints `[seeded leaf]` or `[real leaf]`, its node, step and
+`agent_run_id`; a seeded one is recorded with no usage. A real repair of a seeded document is a
+cold reuse of its tree, since no CLI session wrote it. A real leaf is BILLED: `run` below is for
+stubs, and a billed run is started in the Project itself with the operator's environment,
+
+    FAKE_LEAF_SCRIPT="$(cat script.json)" python3 <framework>/tools/tests/fake_leaf.py \
+        <spec_ref> <until_phase> --target <target_id> --repo-root .
+
+in a Project of its own: what it certifies, a seeded defect included, stands under the ordinary
+keys. A file the script names by its absolute path is taken from there, not from the fixtures.
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -263,6 +278,22 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
     return [call(url, operation) for operation in operations]  # type: ignore[arg-type]
 
 
+def _answered(step: str, node: str, script: dict[str, Any], prompt: str) -> bool:
+    """Whether `script` still holds an answer for this launch (`real_leaves`). A `null` dispute
+    with no bundle left is spent here: that turn is the CLI's."""
+    def left(key: str) -> list[Any]:
+        return script.get(key, {}).get(node) or []
+    if step == "generate.generate" and "dispute.yaml" in prompt and left("disputes"):
+        if left("disputes")[0] is not None or left("bundles"):
+            return True
+        left("disputes").pop(0)
+        return False
+    key = {"test_contract.generate": "contracts", "test_contract.verify": "verifies",
+           "test_contract.dispute": "dispute_decisions", "generate.generate": "bundles",
+           "source_review.verify": "reviews", "source_review.confirm": "confirms"}.get(step)
+    return key is not None and bool(left(key))
+
+
 def _keep_carried(contract: str, seed: Path, exprs: dict[str, str]) -> dict[str, str]:
     """`spec.ir.yaml` with every test `seed` carries added as it was (a predicate of a test and
     quantity `exprs` names taking that `expr`), and `carried.yaml` keeping each carried item
@@ -305,6 +336,7 @@ def main(argv: list[str]) -> int:
     verifies: dict[str, list[str]] = script.get("verifies", {})
     current: dict[str, Any] = {}
     spawn_turn = wc.Conductor._spawn_workshop_turn
+    launch_leaf = wc.Conductor.spawn_leaf
 
     def turn(self, refs, request, entry, lineage, **kw):  # type: ignore[no-untyped-def]
         current.update(node=refs.node_key, tree=Path(lineage.paths.tree),
@@ -318,6 +350,12 @@ def main(argv: list[str]) -> int:
         print("[fake tree]", current["node"], current["step"], json.dumps(sorted(
             path.relative_to(current["tree"]).as_posix()
             for path in current["tree"].rglob("*") if path.is_file())), flush=True)
+        if script.get("real_leaves"):
+            seeded = _answered(current["step"], current["node"], script, prompt)
+            print("[seeded leaf]" if seeded else "[real leaf]", current["node"],
+                  current["step"], kw["child_arid"], flush=True)
+            if not seeded:
+                return launch_leaf(self, prompt, env, entry, **kw)
         results = reply(current["step"], current["node"], current["tree"], url,
                         reviews.get(current["node"], []),
                         script.get("append", {}).get(current["node"], ""),
@@ -363,12 +401,25 @@ def main(argv: list[str]) -> int:
         for result in results:
             if not result.get("ok"):
                 print(result, flush=True)
+        if entry is not None and entry.provider == "codex_cli":
+            scripted_codex.add(kw["child_arid"])
+            return wc.ProcResult(0, "done", "", items_completed=0, command_outputs=[])
         return wc.ProcResult(0, json.dumps({
             "type": "result", "subtype": "success", "is_error": False, "result": "done",
             "session_id": kw.get("session_id"), "usage": {}, "num_turns": 1}), "")
 
     wc.Conductor._spawn_workshop_turn = turn  # type: ignore[method-assign]
     wc.Conductor.spawn_leaf = spawn_leaf  # type: ignore[method-assign]
+    #: The scripted codex launches: they have no rollout, and read nothing that could be cut.
+    scripted_codex: set[str] = set()
+    cut_reads = wc.Conductor._codex_cut_reads
+
+    def scripted_cut_reads(self, turn, child_arid, *a):  # type: ignore[no-untyped-def]
+        if child_arid in scripted_codex:
+            return [], None
+        return cut_reads(self, turn, child_arid, *a)
+
+    wc.Conductor._codex_cut_reads = scripted_cut_reads  # type: ignore[method-assign]
     if script.get("die_after_publication"):
         # The driver dies right after a contract revision is published, before the review
         # that proposed its tests is recorded: the rows that resume from there ask for it.
