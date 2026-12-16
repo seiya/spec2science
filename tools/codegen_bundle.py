@@ -71,7 +71,7 @@ UNIT_SHAREABLE_ROLES: frozenset[str] = frozenset({"helper", "internal_module"})
 #: The role whose file carries the unit's executable entry. It is the ONE role that may
 #: declare no modules (v1.1.0): an executable entry is not something another file `use`s.
 ENTRY_BEARING_ROLE = "runner"
-# Compile order derives from the role alone — no `use`-statement analysis of generated code.
+# Build order derives from the role alone — no `use`-statement analysis of generated code.
 # The model comes first: it compiles alone against the dependency closure (the model-alone
 # probe, issue #389), so a private file is never something it `use`s — a private file serves
 # the runner file and may `use` the model (its kinds, its types), which is why every private role
@@ -1404,14 +1404,13 @@ def derive_build_graph(doc: Mapping[str, Any], *,
     members = optimization_unit_members(doc)
     files = [entry for entry in (doc.get("files") or []) if isinstance(entry, dict)]
 
-    # The closure is node_keys (`_dependency_closure_nodes`), NOT bare spec_ids (the shape the
-    # older `_dependency_closure` returns). A bare id would derive an empty spec_id and emit a
-    # corrupt `staged:_model.f90` / `_model.o`; fail closed on a malformed entry instead.
+    # The closure is node_keys (`_dependency_closure_nodes`), NOT bare spec_ids. A bare id
+    # would derive an empty spec_id and emit a corrupt `staged:_model.f90` / `_model.o`; fail closed on a malformed entry instead.
     malformed = [nk for nk in dependency_closure if not _is_node_key(nk)]
     if malformed:
         raise RuntimeError(
             f"dependency_closure entries must be node_keys, got malformed {malformed} — pass "
-            "`_dependency_closure_nodes` (node_keys), not `_dependency_closure` (bare spec_ids)")
+            "`_dependency_closure_nodes`, not bare spec_ids")
 
     # A dependency absorbed into this optimization unit as a member is generated INSIDE the
     # bundle (its own model file), so it must NOT also be staged from the closure: staging it
@@ -1651,10 +1650,9 @@ def published_operations_from_ir(ir: Mapping[str, Any]) -> list[str] | None:
 BUNDLE_SHAPES: tuple[str, ...] = ("m3c", "harness")
 
 #: The `spec_kind`s whose IR carries a `public_api.published_operations` pin the L1c layer holds
-#: a bundle's `operation` entrypoints to. Kept equal to the kinds the pure IR producer authors a
-#: `public_api` for (`workflow_conductor._LEAF_IR_PUBLIC_API_KINDS`); a kind absent here has no
-#: pinned surface to compare against, so the layer stays inert for it rather than fail-closing on
-#: an IR that was never asked for the section.
+#: a bundle's `operation` entrypoints to. Kept equal to
+#: `validate_pipeline_semantics._EXACT_PUBLISHED_SURFACE_KINDS`; a kind absent here has no
+#: pinned surface to compare against, so the layer stays inert for it.
 L1C_PUBLISHED_SURFACE_SPEC_KINDS: frozenset[str] = frozenset(
     {"problem", "component", "infrastructure"})
 

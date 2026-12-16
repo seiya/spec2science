@@ -75,8 +75,7 @@ class SeamTests(unittest.TestCase):
 class ControlFileRecipeGoldenTests(unittest.TestCase):
     """The `test` recipe's directory line, byte for byte: main `b3282e9b`'s host-rendered line
     with `restart_point/` added before `series/` (issue #644 P4, which also gives it to every
-    node). The two renderers are held equal to each other by `test_codegen_bundle.py`'s parity
-    row; this holds one of them to the bytes, so the pair cannot drift together."""
+    node)."""
 
     GOLDEN = ("\tmkdir -p $(RUNDIR)/raw/state_snapshots/initial "
               "$(RUNDIR)/raw/state_snapshots/history $(RUNDIR)/raw/state_snapshots/restart_point "
@@ -91,8 +90,8 @@ class ControlFileRecipeGoldenTests(unittest.TestCase):
         profile = load_target_profile(repo, "fortran_cpu")
         rules = wc.Conductor._control_file_rules(
             {**profile.toolchain, "backend": profile.parallel_backend}, None)
-        control_file = registry.capability_module("build_system", "make", "control_file")
-        text = control_file.render_node(
+        from tools.tests.control_file_fixture import render_model_and_runner
+        text = render_model_and_runner(
             rules=rules, compiler="gfortran", bin_name="x_runner",
             cases_default="c1 c2", model_stem="x_model", runner_stem="x_runner",
             closure=["dep_a", "dep_b"], capture_dirs=cs.run_dirs(profile.output_format))

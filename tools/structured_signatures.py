@@ -1,7 +1,7 @@
 """The language-neutral structured signature form of `controlled_spec` §5.1 and the IR's
 `public_api.signatures` / `public_api.interfaces` / `public_api.module_parameters`.
 
-The form is language-NEUTRAL by definition (Objective B): a spec author and the Compile leaf write
+The form is language-NEUTRAL by definition (Objective B): a spec author and the TestContract leaf write
 it, and every language backend's `signatures` module RENDERS it into that language and compares the
 result against a generated source. What the form admits is therefore not any one backend's
 knowledge, and it lives here, in the neutral core, where every backend reaches it: the loader
@@ -10,7 +10,7 @@ knowledge, and it lives here, in the neutral core, where every backend reaches i
 PR-4) it sat in the first language's backend, which was the only renderer; the second language's backend
 would otherwise have had to import it from the first, or restate it — and two statements of one
 vocabulary are two answers to "is this §5.1 well formed" the moment they drift, while the
-target-free Compile gate renders every §5.1 in every language that declares `signatures`.
+host's Compile renders every §5.1 in every language that declares `signatures`.
 
 The vocabulary is written to be satisfiable in EVERY implemented target language, so where the
 languages differ the strictest one's rule is the vocabulary's: a COLLISION between two names is
@@ -88,8 +88,7 @@ class SignatureParseError(ValueError):
 
 # --- validation: fail-closed on any malformed struct ---------------------------------------------
 #
-# The struct is authored by an LLM (the Compile leaf transcribing §5.1 into the IR, or a §5.1
-# author); a malformed shape must produce a clean ``SignatureParseError`` that the gates turn into a
+# The struct is authored in a §5.1; a malformed shape must produce a clean ``SignatureParseError`` that the gates turn into a
 # repairable violation, NEVER an uncaught KeyError/TypeError that crashes the gate with a traceback
 # (the "gate-only field fabricated by the leaf -> conductor crash" bug-class). Both render entry
 # points validate first, so every downstream ``dict``/``list`` index is known-safe.

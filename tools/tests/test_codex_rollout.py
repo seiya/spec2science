@@ -81,13 +81,23 @@ class ScanTests(unittest.TestCase):
                     _out("Script completed\n" + _HEADER, "function_call_output")])
         self.assertEqual(self.counts(), (None, 2, 3))
 
-    def test_a_text_over_the_default_budget_is_cut_by_its_size(self) -> None:
-        """A raised `exec` budget leaves its text whole in the rollout (MR5-e): counted by its
-        UTF-8 size, strictly over the budget."""
-        rule = leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_BYTES
-        self.write([_start(), _out(_items("y" * rule)), _out(_items("y" * (rule + 1))),
-                    _out(_items("\u00e9" * (rule // 2) + "y"))])
-        self.assertEqual(self.counts(), (None, 3, 2))
+    def test_a_text_over_the_raised_budget_is_cut_by_its_size(self) -> None:
+        """A budget raised past the CLI's own bound leaves its text whole in the rollout
+        (MR5-e): an output is counted by the UTF-8 size of its texts TOGETHER, since they share
+        that bound (MR6), and once. `slack` is the size of an item's own `type` string, which
+        the reader sums with its text."""
+        rule = leaf_contract.CODEX_READ_BUDGET_BYTES
+        slack = len("input_text")
+        half = "y" * (rule // 2 - slack)
+        self.write([_start(), _out(_items("y" * (rule - slack))), _out(_items(half, half))])
+        self.assertEqual(self.counts(), (None, 2, 0))
+        self.write([_start(), _out(_items("y" * (rule + 1))),
+                    _out(_items("\u00e9" * (rule // 2) + "y")),
+                    _out(_items(half, half + "y")), _out(_items(half, half, _HEADER))])
+        self.assertEqual(self.counts(), (None, 4, 4))
+        # Each hit names its call, or the finding of an output over the size is lost beside a
+        # marked one's.
+        self.assertEqual(len(self.scan().cut_calls), 4)
 
     def test_a_whole_output_and_the_quoted_row_are_not_cut(self) -> None:
         row = leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["codex_cli"]
@@ -200,7 +210,7 @@ class CommandCaptureTests(unittest.TestCase):
         (clipped,) = reassembler.feed(line)
         self.assertIsNone(wc._parse_codex_line(clipped))
         ((_, size),) = self.take(clipped)
-        self.assertGreater(size, leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_BYTES)
+        self.assertGreater(size, leaf_contract.CODEX_READ_BUDGET_BYTES)
 
     def test_the_spawn_collects_the_list_it_hands_the_reader(self) -> None:
         """`_spawn_codex_json_leaf` sets `command_outputs` from the list its reader filled."""

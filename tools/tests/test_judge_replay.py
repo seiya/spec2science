@@ -1,6 +1,6 @@
 """The judge replay tool (`tools/judge_replay.py`, issue #534 step 3 PR-J1-b).
 
-MR3: a replay of a recorded `generate.verify` launch, run end to end through the tool's own
+MR3: a replay of a recorded `source_review.verify` launch, run end to end through the tool's own
 `main` over a certified node — the REAL orchestration creation (`init`, the configuration
 snapshot, `preflight`, each runtime command run in-process), the REAL `record_launch` and
 `finalize-child`, the REAL reviewer loop — with only the leaf process scripted. It pins that
@@ -14,7 +14,8 @@ writes no step result and no reservation, and is invisible to the source's A/B r
 `--resume`'s latest-orchestration choice and to the audit. (Through PR-J4-a the tool had a
 second arm, the pure leaf, whose rendered prompt was compared with the record's; that arm and
 the comparison went in PR-J4-b. Until issue #724 PR-2 the source record was a `validate.judge`
-launch; it is the generate reviewer's since, the judging pair that carries dependency facts.)
+launch; it is the source reviewer's since (the generate reviewer's until issue #816 W-2a), the
+judging pair that carries dependency facts.)
 
 MR4: the read-coverage reader over a two-file claude lineage.
 """
@@ -53,13 +54,14 @@ _DEP = "component/dep_a@0.1.0"
 _USER = "component/user@0.1.0"
 _SRC = "orch_src"
 _SRC_ARID = "11111111-2222-4333-8444-555555555555"
-_STEP, _SUBSTEP = "generate", "verify"
+_STEP, _SUBSTEP = "source_review", "verify"
 
 #: One line per document, numbered, so a seed's line count and a mutation's target are known.
 #: The two documents the reviewer's seeds parse are JSON: `target_profile` (seeded one value
 #: per line) and `bundle_document` (expanded into its manifest and its files); the key set is
 #: the pair's CURRENT one, which `check_source` requires (asserted below).
-_TEXT_KEYS = ("controlled_spec_document", "tests_document", "severity_rubric_document")
+_TEXT_KEYS = ("controlled_spec_document", "profile_spec_document", "tests_document",
+              "severity_rubric_document", "ir_document", "ir_schema_document")
 _BUNDLE_FILE = "model.src"
 # Linux's per-argv-string limit (`MAX_ARG_STRLEN`, 32 pages), counting the terminating NUL.
 _MAX_ARG_STRLEN = 128 * 1024
@@ -78,7 +80,7 @@ _FACTS = ({"node_key": _DEP, "pipeline_ref": "workspace/pipelines/x", "run_id": 
 
 _DEFAULTS_YAML = "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n"
 _WORKSHOP_YAML = workshop_yaml(
-    _DEFAULTS_YAML + "phases:\n  generate:\n    substeps:\n      verify:\n"
+    _DEFAULTS_YAML + "phases:\n  source_review:\n    substeps:\n      verify:\n"
     "        provider: claude_cli\n        model: opus\n        lineage_timeout_s: 600\n")
 
 
@@ -289,7 +291,7 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
     def test_a_repeated_replay_appends_one_row_per_repetition(self) -> None:
         """Issue #544: a `--repeat 2` replay appends two rows to `replay_result.jsonl`, one JSON
         document per line, and every `*.json` it leaves is one document. (Under the `.json` name
-        the file was two JSON documents, which the whole-workspace scan of Compile.static and
+        the file was two JSON documents, which the whole-workspace scan of TestContract.static and
         Generate.gate refused; that scan went with issue #746.)"""
         rc, out = self._main("--repeat", "2")
         self.assertEqual(rc, 0, out)
@@ -361,7 +363,7 @@ class JudgeReplayEndToEndTests(unittest.TestCase):
         """Issue #547: the refusals before the last attempt, by kind; a transport death and the
         last attempt's own refusal launched no repair."""
         attempts = [{"failure_category": wc.WORKSHOP_CUT_READ},
-                    {"failure_category": wc.GENERATE_VERDICT_SCHEMA_VIOLATION},
+                    {"failure_category": wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION},
                     {"failure_category": "pure_transport"},
                     {"failure_category": wc.WORKSHOP_CUT_READ},
                     {"failure_category": wc.WORKSHOP_CUT_READ}]
@@ -827,7 +829,7 @@ class SourceRefusalTests(unittest.TestCase):
 
     def test_only_a_judging_pair_with_its_current_context_is_replayed(self) -> None:
         # The two verify pairs are the judging pairs since issue #724 PR-2 deleted the third.
-        self.assertEqual(jr.JUDGING_PAIRS, (("compile", "verify"), ("generate", "verify")))
+        self.assertEqual(jr.JUDGING_PAIRS, (("test_contract", "verify"), ("source_review", "verify")))
         jr.check_source(self._source())
         jr.check_source(self._source(leaf_mode="workshop"))
         # A record of the retired pure leaf is admitted on the same checks (issue #534 PR-J4-b).
@@ -849,6 +851,28 @@ class SourceRefusalTests(unittest.TestCase):
             with self.subTest(code=code), self.assertRaises(jr.ReplayRefused) as ctx:
                 jr.check_source(self._source(**request))
             self.assertEqual(ctx.exception.code, code)
+
+    def test_a_carried_base_test_contract_verify_record_is_admitted(self) -> None:
+        # The conductor adds a carried base's two documents only when the base carries tests
+        # forward (issue #816 W-5a); they are optional on that pair alone.
+        required = ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "verify")]
+        carried = ("carried_tests_document", "carried_document")
+        context = {key: "x" for key in (*required, *carried)}
+        jr.check_source(self._source(step="test_contract", substep="verify",
+                                     pure_context=context))
+        # Still refused: a required key missing, an unknown key, or a carried key on a pair
+        # whose conductor never adds one.
+        some_required = min(required)
+        for name, request in (
+                ("missing", {"step": "test_contract", "substep": "verify",
+                             "pure_context": {k: v for k, v in context.items()
+                                              if k != some_required}}),
+                ("unknown", {"step": "test_contract", "substep": "verify",
+                             "pure_context": {**context, "extra_document": "x"}}),
+                ("other pair", {"pure_context": {**_CONTEXT, carried[0]: "x"}})):
+            with self.subTest(name), self.assertRaises(jr.ReplayRefused) as ctx:
+                jr.check_source(self._source(**request))
+            self.assertEqual(ctx.exception.code, "judge_replay_context_keys_moved")
 
     def test_a_diagnose_launch_with_its_context_is_admitted(self) -> None:
         from tools.leaf_contract import WORKSHOP_DIAGNOSE_PAIRS
@@ -1098,3 +1122,25 @@ class ReadCoverageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplaySpecTests(unittest.TestCase):
+    def test_a_replay_puts_no_test_to_the_test_reviewer(self) -> None:
+        """Issue #816 W-3 review round 2: a replayed verdict with tested findings would launch
+        `source_review.confirm` and publish a contract revision into `workspace/ir`."""
+        from typing import Any, NamedTuple
+
+        class Spec(NamedTuple):
+            pure_shape: Any = None
+            build_context: Any = None
+            write_project_meta: Any = None
+            write_meta: Any = None
+            runner_host_authored: Any = None
+            confirm_tests: bool = True
+
+        conductor = mock.Mock()
+        conductor._leaf_reviewer_spec.return_value = Spec(pure_shape="")
+        source = jr.SourceLaunch("o", "a", {"step": "source_review", "substep": "verify"},
+                                 {}, None)
+        spec = jr._replay_spec(conductor, source, {}, jr._Captured())
+        self.assertFalse(spec.confirm_tests)

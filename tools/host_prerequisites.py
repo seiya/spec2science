@@ -6,7 +6,7 @@ re-derived that rule more than once — `tools/run_workflow.py`'s `REQUIRED_CLI_
 depends on the run's own axis selection: the Python modules its language's source reader
 imports (`required_python_modules`, issue #469), and the executables that selection implies — the
 node's build system and its compiler. Without this, an absent compiler first surfaces at
-`Generate.gate`, after `Compile` and `Generate.generate` have already been billed (the gate turns
+`Generate.gate`, after `TestContract` and `Generate.generate` have already been billed (the gate turns
 a skipped mandatory syntax stage into a fail_closed), and an absent build system one phase later
 still, at `Build` (issue #109). (The node language's `static lint` tool was the first member until
 issue #769 deleted lint from `Generate.gate`.)
@@ -220,7 +220,7 @@ def parallel_toolchain_problems(selection: dict[str, str], *, launches: bool,
 
     * The wrapper must compile `BINDING_CANARY_SOURCE` syntax-only (`BINDING_CANARY_ARGV`): an
       installation whose wrapper cannot compile the language binding this backend's harness
-      uses fails every node's syntax stage, the first of them after `Compile` and
+      uses fails every node's syntax stage, the first of them after `TestContract` and
       `Generate.generate` have been billed.
     * When the run LAUNCHES the binary (`launches`: it, or a dependency it drives, reaches
       `Validate`) with more than one rank, and the backend declares `launcher` and this host

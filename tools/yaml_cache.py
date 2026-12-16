@@ -1,0 +1,48 @@
+"""Content-keyed cache for repeated reads of workflow YAML documents."""
+
+import copy
+import hashlib
+import threading
+from collections import OrderedDict
+from typing import Any
+
+import yaml
+
+
+def cached_safe_load(text: str) -> Any:
+    """Parse with PyYAML and give each caller its own mutable result.
+
+    Cache only successful parses. If copying exceeds the recursion limit,
+    use the parser directly so its result and errors reach the caller.
+    """
+    key = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    with _PARSED_YAML_LOCK:
+        cached = _PARSED_YAML.get(key, _PARSED_YAML_MISS)
+        if cached is not _PARSED_YAML_MISS:
+            _PARSED_YAML.move_to_end(key)
+    if cached is not _PARSED_YAML_MISS:
+        try:
+            return copy.deepcopy(cached)
+        except RecursionError:
+            pass   # too deep to copy here: parse afresh, as an uncached read would
+    data = yaml.safe_load(text)
+    try:
+        stored = copy.deepcopy(data)
+    except RecursionError:
+        return data   # too deep to copy: returned as parsed, not stored
+    with _PARSED_YAML_LOCK:
+        _PARSED_YAML[key] = stored
+        _PARSED_YAML.move_to_end(key)
+        while len(_PARSED_YAML) > _PARSED_YAML_ENTRIES:
+            _PARSED_YAML.popitem(last=False)
+    return data
+
+
+#: Successful parses, by text digest, least recently read first. A handful of entries: one
+#: validation reads one IR and the few documents beside it, and a long-lived conductor process
+#: must not hold every IR it ever validated. The lock: the workshop wrapper serves a leaf's
+#: operations on threads of the conductor's process, so two reads can meet here.
+_PARSED_YAML: OrderedDict[str, Any] = OrderedDict()
+_PARSED_YAML_ENTRIES = 8
+_PARSED_YAML_LOCK = threading.Lock()
+_PARSED_YAML_MISS = object()   # a document may parse to None, which is a hit like any other

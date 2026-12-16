@@ -17,7 +17,7 @@ Split of authorship on a physics node:
 - ``<spec_id>_model.cu`` — the physics kernel + the published operations   (LLM leaf)
 - ``<spec_id>_runner.cu`` — this renderer                                  (host)
 - ``<spec_id>_model.cuh`` — the published-surface header (`header.py`)     (host)
-- ``src/Makefile`` — the build system's control-file renderer              (host)
+- ``Makefile`` — the build system's control-file renderer              (host)
 
 Every snapshot variable is a namespace-scope variable of the driver, ``st_<var>``: a scalar is a
 ``double``, a rank-1 array a ``std::vector<double>``, a rank-R array a ``spec2science::Array<double, R>``
@@ -32,7 +32,7 @@ imposes no rendered-line width: no compiler of this language bounds a line, and 
 column, so a width bound here would refuse IR that every stage accepts.
 
 ``render_runner`` raises ``RenderError`` (transport fail_closed, never a Generate retry) for an IR
-it cannot faithfully render; ``ir_content_violations`` reports the same refusals at Compile.
+it cannot faithfully render; ``ir_content_violations`` reports the same refusals at TestContract.
 ``assert_harness_pin`` is the separate fail-closed guard the conductor runs against the certified
 harness IR signatures + source before rendering.
 """
@@ -157,7 +157,7 @@ def _hname(harness_spec_id: str, sym: str) -> str:
 
 def _check_identifier_lengths(spec_id: str, harness_spec_id: str) -> None:
     # Node-IDENTITY defects (a re-author cannot shorten the spec_id / harness id), so
-    # `identity=True`: the compile.static mirror excludes them (spec-input concern).
+    # `identity=True`: the test_contract.static mirror excludes them (spec-input concern).
     if len(spec_id) > MAX_SPEC_ID_LEN:
         raise RenderError(
             f"spec_id {spec_id!r} is {len(spec_id)} chars (>{MAX_SPEC_ID_LEN}); the derived "
@@ -173,7 +173,7 @@ def _check_identifier_lengths(spec_id: str, harness_spec_id: str) -> None:
 
 def ir_content_violations(ir: dict[str, Any], spec_id: str, harness_spec_id: str, *,
                           harness_provides: Collection[str]) -> list[str]:
-    """The Compile-authored render preconditions of a physics node's host-rendered runner, as
+    """The TestContract-authored render preconditions of a physics node's host-rendered runner, as
     human-readable messages (``[]`` when the IR renders, or when the only defect is a node-identity
     one this deliberately excludes).
 
@@ -220,7 +220,7 @@ def render_runner(ir: dict[str, Any], spec_id: str, harness_spec_id: str,
             "exactly one harness (the runner glue is rendered against a single plumbing "
             "surface)", identity=True)
 
-    # Everything from here down is Compile-authored IR content (`identity=False`), in the order
+    # Everything from here down is TestContract-authored IR content (`identity=False`), in the order
     # the Fortran renderer asks it, so an IR with several defects is told the same first one.
     schema_vars, time_var = _snapshot_schema(ir)
     runner_ir.require_time_variable_t(time_var)
@@ -346,7 +346,7 @@ def render_runner(ir: dict[str, Any], spec_id: str, harness_spec_id: str,
     a("}  // namespace")
     a("")
     a("int main(int argc, char** argv) {")
-    a("  // --- read argv and parse the case set (--cases <spec> <case_id>...) --------")
+    a("  // --- read argv and parse the case set (--cases <path> <case_id>...) --------")
     a("  std::vector<std::string> tokens;")
     a("  for (int i = 1; i < argc; ++i) {")
     a("    tokens.emplace_back(argv[i]);")
@@ -356,7 +356,7 @@ def render_runner(ir: dict[str, Any], spec_id: str, harness_spec_id: str,
     a("  bool ok = false;")
     a(f"  {H('parse_cases')}(tokens, static_cast<int>(tokens.size()), case_ids, ncases, ok);")
     a("  if (!ok || ncases < 1 || static_cast<std::size_t>(ncases) > case_ids.size()) {")
-    a('    std::cerr << "error: --cases <spec> <case_id>... required" << std::endl;')
+    a('    std::cerr << "error: --cases <path> <case_id>... required" << std::endl;')
     a("    finish(1);")
     a("  }")
     a("")

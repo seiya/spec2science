@@ -209,7 +209,7 @@ def compared_cases(ir: dict[str, Any]) -> list[str]:
     continuation cases, in the order of the IR's `test_case_set`: the scope of every
     cross-target predicate (`per_case` over its `target_cases`, or its one `case`), less every
     case that carries a `restart` key (`primary_evidence.is_continuation`). A predicate whose
-    scope does not parse contributes none: the Compile gate refuses it, and the comparison
+    scope does not parse contributes none: the TestContract gate refuses it, and the comparison
     reports it.
 
     A continuation case is left out because the oracle runs no second pass (issue #709): the

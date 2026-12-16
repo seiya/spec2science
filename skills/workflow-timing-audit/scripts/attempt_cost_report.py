@@ -23,10 +23,14 @@ orchestration is a first launch for the same reason.
 LAUNCH: one leaf launch of a substep (the `docs/GLOSSARY.md` `attempt` is a different thing: one
 execution of a whole phase). Every launch is its own `substep` row, so a retry of any kind -- an
 in-leaf repair turn, a transport re-launch, a phase re-run after a later verdict or gate refused
-the result -- is a later row for the same (segment, node, step, substep), ranked by `started_at`
-(stamped when the launch finalized). The earliest such row is the first launch whatever caused
-that phase to run; every later one is a retry. The retry figure is therefore a lower bound on
-the rework inside a run. `--since` / `--until` choose which rows are COUNTED; ranking and causes
+the result -- is a later row for the same (segment, node, step, substep), ranked by `started_at`.
+Since issue #816 stage D-1 ("An agent run row starts when its launch did") `started_at` is the
+launch's start; a row written before it carries the time the launch finalized, as its
+`finished_at` does. A segment is one process's run, so its rows are all of one kind and a
+substep's sequential launches rank in the same order by either stamp; `--since` / `--until`
+compare an old row's finish, and a new row's start, with the window's edges. The earliest such
+row is the first launch whatever caused that phase to run; every later one is a retry. The retry
+figure is therefore a lower bound on the rework inside a run. `--since` / `--until` choose which rows are COUNTED; ranking and causes
 use every row of the segment, so a window edge does not turn a retry into a first launch.
 
 PART: since issue #526 one `compile.generate` substep run is several leaf launches by design --
@@ -36,11 +40,13 @@ is a first launch too, and the part's rows are a substep of their own in the tab
 A row's part is the `pure_part` its launch request (`launches/<agent_run_id>.request.json`)
 carries; the conductor stamps it on every launch of a part, warm repair turns included. A row with
 no readable request, or none carrying it, is the substep's own. Across the issue #526 boundary the
-`compile.generate` figure changes meaning (the whole IR before, the core after).
+`compile.generate` figure changes meaning (the whole IR before, the core after). `compile.generate`
+is the IR producer as records written before issue #816 W-1 name it (`test_contract.generate`
+since, when the pure parts were already gone with issue #534 PR-J4-b).
 
 CAUSE: a retry is attributed to the most recent non-`pass` substep row of the same node in the
 same segment that precedes it -- the proximate failure that sent the run back, not necessarily
-the root. The deterministic substeps (`compile.static`, `generate.gate`, ...) are counted here
+the root. The deterministic substeps (`test_contract.static`, `generate.gate`, ...) are counted here
 as causes even though they carry no usage of their own.
 
 CUMULATIVE ROWS: a claude leaf's recorded usage comes from the result envelope's `modelUsage`
@@ -341,8 +347,9 @@ def render(report):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("--since", help="count rows whose started_at (stamped when the launch "
-                        "finalized) is at or after this ISO date")
+    parser.add_argument("--since", help="count rows whose started_at (the launch's start; on "
+                        "a row written before issue #816 stage D-1, the time it finalized) is "
+                        "at or after this ISO date")
     parser.add_argument("--until", help="count rows whose started_at is before this ISO date")
     parser.add_argument("--node", action="append", metavar="NODE_KEY",
                         help="count only this node_key (repeatable); compare two windows over "

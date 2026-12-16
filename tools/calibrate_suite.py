@@ -86,7 +86,7 @@ def calibrate(repo_root: Path, spec_ref: str, target_id: str | None, *,
         raise CalibrationRefused(
             "certified_ir_missing",
             f"{node_key} has no certified IR to check the suite against: run the workflow "
-            f"to Compile first")
+            f"to TestContract first")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_id = f"calibrate_{stamp}_{uuid.uuid4().hex[:8]}"
     conductor = Conductor(

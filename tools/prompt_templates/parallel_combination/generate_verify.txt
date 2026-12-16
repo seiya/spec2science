@@ -1,8 +1,0 @@
-# The lead of `tools/prompt_templates/workshop_generate_verify.txt`'s parallel fragments on a
-# target whose `parallel.backend` combines several models (issue #700). Composed by
-# `tools/orchestration_runtime.py` (`_compose_parallel_fragments`) before the members' own
-# sections for the same marker, and only on such a target. `{{value}}` is the target's value and
-# `{{members}}` its members; the text is the axis's, so it names no model.
-
-@@ review_target_scope
-This target's `parallel.backend` is `{{value}}`, which combines {{members}}. Each paragraph below is written for a target of one of those models, and all of them hold here together.

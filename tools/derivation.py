@@ -13,7 +13,8 @@ records the key on every launch (`agent_runs.jsonl`) and on every terminal step_
 What the key is over, and what it is deliberately NOT over (the plan on issue #250 records
 each decision):
 
-* ONE phase is ONE derivation (`compile` / `generate` / `build` / `validate`); the finer
+* ONE phase is ONE derivation (`compile` / `test_contract` / `generate` / `source_review` /
+  `build` / `validate`); the finer
   A1 stages (assemble, execute, verdict) are folded into the phase that runs them.
 * The `inputs` mapping holds HASHES and identifiers only, never a document body, so it can
   be stamped beside the key and diffed against a later recomputation ("why is this stale":
@@ -21,8 +22,7 @@ each decision):
 * The model that produced an output is NOT in the key: certification is decided by the run,
   not by the author, and keying on the model would re-certify the whole corpus on a
   provider change (`AGENTS.md` §Development premises, no vendor lock-in). It stays a
-  per-attempt record. Advisory inputs — the exemplar above all — are excluded on A1's own
-  rule. The execution environment is recorded (`trial_meta.json#environment`) and not
+  per-attempt record. Advisory inputs are excluded on A1's own rule. The execution environment is recorded (`trial_meta.json#environment`) and not
   keyed, because no verdict predicate depends on it yet.
 * The static documents the host inlines into a pure prompt — the same bytes for every node
   — are a property of the TRANSFORMATION, not of the node: they enter through the version
@@ -33,14 +33,14 @@ each decision):
   harness, the target profile itself — is an input and is hashed as one. The manifest is
   derived from the profile (issue #690), so a profile edit that changes it moves it with the
   profile hash, and a profile edit re-derives every Generate, Build and Validate built for
-  that target. Compile hashes nothing target-derived
+  that target. TestContract hashes nothing target-derived
   (issue #284, R4-a PR-3).
 
 A phase's prompt contract enters through the version tuple by its READER's half: a producer's
 templates decide which valid output an attempt produces, and are advisory (issue #574). The
-`generate` reader is chosen per reviewer shape: an `infrastructure` node's Generate is reviewed
-by the harness reviewer, every other node's by the default one, and each has its own constant
-(issue #750 O20), so a harness reviewer's text moves the harness rows alone.
+`source_review` reader is chosen per reviewer shape: an `infrastructure` node's source is
+reviewed by the harness reviewer, every other node's by the default one, and each has its own
+constant (issue #750 O20), so a harness reviewer's text moves the harness rows alone.
 
 `DERIVATION_KEY_VERSION` is the version of the KEY'S OWN construction (which inputs a phase
 hashes, in which shape). Changing that rule changes every key at once, which is the intended
@@ -67,79 +67,116 @@ from typing import Any, NamedTuple
 #: EVERY step's key, so a bump would re-derive each Compile too (a producer leaf per node), and
 #: the generate keys move without it — the closure entries changed shape and the generate
 #: transformation gained the self-test contract.
-DERIVATION_KEY_VERSION = 3
+#: v4 (issue #816, W-1): `compile` is the host-composed interface and `test_contract` is what
+#: `compile` was, keyed by the interface's output hash beside the inputs `compile` had.
+#: Not bumped by issue #816, W-2a, which split `source_review` off `generate`: the version is a
+#: member of EVERY step's key, so a bump would re-derive each Compile and TestContract, whose
+#: inputs did not change. The keys that must move do: `generate`'s transformation lost its
+#: reader, and `validate` gained the review's output hash.
+#: Not bumped by issue #816 W-2c, which took the IR, tests.md and the closure's sources out of
+#: the generate key (the default shape is keyed by the interface instead) and the
+#: `dependencies` member out of the validate key, for the same reason: the keys that must move
+#: do by their own members and transformations, and Compile and TestContract did not change.
+DERIVATION_KEY_VERSION = 4
 
 #: The version of the eligible-output selection policy (`select_eligible`). v1 = the latest
 #: attempt among the eligible outputs of one key. A performance-aware policy is the `Tune`
 #: flow's exit and takes the next number; the outputs it chooses among are the same set.
 SELECTION_POLICY_VERSION = 1
 
-#: The version of the documents the compile pair is seeded whole: the four files of the compile
+#: The version of the documents the test_contract pair is seeded whole: the four files of its
 #: phase contract since `compile-docs-40` (issue #750 PR-3, which split `phase_01_compile.md`
 #: into it, `phase_01_compile_ir_schema.md`, `phase_01_compile_gates.md` and
 #: `phase_01_compile_verify.md`; the producer is seeded all four, the reviewer the schema and its
-#: own part; `compile-docs-41`, issue #754, says where V9 Presence finds a state's pre-call
+#: own part; they are `phase_01_test_contract*.md` since issue #816; `compile-docs-41`, issue #754, says where V9 Presence finds a state's pre-call
 #: content and a case's operation declared; `compile-docs-42`, issue #726, says an undefined
-#: `derived` value on a case only `xfail` tests target is evaluated as 1). Before that the one file — "inlined" into the pure prompt until issue #534
+#: `derived` value on a case only `xfail` tests target is evaluated as 1; `compile-docs-43`,
+#: issue #816, says the interface sections are the host's and admits derived tests; `compile-docs-44`,
+#: issue #816 stage D, states the closed list of a guard's degenerate values; `compile-docs-45`, the same stage, says
+#: what a guard is: a condition with a stated refusal; `compile-docs-46`, the same stage, says a
+#: case only `xfail` tests target may have a negative extent; `test-contract-docs-47`, issue #816, takes the
+#: phase's own name, and the gates part no longer names the deleted lint). Before that the one file — "inlined" into the pure prompt until issue #534
 #: PR-J4-b, a seed file of the workshop leaf's tree since; the two IR `algorithm` examples were
 #: members until `compile-docs-39`, issue #737, which deleted them with the IR section, and the
 #: `impl_defaults` schema was the fourth until R4-a PR-3, issue #284, which deleted it with that
 #: section). Pinned separately from
-#: `LEAF_PROMPT_CONTRACT_VERSION` because a bump of that one has a side effect this one must not
-#: have (it stops `_resolve_exemplar_source` offering earlier-version exemplars — the reason the
-#: prompt drift test refuses to pin these documents; a `--resume` across it is no longer refused,
-#: issue #643); a bump HERE costs exactly one re-derivation of every
-#: node's Compile, and nothing downstream whose IR comes out byte-identical.
-COMPILE_INLINED_DOCUMENTS_VERSION = "compile-docs-42"
+#: `LEAF_PROMPT_CONTRACT_VERSION` because a bump of that one had a side effect this one must not
+#: have (it stopped the certified sibling exemplar, deleted in issue #816 W-2c, offering
+#: earlier-version exemplars — the reason the prompt drift test refuses to pin these documents; a
+#: `--resume` across it is no longer refused, issue #643); a bump HERE costs exactly one re-derivation of every
+#: node's TestContract, and nothing downstream whose IR comes out byte-identical.
+TEST_CONTRACT_INLINED_DOCUMENTS_VERSION = "test-contract-docs-47"
 
 #: The versions of the DETERMINISTIC transformations. Each is the identity of the implementing
 #: code, pinned by `tools/tests/test_derivation_transformation_drift.py` as a digest of the
 #: functions / files that implement it; an edit there fails that test until a maintainer
 #: either re-pins (behaviour-preserving) or bumps the constant (every key of that phase moves).
-RENDER_VERSION = "render-23"     # host-rendered runner + build control file (Generate)
-BUILD_VERSION = "build-6"        # build-runtime library `compile_project` + the in-process build
-EXECUTE_VERSION = "execute-28"   # `run_program` / `run_quality_checks` + the in-process execute + private_verify
+INTERFACE_VERSION = "interface-1"  # `tools/interface_contract.py`: the interface Compile composes
+RENDER_VERSION = "render-25"     # host-rendered driver + build control file (Generate, Build)
+BUILD_VERSION = "build-7"        # build-runtime library `compile_project` + the in-process build
+EXECUTE_VERSION = "execute-29"   # `run_program` / `run_quality_checks` + the in-process execute + private_verify
 VERDICT_VERSION = "verdict-25"   # `tools/verdict_evaluator.py` + `tools/primary_evidence.py` + the derived-artifact author
+#: The default-shape Generate (issue #816 W-2c): the generator that reads neither the test
+#: contract nor tests.md, its three wrapper operations and the gate over its source alone. Bump
+#: it when what that Generate is given, writes or is gated by changes. The digest pins one part
+#: of that alone: the published-surface headers the host writes into the source, which Build
+#: copies and does not render again, so `RENDER_VERSION` does not reach them on this shape.
+GENERATE_VERSION = "generate-1"
 
 #: The phases that ARE derivations, in pipeline order.
-DERIVATION_STEPS: tuple[str, ...] = ("compile", "generate", "build", "validate")
+DERIVATION_STEPS: tuple[str, ...] = (
+    "compile", "test_contract", "generate", "source_review", "build", "validate")
+
+#: The phases whose output serves every target (issue #284): keyed without a target and stored
+#: outside every target's tree.
+TARGET_FREE_STEPS: frozenset[str] = frozenset({"compile", "test_contract"})
 
 
 def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, ...]:
     """The transformation version tuple of `step` for the node `node_key`: what
     `derivation_key` hashes under `"transformation"`.
 
-    `generate`'s reader member is the node's reviewer shape (issue #750 O20): the harness
-    reviewer's `GENERATE_VERIFY_HARNESS_CONTRACT_VERSION` on an `infrastructure` node, the
-    default reviewer's `GENERATE_VERIFY_CONTRACT_VERSION` on every other. The kind is read off
-    the node key, as `Conductor._bundle_shape` reads it, never off the IR. The other steps
-    ignore `node_key`. `generate` without a node key raises: with a default, a caller that
-    forgot it would stamp and select a harness node under the default reviewer's version, and a
-    harness reviewer bump would leave that row standing. Its last member is the self-test
-    contract (`self_test.SELF_TEST_VERSION`, issue #788 §1): a Generate output is accepted only
-    under it, so a change to what the self-test measures re-derives every Generate.
+    `source_review`'s one member is the node's reviewer shape (issue #750 O20): the harness
+    reviewer's `SOURCE_REVIEW_HARNESS_CONTRACT_VERSION` on an `infrastructure` node, the
+    default reviewer's `SOURCE_REVIEW_CONTRACT_VERSION` on every other. The kind is read off
+    the node key, as `Conductor._bundle_shape` reads it, never off the IR. `generate` is per
+    shape too (issue #816 W-2c): the harness producer's `RENDER_VERSION` and self-test contract
+    (`self_test.SELF_TEST_VERSION`, issue #788 §1: a harness output is accepted only under it),
+    the default producer's `GENERATE_VERSION`, which renders no driver, only the published-surface
+    header, and self-tests nothing.
+    The other steps ignore `node_key`. `source_review` and `generate` without a node key raise:
+    with a default, a caller that forgot it would stamp and select a node under the other
+    shape's version, and a bump of that one would leave the row standing.
 
     Resolved lazily (the import is of a module that must not be imported by this one at load
     time for the runtime's own import order), so a test that patches a constant sees its patch.
     """
     from tools.leaf_contract import (
-        COMPILE_VERIFY_CONTRACT_VERSION,
-        GENERATE_VERIFY_CONTRACT_VERSION,
-        GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
+        SOURCE_REVIEW_CONTRACT_VERSION,
+        SOURCE_REVIEW_HARNESS_CONTRACT_VERSION,
+        TEST_CONTRACT_VERIFY_CONTRACT_VERSION,
     )
     if step == "compile":
-        return (COMPILE_VERIFY_CONTRACT_VERSION, COMPILE_INLINED_DOCUMENTS_VERSION)
-    if step == "generate":
+        return (INTERFACE_VERSION,)
+    if step == "test_contract":
+        return (TEST_CONTRACT_VERIFY_CONTRACT_VERSION, TEST_CONTRACT_INLINED_DOCUMENTS_VERSION)
+    if step in ("generate", "source_review"):
         if not (isinstance(node_key, str) and node_key.strip()):
-            raise ValueError("transformation_tuple: the generate tuple is per reviewer shape "
-                             "and needs the node key")
-        from tools.self_test import SELF_TEST_VERSION
+            raise ValueError(f"transformation_tuple: the {step} tuple is per shape and needs "
+                             f"the node key")
         harness = node_key.split("/", 1)[0].strip() == "infrastructure"
-        return (GENERATE_VERIFY_HARNESS_CONTRACT_VERSION if harness
-                else GENERATE_VERIFY_CONTRACT_VERSION, RENDER_VERSION,
-                f"self-test-{SELF_TEST_VERSION}")
+    if step == "generate":
+        # no reader contract since issue #816 made its review the `source_review` phase
+        if not harness:
+            return (GENERATE_VERSION,)
+        from tools.self_test import SELF_TEST_VERSION
+        return (RENDER_VERSION, f"self-test-{SELF_TEST_VERSION}")
+    if step == "source_review":
+        return (SOURCE_REVIEW_HARNESS_CONTRACT_VERSION if harness
+                else SOURCE_REVIEW_CONTRACT_VERSION,)
     if step == "build":
-        return (BUILD_VERSION,)
+        # the driver and the control file Build writes into the tree it compiles
+        return (BUILD_VERSION, RENDER_VERSION)
     if step == "validate":
         # no reader contract since issue #724 PR-2 deleted `Validate.judge`
         return (EXECUTE_VERSION, VERDICT_VERSION)
@@ -203,8 +240,8 @@ def output_hash(artifact_hashes: Mapping[str, str], *, stage_dir: str) -> str:
 
 
 def derivation_key(step: str, inputs: Mapping[str, Any], *, node_key: str | None = None) -> str:
-    """The derivation key of `step` under `inputs` for the node `node_key` (which `generate`
-    requires: `transformation_tuple`).
+    """The derivation key of `step` under `inputs` for the node `node_key` (which
+    `source_review` requires: `transformation_tuple`).
 
     `inputs` is the per-phase contract-input mapping the runtime resolves (hashes and
     identifiers only). The key hashes `{key_version, step, transformation, inputs}` canonically,

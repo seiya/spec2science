@@ -12,7 +12,7 @@ lineage (issue #534) is laid out in, `claude/<lineage_id>/` holding that lineage
 private config home, work tree, staged closure and snapshot; a codex `workshop leaf`
 lineage (issue #534 step 2) is laid out the same way under the `codex` container,
 `codex/<lineage_id>/{config,tree,staged,syntax,snapshot}` (and `check/` on a
-`compile.generate` lineage), its `config/` the `CODEX_HOME`. This tool neither
+`test_contract.generate` lineage), its `config/` the `CODEX_HOME`. This tool neither
 reads nor names that level — it judges the entry by its `<orchestration_id>/` children and
 walks the whole tree for the size. They hold the ONLY record of what a leaf actually
 did — the claude transcript, the codex rollout — so **nothing deletes them

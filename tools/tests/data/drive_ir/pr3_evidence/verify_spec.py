@@ -9,9 +9,9 @@ evidence, a hand-written transcription of each `tests.md` and not an output of `
       [--library <library_id>[=<dir>]]... [--flag=<flag>]... [--compared-only] [--gate-only] [--keep <dir>]
       [--mutate 'old=>new']... [--show-values] [--project <dir>]
 
-1. `validate_compile_ir_dir` with the sample Project as root (`--project <dir>`: another Project
+1. `validate_test_contract_ir_dir` with the sample Project as root (`--project <dir>`: another Project
    root, e.g. the SCALE Project, whose spec documents, catalog and library declarations the gates
-   and `--library` then read): Compile.static's gates, incl. the quantities / expected_outcome /
+   and `--library` then read): TestContract.static's gates, incl. the quantities / expected_outcome /
    history lines against the real tests.md.
 2. Render the Fortran driver, compile harness + deps + model + runner with bounds checking, run
    every case, evaluate every predicate, print each test's status against expected_outcome and
@@ -87,7 +87,7 @@ def gate(ir: dict) -> list[str]:
         (d / "ir_meta.json").write_text(json.dumps({
             "attempt_count": 1, "verification_status": "pass", "last_fail_reason": None,
             "debug_mode": False, "context_isolated": True}))
-        return vps.validate_compile_ir_dir(PROJECT, d)
+        return vps.validate_test_contract_ir_dir(PROJECT, d)
 
 
 def libraries(specs: list[str]) -> list:

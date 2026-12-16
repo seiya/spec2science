@@ -12,7 +12,7 @@ dependencies' current Validate (issue #788 §2 PR-3).
 - `BlockerTests`: `post_judge`'s three conditions (`_private_verify_blocker`).
 - `RunPhaseTests`: the real `run_phase("validate")` routing a failed record, and the aggregate
   blocked by a suite edited during the attempt.
-- `CalibrationStopTests`, `StartupCheckTests`: the stop right after Compile and the
+- `CalibrationStopTests`, `StartupCheckTests`: the stop right after TestContract and the
   `run_workflow` check before any phase.
 """
 from __future__ import annotations
@@ -74,7 +74,7 @@ class KeyMemberTests(unittest.TestCase):
     def inputs(self) -> dict[str, Any]:
         return ort.phase_derivation_inputs(
             self.repo, node_key=_KEY_NODE, step="validate", spec_ref=_KEY_SPEC,
-            ir_ref=self.refs["ir_ref"],
+            ir_ref=self.refs["ir_ref"], review_ref=self.refs["review_ref"],
             binary_ref=f"{self.refs['pipeline_ref']}/binary/{self.refs['binary_id']}",
             resolver=ort.DerivationResolver(self.repo, target=FORTRAN_CPU))
 
@@ -82,17 +82,18 @@ class KeyMemberTests(unittest.TestCase):
         return ort._phase_certified(self.repo, "o1", node_key, "validate",
                                     target=FORTRAN_CPU)
 
-    def test_a_node_without_a_suite_binds_its_source_and_its_dependencies(self) -> None:
+    def test_a_node_without_a_suite_binds_its_source_and_no_dependency_member(self) -> None:
+        """Each direct dependency's current certified Validate is required, not hashed (issue
+        #816 W-2c): the key has no `dependencies` member."""
         inputs = self.inputs()
         self.assertNotIn("private_suite", inputs)
         self.assertNotIn("private_scoring", inputs)
+        self.assertNotIn("dependencies", inputs)
         stamp = json.loads((self.repo / self.refs["binary_meta"]).read_text())
         self.assertEqual(inputs["source"], stamp["derivation_inputs"]["source"])
         harness_key = ort.DerivationResolver(self.repo, target=FORTRAN_CPU).select(
             self.harness, "validate").derivation_key
         self.assertTrue(harness_key)
-        self.assertEqual(inputs["dependencies"],
-                         [{"node_key": self.harness, "validate": harness_key}])
         self.assertTrue(self.certified()[0])
 
     def test_the_source_member_moves_the_key(self) -> None:
@@ -107,9 +108,8 @@ class KeyMemberTests(unittest.TestCase):
 
     def test_a_dependency_s_implementation_alone_re_validates_the_parent(self) -> None:
         """The harness re-certified over another source, its suite and surface unchanged: the
-        node's certification is not adopted. The pipeline closure's `source` names the change
-        first; the `dependencies` member moves with it (the harness's Validate key holds its
-        source), and is the only member that moves on the suite-only update below."""
+        node's certification is not adopted. The Build key's closure `source` names the change
+        (the Validate key itself holds no `dependencies` member since issue #816 W-2c)."""
         slug = self.harness.split("/", 1)[1].split("@", 1)[0].replace("_", "-")
         certify_node(self.repo, "o1", self.harness, ir_id=f"{slug}_20260101_001",
                      pipeline_id=f"{slug}_20260101_001", source_id="src_20260102_001",
@@ -119,11 +119,7 @@ class KeyMemberTests(unittest.TestCase):
         self.assertTrue(self.certified(self.harness)[0])
         ok, detail = self.certified()
         self.assertFalse(ok)
-        self.assertIn("derivation_key_mismatch", str(detail.get("reason")))
-        harness_key = ort.DerivationResolver(self.repo, target=FORTRAN_CPU).select(
-            self.harness, "validate").derivation_key
-        self.assertEqual(self.inputs()["dependencies"],
-                         [{"node_key": self.harness, "validate": harness_key}])
+        self.assertEqual(detail.get("reason"), "derivation_key_mismatch:closure[0].source")
 
     def test_a_build_stamp_without_a_source_is_unresolvable(self) -> None:
         path = self.repo / self.refs["binary_meta"]
@@ -151,11 +147,11 @@ class KeyMemberTests(unittest.TestCase):
         fixture's whole chain, so they are read off the member; the calibration version, which
         nothing else reads, is moved."""
         from tools import self_test
-        from tools.derivation import RENDER_VERSION, transformation_tuple
+        from tools.derivation import transformation_tuple
         _write_suite(self.repo, _KEY_SPEC)
         before = self.inputs()
         self.assertEqual(before["private_scoring"], [
-            RENDER_VERSION, *transformation_tuple("build"),
+            *transformation_tuple("build"),
             f"self-test-{self_test.SELF_TEST_VERSION}", f"calibration-{ps.CALIBRATION_VERSION}"])
         with mock.patch.object(ps, "CALIBRATION_VERSION", ps.CALIBRATION_VERSION + 1):
             moved = self.inputs()
@@ -192,8 +188,9 @@ class KeyMemberTests(unittest.TestCase):
         """The harness's suite alone is edited. Until the harness is re-certified, the node's
         key does not resolve — so normal adoption and `--resume` (`_phase_certified`) and
         readiness refuse it, rather than adopting the node over a harness Validate no longer
-        current. Once the harness passes under its new key, the node is judged against the
-        current one: its certification, stamped over the old harness key, is not adopted."""
+        current. Once the harness passes under its new key, the node's certification stands
+        again: the dependency's Validate is required, not hashed (issue #816 W-2c), and a
+        suite-only edit moves none of the node's own inputs."""
         harness_spec = ort.DerivationResolver(self.repo, target=FORTRAN_CPU).spec_ref(
             self.harness)
         _write_suite(self.repo, str(harness_spec))
@@ -214,8 +211,7 @@ class KeyMemberTests(unittest.TestCase):
                      reserve=False, spec_entry=False)
         self.assertTrue(self.certified(self.harness)[0])
         ok, detail = self.certified()
-        self.assertFalse(ok)
-        self.assertIn("dependencies", str(detail.get("reason")))
+        self.assertTrue(ok, detail)
 
 
 class PrivateVerifyRecordTests(pss._Calibrating):
@@ -586,7 +582,7 @@ class BlockerTests(unittest.TestCase):
 
 
 class CalibrationStopTests(pss._Calibrating):
-    """`_private_suite_calibration_stop`, asked right after a passing Compile."""
+    """`_private_suite_calibration_stop`, asked right after a passing TestContract."""
 
     def stop(self) -> tuple[str, str] | None:
         return self.conductor._private_suite_calibration_stop(self.refs, "c1")
@@ -617,7 +613,7 @@ class CalibrationStopTests(pss._Calibrating):
 
 
 class ConductStopTests(unittest.TestCase):
-    """`_conduct_phases` holds the run right after Compile, before Generate is launched, when
+    """`_conduct_phases` holds the run right after TestContract, before Generate is launched, when
     the stop answers; a run that does not reach Validate does not ask."""
 
     def conduct(self, until: str, stop: tuple[str, str] | None) -> tuple[str, Any, list]:
@@ -657,7 +653,7 @@ class ConductStopTests(unittest.TestCase):
         self.assertEqual(len(asked), 1)
         steps = [cap["--request-json"]["step"] for sub, cap in c.calls
                  if sub == "record-launch"]
-        self.assertEqual(set(steps), {"compile"})
+        self.assertEqual(set(steps), {"compile", "test_contract"})
         terminal = [cap for sub, cap in c.calls if sub == "set-status"][-1]
         self.assertEqual(terminal["--reason-code"], "conductor_phase_fail_closed")
         self.assertEqual(terminal["--reason-detail"], "validate_private_suite_invalid: bad case")
@@ -702,7 +698,7 @@ class StartupCheckTests(unittest.TestCase):
             self.assertEqual((refused["status"], refused["reason"], refused["spec_ref"]),
                              ("fail", "private_suite_invalid", SPEC))
             self.assertTrue(refused["detail"])
-            for until in ("compile", "generate", "build"):
+            for until in ("compile", "test_contract", "generate", "build"):
                 with self.subTest(until=until):
                     self.assertIsNone(verdict(until))
             self.assertIsNotNone(verdict("Validate"))

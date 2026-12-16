@@ -104,7 +104,7 @@ Neither the floor nor the trace sees whether a kernel does its loop's work: the 
 kernel exist, and the trace that each defined kernel ran at least once. A loop the plan puts on
 the device that the source computes on the host — beside a stub kernel, or behind a branch that
 sends every case the run covers to the host (a size threshold above them) — is held by no check
-since issue #724: the spec-relative `generate.verify` finds a lowering only where it makes a
+since issue #724: the spec-relative review finds a lowering only where it makes a
 returned value wrong. A loop of the model source the plan keeps on the host is the plan's claim,
 like a declared `none`: its reason must be about the loop itself (a carried dependence, a
 reduction, a copy that only reshapes host state), not about a gate or a run in which a kernel did
@@ -148,7 +148,7 @@ value is one more output, whether or not its `return` names anything.
   vector reference, a pointer), one of its array outputs — a guard flag reaching `ok` does not
   stand for a discarded flux. The Fortran binding pools the candidates of every call; neither
   checks every written name; for the rest, a dependency result the source discards is a
-  `Generate.verify` finding where it makes a returned value differ from what the spec states. A call to a
+  `SourceReview.verify` finding where it makes a returned value differ from what the spec states. A call to a
   function or kernel the model source defines that calls a dependency operation — directly or
   through another such function — is a dependency call of its caller too, whose candidates are
   the actuals at those of the callee's output parameters that the dependency's result reaches
@@ -171,7 +171,7 @@ value is one more output, whether or not its `return` names anything.
   an argument is not followed into it: a launcher with no parameter, `void run_faces() {
   faces<<<...>>>(g_u, g_f); }`, stands for no dependency call in its caller, so a flux it
   discards passes this gate — which is why the allocation default (§6 A.1) hands a kept buffer
-  to every kernel and helper as an argument; past the gate such a discard is a `Generate.verify`
+  to every kernel and helper as an argument; past the gate such a discard is a `SourceReview.verify`
   finding only where it makes a returned value wrong. A
   reach over namespace-scope names is not attempted: one refused correct stage helpers that read
   the buffers while a local alias, a struct member and a reassignment still escaped it (#380
@@ -222,7 +222,7 @@ already holds, and launches per element. The producer's default is three points.
 fixed once Generate certifies the bundle (`docs/IMPL_PLAN_SPEC.md` §Position). A plan that states
 another allocation, transfer or launch shape in its `accelerator_mapping` object, with a reason
 about the operation, is the producer's own claim and record. No check holds the source to that
-plan, or to the default while the plan is silent (`generate.verify` finds a lowering only where
+plan, or to the default while the plan is silent (the review finds a lowering only where
 it makes a returned value wrong); the choice itself is never a finding. The optimization flow (`Tune`, whose
 variants override the lowering plan, `accelerator_mapping` included: `docs/TUNING_WORKFLOW.md`
 §The override-allowed boundary) tries, measures and selects among these shapes freely,

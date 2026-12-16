@@ -362,7 +362,7 @@ class LoweringTests(unittest.TestCase):
 
     def test_arrays_of_rank_two_and_more_that_own_their_storage_lower_to_array(self) -> None:
         """Every shape Fortran renders but a keyword name and a logical kind has a C++ lowering
-        (the target-free Compile renders §5.1 in both): rank >= 2 owning arrays are the header's
+        (the target-free TestContract renders §5.1 in both): rank >= 2 owning arrays are the header's
         `spec2science::Array<X, R>`."""
         self.assertEqual("const spec2science::Array<std::string, 2>& v", self._param(
             _arg("v", "string", rank=2, len="assumed")))
@@ -388,7 +388,7 @@ class LoweringTests(unittest.TestCase):
     def test_a_kind_naming_an_integer_valued_parameter_is_refused(self) -> None:
         """Only a float-valued module parameter lowers to a C++ TYPE (`using dp = double;`); an
         integer-valued one is a constant, and a kind naming it is refused in the whole-block
-        render the Compile gate makes. A kind naming no parameter renders as the name."""
+        render the TestContract gate makes. A kind naming no parameter renders as the name."""
         good = {"module_parameters": [{"name": "dp", "value": "float64"}], "types": [],
                 "interfaces": [], "procedures": [
                     {"kind": "subroutine", "name": "d__a", "args": [_arg("x", "real", kind="dp")]}]}
@@ -400,8 +400,8 @@ class LoweringTests(unittest.TestCase):
 
 class CorpusRoundTripTests(unittest.TestCase):
     def test_every_section51_in_the_tree_renders_and_reads_back(self) -> None:
-        """The target-free Compile gate renders every §5.1 in every language that declares
-        `signatures`, so a §5.1 in this tree that C++ could not lower would fail every Compile.
+        """The target-free TestContract gate renders every §5.1 in every language that declares
+        `signatures`, so a §5.1 in this tree that C++ could not lower would fail every TestContract.
         Each renders, reads back to exactly its symbols, and each symbol rendered alone is one
         stanza with the same atoms."""
         specs = sorted(p for root in (SAMPLE_ROOT, SCALE_FIXTURE_ROOT)
@@ -1319,7 +1319,6 @@ class SourceGateTests(unittest.TestCase):
         out: list[str] = []
         cpp_source.validate_dependency_operations([Path("m.cu")], [], out, views={})
         self.assertEqual([], out)
-        self.assertEqual({"a": set()}, cpp_source.source_module_deps([Path("a.cu")]))
         self.assertEqual(["h__run", "h__emit"],
                          cpp_source.published_subroutines(_GOOD_MODEL, "h"))
 
@@ -2863,11 +2862,11 @@ class ToolAdapterTests(unittest.TestCase):
                           "gate_guard_examples", "external_library_use"},
                          set(prompts.fragments("generate_generate_harness")))
         self.assertEqual({"host_rendered_scope", "gate_checked_classes", "external_library_use"},
-                         set(prompts.fragments("generate_verify_harness")))
+                         set(prompts.fragments("source_review_verify_harness")))
         # The physics templates' fragments (R4-b PR-6): the same marker set as the Fortran
         # files, so a template composed for either language resolves every marker.
         fortran = registry.capability_module("language", "fortran", "prompt_fragments")
-        for template in ("generate_generate", "generate_verify"):
+        for template in ("generate_generate", "source_review_verify"):
             with self.subTest(template=template):
                 self.assertEqual(set(fortran.fragments(template)),
                                  set(prompts.fragments(template)))
@@ -3193,16 +3192,16 @@ class IdentifierBoundStatementTests(unittest.TestCase):
         """The compile contract states the spec_id bound keeps the derived identifiers within
         "63 characters, the shortest identifier bound an implemented language backend declares";
         with a second language that is a claim about the set, checked against the backends.
-        (The sentence is in `phase_01_compile_gates.md` §Verification tools since issue #750 PR-3
-        split `phase_01_compile.md`; the contract's four parts are read as one text.)"""
+        (The sentence is in `phase_01_test_contract_gates.md` §Verification tools since issue #750 PR-3
+        split `phase_01_test_contract.md`; the contract's four parts are read as one text.)"""
         bounds = {language: registry.capability_module("language", language, "bundle_facts")
                   .IDENTIFIER_MAX
                   for language in registry.implemented_backend_ids("language")
                   if registry.provides("language", language, "bundle_facts")}
         self.assertGreaterEqual(len(bounds), 2)
         self.assertEqual(63, min(bounds.values()))
-        from tools.tests.framework_fixture import compile_contract_text
-        text = compile_contract_text()
+        from tools.tests.framework_fixture import phase_contract_text
+        text = phase_contract_text()
         self.assertIn(f"within {min(bounds.values())} characters, the shortest identifier bound "
                       "an implemented language backend declares", text)
 
@@ -3268,33 +3267,7 @@ class MakeGateTests(unittest.TestCase):
             (src / "h_runner.cu").write_text('#include "h_model.cu"\nint main() { return 0; }\n')
             (src / "Makefile").write_text(self._MAKEFILE)
             out: list[str] = []
-            gates.validate_src_dir(src, out, source_reading=cpp_source, language="cuda_cpp")
-            self.assertEqual([], out)
-
-    def test_with_no_artifact_an_edge_requires_the_object(self) -> None:
-        from tools.backends.build_system.make import gates
-
-        class Reader:
-            MODULE_SOURCE_SUFFIXES = (".cu",)
-            MODULE_ARTIFACT_SUFFIX = None
-
-            @staticmethod
-            def source_module_deps(files):
-                return {"h_runner": {"h_model"}, "h_model": set()}
-
-        with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp)
-            (src / "h_model.cu").write_text("")
-            (src / "h_runner.cu").write_text("")
-            (src / "Makefile").write_text(self._MAKEFILE)
-            out: list[str] = []
-            gates.validate_src_dir(src, out, source_reading=Reader, language="cuda_cpp")
-            self.assertTrue(any("h_runner.o missing prerequisite for used module (h_model.o)" in v
-                                for v in out), out)
-            (src / "Makefile").write_text(self._MAKEFILE.replace(
-                "h_runner.cu h_model.cu", "h_runner.cu $(OBJDIR)/h_model.o"))
-            out = []
-            gates.validate_src_dir(src, out, source_reading=Reader, language="cuda_cpp")
+            gates.validate_src_dir(src, out, source_reading=cpp_source)
             self.assertEqual([], out)
 
     def test_the_cuda_compiler_variable_relinks(self) -> None:

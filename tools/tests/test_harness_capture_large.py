@@ -6,7 +6,7 @@ minute to write and a consuming node's run passed its time bound. The case captu
 `[512,512]` array, and every other case writes it as a zero placeholder, so such a writer runs
 past the run's time bound in the harness's own Validate. These rows pin what the
 documents state of the case and that the host's own readers judge it: the predicates pass the
-Compile-stage gates and hold on the record the case describes, and fail on a record with one
+TestContract-stage gates and hold on the record the case describes, and fail on a record with one
 value changed. They do not time a writer: a generated harness is judged by its own run.
 """
 from __future__ import annotations
@@ -127,7 +127,7 @@ class CaptureLargeDocumentTests(unittest.TestCase):
         self.assertIn(f"`big(i,j) = i + 0.5 * j` for `i, j = 1..{N}`", spec)
         self.assertIn(f"an array of zeros of extents `[{N},{N}]`", spec)
 
-    def test_the_predicates_pass_the_compile_stage_gates(self) -> None:
+    def test_the_predicates_pass_the_test_contract_stage_gates(self) -> None:
         for spec_id in HARNESSES:
             with self.subTest(spec_id=spec_id):
                 doc = ir(spec_id)

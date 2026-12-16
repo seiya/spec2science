@@ -1,0 +1,13 @@
+# The Fortran language fragments of `tools/prompt_templates/workshop_source_review_verify.txt`.
+# Each `@@ <name>` section replaces the template's `{{language:<name>}}` marker VERBATIM
+# (the section body, without the newline that precedes the next header). Loaded by
+# `tools/backends/language/fortran/prompts.py`; lines before the first header are comments.
+
+@@ host_rendered_runner_file
+`<spec_id>_runner.f90`
+@@ gate_checked_classes
+unused dummies, `intent(out)` dataflow
+@@ inert_dummy_binding
+an `associate (unused_x => x)` binding of an inert dummy
+@@ external_library_use
+A listed library is reached by `use <module>` or by a `call` through an explicit `interface` block. Build refuses a source that reaches an unlisted library, so that is not yours to judge; whether the source USES a listed library for the computation the spec asks of it, rather than declaring it and computing the result some other way, is.

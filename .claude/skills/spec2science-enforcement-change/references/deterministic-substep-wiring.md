@@ -1,7 +1,7 @@
 # Adding a new deterministic (conductor in-process) substep
 
 `docs/ORCHESTRATION.md`'s "Deterministic in-process execution" (a bold bullet, not a heading) describes the substeps that exist
-today (`Compile.static`, `Generate.gate`, `Build`, `Validate.execute`, `Validate.private_verify`, `Validate.post_judge`). This file is the wiring checklist for adding another one — every one of
+today (`Compile`, `TestContract.static`, `Generate.gate`, `Build`, `Validate.execute`, `Validate.private_verify`, `Validate.post_judge`). This file is the wiring checklist for adding another one — every one of
 these was hit adding `Generate.static` (later folded into `Generate.gate`), and every miss left
 the unit suite green while the real flow fail-closed, because the conductor-level tests drive a
 mock conductor that captures `record-launch` / `revoke-artifact` as call tuples and never reaches
@@ -67,10 +67,11 @@ time (two since issue #643 PR-3 retired the matcher), and the first commit touch
    #643 PR-3 removed it for every phase the conductor launches: the list is the conductor's own
    and nothing a leaf writes reaches it;
 3. `phase_required_outputs` — the step result's `required_outputs`, the set
-   `_certifiable_artifact_refs` takes `artifact_hashes` over. For `compile` / `generate` /
-   `validate` a step result whose required outputs the substeps' output refs do not cover is
-   refused at `write-step-result` (`required_outputs must be satisfied by substep output_refs`).
-   `build` is not in `SUBSTEP_AWARE_STEPS`, so that comparison never runs for it, and since the
+   `_certifiable_artifact_refs` takes `artifact_hashes` over. For `test_contract` / `generate` /
+   `source_review` / `validate` a step result whose required outputs the substeps' output refs do
+   not cover is refused at `write-step-result` (`required_outputs must be satisfied by substep
+   output_refs`). `compile` and `build` are not in `SUBSTEP_AWARE_STEPS`, so that comparison
+   never runs for them, and since the
    matcher went (issue #643 PR-3) nothing at run time compares Build's two lists: the row that
    drives the real `run_phase("build")` (below) is what holds them together.
 

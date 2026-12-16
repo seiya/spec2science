@@ -48,7 +48,7 @@ $$
 In the flux arrays, $F_{i+1/2}$ is element `i + 2` and $F_{i-1/2}$ is element `i + 1`; $L_i$ is element `i + 1` of the tendency array.
 4. Execute the forward Euler update with `dynamics_advection_diffusion_time_update_1d_euler1__advance`, passing `nx`, this `node`'s own interior state $u^n$ (`nx` values) as its `u_n`, the $L$ of step 3 as its `L_flux`, and the `dt` of the current step. Its `u_np1` is $u^{n+1}$.
 
-The field outputs of steps 1–3 (the ghost-extended field, the face fluxes, the tendency) are each consumed by the next step, and an `IR` in which one of them is not consumed contradicts this section. The `guard_pass` output of each `component` is an input guard, not a field, and is outside this rule. The inputs §6 allows on a case that is to pass satisfy every `component` guard (`ng = 1`, `nx>=2`, `a\ne0`, `dt>0`). A caller treats the other outputs of a `component` that returns `guard_pass` false as undefined, and no later step consumes them: the update step then returns `ok = false` (§5.1).
+The field outputs of steps 1–3 (the ghost-extended field, the face fluxes, the tendency) are each consumed by the next step, and a source in which one of them is not consumed contradicts this section. The `guard_pass` output of each `component` is an input guard, not a field, and is outside this rule. The inputs §6 allows on a case that is to pass satisfy every `component` guard (`ng = 1`, `nx>=2`, `a\ne0`, `dt>0`). A caller treats the other outputs of a `component` that returns `guard_pass` false as undefined, and no later step consumes them: the update step then returns `ok = false` (§5.1).
 
 The flux `component` takes the upwind cell from the side the flow comes from, so the composition is equivalent to the discrete update
 $$

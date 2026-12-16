@@ -1,5 +1,5 @@
-"""The `generate.generate` producer's self-test (issue #788 §1): what it measures, what it
-reads, and what makes a submission acceptable.
+"""The `generate.generate` producer's self-test (issue #788 §1) — the harness shape's alone
+since issue #816 W-2c: what it measures, what it reads, and what makes a submission acceptable.
 
 A `workshop leaf` producing a bundle asks the host to `self_test` its tree
 (`workshop_wrapper._op_self_test`): the host reads the tree ONCE, builds the candidate from
@@ -14,7 +14,7 @@ inputs equal the inputs the submitted snapshot gives (`self_test_inputs`, comput
 function from the same members both times). The leaf gets closer to reporting its task done by
 each of these, which is what the check closes: submitting without building or testing; passing
 a subset of the cases; testing a binary or captures of an earlier tree; editing after the test;
-and not re-measuring after the host's own inputs (the IR it seeded, the staged dependency
+and not testing again after the host's own inputs (the IR it seeded, the staged dependency
 closure, the toolchain) moved.
 
 What this module reads is data the conductor froze (`WrapperContext`); it calls no conductor
@@ -131,7 +131,7 @@ def run_ir(public_ir: Mapping[str, Any], dev: DevCases) -> dict[str, Any]:
     cases appended to `case.test_case_set`, each added to the `drive.step` entry that runs its
     `drive_as` base when `drive.step` is a list (a host-rendered runner selects a list entry by
     case id), and the development tests and predicates appended to the public ones — so every
-    rule `Compile.static` holds the IR's cases and tests to holds of the development ones beside
+    rule `TestContract.static` holds the IR's cases and tests to holds of the development ones beside
     them, and no public case loses the tests a rule asks of it."""
     ir = copy.deepcopy(dict(public_ir))
     case = ir.setdefault("case", {})
@@ -186,7 +186,7 @@ def check_case_subset(raw_cases: Any, tests: Any, predicates: Any,
                       judging_inputs: Mapping[str, Mapping[str, Any]] | None = None,
                       ) -> DevCases | list[str]:
     """Cases, tests and predicates added to `public_ir` (the development cases, and the
-    private suite's, `tools/private_suite.py`), checked by the checkers `Compile.static` runs
+    private suite's, `tools/private_suite.py`), checked by the checkers `TestContract.static` runs
     on a case, a test and a predicate (`validate_pipeline_semantics._validate_tests_and_predicates`)
     over the run IR (`run_ir`) — or the findings, each prefixed with `name` (and calling the
     added cases and tests `noun` ones where a finding names them). The checkers are

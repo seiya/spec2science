@@ -13,30 +13,34 @@ Spec2Science generates, validates, and certifies weather and climate compute ker
 
 ## Workflow
 
-The core workflow is five phases. Each phase produces exactly one kind of primary artifact. `docs/WORKFLOW.md` is the entry point of the contract, and `docs/workflow/WORKFLOW_CORE.md` is the canonical source for the common invariants and the per-phase I/O contract.
+The core workflow is seven phases. Each phase produces exactly one kind of primary artifact. `docs/WORKFLOW.md` is the entry point of the contract, and `docs/workflow/WORKFLOW_CORE.md` is the canonical source for the common invariants and the per-phase I/O contract.
 
 | # | phase | role | primary artifact |
 |---|-------|------|------------------|
 | 0 | Spec | manual authoring of the natural-language specification | `controlled_spec.md` / `tests.md` / `deps.yaml` (a `profile` has no `tests.md`) |
-| 1 | Compile | natural-language specification → structured IR | `spec.ir.yaml` |
-| 2 | Generate | IR → source code | `source/<source_id>/` |
+| 1-a | Compile | specification → interface (deterministic) | `interface.yaml` |
+| 1-b | TestContract | natural-language specification → structured IR | `spec.ir.yaml` |
+| 2-a | Generate | Controlled Spec + interface → source code (the IR on an `infrastructure` node) | `source/<source_id>/` |
+| 2-b | SourceReview | independent review of the source | `source_review.json` |
 | 3 | Build | source → binary (deterministic) | `binary/<binary_id>/bin/` |
 | 4 | Validate | execution and pass/fail judgment | `verdict.json` / `aggregate_verdict.json` |
 
 `Tune` (implementation-variant exploration) and `Promote` (publication to `releases/`) are optional flows outside the core workflow. Neither is implemented: their contracts are deferred (`docs/WORKFLOW.md` §Optional flows), and no `spec` in this tree carries an official release.
 
-From `Generate` onward, `spec.ir.yaml` is the contract for the calling interface, the cases and the I/O contract. `Generate` alone also reads `controlled_spec.md`: the producer takes the algorithm from it, and the model reviewer judges the source against it.
+From `SourceReview` onward, `spec.ir.yaml` is the contract for the calling interface, the cases and the I/O contract; a default-shape `Generate` producer reads the calling interface from `interface.yaml` and is shown neither the IR nor `tests.md`. `Generate` and `SourceReview` alone also read `controlled_spec.md`: the producer takes the algorithm from it, and the reviewer judges the source against it.
 
-Each phase runs an ordered substep sequence, and there are three launch shapes. Every `LLM` substep runs as a `workshop leaf` ([issue #534](https://github.com/seiya/spec2science/issues/534); since PR-J4-b there is no other leaf model and no `leaf:` field to write — the `pure-function leaf` it replaced took a host-inlined closed context and returned one JSON document with no tools). A deterministic substep runs in the conductor's own process. The two producing substeps, `Compile.generate` and `Generate.generate`, run the producing kind: an agent that edits a host-seeded work tree outside the checkout — on `Generate.generate` asking the host to derive, compile, syntax-check and run its bundle, on `Compile.generate` writing the whole IR and asking the host to check it as `Compile.static` will — after which the host snapshots the tree into one document and runs the gates. The two judging substeps, `Compile.verify` and `Generate.verify`, run the reading kind (adopted on the A/B of 2026-10-25), on every provider: it reads its documents as files in a host-seeded tree, is served no host operation, and writes its one verdict document there, which the host checks and writes as it does a returned one (`docs/ORCHESTRATION.md` §workshop leaf). The agentic leaf of the pre-Z4 design ([issue #171](https://github.com/seiya/spec2science/issues/171)), which ran in the checkout with tools and a hook layer around it, is retired, and a node with no bundle shape fails closed rather than falling back to one.
+Each phase runs an ordered substep sequence, and there are three launch shapes. Every `LLM` substep runs as a `workshop leaf` ([issue #534](https://github.com/seiya/spec2science/issues/534); since PR-J4-b there is no other leaf model and no `leaf:` field to write — the `pure-function leaf` it replaced took a host-inlined closed context and returned one JSON document with no tools). A deterministic substep runs in the conductor's own process. The two producing substeps, `TestContract.generate` and `Generate.generate`, run the producing kind: an agent that edits a host-seeded work tree outside the checkout — on `Generate.generate` asking the host to derive, compile and syntax-check its bundle (on a harness node, also to run and self-test it), on `TestContract.generate` writing the whole IR and asking the host to check it as `TestContract.static` will — after which the host snapshots the tree into one document and runs the gates. The two judging substeps, `TestContract.verify` and `SourceReview.verify`, run the reading kind (adopted on the A/B of 2026-10-25), on every provider: it reads its documents as files in a host-seeded tree, is served no host operation, and writes its one verdict document there, which the host checks and writes as it does a returned one (`docs/ORCHESTRATION.md` §workshop leaf). The agentic leaf of the pre-Z4 design ([issue #171](https://github.com/seiya/spec2science/issues/171)), which ran in the checkout with tools and a hook layer around it, is retired, and a node with no bundle shape fails closed rather than falling back to one.
 
 | phase | substeps | `LLM` substeps |
 |---|---|---|
-| Compile | `generate` → `static` → `verify` | `generate`, `verify` |
-| Generate | `generate` → `gate` → `verify` | `generate`, `verify` |
+| Compile | none (deterministic) | none |
+| TestContract | `generate` → `static` → `verify` | `generate`, `verify`, `dispute` |
+| Generate | `generate` → `gate` | `generate` |
+| SourceReview | `verify` | `verify`, `confirm` |
 | Build | none (a single step) | none |
 | Validate | `execute` → `private_verify` → `post_judge` | none |
 
-The deterministic `Compile.static` and `Generate.gate` substeps route a violation back to the phase's `generate` substep, so the `verify` leaf is reached only on a deterministically-clean artifact. The conductor blocks `Validate` before `execute` when the dependency DAG is not ready, `Validate.private_verify` scores the certified source on the node's private verification suite when the node declares one (`<spec_ref>/verification/`, issue #788 §2), and `Validate.post_judge` runs the `--stage pre_judge` gate over a run whose own tests passed and classifies the severity of a violation it finds.
+The deterministic `TestContract.static` and `Generate.gate` substeps route a violation back to the phase's `generate` substep, so a `verify` leaf is reached only on a deterministically-clean artifact. A `minor` finding of `SourceReview` routes back to `Generate`. A finding the test contract's captures can show may carry a test: `SourceReview.verify` launches `SourceReview.confirm`, a reader of the specification and the test that does not see the source, from inside its own loop (which is why the substep sequence does not list it), and the tests it admits are published in a revision of the test contract that `Validate` runs (issue #816 W-3). A repair of a source that failed a test may dispute the test instead: `Generate.generate` then launches `TestContract.dispute`, a reader of the specification, `tests.md` and the test that does not see the source, from inside its own loop; a test it decides mistranslated reopens `TestContract`, and a conflict of `tests.md` with the specification or an ambiguous clause stops the run for the operator (issue #816 W-4b). The conductor blocks `Validate` before `execute` when the dependency DAG is not ready, `Validate.private_verify` scores the certified source on the node's private verification suite when the node declares one (`<spec_ref>/verification/`, issue #788 §2), and `Validate.post_judge` runs the `--stage pre_judge` gate over a run whose own tests passed and classifies the severity of a violation it finds.
 
 ## Running a workflow
 
@@ -51,7 +55,7 @@ cd sample
 cp ../docs/examples/llm_claude.example.yaml llm.yaml
 ```
 
-Every `LLM` leaf is a billed provider call. One node spends at least five of them per full `Compile` → `Validate` pass — more when a phase re-rolls — a `--with-deps` closure spends them per node, and a leaf that dies on a provider quota terminalizes the run unless `--wait-usage-reset` is passed.
+Every `LLM` leaf is a billed provider call. One node spends at least four of them per full `TestContract` → `Validate` pass — more when a phase re-rolls — a `--with-deps` closure spends them per node, and a leaf that dies on a provider quota terminalizes the run unless `--wait-usage-reset` is passed.
 
 Start a run:
 
@@ -62,7 +66,7 @@ python3 ../tools/run_workflow.py <spec_ref> <until_phase> --target <target_id> [
 python3 ../tools/run_workflow.py spec/problem/dynamics/advection_diffusion/advdiff1d_linear validate --with-deps --target fortran_cpu
 ```
 
-`<spec_ref>` is the `spec` directory of the target node, relative to the Project root, and `<until_phase>` is one of `compile` / `generate` / `build` / `validate`. `--llm-config` defaults to `./llm.yaml`; a missing default stops the run with `llm_config_default_missing` rather than being filled in. `python3 ../tools/run_workflow.py --help` is canonical for the full option set (`docs/CLI_REFERENCE.md` §Information-acquisition policy); the options a first run needs are:
+`<spec_ref>` is the `spec` directory of the target node, relative to the Project root, and `<until_phase>` is one of `compile` / `test_contract` / `generate` / `source_review` / `build` / `validate`. `--llm-config` defaults to `./llm.yaml`; a missing default stops the run with `llm_config_default_missing` rather than being filled in. `python3 ../tools/run_workflow.py --help` is canonical for the full option set (`docs/CLI_REFERENCE.md` §Information-acquisition policy); the options a first run needs are:
 
 | option | effect |
 |---|---|
@@ -78,7 +82,7 @@ python3 ../tools/run_workflow.py spec/problem/dynamics/advection_diffusion/advdi
 
 ## Build runtime
 
-The conductor calls the build-runtime library `tools/build_runtime.py` in-process for every `compile`, `run`, `quality check`, and `syntax check`; no leaf imports it (a `Generate.generate` `workshop leaf` reaches five operations only through the host-served wrapper, which composes every argument), and one-off `gcc` / `clang` / `gfortran` builds are forbidden. Its entry points, the validation each applies, and the `command_log.jsonl` record each writes are specified in `docs/BUILD_RUNTIME.md`.
+The conductor calls the build-runtime library `tools/build_runtime.py` in-process for every `compile`, `run`, `quality check`, and `syntax check`; no leaf imports it (a `Generate.generate` `workshop leaf` reaches its three operations — five on an `infrastructure` node — only through the host-served wrapper, which composes every argument), and no build of the workflow (the host's certification build, a wrapper operation) is a one-off `gcc` / `clang` / `gfortran` call; a default-shape generator's builds of its own tests in its work tree are its own. Its entry points, the validation each applies, and the `command_log.jsonl` record each writes are specified in `docs/BUILD_RUNTIME.md`.
 
 ## Artifacts
 
@@ -117,7 +121,7 @@ sample/       the sample Project (docs/GLOSSARY.md §14):
 | spec_kind | spec_id |
 |---|---|
 | `problem` | `advdiff1d_linear`, `shallow_water2d`, `shallow_water2d_channel`, `shallow_water2d_rotating` (an assembled model: it composes `shallow_water2d`), `shallow_water2d_channel_subcycled` (an assembled model: it sub-cycles `shallow_water2d_channel`, a member with its own setup operation) |
-| `component` | `dynamics_advdiff_flux_1d_upwind_center2`, `dynamics_advection_diffusion_boundary_1d_periodic_copy`, `dynamics_advection_diffusion_time_update_1d_euler1`, `dynamics_shallow_water_flux_2d_rusanov_p0`, `dynamics_shallow_water_boundary_2d_periodic_copy`, `dynamics_shallow_water_time_update_2d_ssprk2`, `dynamics_shallow_water_boundary_2d_channel_mirror`, `dynamics_shallow_water_source_2d_coriolis`, `dynamics_shallow_water_time_update_2d_rk4`, `dynamics_shallow_water_reconstruction_2d_muscl_mc`, `dynamics_shallow_water_flux_2d_rusanov`, `dynamics_shallow_water_source_2d_tc4_forcing`, `dense_solve_lu` (it calls an external library, LAPACK; a run past Compile needs the library listed for the site, as the runbook's section on external libraries states) |
+| `component` | `dynamics_advdiff_flux_1d_upwind_center2`, `dynamics_advection_diffusion_boundary_1d_periodic_copy`, `dynamics_advection_diffusion_time_update_1d_euler1`, `dynamics_shallow_water_flux_2d_rusanov_p0`, `dynamics_shallow_water_boundary_2d_periodic_copy`, `dynamics_shallow_water_time_update_2d_ssprk2`, `dynamics_shallow_water_boundary_2d_channel_mirror`, `dynamics_shallow_water_source_2d_coriolis`, `dynamics_shallow_water_time_update_2d_rk4`, `dynamics_shallow_water_reconstruction_2d_muscl_mc`, `dynamics_shallow_water_flux_2d_rusanov`, `dynamics_shallow_water_source_2d_tc4_forcing`, `dense_solve_lu` (it calls an external library, LAPACK; a run past TestContract needs the library listed for the site, as the runbook's section on external libraries states) |
 | `profile` | `dynamics_advdiff_profile_1d_upwind_center2_euler1`, `dynamics_shallow_water_profile_2d_rusanov_p0_ssprk2`, `dynamics_shallow_water_profile_2d_channel_p0_rk4`, `dynamics_shallow_water_profile_2d_channel_p1_rk4` |
 | `infrastructure` | `harness_fortran_cpu`, `harness_cpp_gpu`, `harness_fortran_cpu_mpi`, `harness_fortran_cpu_netcdf` |
 
@@ -125,22 +129,29 @@ They are the sample Project's, under `sample/spec/`. `sample/spec/registry/spec_
 
 ## Tests
 
-From the framework checkout's root. Full suite (the default):
+From the framework checkout, run the full suite in parallel with pytest-xdist.
+The examples use 12 workers. Adjust the count to the cores available for the run.
 
 ```bash
-python3 -m pytest tools/tests/ -q
+python3 -m pytest tools/tests/ -q -n 12
 ```
 
-Fast local loop, deselecting the wall-clock-bound `slow` tests:
+For local feedback between edits, omit the scripted end-to-end workflow runs and the
+wall-clock deadline tests.
 
 ```bash
-python3 -m pytest tools/tests/ -q -m "not slow"
+python3 -m pytest tools/tests/ -q -n 12 -m "not workflow_e2e and not slow"
 ```
 
-`pytest.ini` registers the `slow` marker, sets `-p no:randomly`, and points `testpaths` at
-`tools/tests` so a bare `pytest` at the repository root runs the suite. The marker is
-opt-out because nothing else runs the full set: deselecting it by default would leave the
-leaf deadline / abandon / teardown guards executed by nobody.
+When editing the workflow, run the relevant end-to-end scenario directly. For example,
+this test exercises the sample component and its harness from Compile through Validate.
+
+```bash
+python3 -m pytest -q tools/tests/test_fake_leaf.py::FakeLeafTests::test_compile_to_validate
+```
+
+Both groups run by default and in CI. A bare `pytest` runs the full suite serially.
+`pytest.ini` sets `testpaths` to `tools/tests` and disables the `randomly` plugin.
 
 The review instrument under `.claude/skills/` — `spec2science-review-loop/scripts/mutation_check.py` —
 carries its tests beside it in `scripts/tests/`. Its skill states the command that runs them

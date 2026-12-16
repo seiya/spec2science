@@ -31,6 +31,7 @@ from tools.orchestration_runtime import (
     render_bwrap_command,
     write_preflight,
 )
+from tools import leaf_contract
 from tools.leaf_contract import workshop_mcp_config_json
 from tools.tests.test_leaf_producer import _PureFakeConductor
 from tools.tests.llm_samples import workshop_yaml
@@ -380,14 +381,16 @@ class CodexLeafCommandTests(unittest.TestCase):
         path = Path(tmp.name) / "llm_codex_reading.yaml"
         path.write_text(workshop_yaml(
             "defaults: {lineage_timeout_s: 2700, provider: codex_cli, model: gpt-x}\n"
-            "phases: {compile: {substeps: {verify: {provider: codex_cli, model: gpt-x, "
+            "phases: {test_contract: {substeps: {verify: {provider: codex_cli, model: gpt-x, "
             "effort: medium, lineage_timeout_s: 2700}}}}\n"), encoding="utf-8")
         c = _PureFakeConductor(repo_root=Path(tmp.name), orchestration_id="o",
                                orchestration_agent_run_id="orch", env={},
                                llm_config=lc.load_llm_config(path))
-        entry = c.entry_for("compile", "verify")
+        entry = c.entry_for("test_contract", "verify")
         overrides = ["--config", 'approval_policy="never"', "--config", "features.apps=false",
-                     "--config", 'web_search="disabled"']
+                     "--config", 'web_search="disabled"',
+                     "--config", "tool_output_token_limit="
+                     f"{leaf_contract.CODEX_READ_BUDGET_TOKENS}"]
         self.assertEqual(
             wc.Conductor.leaf_command(c, entry, session_id="s", reading=True),
             ["codex", "exec", "--model", "gpt-x", "--config", 'model_reasoning_effort="medium"',
@@ -409,7 +412,7 @@ class CodexLeafCommandTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wc.Conductor.leaf_command(self.c, self.entry)
         with self.assertRaises(ValueError):
-            wc.Conductor.leaf_command(self.c, self.c.entry_for("compile", "verify"),
+            wc.Conductor.leaf_command(self.c, self.c.entry_for("test_contract", "verify"),
                                       mcp_config_json=_MCP, reading=True)
 
     def test_the_endpoint_must_be_a_loopback_wrapper_url(self) -> None:

@@ -17,9 +17,9 @@ from unittest import mock
 from tools import derivation as d
 from tools import leaf_contract
 from tools.leaf_contract import (
-    COMPILE_VERIFY_CONTRACT_VERSION,
-    GENERATE_VERIFY_CONTRACT_VERSION,
-    GENERATE_VERIFY_HARNESS_CONTRACT_VERSION,
+    SOURCE_REVIEW_CONTRACT_VERSION,
+    SOURCE_REVIEW_HARNESS_CONTRACT_VERSION,
+    TEST_CONTRACT_VERIFY_CONTRACT_VERSION,
 )
 from tools.self_test import SELF_TEST_VERSION
 
@@ -102,25 +102,32 @@ class DerivationKeyTests(unittest.TestCase):
         dropped from one tuple would silently stop that phase's key from moving with it."""
         for kind, nk in _NODE_KEYS.items():
             with self.subTest(kind=kind):
-                reader = (GENERATE_VERIFY_HARNESS_CONTRACT_VERSION if kind == "infrastructure"
-                          else GENERATE_VERIFY_CONTRACT_VERSION)
+                harness = kind == "infrastructure"
+                reader = (SOURCE_REVIEW_HARNESS_CONTRACT_VERSION if harness
+                          else SOURCE_REVIEW_CONTRACT_VERSION)
                 self.assertEqual({s: d.transformation_tuple(s, nk) for s in d.DERIVATION_STEPS}, {
-                    "compile": (COMPILE_VERIFY_CONTRACT_VERSION,
-                                d.COMPILE_INLINED_DOCUMENTS_VERSION),
-                    # Issue #788 §1 PR-3: the self-test contract the output was accepted under.
-                    "generate": (reader, d.RENDER_VERSION,
-                                 f"self-test-{SELF_TEST_VERSION}"),
-                    "build": (d.BUILD_VERSION,),
+                    "compile": (d.INTERFACE_VERSION,),
+                    "test_contract": (TEST_CONTRACT_VERIFY_CONTRACT_VERSION,
+                                d.TEST_CONTRACT_INLINED_DOCUMENTS_VERSION),
+                    # Issue #788 §1 PR-3: the self-test contract a harness output was accepted
+                    # under; the default shape renders no driver and self-tests nothing
+                    # (issue #816 W-2c).
+                    "generate": ((d.RENDER_VERSION, f"self-test-{SELF_TEST_VERSION}")
+                                 if harness else (d.GENERATE_VERSION,)),
+                    "source_review": (reader,),
+                    "build": (d.BUILD_VERSION, d.RENDER_VERSION),
                     # Issue #724 PR-2 (decision O10): the judge's contract version and its
                     # raw-excerpt policy left the tuple with `validate.judge`.
                     "validate": (d.EXECUTE_VERSION, d.VERDICT_VERSION),
                 })
-        # the steps that read no reviewer shape need no node key
-        for s in ("compile", "build", "validate"):
+        # the steps that read no node shape need no node key
+        for s in ("compile", "test_contract", "build", "validate"):
             self.assertEqual(d.transformation_tuple(s), d.transformation_tuple(s, "problem/p@1"))
-        for nk in (None, "", "  "):
-            with self.subTest(node_key=nk), self.assertRaisesRegex(ValueError, "node key"):
-                d.transformation_tuple("generate", nk)
+        for s in ("generate", "source_review"):
+            for nk in (None, "", "  "):
+                with self.subTest(step=s, node_key=nk), self.assertRaisesRegex(
+                        ValueError, "node key"):
+                    d.transformation_tuple(s, nk)
         with self.assertRaisesRegex(ValueError, "unknown step"):
             d.transformation_tuple("assemble", "problem/p@1")
 
@@ -132,16 +139,16 @@ class DerivationKeyTests(unittest.TestCase):
             self.assertEqual(before, _keys(inputs))
 
     def test_a_reader_contract_bump_moves_only_its_readers_keys(self) -> None:
-        """Issue #750 O20: each `Generate.verify` constant moves the `generate` key of the node
+        """Issue #750 O20: each `SourceReview.verify` constant moves the `source_review` key of the node
         kinds its reviewer reads, and nothing else."""
         inputs = {"x": "sha256:" + "1" * 64}
         before = _keys(inputs)
         for constant, moves in (
-                ("COMPILE_VERIFY_CONTRACT_VERSION",
-                 {("compile", k) for k in _NODE_KEYS}),
-                ("GENERATE_VERIFY_CONTRACT_VERSION",
-                 {("generate", "component"), ("generate", "problem")}),
-                ("GENERATE_VERIFY_HARNESS_CONTRACT_VERSION", {("generate", "infrastructure")})):
+                ("TEST_CONTRACT_VERIFY_CONTRACT_VERSION",
+                 {("test_contract", k) for k in _NODE_KEYS}),
+                ("SOURCE_REVIEW_CONTRACT_VERSION",
+                 {("source_review", "component"), ("source_review", "problem")}),
+                ("SOURCE_REVIEW_HARNESS_CONTRACT_VERSION", {("source_review", "infrastructure")})):
             with self.subTest(constant=constant), mock.patch.object(
                     leaf_contract, constant, "reader-999"):
                 after = _keys(inputs)
@@ -158,12 +165,12 @@ class DerivationKeyTests(unittest.TestCase):
         inputs = {"spec": {"tests": "sha256:" + "1" * 64}, "closure": []}
         expected = d.sha256_hex(d.canonical_json_bytes({
             "key_version": d.DERIVATION_KEY_VERSION,
-            "step": "compile",
-            "transformation": list(d.transformation_tuple("compile")),
+            "step": "test_contract",
+            "transformation": list(d.transformation_tuple("test_contract")),
             "inputs": inputs,
         }))
-        self.assertEqual(d.derivation_key("compile", inputs), expected)
-        self.assertEqual(d.derivation_key(" Compile ", inputs), expected)
+        self.assertEqual(d.derivation_key("test_contract", inputs), expected)
+        self.assertEqual(d.derivation_key(" Test_Contract ", inputs), expected)
         nk = _NODE_KEYS["infrastructure"]
         self.assertEqual(d.derivation_key("generate", inputs, node_key=nk),
                          d.sha256_hex(d.canonical_json_bytes({
@@ -193,14 +200,14 @@ class DerivationKeyTests(unittest.TestCase):
             self.assertNotEqual(base, d.derivation_key("build", inputs))
         with mock.patch.object(d, "DERIVATION_KEY_VERSION", d.DERIVATION_KEY_VERSION + 1):
             self.assertNotEqual(base, d.derivation_key("build", inputs))
-        current_docs = d.COMPILE_INLINED_DOCUMENTS_VERSION
-        with mock.patch.object(d, "COMPILE_INLINED_DOCUMENTS_VERSION", "compile-docs-99"):
+        current_docs = d.TEST_CONTRACT_INLINED_DOCUMENTS_VERSION
+        with mock.patch.object(d, "TEST_CONTRACT_INLINED_DOCUMENTS_VERSION", "compile-docs-99"):
             # The compile-docs version is COMPILE's axis only.
             self.assertEqual(base, d.derivation_key("build", inputs))
-            self.assertNotEqual(d.derivation_key("compile", inputs),
+            self.assertNotEqual(d.derivation_key("test_contract", inputs),
                                 d.sha256_hex(d.canonical_json_bytes({
-                                    "key_version": d.DERIVATION_KEY_VERSION, "step": "compile",
-                                    "transformation": [COMPILE_VERIFY_CONTRACT_VERSION,
+                                    "key_version": d.DERIVATION_KEY_VERSION, "step": "test_contract",
+                                    "transformation": [TEST_CONTRACT_VERIFY_CONTRACT_VERSION,
                                                        current_docs],
                                     "inputs": inputs})))
 
@@ -208,7 +215,7 @@ class DerivationKeyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             d.derivation_key("assemble", {})
         with self.assertRaises(TypeError):
-            d.derivation_key("compile", ["not", "a", "mapping"])  # type: ignore[arg-type]
+            d.derivation_key("test_contract", ["not", "a", "mapping"])  # type: ignore[arg-type]
 
 
 class FirstDifferingInputTests(unittest.TestCase):

@@ -361,8 +361,8 @@ parallel-directive floor (`_validate_parallel_presence_floor`) runs where the ta
 backend states a floor (today `openmp` on a `cpu` target) unless the plan's `parallelization`
 explicitly declines that model (the backend's `lowering_plan_declines` reads the members `model` /
 `method` / `scheme` / `kind`; an absent model declines nothing). Beyond the floors the plan is the producer's record:
-`Generate.verify` does not hold the source to it, and finds a parallel construct only where it
-makes a returned value wrong or the parallel backend's reviewer paragraph names it (`docs/workflow/phases/phase_02_generate.md` §2-2). On a target whose `parallel.backend` combines
+`SourceReview.verify` does not hold the source to it, and finds a parallel construct only where it
+makes a returned value wrong or the parallel backend's reviewer paragraph names it (`docs/workflow/phases/phase_02_source_review.md` §2-2). On a target whose `parallel.backend` combines
 several models (issue #700) the producer is told to name the target's whole value as the plan's
 `model` (no gate checks the spelling), every member's floor is asked, and a plan declines a floor only when every member's `lowering_plan_declines`
 says so: a plan that names one member declines no other member's floor, and `"none"` with the
@@ -591,7 +591,7 @@ Ordering is derived from roles and the bundle's declared `compile_after` edges �
 import-statement analysis of the generated source:
 
 1. the dependency closure, deepest first, as **`node_key`s** (`_dependency_closure_nodes`
-   semantics) — a bare `spec_id` (the shape `_dependency_closure` returns) is rejected, since it
+   semantics) — a bare `spec_id` is rejected, since it
    would derive an empty spec_id and emit a corrupt staged source name — **minus any
    dependency that is itself a member of this optimization unit**. A member's implementation is
    generated inside the bundle (its own `model` file), so staging
@@ -654,27 +654,11 @@ graph become a derivation input in `Z5`.
 
 **Parity.** For a bundle of the `harness` shape the derived order is
 `model` → `internal_module` → `helper` → `runner`, and the executable entry is last
-in the link exactly where the host glue is on the other shape; there is no IR-shaped
-counterpart to compare it against, because the IR-shaped control-file renderer assumes the fixed
-model/runner set. For a bundle of the `M3c` shape (one member, `model`, a
-dependency closure, host-rendered runner glue), the derived object order equals the
-object order of the IR-shaped build control file the conductor renders via `_write_makefile`
-(the build system's `control_file.render_node`): dependency objects → model → runner.
-`_write_makefile` is the control-file author for Model B
-dependency closures. Its reachability narrowed in Z4 (issue #171) and the accounting is
-worth stating: its sole call site is guarded by `not self._leaf_substep(refs,
-"generate", "generate")`, so it now runs only for a node with no bundle shape — the shape
-`run_substep` then fails closed. It is kept because the parity test below is what pins the
-derived object order against it, and because narrowing a renderer's reachability is not
-the same claim as it being dead (`spec2science-enforcement-change` rule 1-b). That equality is what the parity test pins: it compares
-`derive_build_graph(...)["link"]["objects"]` against the object list parsed out of the
-`_write_makefile`-authored control file. Since `Z2` an `M3c` node renders its control
-file from this derived graph (`_render_leaf_makefile_from_graph`, the build system's
-`control_file.render_from_graph`) while `_write_makefile` is unchanged, so the two renders are
-**not** byte-identical. What both must agree on is the derived build graph — the object set
-and its order — plus the overridable out-of-source surface and the targets that `Build` and
-`Validate.execute` drive. `docs/backends/build_system/make/CONTROL_FILE.md` §1 states, for
-`make`, where the two renders differ and which variables and targets they share.
+in the link exactly where the host glue is on the other shape. For a bundle of the `M3c` shape (one member, `model`, a
+dependency closure, host-rendered runner glue), the derived object order is dependency
+objects → model → driver. Every node's control file is rendered from this graph
+(`_render_leaf_makefile_from_graph`, the build system's `control_file.render_from_graph`), at
+`Build`.
 
 ### Design Policy: the command prohibition is structural
 

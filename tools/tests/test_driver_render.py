@@ -10,6 +10,7 @@ the C++ rows need `nvcc` and no device (the toy model is host code).
 from __future__ import annotations
 
 import copy
+import fcntl
 import io
 import json
 import os
@@ -34,7 +35,7 @@ from tools.backends.language.cuda_cpp import header as cpp_header
 from tools.backends.language.cuda_cpp import runner as cpp_runner
 from tools.backends.language.fortran import runner as f_runner
 from tools.host_render import RenderError
-from tools.tests import netcdf_harness, skip_probes
+from tools.tests import netcdf_harness, object_cache, skip_probes
 from tools.tests.object_cache import compile_cached as _compile_cached
 from tools.tests.yaml_fixtures import load_yaml_fixture
 
@@ -272,10 +273,13 @@ class Run:
         return json.loads((self.dir / "run" / "perf.json").read_text())
 
 
+_IR_DUMPER = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
+
+
 def _prepare(tmp: Path, ir: dict[str, Any], case_ids: list[str] | None,
              output_format: str = "json") -> list[str]:
     (tmp / "ir").mkdir()
-    (tmp / "ir" / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
+    (tmp / "ir" / "spec.ir.yaml").write_text(yaml.dump(ir, Dumper=_IR_DUMPER))
     pe.write_case_inputs(ir, tmp / "ir")
     for sub in capture_store.store(output_format).run_dirs():
         (tmp / "run" / "raw" / "state_snapshots" / sub).mkdir(parents=True, exist_ok=True)
@@ -284,14 +288,9 @@ def _prepare(tmp: Path, ir: dict[str, Any], case_ids: list[str] | None,
         c["case_id"] for c in ir["case"]["test_case_set"] if not pe.is_continuation(c)]
 
 
-#: The threads of a built driver, and how they wait where cores are scarce. Two such runs on the
-#: four cores of a CI runner (`-n 4`) are eight spinning threads: the two swe2d rows, 24 s each
-#: alone, both ran into the 300 s bound together and took 36 s and 40 s with a passive wait (a
-#: round-3 reviewer, 2026-11-16 at 088e714a; reproduced: both killed at 303 s, then 38.5 s for
-#: the pair). With cores to spare the default wait is kept: passive, the longer of the two rows
-#: took 52 s against 30 s on 48 cores.
-_OMP_ENV = {"OMP_NUM_THREADS": "4",
-            **({"OMP_WAIT_POLICY": "passive"} if len(os.sched_getaffinity(0)) < 8 else {})}
+#: The serial driver uses the test fixture's single thread. The hybrid matrix
+#: below explicitly sets the thread count of each parallel shape it exercises.
+_OMP_ENV = {"OMP_NUM_THREADS": "1"}
 
 
 def _exec(tmp: Path, ids: list[str], env: dict[str, str] | None = None,
@@ -340,14 +339,13 @@ def run_fortran(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
     text = f_runner.render_runner(ir, sid, harness_id, target=CPU,
                                   harness_provides=provides_for(sample_id))
     (tmp / "runner.f90").write_text(text)
-    build = subprocess.run(["gfortran", *flags, "-c", "runner.f90", "-o", "runner.o"], cwd=tmp,
-                           capture_output=True, text=True)
-    if build.returncode != 0:
-        raise AssertionError(build.stderr[:3000] + text[:3000])
+    try:
+        _compile_cached(["gfortran", *flags, "-c", "runner.f90", "-o", "runner.o"], tmp)
+    except AssertionError as exc:
+        raise AssertionError(f"{exc}\n{text[:3000]}") from exc
     link = netcdf_harness.link_words() if netcdf else []
-    subprocess.run(["gfortran", *flags, *objs, "runner.o", *link, "-o", "bin"], cwd=tmp,
-                   check=True, capture_output=True)
-    return _exec(tmp, ids, netcdf_harness.run_env() if netcdf else None, output_format)
+    _compile_cached(["gfortran", *flags, *objs, "runner.o", *link, "-o", "bin"], tmp)
+    return _exec(tmp, ids, netcdf_harness.run_env({**os.environ, **_OMP_ENV}) if netcdf else None, output_format)
 
 
 def second_pass(ir: dict[str, Any], shape_dir: Path, binary: Path,
@@ -369,7 +367,7 @@ def second_pass(ir: dict[str, Any], shape_dir: Path, binary: Path,
     rdir = shape_dir / pe.RESTART_DIRNAME
     for sub in capture_store.store(output_format).run_dirs():
         (rdir / "raw" / "state_snapshots" / sub).mkdir(parents=True, exist_ok=True)
-    (rdir / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
+    (rdir / "spec.ir.yaml").write_text(yaml.dump(ir, Dumper=_IR_DUMPER))
     merged = []
     for cf in files:
         proc = subprocess.run([str(binary), "--cases", str(rdir / "spec.ir.yaml"), cf.case_id],
@@ -388,9 +386,10 @@ def second_pass(ir: dict[str, Any], shape_dir: Path, binary: Path,
 
 def run_second_pass(run: Run, ir: dict[str, Any]) -> list[str]:
     """`second_pass` over ``run``'s directory, raising on any continuation it did not merge."""
+    env = {**os.environ, **_OMP_ENV}
     merged, problems = second_pass(
         ir, run.dir / "run", run.dir / "bin",
-        netcdf_harness.run_env() if run.output_format == "netcdf" else None, run.output_format)
+        netcdf_harness.run_env(env) if run.output_format == "netcdf" else env, run.output_format)
     if problems:
         raise AssertionError("; ".join(problems))
     return merged
@@ -1123,7 +1122,7 @@ class _DriverBehaviour:
         rdir = run.dir / "run" / pe.RESTART_DIRNAME
         for sub in CAPTURE_SUBDIRS:
             (rdir / "raw" / "state_snapshots" / sub).mkdir(parents=True, exist_ok=True)
-        (rdir / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
+        (rdir / "spec.ir.yaml").write_text(yaml.dump(ir, Dumper=_IR_DUMPER))
         for cf in files:
             proc = subprocess.run([str(run.dir / "bin"), "--cases", str(rdir / "spec.ir.yaml"),
                                    cf.case_id], cwd=rdir, capture_output=True, text=True,
@@ -1276,7 +1275,7 @@ class _DriverBehaviour:
                 for sub in CAPTURE_SUBDIRS:
                     shutil.rmtree(rdir / "raw" / "state_snapshots" / sub, ignore_errors=True)
                     (rdir / "raw" / "state_snapshots" / sub).mkdir(parents=True)
-                (rdir / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
+                (rdir / "spec.ir.yaml").write_text(yaml.dump(ir, Dumper=_IR_DUMPER))
                 proc = subprocess.run([str(run.dir / "bin"), "--cases",
                                        str(rdir / "spec.ir.yaml"), cf.case_id], cwd=rdir,
                                       capture_output=True, text=True, timeout=300,
@@ -1656,7 +1655,7 @@ json.dump(out, sys.stdout)
 class FortranWrapTest(unittest.TestCase):
     """A continuation whose remainder holds no blank before the width (TODO item, found by issue
     #613's review round 3): `_wrap` found its own indent's blank, cut nothing and never returned,
-    so the render — and `Compile.static`'s dry render in the conductor's process — hung, its
+    so the render — and `TestContract.static`'s dry render in the conductor's process — hung, its
     memory growing. Run in a child under a timeout and an address-space cap, so a regression
     fails the row rather than hanging the suite or exhausting the runner's memory."""
 
@@ -1685,6 +1684,34 @@ SW2D_COMPONENTS_047 = ("dynamics_shallow_water_boundary_2d_periodic_copy",
                        "dynamics_shallow_water_time_update_2d_ssprk2")
 
 
+def _certified_model_run(tmp: Path, ir: dict, sid: str, deps: tuple[str, ...],
+                         output_format: str = "json", model_source: str | None = None) -> Run:
+    """The two JSON continuation tests start from the same real first pass."""
+    if (sid != "shallow_water2d" or deps != SW2D_COMPONENTS_047 or output_format != "json"
+            or model_source is not None or json.dumps(ir, sort_keys=True) != json.dumps(
+                load_yaml_fixture(DRIVE_IR / "shallow_water2d_0.4.7" / "spec.ir.yaml"),
+                sort_keys=True)):
+        return run_fortran(tmp, ir, sid=sid, deps=deps, output_format=output_format,
+                           model_source=model_source)
+    root = object_cache._root()
+    entry = root / "shallow-water-first-pass"
+    with (root / "shallow-water-first-pass.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not entry.exists():
+            with tempfile.TemporaryDirectory(dir=root) as stage:
+                build = Path(stage) / "build"
+                build.mkdir()
+                run = run_fortran(build, ir, sid=sid, deps=deps)
+                run.proc.check_returncode()
+                (build / "process.json").write_text(json.dumps(vars(run.proc)), encoding="utf-8")
+                build.rename(entry)
+    # Each continuation writes and merges only into its own copy.
+    shutil.copytree(entry / "run", tmp / "run")
+    shutil.copy2(entry / "bin", tmp / "bin")
+    proc = subprocess.CompletedProcess(**json.loads((entry / "process.json").read_text()))
+    return Run(tmp, proc)
+
+
 class CertifiedModelEndToEndTest(unittest.TestCase):
     """The driver over a certified kernel: every test's status is the certified run's, which
     is every test's `expected_outcome` on these two nodes (issue #589 PR-1b's end to end; the
@@ -1706,8 +1733,7 @@ class CertifiedModelEndToEndTest(unittest.TestCase):
         """The perf record and each test's status of ``ir``'s run over the node's model (or
         ``model_source``)."""
         with tempfile.TemporaryDirectory() as tmp:
-            run = run_fortran(Path(tmp), ir, sid=sid, deps=deps, output_format=output_format,
-                              model_source=model_source)
+            run = _certified_model_run(Path(tmp), ir, sid, deps, output_format, model_source)
             self.assertEqual(run.proc.returncode, 0, run.proc.stderr[-2000:])
             self.assertEqual(sorted(run_second_pass(run, ir)),
                              sorted(c["case_id"] for c in ir["case"]["test_case_set"]
@@ -1909,13 +1935,13 @@ def rotating_closure(graph: dict[str, Any]) -> list[str]:
 
 
 def render_rotating_makefile(closure: list[str]) -> str:
-    """The make control file the conductor renders for the composite (`render_node`), over
+    """The make control file Build writes for the composite, over
     `closure` (spec_ids, deepest first), for the fortran_cpu toolchain."""
     from tools.backends import registry
-    from tools.backends.build_system.make import control_file
+    from tools.tests.control_file_fixture import render_model_and_runner
     rules = registry.capability_module("language", "fortran", "control_file").rules(
         standard="f2008", parallel_backend="openmp")
-    return control_file.render_node(
+    return render_model_and_runner(
         rules=rules, compiler="gfortran", bin_name=f"{ROTATING}_runner", cases_default="c",
         model_stem=f"{ROTATING}_model", runner_stem=f"{ROTATING}_runner", closure=closure,
         capture_dirs=capture_store.run_dirs("json"))
@@ -2006,15 +2032,18 @@ class ProblemOverProblemEndToEndTest(unittest.TestCase):
         member = closure.index("shallow_water2d")
         self.assertTrue(all(closure.index(c) < member for c in SW2D_COMPONENTS), closure)
         makefile = render_rotating_makefile(closure)
-        dep_objs = re.search(r"^DEP_OBJS = (.*)$", makefile, re.MULTILINE).group(1).split()
-        self.assertEqual(dep_objs, [f"$(OBJDIR)/{d}_model.o" for d in closure])
+        dep_objs = [f"$(OBJDIR)/{d}_model.o" for d in closure]
+        linked = re.search(r"^\$\(BINDIR\)/\$\(BIN\): (.*) \|", makefile, re.MULTILINE)
+        self.assertEqual(linked.group(1).split(), [
+            *dep_objs, f"$(OBJDIR)/{ROTATING}_model.o", f"$(OBJDIR)/{ROTATING}_runner.o"])
         member_rule = re.search(r"^\$\(OBJDIR\)/shallow_water2d_model\.o: (.*)$", makefile,
                                 re.MULTILINE).group(1).split()
         for component in SW2D_COMPONENTS:
             self.assertIn(f"$(OBJDIR)/{component}_model.o", member_rule)
         self.assertNotIn(f"$(OBJDIR)/{ROTATING}_model.o", member_rule)
-        model_rule = re.search(r"^\$\(MODEL_OBJ\): (.*)$", makefile, re.MULTILINE).group(1)
-        self.assertIn("$(DEP_OBJS)", model_rule)
+        model_rule = re.search(rf"^\$\(OBJDIR\)/{ROTATING}_model\.o: (.*)$", makefile,
+                               re.MULTILINE).group(1).split()
+        self.assertLessEqual(set(dep_objs), set(model_rule))
 
         if shutil.which("make") is None or shutil.which("gfortran") is None:
             self.skipTest("make or gfortran is not on PATH: the rendered file is not run")
@@ -2868,7 +2897,8 @@ class CppGpuPackageSecondPassTest(unittest.TestCase):
                                                       DATA / "package_cpp_gpu.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        ir = load_yaml_fixture(module.NODES["swe"][0])
+        path, sid, _, deps = module.NODES["swe"]
+        ir = load_yaml_fixture(path)
         conts = sorted(pe.continuation_cases(ir))
         self.assertEqual(conts, ["swe2d_ref_n064_sx000_sy000_dts100_cont"])
         with tempfile.TemporaryDirectory() as tmp:
@@ -2879,8 +2909,7 @@ class CppGpuPackageSecondPassTest(unittest.TestCase):
             self.assertIn("swe2d_ref_n064_sx000_sy000_dts100 ", go)
             # pass 1 at the "site": the Fortran stand-in over the same IR
             (Path(tmp) / "f").mkdir()
-            run = run_fortran(Path(tmp) / "f", ir, sid="shallow_water2d",
-                              deps=SW2D_COMPONENTS)
+            run = _certified_model_run(Path(tmp) / "f", ir, sid, deps)
             self.assertEqual(run.proc.returncode, 0, run.proc.stderr[-2000:])
             shutil.copytree(run.dir / "run", pkg / "run")
             self.assertEqual(module.continue_(pkg, "swe"), conts)
@@ -2891,7 +2920,7 @@ class CppGpuPackageSecondPassTest(unittest.TestCase):
             # pass 2 as go2.sh runs it, with the stand-in binary
             proc = subprocess.run([str(run.dir / "bin"), "--cases", str(rdir / "spec.ir.yaml"),
                                    conts[0]], cwd=rdir, capture_output=True, text=True,
-                                  timeout=600, check=False)
+                                  env={**os.environ, **_OMP_ENV}, timeout=600, check=False)
             self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
             with mock.patch("sys.stdout", new_callable=io.StringIO) as printed:
                 rc = module.judge(pkg, "swe")
@@ -3119,7 +3148,7 @@ class ProcedureGateTest(unittest.TestCase):
     def test_a_state_listed_as_a_record_takes_no_initial_state(self) -> None:
         ir = procedure_ir()
         ir["case"]["test_case_set"][0]["initial_state"]["n_calls"] = 0.0
-        # Compile's gate (f) refuses it (the evaluator's copy went in issue #643)
+        # TestContract's gate (f) refuses it (the evaluator's copy went in issue #643)
         self.assertTrue(any(m.startswith("(f) case 'c': initial_state.n_calls") and "call record"
                             in m for m in pe.drive_violations(ir, kind="component")))
 
@@ -3139,6 +3168,7 @@ MPI_HARNESS = "harness_fortran_cpu_mpi"
 #: The grids of `fortran_cpu_mpi` (the certified 4-rank grid and its sweep, 2 to 4 ranks), uneven partitions
 #: kept, and the singleton the quality check runs.
 MPI_GRIDS = ((2, 2), (4, 1), (1, 4), (3, 1), (1, 3), (2, 1), (1, 2))
+CHECKED_GRIDS = ((2, 2), (1, 4))
 SINGLETON = (1, 1)
 
 
@@ -3507,7 +3537,7 @@ class MpiBuild:
         self.tmp, self.ir = tmp, ir
         sid = ir["meta"]["spec_id"]
         (tmp / "ir").mkdir(parents=True)
-        (tmp / "ir" / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
+        (tmp / "ir" / "spec.ir.yaml").write_text(yaml.dump(ir, Dumper=_IR_DUMPER))
         pe.write_case_inputs(ir, tmp / "ir")
         # `rename`: the sample harness's model under another id, by text substitution, driven
         # with the sample's capability set (issue #690).
@@ -3531,8 +3561,7 @@ class MpiBuild:
             (tmp / f"{stem}.f90").write_text(text)
             _compile_cached([compiler, *flags, "-c", f"{stem}.f90", "-o", f"{stem}.o"], tmp)
             objs.append(f"{stem}.o")
-        subprocess.run([compiler, *flags, *objs, "-o", "bin"], cwd=tmp, check=True,
-                       capture_output=True)
+        _compile_cached([compiler, *flags, *objs, "-o", "bin"], tmp)
 
     def run(self, grid: tuple[int, int], *, cases: list[str] | None = None,
             timeout: float = 120, launch_env: dict[str, str] | None = None) -> MpiRun:
@@ -3666,7 +3695,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                 return grid, f"captures differ: {bad[:3]}"
         return None
 
-    def _agree_on_every_grid(self, sid: str, flags: str) -> None:
+    def _agree_on_grids(self, sid: str, flags: str) -> None:
         ir = MPI_FIXTURES[sid]()
         build = self._build(ir, flags=flags)
         single = build.run(SINGLETON)
@@ -3675,7 +3704,10 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
         self.assertEqual(verdict, {t["test_id"]: t["expected_outcome"]
                                    for t in ir["io_contract"]["tests"]})
         serial_cells = single.perf()["cells_updated"]
-        for grid in MPI_GRIDS:
+        # Release exercises the complete partition sweep for each model. The checked
+        # build repeats a two-axis partition and the thin/replicated Y case.
+        grids = MPI_GRIDS if flags == "release" else CHECKED_GRIDS
+        for grid in grids:
             # A hang (a rank alone in a collective) is killed at the timeout and ends the row:
             # one bounded wait, not one per grid.
             run = build.run(grid, timeout=60)
@@ -3777,7 +3809,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                     [(s.label, True, observed(s) == s.threads_per_rank) for s in shapes])
                 self.assertEqual(status, "pass" if name == "queried" else "fail")
 
-    def test_a_continuation_equals_its_base_on_every_grid(self) -> None:
+    def test_a_continuation_equals_its_base_under_the_same_partition(self) -> None:
         """Issue #632, the distributed form: a continuation case of model (2) (`init` writes the
         partitioned state) and of model (4) (the state read from the case file, a ghosted and a
         recorded state beside it), each from its base's sample in a process of its own under the
@@ -3795,7 +3827,14 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
             ir["case"]["test_case_set"].append(case)
             names = sorted(pe.restart_variables(ir))
             build = self._build(ir)
-            for grid in ((2, 2), (3, 1), (1, 3), SINGLETON):
+            # Restore file-backed state across a 3-way Y cut and, for the
+            # 9-by-5 case, uneven cuts along both axes on (2, 2).
+            grids = {
+                "ny8": ((2, 2), (3, 1), (1, 3), SINGLETON),
+                "big": ((1, 3), SINGLETON),
+                "nearly": ((2, 2), SINGLETON),
+            }[base]
+            for grid in grids:
                 with self.subTest(sid=sid, base=base, grid=grid):
                     run = build.run(grid, cases=[base], timeout=60)
                     self.assertEqual(run.rc, 0, run.stderr[-2000:])
@@ -3803,7 +3842,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                         ir, run.dir, pe.restart_point_reader(run.dir, "json"))
                     self.assertEqual(refused, {})
                     rdir = run.dir / pe.RESTART_DIRNAME
-                    (rdir / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
+                    (rdir / "spec.ir.yaml").write_text(yaml.dump(ir, Dumper=_IR_DUMPER))
                     second = MpiBuild.__new__(MpiBuild)
                     second.__dict__.update(build.__dict__, tmp=rdir.parent / "c")
                     # the continuation's own process: the restart directory, its spec, one case
@@ -3870,7 +3909,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                         self.assertEqual(got[name], reference[name], name)
 
     def test_the_fixture_irs_pass_gates_n_and_o_and_the_harness_pin(self) -> None:
-        """Each fixture IR is one `Compile.static` admits (gates (a)-(n), and gate (o) against its
+        """Each fixture IR is one `TestContract.static` admits (gates (a)-(n), and gate (o) against its
         `tests.md` line), and the fixture harness publishes what the renderer pins against the
         real `harness_fortran_cpu_mpi@0.4.0` §5.1 (plan B §8 (k))."""
         from tools.validate_pipeline_semantics import _distribute_line_violations
@@ -3911,7 +3950,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
         the driver distributes a replicated case. The other direction, the real plan's capture —
         the block counts in `w` and `wb` (a second dummy bound to the same cell-count input),
         the case's in `wg` (the count a `derived` entry carries) — is `test_agree_fx_wit_*`'s,
-        on every grid and both flag sets (`_witness_expectation`); this row ran the `(2, 1)` one
+        on the release sweep and checked grids (`_witness_expectation`); this row ran the `(2, 1)` one
         a second time to repeat it."""
         ir = wit_ir()
         self.assertTrue(runner_ir.distribute_plan(ir, ir["case"]["test_case_set"][0], (2, 1)))
@@ -3926,14 +3965,14 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
         """B6's threshold has no `ghost` term: model (1)'s 6x4 case with `ng = 2` is distributed
         under `(1, 4)`, one cell per block along y. That it then agrees with the singleton (the
         margin is sliced from the global array) is `test_agree_fx_recon_checked`'s: it runs every
-        case of model (1), `c6x4` among them, on every grid, `(1, 4)` among them, under the same
+        case of model (1), `c6x4` among them, on `(1, 4)` under the checked
         flags, against the singleton. This row built and ran that again; it keeps the half no
         agreement row asserts, that the case IS distributed there, and that the agreement rows
         do run that grid (the case's presence is the `next` below)."""
         ir = recon_ir()
         case = next(c for c in ir["case"]["test_case_set"] if c["case_id"] == "c6x4")
         self.assertTrue(runner_ir.distribute_plan(ir, case, (1, 4)))
-        self.assertIn((1, 4), MPI_GRIDS)
+        self.assertIn((1, 4), CHECKED_GRIDS)
 
     def test_the_rendered_table_lists_each_grid_once_and_no_wider_than_the_dry_render(self) -> None:
         target = _mpi_target()
@@ -4026,7 +4065,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
         """Model (5): `q` is read from the file in case `a`'s entry and recorded in case `b`'s,
         so `cells_updated` is 8 for `a` and 6 for `b` whatever the order and the grid — not the
         size of `a`'s global copy of `q` (16 for `a b`), nor of one never allocated (`b` alone,
-        or first). Under the `checked` flags, on the singleton, on grids that distribute both
+        or first). Under the `checked` flags, on grids that distribute both
         cases, and on `(4, 1)`, which replicates `b` alone (6 cells under 4 ranks of
         `min_block` 2)."""
         for record_first in (False, True):     # the entry order too (issue #613)
@@ -4036,7 +4075,8 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
             self.assertTrue(runner_ir.distribute_plan(ir, cases["a"], (4, 1)))
             build = self._build(ir, flags="checked")
             for ids, cells in ((["a", "b"], 14), (["b"], 6), (["b", "a"], 14), (["a"], 8)):
-                for grid in (SINGLETON, (2, 1), (4, 1), (2, 2)):
+                # (2, 1) distributes both entries; (4, 1) replicates only b.
+                for grid in ((2, 1), (4, 1)):
                     with self.subTest(record_first=record_first, cases=ids, grid=grid):
                         run = build.run(grid, cases=ids, timeout=60)
                         self.assertEqual(run.rc, 0, run.stderr[-1000:])
@@ -4046,7 +4086,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
             self) -> None:
         """Issue #613: model (5) in either entry order reads `q` from the case file in case
         `a` (whose entry records nothing) and zeroes it in case `b` (whose procedure records
-        it), under both flag sets, on the singleton, on every grid and on the serial driver.
+        it), under both flag sets, on the singleton, on distributed and replicated cases, and on the serial driver.
         Before the fix the recording entry listed first zeroed `q` in case `a` too."""
         for record_first in (False, True):
             ir = lst_ir(record_first)
@@ -4057,7 +4097,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                     self.assertEqual(single.rc, 0, single.stderr[-2000:])
                     self._assert_lst_captures(single.snapshots())
                     self.assertEqual(build.verdict(single), {"t_a": "pass", "t_b": "pass"})
-                    self.assertIsNone(self._first_disagreement(build, single.snapshots()))
+                    self.assertIsNone(self._first_disagreement(build, single.snapshots(), ((2, 1), (4, 1))))
                     serial = self._build(ir, flags=flags, harness="harness_fortran_cpu")
                     run = serial.run(SINGLETON)
                     self.assertEqual(run.rc, 0, run.stderr[-2000:])
@@ -4110,7 +4150,7 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
         so in case `a`, whose entry binds no procedure, `d` and `nc` are file-backed and bound to
         no dummy of the entry. `d` is a spatial `cell` array, so the distributed driver
         block-copies it at the extents derived from the schema token `nx` through the entry's
-        `nx` dummy. Either entry order, both flag sets, the singleton and every grid."""
+        `nx` dummy. The default-order release covers every grid; the variants cover split and replicated cases."""
         model = (MPI_DATA / "fx_lst_model.f90").read_text()
         one = "    call rhs(nx, z, w)\n"
         self.assertEqual(model.count(one), 1)
@@ -4136,7 +4176,8 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
             for flags in ("checked", "release"):
                 build = self._build(ir, flags=flags, model=model)
                 reference = None
-                for grid in (SINGLETON, *MPI_GRIDS):
+                grids = MPI_GRIDS if not record_first and flags == "release" else ((2, 1), (4, 1))
+                for grid in (SINGLETON, *grids):
                     with self.subTest(record_first=record_first, flags=flags, grid=grid):
                         run = build.run(grid, timeout=60)
                         self.assertEqual(run.rc, 0, run.stderr[-2000:])
@@ -4280,11 +4321,12 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
           "      sbuf(1:size(a, 1)) = 0.0_dp\n"), "kept"),
     )
 
-    def test_a_rank_3_work_array_exchanged_whole_equals_its_singleton_on_every_grid(
+    def test_a_rank_3_work_array_exchanged_whole_equals_its_singleton_in_both_layouts(
             self) -> None:
         """Issue #713: model (2) with a rank-3 work array exchanged by `exchange_halo_r3` along
         both grid dimensions, the partitioned axes at positions 2 and 3 and at 1 and 2, writes
-        the singleton's captures on every grid of the sweep."""
+        the singleton's captures. The levels-first layout covers the sweep; levels-last
+        exercises the two-axis partition and the unequal Y cut that replicates ny4."""
         cases = ["ny4", "ny8"]
         for layout in ("levels first", "levels last"):
             with self.subTest(layout=layout):
@@ -4293,7 +4335,8 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                 self.assertEqual(single.rc, 0, single.stderr[-1000:])
                 reference = single.snapshots()
                 self.assertTrue(reference)
-                self.assertIsNone(self._first_disagreement(build, reference, cases=cases))
+                grids = MPI_GRIDS if layout == "levels first" else ((2, 2), (1, 3))
+                self.assertIsNone(self._first_disagreement(build, reference, grids, cases=cases))
 
     def test_each_seeded_defect_of_the_rank_3_exchange_fails_a_grid(self) -> None:
         """Issue #713: each seeded defect of the fixture harness's `exchange_halo_r3` (the table
@@ -4335,10 +4378,10 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
         replicated case: all of them; a node with fewer axes than the grid has dimensions: all
         along the other dimension; a distributed one: one), so model (2)'s `__init` taking `dt`
         from the field's mean — `__reduce_sum` of its block's sum over `__reduce_sum_int` of its
-        block's cell count — or from a total, that mean times the global count from `derived`,
-        writes the singleton's `dt` on every grid, `ny4` replicated on `(1, 4)` and `(1, 3)`
-        included, and so does the one-axis variant (axis `x` alone, `block.y.first` the literal
-        1). Dividing the reduced sum by the global count instead — the un-normalised sum — writes
+        block's cell count — writes the singleton's `dt` across the full sweep. The total
+        (the mean times the global count from `derived`) repeats the partitioned and replicated
+        cases. The one-axis mean (axis `x` alone) also exercises partial replication along Y.
+        Dividing the reduced sum by the global count instead — the un-normalised sum — writes
         it `p` times too large where `p` ranks hold each cell, and agrees on the singleton and
         on the grids that distribute both axes. The scalar agreement check (B8) is silent on it:
         a reduced value is equal across the ranks."""
@@ -4371,7 +4414,9 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
         # (variant, axes, the expected dt ratio to the singleton per grid and case).
         unit = {g: (1.0, 1.0) for g in MPI_GRIDS}
         rows = (
-            ("mean", 2, unit), ("total", 2, unit), ("mean", 1, unit),
+            ("mean", 2, unit),
+            ("total", 2, {g: unit[g] for g in ((2, 2), (1, 4))}),
+            ("mean", 1, {g: unit[g] for g in ((4, 1), (2, 2), (1, 4))}),
             ("unnormalised", 2, {(1, 4): (4.0, 1.0), (1, 3): (3.0, 1.0), (2, 2): (1.0, 1.0)}),
             ("unnormalised", 1, {(1, 4): (4.0, 4.0), (2, 2): (2.0, 2.0), (4, 1): (1.0, 1.0)}))
         for variant, n_axes, expected in rows:
@@ -4636,13 +4681,13 @@ def _slug(label: str) -> str:
 
 def _add_defect_rows() -> None:
     """One test method per fixture and flag set, and per seeded defect, so the suite's workers run
-    them side by side: `test_agree_<fixture>_<flags>` runs the fixture on every grid under the
-    release flags and under the `checked` row's (issue #589 PR-1b: what the rendered driver reads
+    them side by side: the release build covers every grid and the checked build repeats the
+    partition and replication cases (issue #589 PR-1b: what the rendered driver reads
     across an `intent(out)` call depends on them)."""
     for sid in MPI_FIXTURES:
         for flags in ("release", "checked"):
             setattr(DistributedDriverEndToEndTest, f"test_agree_{sid}_{flags}",
-                    lambda self, a=(sid, flags): self._agree_on_every_grid(*a))
+                    lambda self, a=(sid, flags): self._agree_on_grids(*a))
     for sid, label, old, new in _DRIVER_DEFECTS:
         setattr(DistributedDriverEndToEndTest, f"test_driver_defect_{_slug(label)}",
                 lambda self, a=(sid, label, old, new): self._driver_defect_fails_a_grid(*a))

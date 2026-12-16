@@ -45,12 +45,8 @@ watching a named test fail.
 
 What these tests do NOT cover, from two censuses run against them by independent reviewers —
 187 mutations (96 killed) and then 248 (152 killed), with every survivor below demonstrated to be
-a real behaviour change rather than an equivalent mutant. Three decisions added AFTER those
-censuses are unwitnessed too, and all three fail toward over-reporting: the VALUE of
-`_SUMMARY_TAIL_LINES` (1 and 2 both pass the suite — real pytest puts its counts on the last
-line, so the margin is a margin and not a mechanism), the loosening of `_TESTS_DID_FAIL_RE` that
-went with it, and the TMPDIR lookbehind as a whole class rather than member by member. The
-censused list: the `ast.AsyncFunctionDef` arm of the
+a real behaviour change rather than an equivalent mutant. The TMPDIR lookbehind as a whole
+class rather than member by member is also unwitnessed. The censused list: the `ast.AsyncFunctionDef` arm of the
 docstring blanking; the `git apply -R` refusal branch of
 SKIP — no scenario was found that produces it at HEAD; `--keep`, `--skip-baseline`, `--workdir`
 placement and the per-job temp roots; a range whose right side is not HEAD; the mode-change and
@@ -68,11 +64,17 @@ not that the instrument is correct.
 
 from __future__ import annotations
 
+import fcntl
+import importlib.util
 import os
+import shutil
+import signal
 import subprocess
 import tempfile
 import sys
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -93,6 +95,9 @@ def _pins(path: str, text: str) -> str:
     return (f"{sys.executable} -c \"import pathlib,sys;"
             f"sys.exit(0 if {text!r} in pathlib.Path({path!r}).read_text(errors='replace')"
             f" else 1)\"")
+
+
+_PYTEST = f"{sys.executable} -m pytest -p no:randomly -x"
 
 
 _ALWAYS_PASSES = f"{sys.executable} -c \"pass\""
@@ -164,10 +169,347 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.commit("base")
         self.repo.write("k.py", "x = 2\n")
         self.repo.commit("change")
-        run = self.run_check(test_cmd=_pins("k.py", "x = 2"))
+        run = self.run_check("--test-runner", "command", test_cmd=_pins("k.py", "x = 2"))
         self.assertIn("killed", run.out, msg=str(run))
         self.assertIn("every hunk is pinned", run.out, msg=str(run))
         self.assertEqual(0, run.code, msg=str(run))
+
+    def test_a_witness_kill_does_not_start_the_broader_command(self) -> None:
+        self.repo.write("a.py", "a = 1\n")
+        self.repo.write("test_a.py", "from a import a\ndef test_a(): assert a == 2\n")
+        self.repo.commit("base")
+        self.repo.write("a.py", "a = 2\n")
+        self.repo.commit("change")
+        # -qq omits the counts and --color=yes adds ANSI escapes to the short summary.
+        run = self.run_check("--witness-cmd", f"{_PYTEST} -qq --color=yes test_a.py::test_a",
+                             test_cmd="exit 2")
+        self.assertEqual(run.code, 0, str(run))
+        self.assertIn("every hunk is pinned", run.out)
+
+    def test_only_witness_survivors_reach_the_broader_tests(self) -> None:
+        self.repo.write("test_files.py",
+                        "from pathlib import Path\ndef test_a(): assert Path('a').read_text() == '2'\n")
+        for value in (1, 2):
+            for name in ("a", "b", "c"):
+                self.repo.write(name, str(value))
+            self.repo.commit(f"version {value}")
+        # Log each tree the broader command actually sees, including its baseline.
+        log = self.tmp / "runs"
+        broad = (f"{sys.executable} -c \"from pathlib import Path; "
+                 f"row = ''.join(Path(name).read_text() for name in 'abc'); "
+                 f"print(row, file=open({str(log)!r}, 'a')); "
+                 f"raise SystemExit(row[1] != '2')\"")
+        run = self.run_check("--test-runner", "command", "--witness-cmd",
+                             f"{_PYTEST} -q test_files.py::test_a", test_cmd=broad)
+        self.assertEqual(run.code, 1, str(run))
+        self.assertEqual(log.read_text().splitlines()[0], "222")
+        self.assertCountEqual(log.read_text().splitlines()[1:], ["212", "221"])
+        self.assertIn("1 unexplained survivor", run.out)
+        self.assertEqual(run.out.count("    killed"), 2, str(run))
+
+    def test_a_witness_command_error_does_not_establish_a_kill(self) -> None:
+        self.repo.write("a", "1")
+        self.repo.commit("base")
+        self.repo.write("a", "2")
+        self.repo.commit("change")
+        run = self.run_check("--witness-cmd", _pins("a", "2"), test_cmd=_ALWAYS_PASSES)
+        self.assertEqual(run.code, 1, str(run))
+        self.assertIn("INCONCLUSIVE", run.out)
+        self.assertNotIn("every hunk is pinned", run.out)
+
+    def test_a_fixture_error_quoting_a_failure_is_inconclusive(self) -> None:
+        self.repo.write("a.py", "ready = False\n")
+        self.repo.write("test_ready.py", (
+            "import pytest\nfrom a import ready\n"
+            "@pytest.fixture\ndef setup():\n"
+            "    if not ready: raise RuntimeError('runner reported 1 failed task')\n"
+            "def test_ready(setup): pass\n"))
+        self.repo.commit("base")
+        self.repo.write("a.py", "ready = True\n")
+        self.repo.commit("change")
+        for quiet in ("-q", "-qq"):
+            with self.subTest(quiet=quiet):
+                cmd = f"{_PYTEST} {quiet} test_ready.py"
+                for args in (("--witness-cmd", cmd), ()):
+                    run = self.run_check(*args, test_cmd=cmd)
+                    self.assertEqual(run.code, 1, str(run))
+                    self.assertIn("INCONCLUSIVE", run.out)
+                    self.assertNotIn("every hunk is pinned", run.out)
+
+    def test_nested_pytest_failure_is_not_an_outer_call_failure(self) -> None:
+        self.repo.write("mode", "old")
+        self.repo.write("inner.py", "def test_inner(): assert False\n")
+        self.repo.write("test_outer.py", (
+            "from pathlib import Path\nimport pytest, subprocess, sys\n"
+            "@pytest.fixture\ndef ready():\n"
+            "    if Path('mode').read_text() == 'old':\n"
+            "        subprocess.run([sys.executable, '-m', 'pytest', 'inner.py', '-q', "
+            "'-p', 'no:randomly'], check=True)\n"
+            "def test_outer(ready): pass\ndef test_other(): pass\n"))
+        self.repo.commit("base")
+        self.repo.write("mode", "new")
+        self.repo.commit("change")
+        cmd = f"{_PYTEST} -qq -rf test_outer.py"
+        for node, broad in (("test_outer", "exit 2"), ("test_other", cmd)):
+            with self.subTest(node=node):
+                run = self.run_check("--witness-cmd", cmd + "::" + node, test_cmd=broad)
+                self.assertEqual(run.code, 1, str(run))
+                self.assertIn("INCONCLUSIVE", run.out)
+                self.assertNotIn("every hunk is pinned", run.out)
+
+    def test_named_subtest_kills_without_a_terminal_summary(self) -> None:
+        self.repo.write("mode", "old")
+        self.repo.write("test_case.py", (
+            "from pathlib import Path\nimport unittest\n"
+            "class Case(unittest.TestCase):\n"
+            "    def test_mode(self):\n"
+            "        with self.subTest('named'):\n"
+            "            self.assertEqual(Path('mode').read_text(), 'new')\n"))
+        self.repo.commit("base")
+        self.repo.write("mode", "new")
+        self.repo.commit("change")
+        cmd = f"{_PYTEST} -qq --no-summary test_case.py::Case::test_mode"
+        run = self.run_check("--witness-cmd", cmd, test_cmd="exit 2")
+        self.assertEqual(run.code, 0, str(run))
+        self.assertIn("every hunk is pinned", run.out)
+
+    def test_call_hooks_and_test_bodies_have_distinct_verdicts(self) -> None:
+        self.repo.write("helpers.py", (
+            "from functools import wraps\nfrom pathlib import Path\n"
+            "def decorated(fn):\n"
+            "    @wraps(fn)\n"
+            "    def wrapped(*args, **kwargs): return fn(*args, **kwargs)\n"
+            "    return wrapped\n"
+            "@decorated\ndef check_mode(): assert Path('mode').read_text() == 'new'\n"
+            "def check_subtest(subtests):\n"
+            "    with subtests.test(msg='helper'): check_mode()\n"))
+        self.repo.write("conftest.py", (
+            "import pytest\nfrom helpers import check_mode\n"
+            "@pytest.hookimpl(wrapper=True)\n"
+            "def pytest_runtest_call(item):\n"
+            "    if item.name == 'test_before': check_mode()\n"
+            "    yield\n"
+            "    if item.name == 'test_after': check_mode()\n"))
+        self.repo.write("test_body.py", (
+            "import pytest\nfrom pathlib import Path\n"
+            "from helpers import decorated, check_mode, check_subtest\n"
+            "class TestBody:\n"
+            "    @decorated\n    def test_before(self): pass\n"
+            "    @decorated\n    def test_after(self): pass\n"
+            "    @decorated\n    def test_call(self): check_mode()\n"
+            "    def test_sub(self, subtests): check_subtest(subtests)\n"
+            "    @pytest.mark.xfail(strict=True)\n"
+            "    def test_xpass(self): assert Path('mode').read_text() == 'old'\n"))
+        for mode in ("old", "new"):
+            self.repo.write("mode", mode)
+            self.repo.commit(mode)
+        cases = [("before", 1), ("after", 1), ("call", 0), ("xpass", 0)]
+        # pytest 9 includes subtests; earlier versions provide them through a plugin.
+        if (importlib.util.find_spec("_pytest.subtests") is not None
+                or importlib.util.find_spec("pytest_subtests") is not None):
+            cases.append(("sub", 0))
+        for name, code in cases:
+            with self.subTest(name=name):
+                run = self.run_check("--witness-cmd", f"{_PYTEST} -qq test_body.py::TestBody::test_{name}",
+                                     test_cmd="exit 2")
+                self.assertEqual(run.code, code, str(run))
+                self.assertIn("INCONCLUSIVE" if code else "every hunk is pinned", run.out)
+
+    def test_unittest_unexpected_success_requires_a_completed_test_body(self) -> None:
+        self.repo.write("test_case.py", (
+            "import unittest, pytest\nfrom pathlib import Path\n"
+            "class Case(unittest.TestCase):\n"
+            "    def setUp(self):\n"
+            "        if self._testMethodName == 'test_setup' and Path('mode').read_text() == 'old':\n"
+            "            pytest.fail('Unexpected success', pytrace=False)\n"
+            "    def tearDown(self):\n"
+            "        if self._testMethodName == 'test_teardown' and Path('mode').read_text() == 'old':\n"
+            "            pytest.fail('Unexpected success', pytrace=False)\n"
+            "    def check(self): self.assertEqual(Path('mode').read_text(), 'old')\n"
+            "    @unittest.expectedFailure\n    def test_expected(self): self.check()\n"
+            "    @pytest.mark.xfail(strict=True)\n    def test_strict(self): self.check()\n"
+            "    @unittest.expectedFailure\n    def test_setup(self): self.check()\n"
+            "    @pytest.mark.xfail(strict=True, raises=AssertionError)\n"
+            "    def test_teardown(self): self.check()\n"))
+        for mode in ("old", "new"):
+            self.repo.write("mode", mode)
+            self.repo.commit(mode)
+        for name, code in (("expected", 0), ("strict", 0), ("setup", 1), ("teardown", 1)):
+            with self.subTest(name=name):
+                cmd = f"{_PYTEST} -qq test_case.py::Case::test_{name}"
+                run = self.run_check("--witness-cmd", cmd, test_cmd="exit 2")
+                self.assertEqual(run.code, code, str(run))
+                self.assertIn("INCONCLUSIVE" if code else "every hunk is pinned", run.out)
+
+    def test_unittest_setup_and_teardown_are_not_body_failures(self) -> None:
+        self.repo.write("mode", "old")
+        self.repo.write("test_case.py", (
+            "from pathlib import Path\nimport unittest\n"
+            "class Case(unittest.TestCase):\n"
+            "    def check_mode(self): self.assertEqual(Path('mode').read_text(), 'new')\n"
+            "    def setUp(self):\n"
+            "        if self._testMethodName == 'test_setup': self.check_mode()\n"
+            "    def tearDown(self):\n"
+            "        if self._testMethodName == 'test_teardown': self.check_mode()\n"
+            "    def test_setup(self): pass\n"
+            "    def test_teardown(self): pass\n"
+            "    def test_body(self): self.check_mode()\n"))
+        self.repo.commit("base")
+        self.repo.write("mode", "new")
+        self.repo.commit("change")
+        for method, expected in (("setup", 1), ("teardown", 1), ("body", 0)):
+            with self.subTest(method=method):
+                run = self.run_check("--witness-cmd", f"{_PYTEST} -q test_case.py::Case::test_{method}",
+                                     test_cmd="exit 2")
+                self.assertEqual(run.code, expected, str(run))
+                self.assertIn("INCONCLUSIVE" if expected else "every hunk is pinned", run.out)
+
+    def test_pytest_report_survives_explicit_environment_and_make_exit_code(self) -> None:
+        self.repo.write("mode", "old")
+        self.repo.write("test_body.py",
+                        "from pathlib import Path\ndef test_it(): assert Path('mode').read_text() == 'new'\n")
+        self.repo.write("Makefile", f"check:\n\t{_PYTEST} -q test_body.py\n")
+        self.repo.commit("base")
+        self.repo.write("mode", "new")
+        self.repo.commit("change")
+        for cmd in (f"PYTHONPATH=. {_PYTEST} -q", f"env -u PYTEST_PLUGINS {_PYTEST} -qq", "make check"):
+            with self.subTest(cmd=cmd):
+                run = self.run_check(test_cmd=cmd)
+                self.assertEqual(run.code, 0, str(run))
+                self.assertIn("every hunk is pinned", run.out)
+
+    def test_python_ignoring_pythonpath_still_reports_the_body_failure(self) -> None:
+        import venv
+
+        # The developer's pytest may be installed in the user site, which -I
+        # excludes. Register its installed packages in a disposable venv.
+        venv_root = self.tmp / "isolated env"
+        venv.EnvBuilder(system_site_packages=True).create(venv_root)
+        python = venv_root / "bin" / "python"
+        purelib = subprocess.check_output(
+            [str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+            text=True).strip()
+        packages = [path for path in sys.path if path.endswith(("site-packages", "dist-packages"))]
+        (Path(purelib) / "installed-packages.pth").write_text("\n".join(packages) + "\n")
+        self.repo.write("test body.py", (
+            "from pathlib import Path\nimport os, sys\n"
+            "def test_body():\n"
+            "    assert sys.flags.ignore_environment\n"
+            "    if os.environ.get('CHECK_PYTHON_OPTIONS'):\n"
+            "        assert sys._xoptions['mutation'] == 'two words'\n"
+            "        assert 'ignore::UserWarning' in sys.warnoptions\n"
+            "    assert Path('mode').read_text() == 'new'\n"))
+        for mode in ("old", "new"):
+            self.repo.write("mode", mode)
+            self.repo.commit(mode)
+        for flags in ("-E", "-I", "-X 'mutation=two words' -I -W ignore::UserWarning",
+                      "--check-hash-based-pycs always -EX'mutation=two words' -Wignore::UserWarning"):
+            with self.subTest(flags=flags):
+                prefix = "CHECK_PYTHON_OPTIONS=1 " if "mutation" in flags else ""
+                cmd = f"{prefix}'{python}' {flags} -m pytest -q -p no:randomly 'test body.py::test_body'"
+                run = self.run_check("--witness-cmd", cmd, test_cmd="exit 2")
+                self.assertEqual(run.code, 0, str(run))
+                self.assertIn("every hunk is pinned", run.out)
+
+    def test_prefixed_pytest_and_later_shell_command_both_get_the_reporter(self) -> None:
+        from unittest.mock import patch
+
+        self.repo.write("test_first.py", (
+            "import os\ndef test_first():\n"
+            "    assert os.environ['PYTHONPATH'] == 'extra dir:original'\n"))
+        self.repo.write("test second.py", (
+            "import os\nfrom pathlib import Path\n"
+            "def test_second():\n"
+            "    assert os.environ['PYTHONPATH'] == 'original'\n"
+            "    assert Path('mode').read_text() == 'new'\n"))
+        for mode in ("old", "new"):
+            self.repo.write("mode", mode)
+            self.repo.commit(mode)
+        cmd = (f'PYTHONPATH="extra dir:$PYTHONPATH" {_PYTEST} -q test_first.py && '
+               f"{_PYTEST} -q 'test second.py::test_second'")
+        with patch.dict(os.environ, {"PYTHONPATH": "original"}):
+            run = self.run_check(test_cmd=cmd)
+        self.assertEqual(run.code, 0, str(run))
+        self.assertIn("every hunk is pinned", run.out)
+
+    def test_opaque_pytest_wrapper_cannot_turn_fixture_error_into_kill(self) -> None:
+        self.repo.write("mode", "old")
+        self.repo.write("test_body.py", (
+            "from pathlib import Path\nimport pytest\n"
+            "@pytest.fixture\ndef ready(): assert Path('mode').read_text() == 'new'\n"
+            "def test_it(ready): pass\n"))
+        self.repo.write("check.sh", f"unset PYTEST_PLUGINS\nexec {_PYTEST} -qq -rf\n")
+        self.repo.commit("base")
+        self.repo.write("mode", "new")
+        self.repo.commit("change")
+        for cmd in (f"env -u PYTEST_PLUGINS {_PYTEST} -qq -rf", "sh check.sh"):
+            with self.subTest(cmd=cmd):
+                run = self.run_check(test_cmd=cmd)
+                self.assertEqual(run.code, 1, str(run))
+                self.assertIn("INCONCLUSIVE", run.out)
+        run = self.run_check("--test-runner", "pytest", test_cmd="sh check.sh")
+        self.assertEqual(run.code, 2, str(run))
+        self.assertIn("BASELINE INCONCLUSIVE", run.out)
+
+    def test_unittest_is_authoritative_over_its_nested_pytest(self) -> None:
+        self.repo.write("mode", "old")
+        self.repo.write("inner.py", "def test_expected_failure(): assert False\n")
+        self.repo.write("outer.py", (
+            "import subprocess, sys, unittest\nfrom pathlib import Path\n"
+            "class Case(unittest.TestCase):\n"
+            "    def test_outer(self):\n"
+            "        result = subprocess.run([sys.executable, '-m', 'pytest', 'inner.py', "
+            "'-q', '-p', 'no:randomly'])\n"
+            "        self.assertEqual(result.returncode, 1)\n"
+            "        self.assertEqual(Path('mode').read_text(), 'new')\n"))
+        self.repo.commit("base")
+        self.repo.write("mode", "new")
+        self.repo.commit("change")
+        cmd = f"{sys.executable} -m unittest outer.Case"
+        for outer, args in ((cmd, ()), (f"sh -c '{cmd}'", ("--test-runner", "command"))):
+            with self.subTest(outer=outer):
+                run = self.run_check(*args, test_cmd=outer)
+                self.assertEqual(run.code, 0, str(run))
+                self.assertIn("every hunk is pinned", run.out)
+
+    def test_a_missing_witness_node_is_rechecked_by_file(self) -> None:
+        self.repo.write("mode.py", "mode = 'slow'\n")
+        self.repo.write("test_mode.py", (
+            "import pytest\nfrom mode import mode\n"
+            "@pytest.mark.parametrize('value', [mode], ids=[mode])\n"
+            "def test_mode(value): assert value == 'fast'\n"))
+        self.repo.commit("base")
+        self.repo.write("mode.py", "mode = 'fast'\n")
+        self.repo.commit("change")
+        run = self.run_check("--witness-cmd", f"{_PYTEST} -q 'test_mode.py::test_mode[fast]'",
+                             test_cmd=f"{_PYTEST} -q test_mode.py")
+        self.assertIn("witness node missing", run.out, str(run))
+        self.assertIn("--test-cmd: checking 1 hunk", run.out)
+        self.assertIn("every hunk is pinned", run.out)
+        self.assertEqual(run.code, 0, str(run))
+
+    def test_witness_nested_repository_is_removed_before_fallback(self) -> None:
+        self.repo.write("a", "old")
+        self.repo.commit("base")
+        self.repo.write("a", "new")
+        self.repo.commit("change")
+        run = self.run_check("--witness-cmd", "if grep -q old a; then git init -q nested; fi",
+                             test_cmd="test ! -e nested")
+        self.assertEqual(run.code, 1, str(run))
+        self.assertIn("SURVIVED", run.out)
+        self.assertNotIn("BASELINE RED", run.out)
+
+    def test_a_red_baseline_in_either_stage_invalidates_the_run(self) -> None:
+        self.repo.write("a", "1")
+        self.repo.commit("base")
+        self.repo.write("a", "2")
+        self.repo.commit("change")
+        for witness, broad in (("exit 1", _ALWAYS_PASSES), (_ALWAYS_PASSES, "exit 1")):
+            with self.subTest(witness=witness):
+                run = self.run_check("--witness-cmd", witness, test_cmd=broad)
+                self.assertEqual(run.code, 2, str(run))
+                self.assertIn("BASELINE RED", run.out)
+                self.assertNotIn("every hunk is pinned", run.out)
 
     def test_an_unpinned_hunk_survives_and_fails_the_run(self) -> None:
         self.repo.write("k.py", "x = 1\n")
@@ -229,13 +571,13 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.commit("base")
         self.repo.write("a.py", f"first = 2\n{filler}second = 2\n")
         self.repo.commit("two hunks, one pinned")
-        run = self.run_check(test_cmd=_pins("a.py", "first = 2"))
+        run = self.run_check("--test-runner", "command", test_cmd=_pins("a.py", "first = 2"))
         self.assertIn("killed", run.out, msg=str(run))
         self.assertIn("SURVIVED", run.out, msg=str(run))
         self.assertNotIn("every hunk is pinned", run.out, msg=str(run))
         self.assertEqual(1, run.code, msg=str(run))
 
-    def test_hunks_are_judged_independently_when_a_worktree_is_recycled(self) -> None:
+    def test_hunks_are_judged_independently_when_hunks_outnumber_jobs(self) -> None:
         """The carry-over bug's defining symptom was a verdict that changed with the job count,
         so the parallel case needs MORE hunks than jobs — three at `--jobs 2`, which forces one
         worktree to take a second hunk. The first version used two hunks at two jobs, where
@@ -247,7 +589,7 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.commit("three hunks, one pinned")
         proc = subprocess.run(
             [sys.executable, str(SCRIPT), "--range", "HEAD~1..HEAD", "--jobs", "2",
-             "--workdir", str(self.workdir), "--test-cmd", _pins("a.py", "first = 2")],
+             "--workdir", str(self.workdir), "--test-runner", "command", "--test-cmd", _pins("a.py", "first = 2")],
             cwd=self.repo.root, text=True, capture_output=True,
             env={**os.environ, **_NO_GIT_CONFIG, "TMPDIR": str(self.tmp)})
         run = _Run(proc)
@@ -264,16 +606,128 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.commit("base")
         self.repo.write("k.py", "x = 2\n")
         self.repo.commit("change")
-        # The baseline passes fast; only the reverted state sleeps past the timeout.
-        cmd = (f"{sys.executable} -c \"import pathlib,time,sys;"
-               f"time.sleep(30) if 'x = 1' in pathlib.Path('k.py').read_text() else sys.exit(0)\"")
+        # The shell waits on a child that holds a lock. Once the timeout returns,
+        # a recycled worktree must have no live writer from the previous run.
+        lock = self.tmp / "writer.lock"
+        cmd = (f"if grep -q 'x = 1' k.py; then {sys.executable} -c \"import fcntl,time; "
+               f"lock=open({str(lock)!r}, 'w'); fcntl.flock(lock, fcntl.LOCK_EX); "
+               f"lock.write('ready'); lock.flush(); time.sleep(30)\" & wait; fi")
         run = self.run_check("--timeout", "2", test_cmd=cmd)
+        self.assertEqual(lock.read_text(), "ready")
+        with lock.open() as stream:
+            deadline = time.monotonic() + 2
+            while True:
+                try:
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        self.fail("timed-out child still holds its worktree writer lock")
+                    time.sleep(0.01)
         # Read the per-hunk verdict line, not the summary paragraph below it: the paragraph
         # names `--timeout` in its remedy, so asserting on the word alone passed even with the
         # word removed from the verdict.
         verdict = next(line for line in run.out.splitlines() if "INCONCLUSIVE" in line)
         self.assertIn("--timeout", verdict, msg=str(run))
         self.assertEqual(1, run.code, msg=str(run))
+
+    def test_a_detached_writer_cannot_reach_the_fallback_baseline(self) -> None:
+        # The detached process waits until the broad command starts before writing.
+        # Both runs would see the same checkout at --jobs 1 if a timeout recycled it.
+        start = self.tmp / "start"
+        done = self.tmp / "done"
+        self.repo.write("writer.py", (
+            "from pathlib import Path\nimport time\n"
+            f"start = Path({str(start)!r})\n"
+            "for _ in range(500):\n"
+            "    if start.exists(): break\n"
+            "    time.sleep(0.01)\n"
+            "else: raise SystemExit(1)\n"
+            "Path('late').touch()\n"
+            f"Path({str(done)!r}).touch()\n"))
+        self.repo.write("witness.py", (
+            "from pathlib import Path\nimport subprocess, sys, time\n"
+            "if Path('a').read_text() == 'old':\n"
+            "    subprocess.Popen([sys.executable, 'writer.py'], start_new_session=True)\n"
+            "    time.sleep(10)\n"))
+        self.repo.write("broad.py", (
+            "from pathlib import Path\nimport time\n"
+            f"Path({str(start)!r}).touch()\n"
+            f"while not Path({str(done)!r}).exists(): time.sleep(0.01)\n"
+            "assert not Path('late').exists()\n"))
+        for version in ("old", "new"):
+            for name in ("a", "b"):
+                self.repo.write(name, version)
+            self.repo.commit(version)
+        run = self.run_check("--timeout", "2", "--witness-cmd", f"{sys.executable} witness.py",
+                             test_cmd=f"{sys.executable} broad.py")
+        self.assertEqual(run.code, 1, str(run))
+        self.assertTrue(done.exists(), str(run))
+        self.assertIn("1 unexplained survivor", run.out)
+        self.assertIn("1 INCONCLUSIVE", run.out)
+        self.assertNotIn("BASELINE RED", run.out)
+
+    def test_successful_witness_stops_its_background_service(self) -> None:
+        ready = self.tmp / "ready"
+        self.repo.write("server.py", (
+            "import time, fcntl\n"
+            f"with open({str(ready)!r}, 'w') as lock:\n"
+            "    fcntl.flock(lock, fcntl.LOCK_EX)\n"
+            "    lock.write('ready'); lock.flush()\n"
+            "    time.sleep(10)\n"))
+        self.repo.write("test_service.py", (
+            "import subprocess, sys, time, fcntl\nfrom pathlib import Path\n"
+            f"ready = Path({str(ready)!r})\n"
+            "def test_witness():\n"
+            "    if Path('mode').read_text() == 'old':\n"
+            "        subprocess.Popen([sys.executable, 'server.py'], stdout=subprocess.DEVNULL, "
+            "stderr=subprocess.DEVNULL)\n"
+            "        while not ready.exists() or not ready.read_text(): time.sleep(0.01)\n"
+            "def test_broad():\n"
+            "    with ready.open() as lock: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"))
+        for mode in ("old", "new"):
+            self.repo.write("mode", mode)
+            self.repo.commit(mode)
+        cmd = f"{_PYTEST} -q test_service.py"
+        run = self.run_check("--timeout", "5", "--witness-cmd", cmd + "::test_witness",
+                             test_cmd=cmd + "::test_broad")
+        self.assertEqual(run.code, 1, str(run))
+        self.assertIn("1 unexplained survivor", run.out)
+
+    def test_interrupt_stops_baseline_and_parallel_mutant_commands(self) -> None:
+        self.repo.write("hold.py", (
+            "import fcntl, os, sys, time\nfrom pathlib import Path\n"
+            "lock = (Path(sys.argv[1]) / str(os.getpid())).open('w')\n"
+            "fcntl.flock(lock, fcntl.LOCK_EX)\n"
+            "lock.write('ready')\nlock.flush()\ntime.sleep(12)\n"))
+        for version in ("old", "new"):
+            for name in ("a", "b"):
+                self.repo.write(name, version)
+            self.repo.commit(version)
+        for stage, extra, workers, sig in (("baseline", [], 1, signal.SIGINT),
+                                           ("mutants", ["--skip-baseline"], 2, signal.SIGINT),
+                                           ("term", ["--skip-baseline"], 2, signal.SIGTERM)):
+            with self.subTest(stage=stage):
+                locks = self.tmp / stage
+                locks.mkdir()
+                cmd = [sys.executable, str(SCRIPT), "--range", "HEAD~1..HEAD",
+                       "--jobs", "2", "--workdir", str(self.workdir), *extra,
+                       "--test-cmd", f"{sys.executable} hold.py '{locks}'"]
+                with subprocess.Popen(cmd, cwd=self.repo.root, start_new_session=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      env={**os.environ, **_NO_GIT_CONFIG}) as proc:
+                    deadline = time.monotonic() + 5
+                    while sum(p.read_text() == "ready" for p in locks.iterdir()) < workers:
+                        if proc.poll() is not None or time.monotonic() >= deadline:
+                            self.fail("test commands did not acquire their locks")
+                        time.sleep(0.01)
+                    os.killpg(proc.pid, sig)
+                    proc.communicate(timeout=4)
+                    self.assertEqual(proc.returncode, 128 + sig)
+                for lock in locks.iterdir():
+                    with lock.open() as stream:
+                        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertFalse(any(self.workdir.iterdir()))
 
     def test_a_deleted_directory_does_not_carry_into_the_next_hunk(self) -> None:
         """`git clean -qfdx`, one flag at a time: without `-d` the DIRECTORY a revert recreates
@@ -338,7 +792,7 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.git("mv", "old.py", "new.py")
         self.repo.write("k.py", "x = 2\n")
         self.repo.commit("rename plus change")
-        run = self.run_check(test_cmd=_pins("k.py", "x = 2"))
+        run = self.run_check("--test-runner", "command", test_cmd=_pins("k.py", "x = 2"))
         self.assertIn("no revertible hunk", run.out, msg=str(run))
         self.assertIn("new.py", run.out, msg=str(run))
         self.assertIn("not a clean run", run.out, msg=str(run))
@@ -363,15 +817,13 @@ class MutationCheckScenarioTests(unittest.TestCase):
         the reader followed the advice.
         """
         self.repo.write("k.py", "x = 1\n")
+        self.repo.write("test_collection.py", "from k import x\nif x == 1: raise ValueError()\n")
+        self.repo.write("test_body.py", "from k import x\ndef test_body(): assert x == 2\n")
         self.repo.commit("base")
         self.repo.write("k.py", "x = 2\n")
         self.repo.commit("change")
-        cmd = (f"{sys.executable} -c \"import pathlib,sys;"
-               f"reverted = 'x = 1' in pathlib.Path('k.py').read_text();"
-               f"print('ERROR collecting other.py');"
-               f"print('== 3 failed, 41 passed in 2s ==') if reverted else None;"
-               f"sys.exit(1 if reverted else 0)\"")
-        run = self.run_check("--skip-baseline", test_cmd=cmd)
+        cmd = f"{sys.executable} -m pytest -p no:randomly -q --continue-on-collection-errors"
+        run = self.run_check(test_cmd=cmd)
         self.assertIn("killed", run.out, msg=str(run))
         self.assertNotIn("INCONCLUSIVE", run.out, msg=str(run))
 
@@ -446,7 +898,7 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.commit("base")
         self.repo.write("m.py", 'TEMPLATE = """\nrule\n# Rule: never\n"""\n')
         self.repo.commit("add a line to the template")
-        run = self.run_check(test_cmd=_pins("m.py", "# Rule: never"))
+        run = self.run_check("--test-runner", "command", test_cmd=_pins("m.py", "# Rule: never"))
         # Only the "it is checked at all" half is assertable here: the hunk is pinned, so there
         # are no survivors and the classifier never runs. Its labelling is witnessed by the
         # unpinned sibling below.
@@ -460,7 +912,7 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.commit("base")
         self.repo.write("guide.md", "# Guide\n\n## New section\n\ntext\n")
         self.repo.commit("rename the heading")
-        run = self.run_check(test_cmd=_pins("guide.md", "## New section"))
+        run = self.run_check("--test-runner", "command", test_cmd=_pins("guide.md", "## New section"))
         self.assertIn("killed", run.out, msg=str(run))
         self.assertNotIn("nothing to check", run.out, msg=str(run))
         self.assertEqual(0, run.code, msg=str(run))
@@ -485,7 +937,7 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.commit("base")
         self.repo.write("m.c", "#include <stdlib.h>\n#define L 99\n")
         self.repo.commit("directives")
-        run = self.run_check(test_cmd=_pins("m.c", "#define L 99"))
+        run = self.run_check("--test-runner", "command", test_cmd=_pins("m.c", "#define L 99"))
         self.assertIn("killed", run.out, msg=str(run))
         self.assertEqual(0, run.code, msg=str(run))
 
@@ -494,7 +946,7 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.commit("base")
         self.repo.write("s.sh", "#!/usr/bin/env bash\necho hi\n")
         self.repo.commit("shebang")
-        run = self.run_check(test_cmd=_pins("s.sh", "env bash"))
+        run = self.run_check("--test-runner", "command", test_cmd=_pins("s.sh", "env bash"))
         self.assertIn("killed", run.out, msg=str(run))
         self.assertEqual(0, run.code, msg=str(run))
 
@@ -784,7 +1236,7 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.repo.git("branch", "mainline")
         self.repo.write("k.py", "x = 2\n")
         self.repo.commit("change")
-        run = self.run_check(rng="mainline...HEAD", test_cmd=_pins("k.py", "x = 2"))
+        run = self.run_check("--test-runner", "command", rng="mainline...HEAD", test_cmd=_pins("k.py", "x = 2"))
         self.assertIn("killed", run.out, msg=str(run))
         self.assertEqual(0, run.code, msg=str(run))
 
@@ -851,6 +1303,81 @@ class MutationCheckScenarioTests(unittest.TestCase):
                 self.assertEqual(0, run.code, msg=str(run))
 
     # --- the checkout it runs against --------------------------------------------------------
+
+    def test_concurrent_sweeps_serialize_worktree_registration_and_removal(self) -> None:
+        for version in ("old", "new"):
+            for name in ("a", "b", "c"):
+                self.repo.write(name, version)
+            self.repo.commit(version)
+        peer = self.tmp / "peer"
+        self.repo.git("worktree", "add", "--detach", str(peer))
+        real_git = shutil.which("git")
+        self.assertIsNotNone(real_git)
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        wrapper = bin_dir / "git"
+        log = self.tmp / "git-operations"
+        # Git can scan another checkout's incomplete metadata during add/remove.
+        # Detect overlap inside the actual command and widen that short interval.
+        wrapper.write_text(
+            f"#!{sys.executable}\nimport fcntl, os, sys, time\n"
+            "if sys.argv[1:3] in (['worktree', 'add'], ['worktree', 'remove']):\n"
+            f"    log = open({str(log)!r}, 'a')\n"
+            "    fcntl.flock(log, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "    print(sys.argv[2], file=log, flush=True)\n"
+            "    os.set_inheritable(log.fileno(), True)\n"
+            "    time.sleep(0.04)\n"
+            f"os.execv({real_git!r}, ['git', *sys.argv[1:]])\n")
+        wrapper.chmod(0o755)
+        env = {**os.environ, **_NO_GIT_CONFIG, "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}
+
+        def sweep(checkout: Path) -> _Run:
+            return _Run(subprocess.run(
+                [sys.executable, str(SCRIPT), "--range", "HEAD~1..HEAD", "--jobs", "2",
+                 "--workdir", str(self.workdir / checkout.name), "--test-runner", "command",
+                 "--test-cmd", "! grep -q old a b c"], cwd=checkout, env=env, text=True,
+                capture_output=True, timeout=20))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            runs = list(pool.map(sweep, (self.repo.root, peer)))
+        for run in runs:
+            self.assertEqual(run.code, 0, str(run))
+            self.assertEqual(run.out.count("    killed"), 3, str(run))
+        # Two sweeps, each with a baseline and three mutants.
+        self.assertCountEqual(log.read_text().splitlines(), ["add", "remove"] * 8)
+        self.assertEqual(len(self.repo.git("worktree", "list").stdout.splitlines()), 2)
+
+    def test_red_baseline_preserves_an_unrelated_offline_checkout(self) -> None:
+        for version in ("old", "new"):
+            self.repo.write("mode", version)
+            self.repo.commit(version)
+        external = self.tmp / "external"
+        self.repo.git("worktree", "add", "--detach", str(external))
+        (external / "mode").write_text("staged")
+        self.repo.git("-C", str(external), "add", "mode")
+        offline = self.tmp / "offline"
+        external.rename(offline)
+        run = self.run_check(test_cmd="false")
+        self.assertEqual(run.code, 2, str(run))
+        offline.rename(external)
+        self.assertEqual(self.repo.git("-C", str(external), "show", ":mode").stdout, "staged")
+        self.assertEqual(len(self.repo.git("worktree", "list").stdout.splitlines()), 2)
+
+    def test_read_only_fixture_and_relative_workdir_in_separate_repo(self) -> None:
+        for version in ("old", "new"):
+            self.repo.write("mode", version)
+            self.repo.commit(version)
+        (self.tmp / "scratch").mkdir()
+        cmd = 'test -d "$TMPDIR" && mkdir fixture && touch fixture/data && chmod 555 fixture && grep -q new mode'
+        run = _Run(subprocess.run(
+            [sys.executable, str(SCRIPT), "--repo", "repo", "--workdir", "wd",
+             "--range", "HEAD~1..HEAD", "--test-runner", "command", "--test-cmd", cmd],
+            cwd=self.tmp, capture_output=True, text=True,
+            env={**os.environ, **_NO_GIT_CONFIG, "TMPDIR": "scratch"}))
+        self.assertEqual(run.code, 0, str(run))
+        self.assertFalse(any(self.workdir.iterdir()))
+        self.assertFalse((self.repo.root / "wd").exists())
+        self.assertEqual(len(self.repo.git("worktree", "list").stdout.splitlines()), 1)
 
     def test_the_run_leaves_no_worktree_registered(self) -> None:
         self.repo.write("k.py", "x = 1\n")

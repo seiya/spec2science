@@ -2,7 +2,7 @@
 """The `generate.verify` reviewer (M-D; a READING workshop leaf since issue #534 PR-J4-b).
 
 Covers the host side of the `generate.verify` channel in `tools/workflow_conductor.py` (the
-reviewer loop `_run_leaf_reviewer_substep`, verdict validation, the source_meta.json
+reviewer loop `_run_leaf_reviewer_substep`, verdict validation, the review_meta.json
 projection, verdict_meta, the classify_failure verdict route) and the `tools/run_workflow.py`
 gate removal. The loop is driven through its workshop seam (`test_workshop_reviewer`'s
 `_ReviewerFake`, via `_reviewer_conductor` below): the leaf writes its verdict into the
@@ -17,7 +17,10 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
+
+import yaml
 
 import tools.orchestration_runtime as wc_ort
 import tools.workflow_conductor as wc
@@ -68,7 +71,7 @@ def _verdict(status: str = "pass", *, severity: str | None = None,
 # slice, so a reorganization the slicer cannot cut turns this whole file red — the early warning
 # that a billed run would otherwise be the first to give. `SeverityRubricSlicerTests` covers the
 # helper's own contract on synthetic text.
-_PHASE_02 = "docs/workflow/phases/phase_02_generate.md"
+_PHASE_02 = "docs/workflow/phases/phase_02_source_review.md"
 _REAL_PHASE_02 = REAL_FRAMEWORK_ROOT / _PHASE_02
 
 
@@ -80,6 +83,8 @@ def _verify_node(repo: Path) -> wc.NodeRefs:
     src = repo / refs.source_dir()
     src.mkdir(parents=True, exist_ok=True)
     (src / "codegen_bundle.json").write_text(json.dumps(_valid_bundle()), encoding="utf-8")
+    (src / "source_meta.json").write_text(json.dumps(
+        {"verification_status": "pass", "last_fail_reason": None}), encoding="utf-8")
     (repo / refs.spec_path).mkdir(parents=True, exist_ok=True)
     (repo / refs.spec_path / "controlled_spec.md").write_text(
         "# §5.1 interface\nconserves mass.\n", encoding="utf-8")
@@ -141,8 +146,8 @@ def _run_verify(c, refs: wc.NodeRefs) -> wc.SubstepOutcome:
     """`generate.verify`'s reviewer loop with the node's own spec — what the deleted seam
     `_run_pure_verify_substep` bound, and what `run_substep` dispatches a judging pair to."""
     return c._run_leaf_reviewer_substep(
-        refs, "generate", "verify", (),
-        c._leaf_reviewer_spec("generate", "verify", c._shape_for_spec(refs, "generate")))
+        refs, "source_review", "verify", (),
+        c._leaf_reviewer_spec("source_review", "verify", c._shape_for_spec(refs, "generate")))
 
 
 def _spawned(c) -> int:
@@ -157,25 +162,79 @@ def _requests(c) -> list[dict]:
 # _build_leaf_verify_context
 # ======================================================================================
 class PureVerifyContextTests(unittest.TestCase):
-    def test_context_has_the_five_verify_keys(self) -> None:
-        # Issue #724 change 2: the model reviewer is spec-relative and holds no IR, in its
-        # context or its seeds (the harness reviewer keeps it: test_leaf_wiring).
+    def test_context_has_the_eight_verify_keys(self) -> None:
+        # Issue #724 change 2: the model reviewer is spec-relative. Issue #816 W-3: it is seeded
+        # the IR and the schema part of its cases and tests, as what a test it attaches to a
+        # finding is added to. Issue #816 stage D-2: and each adopted profile's text.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _verify_node(repo)
             ctx = _conductor(repo)._build_leaf_verify_context(refs)
             self.assertEqual(set(ctx),
-                             {"controlled_spec_document", "tests_document",
-                              "target_profile",
-                              "severity_rubric_document", "bundle_document"})
-            self.assertNotIn("ir_document", wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[
-                ("generate", "verify", "")])
+                             {"controlled_spec_document", "profile_spec_document",
+                              "tests_document", "target_profile",
+                              "severity_rubric_document", "bundle_document",
+                              "ir_document", "ir_schema_document"})
+            self.assertEqual(wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[
+                ("source_review", "verify", "")]["ir_schema_document"], "IR_SCHEMA.md")
+            schema = ctx["ir_schema_document"]
+            self.assertIn("\ncase:\n", schema)
+            self.assertIn("\nio_contract:\n", schema)
+            self.assertNotIn("\ndependency:\n", schema)
             self.assertIn("conserves mass", ctx["controlled_spec_document"])
             # The reviewer is shown the run's target (issue #284): the whole profile, the same
             # document the producer is shown.
             conductor = _conductor(repo)
             self.assertEqual(json.loads(ctx["target_profile"]), conductor.target.doc)
             self.assertIn("bundle_schema_version", ctx["bundle_document"])
+
+    def test_the_contract_summary_cuts_what_tests_md_states(self) -> None:
+        """Issue #816 stage D (decision R2): the model reviewer's contract holds every test,
+        every case and its inputs, the predicates of the `review` tests and of one example (the
+        `pass` test of `tests.md` with the fewest), and the initial states of the cases these
+        and the derived tests target."""
+        def test(test_id: str, outcome: str, *cases: str, **more) -> dict:
+            return {"test_id": test_id, "expected_outcome": outcome, "target_cases": [*cases],
+                    **more}
+        tests = [test("long", "pass", "a", "b"), test("refused", "xfail", "c"),
+                 test("short", "pass", "b"), test("derived_x", "pass", "d", origin="derived"),
+                 test("review_x", "pass", "e", origin="review")]
+        counts = {"long": 3, "refused": 1, "short": 2, "derived_x": 1, "review_x": 1}
+        predicates = [{"test_id": t, "n": n} for t, count in counts.items() for n in range(count)]
+        cases = [{"case_id": c, "inputs": {"n": c}, "derived": {"d": 1}, "initial_state": {"h": c}}
+                 for c in "abcde"]
+        io = {"raw_requirements": {"required_evidence": []}, "tests": tests,
+              "predicates": predicates, "guard_coverage": ["n < 2"]}
+        contract = {"meta": {"ir_id": "i"}, "case": {"test_case_set": cases, "sweeps": []},
+                    "drive": {"step": {"operation": "s"}}, "io_contract": io}
+        before = json.dumps(contract)
+        summary = wc.Conductor._test_contract_summary(contract)
+        self.assertEqual(json.dumps(contract), before)
+        self.assertEqual(summary["io_contract"]["predicates"],
+                         [p for p in predicates if p["test_id"] in ("short", "review_x")])
+        shown = summary["case"]["test_case_set"]
+        self.assertEqual([c["case_id"] for c in shown if "initial_state" in c], ["b", "d", "e"])
+        # The cut fields are the only difference.
+        self.assertEqual([{**c, "initial_state": {"h": c["case_id"]}} for c in shown], cases)
+        self.assertEqual({**summary["io_contract"], "predicates": predicates}, io)
+        self.assertEqual({**summary, "case": {**summary["case"], "test_case_set": cases},
+                          "io_contract": io}, contract)
+        # A contract of refusals alone has no example.
+        summary = wc.Conductor._test_contract_summary(
+            {**contract, "io_contract": {**io, "tests": [tests[1]]}})
+        self.assertEqual(summary["io_contract"]["predicates"], [])
+
+    def test_the_reviewer_is_shown_the_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            c = _conductor(repo)
+            with mock.patch.object(wc.Conductor, "_test_contract_summary",
+                                   return_value={"summary": 1}) as summary:
+                ctx = c._build_leaf_verify_context(refs)
+            self.assertEqual(ctx["ir_document"], "summary: 1\n")
+            self.assertEqual(summary.call_args.args[0], yaml.safe_load(
+                (repo / refs.ir_ref / "spec.ir.yaml").read_text(encoding="utf-8")))
 
     def test_each_unreadable_node_artifact_raises_its_named_document(self) -> None:
         """Issue #467: the builder-level rows for the three node artifacts, plus one undecodable
@@ -279,7 +338,7 @@ class PureVerifyContextTests(unittest.TestCase):
             self.assertIn("a wrong argument order or rank in a dependency call — except the one "
                           "`critical` names.", doc)
             # The route literal `ir_inconsistency` is gone with issue #724 PR-3 (no reviewer
-            # writes it; the hand re-derivation of `Compile` is a generic procedure,
+            # writes it; the hand re-derivation of `TestContract` is a generic procedure,
             # `docs/RUNBOOK.md` §3-1). Its return to the seeded slice is refused.
             self.assertNotIn("ir_inconsistency", doc)
             # The input-side `major` keeps one IR clause, for the reviewer seeded the IR (the
@@ -309,7 +368,7 @@ class PureVerifyContextTests(unittest.TestCase):
             real = _REAL_PHASE_02.read_text(encoding="utf-8")
             for absent in ("#### The harness reviewer",
                            "## On-failure behavior",
-                           "A `Generate fail` retry defaults to an in-phase retry."):
+                           "The repair is counted on the record, not in the run"):
                 self.assertIn(absent, real, f"{absent!r} no longer occurs in the document, so "
                                             f"asserting its absence from the slice pins nothing")
                 self.assertNotIn(absent, doc)
@@ -358,7 +417,7 @@ class PureVerifyContextTests(unittest.TestCase):
             (scratch_framework_root(self) / _PHASE_02).unlink()
             with self.assertRaises(OSError) as cm:
                 _conductor(repo)._build_leaf_verify_context(refs)
-            self.assertIn("phase_02_generate.md", str(cm.exception))
+            self.assertIn("phase_02_source_review.md", str(cm.exception))
 
     def test_non_utf8_phase_02_raises(self) -> None:
         # The decode error does not name the file (accepted in issue #643: a dev document).
@@ -385,7 +444,7 @@ class PureVerifyContextTests(unittest.TestCase):
                 encoding="utf-8")
             with self.assertRaises(ValueError) as cm:
                 _conductor(repo)._build_leaf_verify_context(refs)
-            self.assertIn("phase_02_generate.md: '## Retry policy' follows the rubric, not "
+            self.assertIn("phase_02_source_review.md: '## Retry policy' follows the rubric, not "
                           "'## On-failure behavior'", str(cm.exception))
 
 
@@ -426,7 +485,7 @@ class NumberedSectionRangeTests(unittest.TestCase):
 
 
 # ======================================================================================
-# _generate_verify_severity_rubric_section (the slicer's own contract, on synthetic text)
+# _source_review_severity_rubric_section (the slicer's own contract, on synthetic text)
 # ======================================================================================
 class SeverityRubricSlicerTests(unittest.TestCase):
     _DOC = ("# Title\n\npreamble\n\n"
@@ -437,19 +496,19 @@ class SeverityRubricSlicerTests(unittest.TestCase):
 
     def test_keeps_the_subsection_and_drops_the_checklist_and_on_failure(self) -> None:
         self.assertEqual(
-            wc._generate_verify_severity_rubric_section(self._DOC),
+            wc._source_review_severity_rubric_section(self._DOC),
             "#### Severity of a finding (`issue_severity`)\nlead sentence\n- `minor`: m")
 
     def test_missing_begin_anchor_raises(self) -> None:
         with self.assertRaises(ValueError):
-            wc._generate_verify_severity_rubric_section(
+            wc._source_review_severity_rubric_section(
                 "#### G7. x\nbody\n\n## On-failure behavior\nb\n")
 
     def test_missing_end_anchor_raises(self) -> None:
         # Degrading to "everything after the heading" would hand the reviewer the phase's own
         # retry policy as if it were part of the rubric.
         with self.assertRaises(ValueError):
-            wc._generate_verify_severity_rubric_section(
+            wc._source_review_severity_rubric_section(
                 "#### Severity of a finding\n- `minor`: m\n")
 
     def test_a_subsection_appended_after_the_rubric_raises(self) -> None:
@@ -463,7 +522,7 @@ class SeverityRubricSlicerTests(unittest.TestCase):
             "\n#### Recording a finding\n- Each `findings[]` entry names its checklist item.\n"
             "\n## On-failure behavior")
         with self.assertRaises(ValueError) as cm:
-            wc._generate_verify_severity_rubric_section(doc)
+            wc._source_review_severity_rubric_section(doc)
         self.assertIn("Recording a finding", str(cm.exception))
         # The message must name a repair the editor can actually perform. Round 5's probe added
         # a legitimate `### 2-3. Generate.gate substep`, and the earlier wording ("the rubric
@@ -485,7 +544,7 @@ class SeverityRubricSlicerTests(unittest.TestCase):
         # exact line now, and this is the case that distinguishes the two.
         doc = self._DOC.replace("## On-failure behavior", "## On-failure behavior and retry")
         with self.assertRaises(ValueError) as cm:
-            wc._generate_verify_severity_rubric_section(doc)
+            wc._source_review_severity_rubric_section(doc)
         self.assertIn("and retry", str(cm.exception))
 
     def test_a_renamed_following_section_still_raises_by_name(self) -> None:
@@ -493,14 +552,14 @@ class SeverityRubricSlicerTests(unittest.TestCase):
         # silent success. The named error is what tells an operator which document to repair.
         doc = self._DOC.replace("## On-failure behavior", "## Retry policy")
         with self.assertRaises(ValueError) as cm:
-            wc._generate_verify_severity_rubric_section(doc)
+            wc._source_review_severity_rubric_section(doc)
         self.assertIn("Retry policy", str(cm.exception))
 
     def test_a_longer_heading_that_merely_starts_with_the_phrase_does_not_anchor(self) -> None:
         # `(?:\s|$)` is the word boundary: `#### Severity of a findings table` is a different
         # subsection, and anchoring on it would slice a document the rubric is not in.
         with self.assertRaises(ValueError):
-            wc._generate_verify_severity_rubric_section(
+            wc._source_review_severity_rubric_section(
                 "#### Severity of a findingsTable\nbody\n\n## On-failure behavior\nb\n")
 
     def test_an_end_anchor_before_the_begin_anchor_is_not_counted(self) -> None:
@@ -508,7 +567,7 @@ class SeverityRubricSlicerTests(unittest.TestCase):
         # not produce an empty (or reversed) slice.
         doc = ("## On-failure behavior\nearly\n\n#### Severity of a finding\n- `minor`: m\n\n"
                "## On-failure behavior\nretry body\n")
-        self.assertEqual(wc._generate_verify_severity_rubric_section(doc),
+        self.assertEqual(wc._source_review_severity_rubric_section(doc),
                          "#### Severity of a finding\n- `minor`: m")
 
 
@@ -563,8 +622,8 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertIn("pure_controlled_spec_document_missing", oc.infra_error[1])
         self.assertEqual(oc.output_refs, [])
         self.assertEqual(_spawned(c), 0)  # no leaf was billed
-        base = c.repo_root / refs.source_dir()
-        self.assertFalse((base / "source_meta.json").exists())
+        base = c.repo_root / refs.review_ref
+        self.assertFalse((base / "review_meta.json").exists())
         self.assertFalse((base / "verdict_meta.json").exists())
         # The run-log row is the operator's only trace of WHICH document was missing: the
         # fail_closed reason downstream carries the tag but not the path. Deleting the emit left
@@ -581,13 +640,13 @@ class PureVerifySubstepTests(unittest.TestCase):
         c, refs, oc = self._run([_envelope(_verdict("pass"))], stage_phase_02=False)
         self.assertEqual(oc.status, "fail")
         self.assertEqual(oc.infra_error[0], "pure_context_assembly_failed")
-        self.assertIn("phase_02_generate.md", oc.infra_error[1])
+        self.assertIn("phase_02_source_review.md", oc.infra_error[1])
         self.assertEqual(_spawned(c), 0)  # no leaf was billed
-        base = c.repo_root / refs.source_dir()
-        self.assertFalse((base / "source_meta.json").exists())
+        base = c.repo_root / refs.review_ref
+        self.assertFalse((base / "review_meta.json").exists())
         events = [e for e in c.events if e["event"] == "pure_context_assembly_failed"]
         self.assertEqual(len(events), 1, c.events)
-        self.assertIn("phase_02_generate.md", events[0]["detail"])
+        self.assertIn("phase_02_source_review.md", events[0]["detail"])
 
     def test_a_missing_node_artifact_is_the_same_recorded_fail_closed_outcome(self) -> None:
         """Issue #467: the node artifacts degraded to `""`, and the blank was refused one frame
@@ -611,8 +670,8 @@ class PureVerifySubstepTests(unittest.TestCase):
                     self.assertIn(marker, oc.infra_error[1])
                     self.assertEqual(oc.output_refs, [])
                     self.assertEqual(_spawned(c), 0)  # no leaf was billed
-                    base = c.repo_root / refs.source_dir()
-                    self.assertFalse((base / "source_meta.json").exists())
+                    base = c.repo_root / refs.review_ref
+                    self.assertFalse((base / "review_meta.json").exists())
                     self.assertFalse((base / "verdict_meta.json").exists())
                     events = [e for e in c.events
                               if e["event"] == "pure_context_assembly_failed"]
@@ -643,12 +702,12 @@ class PureVerifySubstepTests(unittest.TestCase):
             self.assertEqual(payload["output_refs"], [])  # the pure contract
             _validate_agent_summary_text(payload, _extract_agent_summary_text(payload))
 
-    def test_pass_verdict_writes_source_meta_and_empty_output_refs(self) -> None:
+    def test_pass_verdict_writes_review_meta_and_empty_output_refs(self) -> None:
         c, refs, oc = self._run([_envelope(_verdict("pass"))])
         self.assertEqual(oc.status, "pass")
         self.assertEqual(oc.output_refs, [])
-        base = c.repo_root / refs.source_dir()
-        meta = json.loads((base / "source_meta.json").read_text())
+        base = c.repo_root / refs.review_ref
+        meta = json.loads((base / "review_meta.json").read_text())
         self.assertEqual(meta["verification_status"], "pass")
         self.assertEqual(meta["issue_severity"], "none")
         self.assertIsNone(meta["last_fail_reason"])
@@ -692,7 +751,7 @@ class PureVerifySubstepTests(unittest.TestCase):
                 oc = _run_verify(c, refs)
                 self.assertEqual(oc.status, "pass", label)
                 vmeta = json.loads(
-                    (c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+                    (c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
                 row = [cap["--agent-run-json"] for sub, cap in c.calls
                        if sub == "finalize-child" and "--agent-run-json" in cap][-1]
                 self.assertEqual(vmeta["per_attempt"][0]["model"], "gpt-6.1-sol", label)
@@ -700,14 +759,14 @@ class PureVerifySubstepTests(unittest.TestCase):
                                  "codex_launch_pinned", label)
                 self.assertEqual(vmeta["per_attempt"][0]["model"], row["agent_model"], label)
 
-    def test_fail_verdict_is_substep_fail_with_projected_source_meta(self) -> None:
+    def test_fail_verdict_is_substep_fail_with_projected_review_meta(self) -> None:
         c, refs, oc = self._run([_envelope(_verdict("fail", severity="minor",
                                                     reason="flux sign is wrong"))])
         self.assertEqual(oc.status, "fail")
         self.assertEqual(oc.leaf_returncode, 0)      # a content fail, NOT transport
         self.assertIsNone(oc.infra_error)
-        base = c.repo_root / refs.source_dir()
-        meta = json.loads((base / "source_meta.json").read_text())
+        base = c.repo_root / refs.review_ref
+        meta = json.loads((base / "review_meta.json").read_text())
         self.assertEqual(meta["verification_status"], "fail")
         self.assertEqual(meta["issue_severity"], "minor")
         # The reason, then every finding's summary (`verify_repair_text`, issue #347).
@@ -744,21 +803,17 @@ class PureVerifySubstepTests(unittest.TestCase):
         reviewer._n = 100  # its arids (and lineage ids) apart from the producer's
         oc = _run_verify(reviewer, refs)
         self.assertEqual(oc.status, "fail")
-        passed = wc.SubstepOutcome("a", "pass", [])
-        decision = reviewer.classify_failure(refs, "generate", [passed, passed, oc])
+        decision = reviewer.classify_failure(refs, "source_review", [oc])
         self.assertEqual((decision.reason, decision.repair_strategy), ("verify_minor", "reuse"))
-        findings = reviewer._read_repair_findings(refs, decision.reason, "generate")
+        findings = reviewer._read_repair_findings(refs, decision.reason, "source_review")
         repair = reviewer._repair_payload(decision, target, findings=findings)
         # What `run_phase` does before a reopened producer attempt
-        # (`_ensure_fresh_producer_id`): a new source directory holding only what the host
-        # places in it.
-        runner = producer._runner_basename(refs)
-        text = (repo / refs.source_dir() / "src" / runner).read_text(encoding="utf-8")
+        # (`_ensure_fresh_producer_id`): a new source directory.
         refs = wc.NodeRefs(target_id=refs.target_id, node_key=refs.node_key,
                            spec_path=refs.spec_path, ir_id=refs.ir_id,
+                           interface_id=refs.interface_id,
                            pipeline_id=refs.pipeline_id, source_id=refs.source_id + "_reopen")
         (repo / refs.source_dir() / "src").mkdir(parents=True)
-        (repo / refs.source_dir() / "src" / runner).write_text(text, encoding="utf-8")
         # The producer repair turn, on the producer's fake: one valid bundle answers it.
         producer.calls = []
         producer.resumable = resumable
@@ -800,20 +855,36 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertNotIn("warm_resume", req)
         self.assertEqual(req["repair_findings"], self._expected_fold())
 
+    def test_a_revision_that_drops_a_refused_finding_records_a_failed_review(self) -> None:
+        finding = TestedFindingContractTests._FINDING
+        verdict = _verdict("pass")
+        # Exercise both real verify turns. Only the test reviewer's refusal is scripted.
+        with mock.patch.object(wc.Conductor, "_confirm_review_tests",
+                               return_value=wc.Conductor._ReviewTestsGate(refused="bad test")) as confirm:
+            c, refs, outcome = self._run([_envelope({**verdict, "tested_findings": [finding]}),
+                                         _envelope(verdict)])
+        confirm.assert_called_once()
+        self.assertEqual((outcome.status, _spawned(c)), ("fail", 2))
+        review = json.loads((c.repo_root / refs.review_ref / "review_meta.json").read_text())
+        self.assertEqual(review["issue_severity"], "minor")
+        self.assertIn(finding["summary"], review["last_fail_reason"])
+        metas = (c.repo_root / "workspace" / "ir").rglob("ir_meta.json")
+        self.assertFalse(any(json.loads(p.read_text()).get("revision_of") for p in metas))
+
     def test_bounded_repair_recovers_on_second_turn(self) -> None:
         bad = {"verification_status": "pass"}  # schema violation (missing keys)
         c, refs, oc = self._run([_envelope(bad), _envelope(_verdict("pass"))])
         self.assertEqual(oc.status, "pass")
         self.assertEqual(oc.attempts, 2)
-        self.assertTrue((c.repo_root / refs.source_dir() / "source_meta.json").exists())
+        self.assertTrue((c.repo_root / refs.review_ref / "review_meta.json").exists())
 
-    def test_exhausted_schema_repair_no_source_meta_proof_of_work(self) -> None:
+    def test_exhausted_schema_repair_no_review_meta_proof_of_work(self) -> None:
         bad = {"verification_status": "pass"}  # persistently schema-invalid
         c, refs, oc = self._run([_envelope(bad)])  # same bad envelope every turn
         self.assertEqual(oc.status, "fail")
-        base = c.repo_root / refs.source_dir()
-        # Proof-of-work: no schema-valid verdict => source_meta.json is NOT written.
-        self.assertFalse((base / "source_meta.json").exists())
+        base = c.repo_root / refs.review_ref
+        # Proof-of-work: no schema-valid verdict => review_meta.json is NOT written.
+        self.assertFalse((base / "review_meta.json").exists())
         vmeta = json.loads((base / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["result"], "fail")
         self.assertEqual(vmeta["failure_category"], "verdict_schema_violation")
@@ -831,7 +902,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(oc.status, "fail")
         self.assertEqual(_spawned(c), MAX_BUNDLE_REPAIR_TURNS + 1)
         self.assertEqual(oc.attempts, MAX_BUNDLE_REPAIR_TURNS + 1)
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["attempts"], MAX_BUNDLE_REPAIR_TURNS + 1)
         self.assertEqual(len(vmeta["per_attempt"]), MAX_BUNDLE_REPAIR_TURNS + 1)
 
@@ -842,9 +913,9 @@ class PureVerifySubstepTests(unittest.TestCase):
         which the workshop path does not read), and no projection is written."""
         c, refs, oc = self._run([_envelope("not a verdict at all")])
         self.assertEqual((oc.status, oc.leaf_returncode), ("fail", 0))
-        self.assertFalse((c.repo_root / refs.source_dir() / "source_meta.json").exists())
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
-        self.assertEqual(vmeta["failure_category"], wc.GENERATE_VERDICT_SCHEMA_VIOLATION)
+        self.assertFalse((c.repo_root / refs.review_ref / "review_meta.json").exists())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
+        self.assertEqual(vmeta["failure_category"], wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION)
 
     def test_transport_error_routes_fail_closed(self) -> None:
         c, refs, oc = self._run([wc.ProcResult(1, "", "usage limit reached")])
@@ -852,7 +923,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertNotEqual(oc.leaf_returncode, 0)   # forces run_phase's fail_closed branch
         # A transport failure has no fixable verdict — not repaired (one attempt only).
         self.assertEqual(oc.attempts, 1)
-        self.assertFalse((c.repo_root / refs.source_dir() / "source_meta.json").exists())
+        self.assertFalse((c.repo_root / refs.review_ref / "review_meta.json").exists())
 
     def test_a_timed_out_reviewer_is_ended_by_its_bound_and_never_waits_out_a_quota(self) -> None:
         """Where the field hang happened, the loop classifies the dead leaf itself. A leaf the
@@ -884,13 +955,13 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual((oc.status, oc.leaf_returncode, oc.infra_error), ("fail", 0, None))
         self.assertEqual(c.slept, [])                # ...never parked for a reset
         self.assertEqual([e for e in events if e.startswith("leaf_usage_limit")], [])
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
-        self.assertEqual(vmeta["failure_category"], wc.GENERATE_VERDICT_SCHEMA_VIOLATION)
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
+        self.assertEqual(vmeta["failure_category"], wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION)
         self.assertEqual([(a["ended_by"], a["leaf_rc"]) for a in vmeta["per_attempt"]],
                          [("lineage_timeout", -9)] * (MAX_BUNDLE_REPAIR_TURNS + 1))
         # The event has to NAME the wedged leaf; only the caller knows node/step/substep.
         self.assertEqual(spawn_kwargs[0]["timeout_context"],
-                         {"node_key": refs.node_key, "step": "generate", "substep": "verify",
+                         {"node_key": refs.node_key, "step": "source_review", "substep": "verify",
                           "agent_run_id": spawn_kwargs[0]["child_arid"],
                           "leaf_mode": "workshop"})
 
@@ -1024,7 +1095,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(_spawned(c), 2)
         self.assertEqual(oc.attempts, 2)             # launch count (the wait launch is counted)
         self.assertEqual(c.slept, [wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS[0]])
-        self.assertTrue((c.repo_root / refs.source_dir() / "source_meta.json").exists())
+        self.assertTrue((c.repo_root / refs.review_ref / "review_meta.json").exists())
 
     def test_the_reviewer_wait_asks_the_provider_of_its_own_entry(self) -> None:
         """Issue #405, the reviewer half: the reset probe is asked with the reviewer loop's OWN
@@ -1036,7 +1107,7 @@ class PureVerifySubstepTests(unittest.TestCase):
 
         def _entry_for(phase, substep):
             entry = orig_entry_for(phase, substep)
-            if (phase, substep) == ("generate", "verify"):
+            if (phase, substep) == ("source_review", "verify"):
                 return dataclasses.replace(entry, model="per-substep-sentinel")
             return entry
         c.entry_for = _entry_for  # type: ignore[assignment]
@@ -1097,7 +1168,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         declined = [f for e, f in c.events if e == "leaf_usage_limit_wait_declined"]
         self.assertEqual([(d["reason"], d["tag"], d["wait_attempt"]) for d in declined],
                          [("budget_spent", "llm_usage_limit", wc.MAX_USAGE_LIMIT_WAITS + 1)])
-        meta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        meta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(meta["attempts"], wc.MAX_USAGE_LIMIT_WAITS + 1)
         self.assertEqual([a["failure_category"] for a in meta["per_attempt"]],
                          ["pure_transport"] * (wc.MAX_USAGE_LIMIT_WAITS + 1))
@@ -1202,7 +1273,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual([r["repair_strategy"] for r in _requests(c)],
                          ["none", "none"] + ["reuse"] * MAX_BUNDLE_REPAIR_TURNS)
         self.assertEqual(oc.attempts, MAX_BUNDLE_REPAIR_TURNS + 2)
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["failure_category"], "verdict_schema_violation")
         self.assertEqual(vmeta["attempts"], MAX_BUNDLE_REPAIR_TURNS + 2)
         self.assertEqual(len(vmeta["per_attempt"]), MAX_BUNDLE_REPAIR_TURNS + 2)
@@ -1249,13 +1320,13 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(_spawned(c), MAX_BUNDLE_REPAIR_TURNS + 1)
         self.assertEqual(len(_requests(c)), MAX_BUNDLE_REPAIR_TURNS + 2)
         self.assertEqual(oc.attempts, MAX_BUNDLE_REPAIR_TURNS + 1)
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["attempts"], MAX_BUNDLE_REPAIR_TURNS + 1)
         self.assertEqual(len(vmeta["per_attempt"]), MAX_BUNDLE_REPAIR_TURNS + 1)
 
     def test_a_verdict_accepted_after_a_transient_retry_records_every_launch(self) -> None:
         """The reviewer's PASS path counts its launches at three sites — `verdict_meta`, the
-        verdict's project meta (`source_meta.json#attempt_count` here) and the terminal row's
+        verdict's project meta (`review_meta.json#attempt_count` here) and the terminal row's
         `result_summary` — and only the outcome's `attempts` was pinned (issue #508, round 2;
         the producer twin is `test_a_bundle_accepted_after_a_transient_retry_records_every_launch`).
         One dropped connection, then a passing verdict: two launches, and every record says 2.
@@ -1265,13 +1336,13 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(oc.status, "pass")
         self.assertEqual(_spawned(c), 2)
         self.assertEqual(oc.attempts, 2)
-        base = c.repo_root / refs.source_dir()
+        base = c.repo_root / refs.review_ref
         vmeta = json.loads((base / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["result"], "pass")
         self.assertEqual(vmeta["attempts"], 2)
         self.assertEqual(len(vmeta["per_attempt"]), 2)
         self.assertEqual(vmeta["per_attempt"][0]["failure_category"], "pure_transport")
-        self.assertEqual(json.loads((base / "source_meta.json").read_text())["attempt_count"], 2)
+        self.assertEqual(json.loads((base / "review_meta.json").read_text())["attempt_count"], 2)
         payloads = [cap["--agent-run-json"] for sub, cap in c.calls
                     if sub == "finalize-child" and "--agent-run-json" in cap]
         self.assertIn("attempts=2)", json.dumps(payloads[-1]))
@@ -1290,7 +1361,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertEqual(oc.leaf_returncode, 1)
         stale = _requests(c)[1]["repair_findings"]      # the schema finding the carrier holds
         self.assertTrue(stale)
-        vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+        vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["failure_category"], "pure_transport")
         excerpt = vmeta.get("failure_excerpt") or ""
         self.assertIn("usage limit", excerpt.lower())
@@ -1307,8 +1378,8 @@ class PureVerifySubstepTests(unittest.TestCase):
         c, refs, oc = self._run([_envelope(bad)])  # persistently unencodable -> exhaustion
         self.assertEqual(oc.status, "fail")
         self.assertEqual(oc.leaf_returncode, 0)          # routable, NOT a transport fail_closed
-        base = c.repo_root / refs.source_dir()
-        self.assertFalse((base / "source_meta.json").exists())
+        base = c.repo_root / refs.review_ref
+        self.assertFalse((base / "review_meta.json").exists())
         vmeta = json.loads((base / "verdict_meta.json").read_text())
         self.assertEqual(vmeta["failure_category"], "verdict_schema_violation")
 
@@ -1325,7 +1396,7 @@ class PureVerifySubstepTests(unittest.TestCase):
         self.assertNotEqual(oc.leaf_returncode, 0)
         self.assertEqual(oc.infra_error[0], "pure_verify_host_write_failed")
 
-    def test_finalize_before_source_meta_write_ordering(self) -> None:
+    def test_finalize_before_review_meta_write_ordering(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         repo = Path(self._tmp.name)
         refs = _verify_node(repo)
@@ -1333,16 +1404,16 @@ class PureVerifySubstepTests(unittest.TestCase):
 
         class _C(_reviewer_fake()):  # type: ignore[misc]
             def finalize_child(self, child_arid, reply_text, agent_run_json):  # type: ignore[override]
-                base = self.repo_root / refs.source_dir()
-                observed["meta_exists_at_finalize"] = (base / "source_meta.json").exists()
+                base = self.repo_root / refs.review_ref
+                observed["meta_exists_at_finalize"] = (base / "review_meta.json").exists()
                 return super().finalize_child(child_arid, reply_text, agent_run_json)
 
         c = _reviewer_conductor(repo, [_envelope(_verdict("pass"))], cls=_C)
         oc = _run_verify(c, refs)
         self.assertEqual(oc.status, "pass")
-        # The window was closed BEFORE source_meta.json was authored.
+        # The window was closed BEFORE review_meta.json was authored.
         self.assertFalse(observed["meta_exists_at_finalize"])
-        self.assertTrue((c.repo_root / refs.source_dir() / "source_meta.json").exists())
+        self.assertTrue((c.repo_root / refs.review_ref / "review_meta.json").exists())
 
     def test_host_write_failure_after_finalize_recovers(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -1355,7 +1426,7 @@ class PureVerifySubstepTests(unittest.TestCase):
                 finalized["did"] = True
                 return super().finalize_child(child_arid, reply_text, agent_run_json)
 
-            def _write_verify_source_meta(self, refs, verdict, *, attempts):  # type: ignore[override]
+            def _write_source_review(self, refs, verdict, *, attempts):  # type: ignore[override]
                 raise OSError(28, "No space left on device")
 
         c = _reviewer_conductor(repo, [_envelope(_verdict("pass"))], cls=_C)
@@ -1387,12 +1458,9 @@ class PureVerifySubstepTests(unittest.TestCase):
 # ======================================================================================
 class PureVerifyRoutingTests(unittest.TestCase):
     def _outcomes(self, status: str) -> list:
-        # SUBSTEPS["generate"] == ("generate","gate","verify"); a verify failure is index 2.
-        oc_pass = wc.SubstepOutcome("a", "pass", [])
-        oc_last = wc.SubstepOutcome("v", status, [])
-        return [oc_pass, oc_pass, oc_last]
+        return [wc.SubstepOutcome("v", status, [])]
 
-    def test_schema_exhaustion_routes_cold_generate_restart(self) -> None:
+    def test_schema_exhaustion_routes_to_the_review_again(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _verify_node(repo)
@@ -1401,13 +1469,13 @@ class PureVerifyRoutingTests(unittest.TestCase):
                                   failure_category="verdict_schema_violation",
                                   failure_excerpt="issue_severity must be one of ...",
                                   attempts=3, per_attempt=[])
-            dec = c.classify_failure(refs, "generate", self._outcomes("fail"))
+            dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             self.assertEqual(dec.action, "retry")
-            self.assertEqual(dec.target_phase, "generate")
+            self.assertEqual(dec.target_phase, "source_review")
             self.assertEqual(dec.repair_strategy, "restart")
-            self.assertEqual(dec.reason, "generate_verdict_verdict_schema_violation")
+            self.assertEqual(dec.reason, "source_review_verdict_verdict_schema_violation")
 
-    def test_cut_read_exhaustion_routes_cold_generate_restart(self) -> None:
+    def test_cut_read_exhaustion_routes_to_the_review_again(self) -> None:
         """Issue #547: a codex reading lineage that read past the budget on every turn is
         routed as a schema exhaustion is, not to the severity gate's unclassified end."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -1417,26 +1485,42 @@ class PureVerifyRoutingTests(unittest.TestCase):
             c._write_verdict_meta(refs, result="fail", failure_category=wc.WORKSHOP_CUT_READ,
                                   failure_excerpt="`cat x` printed 600,000 bytes",
                                   attempts=3, per_attempt=[])
-            dec = c.classify_failure(refs, "generate", self._outcomes("fail"))
+            dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             self.assertEqual((dec.action, dec.target_phase, dec.repair_strategy, dec.reason),
-                             ("retry", "generate", "restart",
-                              "generate_verdict_workshop_cut_read"))
+                             ("retry", "source_review", "restart",
+                              "source_review_verdict_workshop_cut_read"))
 
     def test_valid_fail_verdict_falls_through_to_severity_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _verify_node(repo)
             c = _conductor(repo)
-            # A valid fail verdict wrote source_meta (minor) + a category-less verdict_meta.
-            c._write_verify_source_meta(refs, _verdict("fail", severity="minor",
+            # A valid fail verdict wrote review_meta (minor) + a category-less verdict_meta.
+            c._write_source_review(refs, _verdict("fail", severity="minor",
                                                        reason="flux sign"), attempts=1)
             c._write_verdict_meta(refs, result="pass", failure_category=None,
                                   failure_excerpt=None, attempts=1, per_attempt=[])
-            dec = c.classify_failure(refs, "generate", self._outcomes("fail"))
+            # The rejected source is not revoked (issue #816 W-4a): the review's own record
+            # carries the finding, which Generate's turn reads (`_repair_demand`).
+            source = json.loads((repo / refs.source_dir() / "source_meta.json").read_text())
+            self.assertNotEqual(source["verification_status"], "revoked")
+            review = json.loads((repo / refs.review_ref / "review_meta.json").read_text())
+            self.assertIn("flux sign", review["last_fail_reason"])
+            dec = c.classify_failure(refs, "source_review", self._outcomes("fail"))
             # Fell through to the verify-severity gate (NOT a verdict route).
-            self.assertFalse((dec.reason or "").startswith("generate_verdict_"))
+            self.assertFalse((dec.reason or "").startswith("source_review_verdict_"))
             self.assertEqual(dec.reason, "verify_minor")
-            self.assertEqual(dec.repair_strategy, "reuse")
+            self.assertEqual((dec.action, dec.target_phase, dec.repair_strategy),
+                             ("retry", "generate", "reuse"))
+
+    def test_a_failed_review_that_recorded_no_severity_escalates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            dec = _conductor(repo).classify_failure(refs, "source_review",
+                                                    self._outcomes("fail"))
+            self.assertEqual((dec.action, dec.reason),
+                             ("escalate", "source_review_fail_unclassified"))
 
 
 # ======================================================================================
@@ -1448,12 +1532,12 @@ class PureVerifyRoutingDriftTests(unittest.TestCase):
         # assigns, or a constant rename would silently mis-route. Pin the identity. (The pure
         # reply extractor's two categories, `leaf_contract.RESPONSE_*`, went with it in issue #534
         # PR-J4-b; the reviewer loop assigns the two below.)
-        self.assertIn(wc.GENERATE_VERDICT_SCHEMA_VIOLATION, wc.GENERATE_VERDICT_FAILURE_ROUTING)
-        self.assertEqual(wc.GENERATE_VERDICT_FAILURE_ROUTING[wc.WORKSHOP_CUT_READ],
-                         ("generate", "restart"))
+        self.assertIn(wc.SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION, wc.SOURCE_REVIEW_VERDICT_FAILURE_ROUTING)
+        self.assertEqual(wc.SOURCE_REVIEW_VERDICT_FAILURE_ROUTING[wc.WORKSHOP_CUT_READ],
+                         ("source_review", "restart"))
         # Not repairable and not routed: an unreadable rollout ends fail_closed by its rc.
-        self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.GENERATE_VERDICT_FAILURE_ROUTING)
-        self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.COMPILE_VERDICT_FAILURE_ROUTING)
+        self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.SOURCE_REVIEW_VERDICT_FAILURE_ROUTING)
+        self.assertNotIn(wc.WORKSHOP_ROLLOUT_UNREADABLE, wc.TEST_CONTRACT_VERDICT_FAILURE_ROUTING)
 
 
 class PureVerifyColdFallbackSurrogateTests(unittest.TestCase):
@@ -1503,7 +1587,7 @@ class PureVerifyColdFallbackSurrogateTests(unittest.TestCase):
                 oc = _run_verify(c, refs)  # must not raise
             self.assertEqual(oc.status, "fail")
             # verdict_meta persisted cleanly (excerpt normalized), and its write did not fail_close.
-            vmeta = json.loads((c.repo_root / refs.source_dir() / "verdict_meta.json").read_text())
+            vmeta = json.loads((c.repo_root / refs.review_ref / "verdict_meta.json").read_text())
             self.assertEqual(vmeta["failure_category"], "verdict_schema_violation")
             self.assertEqual(oc.leaf_returncode, 0)   # NOT a host-write fail_close
 
@@ -1519,7 +1603,7 @@ class PureVerifyLaunchRequestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             refs = _verify_node(Path(tmp))
             kwargs = dict(
-                step="generate", substep="verify", orchestration_id="o",
+                step="source_review", substep="verify", orchestration_id="o",
                 orchestration_agent_run_id="orch", child_agent_run_id="c",
                 agent_model="opus", workflow_mode="dev",
                 runner_host_authored=True,
@@ -1564,9 +1648,9 @@ class PureVerifyOutputContractTests(unittest.TestCase):
          "discards the artifact under review that every `minor` is about."),
     )
     _VERIFY_REQUESTS = (
-        {"step": "generate", "substep": "verify"},
-        {"step": "generate", "substep": "verify", "pure_shape": "harness"},
-        {"step": "compile", "substep": "verify"},
+        {"step": "source_review", "substep": "verify"},
+        {"step": "source_review", "substep": "verify", "pure_shape": "harness"},
+        {"step": "test_contract", "substep": "verify"},
     )
 
     def _lifted_verify_paragraphs(self) -> list[str]:
@@ -1594,10 +1678,17 @@ class PureVerifyOutputContractTests(unittest.TestCase):
                 self.assertIn("more than one document", text)
 
     def test_the_three_verify_output_contracts_are_one_text(self) -> None:
-        texts = self._lifted_verify_paragraphs()
-        self.assertTrue(texts[0])
-        self.assertEqual(texts[1], texts[0])
-        self.assertEqual(texts[2], texts[0])
+        """One text, but for what the default source reviewer adds (issue #816 W-3): the
+        `tested_findings` key and the four fields of a finding in the key list (the paragraph
+        on a finding's test follows the contract); the rest is the others' text."""
+        contract, harness, compile_ = self._lifted_verify_paragraphs()
+        self.assertTrue(compile_)
+        self.assertEqual(harness, compile_)
+        head = "`last_fail_reason` (a non-empty string when failing, JSON null when passing), "
+        tail = "Joint invariants:"
+        self.assertEqual(contract[:contract.index(head) + len(head)],
+                         compile_[:compile_.index(head) + len(head)])
+        self.assertEqual(contract[contract.index(tail):], compile_[compile_.index(tail):])
 
     def test_a_cold_verify_repair_carries_the_rule_and_a_warm_one_does_not(self) -> None:
         """The composed template is the source; the cold repair TURN is the delivery. A round-2 review
@@ -1635,12 +1726,12 @@ class PureVerifyOutputContractTests(unittest.TestCase):
 # Full pure generate phase through the real step_result validator (subagent review round 1)
 # ======================================================================================
 class PureStepResultValidationTests(unittest.TestCase):
-    """A passing generate phase whose two leaves were PURE must clear
+    """A passing generate phase whose leaf was PURE must clear
     `_validate_step_result_payload` — the records a pure leaf wrote before issue #534 PR-J4-b
     retired it are still read (a record reader keeps reading old rows).
 
-    The pure producer AND the pure verify reviewer both finalized with output_refs==[] (the
-    host authors model/checks/source_meta after the child windows close). Without the
+    The pure producer finalized with output_refs==[] (the host authors model/source_meta after
+    the child window closes). Without the
     host-rendered carve-out the per-step-result validator raises — `substep must publish
     non-empty output_refs` and `required_outputs must be satisfied by substep output_refs` — so
     such a node could never certify. This exercises the real validator end-to-end (the unit
@@ -1653,22 +1744,19 @@ class PureStepResultValidationTests(unittest.TestCase):
         oid = "o"
         orch = repo / "workspace" / "orchestrations" / oid
         (orch / "launches").mkdir(parents=True, exist_ok=True)
-        gen_arid, ver_arid = "gen-pure-1", "ver-pure-1"
-        # agent_runs.jsonl: both substeps pure, pass, empty output_refs.
+        gen_arid = "gen-pure-1"
+        # agent_runs.jsonl: the leaf pure, pass, empty output_refs.
         rows = [
             {"agent_run_id": gen_arid, "agent_role": "substep", "node_key": _NODE,
              "step": "generate", "substep": "generate", "status": "pass", "output_refs": []},
-            {"agent_run_id": ver_arid, "agent_role": "substep", "node_key": _NODE,
-             "step": "generate", "substep": "verify", "status": "pass", "output_refs": []},
         ]
         (orch / "agent_runs.jsonl").write_text(
             "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        for arid, substep in ((gen_arid, "generate"), (ver_arid, "verify")):
-            (orch / "launches" / f"{arid}.request.json").write_text(
-                json.dumps({"leaf_mode": "pure", "step": "generate", "substep": substep}),
-                encoding="utf-8")
+        (orch / "launches" / f"{gen_arid}.request.json").write_text(
+            json.dumps({"leaf_mode": "pure", "step": "generate", "substep": "generate"}),
+            encoding="utf-8")
         # Host-authored deliverables on disk (what the pure producer + verify write).
-        required = wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
+        required = wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS)
         for ref in required:
             p = repo / ref
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1682,7 +1770,7 @@ class PureStepResultValidationTests(unittest.TestCase):
                 p.write_text("module m\nend module\n", encoding="utf-8")
         payload = {
             "status": "pass", "validation_stage": "post_generate",
-            "substep_agent_run_ids": [gen_arid, ver_arid], "failed_substeps": [],
+            "substep_agent_run_ids": [gen_arid], "failed_substeps": [],
             "retry_decisions": None, "required_outputs": required,
         }
         return ort, repo, oid, refs, payload, required
@@ -1707,17 +1795,15 @@ class PureStepResultValidationTests(unittest.TestCase):
 
 
 class WorkshopStepResultValidationTests(PureStepResultValidationTests):
-    """The same phase with both leaves workshop leaves (issue #534; every leaf since PR-J4-b):
-    their terminal rows also carry output_refs == [], and the step-result validator vouches the
-    host-written deliverables by existence exactly as it did for the pure leaves'."""
+    """The same phase with a workshop leaf (issue #534; every leaf since PR-J4-b):
+    its terminal row also carries output_refs == [], and the step-result validator vouches the
+    host-written deliverables by existence exactly as it did for the pure leaf's."""
 
     def _setup(self, tmp: str):
         ort, repo, oid, refs, payload, required = super()._setup(tmp)
-        for arid, substep in (("gen-pure-1", "generate"), ("ver-pure-1", "verify")):
-            path = (repo / "workspace" / "orchestrations" / oid / "launches"
-                    / f"{arid}.request.json")
-            path.write_text(json.dumps({"leaf_mode": "workshop", "step": "generate",
-                                        "substep": substep}), encoding="utf-8")
+        path = repo / "workspace" / "orchestrations" / oid / "launches" / "gen-pure-1.request.json"
+        path.write_text(json.dumps({"leaf_mode": "workshop", "step": "generate",
+                                    "substep": "generate"}), encoding="utf-8")
         return ort, repo, oid, refs, payload, required
 
 
@@ -1875,7 +1961,7 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         `pure_context_assembly_failed` outcome."""
         cases = {
             "docs/workflow/RUNNER_OUTPUT_CONTRACT.md": "RUNNER_OUTPUT_CONTRACT.md",
-            "docs/workflow/phases/phase_02_generate.md": "phase_02_generate.md",
+            "docs/workflow/phases/phase_02_source_review.md": "phase_02_source_review.md",
             # The node artifacts raise too since issue #467 (they degraded to "" before).
             f"{self.refs.spec_path}/controlled_spec.md": "pure_controlled_spec_document_missing",
             f"{self.refs.spec_path}/tests.md": "pure_tests_document_missing",
@@ -1902,7 +1988,7 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         try:
             with self.assertRaises(ValueError) as caught:
                 self.c._build_leaf_harness_verify_context(self.refs)
-            self.assertIn("phase_02_generate.md has no '#### Severity of a finding'",
+            self.assertIn("phase_02_source_review.md has no '#### Severity of a finding'",
                           str(caught.exception))
         finally:
             phase_doc.write_text(body, encoding="utf-8")
@@ -1929,11 +2015,14 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         ctx = self.c._build_leaf_harness_verify_context(self.refs)
         self.assertIn("ir_document", ctx)
         self.assertIn("ir_document",
-                      wc_ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("generate", "verify", "harness")])
+                      wc_ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("source_review", "verify", "harness")])
         seeds = wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS
-        self.assertEqual(seeds[("generate", "verify", "harness")]["ir_document"], "spec.ir.yaml")
-        self.assertNotIn("spec.ir.yaml", seeds[("generate", "verify", "")].values())
-        self.assertNotIn("ir_document", wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("generate", "verify")])
+        self.assertEqual(seeds[("source_review", "verify", "harness")]["ir_document"], "spec.ir.yaml")
+        # The model reviewer is seeded a summary of the IR (issue #816 stage D), as what a test
+        # it attaches to a finding is added to.
+        self.assertEqual(seeds[("source_review", "verify", "")]["ir_document"],
+                         "test_contract_summary.yaml")
+        self.assertIn("ir_document", wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")])
 
     def test_a_missing_node_artifact_is_a_recorded_fail_closed_outcome(self) -> None:
         """Issue #467, driven through the production loop for this shape too: the bundle under
@@ -1951,20 +2040,20 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         """The harness shape's CONTEXT reaches the reviewer's request. Driven through
         `run_substep`, the one call site left since the `_run_pure_verify_substep` seam went in
         issue #534 PR-J4-b."""
-        oc = self.c.run_substep(self.refs, "generate", "verify")
+        oc = self.c.run_substep(self.refs, "source_review", "verify")
         self.assertEqual(oc.status, "pass", getattr(oc, "failure_excerpt", None))
         request = self._last_request()
         self.assertEqual(request["pure_shape"], "harness")
         self.assertEqual(
             sorted(request["pure_context"]),
             sorted(wc_ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[
-                ("generate", "verify", "harness")]))
+                ("source_review", "verify", "harness")]))
         # ...and the runner-output contract really is carried, which the m3c reviewer's is not.
         self.assertIn("runner_output_contract_document", request["pure_context"])
 
     def test_run_substep_dispatches_the_reviewer_with_the_shape(self) -> None:
         """`run_substep`'s reviewer dispatch resolves the shape itself."""
-        oc = self.c.run_substep(self.refs, "generate", "verify")
+        oc = self.c.run_substep(self.refs, "source_review", "verify")
         self.assertEqual(oc.status, "pass", getattr(oc, "failure_excerpt", None))
         self.assertEqual(self._last_request()["pure_shape"], "harness")
 
@@ -2001,7 +2090,7 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         self.assertNotIn("per single case execution", perf_doc)
         self.assertIn("RUNNER_OUTPUT_CONTRACT.md` §2", perf_doc)
         for name in ("workshop_generate_generate_harness.txt",
-                     "workshop_generate_verify_harness.txt"):
+                     "workshop_source_review_verify_harness.txt"):
             with self.subTest(template=name):
                 text = (real_root / "tools" / "prompt_templates" / name).read_text(
                     encoding="utf-8")
@@ -2020,14 +2109,545 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
             repo = Path(tmp)
             refs = _verify_node(repo)
             c = _reviewer_conductor(repo, [_envelope(_verdict("pass"))])
-            c.run_substep(refs, "generate", "verify")
+            c.run_substep(refs, "source_review", "verify")
             request = [cap["--request-json"] for sub, cap in c.calls
                        if sub == "record-launch"][-1]
         self.assertNotIn("pure_shape", request)
         self.assertEqual(sorted(request["pure_context"]),
-                         sorted(wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("generate", "verify")]))
+                         sorted(wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")]))
         self.assertNotIn("runner_output_contract_document", request["pure_context"])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestedFindingContractTests(unittest.TestCase):
+    """The default source reviewer's `tested_findings` (issue #816 W-3, decisions 1 and 2), the
+    test reviewer's `decisions.json` (decision 5), and the host's merge of an admitted test."""
+
+    _FINDING: ClassVar[dict] = {"summary": "s", "clause": "§3", "input_condition": "f != 0",
+                "affected_output": "S", "predicted_observation": "S_3 = +f hu",
+                "test": {"test": {"test_id": "review_t_pass"},
+                         "predicates": [{"test_id": "review_t_pass"}]}}
+
+    def _verdict(self, **extra: object) -> dict:
+        return {"verification_status": "pass", "issue_severity": "none",
+                "last_fail_reason": None, "findings": [], **extra}
+
+    def test_a_pass_may_carry_tested_findings_and_a_plain_verdict_is_unchanged(self) -> None:
+        from tools.leaf_contract import (
+            source_review_verdict_violations,
+            verify_verdict_violations,
+        )
+        self.assertEqual(source_review_verdict_violations(self._verdict()),
+                         verify_verdict_violations(self._verdict()))
+        self.assertEqual(source_review_verdict_violations(
+            self._verdict(tested_findings=[self._FINDING])), [])
+        # The judging reviewers' own contract still refuses the key.
+        self.assertTrue(verify_verdict_violations(self._verdict(tested_findings=[])))
+
+    def test_an_open_finding_s_identity_fields_are_strings(self) -> None:
+        """Review round 2: the host matches findings across revision turns on these three; a
+        list there raised in `_carry_forward` (`conductor_error`) instead of going back to the
+        reviewer as a schema repair."""
+        from tools.leaf_contract import source_review_verdict_violations
+        for key in ("clause", "input_condition", "affected_output"):
+            with self.subTest(key=key):
+                bad = {"summary": "s", key: ["f != 0"]}
+                self.assertEqual(source_review_verdict_violations(self._verdict(
+                    verification_status="fail", issue_severity="minor",
+                    last_fail_reason="r", findings=[bad])),
+                    [f"findings[0].{key} must be a string"])
+                # Null is absent (review round 4), as for `predicted_observation`.
+                self.assertEqual(source_review_verdict_violations(self._verdict(
+                    verification_status="fail", issue_severity="minor",
+                    last_fail_reason="r", findings=[{"summary": "s", key: None}])), [])
+
+    def test_a_tested_finding_names_its_four_fields_and_a_closed_test(self) -> None:
+        from tools.leaf_contract import FINDING_FIELDS, source_review_verdict_violations
+        for key in ("summary", *FINDING_FIELDS):
+            with self.subTest(key=key):
+                bad = {**self._FINDING, key: " "}
+                self.assertEqual(source_review_verdict_violations(
+                    self._verdict(tested_findings=[bad])),
+                    [f"tested_findings[0].{key} must be a non-empty string"])
+        for test, message in (
+                ({**self._FINDING["test"], "extra": 1}, "unknown key 'extra'"),
+                ({"test": {}, "predicates": []}, "predicates must be a non-empty array"),
+                ({**self._FINDING["test"], "case": []}, "test.case must be an object"),
+                ({"predicates": [{}]}, "test.test must be an object")):
+            with self.subTest(message=message):
+                (found,) = source_review_verdict_violations(
+                    self._verdict(tested_findings=[{**self._FINDING, "test": test}]))
+                self.assertIn(message, found)
+
+    def test_the_decisions_document_decides_every_proposal_once(self) -> None:
+        from tools.leaf_contract import confirm_decisions_violations as check
+        ok = {"finding": 1, "decision": "accept", "reason": "r"}
+        self.assertEqual(check({"decisions": [ok, {**ok, "finding": 2}]}, [1, 2]), [])
+        self.assertEqual(check({"decisions": [ok]}, [1, 2]),
+                         ["no decision for proposed test(s) [2]"])
+        self.assertEqual(check({"decisions": [ok, ok]}, [1]),
+                         ["more than one decision for proposed test(s) [1]"])
+        self.assertTrue(check({"decisions": [{**ok, "decision": "maybe"}]}, [1]))
+        self.assertTrue(check({"decisions": [{**ok, "reason": ""}]}, [1]))
+        self.assertTrue(check({"decisions": [{**ok, "finding": True}]}, [1]))
+        self.assertTrue(check({"decisions": [ok], "note": "x"}, [1]))
+        # Review round 2: a decision on a number the reviewer was not shown is a schema
+        # violation, repaired by the reviewer; without the clause `_confirm_review_tests` would
+        # look the number up and raise (`fail_closed`).
+        self.assertEqual(check({"decisions": [ok, {**ok, "finding": 2}, {**ok, "finding": 3}]},
+                               [1, 2]),
+                         ["decisions[2].finding must be one of [1, 2]"])
+
+    def test_a_failing_review_folds_its_tested_findings_into_the_repair_text(self) -> None:
+        from tools.leaf_contract import verify_repair_text
+        verdict = {"verification_status": "fail", "issue_severity": "minor",
+                   "last_fail_reason": "why", "findings": [{"summary": "open"}],
+                   "tested_findings": [self._FINDING]}
+        self.assertEqual(verify_repair_text(verdict), "why\n1. open\n2. s")
+
+    def test_the_host_sets_origin_and_clause_on_an_admitted_test(self) -> None:
+        base = {"case": {"test_case_set": [{"case_id": "c0"}]},
+                "io_contract": {"tests": [{"test_id": "t0"}], "predicates": [{"test_id": "t0"}]}}
+        finding = {**self._FINDING, "test": {
+            "case": {"case_id": "review_c"},
+            "test": {"test_id": "review_t_pass", "origin": "derived", "clause": "other"},
+            "predicates": [{"test_id": "review_t_pass"}]}}
+        merged = wc.Conductor._contract_with_review_tests(base, [finding])
+        self.assertEqual(merged["io_contract"]["tests"][-1],
+                         {"test_id": "review_t_pass", "origin": "review", "clause": "§3"})
+        self.assertEqual([c["case_id"] for c in merged["case"]["test_case_set"]],
+                         ["c0", "review_c"])
+        self.assertEqual(len(base["io_contract"]["tests"]), 1)
+
+    def test_one_new_case_two_findings_carry_is_added_once(self) -> None:
+        case = {"case_id": "review_c", "inputs": {"n": 1}}
+        tested = [{**self._FINDING, "test": {"case": case, "test": {"test_id": f"review_{n}"},
+                                             "predicates": [{"test_id": f"review_{n}"}]}}
+                  for n in ("a", "b")]
+        merged = wc.Conductor._contract_with_review_tests({}, tested)
+        self.assertEqual(merged["case"]["test_case_set"], [case])
+        other = {**tested[1], "test": {**tested[1]["test"],
+                                       "case": {"case_id": "review_c", "inputs": {"n": 2}}}}
+        merged = wc.Conductor._contract_with_review_tests({}, [tested[0], other])
+        self.assertEqual(len(merged["case"]["test_case_set"]), 2)
+
+    def test_a_test_the_contract_already_holds_is_added_once(self) -> None:
+        """Review round 2 (U1): a review over a contract an earlier review revised proposes the
+        admitted test again, and one test may show two findings; neither is added twice."""
+        base = {"case": {"test_case_set": [{"case_id": "c0"}]},
+                "io_contract": {"tests": [{"test_id": "t0"}],
+                                "predicates": [{"test_id": "t0"}]}}
+        once = wc.Conductor._contract_with_review_tests(base, [self._FINDING])
+        proposal = self._FINDING["test"]
+        self.assertTrue(wc.Conductor._review_test_in(once, proposal))
+        self.assertFalse(wc.Conductor._review_test_in(base, proposal))
+        # The same test attached to another finding is not added twice; whether it shows that
+        # finding is the test reviewer's to decide (review round 3): the admission's key holds
+        # the finding, so it is put to the test reviewer again.
+        again = {**self._FINDING, "clause": "§4", "predicted_observation": "S_3 = 0"}
+        self.assertEqual(wc.Conductor._contract_with_review_tests(once, [again]), once)
+        self.assertEqual(
+            wc.Conductor._contract_with_review_tests(base, [self._FINDING, again]), once)
+        for key in ("clause", "input_condition", "affected_output", "predicted_observation"):
+            with self.subTest(admission_key=key):
+                self.assertNotEqual(wc.Conductor._review_test_key({**self._FINDING, key: "x"}),
+                                    wc.Conductor._review_test_key(self._FINDING))
+        # A changed predicate, an extra one, or a test of tests.md under the id is not it.
+        for label, contract in (
+                ("predicate", {**once, "io_contract": {**once["io_contract"], "predicates": [
+                    {"test_id": "t0"}, {"test_id": "review_t_pass", "value": 2}]}}),
+                ("extra predicate", {**once, "io_contract": {**once["io_contract"], "predicates": [
+                    *once["io_contract"]["predicates"], {"test_id": "review_t_pass", "x": 1}]}}),
+                ("origin", {**once, "io_contract": {**once["io_contract"], "tests": [
+                    {"test_id": "t0"}, {"test_id": "review_t_pass"}]}}),
+                # Review round 3: the same id and predicates over another test entry.
+                ("entry", {**once, "io_contract": {**once["io_contract"], "tests": [
+                    {"test_id": "t0"}, {"test_id": "review_t_pass", "origin": "review",
+                                        "clause": "§3", "expected_outcome": "xfail"}]}})):
+            with self.subTest(label):
+                self.assertFalse(wc.Conductor._review_test_in(contract, proposal))
+        with_case = {**proposal, "case": {"case_id": "review_c"}}
+        self.assertFalse(wc.Conductor._review_test_in(once, with_case))
+
+    def test_a_rebase_drops_a_held_test_and_renames_a_clashing_one(self) -> None:
+        """Issue #816 W-5b (Q5): the tests a review admitted over a base are added to a
+        revision another run published over that base. One the revision holds is dropped; one
+        whose test id the revision holds with another body takes `_r2` (`_r3` when `_r2` is
+        taken), on its entry and predicates, and so does its case when the revision holds
+        another case under its id, on the case and every `target_cases`; findings that share
+        one test share its new ids; an identical case is shared, not renamed."""
+        def proposal(test_id: str, case_inputs: int, value: int) -> dict:
+            return {"case": {"case_id": "review_c", "inputs": {"n": case_inputs}},
+                    "test": {"test_id": test_id, "target_cases": ["review_c"]},
+                    "predicates": [{"test_id": test_id, "target_cases": ["review_c"],
+                                    "value": value}]}
+        held = {**self._FINDING, "test": proposal("review_t", 1, 1)}
+        revision = wc.Conductor._contract_with_review_tests({}, [held])
+        revision["io_contract"]["tests"].append({"test_id": "review_t_r2"})
+        admission = {"confirm_agent_run_id": "x"}
+        own = {**self._FINDING, "test": proposal("review_t", 2, 2)}
+        second = {**own, "clause": "§4"}
+        # One run never carries two bodies under one case id, so the held test is its own call.
+        self.assertEqual(wc.Conductor._rebase_review_tests(revision, [(held, admission)]), [])
+        rebased = wc.Conductor._rebase_review_tests(
+            revision, [(own, admission), (second, admission)])
+        self.assertEqual(len(rebased), 2)
+        (first, f1), (other, _) = rebased
+        self.assertIs(f1, admission)
+        self.assertEqual(first["clause"], "§3")
+        self.assertEqual(other["clause"], "§4")
+        self.assertEqual(first["test"], other["test"])
+        test = first["test"]
+        self.assertEqual(test["test"], {"test_id": "review_t_r3",
+                                        "target_cases": ["review_c_r2"]})
+        self.assertEqual(test["predicates"], [{"test_id": "review_t_r3",
+                                               "target_cases": ["review_c_r2"], "value": 2}])
+        self.assertEqual(test["case"], {"case_id": "review_c_r2", "inputs": {"n": 2}})
+        self.assertEqual(own["test"]["test"]["test_id"], "review_t")
+        # The same case body under the id is shared; only the test is renamed.
+        same_case = {**self._FINDING, "test": proposal("review_t", 1, 3)}
+        ((shared, _),) = wc.Conductor._rebase_review_tests(revision, [(same_case, admission)])
+        self.assertEqual((shared["test"]["test"]["test_id"], shared["test"]["case"]["case_id"]),
+                         ("review_t_r3", "review_c"))
+        merged = wc.Conductor._contract_with_review_tests(revision, [f for f, _ in rebased])
+        self.assertEqual([t["test_id"] for t in merged["io_contract"]["tests"]],
+                         ["review_t", "review_t_r2", "review_t_r3"])
+        self.assertEqual([c["case_id"] for c in merged["case"]["test_case_set"]],
+                         ["review_c", "review_c_r2"])
+
+    def test_a_rebased_case_is_renamed_once_for_every_test_that_reads_it(self) -> None:
+        """Round 1 T4: the case renamed on a rebase is one decision for the call. Two tests
+        carrying the same new case share one renamed case (not `_r2` and `_r3`), and a sibling
+        test that targets the case without carrying it follows the rename instead of reading
+        the other run's case."""
+        other = {"case_id": "review_c", "inputs": {"n": 1}}
+        revision = wc.Conductor._contract_with_review_tests({}, [{**self._FINDING, "test": {
+            "case": other, "test": {"test_id": "review_o", "target_cases": ["review_c"]},
+            "predicates": [{"test_id": "review_o", "target_cases": ["review_c"]}]}}])
+        own_case = {"case_id": "review_c", "inputs": {"n": 2}}
+
+        def finding(test_id: str, *, carries: bool) -> dict:
+            return {**self._FINDING, "clause": test_id, "test": {
+                **({"case": own_case} if carries else {}),
+                "test": {"test_id": test_id, "target_cases": ["review_c"]},
+                "predicates": [{"test_id": test_id, "target_cases": ["review_c"]}]}}
+        admission = {"confirm_agent_run_id": "x"}
+        rebased = wc.Conductor._rebase_review_tests(revision, [
+            (finding("review_a", carries=True), admission),
+            (finding("review_b", carries=True), admission),
+            (finding("review_s", carries=False), admission)])
+        for added, _ in rebased:
+            with self.subTest(added["clause"]):
+                test = added["test"]
+                self.assertEqual(test["test"]["target_cases"], ["review_c_r2"])
+                self.assertEqual([p["target_cases"] for p in test["predicates"]],
+                                 [["review_c_r2"]])
+                if "case" in test:
+                    self.assertEqual(test["case"], {**own_case, "case_id": "review_c_r2"})
+        merged = wc.Conductor._contract_with_review_tests(revision, [f for f, _ in rebased])
+        self.assertEqual([c["case_id"] for c in merged["case"]["test_case_set"]],
+                         ["review_c", "review_c_r2"])
+
+    def test_a_held_test_reading_a_renamed_case_is_kept(self) -> None:
+        """Round 2 U2: the revision holds `review_b` over its own `review_c`; this run admitted
+        the same `review_b` entry (no case of its own) over ITS `review_c`, which another test
+        carries with other inputs. The case is renamed first, so `review_b` reads
+        `review_c_r2`, is no longer the revision's test, and is kept under `review_b_r2`
+        rather than dropped onto the revision's inputs."""
+        def finding(test_id: str, inputs: int | None) -> dict:
+            return {**self._FINDING, "clause": test_id, "test": {
+                **({"case": {"case_id": "review_c", "inputs": {"n": inputs}}}
+                   if inputs is not None else {}),
+                "test": {"test_id": test_id, "target_cases": ["review_c"]},
+                "predicates": [{"test_id": test_id, "target_cases": ["review_c"]}]}}
+        revision = wc.Conductor._contract_with_review_tests({}, [finding("review_b", 1)])
+        admission = {"confirm_agent_run_id": "x"}
+        rebased = wc.Conductor._rebase_review_tests(revision, [
+            (finding("review_a", 2), admission), (finding("review_b", None), admission)])
+        self.assertEqual([(f["test"]["test"]["test_id"], f["test"]["test"]["target_cases"])
+                          for f, _ in rebased],
+                         [("review_a", ["review_c_r2"]), ("review_b_r2", ["review_c_r2"])])
+
+    def test_a_rebased_case_is_renamed_in_every_reference(self) -> None:
+        """Round 2 U3: a renamed case is renamed wherever the contract names it — a
+        predicate's `case:`, the keys of a `value.per_case` map, an `at('<case>')` in `expr`
+        and in `bind`, and a carried continuation case's `restart.from` (the IR schema's shape)
+        — and nowhere else: `at('review_cx')` names another case."""
+        revision = wc.Conductor._contract_with_review_tests({}, [{**self._FINDING, "test": {
+            "case": {"case_id": "review_c", "inputs": {"n": 1}},
+            "test": {"test_id": "review_o", "target_cases": ["review_c"]},
+            "predicates": [{"test_id": "review_o", "target_cases": ["review_c"]}]}}])
+        cases = ["review_c", "review_d"]
+        own = {**self._FINDING, "test": {
+            "case": {"case_id": "review_c", "inputs": {"n": 2}},
+            "test": {"test_id": "review_t", "target_cases": cases},
+            "predicates": [
+                {"test_id": "review_t", "target_cases": cases, "case": "review_d",
+                 "expr": "final.h - at('review_c').final.h + at(\"review_cx\").final.h"},
+                {"test_id": "review_t", "target_cases": cases, "per_case": True,
+                 "bind": {"a": "at( 'review_c' ).final.h"}, "expr": "a",
+                 "value": {"per_case": {"review_c": 1, "review_d": 2}}},
+                # round 3 V2: a `case:` that names the renamed case
+                {"test_id": "review_t", "target_cases": cases, "case": "review_c",
+                 "expr": "final.h"}]}}
+        carried_d = {**self._FINDING, "clause": "d", "test": {
+            "case": {"case_id": "review_d", "restart": {"from": "review_c", "step": 3}},
+            "test": {"test_id": "review_t", "target_cases": cases},
+            "predicates": own["test"]["predicates"]}}
+        ((first, _), (second, _)) = wc.Conductor._rebase_review_tests(
+            revision, [(own, {}), (carried_d, {})])
+        renamed = ["review_c_r2", "review_d"]
+        self.assertEqual(first["test"]["test"]["target_cases"], renamed)
+        self.assertEqual(first["test"]["predicates"], [
+            {"test_id": "review_t", "target_cases": renamed, "case": "review_d",
+             "expr": "final.h - at('review_c_r2').final.h + at(\"review_cx\").final.h"},
+            {"test_id": "review_t", "target_cases": renamed, "per_case": True,
+             "bind": {"a": "at( 'review_c_r2' ).final.h"}, "expr": "a",
+             "value": {"per_case": {"review_c_r2": 1, "review_d": 2}}},
+            {"test_id": "review_t", "target_cases": renamed, "case": "review_c_r2",
+             "expr": "final.h"}])
+        self.assertEqual(second["test"]["case"],
+                         {"case_id": "review_d", "restart": {"from": "review_c_r2", "step": 3}})
+
+    def test_a_rebased_case_skips_an_id_this_run_adds(self) -> None:
+        """Round 2 U4: the new id of a clashing case skips the ids this run's own additions
+        carry: `review_c` clashes and this run also adds a distinct `review_c_r2`, so the
+        clashing case takes `review_c_r3`."""
+        revision = wc.Conductor._contract_with_review_tests({}, [{**self._FINDING, "test": {
+            "case": {"case_id": "review_c", "inputs": {"n": 1}},
+            "test": {"test_id": "review_o", "target_cases": ["review_c"]},
+            "predicates": [{"test_id": "review_o", "target_cases": ["review_c"]}]}}])
+
+        def finding(test_id: str, case_id: str, n: int) -> dict:
+            return {**self._FINDING, "clause": test_id, "test": {
+                "case": {"case_id": case_id, "inputs": {"n": n}},
+                "test": {"test_id": test_id, "target_cases": [case_id]},
+                "predicates": [{"test_id": test_id, "target_cases": [case_id]}]}}
+        rebased = wc.Conductor._rebase_review_tests(revision, [
+            (finding("review_a", "review_c", 2), {}), (finding("review_b", "review_c_r2", 3), {})])
+        self.assertEqual([f["test"]["case"]["case_id"] for f, _ in rebased],
+                         ["review_c_r3", "review_c_r2"])
+        # The same for a test id (round 3 V3): `review_o` clashes and this run also adds its
+        # own `review_o_r2`, so the clashing test takes `review_o_r3`.
+        rebased = wc.Conductor._rebase_review_tests(revision, [
+            (finding("review_o", "review_e", 4), {}), (finding("review_o_r2", "review_f", 5), {})])
+        self.assertEqual([f["test"]["test"]["test_id"] for f, _ in rebased],
+                         ["review_o_r3", "review_o_r2"])
+
+    def test_a_proposal_adds_its_own_test_and_nothing_else(self) -> None:
+        """Review round 2 (U6): static judges the merged contract and cannot tell a proposal's
+        predicate from the base's, so the verdict's schema scopes each proposal to its own
+        test: its predicates name its test_id, and a case it adds is a `review_` case its test
+        targets."""
+        from tools.leaf_contract import source_review_verdict_violations
+        own = {"test_id": "review_t", "target_cases": ["review_c"]}
+        for label, test, message in (
+                ("own", {"test": own, "predicates": [{"test_id": "review_t"}],
+                         "case": {"case_id": "review_c"}}, None),
+                ("a predicate on a test of tests.md",
+                 {"test": own, "predicates": [{"test_id": "review_t"}, {"test_id": "t1"}]},
+                 ("tested_findings[0].test.predicates[1].test_id must be the proposal's own "
+                  "test_id 'review_t'")),
+                ("a case the test does not target",
+                 {"test": own, "predicates": [{"test_id": "review_t"}],
+                  "case": {"case_id": "review_z"}},
+                 ("tested_findings[0].test.case: a new case's case_id starts with `review_` "
+                  "and is one of the proposal's own target_cases")),
+                ("a case outside the prefix",
+                 {"test": {**own, "target_cases": ["zz"]},
+                  "predicates": [{"test_id": "review_t"}], "case": {"case_id": "zz"}},
+                 "tested_findings[0].test.case: a new case's case_id starts with `review_`")):
+            with self.subTest(label):
+                found = source_review_verdict_violations(
+                    self._verdict(tested_findings=[{**self._FINDING, "test": test}]))
+                if message is None:
+                    self.assertEqual(found, [])
+                else:
+                    self.assertEqual(len(found), 1, found)
+                    self.assertTrue(found[0].startswith(message), found)
+
+    def test_tests_still_refused_reopen_their_findings_as_a_minor_failure(self) -> None:
+        verdict = self._verdict(tested_findings=[self._FINDING])
+        opened = wc.Conductor._open_tested_findings(
+            verdict, "The test reviewer ... refused these tests:\n- t1: abs reads magnitude\n"
+                     "- t2: another reason")
+        self.assertEqual((opened["verification_status"], opened["issue_severity"]),
+                         ("fail", "minor"))
+        self.assertNotIn("test", opened["findings"][0])
+        # Every reason reaches the generator, and the reviewer-facing header does not.
+        self.assertIn("- t1: abs reads magnitude\n- t2: another reason", opened["last_fail_reason"])
+        self.assertNotIn("refused these tests", opened["last_fail_reason"])
+        from tools.leaf_contract import source_review_verdict_violations
+        self.assertEqual(source_review_verdict_violations(opened), [])
+
+    def test_the_generator_reads_a_refusal_by_its_own_finding_number(self) -> None:
+        """Review round 4: a refusal names the reviewer's `tested_findings[i]`; the generator
+        reads the findings numbered, the tested ones after the open ones."""
+        verdict = self._verdict(verification_status="fail", issue_severity="minor",
+                                last_fail_reason="r", findings=[{"summary": "open"}],
+                                tested_findings=[self._FINDING, self._FINDING])
+        opened = wc.Conductor._open_tested_findings(
+            verdict, "The test reviewer ... refused these tests:\n"
+                     "- tested_findings[1] (test 'review_t_pass'): abs reads magnitude")
+        self.assertIn("- the test for finding 3 ('review_t_pass') was not admitted: abs reads "
+                      "magnitude", opened["last_fail_reason"])
+        self.assertNotIn("tested_findings", opened["last_fail_reason"])
+
+
+class ContractRevisionPublicationTests(unittest.TestCase):
+    """`_publish_contract_revision` (issue #816 W-3, decision 9): a base that is no longer the
+    contract `TestContract` selects is not revised. Without the check, a review written against
+    an older contract would publish over the newer one under the same key and be selected."""
+
+    def test_a_superseded_base_is_not_revised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            conductor = _conductor(repo)
+            before = sorted((repo / "workspace" / "ir").rglob("ir_meta.json"))
+            with mock.patch.object(conductor, "check_phase_certified",
+                                   return_value={"certified": True, "ir_id": "newer_001"}), \
+                    self.assertRaisesRegex(wc.ContractRevisionSuperseded, "newer_001"):
+                conductor._publish_contract_revision(refs, {}, {"tested_findings": []}, [])
+            self.assertEqual(sorted((repo / "workspace" / "ir").rglob("ir_meta.json")), before)
+
+    def test_a_revision_records_only_the_tests_it_adds(self) -> None:
+        """Review round 4: a verdict with a test the contract already holds and a new one
+        publishes a revision whose `review_tests[]` lists the new test alone."""
+        finding = TestedFindingContractTests._FINDING
+        held = {**finding, "test": {**finding["test"], "test": {"test_id": "review_held"}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            conductor = _conductor(repo)
+            contract = yaml.safe_load((repo / refs.ir_ref / "spec.ir.yaml").read_text(
+                encoding="utf-8"))
+            base_meta = repo / refs.ir_ref / "ir_meta.json"
+            base_meta.write_text(json.dumps({
+                "derivation_key": "k", "derivation_inputs": {},
+                "derivation_transformation": {}}), encoding="utf-8")
+            with mock.patch.object(conductor, "check_phase_certified",
+                                   return_value={"certified": True, "ir_id": refs.ir_id}), \
+                    mock.patch("tools.orchestration_runtime._stamp_certification"):
+                ir_id = conductor._publish_contract_revision(
+                    refs, contract, {"tested_findings": [held, finding]},
+                    [{"confirm_agent_run_id": "a", "in_contract": refs.ir_id},
+                     {"confirm_agent_run_id": "b"}])
+            meta = json.loads(next((repo / "workspace" / "ir").rglob(
+                f"{ir_id}/ir_meta.json")).read_text(encoding="utf-8"))
+        self.assertEqual([t["test_id"] for t in meta["review_tests"]], ["review_t_pass"])
+        self.assertEqual(meta["review_tests"][0]["confirm_agent_run_id"], "b")
+
+    def test_a_held_test_s_admission_is_marked_held(self) -> None:
+        """Review round 4: `_confirm_review_tests` marks the admission of a test the contract
+        already holds `in_contract`, which is what keeps it out of the revision's record."""
+        finding = TestedFindingContractTests._FINDING
+        new = {**finding, "test": {**finding["test"], "test": {"test_id": "review_new"},
+                                   "predicates": [{"test_id": "review_new"}]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            conductor = _conductor(repo)
+            path = repo / refs.ir_ref / "spec.ir.yaml"
+            base = yaml.safe_load(path.read_text(encoding="utf-8"))
+            path.write_text(yaml.safe_dump(
+                wc.Conductor._contract_with_review_tests(base, [finding])), encoding="utf-8")
+
+            def confirm_spec(_refs, proposals, holder, _submission):  # type: ignore[no-untyped-def]
+                holder["decisions"] = [{"finding": p["finding"], "decision": "accept",
+                                        "reason": "r"} for p in proposals]
+
+            with mock.patch.object(conductor, "_confirm_spec", confirm_spec), \
+                    mock.patch.object(conductor, "_run_leaf_reviewer_substep",
+                                      return_value=wc.SubstepOutcome("c", "pass", [])), \
+                    mock.patch("tools.validate_pipeline_semantics."
+                               "validate_test_contract_ir_dir", return_value=[]):
+                gate = conductor._confirm_review_tests(
+                    refs, {"tested_findings": [finding, new]}, (), {}, 1)
+        self.assertEqual([a.get("in_contract") for a in gate.admissions], [refs.ir_id, None])
+
+    def test_publication_waits_for_the_node_s_compile_claim(self) -> None:
+        """Review round 2: the claim a driver holds while it derives the node's TestContract,
+        so no revision is stamped under the same key while another run derives one."""
+        import contextlib
+
+        import tools.run_workflow as rw
+        taken: list[tuple[str, str, object]] = []
+
+        @contextlib.contextmanager
+        def claim(_root, kind, key, **kw):
+            taken.append((kind, key, kw.get("blocking")))
+            yield True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            conductor = _conductor(repo)
+            with mock.patch.object(rw, "_exclusive_claim", claim), \
+                    mock.patch.object(conductor, "check_phase_certified",
+                                      return_value={"certified": True, "ir_id": "newer_001"}), \
+                    self.assertRaises(wc.ContractRevisionSuperseded):
+                conductor._publish_contract_revision(refs, {}, {"tested_findings": []}, [])
+        # Blocking: a publication waits for a driver deriving the node's TestContract rather
+        # than being refused (review round 4).
+        self.assertEqual(taken, [("compile", refs.node_key, True)])
+
+
+class VerifyVerdictSummaryTests(unittest.TestCase):
+    """Review round 4: a `pass` whose findings carry tests is not the review's outcome yet, and
+    the verify row's summary says so."""
+
+    def test_a_pass_with_tested_findings_names_what_is_pending(self) -> None:
+        summary = wc.Conductor._verify_verdict_summary(None, "verify")  # type: ignore[arg-type]
+        doc = {"verification_status": "pass", "issue_severity": "none",
+               "tested_findings": [{}, {}]}
+        self.assertTrue(summary(doc, 1).endswith(
+            "; 2 tested finding(s) go to the test reviewer, and the review's outcome is "
+            "review_meta.json's"))
+        self.assertNotIn("test reviewer", summary({**doc, "tested_findings": []}, 1))
+
+
+class CarryForwardTests(unittest.TestCase):
+    """`_carry_forward` (issue #816 W-3, review round 1): a finding of the earlier submission
+    that the revision turn's verdict drops stands as an open finding."""
+
+    _F = TestedFindingContractTests._FINDING
+
+    def test_a_revised_test_keeps_its_finding_and_a_dropped_one_reopens(self) -> None:
+        revised = {**self._F, "predicted_observation": "S_3 = +f hu at every cell",
+                   "test": {"test": {"test_id": "review_t2_pass"},
+                            "predicates": [{"test_id": "review_t2_pass"}]}}
+        verdict = {"verification_status": "pass", "issue_severity": "none",
+                   "last_fail_reason": None, "findings": [], "tested_findings": [revised]}
+        self.assertIs(wc.Conductor._carry_forward(verdict, [self._F]), verdict)
+        bare = {**verdict, "tested_findings": []}
+        out = wc.Conductor._carry_forward(bare, [self._F])
+        self.assertEqual((out["verification_status"], out["issue_severity"]), ("fail", "minor"))
+        self.assertEqual([f["clause"] for f in out["findings"]], ["§3"])
+        self.assertNotIn("test", out["findings"][0])
+        from tools.leaf_contract import source_review_verdict_violations
+        self.assertEqual(source_review_verdict_violations(out), [])
+
+    def test_each_of_the_three_fields_names_the_finding(self) -> None:
+        """Review round 2: a revision that changes the clause, the input condition or the
+        affected output carries another finding, and the earlier one reopens."""
+        verdict = {"verification_status": "pass", "issue_severity": "none",
+                   "last_fail_reason": None, "findings": [], "tested_findings": []}
+        for field_name in ("clause", "input_condition", "affected_output"):
+            with self.subTest(field_name):
+                moved = {**self._F, field_name: f"another {field_name}"}
+                out = wc.Conductor._carry_forward({**verdict, "findings": [moved]}, [self._F])
+                bare = {k: v for k, v in self._F.items() if k != "test"}
+                self.assertEqual(out["findings"], [moved, bare])
+
+    def test_two_earlier_findings_of_one_identity_are_two(self) -> None:
+        """Review round 2: the match is one-to-one; a revision that carries one of two findings
+        of one identity drops the other."""
+        verdict = {"verification_status": "pass", "issue_severity": "none",
+                   "last_fail_reason": None, "findings": [self._F], "tested_findings": []}
+        out = wc.Conductor._carry_forward(verdict, [self._F, self._F])
+        self.assertEqual(len(out["findings"]), 2)
+        self.assertIs(wc.Conductor._carry_forward(verdict, [self._F]), verdict)

@@ -7,9 +7,11 @@ Usage:
         --llm-config <path> [--mutate <json>] [--repeat N] [--label <text>] [--check]
 
 The instrument of the judge A/B (parts 2 and 3 of the plan on issue #534). It reads
-`launches/<agent_run_id>.request.json` of a recorded `compile.verify` or `generate.verify`
-launch (a recorded `validate.judge` launch is refused `judge_replay_pair_not_admitted` since
-issue #724 PR-2 deleted that substep) and reuses ONLY its `pure_context`, its `pure_shape`, the node refs it
+`launches/<agent_run_id>.request.json` of a recorded `test_contract.verify` or
+`source_review.verify` launch (a recorded `validate.judge` launch is refused
+`judge_replay_pair_not_admitted` since issue #724 PR-2 deleted that substep, and a recorded
+`generate.verify` launch since issue #816 made the review its own phase) and reuses ONLY its
+`pure_context`, its `pure_shape`, the node refs it
 names, its `runner_host_authored` stamp and its `resolved_dependencies` (the dependency facts,
 reused verbatim, not re-resolved). Everything else of a launch is built fresh by the REAL
 reviewer loop (`Conductor._run_leaf_reviewer_substep`): a fresh `agent_run_id`, the replay's
@@ -40,10 +42,12 @@ recorded requests).
 Refusals print `{"status": "refused", "reason": <code>, "detail": ...}` and exit 2, before
 any launch. Before the orchestration is created: `judge_replay_repeat_invalid` (`--repeat` below
 1); `judge_replay_source_unreadable` / `judge_replay_source_ambiguous` (no such record, or an
-arid prefix naming several); `judge_replay_pair_not_admitted` (not one of the two judging pairs or the four diagnose
-pairs); `judge_replay_no_context` (no `pure_context`, or a non-string value: a warm repair
+arid prefix naming several); `judge_replay_pair_not_admitted` (not one of the two judging pairs or the five diagnose
+pairs; `source_review.confirm` and `test_contract.dispute` are not replayed); `judge_replay_no_context` (no `pure_context`, or a non-string value: a warm repair
 turn — replay its cold launch); `judge_replay_shape_unknown` (a `pure_shape` the current tables
-do not declare); `judge_replay_context_keys_moved` (the key set is not the CURRENT one);
+do not declare); `judge_replay_context_keys_moved` (the key set is not the CURRENT one: every
+required key, and no key beyond the optional ones the conductor adds when present, such as a
+carried base's `carried_tests_document` / `carried_document`);
 `judge_replay_mutation_invalid` / `_unknown_key` / `_not_once` / `_breaks_document` (below);
 `judge_replay_spec_unresolved` (the source's `spec_ref` no longer resolves, through the catalog,
 to the request's node — its spec VERSION moved since the record, so its replay window is
@@ -120,10 +124,11 @@ if str(REPO_ROOT) not in sys.path:
 #: The judging pairs a replay admits, and (issue #534 PR-J4-a) `escalate`'s diagnose launch of
 #: each escalatable phase (`leaf_contract.WORKSHOP_DIAGNOSE_PAIRS`, asserted equal by
 #: `test_judge_replay`).
-JUDGING_PAIRS: tuple[tuple[str, str], ...] = (("compile", "verify"), ("generate", "verify"))
+JUDGING_PAIRS: tuple[tuple[str, str], ...] = (
+    ("test_contract", "verify"), ("source_review", "verify"))
 DIAGNOSE_PAIRS: tuple[tuple[str, str], ...] = (
-    ("build", "diagnose"), ("compile", "diagnose"), ("generate", "diagnose"),
-    ("validate", "diagnose"))
+    ("build", "diagnose"), ("test_contract", "diagnose"), ("generate", "diagnose"),
+    ("source_review", "diagnose"), ("validate", "diagnose"))
 ADMITTED_PAIRS: tuple[tuple[str, str], ...] = JUDGING_PAIRS + DIAGNOSE_PAIRS
 #: `orchestration_meta.json#invocation.kind` of a replay orchestration.
 REPLAY_KIND = "judge_replay"
@@ -187,7 +192,8 @@ def load_source(repo_root: Path, orchestration_id: str, agent_run_id: str) -> So
 
 def check_source(source: SourceLaunch) -> None:
     """Refuse a row the replay cannot carry: not a judging pair, not a cold launch with its
-    whole context, or a context whose key set is not the CURRENT one. Which leaf wrote the
+    whole context, or a context whose key set is not the CURRENT one (the required keys, plus
+    any of the optional ones the conductor adds when present). Which leaf wrote the
     record is not a refusal: a pure record's context is what the workshop leaf is seeded."""
     from tools.orchestration_runtime import (
         PURE_CONTEXT_REQUIRED_KEYS, PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE)
@@ -209,12 +215,17 @@ def check_source(source: SourceLaunch) -> None:
         raise ReplayRefused("judge_replay_shape_unknown",
                             f"pure_shape {source.shape!r} is not declared for "
                             f"{'.'.join(source.pair)}")
+    from tools.workflow_conductor import Conductor
     required = (PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[shape_key] if source.shape
                 else PURE_CONTEXT_REQUIRED_KEYS[source.pair])
-    if set(context) != set(required):
+    # The keys the conductor adds only when present (a carried base's two documents, issue
+    # #816 W-5a) are the reviewer's seed-table names beyond the required set.
+    seeded = Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS.get(shape_key, {})
+    if not set(required) <= set(context) <= set(required) | set(seeded):
         raise ReplayRefused(
             "judge_replay_context_keys_moved",
-            f"recorded keys {sorted(context)} != current keys {sorted(required)}")
+            f"recorded keys {sorted(context)} != current keys {sorted(required)}"
+            f" (optional {sorted(set(seeded) - set(required))})")
 
 
 def parse_mutations(text: str | None) -> dict[str, list[tuple[str, str]]]:
@@ -695,9 +706,12 @@ def _replay_spec(conductor: Any, source: SourceLaunch, context: dict[str, str],
     def _write_meta(_refs: Any, **kwargs: Any) -> None:
         captured.meta = json.loads(json.dumps(kwargs, default=str))
 
+    # `confirm_tests` off: a replay judges the reviewer's verdict alone. With it on, a replayed
+    # verdict with tested findings would launch the test reviewer and publish a contract
+    # revision into `workspace/ir`, which nothing a replay decides may reach.
     return spec._replace(build_context=lambda _refs: dict(context),
                          write_project_meta=_write_project_meta, write_meta=_write_meta,
-                         runner_host_authored=lambda _refs: stamp)
+                         runner_host_authored=lambda _refs: stamp, confirm_tests=False)
 
 
 def _envelope(repo_root: Path, oid: str, arid: str) -> dict[str, Any]:

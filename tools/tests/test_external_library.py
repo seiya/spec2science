@@ -545,11 +545,12 @@ class BuildAndRunTests(_Fixture):
 
     def _build(self, work: Path) -> Path:
         from tools.backends.language.fortran import control_file as fortran_rules
+        from tools.tests.control_file_fixture import render_model_and_runner
         src = work / "src"
         src.mkdir(parents=True)
         (src / "m_model.f90").write_text(_MODEL_BOTH)
         (src / "r_runner.f90").write_text(_RUNNER)
-        (src / "Makefile").write_text(make_control_file.render_node(
+        (src / "Makefile").write_text(render_model_and_runner(
             rules=fortran_rules.rules(standard="f2008", parallel_backend="openmp"),
             compiler="gfortran", bin_name="r_runner", cases_default="c", model_stem="m_model",
             runner_stem="r_runner", closure=[],
@@ -653,13 +654,25 @@ class ControlFileAndSyntaxTests(_Fixture):
         self.assertIn("LIBS    ?=", lines)
         self.assertIn("\t$(FC) $(FFLAGS) $(OBJDIR)/m.o -o $(BINDIR)/$(BIN) $(LIBS)", lines)
         self.assertIn("$(LIBINC)", next(l for l in lines if l.startswith("FFLAGS")))
-        node = make_control_file.render_node(
-            rules=fortran_rules.rules(standard="f2008", parallel_backend="openmp"),
-            compiler="gfortran", bin_name="x", cases_default="c", model_stem="m",
-            runner_stem="r", closure=[],
-            capture_dirs=capture_store.run_dirs("json")).splitlines()
-        self.assertIn("LIBINC  ?=", node)
-        self.assertIn("LIBS    ?=", node)
+
+    def test_library_values_become_the_variables_defaults(self) -> None:
+        """Handed `library_values`, the two variables default to them (a default-shape
+        generator's control file, issue #816 W-2c); not handed them, the text is the one above
+        (review round 2, Cluster 2)."""
+        from tools.backends.language.fortran import control_file as fortran_rules
+        args = {"rules": fortran_rules.rules(standard="f2008", parallel_backend="openmp"),
+                "compiler": "gfortran", "bin_name": "x", "cases_default": "",
+                "graph": {"compile_units": [{"source": "bundle:m.f90", "object": "m.o"}],
+                          "link": {"objects": ["m.o"]}},
+                "capture_dirs": capture_store.run_dirs("json")}
+        plain = make_control_file.render_from_graph(**args)
+        valued = make_control_file.render_from_graph(
+            **args, library_values=("-I/opt/nc/include", "/opt/nc/lib/libnetcdff.so"))
+        self.assertEqual(make_control_file.render_from_graph(**args, library_values=("", "")),
+                         plain)
+        self.assertEqual(
+            [line for line in valued.splitlines() if line not in plain.splitlines()],
+            ["LIBINC  ?= -I/opt/nc/include", "LIBS    ?= /opt/nc/lib/libnetcdff.so"])
 
     def test_the_syntax_stage_finds_a_library_module_through_include_dirs(self) -> None:
         from tools.build_runtime import tool_run_syntax_check
@@ -949,7 +962,8 @@ class LeafFacingTests(_Fixture):
                                llm_config=sample_config_with("claude"), env={},
                                target_profile=FORTRAN_CPU)
         refs = wc.NodeRefs(target_id=FORTRAN_CPU.target_id, node_key="component/spec_x@0.1.0",
-                           spec_path="spec/component/spec_x", ir_id="x_1", pipeline_id="x_1")
+                           spec_path="spec/component/spec_x", ir_id="x_1", pipeline_id="x_1",
+                           interface_id="x_1")
         spec_ns = SimpleNamespace(workshop_seeds_host_sources=False, workshop_seed_expanders={},
                                   workshop_document_seeds={}, workshop_outputs=())
         return c, refs, spec_ns
@@ -959,11 +973,11 @@ class LeafFacingTests(_Fixture):
         for declared in (("vend", "foo"), ()):
             with self.subTest(declared=declared):
                 c, refs, _spec = self._conductor(declared)
-                (self.repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
-                (self.repo / refs.ir_ref / "dependency_graph.json").write_text("{}")
+                (self.repo / refs.interface_ref).mkdir(parents=True, exist_ok=True)
+                (self.repo / refs.interface_ref / "dependency_graph.json").write_text("{}")
                 with mock.patch.object(ort, "_resolve_component_dep_surface", return_value=[]):
                     c._write_dependency_surface(refs)
-                doc = json.loads((self.repo / refs.ir_ref / "dependency_surface.json").read_text())
+                doc = json.loads((self.repo / refs.interface_ref / "dependency_surface.json").read_text())
                 if declared:
                     self.assertEqual(doc["libraries"], [
                         {"library_id": "vend", "modules": ["vend"], "procedures": []},
@@ -974,7 +988,7 @@ class LeafFacingTests(_Fixture):
     def test_the_dependencies_seed_carries_the_block(self) -> None:
         c, refs, spec = self._conductor(("vend", "foo"))
         with mock.patch.object(type(c), "_workshop_spec_reads", lambda self_, s: False):
-            seeds = c._workshop_seeds(refs, {}, {"step": "generate", "substep": "verify"}, spec)
+            seeds = c._workshop_seeds(refs, {}, {"step": "source_review", "substep": "verify"}, spec)
         text = seeds["DEPENDENCIES.md"]
         self.assertTrue(text.startswith("## External libraries"), text)
         self.assertIn("- vend: modules [vend]; procedures []", text)
@@ -982,7 +996,7 @@ class LeafFacingTests(_Fixture):
         c, refs, spec = self._conductor(())
         with mock.patch.object(type(c), "_workshop_spec_reads", lambda self_, s: False):
             self.assertNotIn("DEPENDENCIES.md", c._workshop_seeds(
-                refs, {}, {"step": "generate", "substep": "verify"}, spec))
+                refs, {}, {"step": "source_review", "substep": "verify"}, spec))
 
 
 class ExecuteLoaderPathTests(unittest.TestCase):
@@ -1082,6 +1096,8 @@ class KeyMemberTests(_Fixture):
 
         def inputs(step: str, declared: tuple[str, ...]) -> dict:
             self._member(probe=False, declared=declared)   # writes the deps.yaml
+            (self.repo / "workspace/i").mkdir(parents=True, exist_ok=True)
+            (self.repo / "workspace/i/spec.ir.yaml").write_text("{}\n")
             resolver = DerivationResolver(self.repo, target=FORTRAN_CPU,
                                           spec_refs={"component/n@0.1.0": "spec/component/n"})
             with mock.patch.object(ort, "_derived_closure_graph", return_value={}), \
@@ -1095,10 +1111,11 @@ class KeyMemberTests(_Fixture):
                                autospec=True, return_value={}):
                 return ort.phase_derivation_inputs(
                     self.repo, node_key="component/n@0.1.0", step=step,
-                    spec_ref="spec/component/n", ir_ref="workspace/i", resolver=resolver)
+                    spec_ref="spec/component/n", interface_ref="workspace/f",
+                    ir_ref="workspace/i", resolver=resolver)
 
         want = xl.declared_identity([xl.load_declaration(self.repo, "foo")])
-        for step in ("compile", "generate"):
+        for step in ("compile", "test_contract", "generate"):
             with self.subTest(step=step):
                 self.assertEqual(inputs(step, ("foo",))["libraries"], want)
                 self.assertNotIn("libraries", inputs(step, ()))
@@ -1109,6 +1126,8 @@ class KeyMemberTests(_Fixture):
 
         def inputs(declared: tuple[str, ...]) -> dict:
             self._member(probe=False, declared=declared)   # writes the deps.yaml
+            (self.repo / "workspace/i").mkdir(parents=True, exist_ok=True)
+            (self.repo / "workspace/i/spec.ir.yaml").write_text("{}\n")
             resolver = DerivationResolver(self.repo, target=FORTRAN_CPU,
                                           spec_refs={"component/n@0.1.0": "spec/component/n"})
             with mock.patch.object(ort, "_certified_output_hash", return_value="h"), \
@@ -1183,7 +1202,7 @@ class KeyMemberTests(_Fixture):
                 return ort.phase_derivation_inputs(
                     self.repo, node_key="component/n@0.1.0", step="validate",
                     spec_ref="spec/component/n", ir_ref="workspace/i",
-                    binary_ref="workspace/b",
+                    binary_ref="workspace/b", review_ref="workspace/r",
                     resolver=ort.DerivationResolver(
                         self.repo, target=FORTRAN_CPU,
                         spec_refs={"component/n@0.1.0": "spec/component/n"}))
@@ -1221,7 +1240,7 @@ class LibraryVerdictTests(_Fixture):
         from tools import run_workflow
         with mock.patch.object(run_workflow, "_resolve_dependency_closure", return_value=(
                 [], {"reason": "library_declaration_invalid", "detail": "d"})):
-            for until in ("Compile", "Validate"):
+            for until in ("Test_contract", "Validate"):
                 with self.subTest(until=until):
                     verdict = run_workflow._library_verdict(
                         self.repo, "spec/component/n", FORTRAN_CPU, until)
@@ -1254,7 +1273,7 @@ class LibraryVerdictTests(_Fixture):
     def test_a_usable_library_and_a_compile_only_run_say_nothing(self) -> None:
         self.assertIsNone(self._verdict())
         write_sites(self.repo, self.dirs, libraries="      vend:\n")
-        self.assertIsNone(self._verdict("Compile"))
+        self.assertIsNone(self._verdict("Test_contract"))
 
     def test_a_library_the_site_does_not_list_is_unavailable(self) -> None:
         write_sites(self.repo, self.dirs, libraries="      vend:\n")

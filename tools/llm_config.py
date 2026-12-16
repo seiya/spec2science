@@ -141,23 +141,30 @@ PROVIDER_BACKEND_TOKENS: Mapping[str, str] = {
 # `workflow_conductor.SUBSTEPS` minus `Conductor._is_deterministic_substep`; guarded by
 # `test_llm_leaf_substeps_matches_conductor`.
 #
-# NOTE the dispatch in `Conductor._leaf_substep` additionally gates the two GENERATE pairs
-# on the node having a bundle SHAPE at all (`Conductor._bundle_shape`: `m3c` or, since issue
+# NOTE the dispatch in `Conductor._leaf_substep` additionally gates the `generate` and
+# `source_review` pairs on the node having a bundle SHAPE at all (`Conductor._bundle_shape`: `m3c`
+# or, since issue
 # #169, `harness`). No in-tree node answers None; a hand-crafted IR with no shape has no leaf
 # path for those two pairs, and since Z4 there is nothing to fall through to, so the conductor
 # fails that closed at run time (`node_has_no_bundle_shape`) — which config validation cannot
 # see, because it cannot see a node. The two COMPILE pairs (Z1, issue #168) carry no shape
-# condition: the Compile contract does not depend on the node kind, and at `compile.generate`
+# condition: the TestContract contract does not depend on the node kind, and at `test_contract.generate`
 # time no IR exists to read a shape from. `validate.judge` (Z3, issue #169) was the fifth, and
 # went with the substep in issue #724 PR-2: `validate` has no LLM leaf an entry assigns.
 #
 # This table used to have a twin, `PURE_CAPABLE_SUBSTEPS`, naming the subset that had been
 # migrated. The two became equal at issue #169 and Z4 removed the distinction they expressed.
 LLM_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
-    ("compile", "generate"),
-    ("compile", "verify"),
+    ("test_contract", "generate"),
+    ("test_contract", "verify"),
     ("generate", "generate"),
-    ("generate", "verify"),
+    ("source_review", "verify"),
+    # The source-blind test reviewer (issue #816 W-3). Not a `SUBSTEPS` entry of the conductor:
+    # it is launched from inside `source_review.verify`, once the review proposes tests.
+    ("source_review", "confirm"),
+    # The dispute decider (issue #816 W-4b). Not a `SUBSTEPS` entry either: it is launched from
+    # inside `generate.generate`, when a repair turn over a failed test disputes the test.
+    ("test_contract", "dispute"),
 })
 
 # Phases that own at least one LLM leaf. `build` and `validate` are deliberately absent: both
@@ -178,9 +185,10 @@ LLM_LEAF_PHASES: frozenset[str] = frozenset(p for p, _ in LLM_LEAF_SUBSTEPS)
 # `LLM_LEAF_SUBSTEPS` (`test_llm_config`): there is no `leaf:` field selecting the model since
 # issue #534 PR-J4-b, and a written one is refused `llm_config_unknown_key`.
 WORKSHOP_PRODUCING_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
-    ("generate", "generate"), ("compile", "generate")})
+    ("generate", "generate"), ("test_contract", "generate")})
 WORKSHOP_READING_SUBSTEPS: frozenset[tuple[str, str]] = frozenset({
-    ("compile", "verify"), ("generate", "verify")})
+    ("test_contract", "verify"), ("source_review", "verify"), ("source_review", "confirm"),
+    ("test_contract", "dispute")})
 WORKSHOP_LEAF_SUBSTEPS: frozenset[tuple[str, str]] = (
     WORKSHOP_PRODUCING_SUBSTEPS | WORKSHOP_READING_SUBSTEPS)
 
@@ -454,8 +462,8 @@ def _merge_layers(
       level's — and, symmetrically, a level that switches BACK re-inherits from the levels that
       share its provider. Resolving against effective providers rather than folding pairwise is
       what makes that second half true: pairwise folding drops a field permanently at the first
-      switch, so `defaults(claude) -> generate(codex) -> generate.verify(claude)` silently lost
-      the operator's `defaults.command` wrapper on that one leaf.
+      switch, so `defaults(claude) -> test_contract(codex) -> test_contract.verify(claude)` silently
+      lost the operator's `defaults.command` wrapper on that one leaf.
 
     Returns `(fields, declared_on_this_provider, declared_below_defaults)`. The second tells
     `_finalize_entry` a field the operator wrote for THIS provider from one that merely
@@ -563,7 +571,7 @@ def _finalize_entry(fields: Mapping[str, Any], where: str,
 class LlmConfig:
     """A loaded, fully validated leaf-LLM configuration.
 
-    `entries` holds an entry for EVERY LLM leaf (all four pairs), always — resolution is total,
+    `entries` holds an entry for EVERY LLM leaf (every pair), always — resolution is total,
     so no caller has to re-implement the fallback to `defaults`. `defaults` additionally serves
     the one launch that carries no phase/substep at all (the `escalate` diagnostician), which
     is why it is resolved as a READING workshop entry (`_defaults_entry`)."""
@@ -996,7 +1004,7 @@ def apply_defaults_overrides(
         def _inherited(field: str) -> bool:
             """The entry took this field from `defaults` rather than declaring its own.
 
-            DECLARATION, not value equality: a `generate.verify.model: opus` written next to a
+            DECLARATION, not value equality: a `source_review.verify.model: opus` written next to a
             `defaults.model: opus` is a deliberate pin that happens to agree, and a run-wide
             `sonnet` must not move it. `defaults` itself is always overridable — that is what
             a run-wide value overrides."""

@@ -108,7 +108,7 @@ def _seed_launch_repo(repo_root: Path) -> list[str]:
     (repo_root / "spec" / "problem").mkdir(parents=True, exist_ok=True)
     (repo_root / "spec" / "problem" / "test.md").write_text("spec\n", encoding="utf-8")
     (repo_root / "spec" / "problem" / "deps.yaml").write_text("nodes: []\n", encoding="utf-8")
-    return ["spec/problem/test.md", "Compile", "--repo-root", str(repo_root)]
+    return ["spec/problem/test.md", "Test_contract", "--repo-root", str(repo_root)]
 
 
 def setUpModule() -> None:
@@ -327,6 +327,7 @@ class RunWorkflowTests(unittest.TestCase):
 
     def test_normalize_phase_accepts_known_values(self) -> None:
         self.assertEqual(run_workflow._normalize_phase("compile"), "Compile")
+        self.assertEqual(run_workflow._normalize_phase("test_contract"), "Test_contract")
         self.assertEqual(run_workflow._normalize_phase("VALIDATE"), "Validate")
 
     def test_normalize_phase_rejects_unknown_value(self) -> None:
@@ -487,8 +488,9 @@ class RunWorkflowTests(unittest.TestCase):
         self.assertEqual(run_workflow._parse_rederive(""), frozenset())
         self.assertEqual(run_workflow._parse_rederive(None), frozenset())
         self.assertEqual(run_workflow._parse_rederive("build"), frozenset({"build"}))
-        self.assertEqual(run_workflow._parse_rederive(" Compile, validate ,"),
-                         frozenset({"compile", "validate"}))
+        self.assertEqual(run_workflow._parse_rederive("Compile"), frozenset({"compile"}))
+        self.assertEqual(run_workflow._parse_rederive(" Test_Contract, validate ,"),
+                         frozenset({"test_contract", "validate"}))
         with self.assertRaises(ValueError) as ctx:
             run_workflow._parse_rederive("build,judge")
         self.assertIn("'judge'", str(ctx.exception))
@@ -530,7 +532,8 @@ class RunWorkflowTests(unittest.TestCase):
         # The resume extractor must recover until_phase/mode/spec_ref from the
         # exact text emitted by _build_orchestration_prompt(). This pins the two
         # functions together so a prompt wording change that breaks resume fails here.
-        for until_phase, mode in (("Build", "dev"), ("Validate", "prod"), ("Compile", "dev")):
+        for until_phase, mode in (("Build", "dev"), ("Validate", "prod"), ("Compile", "dev"),
+                                  ("Test_contract", "dev")):
             prompt = run_workflow._build_orchestration_prompt(
                 orchestration_id="orch_x",
                 orchestration_agent_run_id="arid_x",
@@ -1068,9 +1071,9 @@ class RunWorkflowTests(unittest.TestCase):
             self._seed_spec_tree(repo_root)
             code, kw = self._main_with_conductor_spy(repo_root, [
                 "spec/problem/test.md", "build", "--orchestration-id", "orch_rd_cold",
-                "--mode", "dev", "--rederive", "build,compile"])
+                "--mode", "dev", "--rederive", "build,test_contract"])
             self.assertEqual(code, 0)
-            self.assertEqual(kw["rederive"], frozenset({"build", "compile"}))
+            self.assertEqual(kw["rederive"], frozenset({"build", "test_contract"}))
             code, kw = self._main_with_conductor_spy(repo_root, [
                 "spec/problem/test.md", "build", "--orchestration-id", "orch_rd_cold2",
                 "--mode", "dev"])
@@ -1216,7 +1219,7 @@ class RunWorkflowTests(unittest.TestCase):
             with mock.patch("pathlib.Path.home", return_value=Path(home)), \
                     mock.patch.dict(os.environ, {"HOME": home}):
                 code, out, calls = self._run_main_with_fake_runtime(
-                    ["spec/problem/test.md", "compile",
+                    ["spec/problem/test.md", "test_contract",
                      "--repo-root", str(repo_root), "--no-run-conductor"]
                 )
             self.assertEqual(code, 0, out)
@@ -1275,7 +1278,7 @@ class RunWorkflowTests(unittest.TestCase):
                 "    controlled_spec_path: spec/problem/test.md\n"
                 "    deps_path: spec/problem/deps.yaml\n", encoding="utf-8")
             code, out, _calls = self._run_main_with_fake_runtime(
-                ["spec/problem/test.md", "compile",
+                ["spec/problem/test.md", "test_contract",
                  "--repo-root", str(repo_root), "--no-run-conductor"])
             self.assertEqual(code, 0, out)
 
@@ -1292,15 +1295,18 @@ class RunWorkflowTests(unittest.TestCase):
             config.write_text(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: codex_cli\n"
                 "phases:\n"
-                "  compile:\n    substeps:\n"
+                "  test_contract:\n    substeps:\n"
                 "      generate:\n        max_wrapper_calls: 30\n        lineage_timeout_s: 2700\n"
                 "      verify:\n        lineage_timeout_s: 2700\n"
+                "      dispute:\n        lineage_timeout_s: 2700\n"
                 "  generate:\n    substeps:\n"
                 "      generate:\n        max_wrapper_calls: 30\n        lineage_timeout_s: 2700\n"
-                "      verify:\n        lineage_timeout_s: 2700\n",
+                "  source_review:\n    substeps:\n"
+                "      verify:\n        lineage_timeout_s: 2700\n"
+                "      confirm:\n        lineage_timeout_s: 2700\n",
                 encoding="utf-8")
             code, out, calls = self._run_main_with_fake_runtime(
-                ["spec/problem/test.md", "compile", "--llm-config", str(config),
+                ["spec/problem/test.md", "test_contract", "--llm-config", str(config),
                  "--repo-root", str(repo_root), "--no-run-conductor"]
             )
             self.assertEqual(code, 2, out)
@@ -1313,7 +1319,7 @@ class RunWorkflowTests(unittest.TestCase):
             config.write_text("defaults:\n  provider: claude_cli\n  leaf: workshop\n"
                               "  lineage_timeout_s: 2700\n", encoding="utf-8")
             code, out, calls = self._run_main_with_fake_runtime(
-                ["spec/problem/test.md", "compile", "--llm-config", str(config),
+                ["spec/problem/test.md", "test_contract", "--llm-config", str(config),
                  "--repo-root", str(repo_root), "--no-run-conductor"])
             self.assertEqual((code, out["reason"]), (2, "invalid_startup_input"), out)
             self.assertIn("llm_config_unknown_key", out["detail"])
@@ -1327,7 +1333,7 @@ class RunWorkflowTests(unittest.TestCase):
             config.write_text(workshop_yaml("defaults:\n  lineage_timeout_s: 2700\n  provider: codex_cli\n  model: gpt-5.3-codex\n"),
                 encoding="utf-8")
             code, out, calls = self._run_main_with_fake_runtime(
-                ["spec/problem/test.md", "compile", "--llm-config", str(config),
+                ["spec/problem/test.md", "test_contract", "--llm-config", str(config),
                  "--repo-root", str(repo_root), "--no-run-conductor"]
             )
             self.assertEqual(code, 0, out)
@@ -1376,7 +1382,7 @@ class RunWorkflowTests(unittest.TestCase):
             config.write_text(workshop_yaml("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
                 "  command: claude --model claude-sonnet-4-6\n"), encoding="utf-8")
             code, out, calls = self._run_main_with_fake_runtime(
-                ["spec/problem/test.md", "compile", "--llm-config", str(config),
+                ["spec/problem/test.md", "test_contract", "--llm-config", str(config),
                  "--repo-root", str(repo_root), "--no-run-conductor"]
             )
             self.assertEqual(code, 0, out)
@@ -1388,7 +1394,7 @@ class RunWorkflowTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed_spec_tree(repo_root)
             for oid, phase, started in (
-                ("orch_20260101T000000Z_aaaaaaaa", "Compile", "2026-01-01T00:00:00.000000Z"),
+                ("orch_20260101T000000Z_aaaaaaaa", "Test_contract", "2026-01-01T00:00:00.000000Z"),
                 ("orch_20260301T000000Z_bbbbbbbb", "Validate", "2026-03-01T00:00:00.000000Z"),
             ):
                 self._seed_resumable_orchestration(
@@ -1419,7 +1425,7 @@ class RunWorkflowTests(unittest.TestCase):
             # older start, lexically-larger timestamp id
             self._seed_resumable_orchestration(
                 repo_root, "orch_20260301T000000Z_bbbbbbbb", spec_ref="spec/problem/test.md",
-                until_phase="Compile", mode="dev", backend="codex",
+                until_phase="Test_contract", mode="dev", backend="codex",
                 started_at="2026-02-01T00:00:00.000000Z",
             )
             # custom id that sorts lexically last ('u' > '2') but is oldest
@@ -1445,7 +1451,7 @@ class RunWorkflowTests(unittest.TestCase):
             self._seed_spec_tree(repo_root)
             self._seed_resumable_orchestration(
                 repo_root, "orch_20260101T000000Z_aaaaaaaa", spec_ref="spec/problem/test.md",
-                until_phase="Compile", mode="dev", backend="codex",
+                until_phase="Test_contract", mode="dev", backend="codex",
                 started_at="2026-01-01T00:00:00.000000Z",
             )
             self._seed_resumable_orchestration(
@@ -1571,7 +1577,7 @@ class RunWorkflowTests(unittest.TestCase):
             self._seed_spec_tree(repo_root)
             self._seed_resumable_orchestration(
                 repo_root, "orch_20260101T000000Z_aaaaaaaa",
-                spec_ref="spec/problem/test.md", until_phase="Compile",
+                spec_ref="spec/problem/test.md", until_phase="Test_contract",
                 mode="dev", backend="claude",
             )
             code, out, _ = self._run_main_with_fake_runtime(
@@ -3684,11 +3690,11 @@ class RunWorkflowTests(unittest.TestCase):
     def test_a_closure_resume_is_asked_the_launch_half_of_the_toolchain_probe(self) -> None:
         """Issue #316 round 3: the resume of a `--with-deps` run takes no `--with-deps`, and the
         closure driver still takes every member to Validate unless the closure stops at
-        Compile — so the startup probe must be told the run launches, as the fresh
+        Compile or TestContract — so the startup probe must be told the run launches, as the fresh
         `--with-deps` run it resumes was."""
         from tools import host_prerequisites
         for closure_until, expected in (("Build", True), ("Validate", True),
-                                        ("Compile", False)):
+                                        ("Test_contract", False), ("Compile", False)):
             seen: list[bool] = []
 
             def problems(selection, *, launches, ranks, seen=seen):
@@ -3781,8 +3787,8 @@ class RunWorkflowTests(unittest.TestCase):
     def test_resume_closure_until_recovered_from_target_prompt(self) -> None:
         # After a phase-override resume, the target's own prompt end-phase is the
         # authoritative closure end-phase; a later plain resume entering via a dep
-        # (whose copied closure_until_phase is stale "Compile") must recover the
-        # refreshed "Validate" from the target, not revert to Compile.
+        # (whose copied closure_until_phase is stale "Test_contract") must recover the
+        # refreshed "Validate" from the target, not revert to TestContract.
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed_spec_tree(repo_root)
@@ -3793,7 +3799,7 @@ class RunWorkflowTests(unittest.TestCase):
                 source_dependency_ref="spec/component/c/deps.yaml",
                 invocation={"spec_ref": "spec/component/c", "closure_id": "ORCHT",
                             "closure_target_spec_ref": "spec/problem/a",
-                            "closure_until_phase": "Compile"})
+                            "closure_until_phase": "Test_contract"})
             # target ORCHT belongs to this closure; its prompt end-phase is Validate
             self._seed_resumable_orchestration(
                 repo_root, "ORCHT", spec_ref="spec/problem/a",
@@ -3801,7 +3807,7 @@ class RunWorkflowTests(unittest.TestCase):
                 source_dependency_ref="spec/problem/a/deps.yaml",
                 invocation={"spec_ref": "spec/problem/a", "closure_id": "ORCHT",
                             "closure_target_spec_ref": "spec/problem/a",
-                            "closure_until_phase": "Compile"})
+                            "closure_until_phase": "Test_contract"})
             code, closure_kwargs, _ = self._run_main_with_closure_spy(
                 ["--resume", "--orchestration-id", "orch_dep_c",
                  "--repo-root", str(repo_root), "--no-run-conductor"])
@@ -3823,7 +3829,7 @@ class RunWorkflowTests(unittest.TestCase):
                 source_dependency_ref="spec/component/c/deps.yaml",
                 invocation={"spec_ref": "spec/component/c", "closure_id": "ORCHT",
                             "closure_target_spec_ref": "spec/problem/a",
-                            "closure_until_phase": "Compile"})
+                            "closure_until_phase": "Test_contract"})
             # ORCHT prompt says Validate, but it belongs to a DIFFERENT closure
             self._seed_resumable_orchestration(
                 repo_root, "ORCHT", spec_ref="spec/problem/a",
@@ -3835,7 +3841,7 @@ class RunWorkflowTests(unittest.TestCase):
                  "--repo-root", str(repo_root), "--no-run-conductor"])
             self.assertEqual(code, 0)
             self.assertIsNotNone(closure_kwargs)
-            self.assertEqual(closure_kwargs["until_phase"], "Compile")
+            self.assertEqual(closure_kwargs["until_phase"], "Test_contract")
 
     def test_resume_partial_closure_block_falls_back_to_single_node(self) -> None:
         # A corrupt/partial invocation block (missing closure_until_phase) must NOT
@@ -4511,7 +4517,7 @@ class RunWorkflowTests(unittest.TestCase):
     def test_main_fails_fast_when_a_required_host_tool_is_missing(self) -> None:
         """The third family, and the one issue #109 reproduced: the executables the run's own
         axis selection implies. Without this the run does not fail at launch — an absent
-        compiler fails the first `Generate` node's gate, after `Compile` and
+        compiler fails the first `Generate` node's gate, after `TestContract` and
         `Generate.generate` have been BILLED, and `--resume` re-runs the whole `generate` phase.
         An absent build system lands one phase later, at `Build`.
 
@@ -4714,7 +4720,7 @@ class RunWorkflowTests(unittest.TestCase):
                          ["parallel/zz: the wrapper does not compile the binding"])
         self.assertIn("the wrapper does not compile the binding", payload.get("detail", ""))
         self.assertEqual(seen[0][0]["parallel"], _TP_RW.parallel_backend)
-        # A run that stops at Compile or Build starts nothing; one that ends at Validate, or a
+        # A run that stops at TestContract or Build starts nothing; one that ends at Validate, or a
         # Build that drives its dependencies there, does. The rank count is the profile's.
         self.assertEqual([entry[1:] for entry in seen],
                          [(False, _TP_RW.ranks), (True, _TP_RW.ranks), (True, _TP_RW.ranks),
@@ -4903,6 +4909,16 @@ def _write_deps(repo_root: Path, spec_ref: str, spec_kind: str, spec_id: str,
             lines.append(f"    - infrastructure_id: {iid}")
             lines.append(f"      version_constraint: \"{c}\"")
     (d / "deps.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class DependencyUntilPhaseTests(unittest.TestCase):
+    def test_a_target_that_stops_before_generate_needs_its_dependencies_interfaces(self) -> None:
+        """Issue #816: such a target bills no dependency's TestContract or later phase."""
+        self.assertEqual(
+            {p: run_workflow._dependency_until_phase(p) for p in run_workflow.PHASE_ORDER},
+            {"Compile": "Compile", "Test_contract": "Compile", "Generate": "Validate",
+             "Source_review": "Validate",
+             "Build": "Validate", "Validate": "Validate"})
 
 
 class DependencyClosureTests(unittest.TestCase):
@@ -6199,7 +6215,7 @@ class DependencyClosureTests(unittest.TestCase):
             # were never built, and a never-built node is not stale (round 3's disclosure axis
             # found the operator reading the opposite in their own stdout).
             self.assertTrue(
-                all("not_ready=ir_ref:" in ln and "compile: ir_not_found" in ln
+                all("not_ready=interface_ref:" in ln and "compile: interface_not_found" in ln
                     for ln in dep_lines),
                 dep_lines,
             )
@@ -6248,14 +6264,33 @@ class DependencyClosureTests(unittest.TestCase):
                     if e.get("reason") == "dependency_not_ready_after_run"][0]
             entry = fail["dependency_runs"][-1]
             self.assertFalse(entry["skipped"])
-            self.assertEqual(entry["rerun_reason"]["failed_stage"], "ir_ref")
-            self.assertIn("compile: ir_not_found", entry["rerun_reason"]["detail"])
+            self.assertEqual(entry["rerun_reason"]["failed_stage"], "interface_ref")
+            self.assertIn("compile: interface_not_found", entry["rerun_reason"]["detail"])
             # And the post-run re-verification records the stage that STILL refuses.
-            self.assertEqual(entry["readiness"]["failed_stage"], "ir_ref")
-            self.assertIn("stage ir_ref:", fail["detail"])
+            self.assertEqual(entry["readiness"]["failed_stage"], "interface_ref")
+            self.assertIn("stage interface_ref:", fail["detail"])
             # The begin event carries the same grounds, so the stream and the summary agree.
             begin = [e for e in events if e.get("event") == "dependency_node_begin"][0]
-            self.assertEqual(begin["failed_stage"], "ir_ref")
+            self.assertEqual(begin["failed_stage"], "interface_ref")
+
+    def test_a_pending_dependency_is_told_to_run_the_other_target(self) -> None:
+        """Round 2 U5: a dependency that ran and passed but whose cross-target agreement is
+        pending is not ready until another target runs its contract; the detail says that,
+        not the usual causes of a run that left no readiness."""
+        after = {"failed_stage": "aggregate_verdict",
+                 "detail": "component/x@0.1.0 validate: cross_target_pending:t9"}
+        detail = run_workflow._not_ready_after_run_detail(
+            "component/x@0.1.0", ("pipeline_ref", "aggregate_verdict"), after)
+        self.assertEqual(
+            detail, "component/x@0.1.0 ran (exit 0) but is not ready "
+            "(pipeline_ref/aggregate_verdict): its cross-target agreement is pending; run its "
+            "Validate on each target the detail names (`--target <target_id>`), "
+            "docs/RUNBOOK.md §3-0. stage aggregate_verdict: component/x@0.1.0 validate: "
+            "cross_target_pending:t9")
+        self.assertNotIn("common causes", detail)
+        stale = run_workflow._not_ready_after_run_detail(
+            "component/x@0.1.0", ("pipeline_ref",), {"failed_stage": None, "detail": None})
+        self.assertIn("common causes: --no-run-conductor", stale)
 
     def test_driver_skip_entry_records_the_certified_version(self) -> None:
         """A skipped node records the version that satisfied readiness. Without it the log says
@@ -6458,9 +6493,11 @@ class DependencyClosureTests(unittest.TestCase):
             self.assertFalse(b["skipped"], runs)
             self.assertEqual(b["rerun_reason"]["failed_stage"], "pipeline_ref")
             self.assertEqual(b["rerun_reason"]["detail"],
-                             # Generate binds the source since issue #788 §1 PR-3; Build
-                             # inherits its refusal (the harness is closure[0]).
-                             "component/b@0.1.0 build: derivation_key_mismatch:closure[1].source")
+                             # Since issue #816 W-2c a generate key binds each member's
+                             # surface alone, so `b`'s Generate stands and its BUILD key, which
+                             # binds the member's source, is the one that moved (its closure is
+                             # sorted by node key: `component/c` is closure[0], the harness [1]).
+                             "component/b@0.1.0 build: derivation_key_mismatch:closure[0].source")
 
     def test_the_driver_stops_named_when_a_member_disagrees_across_targets(self) -> None:
         """Issue #383, through the REAL readiness wire: a certified member whose variant
@@ -6588,7 +6625,7 @@ class DependencyClosureTests(unittest.TestCase):
             self.assertEqual(by_ref["spec/component/c"]["version"], "0.2.0")
             b = by_ref["spec/component/b"]
             self.assertFalse(b["skipped"], runs)
-            self.assertEqual(b["rerun_reason"]["failed_stage"], "ir_ref")
+            self.assertEqual(b["rerun_reason"]["failed_stage"], "interface_ref")
             self.assertEqual(b["rerun_reason"]["detail"],
                              "component/b@0.1.0 compile: derivation_key_mismatch:dependency_graph")
 
@@ -6609,9 +6646,13 @@ class DependencyClosureTests(unittest.TestCase):
 
             orig = run_workflow._run_node
             run_workflow._run_node = fake_run_node  # type: ignore[assignment]
+            # The detail is the one helper's, which tells a pending dependency apart (round 3:
+            # a call site that spelled the old text survived).
+            detail = mock.patch.object(
+                run_workflow, "_not_ready_after_run_detail", return_value="the helper's detail")
             try:
                 buf = io.StringIO()
-                with redirect_stdout(buf):
+                with redirect_stdout(buf), detail:
                     rc = run_workflow._run_with_dependency_closure(
                         repo_root=repo_root,
                         base_env={"PATH": os.environ.get("PATH", "")},
@@ -6636,6 +6677,7 @@ class DependencyClosureTests(unittest.TestCase):
             last = json.loads(buf.getvalue().strip().splitlines()[-1])
             self.assertEqual(last["reason"], "dependency_not_ready_after_run")
             self.assertEqual(last["failed_dependency_node"], "component/c@0.1.0")
+            self.assertEqual(last["detail"], "the helper's detail")
 
     def test_driver_stops_on_first_dependency_failure(self) -> None:
         from tools.orchestration_runtime import _load_spec_catalog
@@ -7109,7 +7151,7 @@ class ParallelClosureTests(unittest.TestCase):
             self.assertEqual(kw["closure_until_phase"], "Validate")
 
     def test_a_resumed_member_takes_its_phase_from_the_closure_not_its_own_record(self) -> None:
-        """Round-1 finding: a member recorded at `Compile` (a closure first run with the
+        """Round-1 finding: a member recorded at `TestContract` (a closure first run with the
         target at compile), resumed under a closure whose target now ends at `validate`
         (the phase-override resume), must ask the readiness question the DRIVER will ask
         after it exits — the closure's three stages, not its own record's one — and run to
@@ -7119,18 +7161,18 @@ class ParallelClosureTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             RunWorkflowTests._seed_resumable_orchestration(
-                self, repo_root, "orch_c", spec_ref="spec/component/c", until_phase="Compile",
+                self, repo_root, "orch_c", spec_ref="spec/component/c", until_phase="Test_contract",
                 mode="dev", backend="claude",
                 source_dependency_ref="spec/component/c/deps.yaml",
                 invocation={"spec_ref": "spec/component/c", "closure_id": "ORCHT",
                             "closure_target_spec_ref": "spec/problem/a",
-                            "closure_until_phase": "Compile"})
+                            "closure_until_phase": "Test_contract"})
             asked: list[list[str]] = []
 
             def fake_ready(root, node, required_stages, target_profile=None):
                 asked.append(list(required_stages))
-                # Compile stands; the execution stages do not — ready under `[ir_ref]` only.
-                ready = required_stages == ["ir_ref"]
+                # TestContract stands; the execution stages do not — ready under `[ir_ref]` only.
+                ready = required_stages == ["interface_ref"]
                 return {"ready": ready, "version": node["spec_versions"][0],
                         "failed_stage": None if ready else "pipeline_ref",
                         "detail": None if ready else "fake: not built"}
@@ -7146,7 +7188,7 @@ class ParallelClosureTests(unittest.TestCase):
                      "--closure-until-phase", "validate", "--no-run-conductor",
                      "--stdout-format", "jsonl"])
             self.assertEqual(code, 0)
-            self.assertEqual(asked, [["ir_ref", "pipeline_ref", "aggregate_verdict"]])
+            self.assertEqual(asked, [["interface_ref", "pipeline_ref", "aggregate_verdict"]])
             self.assertEqual(len(captured), 1)
             self.assertEqual(captured[0]["until_phase"], "Validate")
             self.assertEqual(captured[0]["closure_until_phase"], "Validate")
@@ -7529,7 +7571,7 @@ class ParallelClosureTests(unittest.TestCase):
                         ordered=run_workflow._resolve_dependency_closure(
                             repo_root, "spec/problem/a")[0],
                         jobs=2, dep_until_phase="Validate",
-                        required_stages=["ir_ref", "pipeline_ref", "aggregate_verdict"],
+                        required_stages=["interface_ref", "pipeline_ref", "aggregate_verdict"],
                         target_orchestration_id="ORCHT", target_spec_ref="spec/problem/a",
                         until_phase="Validate", llm_config=_sample_config("claude"),
                         workflow_mode="dev", status="running", run_conductor=False,
@@ -7547,11 +7589,15 @@ class ParallelClosureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
-            rc, events, _lines, _marks = self._drive(repo_root, jobs=2, always_unready=True)
+            # The detail is the one helper's (round 3: as in the sequential driver).
+            with mock.patch.object(run_workflow, "_not_ready_after_run_detail",
+                                   return_value="the helper's detail"):
+                rc, events, _lines, _marks = self._drive(repo_root, jobs=2, always_unready=True)
             self.assertEqual(rc, 2)
             self.assertEqual(self._last_target_calls, [])
             last = events[-1]
             self.assertEqual(last["reason"], "dependency_not_ready_after_run")
+            self.assertEqual(last["detail"], "the helper's detail")
             self.assertEqual(last["spec_ref"], "spec/component/c")
             self.assertEqual(last["dependency_runs"][0]["status"], "not_ready_after_run")
 
@@ -7596,7 +7642,7 @@ class ParallelClosureTests(unittest.TestCase):
                         ordered=run_workflow._resolve_dependency_closure(
                             repo_root, "spec/problem/a")[0],
                         jobs=2, dep_until_phase="Validate",
-                        required_stages=["ir_ref", "pipeline_ref", "aggregate_verdict"],
+                        required_stages=["interface_ref", "pipeline_ref", "aggregate_verdict"],
                         target_orchestration_id="ORCHT", target_spec_ref="spec/problem/a",
                         until_phase="Validate", llm_config=_sample_config("claude"),
                         workflow_mode="dev", status="running", run_conductor=False,
@@ -7638,7 +7684,7 @@ class ParallelClosureTests(unittest.TestCase):
                         ordered=run_workflow._resolve_dependency_closure(
                             repo_root, "spec/problem/a")[0],
                         jobs=2, dep_until_phase="Validate",
-                        required_stages=["ir_ref", "pipeline_ref", "aggregate_verdict"],
+                        required_stages=["interface_ref", "pipeline_ref", "aggregate_verdict"],
                         target_orchestration_id="ORCHT", target_spec_ref="spec/problem/a",
                         until_phase="Validate", llm_config=lc.load_llm_config(path),
                         workflow_mode="dev", status="running", run_conductor=False,
@@ -7717,7 +7763,7 @@ class ParallelClosureTests(unittest.TestCase):
                         ordered=run_workflow._resolve_dependency_closure(
                             repo_root, "spec/problem/a")[0],
                         jobs=2, dep_until_phase="Validate",
-                        required_stages=["ir_ref", "pipeline_ref", "aggregate_verdict"],
+                        required_stages=["interface_ref", "pipeline_ref", "aggregate_verdict"],
                         target_orchestration_id="ORCHT", target_spec_ref="spec/problem/a",
                         until_phase="Validate", llm_config=_sample_config("claude"),
                         workflow_mode="dev", status="running", run_conductor=False,
@@ -7803,7 +7849,7 @@ class ParallelClosureTests(unittest.TestCase):
                         ordered=run_workflow._resolve_dependency_closure(
                             repo_root, "spec/problem/a")[0],
                         jobs=1, dep_until_phase="Validate",
-                        required_stages=["ir_ref", "pipeline_ref", "aggregate_verdict"],
+                        required_stages=["interface_ref", "pipeline_ref", "aggregate_verdict"],
                         target_orchestration_id="ORCHT", target_spec_ref="spec/problem/a",
                         until_phase="Validate", llm_config=_sample_config("claude"),
                         workflow_mode="dev", status="running", run_conductor=False,
@@ -8043,7 +8089,7 @@ class StdoutTeeTests(unittest.TestCase):
                         orchestration_id="orch_leak_001",
                         spec_ref="spec/x",
                         source_dependency_ref="spec/x/deps.yaml",
-                        until_phase="compile",
+                        until_phase="test_contract",
                         llm="claude",
                         llm_command="claude",
                         llm_config=_sample_config("claude"),
@@ -8215,9 +8261,9 @@ class StdoutFormatTests(unittest.TestCase):
         )
         self.assertEqual(
             f({"status": "info", "event": "phase_start",
-               "node_key": "n", "phase": "compile", "attempt": 2,
+               "node_key": "n", "phase": "test_contract", "attempt": 2,
                "orchestration_id": "o"}),
-            "  [phase   ] compile (attempt 2)",
+            "  [phase   ] test_contract (attempt 2)",
         )
         self.assertEqual(
             f({"status": "info", "event": "phase_complete",
@@ -8230,23 +8276,23 @@ class StdoutFormatTests(unittest.TestCase):
         # label misnamed a cold run's certified skip (issue #241).
         self.assertEqual(
             f({"status": "info", "event": "phase_complete",
-               "node_key": "n", "phase": "compile", "result": "skipped",
+               "node_key": "n", "phase": "test_contract", "result": "skipped",
                "certified_by": "workspace/ir/problem__x__0.1.0/x_001",
                "orchestration_id": "o"}),
-            "  [phase   ] compile skipped (certified_by=workspace/ir/problem__x__0.1.0/x_001)",
+            "  [phase   ] test_contract skipped (certified_by=workspace/ir/problem__x__0.1.0/x_001)",
         )
         skipped_blank = f({"status": "info", "event": "phase_complete",
-                           "node_key": "n", "phase": "compile", "result": "skipped",
+                           "node_key": "n", "phase": "test_contract", "result": "skipped",
                            "certified_by": "", "orchestration_id": "o"})
-        self.assertEqual(skipped_blank, "  [phase   ] compile skipped")
+        self.assertEqual(skipped_blank, "  [phase   ] test_contract skipped")
         self.assertNotIn("resumed", skipped_blank)
         # An event with no `certified_by` key at all (the pre-#177 shape, still present in
         # recorded run logs) renders the same as a blank one.
         self.assertEqual(
             f({"status": "info", "event": "phase_complete",
-               "node_key": "n", "phase": "compile", "result": "skipped",
+               "node_key": "n", "phase": "test_contract", "result": "skipped",
                "orchestration_id": "o"}),
-            "  [phase   ] compile skipped",
+            "  [phase   ] test_contract skipped",
         )
         self.assertEqual(
             f({"status": "info", "event": "substep_start",
@@ -8278,13 +8324,13 @@ class StdoutFormatTests(unittest.TestCase):
         # A transient-transport retry: the run is NOT stuck and the operator should not kill it,
         # so the wait is announced rather than left as a silent gap in the stream.
         retry_line = f({"status": "info", "event": "leaf_transient_retry",
-                        "node_key": "n", "step": "compile", "substep": "verify",
+                        "node_key": "n", "step": "test_contract", "substep": "verify",
                         "tag": "llm_transport_flake", "attempt": 1, "max_attempts": 3,
                         "backoff_seconds": 2.0, "dead_agent_run_id": "ar_dead",
                         "orchestration_id": "o"})
         self.assertEqual(
             retry_line,
-            "    [warn   ] transient leaf failure (llm_transport_flake) in compile.verify "
+            "    [warn   ] transient leaf failure (llm_transport_flake) in test_contract.verify "
             "[attempt 1/3]: retrying in 2.0s",
         )
         # Its sibling: the retry that was POSSIBLE and was refused on the wall-clock budget.
@@ -8466,6 +8512,11 @@ class StdoutFormatTests(unittest.TestCase):
                "error": "CrossTargetUnevaluable: comparand: target t does not load"}),
             "  [phase   ] cross-target unevaluable: CrossTargetUnevaluable: comparand: target t "
             "does not load — repair the cause per docs/RUNBOOK.md §3-0")
+        self.assertEqual(
+            f({"status": "info", "event": "cross_target_agreement", "agreement": "pending",
+               "targets": ["cpp_gpu"], "pending": [{"target_id": "gpu2"}, {"target_id": "t3"}]}),
+            "  [phase   ] cross-target pending on gpu2,t3 (compared with: cpp_gpu) — not ready "
+            "as a dependency until they run this contract (docs/RUNBOOK.md §3-0)")
         for agreement, targets, shown in (("agree", ["cpp_gpu"], "cpp_gpu"),
                                           ("no_comparand", [], "none")):
             self.assertEqual(
@@ -8484,8 +8535,8 @@ class StdoutFormatTests(unittest.TestCase):
         )
         self.assertEqual(
             f({"status": "info", "event": "ir_superseded", "orchestration_id": "o",
-               "node_key": "component/x@0.1.0", "detail": "--resume re-derives from Compile"}),
-            "    [warn   ] IR superseded for component/x@0.1.0: --resume re-derives from Compile",
+               "node_key": "component/x@0.1.0", "detail": "--resume re-derives from TestContract"}),
+            "    [warn   ] IR superseded for component/x@0.1.0: --resume re-derives from TestContract",
         )
         # The cold path's resumable-prior warning. `human` is the default stdout format, so
         # this is what an operator actually reads before a cold run starts over on top of a
@@ -8555,12 +8606,12 @@ class StdoutFormatTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.assertEqual(
                     f({"status": "info", "event": "leaf_stale_credential_relaunch_declined",
-                       "node_key": "n", "step": "compile", "substep": "verify",
+                       "node_key": "n", "step": "test_contract", "substep": "verify",
                        "tag": "llm_auth_expired", "reason": reason,
                        "dead_agent_run_id": "ar_dead", "evidence": "e",
                        "identity_at_launch": None, "identity_now": None, "attempt": 1,
                        "orchestration_id": "o"}),
-                    "    [warn   ] credential failure (llm_auth_expired) in compile.verify: "
+                    "    [warn   ] credential failure (llm_auth_expired) in test_contract.verify: "
                     f"no re-launch ({reason}{hints.get(reason, '')}) — the run fails closed; "
                     "see docs/RUNBOOK.md "
                     "(llm_auth_expired)")
@@ -8597,7 +8648,7 @@ class StdoutFormatTests(unittest.TestCase):
         self.assertIn("detail=  first line", lossless or "")
         # `elide_detail` is keyword-only and touches the fail arm ONLY: every other event
         # renders identically under both values.
-        info = {"status": "info", "event": "phase_start", "phase": "compile", "attempt": 1}
+        info = {"status": "info", "event": "phase_start", "phase": "test_contract", "attempt": 1}
         self.assertEqual(f(info), f(info, elide_detail=False))
         ok = {"status": "ok", "orchestration_id": "o", "workflow_status": "pass"}
         self.assertEqual(f(ok), f(ok, elide_detail=False))
@@ -9234,7 +9285,7 @@ class DriverLifecycleContractTests(unittest.TestCase):
             env = {**os.environ, "PATH": f"{stub_bin}:{os.environ.get('PATH', '')}"}
             proc = subprocess.Popen(
                 [sys.executable, str(repo / "tools" / "run_workflow.py"),
-                 "spec/problem/test.md", "compile", "--repo-root", str(scratch),
+                 "spec/problem/test.md", "test_contract", "--repo-root", str(scratch),
                  "--no-run-conductor", "--stdout-format", "jsonl"],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
                 start_new_session=True,  # so the parked grandchild can be reaped
@@ -9572,7 +9623,7 @@ class LlmConfigStartupTests(unittest.TestCase):
                 lc.config_sha256(repo_root / "docs" / "examples" / "llm_claude.example.yaml"))
             self.assertEqual(set(inv["llm_leaf_map"]),
                              {"defaults"} | {f"{p}.{s}" for p, s in lc.LLM_LEAF_SUBSTEPS})
-            self.assertEqual(inv["llm_leaf_map"]["generate.verify"]["backend"], "claude")
+            self.assertEqual(inv["llm_leaf_map"]["source_review.verify"]["backend"], "claude")
             # The old keys stay, for tooling that reads them.
             self.assertEqual(inv["llm"], "claude")
             self.assertIn("llm_command", inv)
@@ -9834,7 +9885,7 @@ class LlmConfigStartupTests(unittest.TestCase):
             self._seed(repo_root)
             cfg = repo_root / "custom.yaml"
             cfg.write_text(workshop_yaml("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: pinned-by-file\n"
-                           "phases:\n  generate:\n    substeps:\n      verify:\n"
+                           "phases:\n  source_review:\n    substeps:\n      verify:\n"
                            "        model: verify-only\n"), encoding="utf-8")
             self._seed_resumable(repo_root, "orch_pin", {
                 "llm_config_path": "custom.yaml",
@@ -9844,7 +9895,7 @@ class LlmConfigStartupTests(unittest.TestCase):
             code, kw, _, lines = self._run(repo_root, ["--resume"], oid="orch_pin")
             self.assertEqual(code, 0, msg=json.dumps(lines[-1] if lines else {}))
             self.assertEqual(kw["llm_config"].defaults.model, "pinned-by-file")
-            self.assertEqual(kw["llm_config"].entry_for("generate", "verify").model,
+            self.assertEqual(kw["llm_config"].entry_for("source_review", "verify").model,
                              "verify-only")
 
     def test_the_recorded_overrides_are_read_back_and_refuse_the_resume(self) -> None:
@@ -10091,7 +10142,7 @@ class LlmConfigStartupTests(unittest.TestCase):
                 run_workflow._run_node = _tracking_run_node        # type: ignore[assignment]
                 with redirect_stdout(io.StringIO()):
                     rc = run_workflow.main([
-                        "spec/problem/a", "compile", "--with-deps",
+                        "spec/problem/a", "test_contract", "--with-deps",
                         "--repo-root", str(repo_root),
                         "--orchestration-id", "orch_snap_tgt",
                         "--no-run-conductor", "--stdout-format", "jsonl"])
@@ -10151,7 +10202,7 @@ class LlmConfigStartupTests(unittest.TestCase):
                 run_workflow._run_node = _spy_run_node             # type: ignore[assignment]
                 with redirect_stdout(io.StringIO()):
                     rc = run_workflow.main([
-                        "spec/problem/a", "compile", "--with-deps", "--rederive", "build",
+                        "spec/problem/a", "test_contract", "--with-deps", "--rederive", "build",
                         "--repo-root", str(repo_root),
                         "--orchestration-id", "orch_rederive_tgt",
                         "--no-run-conductor", "--stdout-format", "jsonl"])
@@ -10215,7 +10266,7 @@ class LlmConfigStartupTests(unittest.TestCase):
                 run_workflow._run_node = _spy_run_node             # type: ignore[assignment]
                 with redirect_stdout(io.StringIO()), _real_target_resolution():
                     rc = run_workflow.main([
-                        "spec/problem/a", "compile", "--with-deps", "--target", "t_b",
+                        "spec/problem/a", "test_contract", "--with-deps", "--target", "t_b",
                         "--repo-root", str(repo_root),
                         "--orchestration-id", "orch_target_tgt",
                         "--no-run-conductor", "--stdout-format", "jsonl"])
@@ -10368,7 +10419,7 @@ class LlmConfigStartupTests(unittest.TestCase):
                                       lambda **kw: ran.append(kw["spec_ref"]) or 0), \
                     redirect_stdout(buf), _real_target_resolution():
                 rc = run_workflow.main([
-                    "spec/problem/a", "compile", "--with-deps", "--target", "t_split",
+                    "spec/problem/a", "test_contract", "--with-deps", "--target", "t_split",
                     "--repo-root", str(repo_root), "--orchestration-id", "orch_seq_gate",
                     "--no-run-conductor", "--stdout-format", "jsonl"])
             self.assertEqual(rc, 2)
@@ -11084,7 +11135,7 @@ class ExecutionSiteLaunchTests(unittest.TestCase):
 
     def test_a_run_that_stops_before_build_contacts_no_site(self) -> None:
         self._remote()
-        for until in ("compile", "generate"):
+        for until in ("compile", "test_contract", "generate"):
             with self.subTest(until=until):
                 code, events, _calls = self._main(until=until, SHIM_SSH_FAIL="spec2science-probe")
                 self.assertEqual(code, 0, events)

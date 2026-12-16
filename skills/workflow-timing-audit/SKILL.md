@@ -191,7 +191,7 @@ median that did not move, because a concurrent scope increase grew two other sub
 21% and 36%.
 
 Retries are a separate figure, not noise to be averaged in. A retry's cost is decided by whether
-the first launch passed, which is a different lever (contract clarity, exemplar reach) from what
+the first launch passed, which is a different lever (contract clarity, what the leaf is shown) from what
 a first launch costs (leaf internals, prompt size). Report the two separately:
 
 ```bash
@@ -202,10 +202,12 @@ It reads the `usage` rows of every `workspace*/orchestrations/*/agent_runs.jsonl
 prints, for the rows in the window: the retry share of `output_tokens` / `total_tokens` /
 `cost_usd`, the first-launch median `output_tokens` per `step.substep`, and the retry cost
 attributed to the failure that sent the run back (for example
-`compile.verify fail -> compile.generate`). A launch is one leaf launch of a substep; a retry is
+`test_contract.verify fail -> test_contract.generate`). A launch is one leaf launch of a substep; a retry is
 every launch of that substep after the first within one run segment — counted per part for
 `compile.generate`, whose IR core and verification parts (one per group of tests) are separate
 launches by design (issue #526; the parts are their own row, `compile.generate[verification]`).
+`compile.generate` is the IR producer as records written before issue #816 W-1 name it; it is
+`test_contract.generate` since, and `compile` is a host step with no leaf.
 The script's docstring
 states what counts and what is excluded. It cuts a run at each operator `--resume`, and it
 corrects a warm-resumed row that the conductor recorded as the session's running total

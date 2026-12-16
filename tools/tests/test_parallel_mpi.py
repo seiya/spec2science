@@ -288,7 +288,7 @@ class PromptFragmentTests(unittest.TestCase):
     def test_each_generate_template_has_its_section(self) -> None:
         self.assertEqual(set(prompts.fragments("generate_generate")), {"target_lowering_floor"})
         # The reviewer's marker is `review_target_scope` since issue #724 PR-3 (decision O3 (a)).
-        self.assertEqual(set(prompts.fragments("generate_verify")), {"review_target_scope"})
+        self.assertEqual(set(prompts.fragments("source_review_verify")), {"review_target_scope"})
         with self.assertRaises(ValueError):
             prompts.fragments("compile_generate")
 
@@ -304,7 +304,7 @@ class PromptFragmentTests(unittest.TestCase):
         `drive.distribute`, `derived` bindings and `block.<axis>.first`, and states the block's
         first global index in words; those IR names are pinned absent from it."""
         producer = prompts.fragments("generate_generate")["target_lowering_floor"]
-        reviewer = prompts.fragments("generate_verify")["review_target_scope"]
+        reviewer = prompts.fragments("source_review_verify")["review_target_scope"]
         for text in (producer, reviewer):
             self.assertNotIn("driver_distributed_pending", text)
             self.assertNotIn("refused at preflight", text)
@@ -390,7 +390,7 @@ class HarnessUseStatementTests(unittest.TestCase):
         """The checks contract and its Fortran binding, where the reviewer's two statements stood,
         went with the checks module; what a reviewer reads now must not bring the absolute form
         back beside the producer's exception."""
-        composed = self._composed("workshop generate.verify").lower()
+        composed = self._composed("workshop source_review.verify").lower()
         for absolute in ("must not `use` the harness", "may not `use` the harness",
                          "never `use`s the harness", "no source may `use` the harness"):
             self.assertNotIn(absolute, composed)

@@ -5,9 +5,10 @@ The `prompt_fragments` capability, shaped like the Fortran backend's: the fragme
 `{{language:<name>}}` markers for this language (format: `tools/prompt_fragments.py`).
 
 Both shapes have fragments: the `harness` templates (`workshop_generate_generate_harness.txt`,
-`workshop_generate_verify_harness.txt`; issue #289 R4-b PR-4 wrote them for the pure twins
+`workshop_source_review_verify_harness.txt`; issue #289 R4-b PR-4 wrote them for the pure twins
 deleted in issue #534 PR-J4-b) and the physics templates (`workshop_generate_generate.txt`,
-`workshop_generate_verify.txt`, R4-b PR-6, written with the runner this language renders). `fragments` raises for a template with no file, so a composer asked for one
+`workshop_source_review_verify.txt`, R4-b PR-6, written with the runner this language renders).
+`fragments` raises for a template with no file, so a composer asked for one
 anyway is refused rather than handed another language's rules.
 
 Stdlib only, plus the neutral fragment parser.
@@ -61,11 +62,3 @@ def generate_rules_document() -> str:
     return GENERATE_RULES_DOCUMENT.read_text(encoding="utf-8")
 
 
-#: The gate rule a certified exemplar most often predates, appended to the neutral exemplar
-#: block's "where the exemplar and a contract disagree, the contract wins"
-#: (`orchestration_runtime._build_exemplar`). It cites no document, and it is a member of the
-#: pure prompt contract digest (`tools/tests/test_leaf_prompt_contract_drift.py`, issue #424).
-EXEMPLAR_GATE_DRIFT_NOTE = (
-    "In particular, an exemplar certified before a `Generate.gate` source rule above (a "
-    "refused preprocessor directive, a reserved identifier) can show a spelling that rule "
-    "now refuses: follow the rule.")

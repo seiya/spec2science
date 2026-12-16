@@ -23,6 +23,7 @@ key, and prefix-free violation clauses the caller frames in its own reporting id
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 # The leaf prompt-contract version stamped into every launch request, `bundle_meta.json` and
@@ -36,7 +37,7 @@ from typing import Any, NamedTuple
 # `inlined`-to-seed wording, and issue #545's judge sentence). It is in no derivation key since
 # issue #574, whose `leaf-86` deleted the certified refs from `DEPENDENCIES.md`. `leaf-108`
 # (issue #724 PR-2): the `validate.judge` template left the tuple with the substep. `leaf-109`
-# (issue #724 PR-3): `Generate.generate` is seeded `controlled_spec.md`, and `Generate.verify`
+# (issue #724 PR-3): `Generate.generate` is seeded `controlled_spec.md`, and `SourceReview.verify`
 # is spec-relative. `leaf-110` (issue #724, after PR-3): the openmp reviewer paragraph names a
 # pinned or switched-off region as a finding again. `leaf-111` (issue #724, after R-V): that
 # region is one switched off on EVERY tested case, in the reviewer and the producer paragraph.
@@ -76,12 +77,70 @@ from typing import Any, NamedTuple
 # `leaf-122` (issue #805): the model reviewer's range exemption covers the integer range of a
 # stated expression, a refusal condition included, where the source computes it as the spec writes
 # it and the spec says nothing of how its overflow is handled.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-122"
+# `leaf-123` (issue #816, W-1): `test_contract.generate` authors the contract sections alone and
+# has a shell in place of the wrapper's `run_script`; both its leaves are seeded `interface.yaml`
+# and told of derived tests.
+# `leaf-124` (issue #816, W-2a): the source reviewer is `source_review.verify`, and the
+# diagnostician's phase order names the phase.
+# `leaf-125` (issue #816, W-2b): the runner-output contract names the `--cases` path by what it
+# is, a path whose directory holds the case files.
+# `leaf-126` (issue #816, W-2c): the default-shape generator reads `interface.yaml` and
+# `controlled_spec.md`, not the IR, `tests.md` or the driver; it holds a shell and three
+# operations (no `run`, no `self_test`, no `dev_cases.yaml`), tests its source itself against
+# `deps/` (an unresolved reference, which `compile` does not link, and a name its model left
+# private, which no consumer staged at the gate uses, both fail the host's build),
+# and its repair turn names no self-test (the harness shape keeps its own); where its sandbox
+# cannot run the target's binaries it builds and links its tests and finishes when they do; the
+# certified sibling exemplar is gone.
+# `leaf-127` (issue #816, private-suite vocabulary): the test-contract producer uses every name
+# the tests document gives — a case input's path, a state variable, a `derived` value, a grid
+# coordinate — as the tests document spells and places it, as it already did the `distribute:`
+# line's paths.
+# `leaf-128` (issue #816, W-3): the default source reviewer is seeded the test contract and the
+# part of its schema a test is written in, gives each finding its clause, input condition,
+# affected output and predicted observation, and may attach a contract-form test to a finding,
+# which moves it to `tested_findings`; its repair turn carries a refused or static-failing test;
+# `source_review.confirm` is the source-blind test reviewer that admits or refuses each test.
+# `leaf-129` (issue #816, W-4b): the default-shape generator's repair turn over the tests its
+# source failed (`workshop_bundle_repair_failed_test.txt`) may dispute a failed test in
+# `dispute.yaml` instead of repairing the source, and the launch prompt says that turn is the
+# exception to "a repair turn holds you to the violations it names"; `test_contract.dispute` is
+# the source-blind test reviewer that decides each disputed test.
+# `leaf-130` (issue #816, W-5a): a `test_contract.generate` that derives a new base is seeded
+# the previous contract's tests of `origin: review` (`carried_tests.yaml`) and answers for each in
+# `carried.yaml` (kept or retired); its reviewer is seeded both and judges them.
+# `leaf-131` (issue #816, W-5a round 2): a carried item is one finding, under its `carry_id`, and
+# `carried.yaml` is keyed by it; a retired test leaves the IR, whose `origin: review` tests are
+# exactly the kept ones; a correction takes precedence over its finding (producer and
+# reviewer); the dispute decider may be shown a list of findings, each of whose predicted
+# observations the test rejects unless an earlier decision found the specification allows it;
+# a kept test takes the clause of a finding it covers; the carried tests have no `compile_fail`
+# input name.
+# `leaf-132` (issue #816, stage D-2): the default-shape generator and the model source reviewer
+# are seeded `profile_spec.yaml`, the controlled spec of each profile the node adopts.
+# Re-pinned in place (stage D-2 round 1; it has not left issue-816/workflow): the test reviewer
+# and the dispute decider are seeded it too, and their templates name it beside the Controlled
+# Spec as the reference they judge a test against.
+# Re-pinned in place again (stage D-2 round 2, P-4): the source reviewer's output contract and
+# review scope, the generator's dispute turn, the dispute decider's task, and the carried-test
+# retirement of the test author and the test reviewer name the adopted profiles beside the
+# Controlled Spec. The drift pin keeps each earlier digest (`leaf-132@70ae70ca`,
+# `leaf-132@9856f7af`).
+# `leaf-133` (issue #816, stage D, the contract review's cost): the degenerate values of a guard
+# are a closed list, stated beside `guard_coverage` in the IR schema, for the test author and the
+# test reviewer; the test reviewer lists every input-side finding of the documents; the model
+# source reviewer is seeded a summary of the test contract (`test_contract_summary.yaml`).
+# `leaf-134` (issue #816, stage D): a guard is a condition for which a document states that the
+# operation refuses, for the test author and the test reviewer; a codex reader is told to read
+# several files per command, a 120,000-byte page per request (`CODEX_READ_BUDGET_TOKENS`).
+# `leaf-135` (issue #816): the default-shape generator's seed `interface.yaml` is called the
+# interface, not the IR.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-135"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
 # (`tools/derivation.py`), so a bump re-derives that phase of every node the reader reviews:
-# `Generate.verify` has one constant per reviewer shape (issue #750 O20), the default reviewer's
+# `SourceReview.verify` has one constant per reviewer shape (issue #750 O20), the default reviewer's
 # for `component` and `problem` nodes and the harness reviewer's for `infrastructure` nodes. A producer's text is
 # advisory and moves `LEAF_PROMPT_CONTRACT_VERSION` alone. The drift pin names each one's members.
 # `compile-verify-8` (issue #737): the reviewer's scope loses V2 with the IR's `algorithm` section,
@@ -89,8 +148,21 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-122"
 # `compile-verify-9` (issue #750 PR-3): the reviewer is seeded two of the four parts of the split
 # phase contract, `phase_01_compile_ir_schema.md` and `phase_01_compile_verify.md`, and its
 # template points at them; no verification item or rubric line changes.
-COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
-# The default reviewer's (`workshop_generate_verify.txt`).
+# `compile-verify-10` (issue #816, W-1): the interface sections are the host's and not under
+# review, and a derived test is (`origin: derived`).
+# `compile-verify-10` re-pinned in place by issue #816 stage D-2 round 2 (P-4; it has not left
+# issue-816/workflow): a carried test's retirement is judged against the adopted profiles too,
+# beside the controlled spec and the tests document. The drift pin keeps the earlier digest
+# (`compile-verify-10@9856f7af`).
+# `compile-verify-11` (issue #816, stage D): the degenerate values of a guard a derived test is
+# asked for are a closed list, and a value outside it is no finding; an input-side finding does
+# not end the review of the documents.
+# `compile-verify-12` (issue #816, stage D): a requirement stated with no refusal is no guard, and
+# its absence from `guard_coverage` is no finding.
+# `test-contract-verify-12` is `compile-verify-12` under the phase's own name (issue #816).
+TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "test-contract-verify-12"
+# The default reviewer's (`workshop_source_review_verify.txt`). The version strings up to
+# `generate-verify-20` keep the name the review had as a substep of `generate`, until issue #816.
 # `generate-verify-15` (issue #724 PR-3): the model reviewer is spec-relative — no IR in its
 # context, G1-G7 replaced by a definition of a finding, the rubric restated, the parallel
 # fragments trimmed to what makes a returned value wrong, and the driver's whole-case default
@@ -117,8 +189,48 @@ COMPILE_VERIFY_CONTRACT_VERSION = "compile-verify-9"
 # array's extent or a count of its elements, #757). It only removes findings, so every
 # source that passed under the earlier text passes under this one and no key moves. Not measured
 # before it shipped.
-GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
-# The harness reviewer's (`workshop_generate_verify_harness.txt`, `infrastructure` nodes): its
+# `generate-verify-19` (issue #816, W-3): the reviewer is seeded the test contract and the `case`
+# and `io_contract` part of its schema, gives every finding its clause, input condition, affected
+# output and predicted observation, and may attach a contract-form test to a finding the
+# contract's captures can observe; such a finding moves to `tested_findings`, and a verdict
+# whose open findings are all tested is a `pass`. Not measured before it shipped.
+# `generate-verify-19` re-pinned in place by issue #816 stage D-2: the reviewer is seeded each
+# adopted profile's controlled spec (`profile_spec.yaml`). A node that adopts none is seeded a
+# sentence saying so; the key of one that adopts a profile moves by its `profiles` member.
+# Re-pinned in place again (stage D-2 round 2, P-4): a finding's `clause` may cite an adopted
+# profile, and the review scope names the profiles as reference. The drift pin keeps each
+# earlier digest (`generate-verify-19@67808af2`, `generate-verify-19@9856f7af`).
+# `generate-verify-20` (issue #816, stage D): the reviewer is seeded a summary of the test
+# contract in place of the contract (`Conductor._test_contract_summary`).
+# `generate-verify-20` re-pinned in place (issue #816, stage D), and
+# `generate-verify-harness-22` below with it: how a codex reviewer pages the files of its tree
+# changes, and the schema slice it is seeded says what a guard is, which bounds derived tests
+# alone; what the reviewer judges does not change, so no key moves.
+# `source-review-20` is `generate-verify-20` under the phase's own name (issue #816).
+SOURCE_REVIEW_CONTRACT_VERSION = "source-review-20"
+# The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
+# admits or refuses each test the source review proposes. Recorded on each test a contract
+# revision adds; not a member of any key (the revision keeps the base contract's key).
+# `source-review-confirm-1` re-pinned in place by issue #816 stage D-2 (it has not left
+# issue-816/workflow): the reviewer is seeded each adopted profile's controlled spec
+# (`profile_spec.yaml`), part of the reference it judges a test against. It is read within one
+# source review, whose key binds the profiles (`profiles`), so no key of its own moves. Round 1
+# of stage D-2 made that change (no per-constant digest pins it; the template is a member of the
+# `LEAF_PROMPT_CONTRACT_VERSION` digest, re-pinned with it); round 2 left the template unchanged.
+SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
+# The dispute decider's (`workshop_test_contract_dispute.txt`, issue #816 W-4b): it decides each
+# test a generator disputes. A member of the key of the dispute's decision record
+# (`workspace/disputes/<node_key_safe>/<dispute_key>/decision.json`), so a new text decides a
+# test again; a member of no derivation key.
+# `test-contract-dispute-1` re-pinned in place by issue #816 stage D-2 (it has not left
+# issue-816/workflow): the decider is seeded each adopted profile's controlled spec and measures
+# a test against it as against the Controlled Spec. The key of a node that adopts a profile moves
+# by its `profiles` member; one that adopts none is seeded a sentence saying so, and its key
+# stays. That was round 1 of stage D-2; re-pinned in place again in round 2 (P-4): the generator
+# quotes a clause of the Controlled Spec or an adopted profile. No per-constant digest pins it;
+# the template is a member of the `LEAF_PROMPT_CONTRACT_VERSION` digest, re-pinned with it.
+DISPUTE_CONTRACT_VERSION = "test-contract-dispute-1"
+# The harness reviewer's (`workshop_source_review_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`
 # on, a version name names one reader.
 # H7b (issue #589): three seeded defects in a harness's reading operations (a case emitting its
@@ -166,7 +278,9 @@ GENERATE_VERIFY_CONTRACT_VERSION = "generate-verify-18"
 # and a CR rejection the producer introduced), 3 false (a raw 0xFF in a key twice, a key with a
 # trailing blank) and 4 unclear (a line feed inside the object twice, a linear column search
 # against the Cost bullet twice). Not measured before it shipped.
-GENERATE_VERIFY_HARNESS_CONTRACT_VERSION = "generate-verify-harness-21"
+# `generate-verify-harness-22` (issue #816, W-1): a phase's name in the runner-output contract.
+# `source-review-harness-22` is that version under the phase's own name (issue #816).
+SOURCE_REVIEW_HARNESS_CONTRACT_VERSION = "source-review-harness-22"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).
@@ -233,10 +347,10 @@ def is_pure_request(request_payload: Any) -> bool:
 WORKSHOP_LEAF_MODE = "workshop"
 
 #: The PRODUCING pairs a workshop leaf may serve. Step 1 of the design note's migration order
-#: adopted `generate.generate`, step 2 `compile.generate`. A producing lineage is served the
+#: adopted `generate.generate`, step 2 `test_contract.generate`. A producing lineage is served the
 #: wrapper's operations over a per-launch MCP endpoint.
 WORKSHOP_PRODUCING_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("generate", "generate"), ("compile", "generate")})
+    ("generate", "generate"), ("test_contract", "generate")})
 
 #: The JUDGING pairs a workshop leaf may serve (step 3; adopted 2026-10-25): the READING kind —
 #: a seeded tree, file tools, NO wrapper operation and no endpoint, one output document at the
@@ -244,12 +358,14 @@ WORKSHOP_PRODUCING_PAIRS: frozenset[tuple[str, str]] = frozenset({
 #: running a validator or a gate, so there is nothing for an endpoint to serve. The third pair,
 #: `validate.judge`, went with the substep in issue #724 PR-2.
 WORKSHOP_READING_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ("compile", "verify"), ("generate", "verify")})
+    ("test_contract", "verify"), ("source_review", "verify"), ("source_review", "confirm"),
+    ("test_contract", "dispute")})
 
-#: The phases whose failure the `escalate` diagnostician may be launched for — the ones that
-#: launch a child agent (`orchestration_runtime.STEP_REQUIRED_CHILD_AGENT`, asserted equal by
-#: `test_workshop_launch`); spelled here because this module must not import the runtime.
-DIAGNOSE_STEPS: frozenset[str] = frozenset({"compile", "generate", "build", "validate"})
+#: The phases whose failure the `escalate` diagnostician may be launched for — the keys of
+#: `orchestration_runtime.STEP_REQUIRED_CHILD_AGENT` but `compile`, whose failures are the
+#: operator's (asserted equal by `test_workshop_launch`); spelled here because this module must not import the runtime.
+DIAGNOSE_STEPS: frozenset[str] = frozenset(
+    {"test_contract", "generate", "source_review", "build", "validate"})
 #: The diagnostician's substep token (`orchestration_runtime.DIAGNOSE_SUBSTEP`).
 DIAGNOSE_SUBSTEP = "diagnose"
 #: The diagnostician's pairs (`orchestration_runtime.DIAGNOSE_LAUNCH_PAIRS`): the READING kind
@@ -278,6 +394,20 @@ def is_workshop_reading_pair(step: Any, substep: Any) -> bool:
             str(substep or "").strip().lower()) in WORKSHOP_READING_LAUNCH_PAIRS
 
 
+#: The producing pairs whose claude launch holds a shell of its own (issue #816): the author of
+#: the IR writes it with a generator script, and the author of the source (W-2c) tests it with
+#: drivers and cases of its own, since it is shown no test. A codex leaf holds its own shell on
+#: every pair.
+WORKSHOP_SHELL_PAIRS: frozenset[tuple[str, str]] = frozenset({
+    ("test_contract", "generate"), ("generate", "generate")})
+
+
+def is_workshop_shell_pair(step: Any, substep: Any) -> bool:
+    """True when `(step, substep)` is one of `WORKSHOP_SHELL_PAIRS`, case/space-insensitively."""
+    return (str(step or "").strip().lower(),
+            str(substep or "").strip().lower()) in WORKSHOP_SHELL_PAIRS
+
+
 #: The first line of every host-rendered workshop launch prompt, anchored as the pure sentinel
 #: is (`startswith`). A distinct literal, so a record's prompt says which of the two leaf
 #: models it was written for and the validators compare that against the request.
@@ -293,6 +423,14 @@ WORKSHOP_SYSTEM_PROMPT = (
     "Your file tools reach that tree and nothing else; you hold no shell. The host runs the "
     "operations you ask for through the host's operation tools and judges your tree after you "
     "finish. The user message is your complete task."
+)
+
+#: The system prompt of a producing lineage that holds a shell (`WORKSHOP_SHELL_PAIRS`).
+WORKSHOP_SHELL_SYSTEM_PROMPT = (
+    "You are the producer of a host-mediated workflow, working in a host-seeded work tree with "
+    "file tools and a shell. The host runs the operations you ask for through the host's "
+    "operation tools and judges your tree after you finish. The user message is your complete "
+    "task."
 )
 
 #: The system prompt a READING workshop leaf (a judging substep, step 3) runs under. Its own
@@ -333,6 +471,17 @@ WORKSHOP_TOOL_SURFACE_TEXT: dict[str, str] = {
                   "server's tools (`mcp__wrapper__<operation>`)."),
 }
 
+#: The same row of a producing pair whose claude launch holds a shell (`WORKSHOP_SHELL_PAIRS`).
+#: The codex row is the producing one: a codex leaf holds its own shell on every pair.
+WORKSHOP_SHELL_TOOL_SURFACE_TEXT: dict[str, str] = {
+    "claude_cli": ("Your file tools (Read, Write, Edit, Glob, Grep) and your shell (Bash) run "
+                   "with your work tree as the working directory, and the host reads your tree "
+                   "and nothing else you write. A command you run there is not one of the "
+                   "host's operations: those are the `wrapper` MCP server's tools "
+                   "(`mcp__wrapper__<operation>`)."),
+    "codex_cli": WORKSHOP_TOOL_SURFACE_TEXT["codex_cli"],
+}
+
 #: The token budget codex applies to a direct `exec` result (and, by default, to each
 #: `exec_command` / `write_stdin` / `wait` output): an output over it reaches the model with its
 #: middle removed. Measured on codex-cli 0.164.0 (`test_bwrap_simulation.CodexReadingLeafCliTests`
@@ -340,42 +489,54 @@ WORKSHOP_TOOL_SURFACE_TEXT: dict[str, str] = {
 CODEX_EXEC_OUTPUT_BUDGET_TOKENS = 10_000
 
 #: How codex counts a token of command output: `original_token_count == ceil(bytes / 4)` on
-#: every command measured (MR5-e (vi)), so a command whose captured output exceeds
-#: `CODEX_EXEC_OUTPUT_BUDGET_BYTES` cannot have reached the model whole at the default budget
-#: (MR5-e (vii): 40,000 bytes arrive whole, 40,001 cut).
+#: every command measured (MR5-e (vi)), and the budget is spent in that
+#: unit (MR5-e (vii): at the default budget 40,000 bytes arrive whole, 40,001 cut).
 CODEX_BYTES_PER_TOKEN = 4
 
+#: The token budget a codex READING launch works under (issue #816 stage D). The host raises the
+#: CLI's own bound on what it keeps of a tool output with `tool_output_token_limit`
+#: (`codex_workshop_overrides(reading=True)`), and the leaf raises the `exec` result's budget,
+#: which no setting of the host reaches, with `CODEX_READ_EXEC_PRAGMA`. Measured on codex-cli
+#: 0.177.4 (MR6): with both, an output of this many tokens arrives whole; with the pragma
+#: alone about 48,000 bytes do, and with the setting alone `CODEX_EXEC_OUTPUT_BUDGET_TOKENS`.
+#: Why it is raised: every request of a launch carries the whole conversation again, so the
+#: input a review costs grows with the number of reads, and at 20,000 bytes a page one review of
+#: a 510,000-byte tree took 36 to 39 requests.
+CODEX_READ_BUDGET_TOKENS = 40_000
+
+#: The first line of a reading leaf's `exec` script, which raises that `exec` result's budget.
+CODEX_READ_EXEC_PRAGMA = f'// @exec: {{"max_output_tokens": {CODEX_READ_BUDGET_TOKENS}}}'
+
 #: The byte rule the host applies to a codex reading lineage's own capture of each command
-#: (`workflow_conductor.Conductor._run_leaf_reviewer_substep`, issue #547).
-CODEX_EXEC_OUTPUT_BUDGET_BYTES = CODEX_EXEC_OUTPUT_BUDGET_TOKENS * CODEX_BYTES_PER_TOKEN
+#: (`workflow_conductor.Conductor._run_leaf_reviewer_substep`, issue #547) and to the
+#: texts of each output of its rollout together: past it, an output cannot have reached the model whole under the raised budget.
+#: An output between the default budget and this one, printed without the pragma, carries the
+#: cut marks in the rollout, which the scan reads.
+CODEX_READ_BUDGET_BYTES = CODEX_READ_BUDGET_TOKENS * CODEX_BYTES_PER_TOKEN
 
 #: The size the codex reader row tells a leaf to keep each command's output under, and the page
-#: of the host's reading helper (`CODEX_READ_HELPER_TEXT`): HALF the byte rule (5,000 tokens at
-#: `CODEX_BYTES_PER_TOKEN`), not a margin under it, because a page must survive a budget the
-#: leaf lowers on its own — codex closing run (3)'s judges passed `max_output_tokens` 7,800
-#: (with 6,000 and 7,000 in the same launch: the findings of its repair launch,
-#: `orch_20261025T224100Z_ea947f2e/launches/213e6ecf-….prompt.txt`), 7,500 and 8,500
-#: (`src_20261025_003/verdict_meta.json`) to `exec_command` (issue #534 PR-J3-a), which the row tells it not to do; a page fits the
-#: smallest of them (6,000 tokens is 24,000 bytes). It was 32,000 (four fifths of the rule) until `workshop-7`.
-CODEX_READ_ADVICE_BYTES = CODEX_EXEC_OUTPUT_BUDGET_BYTES // 2
+#: of the host's reading helper (`CODEX_READ_HELPER_TEXT`): three quarters of the byte rule, so
+#: that a page still arrives whole beside what a script prints with it.
+CODEX_READ_ADVICE_BYTES = CODEX_READ_BUDGET_BYTES * 3 // 4
 
 #: The tree name of the host's reading helper, a seed of every codex READING tree (issue #534
 #: PR-J3-a): a host-placed name like `CONTRACT.md`, so it is reserved, re-placed on a warm
 #: launch, and carried by no snapshot.
 CODEX_READ_HELPER_NAME = "read.py"
 
-#: The helper itself: a stdlib-only script that pages a file of the tree by whole lines, so
-#: that everything ONE call prints — the lines and its one trailer line — is under
-#: `CODEX_READ_ADVICE_BYTES` UTF-8 bytes, and says the command for the next page. It makes
-#: compliance with the reader row the default; it replaces nothing the host checks: its output
-#: is a command's output like any other, and the host's byte rule and rollout scan read it so.
-#: The cap is the only number of more than one digit in the text (pinned in
-#: `test_codex_read_helper`).
-CODEX_READ_HELPER_TEXT = f'''"""Page a file of this work tree: python3 read.py <file> [<first-line>]
+#: The helper itself: a stdlib-only script that pages the named files of the tree by whole
+#: lines, one after the other, so that everything ONE call prints — the lines and its own
+#: `== read.py` lines — is under `CODEX_READ_ADVICE_BYTES` UTF-8 bytes, and says the command for
+#: the next page. It makes compliance with the reader row the default; it replaces nothing the
+#: host checks: its output is a command's output like any other, and the host's byte rule and
+#: rollout scan read it so. The cap is the only number of more than one digit in the text
+#: (pinned in `test_codex_read_helper`).
+CODEX_READ_HELPER_TEXT = f'''"""Page files of this work tree: python3 read.py <file>[:<first-line>] ...
 
-Prints whole lines from <first-line> (default 1) while everything one call prints stays under
-{CODEX_READ_ADVICE_BYTES} bytes, then one line starting `== read.py` that says where the page
-ended and the command for the next one. Written by the host; reads, never writes."""
+Prints the named files in order, by whole lines (each from <first-line>, default 1), while
+everything one call prints stays under {CODEX_READ_ADVICE_BYTES} bytes. Lines starting `== read.py` say
+which file and lines follow or ended, and the command for the next page. Written by the host;
+reads, never writes."""
 import os
 import sys
 
@@ -386,77 +547,95 @@ def say(text):
     return ("== read.py " + text + "\\n").encode("utf-8", "replace")
 
 
-def fail(text):
-    sys.stdout.buffer.write(say(text))
-    return 2
-
-
-def main(argv):
-    if len(argv) not in (2, 3):
-        return fail("usage: python3 read.py <file> [<first-line>]")
-    name = argv[1]
-    try:
-        first = int(argv[2]) if len(argv) == 3 else 1
-    except ValueError:
-        first = 0
+def load(arg):
+    name, colon, number = arg.rpartition(":")
+    if not colon or not number.isdecimal():
+        name, number = arg, "1"
+    first = int(number)
     if first < 1:
-        return fail(name + ": <first-line> must be a whole number, 1 or more")
+        raise ValueError(name + ": <first-line> must be 1 or more")
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd, "rb") as handle:
             data = handle.read()
     except OSError as exc:
-        return fail(name + ": cannot be read (" + (exc.strerror or "error") + ")")
+        raise ValueError(name + ": cannot be read (" + (exc.strerror or "error") + ")")
     parts = data.split(b"\\n")
     lines = [part + b"\\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
-    total = len(lines)
-    if total == 0:
-        sys.stdout.buffer.write(say(name + ": empty file; end of file"))
-        return 0
-    if first > total:
-        return fail(name + ": line " + str(first) + " is past the end (" + str(total)
-                    + " lines)")
-    page = []
-    size = 0
-    k = first - 1
-    while k < total:
-        line = lines[k]
-        sep = b"" if line.endswith(b"\\n") else b"\\n"
-        if k + 1 == total:
-            end = say(name + ": lines " + str(first) + "-" + str(total) + " of " + str(total)
-                      + "; end of file")
+    if lines and first > len(lines):
+        raise ValueError(name + ": line " + str(first) + " is past the end ("
+                         + str(len(lines)) + " lines)")
+    return name, first, lines
+
+
+def pieces(name, first, lines, rest):
+    piece = CAP // 4
+    size = len(lines[first - 1].rstrip(b"\\n"))
+    line = "sed -n '" + str(first) + "p' " + name + " | cut -b "
+    after = ([name + ":" + str(first + 1)] if first < len(lines) else []) + rest
+    return say(name + ": line " + str(first) + " is " + str(size) + " bytes, too long for one "
+               + "page; read it in pieces, one command each: `" + line + "1-" + str(piece)
+               + "`, then `" + line + str(piece + 1) + "-" + str(2 * piece)
+               + "`, and so on to byte " + str(size) + "; after it: "
+               + ("python3 read.py " + " ".join(after) if after else "end of all files"))
+
+
+def main(args):
+    if not args:
+        sys.stdout.buffer.write(say("usage: python3 read.py <file>[:<first-line>] ..."))
+        return 2
+    out = []
+    room = CAP
+    status = 0
+    for at, arg in enumerate(args):
+        rest = args[at + 1:]
+        try:
+            name, first, lines = load(arg)
+        except ValueError as exc:
+            name, lines, head, status = "", [], say(str(exc)), 2
         else:
-            end = say(name + ": lines " + str(first) + "-" + str(k + 1) + " of " + str(total)
-                      + "; next: python3 read.py " + name + " " + str(k + 2))
-        if size + len(line) + len(sep) + len(end) >= CAP:
+            total = len(lines)
+            head = say(name + (": empty file" if not total else
+                               ": from line " + str(first) + " of " + str(total)))
+        # What the last line of this call can need: the next command names the files left.
+        keep = len(say(": lines of ; next: python3 read.py end of all files" + arg * 3
+                       + " ".join(rest) + str(CAP) * 4))
+        k = end = first - 1 if lines else 0
+        room -= len(head) + keep
+        while k < len(lines) and len(lines[k]) < room:
+            room -= len(lines[k])
+            k += 1
+        room += keep
+        if lines and k == end:
+            if out:
+                out.append(say("next: python3 read.py " + " ".join(args[at:])))
+            else:
+                out.append(pieces(name, first, lines, rest))
             break
-        page.append(line + sep)
-        size += len(line) + len(sep)
-        k += 1
-    if not page:
-        piece = CAP // 2
-        size = len(lines[k].rstrip(b"\\n"))
-        line = "sed -n '" + str(first) + "p' " + name + " | cut -b "
-        sys.stdout.buffer.write(say(
-            name + ": line " + str(first) + " is " + str(size) + " bytes, too long for one "
-            + "page with this line; read it in pieces, one command each: `" + line + "1-"
-            + str(piece) + "`, then `" + line + str(piece + 1) + "-" + str(2 * piece)
-            + "`, and so on to byte " + str(size)
-            + ("; after it: python3 read.py " + name + " " + str(first + 1)
-               if first < total else "; after its pieces, end of file")))
-        return 0
-    if k == total:
-        end = say(name + ": lines " + str(first) + "-" + str(total) + " of " + str(total)
-                  + "; end of file")
+        if room < keep:
+            out.append(say("next: python3 read.py " + " ".join(args[at:])))
+            break
+        out += [head] + lines[end:k]
+        if k < len(lines):
+            out.append(say(name + ": lines " + str(first) + "-" + str(k) + " of "
+                           + str(len(lines)) + "; next: python3 read.py "
+                           + " ".join([name + ":" + str(k + 1)] + rest)))
+            break
+        if lines:
+            if not lines[-1].endswith(b"\\n"):
+                out.append(b"\\n")
+            tail = say(name + ": lines " + str(first) + "-" + str(k) + " of "
+                       + str(len(lines)) + "; end of file")
+            out.append(tail)
+            room -= len(tail)
     else:
-        end = say(name + ": lines " + str(first) + "-" + str(k) + " of " + str(total)
-                  + "; next: python3 read.py " + name + " " + str(k + 1))
-    sys.stdout.buffer.write(b"".join(page) + end)
-    return 0
+        out.append(say("end of all files"))
+    sys.stdout.buffer.write(b"".join(out))
+    return status
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main(sys.argv[1:]))
 '''
 
 #: The `<tool_surface>` sentence of a READING workshop launch, keyed by provider as
@@ -467,7 +646,7 @@ if __name__ == "__main__":
 #: token cap and says so; codex cuts the MIDDLE of an output over any of its budgets, so its last
 #: line is the file's last line — the claude rule ("continue from the last line it returned")
 #: would read as done there. A row's sentence about reading is a request only: on codex the host
-#: also refuses a `pass` written in a turn whose commands printed more than the budget or reached
+#: also refuses a `pass` written in a turn whose commands printed more than the raised budget or reached
 #: the model cut (issue #547, `tools/codex_rollout.py`), which is what the row's last sentence
 #: states. The `codex_cli` row rests on MR5-a (no `mcp__` tool on the reading argv) and MR5-b (a
 #: command-written document assembles).
@@ -478,34 +657,33 @@ WORKSHOP_READER_TOOL_SURFACE_TEXT: dict[str, str] = {
     "codex_cli": ("Your shell and patch tools run with your work tree as the working directory, "
                   "and the host reads the one document you write there and nothing else. You "
                   "are served no host operation: no `wrapper` server exists on this lineage, "
-                  "and a command you run is not a check the host counts. Read every file "
-                  f"through the host's helper, one file per command: `python3 "
-                  f"{CODEX_READ_HELPER_NAME} <file>` prints the first page and the command for "
-                  "the next; run that command until it says `end of file`. Everything one call "
-                  f"of it prints is under {CODEX_READ_ADVICE_BYTES:,} bytes, so it reaches you "
-                  "whole at the default budget. Do not read two files in one command, do not "
-                  "`cat` or `sed` a file whole, and do not pass `max_output_tokens` or "
-                  "`max_tokens` (a lower budget cuts a page; a higher one does not help). Run each "
-                  "command in an `exec` of its own and print only its output: what one `exec` "
-                  "prints, all its `text()` together, is one output too, so pages printed "
-                  f"together by one `exec` can arrive cut. `{CODEX_READ_HELPER_NAME}` is a host "
-                  "seed like `CONTRACT.md` — the host placed it, though the list of seeds in "
-                  "your work-tree contract does not name it: do not edit it. Why: "
-                  "everything a command "
-                  "prints reaches you through a token budget — the `exec` result's own "
-                  f"({CODEX_EXEC_OUTPUT_BUDGET_TOKENS:,} tokens), `exec_command`'s and "
-                  "`write_stdin`'s `max_output_tokens`, `wait`'s `max_tokens` — and an output "
-                  "over its budget arrives with its MIDDLE removed: the first and last lines, "
-                  "and a `…N tokens truncated…` marker where the rest was cut, usually under a "
+                  "and a command you run is not a check the host counts. Read the files "
+                  f"through the host's helper, `python3 {CODEX_READ_HELPER_NAME} <file> "
+                  "<file> ...`, naming in one command every file you are to read: it prints them "
+                  "in order, a page per call, and each page ends with the command for the next; "
+                  "run that command until it says `end of all files`. Write each of these calls "
+                  "as an `exec` of its own, with this first line, which raises the budget of "
+                  "what the `exec` prints:\n\n```\n"
+                  f"{CODEX_READ_EXEC_PRAGMA}\n"
+                  f"text((await tools.exec_command({{cmd: \"python3 {CODEX_READ_HELPER_NAME} "
+                  "<file> <file> ...\"})).output);\n```\n\n"
+                  f"A page is under {CODEX_READ_ADVICE_BYTES:,} bytes, so it reaches you whole "
+                  "that way. Pass no other `max_output_tokens` or `max_tokens`, print one page "
+                  f"per `exec`, and do not `cat` or `sed` a file whole. `{CODEX_READ_HELPER_NAME}`"
+                  " is a host seed like `CONTRACT.md` — the host placed it, though the list of "
+                  "seeds in your work-tree contract does not name it: do not edit it. Why: "
+                  "everything an `exec` prints, all its `text()` together, reaches you through a "
+                  f"token budget ({CODEX_EXEC_OUTPUT_BUDGET_TOKENS:,} tokens without that first "
+                  f"line; a token here is {CODEX_BYTES_PER_TOKEN} bytes), and an output over its "
+                  "budget arrives with its MIDDLE removed: the first and last lines, and a "
+                  "`…N tokens truncated…` marker where the rest was cut, usually under a "
                   "`Warning: truncated output (original token count: N)` header. That holds for "
                   "a `cat`, a `sed`, an `rg` and a script of your own alike; the rows between "
                   "the kept head and tail were never shown to you, and a cut output is a read "
-                  f"you have not made. A token here is {CODEX_BYTES_PER_TOKEN} bytes, and two "
-                  "files read in one command are one output. Print a script's own result in pieces "
-                  "the helper's size, one `exec` per piece, and read for yourself: what a "
+                  "you have not made. Read for yourself: what a "
                   "sub-agent reads is never shown to you. The host reads its own record of what "
                   "each command printed and of what reached you: a `pass` written in a turn in "
-                  f"which any command's output exceeded {CODEX_EXEC_OUTPUT_BUDGET_BYTES:,} "
+                  f"which any command's output exceeded {CODEX_READ_BUDGET_BYTES:,} "
                   "bytes, any output reached you cut, or a read was delegated to a sub-agent is "
                   "refused, and the review is run again from the seeds with those reads named."),
 }
@@ -517,6 +695,8 @@ WORKSHOP_MCP_SERVER_NAME = "wrapper"
 #: The built-in tools a workshop leaf holds (`--tools`). File tools only: `--restricted`
 #: confines them to the working directory, which is the tree.
 WORKSHOP_FILE_TOOLS: tuple[str, ...] = ("Read", "Write", "Edit", "Glob", "Grep")
+#: The built-in tools of a claude lineage that holds a shell (`WORKSHOP_SHELL_PAIRS`).
+WORKSHOP_SHELL_TOOLS: tuple[str, ...] = (*WORKSHOP_FILE_TOOLS, "Bash")
 
 
 #: The hosts a workshop leaf's CLI process may reach from inside its network namespace (issue
@@ -571,7 +751,8 @@ _MISSING = object()
 # Launch flags
 # --------------------------------------------------------------------------------------
 
-def workshop_leaf_flags(mcp_config_json: str | None, *, reading: bool = False) -> list[str]:
+def workshop_leaf_flags(mcp_config_json: str | None, *, reading: bool = False,
+                        shell: bool = False) -> list[str]:
     """The `claude -p` flags of a `workshop leaf` (issue #534). A fresh list per call.
 
     `reading=True` is the READING kind (a judging substep, step 3): no `mcp_config_json` (a
@@ -581,6 +762,13 @@ def workshop_leaf_flags(mcp_config_json: str | None, *, reading: bool = False) -
     else is the producer's set below. A producing call without the JSON, or a reading call with
     it, is refused: the two must agree or a reviewer would hold the wrapper, or a producer lack
     it.
+
+    `shell=True` is a producing lineage that holds a shell (`WORKSHOP_SHELL_PAIRS`, issue #816):
+    `--restricted`, which removes every code-running tool, is replaced by `--setting-sources ""`,
+    which keeps out the same settings and instruction files, and `Bash` joins `--tools` and
+    `--allowedTools`. What bounds the shell and the file tools is the lineage's `bwrap` profile,
+    the same as without it (measured on CLI 2.1.341, unbilled: the record is issue #816's
+    comment 7576890796; `WorkshopLeafCliTests` M8).
 
     Measured on CLI 2.1.309 against a loopback API stand-in and a loopback wrapper endpoint
     (`tools/tests/test_bwrap_simulation.py` `WorkshopLeafCliTests`, unbilled):
@@ -619,19 +807,26 @@ def workshop_leaf_flags(mcp_config_json: str | None, *, reading: bool = False) -
     bound inode (read off CLI 2.1.319). A host-side rename during a launch leaves the leaf a
     stale inode (issue #616; the conductor detects it and re-launches once)."""
     if reading:
-        if mcp_config_json is not None:
-            raise ValueError("workshop_leaf_flags: a reading lineage is served no endpoint")
+        if mcp_config_json is not None or shell:
+            raise ValueError("workshop_leaf_flags: a reading lineage is served no endpoint "
+                             "and no shell")
         return ["--restricted", "--system-prompt", WORKSHOP_READER_SYSTEM_PROMPT,
                 "--tools", ",".join(WORKSHOP_FILE_TOOLS), "--strict-mcp-config",
                 "--permission-mode", "acceptEdits", "--permission-prompts", "none",
                 "--disable-slash-commands", "--output-format", "json"]
     if not isinstance(mcp_config_json, str) or not mcp_config_json.strip():
         raise ValueError("workshop_leaf_flags requires the wrapper's --mcp-config JSON")
-    return ["--restricted", "--system-prompt", WORKSHOP_SYSTEM_PROMPT,
-            "--tools", ",".join(WORKSHOP_FILE_TOOLS),
+    if shell:
+        head = ["--setting-sources", "", "--system-prompt", WORKSHOP_SHELL_SYSTEM_PROMPT]
+        tools, allowed = WORKSHOP_SHELL_TOOLS, f"mcp__{WORKSHOP_MCP_SERVER_NAME},Bash"
+    else:
+        head = ["--restricted", "--system-prompt", WORKSHOP_SYSTEM_PROMPT]
+        tools, allowed = WORKSHOP_FILE_TOOLS, f"mcp__{WORKSHOP_MCP_SERVER_NAME}"
+    return [*head,
+            "--tools", ",".join(tools),
             "--mcp-config", mcp_config_json, "--strict-mcp-config",
             "--permission-mode", "acceptEdits", "--permission-prompts", "none",
-            "--allowedTools", f"mcp__{WORKSHOP_MCP_SERVER_NAME}",
+            "--allowedTools", allowed,
             "--disable-slash-commands", "--output-format", "json"]
 
 
@@ -686,8 +881,9 @@ def codex_workshop_overrides(mcp_config_json: str | None, *,
     `send_message`, `wait_agent`, …; `features.multi_agent=false` does not remove it). The
     launch prompt names the wrapper's tools by their name (`WORKSHOP_TOOL_SURFACE_TEXT`).
 
-    `reading=True` (a judging substep, step 3) takes no `mcp_config_json` and keeps only the
-    three overrides that do not name the wrapper. Measured on 0.164.0 (step 3 PR-J2,
+    `reading=True` (a judging substep, step 3) takes no `mcp_config_json`, keeps only the
+    three overrides that do not name the wrapper, and adds `tool_output_token_limit`
+    (`CODEX_READ_BUDGET_TOKENS`). Measured on 0.164.0 (step 3 PR-J2,
     `test_bwrap_simulation.CodexReadingLeafCliTests`): the lineage offers no `mcp__` tool
     (MR5-a), a document a command writes at the tree root assembles (MR5-b), and `exec
     resume` continues the thread under the same overrides (MR5-d)."""
@@ -696,7 +892,8 @@ def codex_workshop_overrides(mcp_config_json: str | None, *,
             raise ValueError("codex_workshop_overrides: a reading lineage is served no "
                              "endpoint")
         return ["--config", 'approval_policy="never"', "--config", "features.apps=false",
-                "--config", 'web_search="disabled"']
+                "--config", 'web_search="disabled"',
+                "--config", f"tool_output_token_limit={CODEX_READ_BUDGET_TOKENS}"]
     if mcp_config_json is None:
         raise ValueError("codex_workshop_overrides requires the wrapper's --mcp-config JSON")
     url = workshop_mcp_url(mcp_config_json)
@@ -842,7 +1039,7 @@ def parse_result_envelope(stdout: Any) -> ResultEnvelope:
 # --------------------------------------------------------------------------------------
 
 # The verify persona returns a verdict JSON; the host projects `verification_status` and
-# `issue_severity` onto `source_meta.json` / `ir_meta.json` (value-type contract:
+# `issue_severity` onto `review_meta.json` / `ir_meta.json` (value-type contract:
 # `tools/meta_contracts.py`) verbatim. The verdict is a distinct, richer intermediate: it adds
 # a structured `findings[]` the meta has no key for, so its shape is pinned here, not in the
 # meta contract. `last_fail_reason` and `findings[]` are both model-authored, and the host folds
@@ -932,6 +1129,237 @@ def verify_verdict_violations(doc: Any) -> list[str]:
     return violations
 
 
+#: What a finding of the default source reviewer states beside its `summary` (issue #816 W-3):
+#: the clause of the specification (the Controlled Spec, an adopted profile or the tests) it
+#: departs from, the input on which the source departs, the output that shows it, and what that
+#: output would be. A tested finding must carry all four: they are what the source-blind test
+#: reviewer judges its test against.
+FINDING_FIELDS: tuple[str, ...] = (
+    "clause", "input_condition", "affected_output", "predicted_observation")
+#: The keys of a tested finding's `test`: the contract-form test, its predicates, and the case
+#: it adds when it targets none of the contract's own.
+FINDING_TEST_KEYS: tuple[str, ...] = ("case", "test", "predicates")
+#: How many times the source reviewer revises its tests after a refusal or a static finding
+#: (issue #816 W-3, Q4): three submissions in all.
+MAX_PROPOSAL_REVISIONS = 2
+
+
+def source_review_verdict_violations(doc: Any) -> list[str]:
+    """`verify_verdict_violations` for the default source reviewer (issue #816 W-3), which may
+    also carry `tested_findings`: findings with a contract-form test. The verdict's invariant
+    is unchanged — `pass` exactly when `findings`, the open findings, is empty — so a review
+    whose every finding is tested is a `pass`, and its tests decide. Each tested finding carries
+    a non-empty `summary`, the four `FINDING_FIELDS`, and a `test` object holding a `test`
+    object, a non-empty `predicates` array of objects and, optionally, a `case` object. What
+    those hold is the `TestContract.static` gate's to judge, on the contract they are added to."""
+    if not isinstance(doc, dict):
+        return ["verdict must be a JSON object"]
+    tested = doc.get("tested_findings", [])
+    violations = verify_verdict_violations(
+        {k: v for k, v in doc.items() if k != "tested_findings"})
+    # An open finding's `clause`, `input_condition` and `affected_output`, when given (null is
+    # absent, as `_carry_forward` reads it), are
+    # strings: the host matches a revision turn's findings to the earlier ones on them
+    # (`Conductor._carry_forward`), and a list there would end the run in a host exception
+    # rather than send the verdict back to its producer (review round 2).
+    open_findings = doc.get("findings")
+    for index, finding in enumerate(open_findings if isinstance(open_findings, list) else []):
+        if not isinstance(finding, dict):
+            continue
+        violations += [f"findings[{index}].{key} must be a string"
+                       for key in ("clause", "input_condition", "affected_output")
+                       if finding.get(key) is not None and not isinstance(finding[key], str)]
+    if not isinstance(tested, list):
+        return [*violations, "tested_findings must be an array"]
+    for index, finding in enumerate(tested):
+        where = f"tested_findings[{index}]"
+        if not isinstance(finding, dict):
+            violations.append(f"{where} must be an object")
+            continue
+        for key in ("summary", *FINDING_FIELDS):
+            if not (isinstance(finding.get(key), str) and finding[key].strip()):
+                violations.append(f"{where}.{key} must be a non-empty string")
+        test = finding.get("test")
+        if not isinstance(test, dict):
+            violations.append(f"{where}.test must be an object")
+            continue
+        for key in sorted((k for k in test if k not in FINDING_TEST_KEYS), key=repr):
+            violations.append(f"{where}.test: unknown key {key!r} (one of "
+                              f"{', '.join(FINDING_TEST_KEYS)})")
+        if not isinstance(test.get("test"), dict):
+            violations.append(f"{where}.test.test must be an object")
+        predicates = test.get("predicates")
+        if not (isinstance(predicates, list) and predicates
+                and all(isinstance(p, dict) for p in predicates)):
+            violations.append(f"{where}.test.predicates must be a non-empty array of objects")
+        if "case" in test and not isinstance(test["case"], dict):
+            violations.append(f"{where}.test.case must be an object")
+        violations += _proposal_scope_violations(where, test)
+    return violations
+
+
+def _proposal_scope_violations(where: str, test: dict[str, Any]) -> list[str]:
+    """A proposal adds its own test and nothing else (review round 2): every predicate judges
+    the proposal's own `test_id`, and its case, when it gives one, is a `review_` case its own
+    test targets. The static gate judges the merged contract and cannot tell a proposal's
+    predicate from the base's; without this a proposal could change what a test of tests.md
+    judges, or add a case no test judges under an id outside the reserved prefix, and the test
+    reviewer is shown neither as part of the test it decides."""
+    from tools.validate_pipeline_semantics import REVIEW_ID_PREFIX
+    own = test.get("test")
+    test_id = own.get("test_id") if isinstance(own, dict) else None
+    out = []
+    for index, predicate in enumerate(test.get("predicates") or []):
+        if isinstance(predicate, dict) and predicate.get("test_id") != test_id:
+            out.append(f"{where}.test.predicates[{index}].test_id must be the proposal's own "
+                       f"test_id {test_id!r}")
+    case = test.get("case")
+    if isinstance(case, dict):
+        case_id = case.get("case_id")
+        targets = own.get("target_cases") if isinstance(own, dict) else None
+        if not (isinstance(case_id, str) and case_id.startswith(REVIEW_ID_PREFIX)
+                and isinstance(targets, list) and case_id in targets):
+            out.append(f"{where}.test.case: a new case's case_id starts with "
+                       f"`{REVIEW_ID_PREFIX}` and is one of the proposal's own target_cases")
+    return out
+
+
+#: The decisions of the source-blind test reviewer (`source_review.confirm`, issue #816 W-3).
+CONFIRM_DECISIONS: tuple[str, ...] = ("accept", "refuse")
+
+
+def confirm_decisions_violations(doc: Any, findings: Sequence[int]) -> list[str]:
+    """The schema of `decisions.json`, the test reviewer's document: exactly
+    `{"decisions": [...]}`, one entry per proposed test, each exactly `finding` (one of
+    `findings`, the numbers of the tests it was shown), `decision` (`accept` or `refuse`) and a
+    non-empty `reason`. A proposal without a decision would be neither admitted nor refused."""
+    if not isinstance(doc, dict):
+        return ["decisions document must be a JSON object"]
+    violations = [f"unknown key {key!r} (the document holds `decisions` alone)"
+                  for key in sorted((k for k in doc if k != "decisions"), key=repr)]
+    decisions = doc.get("decisions")
+    if not isinstance(decisions, list):
+        return [*violations, "decisions must be an array"]
+    seen: list[Any] = []
+    for index, entry in enumerate(decisions):
+        where = f"decisions[{index}]"
+        if not isinstance(entry, dict):
+            violations.append(f"{where} must be an object")
+            continue
+        extra = sorted((k for k in entry if k not in ("finding", "decision", "reason")), key=repr)
+        violations += [f"{where}: unknown key {key!r}" for key in extra]
+        number = entry.get("finding")
+        if isinstance(number, bool) or number not in findings:
+            violations.append(f"{where}.finding must be one of {list(findings)}")
+        seen.append(number)
+        if entry.get("decision") not in CONFIRM_DECISIONS:
+            violations.append(f"{where}.decision must be one of {', '.join(CONFIRM_DECISIONS)}")
+        if not (isinstance(entry.get("reason"), str) and entry["reason"].strip()):
+            violations.append(f"{where}.reason must be a non-empty string")
+    missing = [n for n in findings if n not in seen]
+    twice = sorted({n for n in seen if seen.count(n) > 1 and n in findings})
+    if missing:
+        violations.append(f"no decision for proposed test(s) {missing}")
+    if twice:
+        violations.append(f"more than one decision for proposed test(s) {twice}")
+    return violations
+
+
+#: The decisions of the dispute decider (`test_contract.dispute`, issue #816 W-4b), one per
+#: disputed test: the test is a correct reading of the Controlled Spec; it mistranslates
+#: `tests.md` or the Controlled Spec (the test contract is re-derived); `tests.md` itself departs
+#: from the Controlled Spec; or the Controlled Spec admits both readings. The last two are the
+#: operator's.
+DISPUTE_DECISIONS: tuple[str, ...] = (
+    "test_correct", "translation_error", "tests_md_error", "spec_ambiguous")
+
+
+def _nonempty_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def dispute_document_violations(doc: Any, failed: Sequence[str]) -> list[str]:
+    """The host's checks of a generator's `dispute.yaml` (issue #816 W-4b): a mapping whose
+    `disputes` is a non-empty array of objects, each `test_id` one of `failed` (the tests the
+    run that asked for this repair failed) and named once, `clause` and `reading` non-empty
+    strings. Each check stops a dispute a decider could not decide or should not be asked: a
+    test that did not fail asks nothing of the source, and a dispute that names no clause or
+    reading gives the decider nothing to weigh against the test. Other keys are ignored, not
+    refused: nothing reads them, so a refusal would cost a repair turn and gain nothing."""
+    if not isinstance(doc, dict):
+        return ["dispute.yaml must be a mapping holding `disputes`"]
+    violations: list[str] = []
+    disputes = doc.get("disputes")
+    if not isinstance(disputes, list) or not disputes:
+        return ["disputes must be a non-empty array"]
+    seen: list[Any] = []
+    for index, entry in enumerate(disputes):
+        where = f"disputes[{index}]"
+        if not isinstance(entry, dict):
+            violations.append(f"{where} must be a mapping")
+            continue
+        test_id = entry.get("test_id")
+        if not isinstance(test_id, str) or test_id not in failed:
+            violations.append(f"{where}.test_id {test_id!r} is not one of the tests your "
+                              f"source failed: {', '.join(failed)}")
+        else:
+            seen.append(test_id)
+        for key in ("clause", "reading"):
+            if not _nonempty_text(entry.get(key)):
+                violations.append(f"{where}.{key} must be a non-empty string")
+                continue
+            try:
+                entry[key].encode("utf-8")
+            except UnicodeEncodeError:
+                # A lone surrogate (a YAML escape) passes the parse and fails the decider's
+                # seed write, which would stop the run as the decider's launch failure; the
+                # generator can correct it on its next turn.
+                violations.append(f"{where}.{key} must be text that encodes as UTF-8 "
+                                  f"(it holds an unpaired surrogate)")
+    twice = sorted({t for t in seen if seen.count(t) > 1})
+    if twice:
+        violations.append(f"test(s) disputed more than once: {', '.join(twice)}")
+    return violations
+
+
+def dispute_decisions_violations(doc: Any, test_ids: Sequence[str]) -> list[str]:
+    """The schema of the dispute decider's `decisions.json` (issue #816 W-4b): an object whose
+    `decisions` holds one entry per disputed test (`test_ids`), each with `test_id`,
+    `decision` (one of `DISPUTE_DECISIONS`), `clause` and `reason`, the last two non-empty. A
+    disputed test without a decision would be neither repaired nor corrected. Other keys are
+    ignored, not refused: nothing reads them, so a refusal would cost the decider a repair turn
+    and gain nothing."""
+    if not isinstance(doc, dict):
+        return ["decisions document must be a JSON object"]
+    violations: list[str] = []
+    decisions = doc.get("decisions")
+    if not isinstance(decisions, list):
+        return ["decisions must be an array"]
+    seen: list[Any] = []
+    for index, entry in enumerate(decisions):
+        where = f"decisions[{index}]"
+        if not isinstance(entry, dict):
+            violations.append(f"{where} must be an object")
+            continue
+        test_id = entry.get("test_id")
+        if not isinstance(test_id, str) or test_id not in test_ids:
+            violations.append(f"{where}.test_id must be one of {list(test_ids)}")
+        seen.append(test_id)
+        if entry.get("decision") not in DISPUTE_DECISIONS:
+            violations.append(f"{where}.decision must be one of {', '.join(DISPUTE_DECISIONS)}")
+        for key in ("clause", "reason"):
+            if not _nonempty_text(entry.get(key)):
+                violations.append(f"{where}.{key} must be a non-empty string")
+    missing = [t for t in test_ids if t not in seen]
+    twice = sorted({t for t in seen if isinstance(t, str) and seen.count(t) > 1
+                    and t in test_ids})
+    if missing:
+        violations.append(f"no decision for disputed test(s) {missing}")
+    if twice:
+        violations.append(f"more than one decision for disputed test(s) {twice}")
+    return violations
+
+
 def verify_repair_text(verdict: dict[str, Any]) -> str | None:
     """The `last_fail_reason` the host projects from a schema-valid verify verdict.
 
@@ -943,10 +1371,13 @@ def verify_repair_text(verdict: dict[str, Any]) -> str | None:
     `pass` gives `None`. `fail` gives the stripped reason, then one line per finding in the
     verdict's order, `1. <summary>`, `2. <summary>`, … with each summary stripped. Nothing is
     deduplicated (a summary that repeats the reason is kept) and nothing is capped: a clipped
-    finding is the defect this function exists to remove."""
+    finding is the defect this function exists to remove. A `fail` of the default source
+    reviewer folds its `tested_findings` after `findings`, numbered on: a review that fails
+    adds no test, so every defect it found reaches the producer (issue #816 W-3)."""
     if verdict["verification_status"] == "pass":
         return None
     lines = [verdict["last_fail_reason"].strip()]
     lines.extend(f"{index}. {finding['summary'].strip()}"
-                 for index, finding in enumerate(verdict["findings"], start=1))
+                 for index, finding in enumerate(
+                     [*verdict["findings"], *verdict.get("tested_findings", [])], start=1))
     return "\n".join(lines)

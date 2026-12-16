@@ -423,7 +423,7 @@ _IMPORTER_CALLS = frozenset({"import_module", "__import__"})
 
 def _declare_target_with_language(repo_root: Path, language: str) -> None:
     """Declare, in a fixture repository, the one target profile with `language` and a catalog
-    carrying its harness — what the Compile-stage render-precondition gate asks of since R4-a
+    carrying its harness — what the TestContract-stage render-precondition gate asks of since R4-a
     PR-3 (issue #284: it renders once per declared target, the IR naming none)."""
     from tools.tests.orchestration_fixtures import ensure_spec_entry
     from tools.tests.target_fixtures import FORTRAN_CPU, install_target_profile, profile_with
@@ -2508,8 +2508,7 @@ class RegistryConsistencyTests(unittest.TestCase):
         "syntax_promotions": ("SOURCE_SUFFIXES", "PROMOTED_WARNINGS", "compile_order"),
         # `generate_rules_document` (issue #589): the gate guards the `harness` producer is shown
         # are sliced from it (`Conductor._generate_rules_text`, `_gate_guards_section`).
-        "prompt_fragments": ("fragments", "runner_output_document", "generate_rules_document",
-                             "EXEMPLAR_GATE_DRIFT_NOTE"),
+        "prompt_fragments": ("fragments", "runner_output_document", "generate_rules_document"),
         # `physics_harness_uses` (issue #316): what the isolation gate lets a physics source `use`
         # from a harness that runs the program as several ranks. `harness_block_drift` (issue
         # #690): the comparison of a harness's §5.1 with the block, which the operator's
@@ -2527,7 +2526,7 @@ class RegistryConsistencyTests(unittest.TestCase):
             "model_harness_isolation_violations",
             "validate_dependency_operations", "validate_runner_json_serialization",
             "validate_runner_snapshot_filenames", "published_subroutines", "counted_loops",
-            "source_module_deps", "MODULE_SOURCE_SUFFIXES", "MODULE_ARTIFACT_SUFFIX",
+            "MODULE_SOURCE_SUFFIXES", "MODULE_ARTIFACT_SUFFIX",
             # R4-b PR-4: the component-surface gate's remedies.
             "published_operation_missing", "published_operation_extra",
             # Issue #469 PR-4: the Python modules a launch for this language must find.
@@ -2550,7 +2549,7 @@ class RegistryConsistencyTests(unittest.TestCase):
     _OTHER_CAPABILITY_CONTRACT: ClassVar[dict[tuple[str, str], tuple[str, ...]]] = {
         ("build_system", "control_file"): (
             "CONTROL_FILE_BASENAME", "CONTROL_FILE_BASENAMES", "BUILDS_IN_SOURCE",
-            "render_node", "render_from_graph",
+            "render_from_graph",
             "classify_build_failure", "validate_src_dir", "validate_test_no_relink",
             "validate_test_invokes_cases", "object_name"),
         # Issue #424 PR-2: what the in-process Build / Validate.execute bodies, the server's
@@ -3059,7 +3058,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
             self.assertEqual([{"allowed": uses, "spec_id": "bx"}], seen)
 
             # (3) the render-precondition gate asks THIS language's renderer for its objections
-            # — the language of a declared target (the Compile is target-free, issue #284)
+            # — the language of a declared target (the TestContract is target-free, issue #284)
             with tempfile.TemporaryDirectory() as tmp:
                 ir_dir = Path(tmp)
                 _declare_target_with_language(ir_dir, "zz_second")
@@ -3145,7 +3144,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
         node, while the seam refuses. Three review rounds were spent claiming a rule had made
         this impossible; it cannot be made impossible, so what matters is that the gate reports
         it as a VIOLATION and never as an exception, since an uncaught raise inside
-        `_validate_compile_stage_impl` discards every violation its sibling gates collected.
+        `_validate_test_contract_stage_impl` discards every violation its sibling gates collected.
 
         Driven THROUGH the isolation gate, not through the seam: the seam's own refusal has its own
         witness, and dispatching correctly inside a gate is a different fact from dispatching
@@ -3227,7 +3226,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
         """The seam lets a broken import escape as itself — the GATES must not.
 
         Re-typing an `ImportError` at the seam would tell a leaf to implement what already
-        exists, so the seam deliberately does not. But inside `_validate_compile_stage_impl`
+        exists, so the seam deliberately does not. But inside `_validate_test_contract_stage_impl`
         there is no handler, and an escaping exception replaces the sibling gates' actionable
         list with a traceback. Both properties are wanted; the conversion belongs at the gate.
         """
@@ -3296,7 +3295,7 @@ class CapabilityOwnershipTests(unittest.TestCase):
 
         A backend package that cannot be imported is a host fault. The seam lets it escape as
         itself — re-typing it would tell a leaf to implement what already exists — so each gate
-        converts it, and `_validate_compile_stage_impl` has no handler of its own: an escape
+        converts it, and `_validate_test_contract_stage_impl` has no handler of its own: an escape
         replaces the sibling gates' actionable list with a traceback. The copy in
         `_validate_harness_render_preconditions` had no witness; its twin did.
         """

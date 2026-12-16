@@ -9,6 +9,7 @@ assembled. The decision-table tests pin the deterministic failure routing.
 from __future__ import annotations
 
 import atexit
+import dataclasses
 import errno
 import glob
 import hashlib
@@ -30,6 +31,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 from pathlib import Path
+from typing import Any, ClassVar
 from unittest import mock
 
 import pytest
@@ -47,7 +49,8 @@ _FORTRAN_BUNDLE_FACTS = _bb_registry.capability_module(
     "language", _BB_PROFILE.toolchain["language"], "bundle_facts")
 from tools import orchestration_runtime as ort
 from tools import usage_reset
-from tools.tests.orchestration_fixtures import accept_any_certified_ir, certify_node
+from tools.tests.orchestration_fixtures import (
+    FIXTURE_INTERFACE_ID, accept_any_certified_ir, certify_node)
 from tools.workshop_wrapper import wrapper_base_env as _wrapper_base_env
 
 #: The environment a confined local `Build` / `Validate.execute` command is declared besides its
@@ -75,6 +78,7 @@ from tools.tests.private_root_fixture import (
     restore_isolated_homes_root_for_module,
     restore_provider_probes_for_module,
 )
+from tools.tests.control_file_fixture import node_control_file
 from tools.tests.llm_samples import sample_config as _sample_config
 from tools.tests.llm_samples import sample_config_with as _cfg
 from tools.tests.llm_samples import workshop_yaml as _workshop_yaml
@@ -102,7 +106,7 @@ _HARNESS_NK = "infrastructure/harness_fortran_cpu@0.7.0"
 atexit.register(shutil.rmtree, _SHARED_REPO_ROOT, ignore_errors=True)
 # The same samples with every leaf narrowed to `agentic`. Used by the classes whose
 # SUBJECT is the shared agentic leaf loop: since issue #168 four of the five LLM leaves
-# dispatch to a pure loop on an unrestricted claude/codex entry, so naming `compile.verify`
+# dispatch to a pure loop on an unrestricted claude/codex entry, so naming `test_contract.verify`
 # no longer reaches the agentic loop by itself.
 
 
@@ -122,7 +126,7 @@ def _register_target_harness(repo: Path) -> None:
     """Register the checked-in target's harness in a scratch catalog (`_HARNESS_NK`), keeping
     what the catalog already holds — the harness is the target's since issue #284, and the
     pipeline closure, the harness a producer negotiates against and the dependency set every
-    post-Compile reader sees all resolve it there."""
+    post-TestContract reader sees all resolve it there."""
     from tools.tests.orchestration_fixtures import ensure_spec_entry
     ensure_spec_entry(Path(repo), _HARNESS_NK)
 
@@ -216,20 +220,26 @@ _CAPTURED_WORKSHOP_VERSION_FORM = re.compile(r"^(pure|leaf|workshop)-\d+$")
 #: carries them and is held to them like any other field.
 _WORKSHOP_1_ABSENT_KEYS = {"workshop_provider"}
 #: `pure_context` keys a capture recorded that the host no longer inlines, per pair. Issue #589
-#: PR-1b removed `checks_module_contract_document` BY HAND from the `compile.generate` and
+#: PR-1b removed `checks_module_contract_document` BY HAND from the `test_contract.generate` and
 #: `generate.verify` captures (`orch_20261023T233910Z_159fd6eb`, whose `_capture_source` row
 #: still names the file as it was captured). Issue #724 PR-3 took `ir_document` from the model
 #: reviewer (a spec-relative review) and keeps it here rather than editing the capture, whose
 #: redacted byte counts bound its source's; the producer's new `controlled_spec_document` was
 #: added to its capture by hand, as the experiment that measured the change did. Issue #750 PR-3
-#: split the compile phase contract into four files by hand the same way: the `compile.generate`
-#: capture's `phase_contract_document` and its three new keys, and the `compile.verify` capture's
+#: split the test_contract phase contract into four files by hand the same way: the `test_contract.generate`
+#: capture's `phase_contract_document` and its three new keys, and the `test_contract.verify` capture's
 #: two keys that replace `phase_contract_document`, are placeholders of the four files as they
 #: stand at that change, not of what either run captured (the producer's captured 100187-byte
 #: contract plus the three parts would exceed its source's byte count, the bound below). The
-#: tracked captures stay hand-edited until a real run re-captures them.
+#: tracked captures stay hand-edited until a real run re-captures them. Issue #816 W-2c took the
+#: IR, tests.md and the rendered driver from the default-shape producer (the generator is blind to
+#: the test contract) and keeps them here; its `interface_document`, which takes the IR's place,
+#: was added to the capture by hand as a placeholder of its own (1024 bytes, within the bound).
+#: Issue #816 W-3 gave the default source reviewer the IR again, to write a finding's test in
+#: the contract's form: the capture's `ir_document` is required once more, and its
+#: `ir_schema_document` was added by hand as a placeholder of the schema slice at that change.
 _RETIRED_CAPTURED_CONTEXT_KEYS: dict[tuple[str, str], set[str]] = {
-    ("generate", "verify"): {"ir_document"},
+    ("generate", "generate"): {"ir_document", "tests_document", "runner_document"},
 }
 
 
@@ -313,6 +323,7 @@ def _refs_from_request(req: dict) -> wc.NodeRefs:
         binary_id=req.get("binary_id") or _binary_id_from_must_read(must_read),
         run_id=req.get("run_id"),
         source_binary_id=req.get("source_binary_id"),
+        review_ref=req.get("review_ref"),
     )
 
 
@@ -347,7 +358,6 @@ def _assert_builder_reproduces(tc: unittest.TestCase, req: dict) -> None:
                                   req.get("allowed_output_paths", []))),
         resolved_dependencies=tuple(req.get("resolved_dependencies", ())),
         dependency_surface=tuple(req.get("dependency_surface", ())),
-        exemplar=req.get("exemplar"),
         warm_resume=bool(req.get("warm_resume")),
         output_format="json",
         pure_leaf=req.get("leaf_mode") == "workshop",
@@ -405,7 +415,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
 
     NINE ROWS: two DETERMINISTIC captures, five PURE ones and two WORKSHOP ones (issue #534:
     `generate.generate` from run 2 of step 1's A/B, taken under `workshop-1`, so it carries no
-    `workshop_provider` — `_WORKSHOP_1_ABSENT_KEYS`; `compile.generate` from step 2 PR-1's
+    `workshop_provider` — `_WORKSHOP_1_ABSENT_KEYS`; `test_contract.generate` from step 2 PR-1's
     billed run, taken under `workshop-2`). The pure five were re-captured
     (a `TODO.md` item filed by issue #171 PR-1's round-1 review and closed by the commit that
     added them, 9158667e) after Z4 deleted the agentic shape their predecessors recorded; they
@@ -421,7 +431,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
     `leaf_mode`, which optional fields are attached to which pair — and the key set in both
     directions (a field the builder stops emitting, or starts emitting, is red). The
     identifiers, the model, the repair fields, `resolved_dependencies` / `dependency_surface`
-    / `exemplar` and the `pure_context` values are read OFF the request and handed to the
+    and the `pure_context` values are read OFF the request and handed to the
     builder, so they are pass-through: the row checks their placement, not their content
     (a hand edit of one is green here and red only against the workspace, below).
     `prompt_contract_version` is the run's own and is compared by form (`_HISTORICAL_KEYS`).
@@ -436,7 +446,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
 
     What the corpus does NOT hold: a repair-turn capture (a `reuse` turn carries
     `repair_findings` and `warm_resume` and no `pure_context`), an HTTP-provider or codex
-    capture, a row with an `exemplar`, a `pure_shape` other than the default (this node has
+    capture, a `pure_shape` other than the default (this node has
     none), and a `problem` / `infrastructure` node's pure pair. The COMPARISON is not limited to
     the corpus: at issue #171's review `_assert_builder_reproduces` was driven on recorded
     requests of each shape its list then named (a `component` / `infrastructure` pure pair among
@@ -461,14 +471,14 @@ class BuildLaunchRequestTest(unittest.TestCase):
             # Issue #534: run 2 of step 1's A/B (`orch_20261023T105639Z_3106b29e`).
             ("generate", "generate", "workshop"),
             # Issue #534: step 2 PR-1's billed run, small node (`orch_20261023T233910Z_159fd6eb`).
-            ("compile", "generate", "workshop"),
+            ("test_contract", "generate", "workshop"),
             # Issue #534 PR-J4-b: the reading captures, codex, from closing run (4)
             # (`orch_20261026T085505Z_d87e8903`: `df3969bf`, `7c02cd4e`) — they replace the five
             # pure rows (`pure-49`), deleted with the pure leaf — and the diagnostician's,
             # claude, from PR-J4-a's replay (`replay_20261027T152221Z_2da54138`, `bad790d2`).
             # The third reading capture, `validate.judge` (`eea25683`), went with that substep
             # (issue #724 PR-2).
-            ("compile", "verify", "workshop"), ("generate", "verify", "workshop"),
+            ("test_contract", "verify", "workshop"), ("source_review", "verify", "workshop"),
             ("validate", "diagnose", "workshop"),
         }
         self.assertEqual(set(real), expected_keys, "captured fixture set changed")
@@ -503,7 +513,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
         # Non-ASCII on purpose: every recorded original is non-ASCII in `launch_prompt_full`
         # and in some `pure_context` documents, so a placeholder counting CHARACTERS would be
         # wrong on the real corpus while an ASCII probe could not tell.
-        raw = {"step": "compile", "substep": "verify", "leaf_mode": "pure",
+        raw = {"step": "test_contract", "substep": "verify", "leaf_mode": "pure",
                "pure_context": {"a_document": "alpha ü\n", "b_document": "beta — γ"},
                "launch_prompt_full": "rendered prompt", "resolved_dependencies": [{"k": 1}]}
         out = mod.redact(raw)
@@ -601,7 +611,7 @@ class BuildLaunchRequestTest(unittest.TestCase):
         refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/x@0.1.0", spec_path="spec/component/x",
                            ir_id="x_20260101_001", pipeline_id="x_20260101_001")
         req = wc.build_launch_request(
-            refs, step="compile", substep="generate", orchestration_id="orch_x",
+            refs, step="test_contract", substep="generate", orchestration_id="orch_x",
             orchestration_agent_run_id="parent", child_agent_run_id="child",
             agent_model="claude-opus-4-8", workflow_mode="dev",
         )
@@ -727,18 +737,18 @@ class BuildLaunchRequestTest(unittest.TestCase):
         }
 
     def test_dependency_surface_attached_only_for_compile_generate(self) -> None:
-        # L2: the dependency_surface catalog rides ONLY on the compile.generate payload — not
-        # compile.verify (frozen IR), not any other step.
+        # L2: the dependency_surface catalog rides ONLY on the test_contract.generate payload — not
+        # test_contract.verify (frozen IR), not any other step.
         surface = ({"node_key": "component/base@0.1.0",
-                    "published_operations": ["base__scale"], "source": "ir_public_api"},)
+                    "published_operations": ["base__scale"], "source": "interface"},)
         refs = self._generate_refs()
         cg = wc.build_launch_request(
-            refs, step="compile", substep="generate", orchestration_id="o",
+            refs, step="test_contract", substep="generate", orchestration_id="o",
             orchestration_agent_run_id="p", child_agent_run_id="c", agent_model="m",
             workflow_mode="dev", dependency_surface=surface)
         self.assertEqual(cg["dependency_surface"], list(surface))
         cv = wc.build_launch_request(
-            refs, step="compile", substep="verify", orchestration_id="o",
+            refs, step="test_contract", substep="verify", orchestration_id="o",
             orchestration_agent_run_id="p", child_agent_run_id="c", agent_model="m",
             workflow_mode="dev", dependency_surface=surface)
         self.assertNotIn("dependency_surface", cv)
@@ -772,16 +782,18 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
                 c._read_repair_findings(refs, "gate_syntax_error+post_generate_violation"),
                 "[syntax]\nErr\n[static]\nM3c finding")
             # verify_* reason -> reads the phase's verify meta last_fail_reason. Absent -> None;
-            # present -> returned whole (generate phase reads source_meta.json). The value is
+            # present -> returned whole (source_review reads review_meta.json). The value is
             # the projection's multi-line fold of reason + findings (issue #347), so the read
             # must not keep only its first line.
-            self.assertIsNone(c._read_repair_findings(refs, "verify_minor", "generate"))
+            refs.review_ref = f"{refs.pipeline_ref}/review/rev_1"
+            self.assertIsNone(c._read_repair_findings(refs, "verify_minor", "source_review"))
             folded = "responsibility split violated\n1. quoted not escaped\n2. ceil not used"
-            (meta_dir / "source_meta.json").write_text(
+            (repo / refs.review_ref).mkdir(parents=True)
+            (repo / refs.review_ref / "review_meta.json").write_text(
                 json.dumps({"last_fail_reason": folded}), encoding="utf-8")
             self.assertEqual(
-                c._read_repair_findings(refs, "verify_minor", "generate"), folded)
-            # compile phase reads ir_meta.json#last_fail_reason instead.
+                c._read_repair_findings(refs, "verify_minor", "source_review"), folded)
+            # test_contract phase reads ir_meta.json#last_fail_reason instead.
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "ir_meta.json").write_text(
@@ -789,7 +801,7 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
                             "io_contract recompute-insufficient\n1. step_03 unmet"}),
                 encoding="utf-8")
             self.assertEqual(
-                c._read_repair_findings(refs, "verify_minor", "compile"),
+                c._read_repair_findings(refs, "verify_minor", "test_contract"),
                 "io_contract recompute-insufficient\n1. step_03 unmet")
             # Missing meta file -> None (falls back to full prompt).
             refs2 = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
@@ -800,8 +812,8 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
     def test_read_repair_findings_reads_execute_trial_meta_excerpt(self) -> None:
         # B1: a structural validate.execute failure keeps its excerpt in the failed RUN's
         # trial_meta.json. Matched on the category suffix — the reasons that merely share the
-        # `validate_execute_` prefix (the cold restart, the per-test predicate classes) must NOT
-        # pick it up, since their repairs are cold / not a Generate repair at all.
+        # `validate_execute_` prefix (the C2 backstop's `validate_execute_fail_ir`, the per-test
+        # predicate classes) must NOT pick it up: none of them is a repair told an excerpt here.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
@@ -820,16 +832,12 @@ class ReuseResumeAndFindingsTest(unittest.TestCase):
                 c._read_repair_findings(refs, "validate_execute_post_execute_violation",
                                         "validate"),
                 "missing required_raw_variables: a1")
-            # `structural_violation` DOES carry an excerpt since issue #177: dev routes it to
-            # Generate, and `_execute_inproc` writes the failing predicates into the same
-            # `trial_meta.json#failure_excerpt` on its verdict-fail branch. The `_ir`-suffixed
-            # variant does not — it is the IR-rooted one Generate cannot fix — and neither do
-            # the cold-restart or physics reasons.
-            self.assertEqual(
-                c._read_repair_findings(refs, "validate_execute_structural_violation",
-                                        "validate"),
-                "missing required_raw_variables: a1")
-            for reason in ("validate_execute_fail", "validate_execute_physics_fail",
+            # A failed test (`physics_fail`, `structural_violation`) carries none here: its run's
+            # record carries it, read at Generate's turn (`_repair_demand`, issue #816 W-4a).
+            # Neither does the `_ir`-suffixed variant — the IR-rooted one Generate cannot fix —
+            # nor the C2 backstop's.
+            for reason in ("validate_execute_fail_ir", "validate_execute_physics_fail",
+                           "validate_execute_structural_violation",
                            "validate_execute_structural_violation_ir"):
                 self.assertIsNone(c._read_repair_findings(refs, reason, "validate"), reason)
 
@@ -888,15 +896,15 @@ class NodeRefsTest(unittest.TestCase):
 
 class PhaseStructureTest(unittest.TestCase):
     def test_substeps_and_roles(self) -> None:
-        self.assertEqual(wc.SUBSTEPS["compile"], ("generate", "static", "verify"))
-        self.assertEqual(wc.SUBSTEPS["generate"],
-                         ("generate", "gate", "verify"))
+        self.assertEqual(wc.SUBSTEPS["test_contract"], ("generate", "static", "verify"))
+        self.assertEqual(wc.SUBSTEPS["generate"], ("generate", "gate"))
+        self.assertEqual(wc.SUBSTEPS["source_review"], ("verify",))
         self.assertEqual(wc.SUBSTEPS["build"], (None,))
         # Issue #724 PR-2 deleted the `judge` LLM substep and the `pre_judge` gate substep;
         # issue #788 §2 added `private_verify`.
         self.assertEqual(wc.SUBSTEPS["validate"], ("execute", "private_verify", "post_judge"))
         self.assertEqual(wc.child_agent_role("build"), "step")
-        self.assertEqual(wc.child_agent_role("compile"), "substep")
+        self.assertEqual(wc.child_agent_role("test_contract"), "substep")
 
     def test_child_agent_role_reads_the_runtime_table_rather_than_restating_it(self) -> None:
         """`child_agent_role` used to restate `"step" if step == "build" else "substep"`,
@@ -930,7 +938,7 @@ class PhaseStructureTest(unittest.TestCase):
         self.assertEqual(wc.child_agent_role("Build"), "step")
 
     def test_phases_through(self) -> None:
-        self.assertEqual(wc.phases_through("generate"), ("compile", "generate"))
+        self.assertEqual(wc.phases_through("generate"), ("compile", "test_contract", "generate"))
         self.assertEqual(wc.phases_through("validate"), wc.PHASE_ORDER)
 
 
@@ -965,28 +973,9 @@ class DecisionTableTest(unittest.TestCase):
         # An absent Fortran structure front end is terminal for the same reason and a different
         # owner: the machine running the gate lacks `tree-sitter` / `tree-sitter-fortran`, so no
         # source the leaf can author makes the three `problem` gates readable again.
-        # A finding whose SUBJECT is a file this repository authors is terminal for the third
-        # version of the same reason (issue #112): re-authoring the leaf's own source cannot
-        # change a verdict about a file the leaf has no write authority over. It dominates a
-        # co-occurring warm one, because the warm one cannot be repaired while the unrepairable
-        # one is still there. (The two lint attribution categories left with lint, issue #769.)
-        for cat in ("host_authored_artifact_violation",):
-            self.assertIn(cat, wc.GATE_FAILURE_TERMINAL, cat)
-            self.assertNotIn(cat, wc.GATE_FAILURE_ROUTING, cat)
-            self.assertIn(cat, wc._GATE_CATEGORY_CANON_ORDER, cat)
-            self.assertEqual(wc.classify_gate_failure([cat]).action, "fail_closed", cat)
-            self.assertEqual(
-                wc.classify_gate_failure(["syntax_error", cat]).action, "fail_closed", cat)
-        # The reason string is the canonical order, so a repair reader keys on a stable value.
-        self.assertEqual(
-            wc.classify_gate_failure(["host_authored_artifact_violation", "syntax_error"]).reason,
-            "gate_syntax_error+host_authored_artifact_violation")
-        # The RELATIVE order of the two terminal categories, which the row above cannot see
-        # because it pairs one with `syntax_error` instead of with the other.
-        self.assertEqual(
-            wc.classify_gate_failure(
-                ["host_authored_artifact_violation", "static_frontend_unavailable"]).reason,
-            "gate_static_frontend_unavailable+host_authored_artifact_violation")
+        # (A finding whose SUBJECT is a file this repository authors was terminal here until
+        # issue #816 W-6: since W-2b the gate's source holds none, and the category left. The two
+        # lint attribution categories left with lint, issue #769.)
         d = wc.classify_gate_failure(["static_frontend_unavailable"])
         self.assertEqual(d.action, "fail_closed")
         d = wc.classify_gate_failure(["post_generate_violation", "static_frontend_unavailable"])
@@ -1005,21 +994,21 @@ class DecisionTableTest(unittest.TestCase):
         self.assertEqual(wc.classify_gate_failure([]).reason, "gate_fail_no_category")
         self.assertEqual(wc.classify_gate_failure(None).reason, "gate_fail_no_category")
 
-    def test_compile_static_failure_routing(self) -> None:
-        """A missing compile.static category is a host defect (the one writer records
-        `compile_static_violation` with every `fail`), so it raises a named error rather than
+    def test_test_contract_static_failure_routing(self) -> None:
+        """A missing test_contract.static category is a host defect (the one writer records
+        `test_contract_static_violation` with every `fail`), so it raises a named error rather than
         routing; the known category routes to a warm same-phase reuse; an unknown category is
         not in the table and fails on the lookup (`KeyError`), which is the behaviour pinned
         here, not a route."""
         for missing in (None, ""):
             with self.assertRaises(RuntimeError) as ctx:
-                wc.classify_compile_static_failure(missing)
-            self.assertIn("compile_static_fail_no_category", str(ctx.exception), repr(missing))
-        d = wc.classify_compile_static_failure("compile_static_violation")
+                wc.classify_test_contract_static_failure(missing)
+            self.assertIn("test_contract_static_fail_no_category", str(ctx.exception), repr(missing))
+        d = wc.classify_test_contract_static_failure("test_contract_static_violation")
         self.assertEqual((d.action, d.target_phase, d.repair_strategy, d.reason),
-                         ("retry", "compile", "reuse", "compile_static_compile_static_violation"))
+                         ("retry", "test_contract", "reuse", "test_contract_static_test_contract_static_violation"))
         with self.assertRaises(KeyError):
-            wc.classify_compile_static_failure("mystery")
+            wc.classify_test_contract_static_failure("mystery")
 
     def test_dev_verify_severity_gate(self) -> None:
         self.assertEqual(wc.classify_verify_severity("none", "dev").action, "advance")
@@ -1086,11 +1075,17 @@ def _leaf_kind(phase: str | None, substep: str | None) -> dict[str, Any]:
     """The KIND keyword arguments `leaf_command` / `spawn_leaf` take for a launch of
     `(phase, substep)`: a judging pair or the diagnostician (`phase`/`substep` None, the
     `defaults` entry's launch) is READING and takes no endpoint; a producing pair takes its
-    wrapper's endpoint (`leaf_contract.is_workshop_reading_pair`)."""
-    from tools.leaf_contract import is_workshop_reading_pair, workshop_mcp_config_json
+    wrapper's endpoint (`leaf_contract.is_workshop_reading_pair`), and a producing pair that
+    holds a shell (`leaf_contract.WORKSHOP_SHELL_PAIRS`; `generate.generate` since issue #816
+    W-2c) says so."""
+    from tools.leaf_contract import (
+        is_workshop_reading_pair, is_workshop_shell_pair, workshop_mcp_config_json)
     if phase is None or is_workshop_reading_pair(phase, substep):
         return {"reading": True}
-    return {"mcp_config_json": workshop_mcp_config_json(_TEST_MCP_URL)}
+    kind: dict[str, Any] = {"mcp_config_json": workshop_mcp_config_json(_TEST_MCP_URL)}
+    if is_workshop_shell_pair(phase, substep):
+        kind["shell"] = True
+    return kind
 
 
 def _leaf_tail(phase: str | None = None, substep: str | None = None) -> list[str]:
@@ -1106,7 +1101,8 @@ def _leaf_tail(phase: str | None = None, substep: str | None = None) -> list[str
     from tools.leaf_contract import workshop_leaf_flags
     kind = _leaf_kind(phase, substep)
     return [*workshop_leaf_flags(kind.get("mcp_config_json"),
-                                 reading=bool(kind.get("reading"))), "-p"]
+                                 reading=bool(kind.get("reading")),
+                                 shell=bool(kind.get("shell"))), "-p"]
 
 
 # The derivation record a pass stamp requires (issue #250), in the shape `write_step_result`
@@ -1160,6 +1156,15 @@ class _TargetedConductor(wc.Conductor):
     def target(self):  # type: ignore[override]
         from tools.tests.target_fixtures import fixture_target
         return fixture_target(self.repo_root, self.target_profile)
+
+    def _lay_out_build_tree(self, refs: wc.NodeRefs) -> Path:
+        """A row whose source has no bundle brings its own control file in `src/`: the build
+        tree is the copy alone."""
+        if (Path(self.repo_root) / refs.source_dir() / "codegen_bundle.json").is_file():
+            return super()._lay_out_build_tree(refs)
+        tree = self._build_tree(refs)
+        wc.copy_source_files(Path(self.repo_root) / refs.source_dir() / "src", tree)
+        return tree
 
     def _bind_a_harness_only_closure(self, refs: wc.NodeRefs, phase: str) -> None:
         from tools.tests.orchestration_fixtures import ensure_target_harness_certified
@@ -1467,7 +1472,7 @@ class _FakeConductor(wc.Conductor):
     def _judge_pre_spawn_dag_block(self, refs):  # type: ignore[override]
         return None
 
-    # A no-op dependency-graph sidecar author so the Compile phase passes under the fake
+    # A no-op dependency-graph sidecar author so the TestContract phase passes under the fake
     # repo_root (a real _write_dependency_graph would read a nonexistent deps.yaml and
     # fail_closed). The real builder is covered by test_dependency_graph.py and the
     # dedicated conductor tests that seed a real deps.yaml + catalog.
@@ -1475,12 +1480,14 @@ class _FakeConductor(wc.Conductor):
         return None
 
     # Its sibling, for the same reason: the real surface author reads the graph the no-op above
-    # does not write, and it writes `<ir_ref>/dependency_surface.json`, which would litter the
-    # shared root and make the next attempt's `_claim_artifact_dir` (`not path.exists()`)
-    # rotate the IR id. The fake writes nothing and shows the leaf an empty surface. The real
+    # does not write. The fake writes nothing, and the copy into `<ir_ref>/` shows the leaf an
+    # empty surface. The real
     # author is covered by `WriteDependencySurfaceTest`, which calls the real
     # `Conductor._write_dependency_surface` unbound on a `_FakeConductor`.
     def _write_dependency_surface(self, refs):  # type: ignore[override]
+        return None
+
+    def _copy_interface_sidecars(self, refs):  # type: ignore[override]
         return []
 
     # Configurable `check-phase-certified` answer: (phase) -> dict. Default None keeps the
@@ -1589,6 +1596,32 @@ class RevokeAndResetTest(unittest.TestCase):
         self.assertEqual([(e["certified_by"], e["attempt_id"]) for e in standing],
                          [("src_006", "src_007")])
 
+    def test_a_demanded_repair_whose_attempt_failed_leaves_its_parent_standing(self) -> None:
+        """Issue #816 W-4a, departure 5 (round 1 U4a): a repair a record demands runs over its
+        parent, which stays certified, as a forced attempt runs over the standing output. When
+        the repair's gate or Build fails, its revocation resolves no meta of its own and the
+        parent still certifies Generate: that is the same third reading, not a lost decision,
+        while the node's repair provenance is held (`_repair_of`). Without it the run would stop
+        with `RevocationNotLandedError` on every repair attempt that fails before its source
+        certifies."""
+        for demanded in (True, False):
+            with self.subTest(demanded=demanded):
+                c = self._conductor(self._STANDING)
+                if demanded:
+                    c._repair_of[self._NK] = {"source_id": "src_006"}
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    if demanded:
+                        c.revoke_and_reset(self._NK, "generate", "t1", "r",
+                                           attempt_id="src_007")
+                    else:
+                        with self.assertRaises(wc.RevocationNotLandedError):
+                            c.revoke_and_reset(self._NK, "generate", "t1", "r",
+                                               attempt_id="src_007")
+                standing = [e for e in self._events(buf)
+                            if e["event"] == "revoke_artifact_forced_standing"]
+                self.assertEqual(len(standing), 1 if demanded else 0)
+
     def test_a_forced_phase_still_certified_by_its_own_attempt_is_a_lost_revocation(
             self) -> None:
         """The #177 guard survives `--rederive`: the forced attempt DID certify under its own
@@ -1605,7 +1638,7 @@ class RevokeAndResetTest(unittest.TestCase):
     def test_a_phase_not_forced_keeps_raising_whatever_certifies_it(self) -> None:
         """Only a FORCED phase has a standing output that is meant to stay selected; another
         phase — even one `--rederive` names beside it — reads the pair as the #177 failure."""
-        for rederive in (frozenset(), frozenset({"compile"})):
+        for rederive in (frozenset(), frozenset({"test_contract"})):
             with self.subTest(rederive=sorted(rederive)):
                 c = self._conductor(self._STANDING)
                 c.rederive = rederive
@@ -1626,7 +1659,7 @@ class RevokeAndResetTest(unittest.TestCase):
                     c.revoke_and_reset(self._NK, "generate", "t1", "r", attempt_id=attempt)
 
     def test_an_id_is_compared_within_its_pipeline(self) -> None:
-        """A source / binary / run id is numbered per pipeline: a forced Compile can open a
+        """A source / binary / run id is numbered per pipeline: a forced TestContract can open a
         fresh pipeline whose first source repeats the standing source's id (round-2 review).
         The same id in ANOTHER pipeline is the standing output — repaired; in the attempt's
         own pipeline it is the #177 loss; with either pipeline unnamed the ids alone decide,
@@ -1731,22 +1764,22 @@ class RevocationNotLandedTerminalTest(unittest.TestCase):
         # The validate failure is `execute`'s since issue #724 PR-2 deleted `judge`.
         fail_execute = lambda phase, substep, n: (
             "fail" if (phase == "validate" and substep == "execute") else "pass")
-        fail_compile_static = lambda phase, substep, n: (
-            "fail" if (phase == "compile" and substep == "static") else "pass")
+        fail_test_contract_static = lambda phase, substep, n: (
+            "fail" if (phase == "test_contract" and substep == "static") else "pass")
         routes = {
             # same-phase producer reopen: compile's own gate fails and routes back to compile
             "same-phase reopen": (
-                "prod", fail_compile_static, lambda phase, outcomes: wc.RouteDecision(
-                    "retry", target_phase="compile", repair_strategy="reuse",
-                    reason="compile_static_fail")),
+                "prod", fail_test_contract_static, lambda phase, outcomes: wc.RouteDecision(
+                    "retry", target_phase="test_contract", repair_strategy="reuse",
+                    reason="test_contract_static_fail")),
             # cross-phase reopen: validate fails and rolls back to compile (prod keeps it)
             "cross-phase reopen (prod)": (
                 "prod", fail_execute, lambda phase, outcomes: wc.RouteDecision(
-                    "reopen", target_phase="compile", reason="the IR under-specifies the halo")),
+                    "reopen", target_phase="test_contract", reason="the IR under-specifies the halo")),
             # the same rollback in dev, which fail-fasts on the first occurrence (F1)
             "dev cross-phase rollback": (
                 "dev", fail_execute, lambda phase, outcomes: wc.RouteDecision(
-                    "reopen", target_phase="compile", reason="the IR under-specifies the halo")),
+                    "reopen", target_phase="test_contract", reason="the IR under-specifies the halo")),
         }
         for label, (mode, status_fn, decision_fn) in routes.items():
             with self.subTest(route=label):
@@ -1766,12 +1799,12 @@ class RevocationNotLandedTerminalTest(unittest.TestCase):
 
     def test_a_failed_forced_attempt_is_repaired_and_spends_the_budget_not_the_run(
             self) -> None:
-        """Issue #369 at the route level: a forced Compile whose gate keeps failing goes to the
+        """Issue #369 at the route level: a forced TestContract whose gate keeps failing goes to the
         same-phase repair (not `revocation_not_landed`) on each attempt, with the standing IR
         certifying the phase throughout, and the exhausted budget terminalizes as
         `retry_budget_exhausted`."""
         c = self._conductor()
-        c.rederive = frozenset({"compile"})
+        c.rederive = frozenset({"test_contract"})
         c.workflow_mode = "prod"
         standing = "workspace/ir/standing/ir_0"
         real_runtime = c.runtime
@@ -1785,17 +1818,17 @@ class RevocationNotLandedTerminalTest(unittest.TestCase):
 
         c.runtime = runtime  # type: ignore[method-assign]
         c.cert_fn = lambda phase: ({"certified": True, "ir_ref": standing}
-                                   if phase == "compile" else {"certified": False})
+                                   if phase == "test_contract" else {"certified": False})
         c._adopt_certified_refs = lambda refs, phase, cert: None  # type: ignore[method-assign]
         c._completed_producer_arid = lambda nk, ph, ref: ""  # type: ignore[method-assign]
         c.status_fn = lambda phase, substep, n: (
-            "fail" if (phase == "compile" and substep == "static") else "pass")
+            "fail" if (phase == "test_contract" and substep == "static") else "pass")
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "retry", target_phase="compile", repair_strategy="reuse",
-            reason="compile_static_fail")
+            "retry", target_phase="test_contract", repair_strategy="reuse",
+            reason="test_contract_static_fail")
         buf = io.StringIO()
         with redirect_stdout(buf):
-            status = c.conduct(self._refs(), "compile")
+            status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "fail_closed")
         terminal = [cap for sub, cap in c.calls if sub == "set-status"][-1]
         self.assertEqual(terminal["--reason-code"], "retry_budget_exhausted")
@@ -1865,17 +1898,701 @@ class RevocationNotLandedTerminalTest(unittest.TestCase):
 
     def test_the_attempt_id_is_the_phases_own_id(self) -> None:
         """`_attempt_id` per phase, in the form the runtime's `certified_by` takes (a path for
-        compile, the stage id otherwise). Every id distinct, so a swapped row is red."""
+        a target-free phase, the stage id otherwise). Every id distinct, so a swapped row is red."""
         refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
-                           spec_path="spec/component/spec_x", ir_id="ir_1", pipeline_id="p_1",
+                           spec_path="spec/component/spec_x", interface_id="i_1", ir_id="ir_1",
+                           pipeline_id="p_1",
                            source_id="src_1", binary_id="bin_1", run_id="run_1",
                            source_binary_id="bin_1")
         self.assertEqual({p: wc.Conductor._attempt_id(refs, p)
-                          for p in ("compile", "generate", "build", "validate")},
-                         {"compile": refs.ir_ref, "generate": "src_1", "build": "bin_1",
+                          for p in ("compile", "test_contract", "generate", "build", "validate")},
+                         {"compile": refs.interface_ref, "test_contract": refs.ir_ref, "generate": "src_1", "build": "bin_1",
                           "validate": "run_1"})
         self.assertEqual(refs.ir_ref, f"workspace/ir/{refs.safe}/ir_1")
+        self.assertEqual(refs.interface_ref, f"workspace/interface/{refs.safe}/i_1")
 
+
+
+class RepairDemandTest(unittest.TestCase):
+    """`_repair_demand` (issue #816 W-4a): Generate's turn reads the records of the selected
+    source S under the current contract C, and the latest that names the pair decides. The
+    rows build the records on disk the way the conductor writes them; the contract's identity
+    is fixed (`_contract_identity`, `_contract_cases_digest`), its derivation being their
+    own subject."""
+
+    S, OTHER_S = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+    C, OTHER_C = "sha256:" + "c" * 64, "sha256:" + "d" * 64
+    CASES, OTHER_CASES = "sha256:" + "e" * 64, "sha256:" + "f" * 64
+    PIPE = "spec-x_20260101_001"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        self.c = _TargetedConductor(repo_root=self.repo, orchestration_id="o",
+                                    orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                    env={}, workflow_mode="dev")
+        self.c._contract_identity = lambda refs: self.C  # type: ignore[method-assign]
+        # The source_review key's members a review of the selected source would bind now: the
+        # contract's cases and the spec documents stand for every member but the source.
+        self.review_inputs = {"source": self.S, "bundle": "b", "cases": self.CASES,
+                              "spec": {"tests": "t1"}}
+        self.c._phase_derivation = (  # type: ignore[method-assign]
+            lambda refs, phase: {"derivation_inputs": dict(self.review_inputs)})
+        self.refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                                spec_path="spec/component/spec_x", ir_id="x_20260101_001",
+                                pipeline_id=self.PIPE, source_id="src_20260101_001")
+        self.cert = {"certified": True, "output_hash": self.S,
+                     "pipeline_ref": self.refs.pipeline_ref, "source_id": "src_20260101_001"}
+        self._source("src_20260101_001")
+
+    def _write(self, rel: str, doc: dict) -> None:
+        path = self.repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+
+    def _source(self, sid: str, parent: str | None = None) -> None:
+        meta: dict = {"source_id": sid, "verification_status": "pass"}
+        if parent:
+            meta["repair_of"] = {"source_id": parent, "pipeline_id": self.PIPE}
+        self._write(f"{self.refs.source_dir(sid)}/source_meta.json", meta)
+
+    def _review(self, seq: int, status: str, *, source: str | None = None,
+                cases: str | None = None, tests: str = "t1",
+                reason: str = "the sign is reversed") -> None:
+        inputs = {"source": source or self.S, "bundle": "b", "cases": cases or self.CASES,
+                  "spec": {"tests": tests}}
+        self._write(f"{self.refs.pipeline_ref}/review/rev_20260101_{seq:03d}/review_meta.json",
+                    {"verification_status": status, "issue_severity": "minor",
+                     "last_fail_reason": reason if status == "fail" else None,
+                     "source": source or self.S,
+                     "review_inputs": wc._review_inputs_digest(inputs)})
+
+    def _run(self, seq: int, fclass: str, *, source: str | None = None,
+             contract: str | None = None, predicate_error: str | None = None,
+             identity: bool = True) -> None:
+        node = f"{self.refs.pipeline_ref}/runs/run_20260101_{seq:03d}/{self.refs.safe}"
+        meta = {"status": "pass" if fclass == "pass" else "fail",
+                "failure_excerpt": f"notice of run {seq}"}
+        if identity:
+            meta.update(source=source or self.S, contract=contract or self.C)
+        self._write(f"{node}/trial_meta.json", meta)
+        verdict = {"self_verdict": "pass" if fclass == "pass" else "fail",
+                   "failure_class": fclass, "per_test": []}
+        if predicate_error:
+            verdict["predicate_error"] = predicate_error
+        self._write(f"{node}/verdict.json", verdict)
+
+    def _demand(self) -> wc.RepairDemand | None:
+        return self.c._repair_demand(self.refs, dict(self.cert))
+
+    def test_a_failed_run_of_the_pair_asks_for_a_repair(self) -> None:
+        self._run(1, "physics_fail")
+        demand = self._demand()
+        assert demand is not None
+        self.assertEqual((demand.findings, demand.severity, demand.chain),
+                         ("notice of run 1", "major", 0))
+        self.assertEqual(demand.repair_of, {
+            "source_id": "src_20260101_001", "pipeline_id": self.PIPE, "output_hash": self.S,
+            "record": f"{self.refs.pipeline_ref}/runs/run_20260101_001",
+            "feedback_sha256": hashlib.sha256(b"notice of run 1").hexdigest()})
+
+    def test_validate_reruns_a_newer_failed_record_of_the_certified_pair(self) -> None:
+        self._run(1, "pass")
+        self._run(2, "physics_fail")
+        c = _FakeConductor(repo_root=self.repo, orchestration_id="o",
+                           orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
+        c.calls = []
+        c._contract_identity = self.c._contract_identity
+        certs = {"generate": self.cert, "validate": {"certified": True, "run_id": "run_20260101_001"}}
+        c.cert_fn = certs.__getitem__
+        self.refs.run_id = "run_20260101_003"
+        executions = []
+
+        def complete(refs, phase, substep, child_arid, request):
+            if substep == "execute":
+                executions.append(refs.run_id)
+                self._run(3, "pass")
+                certs["validate"]["run_id"] = refs.run_id
+            return wc.ProcResult(0, "", "")
+
+        with patch.object(c, "_run_deterministic_substep", side_effect=complete), \
+             patch.object(c, "emit", wraps=c.emit) as emit:
+            outcome = c.run_phase(self.refs, "validate")
+            emit.assert_any_call("phase_failed_record_rerun", node_key=self.refs.node_key,
+                                 phase="validate",
+                                 record=f"{self.refs.pipeline_ref}/runs/run_20260101_002")
+            self.assertEqual(outcome.status, "pass", outcome)
+            self.assertFalse(outcome.skipped)
+            self.assertTrue(c.run_phase(self.refs, "validate").skipped)
+            self.assertEqual(executions, ["run_20260101_003"])
+
+    def test_a_record_of_another_pair_is_ignored(self) -> None:
+        self._run(1, "physics_fail", source=self.OTHER_S)
+        self._run(2, "physics_fail", contract=self.OTHER_C)
+        self._review(1, "fail", source=self.OTHER_S)
+        self._review(2, "fail", cases=self.OTHER_CASES)
+        self.assertIsNone(self._demand())
+
+    def test_the_latest_pass_answers_an_older_fail(self) -> None:
+        """The latest record in the resolver's order decides, whatever order the directory
+        listing returns them in (round 1 U4c): each answer is asked with the candidates listed
+        oldest first and newest first, so a "first match" reading is wrong in one of them."""
+        real = wc_runtime._stage_meta_candidates
+
+        def demand_in_both_orders() -> wc.RepairDemand | None:
+            answers = []
+            for newest_first in (False, True):
+                def listed(*a, _r=newest_first, **kw):  # type: ignore[no-untyped-def]
+                    return sorted(real(*a, **kw), key=lambda item: item[0], reverse=_r)
+                with patch.object(wc_runtime, "_stage_meta_candidates", listed):
+                    answers.append(self._demand())
+            self.assertEqual(answers[0], answers[1])
+            return answers[0]
+
+        self._run(1, "structural_violation")
+        self._run(2, "physics_fail")
+        self._run(3, "pass")
+        self.assertIsNone(demand_in_both_orders())
+        self._run(4, "physics_fail")
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "notice of run 4")
+        self._review(1, "fail")
+        self._review(2, "pass")
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "notice of run 4")
+        self._review(3, "fail", reason="the newest review")
+        self.assertEqual(demand_in_both_orders().findings,  # type: ignore[union-attr]
+                         "the newest review")
+
+    def test_a_record_that_is_no_test_failure_is_no_answer(self) -> None:
+        # An environment's or the IR's failure, and a record from before W-4a (no pair), create
+        # no demand and answer none.
+        self._run(1, "physics_fail")
+        self._run(2, "runtime_error")
+        self._run(3, "structural_violation", predicate_error="PredicateError: x")
+        self.assertEqual(self._demand().findings, "notice of run 1")  # type: ignore[union-attr]
+        self._run(1, "physics_fail", identity=False)
+        self.assertIsNone(self._demand())
+
+    def test_a_review_answers_on_its_cases_whatever_else_the_contract_changed(self) -> None:
+        # The review names its key's members (the contract's `cases`, not the whole contract):
+        # a run under another contract is no answer, the review still is.
+        self._review(1, "fail", reason="the hu term is doubled")
+        self.c._contract_identity = lambda refs: self.OTHER_C  # type: ignore[method-assign]
+        demand = self._demand()
+        assert demand is not None
+        self.assertEqual((demand.findings, demand.severity), ("the hu term is doubled", "minor"))
+        self.assertTrue(demand.record.endswith("/review/rev_20260101_001"), demand.record)
+
+    def test_a_failed_review_is_read_before_a_failed_run(self) -> None:
+        """Departure 4 (round 1 U4d): with a failed review and a failed run of the same source
+        both on record, the review's findings are the repair's, and its grade — the review
+        judges the source against the specification, which a repair of the run's cases alone
+        would leave standing; the run asks again once the review passes."""
+        self._run(1, "physics_fail")
+        self._review(1, "fail", reason="the hu term is doubled")
+        self._run(2, "physics_fail")
+        demand = self._demand()
+        assert demand is not None
+        self.assertEqual((demand.findings, demand.severity), ("the hu term is doubled", "minor"))
+        self.assertIn("/review/", demand.record)
+
+    def test_a_review_answers_only_under_the_inputs_it_judged(self) -> None:
+        """Round 2 (V4): a review's record names every member of its key but the source; an
+        operator's edit of `tests.md` (cases unchanged) is another pair, so the old `fail`
+        asks for no repair under the new inputs, and the record of the inputs it judged
+        still does."""
+        self._review(1, "fail", reason="the hu term is doubled")
+        self.assertIsNotNone(self._demand())
+        self.review_inputs["spec"] = {"tests": "t2"}
+        self.assertIsNone(self._demand())
+        self._review(2, "fail", tests="t2", reason="still doubled")
+        self.assertEqual(self._demand().findings, "still doubled")  # type: ignore[union-attr]
+
+    def test_a_run_whose_record_was_not_finished_is_no_answer(self) -> None:
+        """Round 2 (V6, M5): a driver that died after `verdict.json` and before the failed run's
+        `trial_meta.json` was rewritten leaves the run's earlier `pass` status beside a failed
+        verdict. That record is no answer: it neither asks for a repair nor answers an older
+        failure (and with no `validate_meta.json` it certifies nothing; Validate runs again)."""
+        node = f"{self.refs.pipeline_ref}/runs/run_20260101_002/{self.refs.safe}"
+        self._write(f"{node}/trial_meta.json",
+                    {"status": "pass", "source": self.S, "contract": self.C})
+        self._write(f"{node}/verdict.json", {"self_verdict": "fail",
+                                             "failure_class": "physics_fail", "per_test": []})
+        self.assertIsNone(self._demand())
+        self._run(1, "physics_fail")
+        self.assertEqual(self._demand().findings, "notice of run 1")  # type: ignore[union-attr]
+
+    def test_a_review_record_names_the_contract_a_revision_re_pointed(self) -> None:
+        """Round 3: a review that publishes a revision of the contract re-points `refs.ir_ref`
+        before its record is written, and its stamp holds the revised contract. The record
+        names the inputs over the refs as they stand then, not those bound at phase start,
+        so a failed review under its own revision still asks for its repair."""
+        self.c._phase_derivations[(self.refs.node_key, "source_review")] = {
+            "derivation_inputs": {**self.review_inputs, "cases": self.OTHER_CASES}}
+        self.assertEqual(self.c._review_identity(self.refs), {
+            "source": self.S, "review_inputs": wc._review_inputs_digest(self.review_inputs)})
+
+    def test_a_review_asking_nothing_lets_the_run_answer(self) -> None:
+        self._review(1, "pass")
+        self._run(1, "physics_fail")
+        self.assertEqual(self._demand().findings, "notice of run 1")  # type: ignore[union-attr]
+
+    def test_the_chain_counts_the_repairs_ending_at_the_source(self) -> None:
+        self._source("src_20260101_002", parent="src_20260101_001")
+        self._source("src_20260101_003", parent="src_20260101_002")
+        self.cert["source_id"] = "src_20260101_003"
+        self._run(1, "physics_fail")
+        self.assertEqual(self._demand().chain, 2)  # type: ignore[union-attr]
+        # A parent whose meta is gone ends the chain; a loop is counted once.
+        self._source("src_20260101_001", parent="src_20260101_003")
+        self.assertEqual(self._demand().chain, 3)  # type: ignore[union-attr]
+
+    def test_an_uncertified_source_has_no_demand(self) -> None:
+        self._run(1, "physics_fail")
+        self.cert["certified"] = False
+        self.assertIsNone(self._demand())
+
+
+class GenerateTurnTest(unittest.TestCase):
+    """`_generate_turn` (issue #816 W-4a): a demand turns a certified source into a repair,
+    the budget of repairs is the chain's length, and a route that finds nothing stops."""
+
+    def _conductor(self, chain: int | None, severity: str = "major") -> _FakeConductor:
+        c = _FakeConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
+                           orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
+        c.calls = []
+        c.cert_fn = lambda phase: {"certified": True, "output_hash": "sha256:" + "a" * 64,
+                                   "pipeline_ref": "workspace/pipelines/p",
+                                   "source_id": "src_parent"}
+        c._adopt_certified_refs = lambda refs, phase, cert: None  # type: ignore[method-assign]
+        c._completed_producer_arid = lambda *a: "GEN"  # type: ignore[method-assign]
+        c._producer_arid = {}
+        repair_of = {"source_id": "src_parent", "pipeline_id": "p", "output_hash": "x",
+                     "record": "workspace/pipelines/p/runs/run_1", "feedback_sha256": "0"}
+        c._repair_demand = (  # type: ignore[method-assign]
+            lambda refs, cert=None: None if chain is None else wc.RepairDemand(
+                record=repair_of["record"], findings="notice", severity=severity,
+                repair_of=repair_of, chain=chain))
+        return c
+
+    def _refs(self) -> wc.NodeRefs:
+        return wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                           spec_path="spec/component/spec_x", ir_id="x_1_001",
+                           pipeline_id="x_1_001")
+
+    def test_a_demand_runs_a_repair_carrying_the_record(self) -> None:
+        c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE - 1)
+        cert, repair, stop = c._generate_turn(self._refs(), None)
+        self.assertIsNone(stop)
+        self.assertFalse(cert["certified"])
+        self.assertEqual(repair, {"issue_severity": "major", "repair_strategy": "reuse",
+                                  "repair_target_agent_run_id": "GEN",
+                                  "repair_reason": "repair_demand", "repair_findings": "notice"})
+        self.assertEqual(c._repair_of["component/spec_x@0.1.0"]["source_id"], "src_parent")
+        # Its in-phase retry (a gate failure) is the same repair, asked nothing again.
+        again = {"repair_strategy": "reuse", "repair_findings": "[syntax] x"}
+        cert, repair, stop = c._generate_turn(self._refs(), again)
+        self.assertEqual((cert, repair, stop), ({"certified": False}, again, None))
+
+    def test_a_critical_record_forces_a_cold_restart(self) -> None:
+        """Round 1 (U4b): a `critical` review grades the producer's context untrustworthy, so
+        its repair discards it (G5's forced `restart`, no reuse target) whatever the route
+        that brought it here asked; a `major` keeps the route's strategy."""
+        rows = (("critical", None, "restart", "none"),
+                ("critical", {wc.REPAIR_DEMAND_ROUTE: "source_review",
+                              "repair_strategy": "reuse"}, "restart", "none"),
+                ("major", None, "reuse", "GEN"),
+                ("major", {wc.REPAIR_DEMAND_ROUTE: "source_review",
+                           "repair_strategy": "restart"}, "restart", "none"))
+        for severity, route, strategy, target in rows:
+            with self.subTest(severity=severity, route=route):
+                c = self._conductor(chain=0, severity=severity)
+                with redirect_stdout(io.StringIO()):
+                    _cert, repair, stop = c._generate_turn(self._refs(), route)
+                self.assertIsNone(stop)
+                assert repair is not None
+                self.assertEqual((repair["issue_severity"], repair["repair_strategy"],
+                                  repair["repair_target_agent_run_id"]),
+                                 (severity, strategy, target))
+                # The digest is of what the launch is told (U7): a restart is told no findings.
+                self.assertEqual(c._repair_of["component/spec_x@0.1.0"]["feedback_sha256"],
+                                 hashlib.sha256(b"").hexdigest() if strategy == "restart"
+                                 else "0")
+
+    def test_a_repair_stands_beside_its_parent_and_reuses_its_producer(self) -> None:
+        """Round 2 (V12, M26/M27): the repair adopts the ids the certification selected, so its
+        fresh source id is minted in the parent's pipeline, and the parent's producer is the
+        one a later reuse within the phase resumes."""
+        c = self._conductor(chain=0)
+        adopted: list = []
+        c._adopt_certified_refs = (  # type: ignore[method-assign]
+            lambda refs, phase, cert: adopted.append((phase, cert["source_id"])))
+        with redirect_stdout(io.StringIO()):
+            c._generate_turn(self._refs(), None)
+        self.assertEqual(adopted, [("generate", "src_parent")])
+        self.assertEqual(c._producer_arid.get("generate"), "GEN")
+
+    def test_a_fresh_turn_drops_an_earlier_repair_s_provenance(self) -> None:
+        """Round 2 (V12, M31): a turn that is no retry of a repair drops the provenance an
+        earlier repair of the node left. In prod a later cross-phase reopen (a new interface)
+        makes Generate run fresh in the same run; a provenance left over would make that
+        source name the earlier repair's parent and count it against the budget."""
+        c = self._conductor(chain=None)
+        c.cert_fn = lambda phase: {"certified": False, "reason": "derivation_key_mismatch"}
+        c._repair_of["component/spec_x@0.1.0"] = {"source_id": "src_old"}
+        with redirect_stdout(io.StringIO()):
+            cert, repair, stop = c._generate_turn(self._refs(), None)
+        self.assertEqual((cert["certified"], repair, stop), (False, None, None))
+        self.assertNotIn("component/spec_x@0.1.0", c._repair_of)
+
+    def test_a_demand_at_the_end_of_the_budget_stops_before_a_launch(self) -> None:
+        c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE)
+        _cert, _repair, stop = c._generate_turn(self._refs(), None)
+        assert stop is not None
+        self.assertEqual(stop.decision.action, "fail_closed")
+        self.assertTrue(stop.decision.reason.startswith("retry_budget_exhausted: "),
+                        stop.decision.reason)
+        self.assertNotIn("component/spec_x@0.1.0", c._repair_of)
+
+    def test_no_demand_skips_a_certified_source_and_a_route_to_it_stops(self) -> None:
+        c = self._conductor(chain=None)
+        cert, repair, stop = c._generate_turn(self._refs(), None)
+        self.assertEqual((cert["certified"], repair, stop), (True, None, None))
+        _cert, _repair, stop = c._generate_turn(
+            self._refs(), {wc.REPAIR_DEMAND_ROUTE: "validate"})
+        assert stop is not None
+        self.assertTrue(stop.decision.reason.startswith("repair_demand_absent: "),
+                        stop.decision.reason)
+
+    def test_a_record_route_through_conduct_stops_when_no_demand_is_found(self) -> None:
+        """Round 4 (X6): `conduct` marks the route a failed test sends back to Generate
+        (`REPAIR_DEMAND_ROUTE`), and Generate's turn, finding no failed record of the selected
+        source, stops the run. Without the mark the turn skips the certified source and the
+        failing judge runs again, with nothing to bound it."""
+        c = self._conductor(chain=None)
+        c._revoke_and_reset_or_terminalize = (  # type: ignore[method-assign]
+            lambda *a, **k: False)
+        c._read_repair_findings = lambda *a, **k: None  # type: ignore[method-assign]
+        judged: list[str] = []
+
+        def run_phase(refs, phase, repair=None):  # type: ignore[no-untyped-def]
+            if phase == "generate":
+                _cert, _repair, stop = c._generate_turn(refs, repair)
+                return stop or wc.PhaseOutcome(phase=phase, status="pass")
+            if phase == "validate":
+                judged.append(phase)
+                if len(judged) > 2:
+                    raise AssertionError("the failing run was judged again")
+                return wc.PhaseOutcome(
+                    phase=phase, status="fail", failed_substeps=["child-v"],
+                    decision=wc.RouteDecision(
+                        "retry", target_phase="generate", repair_strategy="reuse",
+                        reason=f"{wc.VALIDATE_EXECUTE_REASON_PREFIX}physics_fail"))
+            return wc.PhaseOutcome(phase=phase, status="pass")
+
+        c.run_phase = run_phase  # type: ignore[method-assign]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(c.conduct(self._refs(), "validate"), "fail_closed")
+        self.assertEqual(judged, ["validate"])
+        ss = [cap for sub, cap in c.calls if sub == "set-status"][-1]
+        self.assertTrue(ss["--reason-detail"].startswith("repair_demand_absent: the validate "),
+                        ss["--reason-detail"])
+
+    def test_the_budget_s_stop_carries_its_reason_code(self) -> None:
+        """Round 1 (U5): the recorded `reason_detail` (cut at 200 characters) names the source
+        and the record's id whole, and the `repair_budget_exhausted` event the record's path,
+        however long the path is."""
+        c = self._conductor(chain=wc.MAX_ATTEMPTS_PER_PHASE)
+        record = ("workspace/pipelines/" + "dynamics_x" * 16 + "/fortran_cpu/"
+                  "dynamics-x_20261129_002/runs/run_20261130_001")
+        self.assertGreater(len(record), wc._PHASE_REASON_DETAIL_MAX_CHARS)
+        demand = c._repair_demand(self._refs())
+        c._repair_demand = (  # type: ignore[method-assign]
+            lambda refs, cert=None: dataclasses.replace(
+                demand, record=record, repair_of={**demand.repair_of, "record": record}))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(c.conduct(self._refs(), "generate"), "fail_closed")
+        ss = [cap for sub, cap in c.calls if sub == "set-status"][-1]
+        self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
+        self.assertEqual(ss["--reason-detail"], (
+            f"retry_budget_exhausted: generate exceeded {wc.MAX_ATTEMPTS_PER_PHASE} repairs of "
+            "src_parent, asked by run_20261130_001"))
+        (event,) = [e for e in (json.loads(line) for line in buf.getvalue().splitlines()
+                                if line.strip()) if e.get("event") == "repair_budget_exhausted"]
+        self.assertEqual(event["record"], record)
+
+
+class FailedTestNoticeTest(unittest.TestCase):
+    """`_failed_test_notice` (issue #816 W-4a): what a repair is told of a failed run."""
+
+    IR: ClassVar[dict] = {
+        "case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3}},
+                                   {"case_id": "b", "inputs": {"n": 4}}]},
+        "io_contract": {"tests": [{"test_id": "t_bad", "clause": "spec §3"},
+                                  {"test_id": "t_good", "clause": "spec §4"}]}}
+
+    @staticmethod
+    def _test(test_id: str, status: str, *records: dict) -> dict:
+        return {"test_id": test_id, "status": status, "basis": {"predicates": list(records)}}
+
+    def test_only_the_failed_tests_cases_and_predicates_are_named(self) -> None:
+        bad = {"quantity": "q", "expr": "max(final.h)", "op": "le", "satisfied": False,
+               "evaluated": [{"case": "a", "value": 2.0, "rhs": 1.0, "satisfied": True},
+                             {"case": "b", "value": 5.0, "rhs": 1.0, "satisfied": False}]}
+        good = {"quantity": "p", "expr": "final.g", "op": "eq", "satisfied": True,
+                "evaluated": [{"case": "a", "value": 1, "rhs": 1, "satisfied": True}]}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t_bad", "fail", bad, good),
+            self._test("t_good", "pass", good)]}
+        notice = wc._failed_test_notice(self.IR, doc)
+        self.assertEqual(notice.splitlines()[1:], [
+            "- test t_bad (clause: spec §3)",
+            '  case b: inputs {"n": 4}',
+            "    q: max(final.h) le 1.0; actual 5.0"])
+        self.assertNotIn("t_good", notice)
+        self.assertNotIn("spec §4", notice)
+
+    def test_a_case_is_shown_with_what_it_is_evaluated_from(self) -> None:
+        """Round 2 (V7): a failed case is shown with its `initial_state`, `restart` and
+        `derived` beside its `inputs`, a predicate with the `bind` that defines the names in its
+        `expr`, and an evaluation error with the contract's right-hand side, which its record
+        does not carry."""
+        ir = {"case": {"test_case_set": [{
+                  "case_id": "a", "inputs": {"n": 3}, "initial_state": {"h": "1 + x"},
+                  "restart": {"step": 2}, "derived": {"ia": "inputs.n"}}]},
+              "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                  {"test_id": "t", "quantity": "q", "expr": "log2(e_c / e_f)", "op": "ge",
+                   "value": 3.5, "bind": {"e_c": "maxabs(final.h)"}}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t", "fail", {"quantity": "q", "expr": "log2(e_c / e_f)", "op": "ge",
+                                     "satisfied": False, "evaluated": [
+                                         {"case": "a", "satisfied": False,
+                                          "error": "e_f is zero"}]})]}
+        self.assertEqual(wc._failed_test_notice(ir, doc).splitlines()[1:], [
+            "- test t",
+            ('  case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; restart {"step": 2}; '
+             'derived {"ia": "inputs.n"}'),
+            ('    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
+             'where {"e_c": "maxabs(final.h)"}')])
+
+    def test_a_per_case_threshold_is_shown_for_its_own_case_alone(self) -> None:
+        """Round 4 (X4): a record that carries no `rhs` for a case is shown the contract's
+        value, and a `{per_case: ...}` value lists every case's threshold; the notice shows the
+        failed case's own entry and no other case's."""
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3}},
+                                         {"case_id": "b", "inputs": {"n": 4}}]},
+              "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                  {"test_id": "t", "quantity": "q", "expr": "maxabs(final.h)", "op": "le",
+                   "value": {"per_case": {"a": 0.125, "b": 0.0625}}}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t", "fail", {"quantity": "q", "expr": "maxabs(final.h)", "op": "le",
+                                     "satisfied": False, "evaluated": [
+                                         {"case": "b", "satisfied": False,
+                                          "error": "h is not finite"}]})]}
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertIn("    q: maxabs(final.h) le 0.0625; not valued: h is not finite",
+                      notice.splitlines())
+        self.assertNotIn("0.125", notice)
+
+    def test_a_test_s_cases_and_every_failed_test_id_are_bounded_to_the_cap(self) -> None:
+        """Round 2 (V8): (a) one failed test over 17 cases (the corpus's largest case set) with
+        280-character reasons rendered 8001 characters at the last level; its cases are now
+        cut with a count. (b) Six such tests (the shape of a real record that lost a test's id
+        whose line would fit): every failed test keeps its id line, the first keep a case, and
+        the rest of the cases are counted."""
+        cases = [f"c{i:02d}" for i in range(17)]
+        ir = {"case": {"test_case_set": [{"case_id": c, "inputs": {"n": 1}} for c in cases]},
+              "io_contract": {"tests": []}}
+        why = "the state at the boundary is not finite " + "x" * 240
+
+        def test(test_id: str) -> dict:
+            return self._test(test_id, "fail", {
+                "quantity": "q", "expr": "maxabs(final.h)", "op": "le", "value": 1.0,
+                "satisfied": False, "evaluated": [{"case": c, "satisfied": False,
+                                                   "reason": why} for c in cases]})
+        for n_tests in (1, 6):
+            with self.subTest(failed_tests=n_tests):
+                ids = [f"l3_cross_channel_mirror_pairs_{i}" for i in range(n_tests)]
+                doc = {"self_verdict": "fail", "failure_class": "physics_fail",
+                       "per_test": [test(t) for t in ids]}
+                # Each case's predicate line alone is over 280 characters: the cases of one
+                # test are over the cap before anything is cut.
+                self.assertGreater(len(cases) * len(why), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                notice = wc._failed_test_notice(ir, doc)
+                self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                lines = notice.splitlines()
+                for t in ids:
+                    self.assertIn(f"- test {t}", lines)
+                self.assertTrue(any(line.startswith("  case c00: inputs ") for line in lines))
+                self.assertTrue(any("more failed case(s) of this test" in line
+                                    or "failed case(s), not shown" in line for line in lines))
+                self.assertFalse(any("more failed test(s)" in line for line in lines))
+
+    def test_a_bind_over_the_cap_is_bounded_and_the_case_survives(self) -> None:
+        """Round 3 (W2): a real predicate's `bind` runs to 51,837 characters (a SCALE Project
+        time-step node). It is bounded like a case's members, so the notice fits and still
+        names the test, the case and the predicate with its value."""
+        bind = {f"v{i:03d}": "0.5*(" + " + ".join(f"x{i}_{j}" for j in range(60)) + ")"
+                for i in range(120)}
+        self.assertGreater(len(json.dumps(bind)), 50_000)
+        ir = {"case": {"test_case_set": [{"case_id": "rk", "inputs": {"n": 1}}]},
+              "io_contract": {"tests": [{"test_id": "t_rk"}], "predicates": [
+                  {"test_id": "t_rk", "quantity": "momz", "expr": "maxabs(final.m - v000)",
+                   "op": "le", "value": 0.0, "bind": bind}]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t_rk", "fail", {"quantity": "momz", "expr": "maxabs(final.m - v000)",
+                                        "op": "le", "satisfied": False, "evaluated": [
+                                            {"case": "rk", "value": 1.0, "rhs": 0.0,
+                                             "satisfied": False}]})]}
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        lines = notice.splitlines()
+        self.assertEqual(lines[1:3], ["- test t_rk", '  case rk: inputs {"n": 1}'])
+        self.assertTrue(lines[3].startswith(
+            "    momz: maxabs(final.m - v000) le 0.0; actual 1.0; where "), lines[3])
+
+    def test_failed_tests_whose_id_lines_alone_exceed_the_cap_are_counted(self) -> None:
+        """Round 3 (W3), V8's last tier: with more failed tests than their id lines fit, the
+        first are named and the rest counted, and the notice keeps the cap."""
+        ids = [f"l2_a_long_test_identifier_of_the_contract_{i:03d}" for i in range(150)]
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 1}}]},
+              "io_contract": {"tests": []}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test(t, "fail", {"quantity": "q", "expr": "e", "op": "le", "satisfied": False,
+                                   "evaluated": [{"case": "a", "value": 2, "rhs": 1,
+                                                  "satisfied": False}]}) for t in ids]}
+        self.assertGreater(sum(len(f"- test {t}") + 1 for t in ids),
+                           wc._EXECUTE_EXCERPT_MAX_CHARS)
+        notice = wc._failed_test_notice(ir, doc)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        lines = notice.splitlines()
+        named = [line for line in lines if line.startswith("- test ")]
+        self.assertEqual(named, [f"- test {t}" for t in ids[:len(named)]])
+        self.assertEqual(lines[-1], f"- ... {len(ids) - len(named)} more failed test(s), not "
+                                    "shown: the notice is at its size cap")
+
+    def test_every_failed_test_and_case_survives_inputs_over_the_cap(self) -> None:
+        """Round 1 (U1): a case's `inputs` can be megabytes (a SCALE case is 1.65 MB), and a
+        cut of the joined notice's tail dropped the tests and cases it named first. The notice
+        bounds each case instead: every failed test's id and clause and each failed case's id,
+        with a predicate and its value, are in it, and the whole fits the cap — with inputs
+        over the cap, and with more failed lines than the line cap."""
+        big = {"field": [50000.0] * 2000}
+        cases = [{"case_id": f"c{i}", "inputs": big} for i in range(20)]
+        tests = [{"test_id": f"t{i}", "clause": f"spec §{i}"} for i in range(20)]
+        ir = {"case": {"test_case_set": cases}, "io_contract": {"tests": tests}}
+        probe = json.dumps(big, sort_keys=True)
+        self.assertGreater(len(probe), wc._EXECUTE_EXCERPT_MAX_CHARS)
+
+        def record(i: int) -> dict:
+            return {"quantity": f"q{i}", "expr": f"max(final.h{i})", "op": "le",
+                    "satisfied": False,
+                    "evaluated": [{"case": f"c{i}", "value": 5.0, "rhs": 1.0,
+                                   "satisfied": False},
+                                  {"case": f"c{(i + 1) % 20}", "value": 6.0, "rhs": 1.0,
+                                   "satisfied": False}]}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail",
+               "per_test": [self._test(f"t{i}", "fail", record(i)) for i in range(20)]}
+        for n_tests in (1, 12):
+            with self.subTest(failed_tests=n_tests):
+                notice = wc._failed_test_notice(
+                    ir, {**doc, "per_test": doc["per_test"][:n_tests]})
+                self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+                self.assertTrue(notice.startswith(wc._VERDICT_FAIL_MARKER), notice[:80])
+                lines = notice.splitlines()
+                for i in range(n_tests):
+                    self.assertIn(f"- test t{i} (clause: spec §{i})", lines)
+                    for c in (i, (i + 1) % 20):
+                        self.assertTrue(any(line.startswith(f"  case c{c}: inputs ")
+                                            for line in lines), (i, c))
+                    self.assertIn(f"    q{i}: max(final.h{i}) le 1.0; actual 5.0", lines)
+                if n_tests > 1:
+                    self.assertGreater(len(lines), wc._EXECUTE_EXCERPT_MAX_LINES)
+                else:  # room for some of each case's inputs
+                    self.assertIn('{"field": [50000.0, ', notice)
+
+
+class RuntimeErrorNoticeTests(unittest.TestCase):
+    """`_runtime_error_notice` (issue #816 stage D-1, C4 row 4.6): what the repair of a run that
+    did not exit 0 is told, and that it discloses no more of the contract than a failed test's
+    notice — here, nothing of a test or a predicate."""
+
+    #: Each predicate's threshold, `expr` and `bind` are spelled so that no case field holds
+    #: them.
+    IR: ClassVar[dict] = {
+        "case": {"test_case_set": [
+            {"case_id": "a", "inputs": {"n": 3}, "initial_state": {"h": "1 + x"},
+             "derived": {"ia": "inputs.n"}},
+            {"case_id": "b", "inputs": {"n": 4}}]},
+        "io_contract": {
+            "tests": [{"test_id": "t_conservation", "clause": "spec §3"}],
+            "predicates": [{"test_id": "t_conservation", "quantity": "mass_drift",
+                            "expr": "abs(total_mass - m0)", "op": "le", "value": 7.25e-11,
+                            "bind": {"total_mass": "sum(final.h)"}}]}}
+
+    @classmethod
+    def _leaked(cls, notice: str) -> list[str]:
+        """What of the contract's tests and predicates `notice` shows."""
+        io = cls.IR["io_contract"]
+        shown = [t["test_id"] for t in io["tests"] if t["test_id"] in notice]
+        for p in io["predicates"]:
+            shown += [v for v in (p["quantity"], p["expr"], json.dumps(p["value"]),
+                                  *p["bind"].values()) if v in notice]
+        return shown
+
+    def test_the_case_the_run_ended_in_and_its_exit(self) -> None:
+        notice = wc._runtime_error_notice(self.IR, "a", return_code=-11, error=None)
+        self.assertEqual(notice.splitlines(), [
+            ("[execute fail: runtime_error] the run ended before any predicate could be "
+             "evaluated."),
+            ('  it ended in case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; '
+             'derived {"ia": "inputs.n"}'),
+            "  exit status -11 (signal SIGSEGV)"])
+        # The library's reason replaces the exit status, and a run whose every case wrote its
+        # final record names none.
+        self.assertEqual(wc._runtime_error_notice(
+            self.IR, None, return_code=None,
+            error="timeout: exceeded 3600 sec").splitlines()[1:], [
+                "  every case the run was given wrote its final record before it ended",
+                "  timeout: exceeded 3600 sec"])
+
+    def test_it_discloses_no_test_and_no_predicate_and_the_control_does(self) -> None:
+        """The disclosure check, and its negative control: the same check over the failed-test
+        notice of the same contract finds the predicate it shows, threshold included — so a
+        threshold leaked into the runtime notice would be found."""
+        notice = wc._runtime_error_notice(self.IR, "a", return_code=3, error=None)
+        self.assertEqual(self._leaked(notice), [])
+        self.assertNotIn("case b", notice)
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            {"test_id": "t_conservation", "status": "fail", "basis": {"predicates": [
+                {"quantity": "mass_drift", "expr": "abs(total_mass - m0)", "op": "le",
+                 "satisfied": False, "evaluated": [{"case": "a", "value": 1e-3,
+                                                    "satisfied": False}]}]}}]}
+        control = self._leaked(wc._failed_test_notice(self.IR, doc))
+        self.assertIn(json.dumps(7.25e-11), control)
+        self.assertIn("t_conservation", control)
+
+    def test_it_is_bounded_whatever_the_case_holds(self) -> None:
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"field": [0.5] * 50000},
+                                          "initial_state": {"h": "x" * 9000},
+                                          "restart": {"step": 2, "pad": "y" * 9000},
+                                          "derived": {"d": "z" * 9000}}]}}
+        notice = wc._runtime_error_notice(ir, "a", return_code=2, error=None)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        self.assertTrue(notice.endswith("\n  exit status 2"), notice)
+        # A long reason of the library's (a refused entry's full path) is cut to what the
+        # case leaves: the case line comes first and stays whole.
+        reason = "run_dir_entry_refused: /" + "deep/" * 2000 + "link is neither ..."
+        notice = wc._runtime_error_notice(ir, "a", return_code=None, error=reason)
+        self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        case_line = notice.splitlines()[1]
+        self.assertTrue(case_line.startswith("  it ended in case a: inputs "), case_line)
+        self.assertTrue(case_line.endswith("characters]"), case_line)
+        self.assertIn("\n  run_dir_entry_refused: /deep/", notice)
+        self.assertTrue(notice.endswith(f" [cut, {len(reason)} characters]"), notice[-80:])
 
 
 class SeedRepairsFromRevocationsTest(unittest.TestCase):
@@ -1920,7 +2637,7 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
         with redirect_stdout(buf), patch.object(_FakeConductor, "_completed_producer_arid",
                                                 return_value="child-7"):
             seeded = c._seed_repairs_from_revocations(
-                self._refs(), ["compile", "generate", "build", "validate"])
+                self._refs(), ["test_contract", "generate", "build", "validate"])
 
         self.assertEqual(list(seeded), ["generate"])
         self.assertEqual(seeded["generate"], {
@@ -1935,6 +2652,57 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
         self.assertEqual((seeds[0]["node_key"], seeds[0]["phase"], seeds[0]["producer"]),
                          (self._refs().node_key, "generate", "child-7"))
 
+    def test_a_revoked_repair_is_seeded_as_the_same_repair(self) -> None:
+        """Rounds 1 (U3) and 2 (V3): a repair S' that Build or its run revoked is re-attempted
+        on a resume as the same repair of the same parent, as a gate retry is: the resolver
+        reads the `repair_of` S' names off its meta (`revocation_repair_of`), the seed carries
+        it — with findings, and without them, as a runtime error's revocation records none —
+        and Generate's turn runs the payload as an in-phase retry, so the new source's chain is
+        S''s and a resume neither adds to the budget nor resets it. A revoked source that is
+        no repair seeds no provenance, and without findings no repair at all."""
+        parent = {"source_id": "src_0", "pipeline_id": "x_20260101_001",
+                  "output_hash": "h0", "record": "rec", "feedback_sha256": "f0"}
+        rows = (("repair", parent, "  x  "), ("repair, no findings", parent, None),
+                ("first source", None, "  x  "), ("first source, no findings", None, None))
+        for label, repair_of, findings in rows:
+            with self.subTest(source=label):
+                answer = {**self._REVOKED_GENERATE, "revocation_repair_of": repair_of,
+                          "last_fail_reason": findings}
+                c = self._conductor(lambda phase, a=answer:
+                                    dict(a) if phase == "generate" else {"certified": False})
+                refs = self._refs()
+                with redirect_stdout(io.StringIO()), patch.object(
+                        _FakeConductor, "_completed_producer_arid", return_value="child-7"):
+                    seeded = c._seed_repairs_from_revocations(refs, ["generate"])
+                    if not seeded:
+                        self.assertEqual((repair_of, findings), (None, None))
+                        continue
+                    cert, repair, stop = c._generate_turn(refs, seeded["generate"])
+                self.assertIsNone(stop)
+                self.assertEqual("repair_findings" in seeded["generate"], findings is not None)
+                if repair_of:
+                    self.assertEqual(c._repair_of[refs.node_key], parent)
+                    self.assertEqual((cert, repair), ({"certified": False}, seeded["generate"]))
+                else:
+                    self.assertNotIn(refs.node_key, c._repair_of)
+
+    def test_the_seed_reads_certification_unrecorded(self) -> None:
+        """Round 2 (V9): the seed only reads the revocation; asking it recorded logged a
+        certified Generate `skipped_certified` before its turn stopped on the budget."""
+        c = self._conductor(lambda phase: {"certified": True})
+        asked: list[tuple[str, bool]] = []
+        real = c.check_phase_certified
+
+        def check(node_key, phase, *, record=True):  # type: ignore[no-untyped-def]
+            asked.append((phase, record))
+            return real(node_key, phase, record=record)
+
+        c.check_phase_certified = check  # type: ignore[method-assign]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(c._seed_repairs_from_revocations(
+                self._refs(), ["test_contract", "generate"]), {})
+        self.assertEqual(asked, [("test_contract", False), ("generate", False)])
+
     def test_a_multi_line_verify_fold_is_seeded_whole(self) -> None:
         """The SEED step of issue #347's cross-run `--resume` path: given a revocation whose
         `last_fail_reason` is the projection's fold of reason + every finding, the seed hands
@@ -1947,7 +2715,7 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
                             dict(answer) if phase == "generate" else {"certified": False})
         with redirect_stdout(io.StringIO()), patch.object(
                 _FakeConductor, "_completed_producer_arid", return_value="child-7"):
-            seeded = c._seed_repairs_from_revocations(self._refs(), ["compile", "generate"])
+            seeded = c._seed_repairs_from_revocations(self._refs(), ["test_contract", "generate"])
         self.assertEqual(seeded["generate"]["repair_findings"],
                          "quoted unescaped\n1. quoted unescaped\n2. ceil not used")
 
@@ -1993,7 +2761,7 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
                 with redirect_stdout(buf), patch.object(
                         _FakeConductor, "_completed_producer_arid", return_value="child-7"):
                     seeded = c._seed_repairs_from_revocations(
-                        self._refs(), ["compile", "generate"])
+                        self._refs(), ["test_contract", "generate"])
                 self.assertEqual(seeded["generate"]["issue_severity"], severity)
                 self.assertEqual(seeded["generate"]["repair_strategy"], strategy)
                 self.assertEqual(seeded["generate"]["repair_target_agent_run_id"], target)
@@ -2011,7 +2779,7 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
                             else {"certified": False})
         with redirect_stdout(io.StringIO()), patch.object(
                 _FakeConductor, "_completed_producer_arid", return_value=None):
-            seeded = c._seed_repairs_from_revocations(self._refs(), ["compile", "generate"])
+            seeded = c._seed_repairs_from_revocations(self._refs(), ["test_contract", "generate"])
         self.assertEqual(seeded["generate"]["repair_target_agent_run_id"], "none")
         self.assertEqual(seeded["generate"]["repair_findings"], "predicate p1 failed")
 
@@ -2046,7 +2814,7 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
                         _FakeConductor, "_completed_producer_arid", return_value="child-7"):
                     self.assertEqual(
                         c._seed_repairs_from_revocations(
-                            self._refs(), ["compile", "generate"]), {})
+                            self._refs(), ["test_contract", "generate"]), {})
                 self.assertEqual(
                     [e for e in self._events(buf)
                      if e.get("event") == "revoked_repair_seeded"], [])
@@ -2060,23 +2828,33 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
 
         def cert_fn(phase):
             asked.append(phase)
-            return dict(self._REVOKED_GENERATE)
+            return {"certified": False}
 
         c = self._conductor(cert_fn)
         with redirect_stdout(io.StringIO()), patch.object(
                 _FakeConductor, "_completed_producer_arid", return_value="a1"):
             seeded = c._seed_repairs_from_revocations(
-                self._refs(), ["compile", "generate", "build", "validate"])
-        self.assertEqual(asked, ["compile", "generate"])
-        self.assertEqual(sorted(seeded), ["compile", "generate"])
+                self._refs(), ["test_contract", "generate", "build", "validate"])
+        self.assertEqual(asked, ["test_contract", "generate"])
+        self.assertEqual(seeded, {})
 
         # A run that stops at compile is not asked about generate at all.
         asked.clear()
         c2 = self._conductor(cert_fn)
         with redirect_stdout(io.StringIO()), patch.object(
                 _FakeConductor, "_completed_producer_arid", return_value="a1"):
-            c2._seed_repairs_from_revocations(self._refs(), ["compile"])
-        self.assertEqual(asked, ["compile"])
+            c2._seed_repairs_from_revocations(self._refs(), ["test_contract"])
+        self.assertEqual(asked, ["test_contract"])
+
+    def test_a_revoked_upstream_seeds_its_own_phase_alone(self) -> None:
+        """Every phase below a revoked one answers with its findings, which are about the
+        upstream's output: Generate is not told to repair the IR's defect."""
+        c = self._conductor(lambda phase: dict(self._REVOKED_GENERATE))
+        with redirect_stdout(io.StringIO()), patch.object(
+                _FakeConductor, "_completed_producer_arid", return_value="a1"):
+            seeded = c._seed_repairs_from_revocations(
+                self._refs(), ["test_contract", "generate"])
+        self.assertEqual(sorted(seeded), ["test_contract"])
 
     def test_conduct_hands_the_seeded_repair_to_the_phase_that_re_runs(self) -> None:
         """End to end through `conduct`: the seed must arrive at `run_phase` as that phase's
@@ -2097,7 +2875,7 @@ class SeedRepairsFromRevocationsTest(unittest.TestCase):
                              return_value="child-7"):
             self.assertEqual(c.conduct(self._refs(), "generate"), "pass")
 
-        self.assertIsNone(received["compile"])
+        self.assertIsNone(received["test_contract"])
         self.assertEqual(received["generate"]["repair_reason"], "revoked_artifact_resume")
         self.assertEqual(received["generate"]["repair_findings"], "predicate p1 failed")
 
@@ -2145,10 +2923,10 @@ class CompileClaimTest(unittest.TestCase):
         c.run_phase = run_phase  # type: ignore[method-assign]
         with redirect_stdout(io.StringIO()):
             self.assertEqual(c.conduct(self._refs(), "validate"), "pass")
-        # Held across Compile — the certification check `run_phase` opens with included —
-        # and released once Compile passed, so Generate onwards runs per target in parallel.
-        self.assertEqual(seen, {"compile": False, "generate": True, "build": True,
-                                "validate": True})
+        # Held across Compile and TestContract — the certification check `run_phase` opens with included —
+        # and released once TestContract passed, so Generate onwards runs per target in parallel.
+        self.assertEqual(seen, {"compile": False, "test_contract": False, "generate": True,
+                                "source_review": True, "build": True, "validate": True})
         self.assertTrue(self._claim_free(self._NODE))
         # The key is the node alone: another target's driver contends for the same claim.
         other = self._conductor()
@@ -2160,8 +2938,8 @@ class CompileClaimTest(unittest.TestCase):
             other._release_compile_claim()
 
     def test_a_prod_reopen_of_compile_takes_the_claim_again(self) -> None:
-        """A cross-phase reopen re-derives Compile, which is the #374 race in its reopen form:
-        the claim released when Compile first passed must be held again when Compile runs
+        """A cross-phase reopen re-derives TestContract, which is the #374 race in its reopen form:
+        the claim released when TestContract first passed must be held again when TestContract runs
         again (round 3: a hold guarded on the first attempt only stayed green)."""
         c = self._conductor()
         c.workflow_mode = "prod"
@@ -2174,7 +2952,7 @@ class CompileClaimTest(unittest.TestCase):
                 state["generate"] += 1
                 return wc.PhaseOutcome(
                     phase=phase, status="fail", failed_substeps=["child-1"],
-                    decision=wc.RouteDecision("reopen", target_phase="compile",
+                    decision=wc.RouteDecision("reopen", target_phase="test_contract",
                                               repair_strategy="reuse", reason="ir_defect"))
             return wc.PhaseOutcome(phase=phase, status="pass")
 
@@ -2185,8 +2963,9 @@ class CompileClaimTest(unittest.TestCase):
         c._producer_arid = {}  # set by the real run_phase, which this fake replaces
         with redirect_stdout(io.StringIO()):
             self.assertEqual(c.conduct(self._refs(), "generate"), "pass")
-        self.assertEqual(seen, [("compile", False), ("generate", True),
-                                ("compile", False), ("generate", True)])
+        self.assertEqual(seen, [("compile", False),
+                                ("test_contract", False), ("generate", True),
+                                ("test_contract", False), ("generate", True)])
 
     def test_a_waiting_driver_takes_the_claim_once_the_holder_releases_it(self) -> None:
         holder, waiter = self._conductor(), self._conductor()
@@ -2229,41 +3008,44 @@ class CompileClaimTest(unittest.TestCase):
         self.assertTrue(self._claim_free(self._NODE))
 
     def test_a_superseded_ir_fails_named_instead_of_at_set_status(self) -> None:
-        # (phase asked pre-pass, the reason it answers, the terminal status, the remedy head)
+        """The pre-pass question is TestContract's own answer: a revoked IR, or another IR
+        selected for its key (issue #816 W-3, review round 2: a key's mismatch tag differs by
+        shape and by what the newer IR changed, so none is read)."""
+        ir_id = self._refs().ir_id
+        # (TestContract's pre-pass answer, the terminal status, the remedy head)
         rows = (
-            ("generate", "derivation_key_mismatch:ir", "fail",
-             "--resume re-derives Generate onwards"),
-            # Another run's judge / verify finding routed to Compile and revoked the shared IR.
-            ("compile", "revoked", "fail", "--resume re-derives from Compile"),
-            ("generate", "derivation_key_mismatch:spec.controlled_spec", "pass", None),
-            ("compile", "derivation_key_mismatch:spec.controlled_spec", "pass", None),
-            ("generate", "revoked", "pass", None),
-            (None, None, "pass", None),
+            ({"certified": True, "ir_id": "newer_ir_001"}, "fail",
+             "--resume re-derives what the newer IR moves"),
+            # Another run's verify finding routed to TestContract and revoked the shared IR.
+            ({"certified": False, "reason": "revoked"}, "fail",
+             "--resume re-derives from TestContract"),
+            ({"certified": True, "ir_id": ir_id}, "pass", None),
+            ({"certified": False, "reason": "derivation_key_mismatch:spec.controlled_spec"},
+             "pass", None),
         )
-        for probed, reason, expected, remedy in rows:
-            with self.subTest(phase=probed, reason=reason):
+        for answer, expected, remedy in rows:
+            with self.subTest(answer=answer):
                 c = self._conductor()
                 asks: list[str] = []
 
-                def cert(phase, _asks=asks, _probed=probed, _reason=reason):  # type: ignore[no-untyped-def]
+                def cert(phase, _asks=asks, _answer=answer):  # type: ignore[no-untyped-def]
                     _asks.append(phase)
                     # Two revocation-seed asks and one per phase run every phase; the asks
                     # after them are the pre-pass ones, and only those answer the probe.
-                    if len(_asks) <= 2 + 4:
+                    if len(_asks) <= 2 + len(wc.PHASE_ORDER):
                         return {"certified": False, "reason": "ir_not_reserved"}
-                    if phase == _probed:
-                        return {"certified": False, "reason": _reason}
+                    if phase == "test_contract":
+                        return _answer
                     return {"certified": True}
 
                 c.cert_fn = cert
                 buf = io.StringIO()
                 with redirect_stdout(buf):
                     self.assertEqual(c.conduct(self._refs(), "validate"), expected)
-                # A revoked Compile answers before Generate is asked at all; a chain that is
-                # not superseded goes on to the cross-target agreement's Validate ask (#383).
-                self.assertEqual(asks[2 + 4:], ["compile"] if remedy and probed == "compile"
-                                 else ["compile", "generate"] if remedy
-                                 else ["compile", "generate", "validate"])
+                # A chain that is not superseded goes on to the cross-target agreement's
+                # Validate ask (#383).
+                self.assertEqual(asks[2 + len(wc.PHASE_ORDER):],
+                                 ["test_contract"] if remedy else ["test_contract", "validate"])
                 status = [cap for sub, cap in c.calls if sub == "set-status"]
                 self.assertEqual(len(status), 1)
                 self.assertEqual(status[0]["--status"], expected)
@@ -2283,28 +3065,29 @@ class CompileClaimTest(unittest.TestCase):
         refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=node,
                            spec_path="spec/component/x", ir_id=f"{slug}_20261001_002",
                            pipeline_id="p_1")
-        for probed, reason, head in (
-                ("generate", "derivation_key_mismatch:ir",
-                 "--resume re-derives Generate onwards on the standing IR; "),
-                ("compile", "revoked", "--resume re-derives from Compile; ")):
-            with self.subTest(phase=probed):
+        for answer, head in (
+                ({"certified": True, "ir_id": f"{slug}_20261001_003"},
+                 "--resume re-derives what the newer IR moves; "),
+                ({"certified": False, "reason": "revoked"},
+                 "--resume re-derives from TestContract; ")):
+            with self.subTest(answer=answer):
                 # The probe straddles the cap for THIS arm: its ir_ref form lost the seq.
                 self.assertGreater(len(head + refs.ir_ref), wc._PHASE_REASON_DETAIL_MAX_CHARS)
                 c = self._conductor()
-                c.cert_fn = lambda phase, _p=probed, _r=reason: (  # type: ignore[assignment]
-                    {"certified": False, "reason": _r} if phase == _p
-                    else {"certified": True})
-                detail = c._superseded_ir_detail(refs, ("compile", "generate"))
+                c.cert_fn = lambda phase, _a=answer: (  # type: ignore[assignment]
+                    _a if phase == "test_contract" else {"certified": True})
+                detail = c._superseded_ir_detail(refs, ("test_contract", "generate"))
                 assert detail is not None
                 self.assertIn(refs.ir_id,
                               detail[:wc._PHASE_REASON_DETAIL_MAX_CHARS])
 
     def test_the_pre_pass_asks_are_unrecorded_on_an_ordinary_run(self) -> None:
-        """All three pre-pass asks carry `--no-record`: recording them would write
+        """Both pre-pass asks carry `--no-record`: recording them would write
         `skipped_certified` for phases this run RAN. On a run with no `--rederive`, where
-        nothing else adds the flag (round 2: the Compile ask was pinned only under
-        `--rederive compile`, which adds it anyway). The third is the cross-target agreement's
-        Validate ask (issue #383)."""
+        nothing else adds the flag (round 2: the TestContract ask was pinned only under
+        `--rederive compile`, which adds it anyway). The second is the cross-target agreement's
+        Validate ask (issue #383); the Generate ask went in issue #816 W-3, and a newer IR is
+        TestContract's own answer since its review round 2."""
         c = self._conductor()
         asked: list[list[str]] = []
         real_runtime = c.runtime
@@ -2318,14 +3101,19 @@ class CompileClaimTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(c.conduct(self._refs(), "validate"), "pass")
         flags = [(a[a.index("--step") + 1], "--no-record" in a) for a in asked]
-        self.assertEqual(flags[-3:], [("compile", True), ("generate", True),
-                                      ("validate", True)])
-        self.assertFalse(any(unrecorded for _phase, unrecorded in flags[:-3]))
+        self.assertEqual(flags[-2:], [("test_contract", True), ("validate", True)])
+        # Generate's turn asks unrecorded first, for the demand it may run on (issue #816
+        # W-4a), and again recorded when it skips; here it is not certified and runs. The
+        # review's and the validation's turns ask unrecorded too, for a newer failed record
+        # (round 2 V2), and again recorded when they skip; so does the revocation seed, which
+        # only reads (round 2 V9).
+        self.assertEqual([phase for phase, unrecorded in flags[:-2] if unrecorded],
+                         ["test_contract", "generate", "generate", "source_review", "validate"])
 
     def test_a_run_short_of_generate_is_not_asked(self) -> None:
         c = self._conductor()
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(c.conduct(self._refs(), "compile"), "pass")
+            self.assertEqual(c.conduct(self._refs(), "test_contract"), "pass")
         subs = [sub for sub, _ in c.calls]
         self.assertEqual(subs[-1], "set-status")
         self.assertEqual(subs[-2], "write-step-result")
@@ -2375,7 +3163,7 @@ class CrossTargetStopTest(unittest.TestCase):
 
         def cert(phase):  # type: ignore[no-untyped-def]
             asks.append(phase)
-            if certified == "all" or len(asks) > 2 + 4:
+            if certified == "all" or len(asks) > 2 + 5:
                 out: dict[str, Any] = {"certified": True}
                 if phase == "validate":
                     out["cross_target"] = cross
@@ -2470,7 +3258,7 @@ class CrossTargetStopTest(unittest.TestCase):
         result, events = self._conduct(c)
         self.assertEqual(result, "fail")
         self.assertEqual([e["result"] for e in events if e.get("event") == "phase_complete"],
-                         ["skipped"] * 4)
+                         ["skipped"] * len(wc.PHASE_ORDER))
         self.assertNotIn("record-launch", [sub for sub, _ in c.calls])
         [status] = [cap for sub, cap in c.calls if sub == "set-status"]
         self.assertEqual(status["--reason-code"], "cross_target_disagreement")
@@ -2509,10 +3297,10 @@ class CrossTargetStopTest(unittest.TestCase):
 
         def cert(phase, _asks=self.asks):  # type: ignore[no-untyped-def]
             _asks.append(phase)
-            if len(_asks) <= 2 + 4:
+            if len(_asks) <= 2 + len(wc.PHASE_ORDER):
                 return {"certified": False, "reason": "ir_not_reserved"}
-            if phase == "generate":
-                return {"certified": False, "reason": "derivation_key_mismatch:ir"}
+            if phase == "test_contract":
+                return {"certified": False, "reason": "revoked"}
             return {"certified": True, "cross_target": self._CROSS}
 
         c.cert_fn = cert
@@ -2520,7 +3308,7 @@ class CrossTargetStopTest(unittest.TestCase):
         self.assertEqual(result, "fail")
         [status] = [cap for sub, cap in c.calls if sub == "set-status"]
         self.assertEqual(status["--reason-code"], "ir_superseded")
-        self.assertNotIn("validate", self.asks[2 + 4:])
+        self.assertNotIn("validate", self.asks[2 + len(wc.PHASE_ORDER):])
         self.assertNotIn("cross_target_agreement", [e.get("event") for e in events])
 
 
@@ -2530,7 +3318,7 @@ class LaunchCheckRefusalTest(unittest.TestCase):
     `conductor_error` with the detail cut at 200 characters."""
 
     _NODE = "problem/spec_p@0.1.0"
-    # The shape of the real #383 refusal (a Validate start, hence its opening reason; a Compile
+    # The shape of the real #383 refusal (a Validate start, hence its opening reason; a TestContract
     # start opens `direct_dependency_compile_readiness_not_pass` instead): every dependency
     # named, then the remedy. Longer than every 200-character cut, so a cut anywhere shows.
     _DETAIL = ("dependency_readiness_detail_not_pass:aggregate_verdict_verified; dependency not "
@@ -2565,7 +3353,7 @@ class LaunchCheckRefusalTest(unittest.TestCase):
     def _conduct(self, c: _FakeConductor) -> tuple[str, list[dict]]:
         buf = io.StringIO()
         with redirect_stdout(buf):
-            result = c.conduct(self._refs(), "compile")
+            result = c.conduct(self._refs(), "test_contract")
         events = [json.loads(line) for line in buf.getvalue().splitlines() if line.strip()]
         return result, events
 
@@ -2646,10 +3434,10 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         self.assertEqual(c.conduct(self._refs(), "validate"), "pass")
         # Once per phase, in phase order — never per substep.
         self.assertEqual(seen, [("component/spec_x@0.1.0", p)
-                                for p in ("compile", "generate", "build", "validate")])
+                                for p in wc.PHASE_ORDER])
         launches = [cap["--request-json"] for s, cap in c.calls if s == "record-launch"]
-        # validate: execute, private_verify, post_judge
-        self.assertEqual(len(launches), 3 + 3 + 1 + 3)
+        # compile, test_contract, generate, build, validate (execute, private_verify, post_judge)
+        self.assertEqual(len(launches), 1 + 3 + 3 + 1 + 3)
         for req in launches:
             with self.subTest(step=req["step"], substep=req.get("substep")):
                 self.assertEqual(req["derivation_key"], "sha256:" + req["step"].ljust(64, "0"))
@@ -2680,7 +3468,7 @@ class PhaseDerivationWiringTest(unittest.TestCase):
 
     def test_a_re_attempt_of_a_phase_stamps_its_own_key_on_its_launches(self) -> None:
         """A second `run_phase` of the same (node, phase) — a cross-phase reopen re-running
-        Generate after Compile re-derived — computes a NEW derivation and every launch of that
+        Generate after TestContract re-derived — computes a NEW derivation and every launch of that
         attempt carries it, never the first attempt's (round-1 mutant: a `setdefault` stash
         survived; the launch rows PR-2 reads as "the derivation this attempt ran under" would
         have named the pre-reopen key)."""
@@ -2693,7 +3481,7 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         self.assertEqual(c.run_phase(refs, "generate").status, "pass")
         launches = [cap["--request-json"]["derivation_key"]
                     for s, cap in c.calls if s == "record-launch"]
-        self.assertEqual(launches, ["sha256:" + "1" * 64] * 3 + ["sha256:" + "2" * 64] * 3)
+        self.assertEqual(launches, ["sha256:" + "1" * 64] * 2 + ["sha256:" + "2" * 64] * 2)
         results = [cap["--result-json"]["derivation"]["derivation_key"]
                    for s, cap in c.calls if s == "write-step-result"]
         self.assertEqual(results, ["sha256:" + "1" * 64, "sha256:" + "2" * 64])
@@ -2722,6 +3510,8 @@ class PhaseDerivationWiringTest(unittest.TestCase):
             result = next(cap["--result-json"] for s, cap in c.calls if s == "write-step-result")
             src = refs.source_dir()
             self.assertIn(f"{src}/src/sw_private_helpers.f90", result["required_outputs"])
+            # ... and the document Build derives the control file from.
+            self.assertIn(f"{src}/codegen_bundle.json", result["required_outputs"])
             self.assertEqual(result["required_outputs"].count(f"{src}/src/spec_x_model.f90"), 1)
 
     def test_unresolvable_inputs_fail_closed_before_any_substep(self) -> None:
@@ -2730,12 +3520,12 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         def refuse(refs, phase):
             raise wc.DerivationInputsUnresolvable(
                 "derivation_inputs_unresolvable: dependency component/dep@0.1.0 has no "
-                "certified compile output")
+                "certified test_contract output")
 
         c._phase_derivation = refuse  # type: ignore[method-assign]
         events: list[dict] = []
         c.emit = lambda event, **fields: events.append({"event": event, **fields})  # type: ignore[method-assign]
-        outcome = c.run_phase(self._refs(), "compile")
+        outcome = c.run_phase(self._refs(), "test_contract")
         self.assertEqual((outcome.status, outcome.decision.action, outcome.decision.reason),
                          ("fail", "fail_closed", "derivation_inputs_unresolvable"))
         self.assertEqual([s for s, _ in c.calls if s in ("record-launch", "write-step-result")], [])
@@ -2751,14 +3541,17 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         c = self._conductor()
         refs = self._refs()
         refs.source_binary_id = "bin_20260101_007"
+        refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260101_001"
         with mock.patch.object(wc, "phase_derivation", return_value={"ok": 1}) as pd:
             self.assertEqual(wc.Conductor._phase_derivation(c, refs, "validate"), {"ok": 1})
         from tools.orchestration_runtime import DerivationResolver
         pd.assert_called_once_with(
             _SHARED_REPO_ROOT, node_key=refs.node_key, step="validate",
-            spec_ref="spec/component/spec_x", ir_ref=refs.ir_ref,
+            spec_ref="spec/component/spec_x", interface_ref=refs.interface_ref,
+            ir_ref=refs.ir_ref,
             source_ref=f"{refs.pipeline_ref}/source/src_20260101_001",
             binary_ref=f"{refs.pipeline_ref}/binary/bin_20260101_007",
+            review_ref=f"{refs.pipeline_ref}/review/rev_20260101_001",
             resolver=mock.ANY)
         # One resolver per phase derivation (issue #250 PR-3): the closure bindings staging
         # reads are resolved through the memo that computed the key.
@@ -2766,11 +3559,12 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         bare = wc.NodeRefs(target_id=_TARGET_ID, node_key=refs.node_key, spec_path=refs.spec_path,
                            ir_id=refs.ir_id, pipeline_id=refs.pipeline_id)
         with mock.patch.object(wc, "phase_derivation", return_value={}) as pd:
-            wc.Conductor._phase_derivation(c, bare, "compile")
+            wc.Conductor._phase_derivation(c, bare, "test_contract")
         pd.assert_called_once_with(
-            _SHARED_REPO_ROOT, node_key=refs.node_key, step="compile",
-            spec_ref="spec/component/spec_x", ir_ref=bare.ir_ref, source_ref=None,
-            binary_ref=None, resolver=mock.ANY)
+            _SHARED_REPO_ROOT, node_key=refs.node_key, step="test_contract",
+            spec_ref="spec/component/spec_x", interface_ref=bare.interface_ref,
+            ir_ref=bare.ir_ref, source_ref=None,
+            review_ref=None, binary_ref=None, resolver=mock.ANY)
 
     def test_a_launch_of_a_phase_no_run_phase_computed_carries_no_key(self) -> None:
         """`record_launch` stamps the key of the (node, phase) attempt `run_phase` last
@@ -2783,8 +3577,8 @@ class PhaseDerivationWiringTest(unittest.TestCase):
         c.record_launch("child-9", request, c.entry_for("generate", "generate"), netns_socket_dir=netns_socket_dir())
         self.assertNotIn("derivation_key", request)
         refs = self._refs()
-        c.run_phase(refs, "compile")
-        after = {"node_key": refs.node_key, "step": "compile", "substep": "diagnose"}
+        c.run_phase(refs, "test_contract")
+        after = {"node_key": refs.node_key, "step": "test_contract", "substep": "diagnose"}
         c.record_launch("child-10", after, c.entry_for(None, None), netns_socket_dir=netns_socket_dir())
         self.assertEqual(after["derivation_key"], "sha256:" + "f" * 64)
         other = {"node_key": refs.node_key, "step": "generate", "substep": "generate"}
@@ -2825,19 +3619,24 @@ class ConductHappyPathTest(unittest.TestCase):
         #
         # Then, per phase: check-phase-certified, workflow-launch-check, then per substep
         # (record-launch, finalize-child), then write-step-result. A deterministic substep
-        # records the same pair as a leaf; compile/generate (generate, verify) are leaves.
+        # records the same pair as a leaf; `generate` and `verify` are leaves.
         expected = (
             ["check-phase-certified", "check-phase-certified"]
             + ["check-phase-certified", "workflow-launch-check",
-             "record-launch", "finalize-child",  # compile.generate (leaf)
-             "record-launch", "finalize-child",  # compile.static (deterministic)
-             "record-launch", "finalize-child",  # compile.verify (leaf)
-             "write-step-result"]  # compile (2 leaf + 1 deterministic substep)
+               "record-launch", "finalize-child",
+               "write-step-result"]  # compile (1 deterministic step)
+            + ["check-phase-certified", "workflow-launch-check",
+             "record-launch", "finalize-child",  # test_contract.generate (leaf)
+             "record-launch", "finalize-child",  # test_contract.static (deterministic)
+             "record-launch", "finalize-child",  # test_contract.verify (leaf)
+             "write-step-result"]  # test_contract (2 leaf + 1 deterministic substep)
             + ["check-phase-certified", "workflow-launch-check",
                "record-launch", "finalize-child",  # generate.generate (leaf)
                "record-launch", "finalize-child",  # generate.gate (deterministic)
-               "record-launch", "finalize-child",  # generate.verify (leaf)
-               "write-step-result"]  # generate (2 leaf + 1 deterministic substep)
+               "write-step-result"]  # generate (1 leaf + 1 deterministic substep)
+            + ["check-phase-certified", "workflow-launch-check",
+               "record-launch", "finalize-child",  # source_review.verify (leaf)
+               "write-step-result"]  # source_review (1 leaf)
             + ["check-phase-certified", "workflow-launch-check",
                "record-launch", "finalize-child",
                "write-step-result"]  # build (1 deterministic step)
@@ -2846,22 +3645,19 @@ class ConductHappyPathTest(unittest.TestCase):
                "record-launch", "finalize-child",  # private_verify (deterministic)
                "record-launch", "finalize-child",  # post_judge (deterministic)
                "write-step-result"]  # validate (3 deterministic substeps, issue #788 §2)
-            # Compile and Generate are asked once more, unrecorded, before `set-status pass`:
-            # is the IR this chain stands on still the standing one (issue #374,
-            # `ir_superseded`)? Then Validate, for its cross-target agreement (issue #383).
-            + ["check-phase-certified", "check-phase-certified", "check-phase-certified",
-               "set-status"]
+            # TestContract is asked once more, unrecorded, before `set-status pass`: is the IR
+            # this chain stands on revoked, or another IR selected (issue #374, `ir_superseded`;
+            # issue #816 W-3)? Then Validate, for its cross-target agreement (issue #383).
+            + ["check-phase-certified", "check-phase-certified", "set-status"]
         )
         self.assertEqual(subs, expected)
 
         # executor roles per phase
         wsr = [cap for s, cap in c.calls if s == "write-step-result"]
         by_step = {cap["--step"]: cap for cap in wsr}
-        for substep_aware in ("compile", "generate", "validate"):
+        for substep_aware, expected_substeps in (
+                ("test_contract", 3), ("generate", 2), ("source_review", 1), ("validate", 3)):
             self.assertEqual(by_step[substep_aware]["--agent-run-id"], "ORCH")
-            # generate has 3 substeps (generate, gate, verify); compile has 3
-            # (generate, static, verify); validate has 3 (execute, private_verify, post_judge).
-            expected_substeps = {"generate": 3, "compile": 3, "validate": 3}[substep_aware]
             self.assertEqual(
                 len(by_step[substep_aware]["--result-json"]["substep_agent_run_ids"]),
                 expected_substeps)
@@ -2870,7 +3666,7 @@ class ConductHappyPathTest(unittest.TestCase):
         self.assertNotEqual(by_step["build"]["--agent-run-id"], "ORCH")
         self.assertEqual(by_step["build"]["--result-json"]["substep_agent_run_ids"], [])
         # validation_stage per phase
-        self.assertEqual(by_step["compile"]["--result-json"]["validation_stage"], "compile")
+        self.assertEqual(by_step["test_contract"]["--result-json"]["validation_stage"], "test_contract")
         self.assertEqual(by_step["validate"]["--result-json"]["validation_stage"], "pre_judge")
 
         # final set-status is pass
@@ -2887,9 +3683,9 @@ class ConductHappyPathTest(unittest.TestCase):
         completes = [e for e in events if e["event"] == "phase_complete"]
         # one start + one complete per phase, in order
         self.assertEqual([e["phase"] for e in starts],
-                         ["compile", "generate", "build", "validate"])
+                         list(wc.PHASE_ORDER))
         self.assertEqual([e["phase"] for e in completes],
-                         ["compile", "generate", "build", "validate"])
+                         list(wc.PHASE_ORDER))
         for e in completes:
             self.assertEqual(e["result"], "pass")
             self.assertIsInstance(e["elapsed_seconds"], (int, float))
@@ -2903,22 +3699,22 @@ class ConductHappyPathTest(unittest.TestCase):
         # compile's artifacts are already certified -> run_phase short-circuits. Cold or
         # resumed makes no difference: the predicate reads the artifacts, not a ledger.
         c.check_phase_certified = (  # type: ignore[method-assign]
-            lambda node_key, phase: {"certified": True, "ir_ref": "workspace/ir/x/ir_1"}
-            if phase == "compile" else {"certified": False}
+            lambda node_key, phase, **_kw: {"certified": True, "ir_ref": "workspace/ir/x/ir_1"}
+            if phase == "test_contract" else {"certified": phase == "compile"}
         )
         c._completed_producer_arid = lambda nk, ph, ref: ""  # type: ignore[method-assign]
         buf = io.StringIO()
         with redirect_stdout(buf):
-            status = c.conduct(self._refs(), "compile")
+            status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "pass")
         completes = [
             json.loads(line) for line in buf.getvalue().splitlines()
             if line.strip() and json.loads(line)["event"] == "phase_complete"
         ]
-        self.assertEqual(len(completes), 1)
-        self.assertEqual(completes[0]["result"], "skipped")
-        self.assertEqual(completes[0]["certified_by"], "workspace/ir/x/ir_1")
-        self.assertNotIn("elapsed_seconds", completes[0])
+        self.assertEqual([e["phase"] for e in completes], ["compile", "test_contract"])
+        self.assertEqual([e["result"] for e in completes], ["skipped", "skipped"])
+        self.assertEqual(completes[1]["certified_by"], "workspace/ir/x/ir_1")
+        self.assertNotIn("elapsed_seconds", completes[1])
 
     def test_a_certified_phase_named_in_rederive_runs_and_says_why(self) -> None:
         """`--rederive` (issue #250 PR-2): a certified phase named in `Conductor.rederive` RUNS
@@ -2927,7 +3723,7 @@ class ConductHappyPathTest(unittest.TestCase):
         phase NOT named still skips. Both arms in one run, so a `rederive` read as "force
         everything" or as "force nothing" fails here."""
         c = self._conductor()
-        c.rederive = frozenset({"compile"})
+        c.rederive = frozenset({"test_contract"})
         asked: list[list[str]] = []
         real_runtime = c.runtime
 
@@ -2935,7 +3731,7 @@ class ConductHappyPathTest(unittest.TestCase):
             if args and args[0] == "check-phase-certified":
                 asked.append(list(args))
                 phase = args[args.index("--step") + 1]
-                if phase in ("compile", "generate"):
+                if phase in ("test_contract", "generate"):
                     return {"certified": True, "ir_ref": "workspace/ir/x/ir_1",
                             "pipeline_ref": "workspace/pipelines/x/p_1", "source_id": "src_1"}
                 return {"certified": False}
@@ -2949,19 +3745,19 @@ class ConductHappyPathTest(unittest.TestCase):
         self.assertEqual(status, "pass")
         # The forced phase is asked with `--no-record` (it runs; recording it skipped would be
         # a false record — correctness round 1, F2); every other phase is asked recording.
-        # The LAST two asks are the unrecorded pre-pass checks (issue #374), not a phase's.
-        final = [asked.pop(-2), asked.pop()]
+        # The LAST ask is the unrecorded pre-pass check (issue #374), not a phase's.
+        final = [asked.pop()]
         self.assertEqual([(a[a.index("--step") + 1], "--no-record" in a) for a in final],
-                         [("compile", True), ("generate", True)])
+                         [("test_contract", True)])
         by_phase = {a[a.index("--step") + 1]: ("--no-record" in a) for a in asked}
-        self.assertEqual(by_phase, {"compile": True, "generate": False})
+        self.assertEqual(by_phase, {"compile": False, "test_contract": True, "generate": False})
         events = [json.loads(line) for line in buf.getvalue().splitlines() if line.strip()]
         forced = [e for e in events if e["event"] == "phase_rederive_forced"]
         self.assertEqual([(e["phase"], e["certified_by"]) for e in forced],
-                         [("compile", "workspace/ir/x/ir_1")])
+                         [("test_contract", "workspace/ir/x/ir_1")])
         completes = {e["phase"]: e for e in events if e["event"] == "phase_complete"}
-        self.assertEqual(completes["compile"]["result"], "pass")
-        self.assertIn("elapsed_seconds", completes["compile"])
+        self.assertEqual(completes["test_contract"]["result"], "pass")
+        self.assertIn("elapsed_seconds", completes["test_contract"])
         self.assertEqual(completes["generate"]["result"], "skipped")
         self.assertNotIn("elapsed_seconds", completes["generate"])
 
@@ -2978,7 +3774,7 @@ class ConductHappyPathTest(unittest.TestCase):
 
         common = dict(
             repo_root=str(_SHARED_REPO_ROOT), orchestration_id="o", orchestration_agent_run_id="O",
-            spec_ref="spec/c/x", source_dependency_ref="d", until_phase="compile",
+            spec_ref="spec/c/x", source_dependency_ref="d", until_phase="test_contract",
             llm_config=_config_from_text("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"),
             workflow_mode="dev", env={})
         with patch.object(wc, "resolve_node", return_value=("c/x@0.1.0", "spec/c/x")), \
@@ -2988,9 +3784,9 @@ class ConductHappyPathTest(unittest.TestCase):
              patch.object(wc.Conductor, "__init__", _capture_init), \
              patch.object(wc.Conductor, "conduct", return_value="pass"), \
              patch.object(wc, "resolve_run_target", return_value=None):
-            wc.run_conductor(**common, rederive=["build", "compile"])
+            wc.run_conductor(**common, rederive=["build", "test_contract"])
             wc.run_conductor(**common)
-        self.assertEqual(seen, [frozenset({"build", "compile"}), frozenset()])
+        self.assertEqual(seen, [frozenset({"build", "test_contract"}), frozenset()])
         self.assertIsInstance(seen[0], frozenset)
 
     def test_run_conductor_hands_the_drivers_site_to_the_conductor(self) -> None:
@@ -3010,7 +3806,7 @@ class ConductHappyPathTest(unittest.TestCase):
         local = Site(site_id="local", executes=("cpu", "gpu"))
         common = dict(
             repo_root=str(_SHARED_REPO_ROOT), orchestration_id="o", orchestration_agent_run_id="O",
-            spec_ref="spec/c/x", source_dependency_ref="d", until_phase="compile",
+            spec_ref="spec/c/x", source_dependency_ref="d", until_phase="test_contract",
             llm_config=_config_from_text("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"),
             workflow_mode="dev", env={})
         with patch.object(wc, "resolve_node", return_value=("c/x@0.1.0", "spec/c/x")), \
@@ -3073,7 +3869,7 @@ class ConductHappyPathTest(unittest.TestCase):
             status = wc.run_conductor(
                 repo_root=str(_SHARED_REPO_ROOT), orchestration_id="o",
                 orchestration_agent_run_id="O", spec_ref="spec/c/x",
-                source_dependency_ref="d", until_phase="compile",
+                source_dependency_ref="d", until_phase="test_contract",
                 llm_config=_config_from_text("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"),
                 workflow_mode="dev", env={})
         self.assertEqual(status, "pass")
@@ -3110,7 +3906,7 @@ class ConductHappyPathTest(unittest.TestCase):
                 wc.run_conductor(
                     repo_root=str(_SHARED_REPO_ROOT), orchestration_id="o",
                     orchestration_agent_run_id="O", spec_ref="spec/c/x",
-                    source_dependency_ref="d", until_phase="compile",
+                    source_dependency_ref="d", until_phase="test_contract",
                     llm_config=_lc.load_llm_config(path), workflow_mode="dev", env={})
 
     def test_agent_run_json_records_the_envelope_resolved_model(self) -> None:
@@ -3119,7 +3915,7 @@ class ConductHappyPathTest(unittest.TestCase):
         `--output-format json` — so no path reads the ~/.claude transcript for provenance."""
         c = self._conductor()  # backend="claude"
         payload = c._agent_run_json(
-            self._refs(), "compile", "generate", "child-arid-1", "pass", [],
+            self._refs(), "test_contract", "generate", "child-arid-1", "pass", [],
             agent_model_override="claude-opus-4-8")
         self.assertEqual(payload["agent_model"], "claude-opus-4-8")
 
@@ -3128,7 +3924,7 @@ class ConductHappyPathTest(unittest.TestCase):
         never filled from the transcript, which is outside the access boundary."""
         c = self._conductor()  # backend="claude"
         payload = c._agent_run_json(
-            self._refs(), "compile", "generate", "child-arid-2", "pass", [])
+            self._refs(), "test_contract", "generate", "child-arid-2", "pass", [])
         self.assertNotIn("agent_model", payload)
 
     def test_agent_run_json_records_host_pinned_codex_model(self) -> None:
@@ -3150,7 +3946,7 @@ class ConductHappyPathTest(unittest.TestCase):
                 encoding="utf-8",
             )
             payload = c._agent_run_json(
-                self._refs(), "compile", "generate", "child-arid-3", "pass", [])
+                self._refs(), "test_contract", "generate", "child-arid-3", "pass", [])
         self.assertEqual(payload["agent_model"], "gpt-6.1-sol")
         self.assertEqual(payload["agent_model_provenance"], "codex_launch_pinned")
 
@@ -3162,7 +3958,7 @@ class ConductHappyPathTest(unittest.TestCase):
         # every recorded run carries step; substep-aware leaves also carry substep
         self.assertTrue(all(r.get("step") for r in runs))
         substeps = {(r["step"], r.get("substep")) for r in runs}
-        self.assertIn(("compile", "generate"), substeps)
+        self.assertIn(("test_contract", "generate"), substeps)
         self.assertIn(("validate", "execute"), substeps)
         self.assertIn(("validate", "post_judge"), substeps)
         self.assertIn(("build", None), substeps)  # build step has no substep
@@ -3192,25 +3988,26 @@ class ConductHappyPathTest(unittest.TestCase):
                 for step in wsr:
                     self.assertNotIn("launch_request_ref", wsr[step], step)
                 if want == "pass":
-                    self.assertEqual(set(wsr), {"compile", "generate", "build", "validate"})
+                    self.assertEqual(set(wsr), set(wc.PHASE_ORDER))
 
     def test_stops_at_until_phase(self) -> None:
         c = self._conductor()
-        c.conduct(self._refs(), "compile")
+        c.conduct(self._refs(), "test_contract")
         steps = {cap.get("--step") for s, cap in c.calls if s == "write-step-result"}
-        self.assertEqual(steps, {"compile"})
+        self.assertEqual(steps, {"compile", "test_contract"})
 
     def test_failure_terminalises(self) -> None:
         c = self._conductor()
-        c.status_fn = lambda phase, substep, n: "fail"  # compile.generate fails
+        # test_contract.generate fails
+        c.status_fn = lambda phase, substep, n: "pass" if phase == "compile" else "fail"
         status = c.conduct(self._refs(), "validate")
         self.assertIn(status, ("fail", "fail_closed"))
         self.assertEqual(c.calls[-1][0], "set-status")
         self.assertIn(c.calls[-1][1]["--status"], ("fail", "fail_closed"))
-        # only the first phase (compile) is ever attempted — the run never advances.
+        # no phase past test_contract is ever attempted — the run never advances.
         #
-        # The COUNT is the phase's own retry budget, not one: a leaf `compile.generate` that
-        # fails routes as `compile_document_fail` with a cold restart
+        # The COUNT is the phase's own retry budget, not one: a leaf `test_contract.generate` that
+        # fails routes as `test_contract_document_fail` with a cold restart
         # (`classify_failure`'s Z1 branch), so the phase is re-run until
         # `MAX_ATTEMPTS_PER_PHASE` is spent and only then terminalises. This row used to see
         # exactly one step_result because the fixture's leaf was AGENTIC: that branch is
@@ -3219,8 +4016,8 @@ class ConductHappyPathTest(unittest.TestCase):
         # attempt. Z4 (issue #171) made every leaf pure, so the repair budget this fixture
         # always had is now actually spent.
         steps = [cap.get("--step") for s, cap in c.calls if s == "write-step-result"]
-        self.assertEqual(set(steps), {"compile"})
-        self.assertEqual(len(steps), wc.MAX_ATTEMPTS_PER_PHASE + 1, steps)
+        self.assertEqual(
+            steps, ["compile"] + ["test_contract"] * (wc.MAX_ATTEMPTS_PER_PHASE + 1))
 
 
 class ConductRoutingTest(unittest.TestCase):
@@ -3245,14 +4042,14 @@ class ConductRoutingTest(unittest.TestCase):
         # A generic phase fail_closed decision (e.g. a declared compile fail) maps to the
         # conductor_phase_fail_closed code, with the specific reason in detail.
         c = self._conductor()
-        c.status_fn = lambda phase, substep, n: "fail" if phase == "compile" else "pass"
+        c.status_fn = lambda phase, substep, n: "fail" if phase == "test_contract" else "pass"
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "fail_closed", reason=wc.COMPILE_DECLARED_FAIL)
-        status = c.conduct(self._refs(), "compile")
+            "fail_closed", reason=wc.TEST_CONTRACT_DECLARED_FAIL)
+        status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "fail_closed")
         ss = [cap for s, cap in c.calls if s == "set-status"][-1]
         self.assertEqual(ss["--reason-code"], "conductor_phase_fail_closed")
-        self.assertEqual(ss["--reason-detail"], wc.COMPILE_DECLARED_FAIL)
+        self.assertEqual(ss["--reason-detail"], wc.TEST_CONTRACT_DECLARED_FAIL)
 
     def test_the_reason_code_of_a_fail_closed_decision(self) -> None:
         """`conduct` maps a fail_closed reason to the code `orchestration_meta.json#reason_code`
@@ -3270,6 +4067,10 @@ class ConductRoutingTest(unittest.TestCase):
              "sandbox_enforcement_violation"),
             (wc.RouteDecision("fail_closed", reason="leaf_transport_error: leaf_exit=1"),
              "leaf_transport_error"),
+            (wc.RouteDecision("fail_closed", reason=f"{wc.DISPUTE_DECISION_FAILED}: no decisions"),
+             "conductor_phase_fail_closed"),
+            (wc.RouteDecision("fail_closed", reason=f"{wc.DISPUTE_SPEC_AMBIGUOUS}: test(s) c1: §3"),
+             "dispute_spec_ambiguous"),
             (directive("bwrap sandbox looked broken"), "conductor_phase_fail_closed"),
             (directive("leaf_transport_error: the producer died"), "conductor_phase_fail_closed"),
             (directive("x_diagnose_sandbox_unavailable"), "conductor_phase_fail_closed"),
@@ -3277,9 +4078,9 @@ class ConductRoutingTest(unittest.TestCase):
         for decision, code in rows:
             with self.subTest(reason=decision.reason):
                 c = self._conductor()
-                c.status_fn = lambda phase, substep, n: "fail" if phase == "compile" else "pass"
+                c.status_fn = lambda phase, substep, n: "fail" if phase == "test_contract" else "pass"
                 c.decision_fn = lambda phase, outcomes, _d=decision: _d
-                self.assertEqual(c.conduct(self._refs(), "compile"), "fail_closed")
+                self.assertEqual(c.conduct(self._refs(), "test_contract"), "fail_closed")
                 ss = [cap for s, cap in c.calls if s == "set-status"][-1]
                 self.assertEqual(ss["--reason-code"], code)
                 self.assertEqual(ss["--reason-detail"], decision.reason)
@@ -3295,7 +4096,7 @@ class ConductRoutingTest(unittest.TestCase):
             raise wc.SandboxEnforcementError("no usable sandbox profile for child")
 
         c.run_phase = boom_run_phase  # type: ignore[assignment]
-        status = c.conduct(self._refs(), "compile")
+        status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "fail_closed")
         ss = [cap for s, cap in c.calls if s == "set-status"][-1]
         self.assertEqual(ss["--status"], "fail_closed")
@@ -3314,13 +4115,13 @@ class ConductRoutingTest(unittest.TestCase):
 
         c.status_fn = status_fn
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "reopen", target_phase="compile", reason="the IR under-specifies the halo")
+            "reopen", target_phase="test_contract", reason="the IR under-specifies the halo")
 
         status = c.conduct(self._refs(), "validate")
         self.assertEqual(status, "pass")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
         self.assertEqual(len(revokes), 1)
-        self.assertEqual(revokes[0]["--step"], "compile")
+        self.assertEqual(revokes[0]["--step"], "test_contract")
         self.assertEqual(revokes[0]["--reason"], "the IR under-specifies the halo")
         # trigger is the failed (execute) substep arid
         self.assertTrue(revokes[0]["--trigger-agent-run-id"].startswith("child-"))
@@ -3369,15 +4170,19 @@ class ConductRoutingTest(unittest.TestCase):
         self.assertNotIn("repair_findings", gen_launches[0])
         self.assertEqual(gen_launches[1].get("repair_findings"), "Error: 'u_l' has no type")
 
-    def test_host_authored_gate_finding_terminalizes_without_a_second_generate_launch(
+    def test_terminal_gate_finding_terminalizes_without_a_second_generate_launch(
             self) -> None:
-        """ISSUE #112's ACCEPTANCE CRITERION, stated as a launch count.
+        """A TERMINAL gate category ends the node on the FIRST Generate launch, stated as a launch
+        count. The category driven is the gate's one remaining terminal category,
+        `static_frontend_unavailable`, a machine condition no regeneration touches.
 
-        The measured incident (`orch_20260827T105454Z_99f63b7e`) spent FOUR `generate.generate`
-        launches on findings that were all in the host-rendered runner, and ended
-        `generate exceeded 3`. Every one of those launches after the first was the defect: the
-        leaf has no write authority over that file, so the loop could not converge, and
-        re-presenting an unsatisfiable verdict is what invites a `leaf shortcut`.
+        History: this row was written as issue #112's acceptance criterion, whose category
+        (`host_authored_artifact_violation`, a finding in the host-rendered runner) issue #816
+        W-6 deleted. #112's measured incident (`orch_20260827T105454Z_99f63b7e`) spent four
+        `generate.generate` launches on findings in a file the leaf cannot write. That case is
+        now held at Build: `test_build_tree.py`'s
+        `test_a_post_build_violation_ends_the_phase_without_a_generate_retry`. This row no
+        longer observes it.
 
         The counter-image of `test_gate_finding_warm_reopens_generate_same_phase` above, which
         asserts TWO launches for a leaf-authored finding. Here it must be exactly ONE: the node
@@ -3387,8 +4192,8 @@ class ConductRoutingTest(unittest.TestCase):
 
         It also pins that NO repair findings are threaded anywhere: `_read_repair_findings` keys
         on the `gate_` reason prefix, which this reason carries, so a route that terminalized but
-        still assembled a repair payload would leave the excerpt about an unwritable file in the
-        record as if a leaf were meant to act on it."""
+        still assembled a repair payload would leave findings in the record as if a leaf were
+        meant to act on them."""
         c = self._conductor()
 
         def status_fn(phase, substep, n):
@@ -3396,7 +4201,7 @@ class ConductRoutingTest(unittest.TestCase):
 
         c.status_fn = status_fn
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "fail_closed", reason="gate_host_authored_artifact_violation")
+            "fail_closed", reason="gate_static_frontend_unavailable")
         status = c.conduct(self._refs(), "generate")
         self.assertNotEqual(status, "pass")
         self.assertEqual([], [cap for s, cap in c.calls if s == "reopen-phase"])
@@ -3412,10 +4217,10 @@ class ConductRoutingTest(unittest.TestCase):
         # The reason the classifier actually produces for this category is the one used above,
         # so the row cannot pass on a hand-picked string the route never emits.
         self.assertEqual(
-            wc.classify_gate_failure(["host_authored_artifact_violation"]).reason,
-            "gate_host_authored_artifact_violation")
+            wc.classify_gate_failure(["static_frontend_unavailable"]).reason,
+            "gate_static_frontend_unavailable")
         self.assertEqual(
-            wc.classify_gate_failure(["host_authored_artifact_violation"]).action, "fail_closed")
+            wc.classify_gate_failure(["static_frontend_unavailable"]).action, "fail_closed")
 
     def test_structural_execute_failure_warm_reopens_generate_cross_phase(self) -> None:
         # B1 end to end (prod): a structural validate.execute failure cross-phase revokes
@@ -3610,55 +4415,55 @@ class ConductRoutingTest(unittest.TestCase):
         subs = [s for s, _ in c.calls]
         self.assertLess(subs.index("revoke-artifact"), len(subs) - 1 - subs[::-1].index("set-status"))
 
-    def test_compile_static_finding_warm_reopens_compile_same_phase(self) -> None:
-        # A compile.static finding routes retry/compile/reuse (same-phase); conduct
+    def test_test_contract_static_finding_warm_reopens_compile_same_phase(self) -> None:
+        # A test_contract.static finding routes retry/compile/reuse (same-phase); conduct
         # must do a SAME-PHASE warm re-derivation (revoke-artifact --step compile) and re-run
         # compile, exactly like a generate.gate finding revokes generate.
         c = self._conductor()
         state = {"static_failed": False}
 
         def status_fn(phase, substep, n):
-            if phase == "compile" and substep == "static" and not state["static_failed"]:
+            if phase == "test_contract" and substep == "static" and not state["static_failed"]:
                 state["static_failed"] = True
                 return "fail"
             return "pass"
 
         c.status_fn = status_fn
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "retry", target_phase="compile", repair_strategy="reuse",
-            reason="compile_static_compile_static_violation")
-        status = c.conduct(self._refs(), "compile")
+            "retry", target_phase="test_contract", repair_strategy="reuse",
+            reason="test_contract_static_test_contract_static_violation")
+        status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "pass")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
         self.assertEqual(len(revokes), 1)
-        self.assertEqual(revokes[0]["--step"], "compile")
+        self.assertEqual(revokes[0]["--step"], "test_contract")
         # compile ran twice (static-fail attempt, then clean attempt)
         compile_writes = [cap for s, cap in c.calls
-                          if s == "write-step-result" and cap["--step"] == "compile"]
+                          if s == "write-step-result" and cap["--step"] == "test_contract"]
         self.assertEqual(len(compile_writes), 2)
 
     def test_verify_minor_finding_warm_reopens_same_phase(self) -> None:
         # A minor verify finding is NOT tolerated: it routes retry/reuse (same-phase)
         # (via classify_verify_severity), so conduct warm-revokes the phase and re-runs the
-        # producer (compile.generate) to fix it — instead of passing/terminalizing.
+        # producer (test_contract.generate) to fix it — instead of passing/terminalizing.
         c = self._conductor()
         state = {"verify_failed": False}
 
         def status_fn(phase, substep, n):
-            if phase == "compile" and substep == "verify" and not state["verify_failed"]:
+            if phase == "test_contract" and substep == "verify" and not state["verify_failed"]:
                 state["verify_failed"] = True
                 return "fail"
             return "pass"
 
         c.status_fn = status_fn
         c.decision_fn = lambda phase, outcomes: wc.classify_verify_severity("minor", "prod")
-        status = c.conduct(self._refs(), "compile")
+        status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "pass")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
         self.assertEqual(len(revokes), 1)
-        self.assertEqual(revokes[0]["--step"], "compile")
+        self.assertEqual(revokes[0]["--step"], "test_contract")
         compile_writes = [cap for s, cap in c.calls
-                          if s == "write-step-result" and cap["--step"] == "compile"]
+                          if s == "write-step-result" and cap["--step"] == "test_contract"]
         self.assertEqual(len(compile_writes), 2)  # verify-fail attempt, then clean attempt
 
     def test_verify_minor_reopen_hands_the_whole_fold_to_revoke_and_repair(self) -> None:
@@ -3675,7 +4480,7 @@ class ConductRoutingTest(unittest.TestCase):
         state = {"verify_failed": False}
 
         def status_fn(phase, substep, n):
-            if phase == "compile" and substep == "verify" and not state["verify_failed"]:
+            if phase == "test_contract" and substep == "verify" and not state["verify_failed"]:
                 state["verify_failed"] = True
                 return "fail"
             return "pass"
@@ -3684,14 +4489,14 @@ class ConductRoutingTest(unittest.TestCase):
         c.decision_fn = lambda phase, outcomes: wc.classify_verify_severity("minor", "dev")
         c._read_repair_findings = lambda refs, reason, phase=None: (  # type: ignore[assignment]
             folded if reason == "verify_minor" else None)
-        self.assertEqual(c.conduct(self._refs(), "compile"), "pass")
+        self.assertEqual(c.conduct(self._refs(), "test_contract"), "pass")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
         self.assertEqual([r["--last-fail-reason"] for r in revokes], [folded])
         # The re-run producer's RECORDED launch — past run_phase / run_substep, not the
         # argument conduct hands them.
         launches = [cap["--request-json"] for s, cap in c.calls
                     if s == "record-launch"
-                    and cap.get("--request-json", {}).get("step") == "compile"
+                    and cap.get("--request-json", {}).get("step") == "test_contract"
                     and cap["--request-json"].get("substep") == "generate"]
         self.assertEqual(len(launches), 2)
         self.assertNotIn("repair_findings", launches[0])
@@ -3708,7 +4513,7 @@ class ConductRoutingTest(unittest.TestCase):
         state = {"verify_failed": False}
 
         def status_fn(phase, substep, n):
-            if phase == "compile" and substep == "verify" and not state["verify_failed"]:
+            if phase == "test_contract" and substep == "verify" and not state["verify_failed"]:
                 state["verify_failed"] = True
                 return "fail"
             return "pass"
@@ -3718,15 +4523,15 @@ class ConductRoutingTest(unittest.TestCase):
         # The diagnostician's resolved directive: re-run this phase's producer with a severity-
         # derived strategy (as escalate()/resolve_severity_directive produces in the real flow).
         c.escalate = lambda refs, phase, outcome: wc.RouteDecision(  # type: ignore[assignment]
-            "retry", target_phase="compile", repair_strategy="reuse", severity="major",
+            "retry", target_phase="test_contract", repair_strategy="reuse", severity="major",
             reason="diagnostician_regenerate_ir")
-        status = c.conduct(self._refs(), "compile")
+        status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "pass")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
         self.assertEqual(len(revokes), 1)
-        self.assertEqual(revokes[0]["--step"], "compile")
+        self.assertEqual(revokes[0]["--step"], "test_contract")
         compile_writes = [cap for s, cap in c.calls
-                          if s == "write-step-result" and cap["--step"] == "compile"]
+                          if s == "write-step-result" and cap["--step"] == "test_contract"]
         self.assertEqual(len(compile_writes), 2)
 
     # -- issue #353: after an escalation, the findings are selected by the HOST reason --------
@@ -3754,9 +4559,12 @@ class ConductRoutingTest(unittest.TestCase):
         def status_fn(phase, substep, n):
             if (phase, substep) == (fail_phase, fail_substep) and state["fails"] < fail_times:
                 state["fails"] += 1
-                d = Path(tmp) / refs.source_dir()
-                d.mkdir(parents=True, exist_ok=True)
                 for name, meta in metas.items():
+                    d = Path(tmp) / {"review_meta.json": refs.review_ref,
+                                     "ir_meta.json": refs.ir_ref,
+                                     "binary_meta.json": refs.binary_dir()}.get(
+                                         name, refs.source_dir())
+                    d.mkdir(parents=True, exist_ok=True)
                     (d / name).write_text(json.dumps(meta), encoding="utf-8")
                 return "fail"
             return "pass"
@@ -3773,35 +4581,113 @@ class ConductRoutingTest(unittest.TestCase):
                 and cap.get("--request-json", {}).get("step") == phase
                 and cap["--request-json"].get("substep") == "generate"]
 
-    def test_escalated_same_phase_reopen_selects_findings_by_the_host_reason(self) -> None:
-        # prod verify major escalates; the diagnostician's reason is free text no prefix
-        # matches. The repair and the revocation still carry the verify fold, whole.
+    def test_escalated_source_review_route_to_generate_is_carried_by_its_record(self) -> None:
+        # prod verify major escalates; the diagnostician routes to Generate with free text no
+        # prefix matches. Nothing is revoked (issue #816 W-4a): Generate's turn reads the
+        # review's own record (`_repair_demand`), and the repair carries what that record
+        # holds, whatever the directive spelled.
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "generate", "verify",
+                tmp, "prod", "source_review", "verify",
                 wc.classify_verify_severity("major", "prod"),
                 wc.RouteDecision("retry", target_phase="generate", repair_strategy="reuse",
                                  severity="major", reason="quoted helper lacks JSON escaping"),
-                {"source_meta.json": {"last_fail_reason": self._FOLD_353}})
-            self.assertEqual(c.conduct(refs, "generate"), "pass")
-            revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
-            self.assertEqual([r["--step"] for r in revokes], ["generate"])
-            self.assertEqual(revokes[0]["--last-fail-reason"], self._FOLD_353)
-            # The directive's reason keeps its other uses: it is what the revocation records.
-            self.assertEqual(revokes[0]["--reason"], "quoted helper lacks JSON escaping")
+                {"review_meta.json": {"last_fail_reason": "the review's own words"}})
+            self._demand_after_review(c, self._FOLD_353)
+            self.assertEqual(c.conduct(refs, "source_review"), "pass")
+            self.assertEqual([cap for s, cap in c.calls if s == "revoke-artifact"], [])
             launches = self._producer_launches(c, "generate")
             self.assertEqual(len(launches), 2)
             self.assertNotIn("repair_findings", launches[0])
             self.assertEqual(launches[1]["repair_strategy"], "reuse")
             self.assertEqual(launches[1]["repair_findings"], self._FOLD_353)
+            self.assertEqual(launches[1]["repair_reason"], "repair_demand")
 
-    _DECLARED_355 = ("Compile fail: the spec names no boundary condition for the east edge, "
+    def test_a_diagnostician_s_restart_travels_with_the_route_to_generate(self) -> None:
+        """Round 2 (V12, M29): in prod the diagnostician routes a `major` review to Generate
+        with `restart`; the route carries it into Generate's turn, so the repair discards the
+        producer's context rather than reusing it, though the record's grade alone would
+        leave it warm."""
+        with tempfile.TemporaryDirectory() as tmp:
+            c, refs = self._escalating_conductor(
+                tmp, "prod", "source_review", "verify",
+                wc.classify_verify_severity("major", "prod"),
+                wc.RouteDecision("retry", target_phase="generate", repair_strategy="restart",
+                                 severity="major", reason="start the source over"),
+                {"review_meta.json": {"last_fail_reason": "the review's own words"}})
+            self._demand_after_review(c, self._FOLD_353)
+            self.assertEqual(c.conduct(refs, "source_review"), "pass")
+            launches = self._producer_launches(c, "generate")
+            self.assertEqual(len(launches), 2)
+            self.assertEqual((launches[1]["repair_strategy"],
+                              launches[1]["repair_target_agent_run_id"]), ("restart", "none"))
+
+    def _demand_after_review(self, c: _FakeConductor, findings: str,
+                             severity: str = "major") -> list:
+        """Generate answers certified once the source review has failed, and its records ask
+        for a repair carrying `findings` (`_repair_demand`, faked: the real one reads
+        certified records this fixture does not carry). Returns the refs each ask was made
+        with."""
+        asked: list = []
+        failed = {"review": False}
+        status = c.status_fn
+
+        def status_fn(phase, substep, n):  # type: ignore[no-untyped-def]
+            answer = status(phase, substep, n)
+            failed["review"] |= phase == "source_review" and answer == "fail"
+            return answer
+
+        def cert(phase):  # type: ignore[no-untyped-def]
+            if phase == "generate" and failed["review"]:
+                return {"certified": True, "output_hash": "sha256:" + "a" * 64,
+                        "source_id": "src_parent", "pipeline_ref": "workspace/pipelines/p"}
+            return {"certified": False, "reason": "ir_not_reserved"}
+
+        def demand(refs, cert=None):  # type: ignore[no-untyped-def]
+            asked.append(refs)
+            return wc.RepairDemand(
+                record="workspace/pipelines/p/review/rev_1", findings=findings,
+                severity=severity, chain=0,
+                repair_of={"source_id": "src_parent", "pipeline_id": "p",
+                           "output_hash": "sha256:" + "a" * 64,
+                           "record": "workspace/pipelines/p/review/rev_1",
+                           "feedback_sha256": "0" * 64})
+
+        c.status_fn = status_fn  # type: ignore[assignment]
+        c.cert_fn = cert  # type: ignore[assignment]
+        c._repair_demand = demand  # type: ignore[method-assign]
+        c._adopt_certified_refs = lambda refs, phase, cert: None  # type: ignore[method-assign]
+        return asked
+
+    def test_escalated_same_phase_reopen_selects_findings_by_the_host_reason(self) -> None:
+        # prod verify major escalates; the diagnostician's reason is free text no prefix
+        # matches. The repair and the revocation still carry the verify fold, whole.
+        with tempfile.TemporaryDirectory() as tmp:
+            c, refs = self._escalating_conductor(
+                tmp, "prod", "test_contract", "verify",
+                wc.classify_verify_severity("major", "prod"),
+                wc.RouteDecision("retry", target_phase="test_contract", repair_strategy="reuse",
+                                 severity="major", reason="quoted helper lacks JSON escaping"),
+                {"ir_meta.json": {"last_fail_reason": self._FOLD_353}})
+            self.assertEqual(c.conduct(refs, "test_contract"), "pass")
+            revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
+            self.assertEqual([r["--step"] for r in revokes], ["test_contract"])
+            self.assertEqual(revokes[0]["--last-fail-reason"], self._FOLD_353)
+            # The directive's reason keeps its other uses: it is what the revocation records.
+            self.assertEqual(revokes[0]["--reason"], "quoted helper lacks JSON escaping")
+            launches = self._producer_launches(c, "test_contract")
+            self.assertEqual(len(launches), 2)
+            self.assertNotIn("repair_findings", launches[0])
+            self.assertEqual(launches[1]["repair_strategy"], "reuse")
+            self.assertEqual(launches[1]["repair_findings"], self._FOLD_353)
+
+    _DECLARED_355 = ("TestContract fail: the spec names no boundary condition for the east edge, "
                      "and the IR schema has no default to take")
 
     def test_a_declared_compile_fail_stops_both_modes_without_a_repair(self) -> None:
-        """The twin of `test_escalated_same_phase_reopen_selects_findings_by_the_host_reason`,
+        """The twin of `test_escalated_source_review_reopen_of_generate_selects_findings_by_the_host_reason`,
         on the same scaffold with generate -> compile and two producer launches -> one. The
-        `compile.generate` producer DECLARES the phase uncompletable, through the host's
+        `test_contract.generate` producer DECLARES the phase uncompletable, through the host's
         own writers, and the REAL `classify_failure` routes it: `fail_closed` in both modes,
         with no diagnostician, no revocation, and no second launch carrying the declaration
         back as `repair_findings` (issue #355 — in prod that is what the verify-severity gate
@@ -3817,11 +4703,11 @@ class ConductRoutingTest(unittest.TestCase):
                 state = {"fails": 0}
 
                 def status_fn(phase, substep, n, c=c, refs=refs, state=state):
-                    if (phase, substep) == ("compile", "generate") and state["fails"] < 1:
+                    if (phase, substep) == ("test_contract", "generate") and state["fails"] < 1:
                         state["fails"] += 1
                         c._write_declared_compile_fail(refs, self._DECLARED_355, attempts=1)
-                        c._write_compile_generate_meta(
-                            refs, result="fail", failure_category=wc.COMPILE_DECLARED_FAIL,
+                        c._write_test_contract_generate_meta(
+                            refs, result="fail", failure_category=wc.TEST_CONTRACT_DECLARED_FAIL,
                             failure_excerpt=self._DECLARED_355, attempts=1, per_attempt=[{}])
                         return "fail"
                     return "pass"
@@ -3831,14 +4717,14 @@ class ConductRoutingTest(unittest.TestCase):
 
                 c.status_fn = status_fn
                 c.escalate = no_escalation  # type: ignore[assignment]
-                self.assertEqual(c.conduct(refs, "compile"), "fail_closed")
+                self.assertEqual(c.conduct(refs, "test_contract"), "fail_closed")
                 ss = [cap for s, cap in c.calls if s == "set-status"][-1]
                 self.assertEqual((ss["--status"], ss["--reason-code"], ss["--reason-detail"]),
                                  ("fail_closed", "conductor_phase_fail_closed",
-                                  wc.COMPILE_DECLARED_FAIL))
+                                  wc.TEST_CONTRACT_DECLARED_FAIL))
                 self.assertEqual([s for s, _ in c.calls
                                   if s in ("revoke-artifact", "reopen-phase")], [])
-                self.assertEqual(len(self._producer_launches(c, "compile")), 1)
+                self.assertEqual(len(self._producer_launches(c, "test_contract")), 1)
                 self.assertEqual([cap["--request-json"] for s, cap in c.calls
                                   if s == "record-launch"
                                   and "repair_findings" in cap.get("--request-json", {})], [])
@@ -3850,31 +4736,33 @@ class ConductRoutingTest(unittest.TestCase):
     def test_escalated_cross_phase_reopen_selects_findings_by_the_host_reason(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "generate", "verify",
+                tmp, "prod", "source_review", "verify",
                 wc.classify_verify_severity("major", "prod"),
-                wc.RouteDecision("reopen", target_phase="compile", repair_strategy="reuse",
+                wc.RouteDecision("reopen", target_phase="test_contract", repair_strategy="reuse",
                                  severity="major", reason="the IR under-specifies the halo"),
-                {"source_meta.json": {"last_fail_reason": self._FOLD_353}})
-            self.assertEqual(c.conduct(refs, "generate"), "pass")
+                {"review_meta.json": {"last_fail_reason": self._FOLD_353}})
+            self.assertEqual(c.conduct(refs, "source_review"), "pass")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
-            self.assertEqual([r["--step"] for r in revokes], ["compile"])
+            self.assertEqual([r["--step"] for r in revokes], ["test_contract"])
             self.assertEqual(revokes[0]["--last-fail-reason"], self._FOLD_353)
             self.assertEqual(revokes[0]["--reason"], "the IR under-specifies the halo")
-            launches = self._producer_launches(c, "compile")
+            launches = self._producer_launches(c, "test_contract")
             self.assertEqual(len(launches), 2)
             self.assertNotIn("repair_findings", launches[0])
             self.assertEqual(launches[1]["repair_findings"], self._FOLD_353)
 
     def test_escalated_budget_exhaustion_revokes_with_the_host_reason_findings(self) -> None:
+        # A Build failure the host escalates (a source review's or a test's failure is carried
+        # by its record since issue #816 W-4a, and spends no in-memory attempt).
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "generate", "verify",
-                wc.classify_verify_severity("major", "prod"),
+                tmp, "prod", "build", None,
+                wc.RouteDecision("escalate", reason="build_compile_error"),
                 wc.RouteDecision("retry", target_phase="generate", repair_strategy="reuse",
                                  severity="major", reason="quoted helper lacks JSON escaping"),
-                {"source_meta.json": {"last_fail_reason": self._FOLD_353}},
+                {"binary_meta.json": {"failure_excerpt": self._FOLD_353}},
                 fail_times=wc.MAX_ATTEMPTS_PER_PHASE + 1)
-            self.assertEqual(c.conduct(refs, "generate"), "fail_closed")
+            self.assertEqual(c.conduct(refs, "build"), "fail_closed")
             ss = [cap for s, cap in c.calls if s == "set-status"][-1]
             self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
@@ -3885,24 +4773,47 @@ class ConductRoutingTest(unittest.TestCase):
 
     def test_escalated_cross_phase_budget_exhaustion_reads_the_failed_phase_meta(self) -> None:
         # The budget branch revokes the TARGET (compile) but the findings belong to the phase
-        # that failed (generate): its read must key on `phase`, which the same-phase row above
-        # cannot tell apart from `target`.
+        # that failed (source_review): its read must key on `phase`.
         with tempfile.TemporaryDirectory() as tmp:
             c, refs = self._escalating_conductor(
-                tmp, "prod", "generate", "verify",
+                tmp, "prod", "source_review", "verify",
                 wc.classify_verify_severity("major", "prod"),
-                wc.RouteDecision("reopen", target_phase="compile", repair_strategy="reuse",
+                wc.RouteDecision("reopen", target_phase="test_contract", repair_strategy="reuse",
                                  severity="major", reason="the IR under-specifies the halo"),
-                {"source_meta.json": {"last_fail_reason": self._FOLD_353}},
+                {"review_meta.json": {"last_fail_reason": self._FOLD_353}},
                 fail_times=wc.MAX_ATTEMPTS_PER_PHASE + 1)
-            self.assertEqual(c.conduct(refs, "generate"), "fail_closed")
+            self.assertEqual(c.conduct(refs, "source_review"), "fail_closed")
             ss = [cap for s, cap in c.calls if s == "set-status"][-1]
             self.assertEqual(ss["--reason-code"], "retry_budget_exhausted")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
             self.assertEqual([r["--step"] for r in revokes],
-                             ["compile"] * (wc.MAX_ATTEMPTS_PER_PHASE + 1))
+                             ["test_contract"] * (wc.MAX_ATTEMPTS_PER_PHASE + 1))
             self.assertEqual(revokes[-1]["--last-fail-reason"], self._FOLD_353)
             self.assertEqual(revokes[-1]["--reason"], "the IR under-specifies the halo")
+
+    def test_a_failed_review_with_no_valid_verdict_revokes_nothing(self) -> None:
+        """A malformed verdict runs the review again over the same source; its exhaustion, and
+        a leaf that never answered, end the run with the source still certified."""
+        for host, launches, code in (
+                (wc.RouteDecision("retry", target_phase="source_review",
+                                  repair_strategy="restart",
+                                  reason="source_review_verdict_verdict_schema_violation"),
+                 wc.MAX_ATTEMPTS_PER_PHASE + 1, "retry_budget_exhausted"),
+                (wc.RouteDecision("fail_closed", reason="leaf_transport_error: x"), 1,
+                 "leaf_transport_error")):
+            with self.subTest(reason=host.reason), tempfile.TemporaryDirectory() as tmp:
+                c, refs = self._escalating_conductor(
+                    tmp, "dev", "source_review", "verify", host, None, {}, fail_times=99)
+                self.assertEqual(c.conduct(refs, "source_review"), "fail_closed")
+                self.assertNotIn("generate", [cap["--step"] for s, cap in c.calls
+                                              if s == "revoke-artifact"])
+                reviews = [cap["--request-json"] for s, cap in c.calls
+                           if s == "record-launch"
+                           and cap["--request-json"].get("step") == "source_review"]
+                self.assertEqual(len(reviews), launches)
+                self.assertEqual(len({r["source_id"] for r in reviews}), 1)
+                ss = [cap for s, cap in c.calls if s == "set-status"][-1]
+                self.assertEqual(ss["--reason-code"], code)
 
     def test_escalated_dev_rollback_revokes_with_the_host_reason_findings(self) -> None:
         excerpt = "[syntax]\n" + "s" * 2600 + "\n[static]\n" + "l" * 2600
@@ -3910,12 +4821,12 @@ class ConductRoutingTest(unittest.TestCase):
             c, refs = self._escalating_conductor(
                 tmp, "dev", "generate", "gate",
                 wc.RouteDecision("escalate", reason="gate_unknown_category:foo"),
-                wc.RouteDecision("reopen", target_phase="compile", repair_strategy="reuse",
+                wc.RouteDecision("reopen", target_phase="test_contract", repair_strategy="reuse",
                                  severity="major", reason="free text"),
                 {"gate_meta.json": {"failure_excerpt": excerpt}})
             self.assertEqual(c.conduct(refs, "generate"), "fail_closed")
             revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
-            self.assertEqual([r["--step"] for r in revokes], ["compile"])
+            self.assertEqual([r["--step"] for r in revokes], ["test_contract"])
             self.assertEqual(revokes[0]["--last-fail-reason"], excerpt)
             # The directive's reason keeps its other uses: the revocation and the terminal
             # status record it, not the host reason that selected the findings.
@@ -3927,33 +4838,38 @@ class ConductRoutingTest(unittest.TestCase):
     def test_directive_free_text_never_selects_the_findings(self) -> None:
         # The host reason has no findings source; the diagnostician spells its reason like one
         # that has. The metas it would name are on disk, and nothing may read them — at each of
-        # the four reads: same-phase reopen, cross-phase reopen, budget exhaustion, dev rollback.
+        # the four reads: the repair of the source, cross-phase reopen, budget exhaustion, dev
+        # rollback.
         budget = wc.MAX_ATTEMPTS_PER_PHASE + 1
-        shapes = (  # (label, mode, directive action, target, fail_times, final status)
-            ("same_phase", "prod", "retry", "generate", 1, "pass"),
-            ("cross_phase", "prod", "reopen", "compile", 1, "pass"),
-            ("budget", "prod", "retry", "generate", budget, "fail_closed"),
-            ("dev_rollback", "dev", "reopen", "compile", 1, "fail_closed"),
+        # The source's repair and the budget are reached from a Build failure: a source
+        # review's route to Generate is carried by its record (issue #816 W-4a), which reads no
+        # reason at all (`test_escalated_source_review_route_to_generate_is_carried_by_its_record`).
+        shapes = (  # (label, mode, failed phase, directive action, target, fail_times, final)
+            ("repair", "prod", "build", "retry", "generate", 1, "pass"),
+            ("cross_phase", "prod", "source_review", "reopen", "test_contract", 1, "pass"),
+            ("budget", "prod", "build", "retry", "generate", budget, "fail_closed"),
+            ("dev_rollback", "dev", "source_review", "reopen", "test_contract", 1,
+             "fail_closed"),
         )
-        for label, mode, action, target, fail_times, final in shapes:
+        for label, mode, fail_phase, action, target, fail_times, final in shapes:
             for directive_reason in ("verify_minor", "gate_x"):
                 with self.subTest(shape=label, directive_reason=directive_reason), \
                         tempfile.TemporaryDirectory() as tmp:
                     c, refs = self._escalating_conductor(
-                        tmp, mode, "generate", "verify",
-                        wc.RouteDecision("escalate", reason="generate_fail_unclassified"),
+                        tmp, mode, fail_phase, "verify" if fail_phase == "source_review" else None,
+                        wc.RouteDecision("escalate", reason=f"{fail_phase}_fail_unclassified"),
                         wc.RouteDecision(action, target_phase=target, repair_strategy="reuse",
                                          severity="major", reason=directive_reason),
-                        {"source_meta.json": {"last_fail_reason": self._FOLD_353},
+                        {"review_meta.json": {"last_fail_reason": self._FOLD_353},
                          "gate_meta.json": {"failure_excerpt": "[syntax]\nError"}},
                         fail_times=fail_times)
-                    self.assertEqual(c.conduct(refs, "generate"), final)
+                    self.assertEqual(c.conduct(refs, fail_phase), final)
                     revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
                     self.assertTrue(revokes)
                     self.assertEqual({r["--step"] for r in revokes}, {target})
                     for r in revokes:
                         self.assertNotIn("--last-fail-reason", r)
-                    launches = (self._producer_launches(c, "compile")
+                    launches = (self._producer_launches(c, "test_contract")
                                 + self._producer_launches(c, "generate"))
                     # A repair launch exists wherever the route re-runs a producer (dev
                     # terminalizes after the revocation instead), so the check below is not vacuous.
@@ -3966,11 +4882,11 @@ class ConductRoutingTest(unittest.TestCase):
         # An ambiguous diagnostician directive (target_phase=None — the schema permits null) must
         # NOT be normalized into a same-phase producer restart; it terminalizes as malformed.
         c = self._conductor()
-        c.status_fn = lambda phase, substep, n: "fail" if (phase == "compile" and substep == "verify") else "pass"
+        c.status_fn = lambda phase, substep, n: "fail" if (phase == "test_contract" and substep == "verify") else "pass"
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision("escalate", reason="unclassified")
         c.escalate = lambda refs, phase, outcome: wc.RouteDecision(  # type: ignore[assignment]
             "retry", target_phase=None, reason="diag_ambiguous")
-        status = c.conduct(self._refs(), "compile")
+        status = c.conduct(self._refs(), "test_contract")
         self.assertIn(status, ("fail", "fail_closed"))
         self.assertEqual([s for s, _ in c.calls if s == "revoke-artifact"], [])
 
@@ -4010,7 +4926,7 @@ class ConductRoutingTest(unittest.TestCase):
         c.status_fn = lambda phase, substep, n: (
             "fail" if (phase == "validate" and substep == "execute") else "pass")
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "reopen", target_phase="compile", reason="the IR under-specifies the halo")
+            "reopen", target_phase="test_contract", reason="the IR under-specifies the halo")
         status = c.conduct(self._refs(), "validate")
         self.assertEqual(status, "fail_closed")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
@@ -4022,7 +4938,7 @@ class ConductRoutingTest(unittest.TestCase):
         # into the identical validate failure with no findings recorded anywhere. This branch was
         # the one retry route outside the "every route issues both halves" rule.
         self.assertEqual(len(revokes), wc.MAX_ATTEMPTS_PER_PHASE + 1)
-        self.assertEqual({cap["--step"] for cap in revokes}, {"compile"})
+        self.assertEqual({cap["--step"] for cap in revokes}, {"test_contract"})
         self.assertEqual(revokes[-1]["--reason"], "the IR under-specifies the halo")
         resets = [cap for s, cap in c.calls if s == "reset-phase"]
         self.assertEqual(len(resets), wc.MAX_ATTEMPTS_PER_PHASE + 1)
@@ -4033,13 +4949,13 @@ class ConductRoutingTest(unittest.TestCase):
         # emitting the error-prone retry_decisions bookkeeping. (A real verify-minor carries
         # repair_strategy=reuse and warm-revokes the producer — covered separately.)
         c = self._conductor()
-        c.status_fn = lambda phase, substep, n: "fail" if (phase == "compile" and substep == "verify") else "pass"
+        c.status_fn = lambda phase, substep, n: "fail" if (phase == "test_contract" and substep == "verify") else "pass"
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision("retry", reason="unflagged_retry")
-        status = c.conduct(self._refs(), "compile")
+        status = c.conduct(self._refs(), "test_contract")
         self.assertIn(status, ("fail", "fail_closed"))
         self.assertEqual([s for s, _ in c.calls if s == "revoke-artifact"], [])  # no cross-phase reopen
         compile_wsr = [cap for s, cap in c.calls
-                       if s == "write-step-result" and cap["--step"] == "compile"]
+                       if s == "write-step-result" and cap["--step"] == "test_contract"]
         self.assertEqual(len(compile_wsr), 1)  # single attempt, one step_result
         rj = compile_wsr[0]["--result-json"]
         self.assertEqual(rj["status"], "fail")
@@ -4094,7 +5010,7 @@ class DevPhaseRollbackTest(unittest.TestCase):
         c = self._conductor("dev")
         c.status_fn = lambda phase, substep, n: "fail" if (phase == "validate" and substep == "execute") else "pass"
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "reopen", target_phase="compile", reason="the IR under-specifies the halo")
+            "reopen", target_phase="test_contract", reason="the IR under-specifies the halo")
         status = c.conduct(self._refs(), "validate")
         self.assertEqual(status, "fail_closed")
         ss = self._last_set_status(c)
@@ -4113,8 +5029,17 @@ class DevPhaseRollbackTest(unittest.TestCase):
         c = self._conductor("dev")
         c.status_fn = lambda phase, substep, n: (
             "fail" if (phase == "validate" and substep == "execute") else "pass")
-        # use the real classify_failure (no verdict.json -> retry generate)
-        status = c.conduct(self._refs(), "validate")
+        # use the real classify_failure (no verdict.json, a `runtime_error` trial_meta -> retry
+        # generate)
+        read_json = wc._read_json
+
+        def _trial(path):
+            if Path(path).name == "trial_meta.json":
+                return {"status": "fail", "failure_category": "runtime_error"}
+            return read_json(path)
+
+        with mock.patch.object(wc, "_read_json", side_effect=_trial):
+            status = c.conduct(self._refs(), "validate")
         self.assertEqual(status, "fail_closed")
         self.assertEqual(self._last_set_status(c)["--reason-code"], "dev_phase_rollback")
         # The rollback still fail_closes, but it REVOKES the target first (issue
@@ -4136,12 +5061,12 @@ class DevPhaseRollbackTest(unittest.TestCase):
 
         c.status_fn = status_fn
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "reopen", target_phase="compile", reason="the IR under-specifies the halo")
+            "reopen", target_phase="test_contract", reason="the IR under-specifies the halo")
         status = c.conduct(self._refs(), "validate")
         self.assertEqual(status, "pass")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
         self.assertEqual(len(revokes), 1)
-        self.assertEqual(revokes[0]["--step"], "compile")
+        self.assertEqual(revokes[0]["--step"], "test_contract")
 
     def test_dev_same_phase_reopen_is_not_rollback(self) -> None:
         # Boundary: a (malformed) reopen whose target is NOT upstream — here a reopen of the
@@ -4149,14 +5074,14 @@ class DevPhaseRollbackTest(unittest.TestCase):
         # target_idx < idx only, so this falls through to the same terminal-fail branch as prod
         # (plain `fail`, reason_code <phase>_fail), NOT a dev_phase_rollback fail_closed.
         c = self._conductor("dev")
-        c.status_fn = lambda phase, substep, n: "fail" if (phase == "compile" and substep == "verify") else "pass"
+        c.status_fn = lambda phase, substep, n: "fail" if (phase == "test_contract" and substep == "verify") else "pass"
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-            "reopen", target_phase="compile", reason="malformed_same_phase_reopen")
-        status = c.conduct(self._refs(), "compile")
+            "reopen", target_phase="test_contract", reason="malformed_same_phase_reopen")
+        status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "fail")  # terminal fail, not dev_phase_rollback
         self.assertEqual([s for s, _ in c.calls if s == "revoke-artifact"], [])
         ss = self._last_set_status(c)
-        self.assertEqual(ss["--reason-code"], "compile_fail")
+        self.assertEqual(ss["--reason-code"], "test_contract_fail")
         self.assertNotEqual(ss.get("--reason-code"), "dev_phase_rollback")
 
     def test_dev_intra_phase_same_phase_retry_not_rollback(self) -> None:
@@ -4167,9 +5092,9 @@ class DevPhaseRollbackTest(unittest.TestCase):
         # (generate.generate -> generate.verify -> regenerate) is what dev keeps; this asserts
         # the conduct gate does not mistake a same-phase route for a cross-phase rollback.
         c = self._conductor("dev")
-        c.status_fn = lambda phase, substep, n: "fail" if (phase == "compile" and substep == "verify") else "pass"
+        c.status_fn = lambda phase, substep, n: "fail" if (phase == "test_contract" and substep == "verify") else "pass"
         c.decision_fn = lambda phase, outcomes: wc.RouteDecision("retry", reason="unflagged_retry")
-        status = c.conduct(self._refs(), "compile")
+        status = c.conduct(self._refs(), "test_contract")
         self.assertEqual(status, "fail")  # same-phase terminal, not fail_closed
         self.assertEqual([s for s, _ in c.calls if s == "revoke-artifact"], [])
         ss = self._last_set_status(c)
@@ -4200,7 +5125,7 @@ class TransportFailureTest(unittest.TestCase):
 
     @staticmethod
     def _reading_dies(c: "_FakeConductor", stderr: str) -> list:
-        """Every READING launch (`compile.verify` here) exits 1 with `stderr`; every producing
+        """Every READING launch (`test_contract.verify` here) exits 1 with `stderr`; every producing
         one exits 0. The rows below drove the dying leaf on `validate.judge` until issue #724
         PR-2 deleted it; the transport branch of `run_phase` is phase-generic, so the vehicle
         moved to the next reading launch. Returns the list each reading launch appends to."""
@@ -4217,16 +5142,16 @@ class TransportFailureTest(unittest.TestCase):
 
     def test_reading_transport_failure_fails_closed_and_tombstones(self) -> None:
         """Re-hosted from `test_judge_transport_failure_fails_closed_and_tombstones` (issue #724
-        PR-2) onto `compile.verify`."""
+        PR-2) onto `test_contract.verify`."""
         c = self._conductor()
         # A usage limit is NOT retryable (and, with --wait-usage-reset OFF as here, not waited
         # either), so this stub also serves as the tripwire for that: adding `llm_usage_limit` to
         # _RETRYABLE_LEAF_INFRA_TAGS would spawn 3 verify leaves and break the single-launch
         # assertion below.
-        # compile.generate (leaf, rc 0) and compile.static (deterministic) pass; the verify
+        # test_contract.generate (leaf, rc 0) and test_contract.static (deterministic) pass; the verify
         # leaf hits a session limit.
         launches = self._reading_dies(c, "Claude usage limit reached")
-        oc = c.run_phase(self._refs(), "compile")
+        oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(oc.status, "fail")
         self.assertEqual(oc.decision.action, "fail_closed")
         self.assertTrue(oc.decision.reason.startswith("leaf_transport_error: leaf_exit=1"))
@@ -4240,10 +5165,10 @@ class TransportFailureTest(unittest.TestCase):
         only report `leaf_transport_error: leaf_exit=1` — which reads as a crash and sends the
         operator hunting for a bug that is not there. The cause is in the leaf's captured output,
         so the fail_closed reason (and the orphan tombstone reason) must carry it. Vehicle:
-        `compile.verify` (was `validate.judge` until issue #724 PR-2)."""
+        `test_contract.verify` (was `validate.judge` until issue #724 PR-2)."""
         c = self._conductor()
         self._reading_dies(c, "Claude AI usage limit reached|1752200000")
-        oc = c.run_phase(self._refs(), "compile")
+        oc = c.run_phase(self._refs(), "test_contract")
         reason = oc.decision.reason
         # The prefix is load-bearing: set_status maps fail_closed reasons to an allowlisted
         # reason_code by prefix match, so the tag may only ever append.
@@ -4253,12 +5178,26 @@ class TransportFailureTest(unittest.TestCase):
         # reason_detail is truncated at 200 chars by set_status; the tag must survive that.
         self.assertLessEqual(len(reason), 200)
 
+    def test_a_host_step_of_the_review_s_tests_is_not_named_a_transport_failure(self) -> None:
+        """Issue #816 W-3 review round 1: `test_revision_superseded` and
+        `source_review_tests_failed` are host steps; a `leaf_transport_error` head would send
+        the operator after the provider."""
+        # Named literally (review round 2): iterating the constant would pass on an empty one.
+        for tag in ("source_review_tests_failed", "test_revision_superseded"):
+            with self.subTest(tag=tag):
+                c = self._conductor()
+                outcome = wc.SubstepOutcome("arid-1", "fail", [], 1, (tag, "the detail"))
+                with mock.patch.object(c, "run_substep", return_value=outcome):
+                    oc = c.run_phase(self._refs(), "source_review")
+                self.assertEqual(oc.decision.action, "fail_closed")
+                self.assertEqual(oc.decision.reason, f"{tag}: the detail")
+
     def test_transport_failure_reason_is_unchanged_without_an_infra_marker(self) -> None:
         """Negative twin: an ordinary crash carries no tag, so the reason keeps its current form.
-        Vehicle: `compile.verify` (was `validate.judge` until issue #724 PR-2)."""
+        Vehicle: `test_contract.verify` (was `validate.judge` until issue #724 PR-2)."""
         c = self._conductor()
         self._reading_dies(c, "Traceback (most recent call last): ValueError: boom")
-        oc = c.run_phase(self._refs(), "compile")
+        oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(oc.decision.reason, "leaf_transport_error: leaf_exit=1")
         self.assertNotIn("tag:", oc.decision.reason)
 
@@ -4772,7 +5711,7 @@ class TransportFailureTest(unittest.TestCase):
             "RuntimeError: hook denied write outside write_roots"))
 
     def test_classify_leaf_infra_error_tags_a_transient_transport_flake(self) -> None:
-        """The line that cost E2E #4 6.8 hours: a `compile.verify` leaf died leaving ONLY this,
+        """The line that cost E2E #4 6.8 hours: a `test_contract.verify` leaf died leaving ONLY this,
         it matched no pattern, and the run fail-closed until a human `--resume`d. It — and the
         other shapes a dropped connection takes — must tag `llm_transport_flake`, which is what
         makes the substep retryable."""
@@ -4940,8 +5879,8 @@ class TransportFailureTest(unittest.TestCase):
             "API Error: 413 request_too_large",
             # The CLI also renders a 4xx with NO status code at all. Without these the `^api error`
             # catch-all would take the line and RETRY a deterministic rejection. The first is the
-            # other failure this repo can inflict on itself: the conductor injects the R5 exemplar,
-            # the dependency facts and the must-read docs into a cold generate prompt.
+            # other failure this repo can inflict on itself: the conductor injects the dependency
+            # facts and the must-read docs into a cold generate prompt.
             "API Error: prompt is too long: 235000 tokens > 200000 maximum",
             "API Error: Invalid API key · Please run /login",
             "Not logged in · Please run /login",
@@ -4986,12 +5925,12 @@ class TransportFailureTest(unittest.TestCase):
     def test_transport_tag_survives_a_marker_beyond_the_summary_truncation(self) -> None:
         """The tag is carried structurally on the outcome, not re-derived from the (already
         truncated) summary text: a backend that emits the limit message deep inside one long line
-        would otherwise lose the tag exactly when it is needed. Vehicle: `compile.verify` (was
+        would otherwise lose the tag exactly when it is needed. Vehicle: `test_contract.verify` (was
         `validate.judge` until issue #724 PR-2)."""
         long_line = "codex exec failed: " + "context " * 40 + "Claude AI usage limit reached"
         c = self._conductor()
         self._reading_dies(c, long_line)
-        oc = c.run_phase(self._refs(), "compile")
+        oc = c.run_phase(self._refs(), "test_contract")
         self.assertIn("llm_usage_limit", oc.decision.reason)
         self.assertTrue(oc.decision.reason.startswith("leaf_transport_error: leaf_exit=1"))
 
@@ -5035,7 +5974,7 @@ class TransportFailureTest(unittest.TestCase):
                 c.status_fn = lambda phase, substep, n, status=status: (
                     status if (phase == "validate" and substep == "execute") else "pass")
                 c.decision_fn = lambda phase, outcomes: wc.RouteDecision(
-                    "escalate", reason="validate_execute_fail")
+                    "escalate", reason="validate_execute_runtime_error")
                 oc = c.run_phase(self._refs(), "validate")
                 launched = [cap["--request-json"].get("substep") for s, cap in c.calls
                             if s == "record-launch"
@@ -5047,7 +5986,7 @@ class TransportFailureTest(unittest.TestCase):
                     self.assertEqual(launched, ["execute"])
                     self.assertEqual(len(oc.substep_arids), 1)
                     self.assertEqual((oc.status, oc.decision.action, oc.decision.reason),
-                                     ("fail", "escalate", "validate_execute_fail"))
+                                     ("fail", "escalate", "validate_execute_runtime_error"))
 
     def test_pass_path_unchanged(self) -> None:
         c = self._conductor()
@@ -5237,7 +6176,7 @@ class TransportFailureTest(unittest.TestCase):
                 return "pass"
             c.status_fn = _status
             c.escalate = lambda refs, phase, outcome: wc.RouteDecision(  # type: ignore[assignment]
-                "reopen", target_phase="compile", repair_strategy="restart", severity="critical",
+                "reopen", target_phase="test_contract", repair_strategy="restart", severity="critical",
                 reason="diag_ir")
             c.conduct(refs, "validate")
             subs = [s for s, _ in c.calls]
@@ -5245,9 +6184,9 @@ class TransportFailureTest(unittest.TestCase):
 
     def test_read_case_ids_drops_non_string_and_blank_ids(self) -> None:
         # read_case_ids builds the runner argv (--cases ...) and the expected per-case capture
-        # deliverables: a non-string or blank id is dropped (the Compile gate
+        # deliverables: a non-string or blank id is dropped (the TestContract gate
         # `_validate_case_ids` skips it too), and the rest are stripped and sorted. A token that
-        # could leave the run's capture directory is the Compile gate's refusal, not this
+        # could leave the run's capture directory is the TestContract gate's refusal, not this
         # reader's (issue #643).
         import tempfile
         with tempfile.TemporaryDirectory() as td:
@@ -6218,7 +7157,7 @@ class LeafTransientRetryTest(unittest.TestCase):
     def test_transient_leaf_failure_is_retried_and_recovers(self) -> None:
         c = self._conductor([self._flake(), wc.ProcResult(0, "done", "")])
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "pass")
         self.assertEqual(oc.attempts, 2)
         self.assertEqual(len(c.spawns), 2)
@@ -6242,11 +7181,11 @@ class LeafTransientRetryTest(unittest.TestCase):
         the dead one is tombstoned instead, and no arid is left in neither set. An un-vouched,
         un-tombstoned terminal arid is an orphan edge — the run would sail through every phase and
         then fail the completion check at the very end."""
-        procs = [self._flake(), wc.ProcResult(0, "done", "")]   # compile.generate dies once
+        procs = [self._flake(), wc.ProcResult(0, "done", "")]   # test_contract.generate dies once
         c = self._conductor(procs)
         c.procs = procs + [wc.ProcResult(0, "ok", "")] * 4      # remaining substeps are clean
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(oc.status, "pass")
         self.assertEqual(oc.decision.action, "advance")
         sr = next(cap["--result-json"] for s, cap in c.calls if s == "write-step-result")
@@ -6262,7 +7201,7 @@ class LeafTransientRetryTest(unittest.TestCase):
     def test_transient_retry_budget_exhaustion_fails_closed_with_the_attempt_count(self) -> None:
         c = self._conductor([self._flake()])  # every attempt dies
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(len(c.spawns), wc.MAX_LEAF_TRANSIENT_RETRIES + 1)
         self.assertEqual(oc.decision.action, "fail_closed")
         reason = oc.decision.reason
@@ -6305,7 +7244,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         """
         c = self._conductor([wc.ProcResult(1, self._LONG_FLAKE, "")])
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         reason = oc.decision.reason
         self.assertGreater(len(self._LONG_FLAKE), 110,
                            "the probe must be longer than any clip, or it observes nothing")
@@ -6324,7 +7263,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         c = self._conductor([self._flake(),
                              wc.ProcResult(1, "", "Claude AI usage limit reached|1752200000")])
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(len(c.spawns), 2)                    # the quota stop is NOT retried
         self.assertEqual(oc.decision.action, "fail_closed")
         self.assertIn("llm_usage_limit", oc.decision.reason)  # the LAST attempt's cause
@@ -6338,7 +7277,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         this conductor has) it stays terminal — the opt-in wait is exercised by the tests
         below."""
         c = self._conductor([wc.ProcResult(1, "", "Claude AI usage limit reached|1752200000")])
-        oc = c.run_substep(self._refs(), "compile", "verify")
+        oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(len(c.spawns), 1)
         self.assertEqual(oc.attempts, 1)
         self.assertEqual(oc.infra_error[0], "llm_usage_limit")
@@ -6353,14 +7292,14 @@ class LeafTransientRetryTest(unittest.TestCase):
         # and — the load-bearing part — `timed_out=True`.
         marker = wc._leaf_timeout_marker(7200, 7203.0)
         c = self._conductor([wc.ProcResult(-9, "", "<partial>\n" + marker, timed_out=True)])
-        oc = c.run_substep(self._refs(), "compile", "verify")
+        oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(len(c.spawns), 1)          # no re-launch...
         self.assertEqual(c.slept, [])               # ...and no backoff
         # The event has to NAME the wedged leaf to be actionable, and only the caller knows
         # the node/step/substep — a refactor that drops the kwarg leaves `leaf_timeout`
         # reporting empty strings.
         self.assertEqual(c.spawns[0]["timeout_context"],
-                         {"node_key": "component/spec_x@0.1.0", "step": "compile",
+                         {"node_key": "component/spec_x@0.1.0", "step": "test_contract",
                           "substep": "verify", "agent_run_id": "child-1"})
         self.assertEqual(oc.attempts, 1)
         self.assertEqual(oc.status, "fail")
@@ -6387,7 +7326,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         marker = wc._leaf_timeout_marker(7200, 7203.0)
         c = self._conductor([wc.ProcResult(-9, "", "<partial>\n" + marker, timed_out=True)])
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(len(c.spawns), 1)
         self.assertEqual(oc.decision.action, "fail_closed")
         reason = oc.decision.reason
@@ -6434,7 +7373,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         c = self._wait_conductor([dead, wc.ProcResult(0, "done", "")])
         target = int(time.time()) + 1800
         self._stub_reading(c, self._reading(epoch=target))
-        oc = c.run_substep(self._refs(), "compile", "verify")
+        oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "pass")
         self.assertEqual(len(c.slept), 1)
         self.assertAlmostEqual(c.slept[0], 1800 + wc.USAGE_RESET_MARGIN_SECONDS, delta=5)
@@ -6451,7 +7390,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         c = self._wait_conductor([dead, wc.ProcResult(0, "done", "")])
         past = int(time.time()) - 60
         self._stub_reading(c, self._reading(epoch=past))
-        c.run_substep(self._refs(), "compile", "verify")
+        c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(c.slept, [wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS[0]])
         (wait,) = [f for e, f in c.events if e == "leaf_usage_limit_wait"]
         self.assertEqual((wait["reset_source"], wait["fallback_reason"]),
@@ -6475,10 +7414,10 @@ class LeafTransientRetryTest(unittest.TestCase):
                 self._stub_reading(c, self._reading(epoch=epoch))
                 with mock.patch.object(wc.time, "time", return_value=now):
                     granted = c._usage_limit_wait(
-                        refs=self._refs(), phase="compile", substep="verify",
+                        refs=self._refs(), phase="test_contract", substep="verify",
                         child_arid="child-1", waits_done=0,
                         infra_error=("llm_usage_limit", self._QUOTA_STDERR),
-                        entry=c.entry_for("compile", "verify"))
+                        entry=c.entry_for("test_contract", "verify"))
                 self.assertTrue(granted)
                 self.assertEqual(c.slept, [expected_sleep])
                 (wait,) = [f for e, f in c.events if e == "leaf_usage_limit_wait"]
@@ -6492,7 +7431,7 @@ class LeafTransientRetryTest(unittest.TestCase):
                 dead = wc.ProcResult(1, "", self._QUOTA_STDERR)
                 c = self._wait_conductor([dead, wc.ProcResult(0, "done", "")])
                 self._stub_reading(c, self._reading(failure=failure))
-                c.run_substep(self._refs(), "compile", "verify")
+                c.run_substep(self._refs(), "test_contract", "verify")
                 self.assertEqual(c.slept, [wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS[0]])
                 (wait,) = [f for e, f in c.events if e == "leaf_usage_limit_wait"]
                 self.assertEqual((wait["reset_source"], wait["fallback_reason"]),
@@ -6508,7 +7447,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         def _raise(*_a, **_k):
             raise RuntimeError("home conflict")
         with mock.patch.object(type(c), "_child_env", _raise):
-            reading = c._read_usage_reset(c.entry_for("compile", "verify"), "child-1")
+            reading = c._read_usage_reset(c.entry_for("test_contract", "verify"), "child-1")
         self.assertEqual(reading.failure, usage_reset.FAILURE_PROBE_FAILED)
         self.assertIn("home conflict", reading.detail)
 
@@ -6517,7 +7456,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         c = self._wait_conductor([dead] * (wc.MAX_USAGE_LIMIT_WAITS + 1))
         self._stub_reading(c, self._reading(failure=usage_reset.FAILURE_PROBE_FAILED))
         with redirect_stdout(io.StringIO()):
-            c.run_phase(self._refs(), "compile")
+            c.run_phase(self._refs(), "test_contract")
         self.assertEqual(len(c.read_calls), wc.MAX_USAGE_LIMIT_WAITS)   # 3 asks for 4 deaths
         self.assertEqual([f["reason"] for e, f in c.events
                           if e == "leaf_usage_limit_wait_declined"], ["budget_spent"])
@@ -6531,7 +7470,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         self._stub_reading(c, lambda: self._reading(epoch=int(time.time()) + 600),
                            self._reading(failure=usage_reset.FAILURE_PROBE_FAILED))
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(oc.decision.action, "fail_closed")
         self.assertEqual(len(c.slept), 3)
         self.assertAlmostEqual(c.slept[0], 600 + wc.USAGE_RESET_MARGIN_SECONDS, delta=5)
@@ -6544,7 +7483,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         c = self._conductor([dead])
         self._stub_reading(c, self._reading(epoch=int(time.time()) + 600))
         with redirect_stdout(io.StringIO()):
-            c.run_phase(self._refs(), "compile")
+            c.run_phase(self._refs(), "test_contract")
         self.assertEqual(c.read_calls, [])
         self.assertEqual(c.slept, [])
 
@@ -6555,7 +7494,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         names its attempt, the budget and the classifier's evidence line."""
         dead = wc.ProcResult(1, "", self._QUOTA_STDERR)
         c = self._wait_conductor([dead, dead, dead, wc.ProcResult(0, "done", "")])
-        oc = c.run_substep(self._refs(), "compile", "verify")
+        oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "pass")
         self.assertEqual(len(c.spawns), 4)             # three dead attempts + the recovered launch
         self.assertEqual(oc.attempts, 4)               # every launch is counted honestly
@@ -6629,7 +7568,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         dead = wc.ProcResult(1, "", self._QUOTA_STDERR)
         c = self._wait_conductor([dead] * (wc.MAX_USAGE_LIMIT_WAITS + 1))
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(len(c.spawns), wc.MAX_USAGE_LIMIT_WAITS + 1)
         self.assertEqual(c.slept, list(wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS))
         self.assertEqual(oc.decision.action, "fail_closed")
@@ -6643,8 +7582,8 @@ class LeafTransientRetryTest(unittest.TestCase):
         self.assertEqual(declined[0]["dead_agent_run_id"],
                          f"child-{wc.MAX_USAGE_LIMIT_WAITS + 1}")
         self.assertEqual(declined[0]["evidence"], self._QUOTA_STDERR)
-        self.assertEqual(declined[0]["step"], "compile")
-        self.assertIn(declined[0]["substep"], wc.SUBSTEPS["compile"])
+        self.assertEqual(declined[0]["step"], "test_contract")
+        self.assertIn(declined[0]["substep"], wc.SUBSTEPS["test_contract"])
 
     def test_a_stdout_usage_limit_arms_only_the_bounded_schedule(self) -> None:
         """The classifier PROMOTES an `llm_usage_limit` tag out of stdout, which is the leaf's own
@@ -6667,7 +7606,7 @@ class LeafTransientRetryTest(unittest.TestCase):
                '"stopped — usage limit reached|1752200300"}', "")
         c = self._wait_conductor([dead] * (wc.MAX_USAGE_LIMIT_WAITS + 1))
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(c.slept, list(wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS))
         self.assertEqual(len(c.spawns), wc.MAX_USAGE_LIMIT_WAITS + 1)   # no launch past the budget
         self.assertEqual(oc.decision.action, "fail_closed")
@@ -6682,7 +7621,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         c = self._wait_conductor([self._flake(), wc.ProcResult(1, "", self._QUOTA_STDERR),
                                   wc.ProcResult(0, "done", "")])
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "pass")
         self.assertEqual(len(c.spawns), 3)
         self.assertEqual(oc.attempts, 3)               # 1 transient retry + 1 usage wait + success
@@ -6708,7 +7647,7 @@ class LeafTransientRetryTest(unittest.TestCase):
                             wait_usage_reset=True)
         out = io.StringIO()
         with redirect_stdout(out):                        # the REAL emit, not a recorder
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "pass")
         self.assertEqual(c.slept, [wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS[0]])
         waits = [json.loads(line) for line in out.getvalue().splitlines()
@@ -6727,7 +7666,7 @@ class LeafTransientRetryTest(unittest.TestCase):
             1, 'API Error: 400 {"type":"invalid_request_error","message":"max_tokens: 128000 > '
                '64000, which is the maximum allowed number of output tokens"}', "")])
         with redirect_stdout(io.StringIO()):
-            oc = c.run_phase(self._refs(), "compile")
+            oc = c.run_phase(self._refs(), "test_contract")
         self.assertEqual(len(c.spawns), 1)
         self.assertEqual(c.slept, [])
         self.assertEqual(oc.decision.action, "fail_closed")
@@ -6740,7 +7679,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         behind three times the wall-clock."""
         c = self._conductor([wc.ProcResult(
             1, "", "RuntimeError: hook denied write outside write_roots")])
-        oc = c.run_substep(self._refs(), "compile", "verify")
+        oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(len(c.spawns), 1)
         self.assertEqual(oc.attempts, 1)
         self.assertIsNone(oc.infra_error)
@@ -6761,13 +7700,13 @@ class LeafTransientRetryTest(unittest.TestCase):
         # a transport flake is usually gone on the next connection...
         c = self._conductor([self._flake()])
         with redirect_stdout(io.StringIO()):
-            c.run_substep(self._refs(), "compile", "verify")
+            c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(c.slept, list(wc._LEAF_RETRY_BACKOFF_SECONDS["llm_transport_flake"]))
         # ...an overload needs the server side to recover, so it waits materially longer before
         # spending another billed launch
         c = self._conductor([wc.ProcResult(1, "", "API Error: 529 overloaded_error")])
         with redirect_stdout(io.StringIO()):
-            c.run_substep(self._refs(), "compile", "verify")
+            c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(c.slept, list(wc._LEAF_RETRY_BACKOFF_SECONDS["llm_overloaded"]))
         # bounded, and no sleep after the LAST attempt (nothing follows it to wait for)
         self.assertEqual(len(c.slept), wc.MAX_LEAF_TRANSIENT_RETRIES)
@@ -6775,7 +7714,7 @@ class LeafTransientRetryTest(unittest.TestCase):
         # ...and a rate limit waits longer still, before spending the next billed launch
         c = self._conductor([wc.ProcResult(1, "", "API Error: 429 Too Many Requests")])
         with redirect_stdout(io.StringIO()):
-            c.run_substep(self._refs(), "compile", "verify")
+            c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(c.slept, list(wc._LEAF_RETRY_BACKOFF_SECONDS["llm_rate_limit"]))
         # Every retryable tag must have a schedule. If one is ever added without one, the loop
         # falls back rather than raising KeyError mid-phase — which would crash the conductor
@@ -6823,7 +7762,7 @@ class LeafTransientRetryTest(unittest.TestCase):
 
         c.determine_substep_status = _status  # type: ignore[assignment]
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(len(seen), 2)
         self.assertGreater(seen[1], seen[0])       # the retry's window starts strictly later
         # ...and each attempt really did re-take it from its OWN probe. Addressed by arid rather
@@ -6843,7 +7782,7 @@ class LeafTransientRetryTest(unittest.TestCase):
 
         Re-hosted in issue #724 PR-2 from
         `test_retried_judge_cannot_certify_the_dead_attempts_semantic_review` (the vehicle,
-        `validate.judge` and its `semantic_review.json`, is deleted) onto `compile.verify`, whose
+        `validate.judge` and its `semantic_review.json`, is deleted) onto `test_contract.verify`, whose
         verdict lands in the IR directory. That directory is not rotated between attempts of one
         substep, so a reviewer whose verdict was written with `verification_status: "pass"` and
         which only THEN died on a dropped connection leaves a complete, passing artifact behind.
@@ -6856,7 +7795,7 @@ class LeafTransientRetryTest(unittest.TestCase):
             refs = self._refs()
             irdir = repo / refs.ir_ref
             irdir.mkdir(parents=True, exist_ok=True)
-            verdict_path = irdir / "compile_verify_meta.json"
+            verdict_path = irdir / "test_contract_verify_meta.json"
 
             class _C(self._C):
                 # The FRESHNESS rule, applied the way the reviewer loop applies it: a verdict is
@@ -6886,7 +7825,7 @@ class LeafTransientRetryTest(unittest.TestCase):
                    orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
             c.calls, c.procs, c.slept, c.spawns = [], [], [], []
             with redirect_stdout(io.StringIO()):
-                oc = c.run_substep(refs, "compile", "verify")
+                oc = c.run_substep(refs, "test_contract", "verify")
             self.assertEqual(len(c.spawns), 2)          # it did retry...
             self.assertEqual(oc.status, "fail")         # ...but the stale artifact cannot pass
             self.assertEqual(oc.attempts, 2)
@@ -6901,7 +7840,7 @@ class LeafTransientRetryTest(unittest.TestCase):
                     orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
             c2.calls, c2.procs, c2.slept, c2.spawns = [], [], [], []
             c2.spawn_leaf = _reauthoring_verify  # type: ignore[assignment]
-            self.assertEqual(c2.run_substep(refs, "compile", "verify").status, "pass")
+            self.assertEqual(c2.run_substep(refs, "test_contract", "verify").status, "pass")
 
     def test_transient_retry_persists_every_attempts_leaf_output(self) -> None:
         """The dead attempt's stdout is the ONLY evidence of what killed it — the diagnosis of the
@@ -6911,7 +7850,7 @@ class LeafTransientRetryTest(unittest.TestCase):
             repo = Path(td)
             c = self._conductor([self._flake(), wc.ProcResult(0, "done", "")], repo=repo)
             with redirect_stdout(io.StringIO()):
-                oc = c.run_substep(self._refs(), "compile", "verify")
+                oc = c.run_substep(self._refs(), "test_contract", "verify")
             self.assertEqual(oc.status, "pass")
             agents = repo / "workspace" / "orchestrations" / "orch_x" / "agents"
             dead = (agents / "child-1" / "dialogs" / "leaf.stdout.log").read_text()
@@ -6966,7 +7905,7 @@ class TransientRetryWallClockBudgetTest(LeafTransientRetryTest):
         that claims to reproduce an incident should not round its number."""
         c = self._clocked([self._flake()], seconds_per_attempt=613.6)
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "fail")
         self.assertEqual(len(c.spawns), 1)
         self.assertEqual(oc.attempts, 1)
@@ -6978,7 +7917,7 @@ class TransientRetryWallClockBudgetTest(LeafTransientRetryTest):
         c = self._clocked([self._flake(), self._flake(), wc.ProcResult(0, "done", "")],
                           seconds_per_attempt=2.0)
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "pass")
         self.assertEqual(len(c.spawns), 3)
 
@@ -6988,7 +7927,7 @@ class TransientRetryWallClockBudgetTest(LeafTransientRetryTest):
         c = self._clocked([self._flake(), self._flake(), wc.ProcResult(0, "done", "")],
                           seconds_per_attempt=350.0)
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "fail")
         self.assertEqual(len(c.spawns), 2)     # granted once (350 <= 600), refused at 700
 
@@ -6999,7 +7938,7 @@ class TransientRetryWallClockBudgetTest(LeafTransientRetryTest):
         c = self._clocked([self._flake()], seconds_per_attempt=613.6)
         c.emit = lambda event, **f: events.append({"event": event, **f})  # type: ignore
         with redirect_stdout(io.StringIO()):
-            c.run_substep(self._refs(), "compile", "verify")
+            c.run_substep(self._refs(), "test_contract", "verify")
         declined = [e for e in events if e["event"] == "leaf_transient_retry_declined"]
         self.assertEqual(len(declined), 1)
         self.assertEqual(declined[0]["reason"], "wall_clock_budget")
@@ -7014,7 +7953,7 @@ class TransientRetryWallClockBudgetTest(LeafTransientRetryTest):
         budget's, so a declined attempt must be indistinguishable downstream from a spent one."""
         c = self._clocked([self._flake()], seconds_per_attempt=613.6)
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "fail")
         self.assertIsNotNone(oc.infra_error)
         self.assertEqual(oc.infra_error[0], "llm_transport_flake")
@@ -7055,7 +7994,7 @@ class TransientRetryWallClockBudgetTest(LeafTransientRetryTest):
         events: list = []
         c.emit = lambda event, **f: events.append({"event": event, **f})  # type: ignore
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "pass")
         self.assertEqual(len(c.spawns), 3)     # the limited attempt, the flake, the survivor
         self.assertEqual(c.slept, [wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS[0], 2.0])
@@ -7097,7 +8036,7 @@ class TransientRetryWallClockBudgetTest(LeafTransientRetryTest):
         c = self._clocked([self._flake()], seconds_per_attempt=250.0)
         c.emit = lambda event, **f: events.append({"event": event, **f})  # type: ignore
         with redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "fail")
         self.assertEqual(len(c.spawns), 3)         # the count budget spent in full
         self.assertEqual([e["event"] for e in events].count("leaf_transient_retry"), 2)
@@ -7135,7 +8074,7 @@ class TransientRetryWallClockBudgetTest(LeafTransientRetryTest):
 
         c.spawn_leaf = _spawn_then_jump                # type: ignore[assignment]
         with patch.object(wc.time, "time", lambda: jumped[0]), redirect_stdout(io.StringIO()):
-            oc = c.run_substep(self._refs(), "compile", "verify")
+            oc = c.run_substep(self._refs(), "test_contract", "verify")
         self.assertEqual(oc.status, "pass")            # the retry happened
         self.assertEqual(len(c.spawns), 2)
 
@@ -7642,10 +8581,11 @@ class NodeAllocationTest(unittest.TestCase):
         self.assertTrue(refs.ir_id.endswith("_001"))  # no prior dirs -> seq 001
         self.assertEqual(refs.spec_path, "spec/component/spec_x")
         reserves = [cap for s, cap in c.calls if s == "reserve-phase-root"]
-        self.assertEqual({cap["--step"] for cap in reserves}, {"compile", "generate"})
+        self.assertEqual({cap["--step"] for cap in reserves},
+                         {"compile", "test_contract", "generate"})
         # A pipeline reservation names the conductor's target; the IR's does not (issue #284).
         self.assertEqual({cap["--step"]: cap.get("--target") for cap in reserves},
-                         {"compile": None, "generate": _TARGET_ID})
+                         {"compile": None, "test_contract": None, "generate": _TARGET_ID})
 
     def test_check_phase_certified_asks_for_the_conductors_target(self) -> None:
         """Issue #284: the certification question names the target this conductor holds,
@@ -7673,6 +8613,7 @@ class NodeAllocationTest(unittest.TestCase):
                                env={})
             c.calls = []
             refs = wc.prepare_node(c, "component/spec_x@0.1.0", "spec/component/spec_x")
+            self.assertEqual(refs.interface_ref, refs_on_disk["interface_ref"])
             self.assertEqual(refs.ir_id, refs_on_disk["ir_id"])
             self.assertEqual(refs.pipeline_id, refs_on_disk["pipeline_id"])
             # The stage ids come from the adopted pipeline's lineage, so the reserved roots
@@ -7682,7 +8623,8 @@ class NodeAllocationTest(unittest.TestCase):
             self.assertEqual(refs.run_id, refs_on_disk["run_id"])
             reserved = {cap["--step"]: cap["--reserved-id"]
                         for s, cap in c.calls if s == "reserve-phase-root"}
-            self.assertEqual(reserved, {"compile": refs_on_disk["ir_id"],
+            self.assertEqual(reserved, {"compile": refs.interface_id,
+                                        "test_contract": refs_on_disk["ir_id"],
                                         "generate": refs_on_disk["pipeline_id"]})
 
     def test_prepare_node_mints_when_the_latest_ir_is_revoked(self) -> None:
@@ -7702,7 +8644,8 @@ class NodeAllocationTest(unittest.TestCase):
             refs = wc.prepare_node(c, "component/spec_x@0.1.0", "spec/component/spec_x")
             self.assertNotEqual(refs.ir_id, on_disk["ir_id"])
             self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-            self.assertTrue(refs.source_id.startswith("src_"))
+            # The source the producing phase mints: none is guessed (review round 2).
+            self.assertIsNone(refs.source_id)
 
     def test_prepare_node_mints_when_compile_is_rederived_and_adopts_otherwise(self) -> None:
         """`--rederive compile` forces a fresh ir_id: the standing certified IR is NOT adopted
@@ -7712,7 +8655,8 @@ class NodeAllocationTest(unittest.TestCase):
             root = Path(d)
             on_disk = certify_node(root, "o", "component/spec_x@0.1.0",
                                    through="validate", reserve=False)
-            for forced, expect_adopted in ((frozenset({"compile"}), False),
+            for forced, expect_adopted in ((frozenset({"test_contract"}), False),
+                                           (frozenset({"compile"}), True),
                                            (frozenset({"build"}), True)):
                 with self.subTest(rederive=sorted(forced)):
                     c = _FakeConductor(repo_root=root, orchestration_id="o",
@@ -7721,22 +8665,25 @@ class NodeAllocationTest(unittest.TestCase):
                     c.calls = []
                     refs = wc.prepare_node(c, "component/spec_x@0.1.0",
                                            "spec/component/spec_x")
+                    # The interface is minted under `--rederive compile` alone (issue #816).
+                    self.assertEqual(refs.interface_ref == on_disk["interface_ref"],
+                                     "compile" not in forced)
                     if expect_adopted:
                         self.assertEqual(refs.ir_id, on_disk["ir_id"])
                         self.assertEqual(refs.pipeline_id, on_disk["pipeline_id"])
                     else:
                         self.assertNotEqual(refs.ir_id, on_disk["ir_id"])
                         self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-                        self.assertTrue(refs.source_id.startswith("src_"))
+                        self.assertIsNone(refs.source_id)
                     # Either way the ir the run stands on is the one it reserved.
                     reserved = {cap["--step"]: cap["--reserved-id"]
                                 for s, cap in c.calls if s == "reserve-phase-root"}
-                    self.assertEqual(reserved["compile"], refs.ir_id)
+                    self.assertEqual(reserved["test_contract"], refs.ir_id)
 
     def test_prepare_node_keeps_the_certified_ir_and_mints_an_unbound_pipeline(self) -> None:
         """`lineage.json#ir_ref` is what binds a pipeline to an IR. A pipeline belonging to a
         DIFFERENT ir_id is not adopted — adopting the latest pipeline unconditionally would
-        bind the run to another IR's source tree — but the certified IR still is, so Compile
+        bind the run to another IR's source tree — but the certified IR still is, so TestContract
         stays skippable while Generate re-runs into the fresh pipeline."""
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -7753,33 +8700,33 @@ class NodeAllocationTest(unittest.TestCase):
             refs = wc.prepare_node(c, "component/spec_x@0.1.0", "spec/component/spec_x")
             self.assertEqual(refs.ir_id, on_disk["ir_id"])
             self.assertNotEqual(refs.pipeline_id, on_disk["pipeline_id"])
-            self.assertTrue(refs.source_id.startswith("src_"))
+            self.assertIsNone(refs.source_id)
 
     def test_certified_meta_ref_matches_the_phase_contract_outputs(self) -> None:
         """The ref is matched against a step_result's `required_outputs`, so it has to be the
         SAME path `phase_required_outputs` declares — the validate one was wrong (it omitted
         the `<node_key_safe>/` segment) and matched nothing (correctness round 2, F1)."""
         refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
-                           ir_id="x_1_001", pipeline_id="p_1_001", source_id="src_1",
-                           binary_id="bin_1", run_id="run_1", source_binary_id="bin_1")
-        cert = {"ir_ref": refs.ir_ref, "pipeline_ref": refs.pipeline_ref,
-                "source_id": refs.source_id, "binary_id": refs.binary_id,
-                "run_id": refs.run_id}
-        for phase in ("compile", "generate", "build", "validate"):
+                           interface_id="i_1_001", ir_id="x_1_001", pipeline_id="p_1_001",
+                           source_id="src_1", binary_id="bin_1", run_id="run_1", source_binary_id="bin_1")
+        cert = {"interface_ref": refs.interface_ref, "ir_ref": refs.ir_ref,
+                "pipeline_ref": refs.pipeline_ref, "source_id": refs.source_id,
+                "binary_id": refs.binary_id, "run_id": refs.run_id}
+        for phase in ("compile", "test_contract", "generate", "build", "validate"):
             with self.subTest(phase=phase):
                 declared = wc.phase_required_outputs(
-                    refs, phase, exe_name="spec_x_runner", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
+                    refs, phase, exe_name="spec_x_runner", bundle_facts=_FORTRAN_BUNDLE_FACTS)
                 ref = wc.Conductor._certified_meta_ref(phase, cert, refs.node_key)
                 self.assertIn(ref, declared)
 
     def test_certified_by_label_names_each_phases_own_artifact(self) -> None:
-        """The run log's `certified_by` — per PHASE. Only the compile value was asserted
+        """The run log's `certified_by` — per PHASE. Only the first value was asserted
         anywhere (witness census), so a table collapsed to one key was invisible."""
-        cert = {"ir_ref": "IR", "source_id": "SRC", "binary_id": "BIN", "run_id": "RUN"}
+        cert = {"interface_ref": "IF", "ir_ref": "IR", "source_id": "SRC", "binary_id": "BIN", "run_id": "RUN"}
         self.assertEqual(
             {p: wc.Conductor._certified_by_label(p, cert)
-             for p in ("compile", "generate", "build", "validate")},
-            {"compile": "IR", "generate": "SRC", "build": "BIN", "validate": "RUN"})
+             for p in ("compile", "test_contract", "generate", "build", "validate")},
+            {"compile": "IF", "test_contract": "IR", "generate": "SRC", "build": "BIN", "validate": "RUN"})
 
     def test_prepare_node_adopts_the_newest_pipeline_bound_to_the_certified_ir(self) -> None:
         """Two pipelines bound to the adopted IR: the run must take the NEWEST, or it would
@@ -7809,7 +8756,7 @@ class NodeAllocationTest(unittest.TestCase):
         c = _FakeConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
                            orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
         c.calls = []
-        c.check_phase_certified = lambda nk, phase: {  # type: ignore[method-assign]
+        c.check_phase_certified = lambda nk, phase, **_kw: {  # type: ignore[method-assign]
             "certified": True, "ir_ref": "workspace/ir/s/ir_9",
             "pipeline_ref": "workspace/pipelines/s/p_9",
             "source_id": "src_cert", "binary_id": "bin_cert", "run_id": "run_cert"}
@@ -7832,7 +8779,7 @@ class NodeAllocationTest(unittest.TestCase):
         self.assertEqual((refs.ir_id, refs.pipeline_id), ("ir_9", "p_9"))
         reserved = [(captured["--step"], captured["--reserved-id"])
                     for sub, captured in c.calls if sub == "reserve-phase-root"]
-        self.assertEqual(reserved, [("compile", "ir_9"), ("generate", "p_9")])
+        self.assertEqual(reserved, [("test_contract", "ir_9"), ("generate", "p_9")])
 
     def test_run_phase_skip_adopts_the_whole_chain_of_a_selection_in_another_pipeline(self) -> None:
         """A build selected from another pipeline arrives with that pipeline's byte-identical
@@ -7850,7 +8797,7 @@ class NodeAllocationTest(unittest.TestCase):
                       "pipeline_ref": "workspace/pipelines/s/p_1", "source_id": "src_p1",
                       "binary_id": "bin_p1"},
         }
-        c.check_phase_certified = lambda nk, phase: certs.get(  # type: ignore[method-assign]
+        c.check_phase_certified = lambda nk, phase, **_kw: certs.get(  # type: ignore[method-assign]
             phase, {"certified": False})
         refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
                            ir_id="ir_9", pipeline_id="p_2", source_id="src_fresh",
@@ -7909,7 +8856,8 @@ class ConductorProducedChainCertifiesTest(unittest.TestCase):
             safe = wc.node_key_safe(self.NODE_KEY)
             res = root / "workspace" / "orchestrations" / "o1" / "reservations" / safe
             res.mkdir(parents=True)
-            for step, reserved in (("compile", refs.ir_id), ("generate", refs.pipeline_id)):
+            for step, reserved in (("compile", "i_1"), ("test_contract", refs.ir_id),
+                                   ("generate", refs.pipeline_id)):
                 (res / f"{step}.json").write_text(json.dumps({
                     "node_key": self.NODE_KEY, "step": step, "reserved_ir_id": reserved,
                     "reserved_by_agent_run_id": "ORCH", "status": "reserved"}),
@@ -7924,14 +8872,12 @@ class ConductorProducedChainCertifiesTest(unittest.TestCase):
             ensure_spec_entry(root, self.NODE_KEY)
             ensure_target_harness_certified(root, "o1")
 
-            # --- compile: the host's own ir_meta + the leaf-authored IR document, the
-            # host-authored sidecar and the derivation the conductor computes at phase start
-            (root / refs.ir_ref).mkdir(parents=True, exist_ok=True)
-            (root / refs.ir_ref / "spec.ir.yaml").write_text(
-                "node_key: component/spec_x@0.1.0\n", encoding="utf-8")
+            # --- compile: the interface, whose spec this fixture does not state (§5.1), so the
+            # document is the test's; the two sidecars, the meta and the stamp are the host's.
+            from tools.tests.orchestration_fixtures import certified_interface_ref
+            refs.interface_id = certified_interface_ref(root, self.NODE_KEY).rsplit("/", 1)[1]
             self.assertIsNone(c._write_dependency_graph(refs))
-            c._write_ir_meta(refs, verification_status="pass", last_fail_reason=None,
-                             issue_severity=None, attempts=1)
+            c._write_dependency_surface(refs)
             ort._stamp_certification(
                 root, step="compile",
                 required_outputs=wc.phase_required_outputs(refs, "compile"),
@@ -7939,20 +8885,49 @@ class ConductorProducedChainCertifiesTest(unittest.TestCase):
             ok, detail = ort._phase_certified(root, "o1", self.NODE_KEY, "compile", target=_TP)
             self.assertTrue(ok, detail)
 
-            # --- generate: the host's verify projection + the leaf's sources
+            # --- test_contract: the host's own ir_meta + the leaf-authored IR document, the
+            # host-authored sidecar and the derivation the conductor computes at phase start
+            (root / refs.ir_ref).mkdir(parents=True, exist_ok=True)
+            (root / refs.ir_ref / "spec.ir.yaml").write_text(
+                "node_key: component/spec_x@0.1.0\n", encoding="utf-8")
+            c._copy_interface_sidecars(refs)
+            c._write_ir_meta(refs, verification_status="pass", last_fail_reason=None,
+                             issue_severity=None, attempts=1)
+            ort._stamp_certification(
+                root, step="test_contract",
+                required_outputs=wc.phase_required_outputs(refs, "test_contract"),
+                derivation=c._phase_derivation(refs, "test_contract"))
+            ok, detail = ort._phase_certified(root, "o1", self.NODE_KEY, "test_contract", target=_TP)
+            self.assertTrue(ok, detail)
+
+            # --- generate: the meta the passing gate writes + the leaf's sources
             src = root / refs.source_dir() / "src"
             src.mkdir(parents=True)
             for name in (f"{refs.spec_id}_model.f90", f"{refs.spec_id}_runner.f90", "Makefile"):
                 (src / name).write_text(f"! {name}\n", encoding="utf-8")
-            c._write_verify_source_meta(
-                refs, {"verification_status": "pass", "issue_severity": None,
-                       "last_fail_reason": None}, attempts=1)
+            (src.parent / "source_meta.json").write_text(json.dumps(
+                _conformant_stage_meta(source_id=refs.source_id)), encoding="utf-8")
+            (src.parent / "codegen_bundle.json").write_text("{}", encoding="utf-8")
             ort._stamp_certification(
                 root, step="generate",
-                required_outputs=wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile"),
+                required_outputs=wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS),
                 derivation=c._phase_derivation(refs, "generate"))
             ok, detail = ort._phase_certified(root, "o1", self.NODE_KEY, "generate", target=_TP)
             self.assertTrue(ok, detail)
+
+            # --- source_review: the reviewer's verdict and the host's projection of it
+            refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260101_001"
+            c._write_source_review(
+                refs, {"verification_status": "pass", "issue_severity": "none",
+                       "last_fail_reason": None, "findings": []}, attempts=1)
+            ort._stamp_certification(
+                root, step="source_review",
+                required_outputs=wc.phase_required_outputs(refs, "source_review"),
+                derivation=c._phase_derivation(refs, "source_review"))
+            ok, detail = ort._phase_certified(root, "o1", self.NODE_KEY, "source_review",
+                                              target=_TP)
+            self.assertTrue(ok, detail)
+            self.assertEqual(detail["review_ref"], refs.review_ref)
 
             # --- build: the binary_meta shape `_build_inproc` authors
             exe = "spec_x_runner"
@@ -8214,8 +9189,8 @@ class DiagnosticianTest(unittest.TestCase):
         return wc._directive_from_object(json.loads(text))
 
     def test_directive_from_object_valid(self) -> None:
-        d = self._directive('{"action":"reopen","target_phase":"compile","reason":"ir"}')
-        self.assertEqual((d.action, d.target_phase, d.reason), ("reopen", "compile", "ir"))
+        d = self._directive('{"action":"reopen","target_phase":"test_contract","reason":"ir"}')
+        self.assertEqual((d.action, d.target_phase, d.reason), ("reopen", "test_contract", "ir"))
         d = self._directive('{"action":"retry","target_phase":"generate","repair_strategy":"reuse","reason":"code"}')
         self.assertEqual((d.action, d.target_phase, d.repair_strategy), ("retry", "generate", "reuse"))
         self.assertEqual(self._directive('{"action":"fail_closed","reason":"spec"}').action, "fail_closed")
@@ -8243,7 +9218,7 @@ class DiagnosticianTest(unittest.TestCase):
         # G5: severity is parsed; absent or out-of-vocab -> default `major` (back-compat).
         for sev in ("minor", "major", "critical"):
             d = self._directive(
-                '{"action":"reopen","target_phase":"compile","severity":"%s","reason":"r"}' % sev)
+                '{"action":"reopen","target_phase":"test_contract","severity":"%s","reason":"r"}' % sev)
             self.assertEqual(d.severity, sev)
         self.assertEqual(  # absent -> major
             self._directive('{"action":"retry","target_phase":"generate","reason":"r"}').severity,
@@ -8260,17 +9235,17 @@ class DiagnosticianTest(unittest.TestCase):
         def r(action, target, strat, sev):
             return wc.resolve_severity_directive(
                 wc.RouteDecision(action, target_phase=target, repair_strategy=strat, severity=sev))
-        self.assertEqual(r("reopen", "compile", "restart", "minor").repair_strategy, "reuse")
-        self.assertEqual(r("reopen", "compile", None, "major").repair_strategy, "reuse")
-        self.assertEqual(r("reopen", "compile", "restart", "major").repair_strategy, "restart")
-        self.assertEqual(r("reopen", "compile", "reuse", "critical").repair_strategy, "restart")
+        self.assertEqual(r("reopen", "test_contract", "restart", "minor").repair_strategy, "reuse")
+        self.assertEqual(r("reopen", "test_contract", None, "major").repair_strategy, "reuse")
+        self.assertEqual(r("reopen", "test_contract", "restart", "major").repair_strategy, "restart")
+        self.assertEqual(r("reopen", "test_contract", "reuse", "critical").repair_strategy, "restart")
         self.assertEqual(r("retry", "validate", "re_execute", "critical").repair_strategy, "re_execute")
         # null target_phase -> no-op: an ambiguous/incomplete directive (no explicit target) must
         # NOT be synthesized into a strategy (which conduct would turn into a same-phase producer
         # reopen); it stays strategy-less so conduct terminalizes it.
         self.assertIsNone(r("retry", None, None, "major").repair_strategy)
         # target_phase is honored as-is under every severity (no clamp).
-        self.assertEqual(r("reopen", "compile", None, "minor").target_phase, "compile")
+        self.assertEqual(r("reopen", "test_contract", None, "minor").target_phase, "test_contract")
         # fail_closed and no-severity decisions are untouched.
         self.assertEqual(
             wc.resolve_severity_directive(
@@ -8287,11 +9262,11 @@ class DiagnosticianTest(unittest.TestCase):
         c = self._conductor()
         c.leaf = lambda prompt, env, entry=None, **kw: wc.ProcResult(  # type: ignore[assignment]
             0, self._directive_stdout(
-                '{"action":"reopen","target_phase":"compile","severity":"critical",'
+                '{"action":"reopen","target_phase":"test_contract","severity":"critical",'
                 '"repair_strategy":"reuse","reason":"ir_rot"}'), "")
         d = c.escalate(self._refs(), "validate", wc.PhaseOutcome("validate", "fail"))
         self.assertEqual((d.action, d.target_phase, d.repair_strategy, d.severity),
-                         ("reopen", "compile", "restart", "critical"))
+                         ("reopen", "test_contract", "restart", "critical"))
 
     def _rendered_diagnose_prompt(self, phase: str, context: dict[str, Any],
                                   *, node_key: str = "n",
@@ -8345,6 +9320,21 @@ class DiagnosticianTest(unittest.TestCase):
         self.assertNotIn('"overall"', prompt)
         self.assertIn("verdict.json", self._diagnose_seed(
             "validate", {"verdict.json": {"overall": "f"}}))
+
+    def test_the_diagnose_prompt_names_the_rollback_targets_the_code_accepts(self) -> None:
+        """Every sentence that names the targets names `_DIAGNOSTICIAN_TARGET_PHASES`: a
+        directive naming another phase is discarded and the run fails closed."""
+        prompt = self._rendered_diagnose_prompt("validate", {})
+        accepted = [p for p in wc.PHASE_ORDER if p in wc._DIAGNOSTICIAN_TARGET_PHASES]
+        for sentence in (
+            "`target_phase` (" + ", ".join(f'"{p}"' for p in accepted) + ", or JSON null)",
+            "outside " + " / ".join(f"`{p}`" for p in accepted) + " / null discards",
+            "Only " + " and ".join(f"`{p}`" for p in accepted) + " are actionable",
+            "the order " + " -> ".join(wc.PHASE_ORDER[wc.PHASE_ORDER.index(accepted[0]):]) + " than",
+            "must name " + " or ".join(f"`{p}`" for p in accepted) + ". ",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, prompt)
 
     def test_the_diagnose_prompt_keeps_every_artifact_under_a_large_context(self) -> None:
         """Regression (E2E #4 run 1): the prompt truncated the whole context dump at 6000 chars,
@@ -8446,17 +9436,17 @@ class DiagnosticianTest(unittest.TestCase):
                                orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
             self.assertEqual(list(c._gather_failure_context(refs, "generate"))[0],
                              "source_meta.json")
-            self.assertEqual(list(c._gather_failure_context(refs, "compile"))[0], "ir_meta.json")
+            self.assertEqual(list(c._gather_failure_context(refs, "test_contract"))[0], "ir_meta.json")
             self.assertEqual(list(c._gather_failure_context(refs, "validate"))[0], "verdict.json")
 
     def test_escalate_routes_from_diagnostician(self) -> None:
         c = self._conductor()
         c.leaf = lambda prompt, env, entry=None, **kw: wc.ProcResult(  # type: ignore[assignment]
             0, self._directive_stdout(
-                'analysis\n{"action":"reopen","target_phase":"compile","reason":"diag_ir"}'), "")
+                'analysis\n{"action":"reopen","target_phase":"test_contract","reason":"diag_ir"}'), "")
         d = c.escalate(self._refs(), "validate",
                        wc.PhaseOutcome("validate", "fail", failed_substeps=["child-9"]))
-        self.assertEqual((d.action, d.target_phase, d.reason), ("reopen", "compile", "diag_ir"))
+        self.assertEqual((d.action, d.target_phase, d.reason), ("reopen", "test_contract", "diag_ir"))
 
     def _finalized_row(self, c: _FakeConductor) -> dict[str, Any]:
         """The `agent_runs.jsonl` payload the diagnostician's `finalize-child` carried."""
@@ -8472,7 +9462,7 @@ class DiagnosticianTest(unittest.TestCase):
         c = self._conductor()
         c.leaf = lambda prompt, env, entry=None, **kw: wc.ProcResult(  # type: ignore[assignment]
             0, self._directive_stdout(
-                'analysis\n{"action":"reopen","target_phase":"compile","reason":"x"}',
+                'analysis\n{"action":"reopen","target_phase":"test_contract","reason":"x"}',
                 modelUsage={"claude-opus-5[1m]": {"inputTokens": 8, "outputTokens": 484,
                                                   "cacheReadInputTokens": 33127,
                                                   "cacheCreationInputTokens": 0}},
@@ -8493,7 +9483,7 @@ class DiagnosticianTest(unittest.TestCase):
         # way the diagnostician routed the phase.
         self.assertEqual(
             row["result_summary"],
-            "diagnose_pass: action=reopen target=compile severity=major")
+            "diagnose_pass: action=reopen target=test_contract severity=major")
         self.assertEqual(row["output_refs"], [])
 
     def test_the_diagnosticians_cost_is_normalized_before_it_is_recorded(self) -> None:
@@ -8504,7 +9494,7 @@ class DiagnosticianTest(unittest.TestCase):
         c._session_id_for_child = (  # type: ignore[assignment]
             lambda arid, entry=None: f"thread-{arid}")
         c.leaf = lambda prompt, env, entry=None, **kw: wc.ProcResult(  # type: ignore[assignment]
-            0, '{"action":"reopen","target_phase":"compile","reason":"x"}', "",
+            0, '{"action":"reopen","target_phase":"test_contract","reason":"x"}', "",
             usage={"input_tokens": 10, "output_tokens": 20})
         c.escalate(self._refs(), "validate", wc.PhaseOutcome("validate", "fail"))
         self.assertEqual(self._finalized_row(c)["usage"]["total_tokens"], 30)
@@ -8524,11 +9514,11 @@ class DiagnosticianTest(unittest.TestCase):
         #547): the judges' cut-read check runs on the diagnostician too, and a cut read — an
         output over the budget, a cut marker in the rollout — or a rollout the host cannot read
         discards the directive, since a diagnosis is never run again."""
-        from tools.leaf_contract import CODEX_EXEC_OUTPUT_BUDGET_BYTES
+        from tools.leaf_contract import CODEX_READ_BUDGET_BYTES
         directive = '{"action":"retry","target_phase":"generate","reason":"x"}'
         cases = {
             "an output over the budget": {"codex_commands": [
-                ("/usr/bin/zsh -c 'cat diagnosis.json'", CODEX_EXEC_OUTPUT_BUDGET_BYTES + 1)]},
+                ("/usr/bin/zsh -c 'cat diagnosis.json'", CODEX_READ_BUDGET_BYTES + 1)]},
             "a cut marker": {"codex_reads": ("head\n…1200 tokens truncated…\ntail\n",)},
             "no capture": {},
             "clean": {},
@@ -8667,7 +9657,8 @@ class DiagnosticianTest(unittest.TestCase):
         import tools.orchestration_runtime as _ort
         c = self._conductor()
         entry = c.entry_for(None, None)
-        for phase in sorted(_ort.STEP_REQUIRED_CHILD_AGENT):
+        # Compile's failures are the operator's: it is never escalated.
+        for phase in sorted(set(_ort.STEP_REQUIRED_CHILD_AGENT) - {"compile"}):
             with self.subTest(phase=phase):
                 req = c._diagnose_request(
                     self._canonical_refs(), phase, entry, "child-1",
@@ -8752,7 +9743,7 @@ class DiagnosticianTest(unittest.TestCase):
         c = self._conductor()
         c.leaf = lambda prompt, env, entry=None, **kw: wc.ProcResult(  # type: ignore[assignment]
             0, self._directive_stdout(
-                '{"action":"reopen","target_phase":"compile","reason":"x"}'), "")
+                '{"action":"reopen","target_phase":"test_contract","reason":"x"}'), "")
         c.escalate(self._refs(), "validate", wc.PhaseOutcome("validate", "fail"))
         # ...and the one record is for the child, not for the orchestration agent.
         rec = [cap for sub, cap in c.calls if sub == "record-launch"][0]
@@ -9133,7 +10124,7 @@ class DiagnosticianTest(unittest.TestCase):
             if (kw.get("timeout_context") or {}).get("substep") == "diagnose":
                 return wc.ProcResult(
                     0, self._directive_stdout(
-                        '{"action":"reopen","target_phase":"compile","reason":"diag"}'), "")
+                        '{"action":"reopen","target_phase":"test_contract","reason":"diag"}'), "")
             return wc.ProcResult(0, "", "")
 
         c.leaf = spawn  # type: ignore[assignment]
@@ -9141,7 +10132,7 @@ class DiagnosticianTest(unittest.TestCase):
         self.assertEqual(status, "pass")
         revokes = [cap for s, cap in c.calls if s == "revoke-artifact"]
         self.assertEqual(len(revokes), 1)
-        self.assertEqual(revokes[0]["--step"], "compile")
+        self.assertEqual(revokes[0]["--step"], "test_contract")
 
 
 class SubstepStatusAndResumeTest(unittest.TestCase):
@@ -9248,6 +10239,73 @@ class SubstepStatusAndResumeTest(unittest.TestCase):
             self.assertTrue((runs / other.run_id).is_dir())
             self.assertFalse(any((runs / "run_20260101_007").iterdir()))
 
+    def test_a_retried_target_free_phase_writes_into_a_directory_of_its_own(self) -> None:
+        """A resumed Compile or TestContract leaves the failed attempt's record standing."""
+        import tempfile
+        for phase, name in (("compile", "interface_id"), ("test_contract", "ir_id")):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as d:
+                c = self._real_conductor(Path(d))
+                c.reserve_root = mock.Mock()  # type: ignore[method-assign]
+                refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                                   spec_path="spec/component/spec_x", ir_id="ir1",
+                                   pipeline_id="p1", interface_id="if1")
+                before = getattr(refs, name)
+                c._ensure_fresh_producer_id(refs, phase)
+                self.assertEqual(getattr(refs, name), before)
+                out = Path(d) / (refs.interface_ref if phase == "compile" else refs.ir_ref)
+                (out / "meta.json").write_text("{}", encoding="utf-8")
+                c._ensure_fresh_producer_id(refs, phase)
+                fresh = getattr(refs, name)
+                self.assertNotEqual(fresh, before)
+                self.assertEqual(c.reserve_root.call_args.args[1:3], (phase, fresh))
+
+    def test_a_source_selected_from_another_pipeline_drops_the_prior_stage_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            c = self._real_conductor(root)
+            refs = self._refs()  # The first pipeline has a build and a run.
+            c._write_lineage(refs)
+            first_pipeline = root / refs.pipeline_ref
+            other = first_pipeline.with_name("other_pipeline")
+            other.mkdir()
+            (other / "lineage.json").write_text(json.dumps({
+                "source_id": "other_source", "binary_id": "other_binary", "run_id": "other_run"
+            }), encoding="utf-8")
+            c._adopt_certified_refs(refs, "generate", {
+                "pipeline_ref": other.relative_to(root).as_posix(), "source_id": "other_source"})
+            self.assertTrue(first_pipeline.is_dir())
+            lineage = json.loads((other / "lineage.json").read_text(encoding="utf-8"))
+            self.assertEqual(lineage["source_id"], "other_source")
+            self.assertIsNone(lineage["binary_id"])
+            self.assertIsNone(lineage["run_id"])
+            # The reservation resolves the adopted source, and neither other contract's
+            # binary or validation can be revoked by this run.
+            self.assertEqual(wc_runtime._revocable_stage_meta_path(
+                root, "o", node_key=refs.node_key, step="generate"),
+                other / "source/other_source/source_meta.json")
+            for phase in ("build", "validate"):
+                self.assertIsNone(wc_runtime._revocable_stage_meta_path(
+                    root, "o", node_key=refs.node_key, step=phase))
+
+    def test_a_certification_of_another_run_is_adopted_by_its_ids(self) -> None:
+        """The interface and the IR another orchestration certified are what this run goes on
+        from, reservations included."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            c = self._real_conductor(Path(d))
+            c.reserve_root = mock.Mock()  # type: ignore[method-assign]
+            refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                               spec_path="spec/component/spec_x", ir_id="ir1",
+                               pipeline_id="p1", interface_id="if1")
+            c._adopt_certified_refs(refs, "compile", {"interface_id": "if2"})
+            c._adopt_certified_refs(refs, "test_contract", {"ir_id": "ir2"})
+            c._adopt_certified_refs(refs, "source_review", {
+                "source_id": "s2", "review_ref": "workspace/pipelines/n/t/p0/review/r2"})
+            self.assertEqual((refs.interface_id, refs.ir_id, refs.source_id, refs.review_ref),
+                             ("if2", "ir2", "s2", "workspace/pipelines/n/t/p0/review/r2"))
+            self.assertEqual([call.args[1:3] for call in c.reserve_root.call_args_list],
+                             [("compile", "if2"), ("test_contract", "ir2")])
+
     def test_producer_stale_outputs_fail_freshness_gate(self) -> None:
         import tempfile
         import time
@@ -9279,6 +10337,8 @@ class SubstepStatusAndResumeTest(unittest.TestCase):
             res = orch / "reservations" / safe
             res.mkdir(parents=True)
             (res / "compile.json").write_text(
+                json.dumps({"reserved_ir_id": "slug_20260101_005"}), encoding="utf-8")
+            (res / "test_contract.json").write_text(
                 json.dumps({"reserved_ir_id": "slug_20260101_007"}), encoding="utf-8")
             (res / "generate.json").write_text(
                 json.dumps({"reserved_ir_id": "slug_20260101_009", "target_id": _TARGET_ID}),
@@ -9298,15 +10358,16 @@ class SubstepStatusAndResumeTest(unittest.TestCase):
             c = _TargetedConductor(repo_root=root, orchestration_id=oid,
                             orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
             refs = wc.resume_node_refs(c, "component/spec_x@0.1.0", "spec/component/spec_x")
-            # ir/pipeline from THIS orchestration's reservations (not global-latest)
+            # interface/ir/pipeline from THIS orchestration's reservations (not global-latest)
+            self.assertEqual(refs.interface_id, "slug_20260101_005")
             self.assertEqual(refs.ir_id, "slug_20260101_007")
             self.assertEqual(refs.pipeline_id, "slug_20260101_009")
             # source/binary from this orchestration's lineage record
             self.assertEqual(refs.source_id, "src_20260101_003")
             self.assertEqual(refs.binary_id, "bin_20260101_004")
             self.assertEqual(refs.source_binary_id, "bin_20260101_004")
-            # run not yet produced -> freshly allocated
-            self.assertTrue(refs.run_id.startswith("run_"))
+            # run not yet produced -> none: Validate mints it (no guessed id, review round 2)
+            self.assertIsNone(refs.run_id)
             self.assertEqual(refs.target_id, _TARGET_ID)
             # A pipeline reservation for another target (or, from before issue #284, for
             # none) names no directory this run can resume into.
@@ -9393,7 +10454,7 @@ class ResumeRecoveryTest(unittest.TestCase):
         c = _FakeConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
                            orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
         c.calls = []
-        c.check_phase_certified = lambda nk, phase: (
+        c.check_phase_certified = lambda nk, phase, **_kw: (
             {"certified": True, "pipeline_ref": "P", "source_id": "SRC"}
             if phase == "generate" else {"certified": False})
         c._completed_producer_arid = lambda nk, phase, ref: "GEN" if phase == "generate" else None
@@ -9800,7 +10861,7 @@ class LeafSpawnTest(unittest.TestCase):
         variadic = ("--tools", "--mcp-config", "--allowedTools")
         c = self._c(backend="claude")
         argvs = []
-        for phase, substep in (("generate", "generate"), ("compile", "verify")):
+        for phase, substep in (("generate", "generate"), ("test_contract", "verify")):
             entry, kind = c.entry_for(phase, substep), _leaf_kind(phase, substep)
             argvs += [c.leaf_command(entry, **kind),
                       c.leaf_command(entry, session_id="a", **kind),
@@ -10560,7 +11621,7 @@ class LeafSpawnTest(unittest.TestCase):
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
                                spec_path="spec/component/spec_x",
                                ir_id="x_1_001", pipeline_id="x_1_001")
-            status = c.conduct(refs, "compile")
+            status = c.conduct(refs, "test_contract")
 
             # 1. a leaf transport failure routes straight to fail_closed (no diagnostician)
             self.assertEqual(status, "fail_closed")
@@ -10570,6 +11631,7 @@ class LeafSpawnTest(unittest.TestCase):
             # 2. the fail summary carries result_summary so finalize-child won't crash,
             #    and the returncode gate overrides the artifact "pass"
             runs = [cap["--agent-run-json"] for s, cap in c.calls if s == "finalize-child"]
+            runs = [r for r in runs if r["step"] == "test_contract"]
             self.assertEqual(runs[0]["status"], "fail")
             self.assertIn("context limit exceeded", runs[0]["result_summary"])
             self.assertTrue(runs[0]["result_summary"].startswith("leaf_exit=1"))
@@ -10589,7 +11651,7 @@ class LeafSpawnTest(unittest.TestCase):
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
                                spec_path="spec/component/spec_x",
                                ir_id="x_1_001", pipeline_id="x_1_001")
-            c.conduct(refs, "compile")
+            c.conduct(refs, "test_contract")
             set_status = [cap for s, cap in c.calls if s == "set-status"][-1]
             self.assertEqual(set_status["--status"], "fail_closed")
             self.assertEqual(set_status["--reason-code"], "leaf_transport_error")
@@ -10604,8 +11666,9 @@ class LeafSpawnTest(unittest.TestCase):
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
                                spec_path="spec/component/spec_x",
                                ir_id="x_1_001", pipeline_id="x_1_001")
-            c.conduct(refs, "compile")
+            c.conduct(refs, "test_contract")
             runs = [cap["--agent-run-json"] for s, cap in c.calls if s == "finalize-child"]
+            runs = [r for r in runs if r["step"] == "test_contract"]
             child = runs[0]["agent_run_id"]
             stdout_log = (Path(tmp) / "workspace" / "orchestrations" / "o" / "agents"
                           / child / "dialogs" / "leaf.stdout.log")
@@ -12117,7 +13180,7 @@ class LeafSpawnTest(unittest.TestCase):
                 proc = c.spawn_leaf(
                     "P", {"HOME": "/h"}, child_arid="A", session_id="A",
                     resume_session_id="thread-1",
-                    timeout_context={"node_key": "component/spec_x@0.1.0", "step": "compile",
+                    timeout_context={"node_key": "component/spec_x@0.1.0", "step": "test_contract",
                                      "substep": "generate", "agent_run_id": "A"}, entry=c.entry_for("generate", "generate"), **_leaf_kind("generate", "generate"))
         self.assertEqual(signalled[0], (424242, signal.SIGTERM))
         self.assertEqual(proc.returncode, -int(signal.SIGKILL))
@@ -12143,7 +13206,7 @@ class LeafSpawnTest(unittest.TestCase):
         self.assertEqual(len(timeouts), 1)
         self.assertEqual(timeouts[0]["backend"], "codex")
         self.assertEqual(timeouts[0]["node_key"], "component/spec_x@0.1.0")
-        self.assertEqual(timeouts[0]["step"], "compile")
+        self.assertEqual(timeouts[0]["step"], "test_contract")
         self.assertEqual(timeouts[0]["substep"], "generate")
         self.assertEqual(timeouts[0]["agent_run_id"], "A")
         self.assertEqual(timeouts[0]["raw_stdout_chars"], len(usage_line))
@@ -14211,7 +15274,7 @@ class FailSummaryContractTest(unittest.TestCase):
     conductor_error). The other tests stub runtime(), so these feed the produced
     payload through orchestration_runtime's actual validator end-to-end."""
 
-    def _run_one_substep(self, proc, status_fn, phase="compile", substep="verify"):
+    def _run_one_substep(self, proc, status_fn, phase="test_contract", substep="verify"):
         import tools.orchestration_runtime as rt
         with tempfile.TemporaryDirectory() as tmp:
             c = _FakeConductor(repo_root=Path(tmp), orchestration_id="o",
@@ -14242,7 +15305,7 @@ class FailSummaryContractTest(unittest.TestCase):
             wc.ProcResult(0, "ok", ""), lambda p, s, n: "fail")
         self.assertEqual(oc.leaf_returncode, 0)
         self.assertEqual(payload["status"], "fail")
-        self.assertEqual(payload["result_summary"], "substep_fail: compile.verify")
+        self.assertEqual(payload["result_summary"], "substep_fail: test_contract.verify")
         self.assertIn("result_summary:", text)
 
     def test_build_phase_substep_none_content_fail_validates(self) -> None:
@@ -14264,7 +15327,7 @@ class FailSummaryContractTest(unittest.TestCase):
 
 
 class WriteDependencyGraphTest(unittest.TestCase):
-    """The conductor authors <ir_ref>/dependency_graph.json host-side at Compile start from
+    """The conductor authors <interface_ref>/dependency_graph.json host-side at Compile start from
     deps.yaml + spec_catalog.yaml (the derived closure/topo graph moved out of the IR)."""
 
     def _conductor(self, repo: Path) -> _FakeConductor:
@@ -14297,13 +15360,13 @@ class WriteDependencyGraphTest(unittest.TestCase):
             repo = Path(tmp)
             self._seed(repo)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", interface_id="f", pipeline_id="p", source_id="s", binary_id="b")
             c = self._conductor(repo)
             # Call the REAL method (the fake no-ops it for the run_phase happy path).
             err = wc.Conductor._write_dependency_graph(c, refs)
             self.assertIsNone(err)
             graph = json.loads(
-                (repo / refs.ir_ref / "dependency_graph.json").read_text(encoding="utf-8"))
+                (repo / refs.interface_ref / "dependency_graph.json").read_text(encoding="utf-8"))
             self.assertEqual(graph["node_key"], "component/top@0.1.0")
             self.assertEqual(graph["generated_by"], "conductor")
             self.assertEqual(graph["all_nodes"], [
@@ -14315,18 +15378,18 @@ class WriteDependencyGraphTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)  # no deps.yaml anywhere
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", interface_id="f", pipeline_id="p", source_id="s", binary_id="b")
             c = self._conductor(repo)
             err = wc.Conductor._write_dependency_graph(c, refs)
             self.assertIsInstance(err, dict)
             self.assertEqual(err["reason"], "dependency_deps_unreadable")
-            self.assertFalse((repo / refs.ir_ref / "dependency_graph.json").exists())
+            self.assertFalse((repo / refs.interface_ref / "dependency_graph.json").exists())
 
 
 class WriteDependencySurfaceTest(unittest.TestCase):
-    """L2: the conductor authors <ir_ref>/dependency_surface.json host-side at Compile start,
+    """L2: the conductor authors <interface_ref>/dependency_surface.json host-side at Compile start,
     resolving each called dep's published op NAMES — a `component` or, since the system tier's
-    Part 1, a `problem` — (and, since issue #486, its IR `public_api`
+    Part 1, a `problem` — (and, since issue #486, its interface's `public_api`
     ABI keys) from the dependency_graph it just wrote."""
 
     def _conductor(self, repo: Path) -> _FakeConductor:
@@ -14354,22 +15417,20 @@ class WriteDependencySurfaceTest(unittest.TestCase):
             "spec_id: base\nspec_kind: component\ndependencies:\n"
             "  components: []\n  profiles: []\n", encoding="utf-8")
 
-    def _seed_base_ir(self, repo: Path, *, public_api: dict | None) -> None:
-        """`base`'s IR, certified (key-stamped) through Compile — the selection the surface
-        reads since issue #250 PR-2."""
+    def _seed_base_interface(self, repo: Path, *, public_api: dict | None) -> None:
+        """`base`'s interface, certified (key-stamped): what the surface reads."""
         doc: dict = {"meta": {"spec_kind": "component"}}
         if public_api is not None:
             doc["public_api"] = public_api
         # JSON is valid YAML — avoids a yaml import in this test module.
         certify_node(repo, "orch_dep", "component/base@0.1.0", through="compile",
-                     ir_id="ir_20260601_001", pipeline_id="ir_20260601_001",
-                     ir_text=json.dumps(doc))
+                     interface_text=json.dumps(doc))
 
     def _refs(self) -> "wc.NodeRefs":
         return wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                           ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                           ir_id="i", interface_id="f", pipeline_id="p", source_id="s", binary_id="b")
 
-    def test_authors_surface_from_ir_public_api(self) -> None:
+    def test_authors_surface_from_the_interface_public_api(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self._seed(repo)
@@ -14378,23 +15439,29 @@ class WriteDependencySurfaceTest(unittest.TestCase):
                     {"name": "x", "rank": 0, "intent": "inout",
                      "spec": {"type": "real", "kind": "dp"}}]}}
             params = [{"name": "dp", "value": "float64"}]
-            self._seed_base_ir(repo, public_api={
+            self._seed_base_interface(repo, public_api={
                 "published_operations": [{"operation_id": "base__scale"}],
                 "signatures": [sig], "module_parameters": params})
             refs = self._refs()
             c = self._conductor(repo)
             # Real graph writer first (the fake no-ops it), then the real surface writer.
             self.assertIsNone(wc.Conductor._write_dependency_graph(c, refs))
-            surface = wc.Conductor._write_dependency_surface(c, refs)
-            # Issue #486: the entry carries the dep IR's ABI keys verbatim (here no `interfaces`).
+            wc.Conductor._write_dependency_surface(c, refs)
+            doc = json.loads(
+                (repo / refs.interface_ref / "dependency_surface.json").read_text(
+                    encoding="utf-8"))
+            surface = doc["dependencies"]
+            # Issue #486: the entry carries the dep interface's ABI keys verbatim (here no `interfaces`).
             self.assertEqual(surface, [
                 {"node_key": "component/base@0.1.0",
-                 "published_operations": ["base__scale"], "source": "ir_public_api",
+                 "published_operations": ["base__scale"], "source": "interface",
                  "public_api": {"module_parameters": params, "signatures": [sig]}}])
-            doc = json.loads(
-                (repo / refs.ir_ref / "dependency_surface.json").read_text(encoding="utf-8"))
             self.assertEqual(doc["consumer_node_key"], "component/top@0.1.0")
-            self.assertEqual(doc["dependencies"], surface)
+            # TestContract copies both sidecars beside the IR and shows the leaf the entries.
+            self.assertEqual(wc.Conductor._copy_interface_sidecars(c, refs), surface)
+            for name in ("dependency_graph.json", "dependency_surface.json"):
+                self.assertEqual((repo / refs.ir_ref / name).read_bytes(),
+                                 (repo / refs.interface_ref / name).read_bytes())
 
     def test_unresolved_when_no_dep_ir_or_source(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -14403,8 +15470,8 @@ class WriteDependencySurfaceTest(unittest.TestCase):
             refs = self._refs()
             c = self._conductor(repo)
             self.assertIsNone(wc.Conductor._write_dependency_graph(c, refs))
-            surface = wc.Conductor._write_dependency_surface(c, refs)
-            self.assertEqual(surface, [
+            wc.Conductor._write_dependency_surface(c, refs)
+            self.assertEqual(wc.Conductor._copy_interface_sidecars(c, refs), [
                 {"node_key": "component/base@0.1.0",
                  "published_operations": [], "source": "unresolved"}])
 
@@ -14424,7 +15491,7 @@ class WriteDependencySurfaceErrorsPropagateTest(unittest.TestCase):
 
     def _refs(self) -> wc.NodeRefs:
         return wc.NodeRefs(target_id=_TARGET_ID, node_key=self._NK,
-                           spec_path="spec/component/top", ir_id="i", pipeline_id="p")
+                           spec_path="spec/component/top", ir_id="i", interface_id="f", pipeline_id="p")
 
     def test_an_unreadable_graph_propagates(self) -> None:
         for name, graph_text in (("absent", None), ("undecodable", "{not json")):
@@ -14432,19 +15499,19 @@ class WriteDependencySurfaceErrorsPropagateTest(unittest.TestCase):
                 repo = Path(tmp)
                 refs = self._refs()
                 if graph_text is not None:
-                    (repo / refs.ir_ref).mkdir(parents=True)
-                    (repo / refs.ir_ref / "dependency_graph.json").write_text(graph_text)
+                    (repo / refs.interface_ref).mkdir(parents=True)
+                    (repo / refs.interface_ref / "dependency_graph.json").write_text(graph_text)
                 with self.assertRaises((OSError, ValueError)):
                     self._conductor(repo)._write_dependency_surface(refs)
-                self.assertFalse((repo / refs.ir_ref / "dependency_surface.json").exists())
+                self.assertFalse((repo / refs.interface_ref / "dependency_surface.json").exists())
 
     def test_a_library_declaration_error_propagates(self) -> None:
         from tools import external_library as xl
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()
-            (repo / refs.ir_ref).mkdir(parents=True)
-            (repo / refs.ir_ref / "dependency_graph.json").write_text("{}")
+            (repo / refs.interface_ref).mkdir(parents=True)
+            (repo / refs.interface_ref / "dependency_graph.json").write_text("{}")
             spec = repo / refs.spec_path
             spec.mkdir(parents=True)
             # A declared library with no declaration file under the scratch repository.
@@ -14455,7 +15522,7 @@ class WriteDependencySurfaceErrorsPropagateTest(unittest.TestCase):
                                    return_value=[]), \
                     self.assertRaises(xl.LibraryDeclarationError):
                 self._conductor(repo)._write_dependency_surface(refs)
-            self.assertFalse((repo / refs.ir_ref / "dependency_surface.json").exists())
+            self.assertFalse((repo / refs.interface_ref / "dependency_surface.json").exists())
 
 
 class WriteLineageTest(unittest.TestCase):
@@ -14668,27 +15735,27 @@ class BuildLaunchRequestResolvedDependenciesTest(unittest.TestCase):
 
     def test_omitted_for_compile(self) -> None:
         self.assertNotIn(
-            "resolved_dependencies", self._build("compile", "verify", (self.DEP,)))
-        # compile.static is deterministic: no resolved_dependencies / skill, deterministic flag
-        # set, and its only allowed output is compile_static_meta.json (under the IR dir, no
+            "resolved_dependencies", self._build("test_contract", "verify", (self.DEP,)))
+        # test_contract.static is deterministic: no resolved_dependencies / skill, deterministic flag
+        # set, and its only allowed output is test_contract_static_meta.json (under the IR dir, no
         # spec.ir.yaml / ir_meta.json authoring).
-        cs_req = self._build("compile", "static", (self.DEP,))
+        cs_req = self._build("test_contract", "static", (self.DEP,))
         self.assertNotIn("resolved_dependencies", cs_req)
         self.assertNotIn("skill_name", cs_req)
         self.assertTrue(cs_req["deterministic"])
         cs_outs = cs_req["allowed_output_paths"]
         self.assertEqual(
-            [p for p in cs_outs if p.endswith("/compile_static_meta.json")], cs_outs)
+            [p for p in cs_outs if p.endswith("/test_contract_static_meta.json")], cs_outs)
         self.assertEqual(len(cs_outs), 1)
-        # compile.static is deterministic -> empty must-read (no leaf reads the NL spec/tests).
+        # test_contract.static is deterministic -> empty must-read (no leaf reads the NL spec/tests).
         # No `skill_must_read_refs` at all since Z4 (issue #171): no launch force-reads a
         # document, so the builder emits the key nowhere rather than emitting it empty.
         self.assertNotIn("skill_must_read_refs", cs_req)
         # Verify READS spec.ir.yaml to check it, but not through a must-read list: it is a
         # workshop leaf, and the host seeds the IR as `ir_document`
-        # (`PURE_CONTEXT_REQUIRED_KEYS[("compile", "verify")]`).
+        # (`PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "verify")]`).
         from tools.orchestration_runtime import PURE_CONTEXT_REQUIRED_KEYS
-        self.assertIn("ir_document", PURE_CONTEXT_REQUIRED_KEYS[("compile", "verify")])
+        self.assertIn("ir_document", PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "verify")])
 
 
 class SnapshotDeliverableGapTest(unittest.TestCase):
@@ -14812,10 +15879,7 @@ class WriteMakefileTest(unittest.TestCase):
             refs = self._refs()
             self._write_ir(repo, refs)
             c = self._conductor(repo)
-            c._write_makefile(refs)
-            mk = repo / refs.source_dir() / "src" / "Makefile"
-            self.assertTrue(mk.is_file())
-            text = mk.read_text(encoding="utf-8")
+            text = node_control_file(c, refs)
             self.assertIn("BIN ?= foo_bar_runner", text)
             # SPEC/CASES are ?= overridable (Validate.execute injects the authoritative
             # values; the defaults keep a local `make all test` runnable).
@@ -14825,22 +15889,22 @@ class WriteMakefileTest(unittest.TestCase):
             self.assertIn("$(BINDIR)/$(BIN) --cases $(SPEC) $(CASES)", text)
             self.assertIn("-std=f2008 -O2 -fopenmp -J$(OBJDIR) -I$(OBJDIR)", text)
             # The fixture IR states no `meta.spec_kind`, so it is not M3c (the fail-safe).
-            self.assertIn("$(RUNNER_OBJ): $(RUNNER_SRC) $(MODEL_OBJ)", text)
+            self.assertIn("$(OBJDIR)/foo_bar_model.o $(OBJDIR)/foo_bar_runner.o | $(BINDIR)", text)
             self.assertIn(
                 'test -x $(BINDIR)/$(BIN) || { echo "error: $(BINDIR)/$(BIN) not built',
                 text)
             # recipe lines must be tab-indented
-            self.assertIn("\n\t$(FC) $(FFLAGS) -c $(MODEL_SRC)", text)
+            self.assertIn("\n\t$(FC) $(FFLAGS) -c foo_bar_model.f90", text)
             # L1: the dir rule dedups its targets via $(sort ...) so OBJDIR==BINDIR=="."
             # (in-source make) collapses to one target — no `target '.' given more than
             # once` warning. The bare two-target form must not appear.
             self.assertIn("$(sort $(OBJDIR) $(BINDIR)):", text)
             self.assertNotIn("\n$(OBJDIR) $(BINDIR):", text)
 
-    def test_authored_makefile_passes_post_generate_validators(self) -> None:
+    def test_the_control_file_passes_its_validators(self) -> None:
         # The Makefile gates live in the make backend since issue #289 (R4-b PR-3); the
         # validator's one dispatch into them is `_validate_control_file`, driven here as the
-        # post_generate / post_build stages drive it.
+        # post_build stage drives it.
         from tools.backends.build_system.make.control_file import validate_bin_overridable
         from tools.validate_pipeline_semantics import _validate_control_file
         with tempfile.TemporaryDirectory() as tmp:
@@ -14848,8 +15912,9 @@ class WriteMakefileTest(unittest.TestCase):
             refs = self._refs()
             self._write_ir(repo, refs)
             c = self._conductor(repo)
-            c._write_makefile(refs)
             src = repo / refs.source_dir() / "src"
+            src.mkdir(parents=True)
+            (src / "Makefile").write_text(node_control_file(c, refs), encoding="utf-8")
             (src / "foo_bar_model.f90").write_text(
                 "module foo_bar_model\nimplicit none\nend module foo_bar_model\n", encoding="utf-8")
             (src / "foo_bar_runner.f90").write_text(
@@ -14858,8 +15923,7 @@ class WriteMakefileTest(unittest.TestCase):
             mk = src / "Makefile"
             violations: list[str] = []
             validate_bin_overridable(mk, mk.read_text(encoding="utf-8"), violations)
-            _validate_control_file(src, violations, build_system="make", language="fortran",
-                                   report_language_refusal=True)
+            _validate_control_file(src, violations, build_system="make", language="fortran")
             self.assertEqual(violations, [])
 
     def test_no_fopenmp_when_backend_not_openmp(self) -> None:
@@ -14868,16 +15932,14 @@ class WriteMakefileTest(unittest.TestCase):
             refs = self._refs()
             self._write_ir(repo, refs, backend="serial")
             c = self._conductor(repo)
-            c._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
+            text = node_control_file(c, refs)
             self.assertNotIn("-fopenmp", text)
             self.assertIn("-std=f2008 -O2 -J$(OBJDIR) -I$(OBJDIR)", text)
 
     def test_a_compiler_wrapper_backend_pins_the_wrapper_and_says_so(self) -> None:
         """Issue #316: a parallel backend that declares `compiler_wrapper` puts it in the
-        compiler variable (the build compiles and links through it), and the pin comment names
-        it; any other backend keeps the language's default, with the comment it always had.
-        Driven through both conductor writers: the IR-shaped one and the bundle-derived one."""
+        compiler variable (the build compiles and links through it); any other backend keeps
+        the language's default."""
         from tools.backends import registry
         wrapper = registry.capability_module("parallel", "mpi", "compiler_wrapper")
         with tempfile.TemporaryDirectory() as tmp:
@@ -14885,22 +15947,13 @@ class WriteMakefileTest(unittest.TestCase):
             refs = self._refs()
             self._write_ir(repo, refs, backend="mpi")
             c = self._conductor(repo)
-            c._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
-            graph_text = c._render_leaf_makefile_from_graph(refs, {
-                "compile_units": [], "link_units": [], "dependency_edges": []})
+            text = node_control_file(c, refs)
             self._write_ir(repo, refs, backend="openmp")
             c = self._conductor(repo)
-            c._write_makefile(refs)
-            default = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
-        for rendered in (text,):
-            self.assertRegex(rendered, rf"\nFC +:= {wrapper.COMPILER_WRAPPER}\n")
-            self.assertIn(f"{wrapper.COMPILER_WRAPPER}, the parallel backend's compiler "
-                          "wrapper", rendered)
-            self.assertNotIn("-fopenmp", rendered)
-        self.assertRegex(graph_text, rf"\nFC +:= {wrapper.COMPILER_WRAPPER}\n")
+            default = node_control_file(c, refs)
+        self.assertRegex(text, rf"\nFC +:= {wrapper.COMPILER_WRAPPER}\n")
+        self.assertNotIn("-fopenmp", text)
         self.assertRegex(default, rf"\nFC +:= {wc.default_compiler('fortran')}\n")
-        self.assertIn("toolchain.compiler when it sets one", default)
         self.assertNotIn(wrapper.COMPILER_WRAPPER, default)
         self.assertEqual(wc.build_compiler({"backend": "mpi", "compiler": "",
                                             "language": "fortran"}), wrapper.COMPILER_WRAPPER)
@@ -14926,7 +15979,7 @@ class WriteMakefileTest(unittest.TestCase):
         """Registering a backend must not make the host author for it.
 
         The predicate reads `registry.provides(..., "control_file")`, not "is this value
-        implemented": `_write_makefile` emits ONE build system's syntax with ONE language's
+        implemented": the control-file writer emits ONE build system's syntax with ONE language's
         compile rules, so a value that is implemented ELSEWHERE (an extracted backend of its
         own) must fall to the leaf-authored path rather than into this writer. Both halves are
         driven — a declared-only value and an extracted-but-capability-less one — because
@@ -14996,7 +16049,7 @@ class WriteMakefileTest(unittest.TestCase):
         were pinned here: a `"fortran"` DEFAULT for an absent language, and a NON-DICT
         toolchain the language read guarded while the build-system read beside it raised.
         Since R4-a PR-2 neither reader reads that field: the conductor reads its target, and
-        the validator's post-Compile mirror is `_m3c_language` fed the pipeline's target. So
+        the validator's post-TestContract mirror is `_m3c_language` fed the pipeline's target. So
         the property is now that NO IR toolchain shape — absent, malformed, or naming another
         value — changes either answer, raises, or makes them disagree.
         """
@@ -15213,15 +16266,18 @@ class WriteMakefileTest(unittest.TestCase):
     def _write_dep_graph_sidecar(self, repo: Path, refs: wc.NodeRefs, *,
                                  all_nodes: list, transitive_deps: list) -> None:
         """Author the conductor-authored dependency-graph sidecar the consumers now read
-        (the derived closure/topo graph moved out of the IR; see _write_dependency_graph)."""
-        ir_dir = repo / refs.ir_ref
-        ir_dir.mkdir(parents=True, exist_ok=True)
-        (ir_dir / "dependency_graph.json").write_text(json.dumps({
-            "node_key": refs.node_key,
-            "all_nodes": all_nodes,
-            "transitive_deps": transitive_deps,
-            "generated_by": "conductor",
-        }, indent=2) + "\n", encoding="utf-8")
+        (the derived closure/topo graph moved out of the IR; see _write_dependency_graph),
+        beside the IR (the build key's reader) and in the Compile output, where the conductor's
+        closure reads it (issue #816 W-2c)."""
+        for ref in (refs.ir_ref, refs.interface_ref):
+            graph_dir = repo / ref
+            graph_dir.mkdir(parents=True, exist_ok=True)
+            (graph_dir / "dependency_graph.json").write_text(json.dumps({
+                "node_key": refs.node_key,
+                "all_nodes": all_nodes,
+                "transitive_deps": transitive_deps,
+                "generated_by": "conductor",
+            }, indent=2) + "\n", encoding="utf-8")
 
     def _write_dep_ir(self, repo: Path, refs: wc.NodeRefs) -> None:
         # The IR keeps only node_key + direct_deps (the low-mutation directly-read edge);
@@ -15250,11 +16306,12 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             # The pipeline closure (issue #284): the target's harness first, then the sidecar's.
-            self.assertEqual(self._conductor(repo)._dependency_closure(refs),
-                             [wc.spec_id_of(_HARNESS_NK), "base", "mid"])
+            self.assertEqual(self._conductor(repo)._dependency_closure_nodes(refs),
+                             [_HARNESS_NK, "component/base@0.1.0", "component/mid@0.1.0"])
 
     def test_dependency_closure_one_hop_direct_only(self) -> None:
         # A one-hop chain (top -> base, base a leaf) has a non-empty direct_deps and an EMPTY
@@ -15264,7 +16321,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "spec.ir.yaml").write_text(
@@ -15280,19 +16338,18 @@ class WriteMakefileTest(unittest.TestCase):
             c = self._conductor(repo)
             self.assertEqual(c._dependency_closure_nodes(refs),
                              [_HARNESS_NK, "component/base@0.1.0"])
-            self.assertEqual(c._dependency_closure(refs), [wc.spec_id_of(_HARNESS_NK), "base"])
 
     def test_dependency_closure_raises_on_spec_id_basename_collision(self) -> None:
         # L6: two distinct closure node_keys sharing a spec_id (a diamond on `foo`: two
         # versions) collide on the bare-spec_id staged source `foo_model.f90` / object
         # `foo_model.o` / `module foo_model`. The closure must fail closed with an actionable
         # cause rather than silently clobber (last-write-wins). Guarded at the shared
-        # `_dependency_closure_nodes` chokepoint, so both _dependency_closure (Makefile rules)
-        # and _stage_dependency_sources inherit it.
+        # `_dependency_closure_nodes` chokepoint, so _stage_dependency_sources inherits it.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "spec.ir.yaml").write_text(
@@ -15313,9 +16370,7 @@ class WriteMakefileTest(unittest.TestCase):
                 c._dependency_closure_nodes(refs)
             # The staged source is named by the target language's backend (issue #469).
             self.assertIn(f"(`{c._language_facts().model_basename('foo')}`)", str(ctx.exception))
-            # both named consumers inherit the guard at the shared chokepoint
-            with self.assertRaisesRegex(RuntimeError, "spec_id basename collision"):
-                c._dependency_closure(refs)
+            # the staging inherits the guard at the shared chokepoint
             with self.assertRaisesRegex(RuntimeError, "spec_id basename collision"):
                 c._stage_dependency_sources(refs, repo / "obj", phase="build")
 
@@ -15323,14 +16378,12 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
-            self._conductor(repo)._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
+            text = node_control_file(self._conductor(repo), refs)
             h = wc.spec_id_of(_HARNESS_NK)
-            self.assertIn(
-                f"DEP_OBJS = $(OBJDIR)/{h}_model.o $(OBJDIR)/base_model.o $(OBJDIR)/mid_model.o",
-                text)
+            deps = f"$(OBJDIR)/{h}_model.o $(OBJDIR)/base_model.o $(OBJDIR)/mid_model.o"
             # deepest-first: the target's harness (issue #284), then base before mid, and each
             # object depends on the ones before it
             self.assertIn(f"$(OBJDIR)/{h}_model.o: $(OBJDIR)/{h}_model.f90 | $(OBJDIR)", text)
@@ -15338,8 +16391,9 @@ class WriteMakefileTest(unittest.TestCase):
                 f"$(OBJDIR)/mid_model.o: $(OBJDIR)/mid_model.f90 $(OBJDIR)/{h}_model.o "
                 "$(OBJDIR)/base_model.o | $(OBJDIR)",
                 text)
-            self.assertIn("$(MODEL_OBJ): $(MODEL_SRC) $(DEP_OBJS) | $(OBJDIR)", text)
-            self.assertIn("$(BINDIR)/$(BIN): $(DEP_OBJS) $(MODEL_OBJ) $(RUNNER_OBJ)", text)
+            self.assertIn(f"$(OBJDIR)/top_model.o: top_model.f90 {deps} | $(OBJDIR)", text)
+            self.assertIn(
+                f"$(BINDIR)/$(BIN): {deps} $(OBJDIR)/top_model.o $(OBJDIR)/top_runner.o |", text)
 
     def _seed_dep_pipeline(self, repo: Path, node_key: str, pipeline_id: str,
                            source_id: str, body: str, *, binary_id: str = "bin_20260101_001",
@@ -15374,7 +16428,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
                                     "src_20260101_001", "module base_model\nend module base_model\n")
@@ -15404,7 +16459,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "spec.ir.yaml").write_text(
@@ -15445,7 +16501,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._write_dep_graph_sidecar(repo, refs, all_nodes=[
                 {"node_key": "component/base@0.1.0", "topo_level": 0},
@@ -15471,7 +16528,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
                                     "src_20260101_001", "module base_model\nend module base_model\n")
@@ -15511,7 +16569,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
                                     "src_20260101_001", "module base_model ! OLD\nend module\n")
@@ -15539,7 +16598,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             base = self._seed_dep_pipeline(
                 repo, "component/base@0.1.0", "base_20260101_001",
@@ -15560,7 +16620,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
                                     "src_20260101_001", "module base_model\nend module base_model\n")
@@ -15589,7 +16650,8 @@ class WriteMakefileTest(unittest.TestCase):
                                         f"module {wc.spec_id_of(dep)}_model\nend module\n")
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
                                ir_id="top_20260101_001", pipeline_id="top_20260101_001",
-                               source_id="src_20260101_001", binary_id="b")
+                               source_id="src_20260101_001", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             # A certified make+fortran consumer whose sidecar closure is base + mid.
             self._write_dep_ir(repo, refs)
             certify_node(repo, "orch_top", "component/top@0.1.0", through="generate",
@@ -15606,17 +16668,15 @@ class WriteMakefileTest(unittest.TestCase):
             self.assertEqual([b["output_hash"] for b in bound],
                              [e["source"] for e in derivation["derivation_inputs"]["closure"]])
             self.assertEqual(len(bound), 3)  # the target's harness, base and mid
-            # A generate key binds each member's surface and its source (issue #788 §1 PR-3),
-            # and the binding is the resolver's selection of the same members: the source the
-            # key bound is the one staged.
+            # A generate key binds each member's surface alone (issue #816 W-2c: no `source`,
+            # which issue #788 §1 PR-3 had added), and the binding is still the resolver's
+            # selection of the same members.
             derivation = c._phase_derivation(refs, "generate")
             bound = c._phase_closure_bindings[(refs.node_key, "generate")]
             self.assertEqual([b["node_key"] for b in bound],
                              [e["node_key"] for e in derivation["derivation_inputs"]["closure"]])
             self.assertEqual(set(derivation["derivation_inputs"]["closure"][0]),
-                             {"node_key", "surface", "source"})
-            self.assertEqual([b["output_hash"] for b in bound],
-                             [e["source"] for e in derivation["derivation_inputs"]["closure"]])
+                             {"node_key", "surface"})
             resolver = c._resolver()
             self.assertEqual([b["output_hash"] for b in bound],
                              [resolver.select(b["node_key"], "generate").output_hash
@@ -15673,7 +16733,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             self._write_dep_ir(repo, refs)
             # only base is built; mid is missing -> fail-closed (build precondition)
             self._seed_dep_pipeline(repo, "component/base@0.1.0", "base_20260101_001",
@@ -15712,7 +16773,8 @@ class WriteMakefileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/top@0.1.0", spec_path="spec/component/top",
-                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b")
+                               ir_id="i", pipeline_id="p", source_id="s", binary_id="b",
+                               interface_id=FIXTURE_INTERFACE_ID)
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             (ir_dir / "spec.ir.yaml").write_text(
@@ -15749,6 +16811,7 @@ class WriteRunnerTest(unittest.TestCase):
     (a non-infra node of a make+fortran target, over the TARGET's harness — issue #284), and
     the Makefile compiles the leaf-authored model and the runner over it."""
 
+    DRIVER_MUST_RENDER = True
     SID = "boundary_x"
 
     def _conductor(self, repo: Path) -> _FakeConductor:
@@ -15756,6 +16819,10 @@ class WriteRunnerTest(unittest.TestCase):
                            orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
         c.calls = []
         return c
+
+    def _runner_text(self, repo: Path, refs: wc.NodeRefs) -> str:
+        c = self._conductor(repo)
+        return c._runner_text(refs, c._node_ir(refs))
 
     def _refs(self) -> wc.NodeRefs:
         return wc.NodeRefs(target_id=_TARGET_ID,
@@ -15801,7 +16868,7 @@ class WriteRunnerTest(unittest.TestCase):
         certified IR under `ir_dirname` and the certified source the pin reads.
 
         Since issue #250 PR-2 the pin resolves both through the SELECTION — the harness's
-        selected certified Compile output and its selected certified Generate output, one
+        selected certified TestContract output and its selected certified Generate output, one
         generation by construction of the generate key — never through
         `binary_meta.source_ir_id` or a latest-IR fallback. `source_meta.json` stays
         CONTRACT-MINIMAL (no `ir_ref`); `extra_source_meta` merges extra keys into it to prove
@@ -15851,20 +16918,18 @@ class WriteRunnerTest(unittest.TestCase):
                     self.assertTrue(c._conductor_authors_runner(refs))
 
     def test_conductor_authors_runner_false_for_infra_node(self) -> None:
+        # The kind is read off the node key (issue #816 W-2c), never off a document: an
+        # `infrastructure` node authors its own runner, and the IR is not read at all.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            refs = self._refs()
-            from tools.tests.test_fortran_runner import _boundary_ir
-            import yaml as _yaml
-            ir = _boundary_ir()
-            ir["meta"]["spec_kind"] = "infrastructure"
-            ir["dependency"]["direct_deps"] = []
-            (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
-            (repo / refs.ir_ref / "spec.ir.yaml").write_text(_yaml.safe_dump(ir))
+            refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=_HARNESS_NK,
+                               spec_path="spec/infrastructure/harness_fortran_cpu",
+                               ir_id="i1", pipeline_id="p1", source_id="s1", binary_id="b1")
+            self.assertFalse((repo / refs.ir_ref).exists())
             self.assertFalse(self._conductor(repo)._conductor_authors_runner(refs))
 
-    def test_write_runner_renders_through_the_NODE_S_language_backend(self) -> None:
-        """`_write_runner`'s render (`_runner_text`) hands the seam the language it read, and
+    def test_driver_renders_through_the_NODE_S_language_backend(self) -> None:
+        """`host_render.node_runner_text` hands the seam the language it read, and
         does not assume one.
 
         Measured before this existed: replacing `language = _ir_language(ir)` with a fixed value
@@ -15921,23 +16986,20 @@ class WriteRunnerTest(unittest.TestCase):
                 asked: list[object] = []
 
                 def derived(profile):
-                    # The sentinel for the render's own read alone (`_runner_text`, which
-                    # `_write_runner` calls): the resolver that selects the certified harness
+                    # The sentinel for the render's own read alone: the resolver that selects the certified harness
                     # hashes the real set into its key.
-                    if _sys._getframe(1).f_code.co_name != "_runner_text":
+                    if _sys._getframe(1).f_code.co_name != "node_runner_text":
                         return real(profile)
                     asked.append(profile)
                     return sentinel
 
                 with mock.patch.object(_tp, "harness_capabilities", derived):
-                    c._write_runner(refs)
-            text = (repo / refs.source_dir() / "src"
-                    / f"{self.SID}_runner.f90").read_text(encoding="utf-8")
+                    text = c._runner_text(refs, c._node_ir(refs))
         self.assertEqual(f"! rendered by zz for {self.SID}\n", text)
         self.assertEqual([p.toolchain["language"] for p in asked], ["zz_wr"])
         self.assertEqual(handed, [("pin", sentinel), ("render", sentinel)])
 
-    def test_write_runner_names_a_declaration_that_outruns_its_package(self) -> None:
+    def test_driver_names_a_declaration_that_outruns_its_package(self) -> None:
         """The clauses added to fix the previous round, which were themselves unobserved.
 
         A record can declare `runner_render` in `backend_provides` while its package carries no
@@ -15977,12 +17039,12 @@ class WriteRunnerTest(unittest.TestCase):
                 # the authorship predicate approves it — that is the premise, not a bug
                 self.assertTrue(c._conductor_authors_runner(refs))
                 with self.assertRaises(RuntimeError) as ctx:
-                    c._write_runner(refs)
+                    c._runner_text(refs, c._node_ir(refs))
         message = str(ctx.exception)
         self.assertIn("cannot be dispatched to", message)
         self.assertIn("zz_hollow", message)
 
-    def test_write_runner_renders_and_pins(self) -> None:
+    def test_driver_renders_and_pins(self) -> None:
         from tools.backends.language.fortran.runner import render_runner
         from tools.tests.test_fortran_runner import _boundary_ir
         with tempfile.TemporaryDirectory() as tmp:
@@ -15991,27 +17053,25 @@ class WriteRunnerTest(unittest.TestCase):
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(repo)
             c = self._conductor(repo)
-            c._write_runner(refs)
-            runner = repo / refs.source_dir() / "src" / f"{self.SID}_runner.f90"
-            self.assertTrue(runner.is_file())
+            text = c._runner_text(refs, c._node_ir(refs))
             # host-rendered output == render_runner(ir, spec_id, harness) exactly
             ir = _boundary_ir()
             ir["dependency"]["direct_deps"] = [
                 {"node_key": "infrastructure/harness_fortran_cpu@0.2.0"}]
             expected = render_runner(ir, self.SID, "harness_fortran_cpu", target=_TARGET_PROFILE.doc,
                 harness_provides=provides_for("harness_fortran_cpu"))
-            self.assertEqual(runner.read_text(encoding="utf-8"), expected)
+            self.assertEqual(text, expected)
 
-    def test_write_runner_fail_closed_on_missing_harness(self) -> None:
+    def test_driver_fail_closed_on_missing_harness(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()
             self._write_consumer_ir(repo, refs)
             # no harness pipeline seeded -> build precondition failure
             with self.assertRaises(RuntimeError):
-                self._conductor(repo)._write_runner(refs)
+                self._runner_text(repo, refs)
 
-    def test_write_runner_fail_closed_on_pin_drift(self) -> None:
+    def test_driver_fail_closed_on_pin_drift(self) -> None:
         from tools.host_render import RenderError
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -16019,9 +17079,9 @@ class WriteRunnerTest(unittest.TestCase):
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(repo, tamper_source=True)
             with self.assertRaises(RenderError):
-                self._conductor(repo)._write_runner(refs)
+                self._runner_text(repo, refs)
 
-    def test_write_runner_pins_without_source_meta_ir_ref(self) -> None:
+    def test_driver_pins_without_source_meta_ir_ref(self) -> None:
         # Regression for E2E #4: a contract-minimal source_meta.json (no `ir_ref`, as a
         # harness-0.3.0 leaf writes) must still resolve the certified IR structurally and pin.
         from tools.backends.language.fortran.runner import render_runner
@@ -16031,16 +17091,15 @@ class WriteRunnerTest(unittest.TestCase):
             refs = self._refs()
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(repo)  # source_meta has NO ir_ref
-            self._conductor(repo)._write_runner(refs)
-            runner = repo / refs.source_dir() / "src" / f"{self.SID}_runner.f90"
+            text = self._runner_text(repo, refs)
             ir = _boundary_ir()
             ir["dependency"]["direct_deps"] = [
                 {"node_key": "infrastructure/harness_fortran_cpu@0.2.0"}]
-            self.assertEqual(runner.read_text(encoding="utf-8"),
+            self.assertEqual(text,
                              render_runner(ir, self.SID, "harness_fortran_cpu", target=_TARGET_PROFILE.doc,
                                  harness_provides=provides_for("harness_fortran_cpu")))
 
-    def test_write_runner_ignores_source_meta_ir_ref(self) -> None:
+    def test_driver_ignores_source_meta_ir_ref(self) -> None:
         # Even a present-but-bogus `ir_ref` must be entirely disregarded: the field is no
         # longer read, so a dangling path cannot break (or steer) resolution.
         with tempfile.TemporaryDirectory() as tmp:
@@ -16049,11 +17108,9 @@ class WriteRunnerTest(unittest.TestCase):
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(
                 repo, extra_source_meta={"ir_ref": "workspace/ir/does/not/exist"})
-            self._conductor(repo)._write_runner(refs)  # renders successfully regardless
-            self.assertTrue(
-                (repo / refs.source_dir() / "src" / f"{self.SID}_runner.f90").is_file())
+            self.assertIn(f"{self.SID}", self._runner_text(repo, refs))
 
-    def test_write_runner_fail_closed_on_uncertified_harness_ir(self) -> None:
+    def test_driver_fail_closed_on_uncertified_harness_ir(self) -> None:
         # ir_meta absent or verification_status != pass -> transport fail_closed (RuntimeError),
         # NOT a RenderError (this is a build precondition, not interface drift).
         from tools.host_render import RenderError
@@ -16064,15 +17121,15 @@ class WriteRunnerTest(unittest.TestCase):
                 self._write_consumer_ir(repo, refs)
                 self._seed_harness_pipeline(repo, **kwargs)
                 with self.assertRaises(RuntimeError) as cm:
-                    self._conductor(repo)._write_runner(refs)
+                    self._runner_text(repo, refs)
                 self.assertNotIsInstance(cm.exception, RenderError)
                 self.assertIn("--with-deps", str(cm.exception))
 
-    def test_write_runner_pin_and_source_are_one_generation(self) -> None:
+    def test_driver_pin_and_source_are_one_generation(self) -> None:
         """The pinned IR and the linked source come from ONE selection (issue #250 PR-2):
         the harness's selected certified Generate output binds, in its key, the output hash
         of the IR it was generated from. A newer certified harness IR with different
-        signatures (same compile key — the harness's inputs did not move) is selected in
+        signatures (same test_contract key — the harness's inputs did not move) is selected in
         its place, so the standing source is no longer certified against the selected IR
         and the pin has nothing to read: a build precondition (re-generate the harness),
         never a false drift against an IR the source was not generated from."""
@@ -16083,22 +17140,22 @@ class WriteRunnerTest(unittest.TestCase):
             refs = self._refs()
             self._write_consumer_ir(repo, refs)
             self._seed_harness_pipeline(repo)
-            self._conductor(repo)._write_runner(refs)  # the standing chain renders
+            self._runner_text(repo, refs)  # the standing chain renders
             certify_node(
                 repo, "orch_harness2", _HARNESS_NK,
-                through="compile", ir_id="harness-fortran-cpu_20260707_003",
+                through="test_contract", ir_id="harness-fortran-cpu_20260707_003",
                 pipeline_id="harness-fortran-cpu_20260707_002",
                 ir_text=_yaml.safe_dump({"public_api": {"signatures": [
                     {"symbol": "harness_fortran_cpu__box",
                      "signature": {"kind": "function", "name": "harness_fortran_cpu__box",
                                    "args": [{"name": "other"}]}}]}}))
             with self.assertRaises(RuntimeError) as cm:
-                self._conductor(repo)._write_runner(refs)
+                self._runner_text(repo, refs)
             self.assertNotIsInstance(cm.exception, RenderError)
             self.assertIn("derivation_key_mismatch:ir", str(cm.exception))
             self.assertIn("--with-deps", str(cm.exception))
 
-    def test_write_runner_no_signatures_in_certified_ir_fails_closed(self) -> None:
+    def test_driver_no_signatures_in_certified_ir_fails_closed(self) -> None:
         # Certified IR present + pass, but its public_api carries no USABLE signatures
         # (missing list, or a non-empty list of all-malformed entries) -> RuntimeError
         # (re-certify), never a RenderError — so the conductor precondition, not the pin's
@@ -16113,19 +17170,24 @@ class WriteRunnerTest(unittest.TestCase):
                 self._write_consumer_ir(repo, refs)
                 self._seed_harness_pipeline(repo, **kwargs)
                 with self.assertRaises(RuntimeError) as cm:
-                    self._conductor(repo)._write_runner(refs)
+                    self._runner_text(repo, refs)
                 self.assertNotIsInstance(cm.exception, RenderError)
 
-    def test_run_phase_routes_render_failure_to_fail_closed(self) -> None:
+    def test_a_default_generate_starts_without_rendering_the_driver(self) -> None:
+        """The default-shape generator is shown no driver (issue #816 W-2c), so Generate's start
+        renders none: a driver that cannot render yet (here no harness is certified) does not
+        fail the phase closed before its leaf runs; Build renders the driver. (Review round 3:
+        re-adding the phase-start render survived the suite.)"""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()
-            self._write_consumer_ir(repo, refs)  # M3c, but no harness seeded
+            self._write_consumer_ir(repo, refs)  # no harness seeded: the driver cannot render
+            with self.assertRaises(RuntimeError):
+                self._runner_text(repo, refs)
             c = self._conductor(repo)
             outcome = c.run_phase(refs, "generate")
-            self.assertEqual(outcome.status, "fail")
-            self.assertEqual(outcome.decision.action, "fail_closed")
-            self.assertEqual(outcome.decision.reason, "generate_runner_render_failed")
+            self.assertNotEqual(getattr(outcome.decision, "reason", None),
+                                "generate_runner_render_failed", outcome)
 
     def test_makefile_of_a_host_rendered_runner_links_the_model_and_the_runner(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -16137,11 +17199,11 @@ class WriteRunnerTest(unittest.TestCase):
                 "all_nodes": [
                     {"node_key": f"component/{self.SID}@0.1.0", "topo_level": 0},
                 ]}), encoding="utf-8")
-            self._conductor(repo)._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
+            text = node_control_file(self._conductor(repo), refs)
             self.assertNotIn("CHECKS", text)
-            self.assertIn("$(RUNNER_OBJ): $(RUNNER_SRC) $(MODEL_OBJ) | $(OBJDIR)", text)
-            self.assertIn("$(DEP_OBJS) $(MODEL_OBJ) $(RUNNER_OBJ) -o $(BINDIR)/$(BIN)", text)
+            self.assertIn(f"$(OBJDIR)/{self.SID}_runner.o: {self.SID}_runner.f90 ", text)
+            self.assertIn(f"$(OBJDIR)/{self.SID}_model.o $(OBJDIR)/{self.SID}_runner.o "
+                          "-o $(BINDIR)/$(BIN)", text)
 
     def test_makefile_of_a_harness_node_links_its_own_runner(self) -> None:
         # The `infrastructure` harness node authors its own self-test runner and declares no
@@ -16150,9 +17212,9 @@ class WriteRunnerTest(unittest.TestCase):
             repo = Path(tmp)
             refs = self._refs()
             self._write_consumer_ir(repo, refs, infra=0, spec_kind="infrastructure")
-            self._conductor(repo)._write_makefile(refs)
-            text = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
-            self.assertIn("$(RUNNER_OBJ): $(RUNNER_SRC) $(MODEL_OBJ)", text)
+            text = node_control_file(self._conductor(repo), refs)
+            self.assertIn(f"$(OBJDIR)/{self.SID}_model.o $(OBJDIR)/{self.SID}_runner.o "
+                          "-o $(BINDIR)/$(BIN)", text)
 
     def test_makefile_test_recipe_pre_creates_the_store_s_directories_on_every_node(
             self) -> None:
@@ -16160,18 +17222,22 @@ class WriteRunnerTest(unittest.TestCase):
         # the bare capture directory alone): the `test:` recipe pre-creates the json store's four
         # directories (`initial/`, `history/`, `restart_point/`, `series/`) on EVERY node, since
         # every runner — a harness self-test's included — writes through the harness's capture
-        # interface, which opens each file relatively and creates no directory. Both conductor
-        # writers: the IR-shaped one and the bundle-derived one.
+        # interface, which opens each file relatively and creates no directory.
         initial = ("\tmkdir -p $(RUNDIR)/raw/state_snapshots/initial "
                    "$(RUNDIR)/raw/state_snapshots/history "
                    "$(RUNDIR)/raw/state_snapshots/restart_point "
                    "$(RUNDIR)/raw/state_snapshots/series\n")
         bare = "\tmkdir -p $(RUNDIR)/raw/state_snapshots\n"
-        graph = {"compile_units": [], "link": {"objects": []}}
         for spec_kind, authored in (("problem", True), ("infrastructure", False)):
             with self.subTest(spec_kind=spec_kind), tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
                 refs = self._refs()
+                if not authored:
+                    # The kind is the node key's (issue #816 W-2c), not the IR's.
+                    refs = wc.NodeRefs(
+                        target_id=_TARGET_ID, node_key=f"{spec_kind}/{self.SID}@0.1.0",
+                        spec_path=f"spec/{spec_kind}/{self.SID}", ir_id="i1",
+                        pipeline_id="p1", source_id="s1", binary_id="b1")
                 if authored:
                     self._write_consumer_ir(repo, refs)
                     (repo / refs.ir_ref / "dependency_graph.json").write_text(json.dumps({
@@ -16182,44 +17248,31 @@ class WriteRunnerTest(unittest.TestCase):
                     self._write_consumer_ir(repo, refs, infra=0, spec_kind=spec_kind)
                 c = self._conductor(repo)
                 self.assertEqual(c._conductor_authors_runner(refs), authored)
-                c._write_makefile(refs)
-                node = (repo / refs.source_dir() / "src" / "Makefile").read_text(
-                    encoding="utf-8")
-                from_graph = c._render_leaf_makefile_from_graph(refs, graph)
-                for rendered in (node, from_graph):
-                    self.assertIn(initial, rendered)
-                    self.assertNotIn(bare, rendered)
+                rendered = node_control_file(c, refs)
+                self.assertIn(initial, rendered)
+                self.assertNotIn(bare, rendered)
 
-    def test_phase_required_outputs_symmetry(self) -> None:
-        """The phase's deliverables on both shapes (issue #250 made the host-rendered runner
-        and the control file Generate deliverables — they are what Build compiles and what
-        the generate output hash must cover): model + runner + Makefile. Since the checks module
-        went (issue #589) no entry follows the shape, and the flag that selected it is gone."""
+    def test_phase_required_outputs_of_generate(self) -> None:
+        """The bundle's files and the bundle itself, whose manifest Build derives the control
+        file from; what the host renders to build them is Build's (issue #816)."""
         refs = self._refs()
         src = refs.source_dir()
-        outs = wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS,
-                                         control_file_basename="Makefile")
-        self.assertEqual(outs, [
-            f"{src}/src/{self.SID}_model.f90", f"{src}/src/{self.SID}_runner.f90",
-            f"{src}/src/Makefile", f"{src}/source_meta.json"])
+        self.assertEqual(
+            wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS), [
+                f"{src}/src/{self.SID}_model.f90", f"{src}/codegen_bundle.json",
+                f"{src}/source_meta.json"])
         # The names are the LANGUAGE's (issue #289, R4-b PR-3): another language's facts name
         # other files, and a caller that hands none is refused rather than given one
         # language's names by default.
         from types import SimpleNamespace
-        other = SimpleNamespace(model_basename=lambda s: f"{s}_model.zz",
-                                runner_basename=lambda s: f"{s}_runner.zz")
+        other = SimpleNamespace(model_basename=lambda s: f"{s}_model.zz")
         self.assertEqual(
-            wc.phase_required_outputs(refs, "generate", bundle_facts=other,
-                                      control_file_basename="Ctl.zz"),
-            [f"{src}/src/{self.SID}_model.zz", f"{src}/src/{self.SID}_runner.zz",
-             f"{src}/src/Ctl.zz", f"{src}/source_meta.json"])
+            wc.phase_required_outputs(refs, "generate", bundle_facts=other),
+            [f"{src}/src/{self.SID}_model.zz", f"{src}/codegen_bundle.json",
+             f"{src}/source_meta.json"])
         with self.assertRaises(ValueError):
             wc.phase_required_outputs(refs, "generate")
-        # The control file's name is the BUILD SYSTEM's (issue #424 PR-2): a caller that hands
-        # none is refused rather than given one build system's name by default.
-        with self.assertRaises(ValueError) as caught:
-            wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS)
-        self.assertIn("control file", str(caught.exception))
+
 
 
 class PureLeafSubstepPredicateTests(unittest.TestCase):
@@ -16253,11 +17306,11 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
             WriteRunnerTest._write_consumer_ir(self, repo, refs, infra=1)
             c = self._conductor(repo, "claude")
             self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
-            self.assertTrue(c._leaf_substep(refs, "generate", "verify"))
-            self.assertTrue(c._leaf_substep(refs, "compile", "generate"))
-            self.assertTrue(c._leaf_substep(refs, "compile", "verify"))
+            self.assertTrue(c._leaf_substep(refs, "source_review", "verify"))
+            self.assertTrue(c._leaf_substep(refs, "test_contract", "generate"))
+            self.assertTrue(c._leaf_substep(refs, "test_contract", "verify"))
             self.assertFalse(c._leaf_substep(refs, "generate", "static"))
-            self.assertFalse(c._leaf_substep(refs, "compile", "static"))
+            self.assertFalse(c._leaf_substep(refs, "test_contract", "static"))
             # `validate.judge` was a leaf pair too until issue #724 PR-2 deleted it; it is not
             # admitted now (Validate launches no LLM leaf).
             self.assertFalse(c._leaf_substep(refs, "validate", "judge"))
@@ -16293,7 +17346,9 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
                             for ph in sorted(lc.LLM_LEAF_PHASES))))))
             self.assertNotIn(lc.CAP_WARM_RESUME,
                              narrow.entry_for("generate", "generate").capabilities)
-            for phase, substep in sorted(lc.LLM_LEAF_SUBSTEPS):
+            # A nested pair is launched from inside its phase's reviewer, never through the
+            # predicate (issue #816 W-3).
+            for phase, substep in sorted(set(lc.LLM_LEAF_SUBSTEPS) - wc.NESTED_LEAF_PAIRS):
                 self.assertEqual(
                     narrow._leaf_substep(refs, phase, substep),
                     wide._leaf_substep(refs, phase, substep),
@@ -16314,23 +17369,26 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
             WriteRunnerTest._write_consumer_ir(self, repo, refs, infra=1)
             c = self._conductor(repo, "codex")
             self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
-            self.assertTrue(c._leaf_substep(refs, "generate", "verify"))
+            self.assertTrue(c._leaf_substep(refs, "source_review", "verify"))
 
     def test_claude_non_m3c_has_no_pure_path(self) -> None:
-        # (c) claude but non-M3c: an IR that states no physics kind (none at all, or a
-        # `profile`, which is never a node) has no bundle representation for the runner, so the
-        # node has no pure GENERATE path — the fail-SAFE dispatch for a hand-crafted IR, never a
-        # bundle producer asked to render glue. (Until issue #284 the non-M3c shape was a
-        # physics IR with 0 or 2 infrastructure deps; the harness is the target's now, so the
-        # count decides nothing.)
+        # (c) claude but non-M3c: a node whose KEY names no physics kind (a `profile`, which is
+        # never a node) and is not `infrastructure` has no bundle representation for the
+        # runner, so the node has no pure GENERATE path — the fail-SAFE dispatch, never a
+        # bundle producer asked to render glue. The kind is the node key's since issue #816
+        # W-2c (a Generate reads no IR); until then the IR's `meta.spec_kind` was asked. (Until
+        # issue #284 the non-M3c shape was a physics IR with 0 or 2 infrastructure deps; the
+        # harness is the target's now, so the count decides nothing.)
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()
             c = self._conductor(repo, "claude")
-            for kind in ("profile", ""):
-                with self.subTest(spec_kind=kind):
-                    WriteRunnerTest._write_consumer_ir(self, repo, refs, spec_kind=kind)
-                    self.assertFalse(c._leaf_substep(refs, "generate", "generate"))
+            profile_refs = wc.NodeRefs(
+                target_id=_TARGET_ID, node_key=f"profile/{self.SID}@0.1.0",
+                spec_path=f"spec/profile/{self.SID}", ir_id="i1", pipeline_id="p1",
+                source_id="s1", binary_id="b1")
+            WriteRunnerTest._write_consumer_ir(self, repo, profile_refs, spec_kind="profile")
+            self.assertFalse(c._leaf_substep(profile_refs, "generate", "generate"))
             WriteRunnerTest._write_consumer_ir(self, repo, refs, infra=2)
             self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
 
@@ -16360,21 +17418,22 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
             self.assertEqual(c._bundle_shape(refs), "harness")
             self.assertFalse(c._conductor_authors_runner(refs))  # the host renders none
             self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
-            self.assertTrue(c._leaf_substep(refs, "generate", "verify"))
+            self.assertTrue(c._leaf_substep(refs, "source_review", "verify"))
 
     def test_the_shape_is_read_off_the_node_key_not_the_documents_spec_kind(self) -> None:
         """Surface 11: the shape decides which admissibility rules the bundle is judged
         against, so it is resolved from the host's own identity for the node. An IR that
         self-declares `infrastructure` on a `component/` node_key does NOT buy the harness
-        shape (it buys no shape at all, because `_conductor_authors_runner` also refuses it)."""
+        shape: since issue #816 W-2c `_conductor_authors_runner` reads the kind off the node
+        key too, so the node is the `m3c` shape its key names whatever the IR states."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = self._refs()  # component/<sid>@0.1.0
             WriteRunnerTest._write_consumer_ir(
                 self, repo, refs, infra=1, spec_kind="infrastructure")
             c = self._conductor(repo, "claude")
-            self.assertIsNone(c._bundle_shape(refs))
-            self.assertFalse(c._leaf_substep(refs, "generate", "generate"))
+            self.assertEqual(c._bundle_shape(refs), "m3c")
+            self.assertTrue(c._leaf_substep(refs, "generate", "generate"))
 
     def test_the_two_bundle_shape_readers_agree(self) -> None:
         """`Conductor._bundle_shape` and `validate_pipeline_semantics._ir_bundle_shape` answer
@@ -16423,19 +17482,27 @@ class PureLeafSubstepPredicateTests(unittest.TestCase):
                 c.target_profile = target
                 tc = target.toolchain
                 shape = c._bundle_shape(refs)
+                # The conductor reads the kind off the node key alone (issue #816 W-2c); the
+                # validator's twin still asks the IR, whose `meta.spec_kind` equals the key's
+                # kind on every IR a Generate reaches (`_leaf_ir_document_violations`). So the
+                # twin is asked of the IR as it would be certified, and a mismatched IR moves
+                # the conductor's answer nowhere.
+                certified_ir = {**ir, "meta": {**ir["meta"],
+                                               "spec_kind": refs.node_key.partition("/")[0]}}
                 self.assertEqual(
                     shape,
-                    vps._ir_bundle_shape(ir, refs.node_key, (tc["build_system"], tc["language"])),
+                    vps._ir_bundle_shape(certified_ir, refs.node_key,
+                                         (tc["build_system"], tc["language"])),
                     (refs.node_key, spec_kind, infra, language, build_system))
                 if shape is not None and spec_kind == refs.node_key.partition("/")[0]:
-                    # The generate key's reader constant is the reviewer this shape launches
+                    # The source_review key's reader constant is the reviewer this shape launches
                     # (issue #750 O20): the harness reviewer's on the harness shape alone. An IR
                     # whose `spec_kind` is not the node key's never reaches Generate: the pure
-                    # producer's document is refused for it at Compile.
+                    # producer's document is refused for it at TestContract.
                     shapes_seen.add(shape)
-                    with mock.patch.object(leaf_contract, "GENERATE_VERIFY_HARNESS_CONTRACT_VERSION",
+                    with mock.patch.object(leaf_contract, "SOURCE_REVIEW_HARNESS_CONTRACT_VERSION",
                                            "harness-reader"):
-                        reader = derivation.transformation_tuple("generate", refs.node_key)[0]
+                        reader = derivation.transformation_tuple("source_review", refs.node_key)[0]
                     self.assertEqual(reader == "harness-reader", shape == "harness",
                                      (refs.node_key, shape))
         self.assertEqual(shapes_seen, {"m3c", "harness"})
@@ -16523,20 +17590,20 @@ class GenerateLeafAuthorizationTest(unittest.TestCase):
 
     def test_phase_required_outputs_declares_every_bundle_source(self) -> None:
         """A `helper` / `internal_module` bundle file is written to `src/` and compiled by the
-        bundle-derived Makefile (round-1 review, issue #250 PR-1: the fixed list omitted it,
-        so two generate outputs differing only in a helper hashed equal). `bundle_sources`
-        joins the fixed names, de-duplicated and in bundle order, before the control file."""
+        bundle-derived control file (round-1 review, issue #250 PR-1: the fixed list omitted
+        it, so two generate outputs differing only in a helper hashed equal). `bundle_sources`
+        joins the model, de-duplicated and in bundle order; a harness node's runner is one."""
         refs = self._refs()
         sid, src = refs.spec_id, refs.source_dir()
         outs = wc.phase_required_outputs(
             refs, "generate",
             bundle_sources=[f"{sid}_model.f90", "sw_private_helpers.f90",
                             f"{sid}_runner.f90", "sw_private_helpers.f90", " ", ""],
-            bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile")
+            bundle_facts=_FORTRAN_BUNDLE_FACTS)
         self.assertEqual(outs, [
             f"{src}/src/{sid}_model.f90",
-            f"{src}/src/{sid}_runner.f90", f"{src}/src/sw_private_helpers.f90",
-            f"{src}/src/Makefile", f"{src}/source_meta.json"])
+            f"{src}/src/sw_private_helpers.f90", f"{src}/src/{sid}_runner.f90",
+            f"{src}/codegen_bundle.json", f"{src}/source_meta.json"])
 
     def test_bundle_source_names_read_the_accepted_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -16554,15 +17621,6 @@ class GenerateLeafAuthorizationTest(unittest.TestCase):
             self.assertEqual(c._bundle_source_names(refs), ["a_model.f90", "helpers.f90"])
             path.write_text("{not json", encoding="utf-8")
             self.assertEqual(c._bundle_source_names(refs), [])
-
-    def test_phase_required_outputs_always_declares_the_control_file(self) -> None:
-        """Whoever authors it, the control file is a Generate DELIVERABLE (issue #250): Build
-        compiles with it, so the generate output hash Build's key binds to must cover it. The
-        LAUNCH request above still omits it from a pure leaf's output set — that is the leaf's
-        write authority, which is empty; this is the phase's output."""
-        refs = self._refs()
-        mk = f"{refs.source_dir()}/src/Makefile"
-        self.assertIn(mk, wc.phase_required_outputs(refs, "generate", bundle_facts=_FORTRAN_BUNDLE_FACTS, control_file_basename="Makefile"))
 
 
 def _record_build_site(repo: Path, refs: wc.NodeRefs, site: str = "local") -> None:
@@ -16614,6 +17672,16 @@ class DeterministicBuildTest(unittest.TestCase):
     def _refs(self) -> wc.NodeRefs:
         return wc.NodeRefs(target_id=_TARGET_ID,
             node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
+            ir_id="x_20260101_001", pipeline_id="x_20260101_001",
+            source_id="src_20260101_001", binary_id="bin_20260101_001",
+            run_id="run_20260101_001", source_binary_id="bin_20260101_001",
+        )
+
+    def _harness_refs(self) -> wc.NodeRefs:
+        """`_refs` on an `infrastructure` node: its runner is leaf-authored. The kind is read
+        off the node key (issue #816 W-2c), so a physics `_refs` is M3c with no IR on disk."""
+        return wc.NodeRefs(target_id=_TARGET_ID,
+            node_key="infrastructure/spec_x@0.1.0", spec_path="spec/infrastructure/spec_x",
             ir_id="x_20260101_001", pipeline_id="x_20260101_001",
             source_id="src_20260101_001", binary_id="bin_20260101_001",
             run_id="run_20260101_001", source_binary_id="bin_20260101_001",
@@ -16897,7 +17965,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_build_inproc_runs_each_local_build_confined_to_its_own_directories(self) -> None:
         """Issue #764: the certified and the checked build each run under the host-run head,
-        with `src/` read-only and their own object and binary directories read-write, under
+        with the build tree read-only and their own object and binary directories read-write, under
         the wrapper's base environment; the directories exist before the run."""
         import tempfile
         from unittest import mock
@@ -16925,6 +17993,7 @@ class DeterministicBuildTest(unittest.TestCase):
             with mock.patch.object(build_runtime, "tool_compile_project", fake_compile):
                 c._build_inproc(refs, "child-1")
             binary = repo / refs.binary_dir()
+            src = binary / "src"
             obj = repo / "workspace" / "tmp" / "child-1"
             self.assertEqual(len(seen), 2, "the fixture's compiler declares checked flags")
             for args, (o, b) in zip(seen, (("build", "bin"), ("build_checked", "bin_checked"))):
@@ -16934,6 +18003,9 @@ class DeterministicBuildTest(unittest.TestCase):
                     self.assertEqual(args["env"], _HOST_RUN_BASE_ENV)
                     self.assertEqual(args["sandbox_argv_prefix"][-3:],
                                      ["--chdir", str(src), "--"])
+                    # The audit stays beside the certified source, not in the build tree.
+                    self.assertEqual(args["command_log_path"], str(
+                        repo / refs.source_dir() / "src" / "command_log.jsonl"))
 
     def test_a_run_is_bound_the_install_roots_of_its_compiler_and_launcher(self) -> None:
         """Issue #764: `_host_run_roots` binds the install root of the compiler the control
@@ -17093,7 +18165,8 @@ class DeterministicBuildTest(unittest.TestCase):
                              orchestration_agent_run_id="x", llm_config=_cfg("claude"), env={})
             refs = wc.NodeRefs(target_id=_TARGET_ID,
                 node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
-                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1")
+                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1",
+                interface_id=FIXTURE_INTERFACE_ID)
             (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
             (repo / refs.ir_ref / "spec.ir.yaml").write_text(
                 "impl_defaults:\n  toolchain:\n    language: fortran\n"
@@ -17101,12 +18174,16 @@ class DeterministicBuildTest(unittest.TestCase):
                 'dependency:\n  node_key: "component/spec_x@0.1.0"\n'
                 '  direct_deps:\n    - node_key: "component/depy@0.1.0"\n',
                 encoding="utf-8")
-            (repo / refs.ir_ref / "dependency_graph.json").write_text(json.dumps({
-                "node_key": refs.node_key,
-                "all_nodes": [{"node_key": "component/depy@0.1.0", "topo_level": 0},
-                              {"node_key": refs.node_key, "topo_level": 1}],
-                "transitive_deps": [], "generated_by": "conductor",
-            }) + "\n", encoding="utf-8")
+            # The graph beside the IR (the build key's reader) and in the Compile output (the
+            # conductor's closure reader, issue #816 W-2c).
+            for ref in (refs.ir_ref, refs.interface_ref):
+                (repo / ref).mkdir(parents=True, exist_ok=True)
+                (repo / ref / "dependency_graph.json").write_text(json.dumps({
+                    "node_key": refs.node_key,
+                    "all_nodes": [{"node_key": "component/depy@0.1.0", "topo_level": 0},
+                                  {"node_key": refs.node_key, "topo_level": 1}],
+                    "transitive_deps": [], "generated_by": "conductor",
+                }) + "\n", encoding="utf-8")
             (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
             sha = self._seed_closure_dep(
                 repo, "component/depy@0.1.0",
@@ -17157,7 +18234,9 @@ class DeterministicBuildTest(unittest.TestCase):
             def fake_compile(args):
                 return {"ok": True, "return_code": 0, "command_id": "cid"}
 
-            with mock.patch.object(build_runtime, "tool_compile_project", fake_compile):
+            with mock.patch.object(build_runtime, "tool_compile_project", fake_compile), \
+                    mock.patch.object(wc.subprocess, "run", lambda *a, **k: wc.subprocess
+                                      .CompletedProcess(a, 0, "", "")):
                 c._build_inproc(refs, "child-1")
 
             meta = json.loads((repo / refs.binary_dir() / "binary_meta.json").read_text())
@@ -17240,7 +18319,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
             env = captured["env"]
             self.assertEqual(
-                env["SPEC"], str((repo / refs.ir_ref / "spec.ir.yaml").resolve()))
+                env["SPEC"], str(repo / "workspace" / "tmp" / "child-1" / "cases" / "cases"))
             self.assertEqual(env["CASES"], "c_alpha c_beta")  # read_case_ids is sorted
             self.assertEqual(env["BIN"], "spec_x_runner")
 
@@ -17318,7 +18397,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_execute_inproc_payload_reaches_the_real_build_runtime_entry_points(self) -> None:
         """Validate.execute's six-key quality-check `env` is derived from the IR (`CASES`
-        from the case ids, `BIN` from the spec id, `SPEC` from the IR path) rather than
+        from the case ids, `BIN` from the spec id) and from the launch (`SPEC`), rather than
         written out here. Replace `_run_command` rather than the tool functions, so the
         real payload crosses the real entry points."""
         import tempfile
@@ -17394,18 +18473,18 @@ class DeterministicBuildTest(unittest.TestCase):
                                               **serial_execution_env(c.target.parallel_backend)})
             self.assertEqual(Path(checked["cwd"]).name, "checked")
             # Each call confined to its own directory (issue #764): read-write its shape
-            # directory alone; read-only the binary's own directory and the IR directory, and
-            # the quality check `src/` too.
+            # directory alone; read-only the binary's own directory and the case files', and the
+            # quality check the build tree too.
             r = repo.resolve()
             tmp = r / "workspace" / "tmp" / "child-1"
-            ir_dir = str(r / refs.ir_ref)
+            case_dir = str(tmp / "cases")
             binary = r / refs.binary_dir()
-            expected = [({str(tmp / "run")}, {str(binary / "bin"), ir_dir}),
+            expected = [({str(tmp / "run")}, {str(binary / "bin"), case_dir}),
                         ({str(tmp / "qc_run")},
-                         {str(r / refs.source_dir() / "src"), str(binary / "bin"), ir_dir}),
-                        *(({str(tmp / "sweep" / shape.label)}, {str(binary / "bin"), ir_dir})
+                         {str(binary / "src"), str(binary / "bin"), case_dir}),
+                        *(({str(tmp / "sweep" / shape.label)}, {str(binary / "bin"), case_dir})
                           for shape in shapes[1:]),
-                        ({str(tmp / "sweep" / "checked")}, {str(binary / "bin_checked"), ir_dir})]
+                        ({str(tmp / "sweep" / "checked")}, {str(binary / "bin_checked"), case_dir})]
             self.assertEqual([_head_binds(call["sandbox_argv_prefix"]) for call in seen],
                              expected)
 
@@ -18107,14 +19186,20 @@ class DeterministicBuildTest(unittest.TestCase):
         """A run or a quality-check re-run the build-runtime library stopped at its time bound
         is reported with that reason. The re-run's line is in `trial_meta.json#failure_excerpt`,
         which is what a warm Generate repair reads: without it a re-run that timed out reads as a
-        verdict mismatch against the serial reference (R3 of issue #644). The run's reaches the
-        operator's log only: that branch writes no trial_meta."""
+        verdict mismatch against the serial reference (R3 of issue #644). The run's is the last
+        line of its `runtime_error` notice, in the same field (`_runtime_error_notice`): without
+        it the repair would read "exit status None"."""
         from tools.tests.target_fixtures import profile_with
         target = profile_with(parallel={"backend": "none"})
-        result = self._drive_traced_execute(target, run_error="timeout: exceeded 3600 sec")[0]
+        result, _, node_dir, *_ = self._drive_traced_execute(
+            target, run_error="timeout: exceeded 3600 sec")
         self.assertEqual(result.returncode, 0)
         self.assertIn("[run_program failed: runtime_error] (timeout: exceeded 3600 sec)",
                       result.stderr)
+        trial = json.loads((node_dir / "trial_meta.json").read_text("utf-8"))
+        self.assertEqual(trial["failure_category"], "runtime_error")
+        self.assertEqual(trial["failure_excerpt"].splitlines()[-1],
+                         "  timeout: exceeded 3600 sec")
         result, calls, node_dir, *_ = self._drive_traced_execute(
             target, qc_error="timeout: exceeded 1800 sec")
         self.assertEqual(result.returncode, 0)
@@ -18304,7 +19389,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_execute_failure_routes_to_generate(self) -> None:
         # An execute-substep failure (no verdict.json) is a runner code
-        # defect -> retry Generate (restart), not escalate/fail_closed.
+        # defect -> retry Generate (a warm repair), not escalate/fail_closed.
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
@@ -18313,11 +19398,12 @@ class DeterministicBuildTest(unittest.TestCase):
             refs = self._refs()
             # execute is the failed substep (index 0): outcomes == [execute(fail)].
             # No verdict.json under the run node dir -> runner code defect.
+            self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error")
             ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
             decision = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual(decision.action, "retry")
             self.assertEqual(decision.target_phase, "generate")
-            self.assertEqual(decision.repair_strategy, "restart")
+            self.assertEqual(decision.repair_strategy, "reuse")
 
     def test_classify_failure_raises_on_a_failed_gate_substep(self) -> None:
         # Issue #643 PR-5: run_phase's skip-write branch classifies a failed post_judge from
@@ -18447,19 +19533,19 @@ class DeterministicBuildTest(unittest.TestCase):
             doc = _author_verdict(c, refs, ir)
             self.assertEqual(doc["self_verdict"], "fail")
             self.assertEqual(doc["failure_class"], "physics_fail")
-            report = wc._verdict_failure_report(doc)
-            self.assertIn("test l0_scale_identity_pass: fail", report)
-            self.assertIn("quantity='scale'", report)
-            self.assertIn("value=1.0", report)
+            report = wc._failed_test_notice(ir, doc)
+            self.assertIn("- test l0_scale_identity_pass", report)
+            self.assertIn("    scale: ", report)
+            self.assertIn("actual 1.0", report)
 
             sdir = node / "raw" / "state_snapshots"
             (sdir / "l0_scale_identity_pass.json").write_text("{")
             doc = _author_verdict(c, refs, ir)
             self.assertEqual(doc["failure_class"], "structural_violation")
             self.assertEqual(doc["self_verdict"], "fail")
-            self.assertIn("unreadable", wc._verdict_failure_report(doc))
+            self.assertIn("unreadable", wc._failed_test_notice(ir, doc))
 
-            # a predicate the evaluator raises on (an expr that does not parse, which Compile
+            # a predicate the evaluator raises on (an expr that does not parse, which TestContract
             # refuses) is the structural doc, not a crash
             ir["io_contract"]["predicates"][0]["expr"] = "final.u["
             doc = _author_verdict(c, refs, ir)
@@ -18469,7 +19555,7 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_a_recorded_verdict_of_the_retired_shape_stays_readable(self) -> None:
         """Issue #582 §4.2: `verdict.json` files under `workspace/` keep the retired basis
-        (`conditions` / `primary` / `corroboration`). `_verdict_failure_report`, the one reader of
+        (`conditions` / `primary` / `corroboration`). `_failed_test_notice`, the one reader of
         a verdict's `basis` in `tools/`, names the failing test of such a record without raising,
         and reports no predicate line it does not hold."""
         old = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
@@ -18478,16 +19564,15 @@ class DeterministicBuildTest(unittest.TestCase):
                                 "evaluated": [{"satisfied": False, "lhs": "fail"}]}],
                 "primary": [{"quantity": "q", "satisfied": False, "evaluated": []}],
                 "corroboration": "disagree"}}]}
-        report = wc._verdict_failure_report(old)
+        report = wc._failed_test_notice({}, old)
         self.assertIn("failure_class=physics_fail", report)
-        self.assertIn("- test t_old: fail", report)
-        self.assertEqual(report.splitlines()[2:], [])
+        self.assertEqual(report.splitlines()[1:], ["- test t_old"])
 
     def test_the_verdict_failure_report_names_no_judge(self) -> None:
         """The report is the findings a repair leaf reasons from. Since issue #724 PR-2 there is
         no judge leaf whose not-spawning it could report, so its header names none."""
-        report = wc._verdict_failure_report(
-            {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": []})
+        report = wc._failed_test_notice(
+            {}, {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": []})
         self.assertTrue(report.startswith(wc._VERDICT_FAIL_MARKER), report)
         self.assertNotIn("judge", report)
 
@@ -18560,16 +19645,12 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertEqual(doc["failure_class"], "structural_violation")
             self.assertIn("predicate_error", doc)
 
-    def test_execute_physics_fail_routes_escalate_prod_failclosed_dev(self) -> None:
-        # R2: an execute-authored physics/contract verdict fail routes to the escalate
-        # diagnostician in prod (attribution needs reasoning). In dev, `physics_fail`
-        # fail_closes; `structural_violation` ROUTES to its producer as
-        # `("generate", "reuse")` since issue #177 — `conduct`'s F1 guard still fail_closes
-        # the rollback on the first occurrence, but routing it is what makes the revocation
-        # carry the failing predicates, so a `--resume` re-derives Generate with them in hand
-        # instead of re-running the identical binary.
+    def test_execute_test_failure_routes_to_generate_in_both_modes(self) -> None:
+        # Issue #816 W-4a (Q6): a failed test — `physics_fail`, or a `structural_violation`
+        # with no `predicate_error` — routes to a Generate repair in BOTH modes, with no
+        # diagnostician; the run's own record carries it (`_repair_demand`).
         import tempfile
-        for fclass in ("physics_fail", "structural_violation"):
+        for fclass in wc.TEST_FAILURE_CLASSES:
             with tempfile.TemporaryDirectory() as td:
                 repo = Path(td)
                 refs = self._refs()
@@ -18579,23 +19660,15 @@ class DeterministicBuildTest(unittest.TestCase):
                     {"self_verdict": "fail", "failure_class": fclass, "per_test": []}),
                     encoding="utf-8")
                 ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
-                prod = _TargetedConductor(repo_root=repo, orchestration_id="o",
-                                    orchestration_agent_run_id="O", llm_config=_cfg("claude"),
-                                    env={}, workflow_mode="prod")
-                d_prod = prod.classify_failure(refs, "validate", ex_fail)
-                self.assertEqual(d_prod.action, "escalate", fclass)
-                self.assertEqual(d_prod.reason, f"validate_execute_{fclass}")
-                dev = _TargetedConductor(repo_root=repo, orchestration_id="o",
-                                   orchestration_agent_run_id="O", llm_config=_cfg("claude"),
-                                   env={}, workflow_mode="dev")
-                d_dev = dev.classify_failure(refs, "validate", ex_fail)
-                self.assertEqual(d_dev.reason, f"validate_execute_{fclass}", fclass)
-                if fclass == "structural_violation":
-                    self.assertEqual(d_dev.action, "retry", fclass)
-                    self.assertEqual(d_dev.target_phase, "generate", fclass)
-                    self.assertEqual(d_dev.repair_strategy, "reuse", fclass)
-                else:
-                    self.assertEqual(d_dev.action, "fail_closed", fclass)
+                for mode in ("prod", "dev"):
+                    c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                                           orchestration_agent_run_id="O",
+                                           llm_config=_cfg("claude"), env={}, workflow_mode=mode)
+                    d = c.classify_failure(refs, "validate", ex_fail)
+                    self.assertEqual((d.action, d.target_phase, d.repair_strategy, d.reason),
+                                     ("retry", "generate", "reuse",
+                                      f"validate_execute_{fclass}"), (fclass, mode))
+        self.assertEqual(set(wc.TEST_FAILURE_CLASSES), {"physics_fail", "structural_violation"})
 
     def test_execute_predicate_error_verdict_is_attributed_to_the_ir(self) -> None:
         # A `predicate_error` verdict is a missing/malformed `io_contract.tests` or predicate — a defect in
@@ -18632,39 +19705,109 @@ class DeterministicBuildTest(unittest.TestCase):
                              "validate_execute_physics_fail")
 
     def test_recurring_execute_failure_escalates_to_compile(self) -> None:
-        # C2 backstop: a first execute failure (no verdict.json) routes to Generate
-        # restart; a second consecutive one on the same node escalates to a Compile
-        # reopen (the IR is the likely wrong side once a Generate restart did not fix it).
+        # C2 backstop: a first execute failure (no verdict.json) routes to a Generate
+        # repair; a second consecutive one on the same node and test contract escalates to a
+        # TestContract reopen (the IR is the likely wrong side once a Generate repair did not
+        # fix it). The count is read from the run records, so each classification is of a run
+        # of its own, and a NEW conductor of the same orchestration (a dev `--resume`) counts
+        # as the first did.
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            c = _TargetedConductor(repo_root=repo, orchestration_id="o",
-                             orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
-            refs = self._refs()
-            # execute is the failed substep (index 0): [execute(fail)].
-            ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
-            first = c.classify_failure(refs, "validate", ex_fail)
+
+            def classify(run: int, ir_id: str, orchestration: str = "o") -> wc.RouteDecision:
+                refs = self._run_refs(run)
+                refs.ir_id = ir_id
+                # The same contract bytes throughout: a reopen's author may republish them.
+                self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error",
+                                      contract="sha256:c", orchestration_id=orchestration)
+                c = _TargetedConductor(repo_root=repo, orchestration_id=orchestration,
+                                       orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                       env={})
+                # execute is the failed substep (index 0): [execute(fail)].
+                return c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
+
+            first = classify(1, "x_20260101_001")
             self.assertEqual((first.action, first.target_phase), ("retry", "generate"))
-            second = c.classify_failure(refs, "validate", ex_fail)
-            self.assertEqual((second.action, second.target_phase), ("reopen", "compile"))
+            second = classify(2, "x_20260101_001")
+            self.assertEqual((second.action, second.target_phase), ("reopen", "test_contract"))
             self.assertEqual(second.reason, "validate_execute_fail_ir")
-            # After escalating to Compile the counter resets: the Compile reopen
-            # regenerates the IR, so the next execute failure (fresh artifacts) gets its
-            # own Generate-retry-first cycle rather than immediately re-escalating.
-            third = c.classify_failure(refs, "validate", ex_fail)
+            # The TestContract reopen publishes another test contract (here byte-identical), so
+            # the next execute failure gets its own Generate-retry-first cycle rather than
+            # immediately re-escalating on the runs before the reopen.
+            third = classify(3, "x_20260101_002")
             self.assertEqual((third.action, third.target_phase), ("retry", "generate"))
-            fourth = c.classify_failure(refs, "validate", ex_fail)
-            self.assertEqual((fourth.action, fourth.target_phase), ("reopen", "compile"))
+            fourth = classify(4, "x_20260101_002")
+            self.assertEqual((fourth.action, fourth.target_phase), ("reopen", "test_contract"))
+            # A fresh orchestration (not a `--resume`) counts none of the earlier one's runs.
+            fifth = classify(5, "x_20260101_002", orchestration="o2")
+            self.assertEqual((fifth.action, fifth.target_phase), ("retry", "generate"))
+
+    def test_the_c2_count_ends_at_a_pass_or_a_failed_test(self) -> None:
+        """A run that passed, or failed a test (a verdict), ends the run of consecutive
+        no-verdict failures; a terminal category's run neither counts nor ends it."""
+        import tempfile
+        for between, verdict, action in (
+                ({"status": "pass"}, None, "retry"),
+                ({"status": "fail"}, "physics_fail", "retry"),
+                ({"status": "fail", "failure_category": "static_frontend_unavailable"}, None,
+                 "reopen")):
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                self._seed_trial_meta(repo, self._run_refs(1), status="fail",
+                                      failure_category="runtime_error", contract="sha256:c")
+                self._seed_trial_meta(repo, self._run_refs(2), contract="sha256:c", **between)
+                if verdict:
+                    (repo / self._run_refs(2).run_node_dir() / "verdict.json").write_text(
+                        json.dumps({"failure_class": verdict}), encoding="utf-8")
+                refs = self._run_refs(3)
+                self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error",
+                                      contract="sha256:c")
+                c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                                       orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                       env={})
+                d = c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
+                self.assertEqual(d.action, action, between)
+
+    def test_the_c2_count_reads_the_latest_runs_first(self) -> None:
+        """The count runs back from this run: a pass or a failed test BEFORE two consecutive
+        no-verdict failures does not end it, so the second of them reopens the test contract."""
+        import tempfile
+        for earlier in ({"status": "pass"}, {"status": "fail"}):
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                self._seed_trial_meta(repo, self._run_refs(1), **earlier)
+                self._seed_trial_meta(repo, self._run_refs(2), status="fail",
+                                      failure_category="runtime_error")
+                refs = self._run_refs(3)
+                self._seed_trial_meta(repo, refs, status="fail", failure_category="runtime_error")
+                c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                                       orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                       env={})
+                d = c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
+                self.assertEqual((d.action, d.target_phase), ("reopen", "test_contract"), earlier)
+
+    def _run_refs(self, run: int) -> wc.NodeRefs:
+        """`_refs` naming the node's `run`-th Validate run."""
+        refs = self._refs()
+        refs.run_id = f"run_20260101_{run:03d}"
+        return refs
 
     def _seed_trial_meta(self, repo: Path, refs: "wc.NodeRefs", **fields: object) -> None:
+        """A run record of `refs`'s run, recorded by orchestration `o` (the rows' conductors)
+        under `refs`'s test contract unless `fields` say otherwise."""
         node_dir = repo / refs.run_node_dir()
         node_dir.mkdir(parents=True, exist_ok=True)
+        fields = {"orchestration_id": "o", "ir_ref": refs.ir_ref, **fields}
         (node_dir / "trial_meta.json").write_text(json.dumps(fields), encoding="utf-8")
 
     def test_structural_execute_failure_routes_generate_reuse(self) -> None:
         # B1: a no-verdict execute failure whose trial_meta names a recognized structural
-        # category is repaired WARM (reuse) with the gate's own text as findings, instead of
-        # the blind cold restart the category-less case still gets.
+        # category is repaired WARM (reuse) with the gate's own text as findings; one with no
+        # known category is a host defect and raises
+        # (`test_execute_failure_without_a_known_category_is_a_host_defect`). On a node whose runner is
+        # leaf-authored (an `infrastructure` node); an M3c node's snapshot gap is the IR's
+        # (`test_snapshot_gap_on_host_rendered_runner_reopens_compile`).
         import tempfile
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         for category in sorted(wc.VALIDATE_EXECUTE_FAILURE_ROUTING):
@@ -18672,7 +19815,7 @@ class DeterministicBuildTest(unittest.TestCase):
                 repo = Path(td)
                 c = _TargetedConductor(repo_root=repo, orchestration_id="o",
                                  orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
-                refs = self._refs()
+                refs = self._harness_refs()
                 self._seed_trial_meta(repo, refs, status="fail", failure_category=category,
                                       failure_excerpt="[execute fail]\nmissing a1")
                 d = c.classify_failure(refs, "validate", ex_fail)
@@ -18683,10 +19826,10 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_terminal_execute_categories_fail_closed_without_counting_toward_c2(self) -> None:
         # PLACEMENT, not merely the branch. The terminal check sits ABOVE the C2 counter, so a
-        # repeated machine failure never reaches the threshold that revokes Compile: rebuilding
+        # repeated machine failure never reaches the threshold that revokes TestContract: rebuilding
         # the IR and everything downstream cannot install a front end or re-certify anything.
         # Calling twice is the discriminator — move the branch below the counter and the second
-        # call revokes Compile.
+        # call revokes TestContract.
         import tempfile
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         for category in sorted(wc.VALIDATE_EXECUTE_FAILURE_TERMINAL):
@@ -18702,12 +19845,14 @@ class DeterministicBuildTest(unittest.TestCase):
                     self.assertEqual(d.action, "fail_closed", (category, call))
                     self.assertIsNone(d.target_phase, (category, call))
                     self.assertEqual(d.reason, f"validate_execute_{category}", (category, call))
-                # The counter is untouched, so a LATER ordinary failure still gets its own
-                # Generate-retry-first cycle rather than inheriting a count from the machine
-                # problem.
-                self.assertEqual(
-                    getattr(c, "_validate_execute_fail_count", {}).get(refs.node_key, 0), 0,
-                    category)
+                # Nor does it count: a LATER ordinary failure under the same contract still
+                # gets its own Generate-retry-first cycle rather than inheriting a count from
+                # the machine problem (`_consecutive_execute_failures`).
+                later = self._run_refs(2)
+                self._seed_trial_meta(repo, later, status="fail",
+                                      failure_category="runtime_error")
+                self.assertEqual(c.classify_failure(refs=later, phase="validate",
+                                                    outcomes=ex_fail).action, "retry", category)
 
     def test_terminal_execute_set_matches_the_gate_set_and_is_disjoint_from_the_warm_tables(
             self) -> None:
@@ -18781,7 +19926,7 @@ class DeterministicBuildTest(unittest.TestCase):
         """M3c: `src/<spec_id>_runner.f90` is host-rendered from the IR, and it emits the
         per-case final capture for every declared case. A missing per-case snapshot file
         therefore cannot be fixed by regenerating the leaf's model/checks — attribute it to the
-        IR and reopen Compile rather than burning a Generate attempt that cannot converge."""
+        IR and reopen TestContract rather than burning a Generate attempt that cannot converge."""
         import tempfile
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         with tempfile.TemporaryDirectory() as td:
@@ -18792,7 +19937,7 @@ class DeterministicBuildTest(unittest.TestCase):
                                   failure_category="snapshot_deliverable_gap",
                                   failure_excerpt="[execute fail]\nmissing case_b.json")
             d = c.classify_failure(refs, "validate", ex_fail)
-            self.assertEqual((d.action, d.target_phase), ("reopen", "compile"))
+            self.assertEqual((d.action, d.target_phase), ("reopen", "test_contract"))
             self.assertEqual(d.reason, "validate_execute_snapshot_deliverable_gap_ir")
             # The `_ir` suffix is not a routing-table key, so no findings are threaded into a
             # Generate repair that could not apply them.
@@ -18802,11 +19947,12 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertIsNone(c._read_repair_findings(refs, d.reason, "validate"))
 
     def test_snapshot_gap_compile_reopen_resets_the_c2_counter(self) -> None:
-        """The M3c snapshot-gap Compile reopen must reset the C2 counter exactly like the
-        threshold branch does: it regenerates the IR and everything downstream, so the next
-        execute failure is against fresh artifacts. With a stale count of 1, the next failure —
+        """After the M3c snapshot-gap TestContract reopen the C2 count starts afresh, as after
+        the threshold's: the reopen regenerates the IR and everything downstream, so the next
+        execute failure is under another test contract, whose count the gap's run is not in
+        (`_consecutive_execute_failures`). With a stale count of 1, the next failure —
         typically a leaf-repairable value defect in the regenerated model — would hit
-        the C2 threshold and take the findings-less Compile reopen instead of the warm Generate
+        the C2 threshold and take the findings-less TestContract reopen instead of the warm Generate
         repair the routing table exists to provide."""
         import tempfile
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
@@ -18819,9 +19965,11 @@ class DeterministicBuildTest(unittest.TestCase):
                                   failure_excerpt="[execute fail]\nmissing case_b.json")
             first = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual(first.reason, "validate_execute_snapshot_deliverable_gap_ir")
-            self.assertEqual(c._validate_execute_fail_count[refs.node_key], 0)
 
-            # Compile+Generate rebuilt; now a value defect the leaf CAN fix.
+            # TestContract+Generate rebuilt (another test contract); now a value defect the leaf
+            # CAN fix, in the next run.
+            refs = self._run_refs(2)
+            refs.ir_id = "x_20260101_002"
             self._seed_trial_meta(repo, refs, status="fail",
                                   failure_category="post_execute_violation",
                                   failure_excerpt="[execute fail]\nall-zero basis")
@@ -18870,10 +20018,11 @@ class DeterministicBuildTest(unittest.TestCase):
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            # bare Conductor: no IR on disk -> _conductor_authors_runner is False
+            # an `infrastructure` node key -> _conductor_authors_runner is False (the kind is
+            # the node key's since issue #816 W-2c)
             c = _TargetedConductor(repo_root=repo, orchestration_id="o",
                              orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
-            refs = self._refs()
+            refs = self._harness_refs()
             self._seed_trial_meta(repo, refs, status="fail",
                                   failure_category="snapshot_deliverable_gap",
                                   failure_excerpt="[execute fail]\nmissing case_b.json")
@@ -18881,10 +20030,11 @@ class DeterministicBuildTest(unittest.TestCase):
             self.assertEqual((d.action, d.target_phase, d.repair_strategy),
                              ("retry", "generate", "reuse"))
 
-    def test_structural_execute_failure_keeps_restart_without_category(self) -> None:
-        # A passing / absent / unrecognized-category trial_meta is not understood well enough to
-        # guide a warm repair -> the cold restart stands (and a missing trial_meta is exactly the
-        # runner runtime-error case, which _execute_inproc never writes).
+    def test_execute_failure_without_a_known_category_is_a_host_defect(self) -> None:
+        # `_execute_inproc` records a category on every failure it authors, so a passing /
+        # category-less / unrecognized-category trial_meta beside a failed execute is a host
+        # defect: raised, before the C2 counter, so no Generate attempt and no TestContract
+        # reopen is spent on it.
         import tempfile
         ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
         cases: list[dict] = [
@@ -18899,13 +20049,15 @@ class DeterministicBuildTest(unittest.TestCase):
                                  orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
                 refs = self._refs()
                 self._seed_trial_meta(repo, refs, **fields)
-                d = c.classify_failure(refs, "validate", ex_fail)
-                self.assertEqual((d.action, d.target_phase, d.repair_strategy, d.reason),
-                                 ("retry", "generate", "restart", "validate_execute_fail"), fields)
+                # A prior no-verdict failure: the raise precedes the count's reopen too.
+                self._seed_trial_meta(repo, self._run_refs(0), status="fail",
+                                      failure_category="runtime_error")
+                with self.assertRaisesRegex(RuntimeError, "host defect"):
+                    c.classify_failure(refs, "validate", ex_fail)
 
     def test_structural_execute_reuse_runs_after_c2_threshold(self) -> None:
         # C2 ordering is load-bearing and unchanged: the second CONSECUTIVE no-verdict execute
-        # failure escalates to a Compile reopen even when a reuse-eligible category is present
+        # failure escalates to a TestContract reopen even when a reuse-eligible category is present
         # (a Generate repair already failed to fix it, so the IR is the wrong side).
         import tempfile
         with tempfile.TemporaryDirectory() as td:
@@ -18919,9 +20071,13 @@ class DeterministicBuildTest(unittest.TestCase):
             ex_fail = [wc.SubstepOutcome("ex", "fail", [], 0)]
             first = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual(first.repair_strategy, "reuse")
+            refs = self._run_refs(2)
+            self._seed_trial_meta(repo, refs, status="fail",
+                                  failure_category="post_execute_violation",
+                                  failure_excerpt="missing a1")
             second = c.classify_failure(refs, "validate", ex_fail)
             self.assertEqual((second.action, second.target_phase, second.reason),
-                             ("reopen", "compile", "validate_execute_fail_ir"))
+                             ("reopen", "test_contract", "validate_execute_fail_ir"))
 
     # -- B1 producer side: _execute_inproc's structural-failure classification ---------
     #
@@ -19078,28 +20234,24 @@ class DeterministicBuildTest(unittest.TestCase):
         # The post_execute validator answers dedicated exit codes for the two conditions no leaf
         # can repair by re-authoring source. `_execute_inproc` classifies on those codes, so the
         # gate's TEXT never decides. rc 3 is reachable here (the `problem` model gates raise the
-        # front-end error); rc 5 is not reachable from post_execute today — it is wired so the
-        # day a post_execute gate reports one it fails closed rather than arriving warm. rc 5
-        # (issue #112) is a violation whose subject is a file this repository authors.
-        # rc 6 (issue #307) is reachable here and nowhere earlier: the traced run executed none
-        # of the kernels the node defines. rc 4 (a stale certified IR) left the validator in
-        # issue #643 PR-5 and takes the generic category, as any unlisted code does.
+        # front-end error). rc 6 (issue #307) is reachable here and nowhere earlier: the traced
+        # run executed none of the kernels the node defines. rc 4 (a stale certified IR) left the
+        # validator in issue #643 PR-5, and rc 5 (a host-authored file) in issue #816 W-6; both
+        # take the generic category, as any unlisted code does.
         import tempfile
         from tools.validate_pipeline_semantics import (
             DEVICE_KERNELS_ABSENT_EXIT_CODE,
             SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
-            HOST_AUTHORED_ARTIFACT_EXIT_CODE,
         )
-        with tempfile.TemporaryDirectory() as td:
-            _out, meta = self._b1_execute(
-                Path(td), self._B1_IR_MINIMAL,
-                gate_result=(4, "pipeline semantic validation: FAIL\n- boom"))
-        self.assertEqual(meta["failure_category"], "post_execute_violation")
-        self.assertIn(meta["failure_category"], wc.VALIDATE_EXECUTE_FAILURE_ROUTING)
+        for rc in (4, 5):
+            with tempfile.TemporaryDirectory() as td:
+                _out, meta = self._b1_execute(
+                    Path(td), self._B1_IR_MINIMAL,
+                    gate_result=(rc, "pipeline semantic validation: FAIL\n- boom"))
+            self.assertEqual(meta["failure_category"], "post_execute_violation", rc)
+            self.assertIn(meta["failure_category"], wc.VALIDATE_EXECUTE_FAILURE_ROUTING)
         for rc, expected in ((SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
                               "static_frontend_unavailable"),
-                             (HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                              "host_authored_artifact_violation"),
                              (DEVICE_KERNELS_ABSENT_EXIT_CODE, "device_kernels_absent")):
             with tempfile.TemporaryDirectory() as td:
                 out, meta = self._b1_execute(
@@ -19328,7 +20480,7 @@ class DeterministicBuildTest(unittest.TestCase):
             cause = meta["failure_excerpt"].split("[execute fail: quality_check]")[1]
             self.assertIn(f"the {execute.QUALITY_CHECK_PRESET} re-run", cause)
             self.assertIn(f"the {control_file.CONTROL_FILE_BASENAME} quality-check target", cause)
-            self.assertIn("`<binary> --cases <spec> <case_id>...`", cause)
+            self.assertIn("`<binary> --cases <path> <case_id>...`", cause)
             self.assertIn("docs/backends/build_system/make/CONTROL_FILE.md §2", cause)
 
     def test_execute_inproc_records_snapshot_deliverable_gap(self) -> None:
@@ -19405,8 +20557,9 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_execute_inproc_verdict_fail_authors_a_failure_excerpt(self) -> None:
         # Every structural gate is clean, so execute reaches the deterministic verdict and the
-        # predicate fails. The excerpt is what a dev `--resume` threads into the reopened
-        # Generate, so it must name the failing predicate (test / quantity / op / case / reason).
+        # predicate fails. The excerpt is the notice Generate's turn hands the repair
+        # (`_repair_demand`, issue #816 W-4a), so it names the failing test, case and predicate
+        # (quantity / expr / op) and why it has no value.
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             out, meta = self._b1_execute(Path(td), self._B1_IR_VERDICT_FAIL, gate_result=(0, ""))
@@ -19415,14 +20568,28 @@ class DeterministicBuildTest(unittest.TestCase):
             excerpt = meta["failure_excerpt"]
             self.assertIn(wc._VERDICT_FAIL_MARKER, excerpt)
             self.assertIn("failure_class=structural_violation", excerpt)
-            self.assertIn("test t_alpha", excerpt)
-            self.assertIn("quantity='max_abs_dev'", excerpt)
-            self.assertIn("expr='final.w'", excerpt)
-            self.assertIn("case='c_alpha'", excerpt)
+            self.assertIn("- test t_alpha", excerpt)
+            self.assertIn("  case c_alpha: inputs ", excerpt)
+            self.assertIn("    max_abs_dev: final.w le ", excerpt)
+            self.assertIn("not valued: ", excerpt)
             self.assertIn(excerpt, out["stderr"])
+
             # The B1 routing table keys on failure_category; a verdict failure is NOT one of its
             # categories, and classify_failure's no-verdict branch must never see one here.
             self.assertNotIn("failure_category", meta)
+
+    def test_execute_inproc_records_the_failed_test_notice_whole(self) -> None:
+        """Round 1 (U1): the notice is bounded by its builder per case, so the record keeps it
+        whole: a tail cut of a notice longer than the line cap dropped the tests it named
+        first."""
+        import tempfile
+        from unittest import mock
+        notice = "\n".join([wc._VERDICT_FAIL_MARKER + " head"]
+                           + [f"- test t{i}" for i in range(wc._EXECUTE_EXCERPT_MAX_LINES * 2)])
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(wc, "_failed_test_notice", lambda ir, doc: notice):
+            _out, meta = self._b1_execute(Path(td), self._B1_IR_VERDICT_FAIL, gate_result=(0, ""))
+        self.assertEqual(meta["failure_excerpt"], notice)
 
     def test_a_non_pass_failure_class_fails_execute_and_routes_on_its_branch(self) -> None:
         """Issue #455's premise, executed at the handler: every non-`pass` `failure_class`
@@ -19467,8 +20634,11 @@ class DeterministicBuildTest(unittest.TestCase):
                 _out, meta = self._b1_execute(Path(td), self._B1_IR_CLEAN_VERDICT,
                                               gate_result=(0, ""))
             excerpt = meta["failure_excerpt"]
-            self.assertLessEqual(len(excerpt.splitlines()), wc._EXECUTE_EXCERPT_MAX_LINES)
-            self.assertLess(len(excerpt), wc._EXECUTE_EXCERPT_MAX_CHARS + 200)
+            # Bounded by its builder (round 1 U1): the first failed tests whole, the rest
+            # counted, and each reason cut.
+            self.assertLessEqual(len(excerpt), wc._EXECUTE_EXCERPT_MAX_CHARS)
+            self.assertIn("\n- test t0\n", excerpt)
+            self.assertIn("more failed test(s), not shown", excerpt.splitlines()[-1])
 
     def test_a_predicate_error_verdict_s_report_carries_the_reason(self) -> None:
         # A missing/malformed test or predicate is authored as a structural_violation verdict with
@@ -19480,14 +20650,14 @@ class DeterministicBuildTest(unittest.TestCase):
                                    orchestration_agent_run_id="O", llm_config=_cfg("claude"),
                                    env={})
             doc = _author_verdict(c, self._b1_refs(), {"io_contract": {}})
-            report = wc._verdict_failure_report(doc)
+            report = wc._failed_test_notice({"io_contract": {}}, doc)
             self.assertIn("predicate_error:", report)
             self.assertIn("io_contract.tests missing/empty", report)
 
     def test_execute_inproc_clears_stale_trial_meta(self) -> None:
-        # The runtime-error discriminator ("no trial_meta") must not depend on the external
-        # run-id rotation invariant: a stale trial_meta in the run node dir is cleared up front,
-        # so a runner runtime error cannot be misrouted as a warm structural repair.
+        # The routing record must not depend on the external run-id rotation invariant: a stale
+        # trial_meta in the run node dir is cleared up front, so a runner runtime error records
+        # its own category and notice, never an earlier attempt's.
         import tempfile
         from unittest import mock
         build_runtime = _build_runtime()
@@ -19511,11 +20681,13 @@ class DeterministicBuildTest(unittest.TestCase):
                                    lambda a: {"ok": False, "stderr": "SIGFPE"}):
                 _record_build_site(c.repo_root, refs)
                 c._execute_inproc(refs, "child-1")
-            self.assertFalse((node_dir / "trial_meta.json").exists())
+            trial = json.loads((node_dir / "trial_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(trial["failure_category"], "runtime_error")
+            self.assertNotIn("stale", trial["failure_excerpt"])
 
-    def test_execute_inproc_runtime_error_writes_no_trial_meta(self) -> None:
-        # The on-disk discriminator for the two no-verdict kinds: a runner runtime error returns
-        # before any trial_meta is authored, so classify_failure keeps its cold restart.
+    def test_execute_inproc_runtime_error_records_its_notice(self) -> None:
+        # A runner runtime error records `runtime_error` with the host's notice, which the warm
+        # Generate repair of `VALIDATE_EXECUTE_FAILURE_ROUTING` is told (issue #816 stage D-1).
         import tempfile
         from unittest import mock
         build_runtime = _build_runtime()
@@ -19539,48 +20711,63 @@ class DeterministicBuildTest(unittest.TestCase):
                 _record_build_site(c.repo_root, refs)
                 out = c._execute_inproc(refs, "child-1")
             self.assertEqual(out["returncode"], 0)
-            self.assertFalse((repo / refs.run_node_dir() / "trial_meta.json").exists())
+            trial = json.loads((repo / refs.run_node_dir() / "trial_meta.json").read_text(
+                encoding="utf-8"))
+            self.assertEqual((trial["status"], trial["failure_category"]),
+                             ("fail", "runtime_error"))
+            self.assertTrue(trial["failure_excerpt"].startswith(wc._RUNTIME_ERROR_MARKER))
+            # The run's standard error stays in the operator's log (`_runtime_error_notice`).
+            self.assertNotIn("SIGFPE", trial["failure_excerpt"])
+            self.assertEqual(wc.VALIDATE_EXECUTE_FAILURE_ROUTING["runtime_error"],
+                             ("generate", "reuse"))
 
+    def test_execute_inproc_a_refused_run_directory_is_not_read_for_the_case(self) -> None:
+        """A run whose directory holds an entry the host refuses (`run_dir_entry_refused`) is
+        not read to find the case it ended in: a store's reader opens its files by path and
+        would follow the refused entry. The notice says the case is not known and carries the
+        refusal."""
+        import tempfile
+        from unittest import mock
+        build_runtime = _build_runtime()
+        refusal = (f"{wc.RUN_DIR_ENTRY_REFUSED}: /r/snapshots/final/a.json is neither a regular "
+                   "file nor a directory; a run leaves its outputs as regular files")
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            c = _TargetedConductor(repo_root=repo, orchestration_id="t",
+                             orchestration_agent_run_id="x", llm_config=_cfg("claude"), env={})
+            refs = wc.NodeRefs(target_id=_TARGET_ID,
+                node_key="component/spec_x@0.1.0", spec_path="spec/component/spec_x",
+                ir_id="x_1", pipeline_id="x_1", source_id="src_1", binary_id="bin_1",
+                run_id="run_1", source_binary_id="bin_1")
+            (repo / refs.ir_ref).mkdir(parents=True, exist_ok=True)
+            (repo / refs.ir_ref / "spec.ir.yaml").write_text(
+                "impl_defaults:\n  toolchain:\n    language: fortran\n    build_system: make\n"
+                "  target:\n    class: cpu\n", encoding="utf-8")
+            (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
+            real_store, reads = wc.capture_store.store, []
 
-class GateRoutingTerminalCategoryTests(unittest.TestCase):
-    """The gate's host-attribution verdict, pinned in the code that answers it.
+            class _Store:
+                """The real store, recording every read of a case it is asked for."""
 
-    This class was `GateRoutingIsStatedToTheLeafTests` and coupled that verdict to the SENTENCE
-    a leaf reads. Issue #112 changed what a `Generate.gate` finding does to a run, the same
-    sentence was stated in five places, and three were left false across two review rounds —
-    the threshold at which discipline has already lost. The audience decided which site was
-    checked: `skills/workflow-generate-generate/SKILL.md`, because it was delivered INTO the
-    leaf's launch prompt while none of the documents reached a leaf at all.
+                def __init__(self, fmt: str) -> None:
+                    self._module = real_store(fmt)
 
-    Z4 (issue #171) deleted that SKILL with the agentic leaf, and the coupling has no target.
-    The honest accounting, because "the rule now reaches nobody" is the defect this repository
-    names (`spec2science-enforcement-change` surface 12) and has to be ruled out rather than assumed:
+                def __getattr__(self, name: str):
+                    if name in ("case_ids", "has_record", "read_record"):
+                        reads.append(name)
+                    return getattr(self._module, name)
 
-      * the statement was ALREADY dead for production. Every in-tree node's `generate.generate`
-        has run pure since issue #169, and a pure leaf reads no SKILL — so no live leaf had
-        received this sentence for some time before Z4;
-      * and it is not needed by the leaf that replaced it. The rule says what the gate's verdict
-        DOES: a leaf-attributed finding comes back as a repair turn, a host-attributed one
-        terminalizes. A pure leaf does not run the gate and cannot act on either branch — when
-        the first happens it is re-launched with the findings inlined, and when the second
-        happens it is not re-launched at all. There is no decision the sentence informs.
-
-    What remains is the CODE half, which was always the authority ("the rule is defined in the
-    CODE; this file is checked against it, never the reverse"), and it is what this class keeps.
-    The host-side verdict it pinned was the lint attribution's `host_rendered_lint_findings`
-    until issue #769 deleted static lint from the gate; the surviving host-attribution verdict
-    is the static checker's `host_authored_artifact_violation`.
-    """
-
-    #: The gate's host-side verdict (the static checker's, since issue #769).
-    _HOST_CATEGORY = "host_authored_artifact_violation"
-
-    def test_the_category_this_row_couples_on_is_the_one_the_code_answers(self) -> None:
-        """The rule is defined in the CODE; this file is checked against it, never the reverse."""
-        self.assertIn(self._HOST_CATEGORY, wc.GATE_FAILURE_TERMINAL)
-        self.assertNotIn(self._HOST_CATEGORY, wc.GATE_FAILURE_ROUTING)
-        self.assertEqual(
-            "fail_closed", wc.classify_gate_failure([self._HOST_CATEGORY]).action)
+            with mock.patch.object(build_runtime, "tool_run_program",
+                                   lambda a: {"ok": False, "return_code": 0, "error": refusal}), \
+                    mock.patch.object(wc.capture_store, "store", _Store):
+                _record_build_site(c.repo_root, refs)
+                c._execute_inproc(refs, "child-1")
+            trial = json.loads((repo / refs.run_node_dir() / "trial_meta.json").read_text(
+                encoding="utf-8"))
+            self.assertEqual(trial["failure_excerpt"].splitlines()[1:], [
+                "  the case it ended in is not known: the host did not read the run's directory",
+                f"  {refusal}"])
+            self.assertEqual(reads, [])
 
 
 class ConductorLibraryImportTest(unittest.TestCase):
@@ -19741,12 +20928,17 @@ class DeterministicSyntaxTest(unittest.TestCase):
                 'dependency:\n  node_key: "component/spec_x@0.1.0"\n'
                 '  direct_deps:\n    - node_key: "component/depz@0.1.0"\n',
                 encoding="utf-8")
-            (repo / refs.ir_ref / "dependency_graph.json").write_text(json.dumps({
-                "node_key": refs.node_key,
-                "all_nodes": [{"node_key": "component/depz@0.1.0", "topo_level": 0},
-                              {"node_key": refs.node_key, "topo_level": 1}],
-                "transitive_deps": [], "generated_by": "conductor",
-            }) + "\n", encoding="utf-8")
+            # The graph beside the IR and in the Compile output, which the conductor's closure
+            # reads (issue #816 W-2c).
+            refs.interface_id = FIXTURE_INTERFACE_ID
+            for ref in (refs.ir_ref, refs.interface_ref):
+                (repo / ref).mkdir(parents=True, exist_ok=True)
+                (repo / ref / "dependency_graph.json").write_text(json.dumps({
+                    "node_key": refs.node_key,
+                    "all_nodes": [{"node_key": "component/depz@0.1.0", "topo_level": 0},
+                                  {"node_key": refs.node_key, "topo_level": 1}],
+                    "transitive_deps": [], "generated_by": "conductor",
+                }) + "\n", encoding="utf-8")
             certify_node(repo, "orch_dep", "component/depz@0.1.0", through="build",
                          ir_id="depz_20260101_001", pipeline_id="depz_20260101_001",
                          model_text="module depz_model\nend module depz_model\n")
@@ -19842,6 +21034,37 @@ class DeterministicSyntaxTest(unittest.TestCase):
         src.mkdir(parents=True, exist_ok=True)
         for name in ("adv1d_model.f90", "adv1d_helper.f90", "adv1d_runner.f90"):
             (src / name).write_text(f"! {name}\n", encoding="utf-8")
+
+    def test_the_syntax_stage_renders_no_driver(self) -> None:
+        """Issue #816 W-2c: the gate checks the source alone. W-2b staged the driver the host
+        would build beside it; the default-shape generator is shown no driver, so the gate
+        renders none, and a file the source carries is checked as the source holds it."""
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            refs = self._m3c_refs()
+            self._seed_m3c(repo, refs)
+            c = self._conductor(repo)
+            c._stage_dependency_sources = lambda r, d, **kw: []  # type: ignore[assignment]
+            c._dependency_closure_nodes = lambda r: []  # type: ignore[assignment]
+            seen: list[str] = []
+
+            def fake(args):
+                path = Path(args["project_dir"]) / "adv1d_runner.f90"
+                if path.exists():
+                    seen.append(path.read_text())
+                return {"ok": True, "return_code": 0, "command_id": "sid",
+                        "compiler": args["compiler"], "compiler_version": "GNU Fortran 13",
+                        "skipped": False}
+
+            with self._patch_syntax(fake), mock.patch(
+                    "tools.host_render.node_runner_text", return_value="! the host's\n") as render:
+                out = c._gate_syntax_check(refs, "child-1")
+            self.assertEqual(out["status"], "pass")
+            render.assert_not_called()
+            self.assertTrue(seen)
+            self.assertEqual(set(seen), {"! adv1d_runner.f90\n"})
 
     def _failing_whole_stage_syntax(self):
         """A compiler stand-in: the main stage fails at a runner line, and the canary and the
@@ -20948,93 +22171,31 @@ class DeterministicStaticTest(unittest.TestCase):
                              payload)
 
     def test_gate_static_check_routes_a_retired_exit_code_as_an_ordinary_violation(self) -> None:
-        # Exit code 4 (a stale certified IR) left the validator in issue #643 PR-5, and with it
-        # this function's arm: a 4 is now an unlisted non-zero code, which takes the generic
-        # category and its warm route, as any other code without an arm does.
+        # Exit code 4 (a stale certified IR) left the validator in issue #643 PR-5, and 5 (a
+        # host-authored file) in issue #816 W-6, and with each this function's arm: either is now
+        # an unlisted non-zero code, which takes the generic category and its warm route, as any
+        # other code without an arm does.
         import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
+        for rc in (4, 5):
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                refs = self._refs()
+                self._seed(repo, refs)
+                c = self._conductor(repo)
 
-            def run(cmd, **kwargs):
-                script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_pipeline_semantics.py"):
-                    return wc.subprocess.CompletedProcess(
-                        cmd, 4, "pipeline semantic validation: FAIL\n- x_model.f90: boom", "")
-                raise AssertionError(f"unexpected subprocess: {cmd}")
+                def run(cmd, _rc=rc, **kwargs):
+                    script = next((x for x in cmd if x.endswith(".py")), "")
+                    if script.endswith("validate_pipeline_semantics.py"):
+                        return wc.subprocess.CompletedProcess(
+                            cmd, _rc, "pipeline semantic validation: FAIL\n- x_model.f90: boom",
+                            "")
+                    raise AssertionError(f"unexpected subprocess: {cmd}")
 
-            with self._patch_run(run):
-                out = c._gate_static_check(refs, "child-1")
-        self.assertEqual(out["status"], "fail")
-        self.assertEqual(out["failure_category"], "post_generate_violation")
-        self.assertEqual("retry", wc.classify_gate_failure([out["failure_category"]]).action)
-
-    def test_gate_static_check_maps_the_host_authored_exit_code_to_a_terminal_category(
-            self) -> None:
-        """A post_generate violation about a file this repository authors is TERMINAL (#112).
-
-        The channel is the validator's exit code, imported from the module that sets it — never
-        the literal 5, and never the output text (the marker below is in the text on purpose, so
-        a mapping that regressed to scanning would still pass this row; the forgery rows are what
-        catch that)."""
-        import tempfile
-        from tools.validate_pipeline_semantics import (
-            HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-            HOST_AUTHORED_ARTIFACT_MARKER,
-        )
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-
-            def run(cmd, **kwargs):
-                script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_pipeline_semantics.py"):
-                    return wc.subprocess.CompletedProcess(
-                        cmd, HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                        "pipeline semantic validation: FAIL\n"
-                        f"- x_runner.f90: forbidden runner output write detected — "
-                        f"{HOST_AUTHORED_ARTIFACT_MARKER} this file is authored by THIS "
-                        "REPOSITORY", "")
-                raise AssertionError(f"unexpected subprocess: {cmd}")
-
-            with self._patch_run(run):
-                out = c._gate_static_check(refs, "child-1")
-        self.assertEqual(out["status"], "fail")
-        self.assertEqual(out["failure_category"], "host_authored_artifact_violation")
-        self.assertEqual("fail_closed",
-                         wc.classify_gate_failure([out["failure_category"]]).action)
-
-    def test_no_gate_output_text_can_forge_the_host_authored_classification(self) -> None:
-        """The marker in a LEAF-CHOSEN path must not terminalize an ordinary content failure.
-
-        The twin of the front-end marker's forgery row above, and the reason is identical: a
-        violation interpolates a path the leaf wrote, so a model source named after the marker would let a
-        leaf convert its own warm-repairable finding into a dead run. rc 1 is the whole answer."""
-        import tempfile
-        from tools.validate_pipeline_semantics import HOST_AUTHORED_ARTIFACT_MARKER
-        with tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            refs = self._refs()
-            self._seed(repo, refs)
-            c = self._conductor(repo)
-            forged = ("pipeline semantic validation: FAIL\n"
-                      f"- src/{HOST_AUTHORED_ARTIFACT_MARKER}_model.f90: literal metric value\n")
-            def run(cmd, **kwargs):
-                script = next((x for x in cmd if x.endswith(".py")), "")
-                if script.endswith("validate_pipeline_semantics.py"):
-                    # rc 1: an ORDINARY violation run. The marker is in the text and decides
-                    # nothing.
-                    return wc.subprocess.CompletedProcess(cmd, 1, forged, "")
-                raise AssertionError(f"unexpected subprocess: {cmd}")
-
-            with self._patch_run(run):
-                out = c._gate_static_check(refs, "child-1")
-        self.assertEqual(out["failure_category"], "post_generate_violation")
-        self.assertEqual("retry", wc.classify_gate_failure([out["failure_category"]]).action)
+                with self._patch_run(run):
+                    out = c._gate_static_check(refs, "child-1")
+            self.assertEqual(out["status"], "fail", rc)
+            self.assertEqual(out["failure_category"], "post_generate_violation", rc)
+            self.assertEqual("retry", wc.classify_gate_failure([out["failure_category"]]).action)
 
 class DeterministicGateTest(unittest.TestCase):
     """generate.gate unions the syntax / static checkers into ONE gate_meta.json
@@ -21362,12 +22523,12 @@ class DeterministicGateTest(unittest.TestCase):
 
 
 class DeterministicCompileStaticTest(unittest.TestCase):
-    """compile.static runs in-process (no leaf): the conductor runs
-    validate_pipeline_semantics --stage compile and authors compile_static_meta.json under the
-    IR dir; a violation is a content failure routed to compile.generate (warm resume).
+    """test_contract.static runs in-process (no leaf): the conductor runs
+    validate_pipeline_semantics --stage test_contract and authors test_contract_static_meta.json under the
+    IR dir; a violation is a content failure routed to test_contract.generate (warm resume).
 
     ONE gate, and the COUNT is pinned by `_fake_run`'s recorded call sequence (issue #180
-    removed a well-formedness gate, on the grounds that `--stage compile` reports those shapes
+    removed a well-formedness gate, on the grounds that `--stage test_contract` reports those shapes
     itself; issue #746 removed the whole-workspace scan that ran first). Its trailing
     `raise AssertionError` is a weaker, separate guard: it catches an unrecognized script only,
     so it would not see a duplicate call."""
@@ -21407,9 +22568,9 @@ class DeterministicCompileStaticTest(unittest.TestCase):
         return run
 
     def _meta(self, repo: Path, refs: wc.NodeRefs) -> dict:
-        return json.loads((repo / refs.ir_ref / "compile_static_meta.json").read_text())
+        return json.loads((repo / refs.ir_ref / "test_contract_static_meta.json").read_text())
 
-    def test_compile_static_inproc_pass_writes_meta(self) -> None:
+    def test_test_contract_static_inproc_pass_writes_meta(self) -> None:
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
@@ -21418,7 +22579,7 @@ class DeterministicCompileStaticTest(unittest.TestCase):
             c = self._conductor(repo)
             seen: list[str] = []
             with self._patch_run(self._fake_run(0, seen)):
-                out = c._compile_static_inproc(refs, "child-1")
+                out = c._test_contract_static_inproc(refs, "child-1")
             # ONE gate, run once (issues #180 and #746 removed the other two); a re-added or
             # duplicated gate is red here.
             self.assertEqual(seen, ["validate_pipeline_semantics.py"])
@@ -21426,11 +22587,11 @@ class DeterministicCompileStaticTest(unittest.TestCase):
             meta = self._meta(repo, refs)
             self.assertEqual(meta["status"], "pass")
             self.assertIsNone(meta["failure_category"])
-            # The case files are Validate.execute's (issue #589 D2): Compile.static evaluates
+            # The case files are Validate.execute's (issue #589 D2): TestContract.static evaluates
             # every case and writes none.
             self.assertFalse((repo / refs.ir_ref / "case_inputs").exists())
 
-    def test_compile_static_inproc_compile_stage_violation_is_content_fail(self) -> None:
+    def test_test_contract_static_inproc_test_contract_stage_violation_is_content_fail(self) -> None:
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
@@ -21438,14 +22599,14 @@ class DeterministicCompileStaticTest(unittest.TestCase):
             self._seed(repo, refs)
             c = self._conductor(repo)
             with self._patch_run(self._fake_run(1)):
-                out = c._compile_static_inproc(refs, "child-1")
+                out = c._test_contract_static_inproc(refs, "child-1")
             self.assertEqual(out["returncode"], 0)  # content fail, not transport
             meta = self._meta(repo, refs)
             self.assertEqual(meta["status"], "fail")
-            self.assertEqual(meta["failure_category"], "compile_static_violation")
+            self.assertEqual(meta["failure_category"], "test_contract_static_violation")
             self.assertIn("cmp-out", meta["failure_excerpt"])
 
-    def test_compile_static_inproc_exception_is_transport_fail(self) -> None:
+    def test_test_contract_static_inproc_exception_is_transport_fail(self) -> None:
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
@@ -21456,43 +22617,43 @@ class DeterministicCompileStaticTest(unittest.TestCase):
             def boom(cmd, **kwargs):
                 raise OSError("python3 not found")
 
-            request = {"step": "compile", "substep": "static"}
+            request = {"step": "test_contract", "substep": "static"}
             with self._patch_run(boom):
-                proc = c._run_deterministic_substep(refs, "compile", "static", "child-1", request)
+                proc = c._run_deterministic_substep(refs, "test_contract", "static", "child-1", request)
             self.assertNotEqual(proc.returncode, 0)
 
-    def test_determine_substep_status_compile_static_branch(self) -> None:
+    def test_determine_substep_status_test_contract_static_branch(self) -> None:
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             refs = self._refs()
             self._seed(repo, refs)
             c = self._conductor(repo)
-            meta_path = repo / refs.ir_ref / "compile_static_meta.json"
-            paths = [refs.ir_ref + "/compile_static_meta.json"]
+            meta_path = repo / refs.ir_ref / "test_contract_static_meta.json"
+            paths = [refs.ir_ref + "/test_contract_static_meta.json"]
             meta_path.write_text(json.dumps({"status": "pass"}), encoding="utf-8")
             self.assertEqual(
-                c.determine_substep_status(refs, "compile", "static", paths)[0], "pass")
+                c.determine_substep_status(refs, "test_contract", "static", paths)[0], "pass")
             meta_path.write_text(json.dumps({"status": "fail"}), encoding="utf-8")
             self.assertEqual(
-                c.determine_substep_status(refs, "compile", "static", paths)[0], "fail")
+                c.determine_substep_status(refs, "test_contract", "static", paths)[0], "fail")
 
-    def test_classify_failure_routes_compile_static_violation_to_compile_reuse(self) -> None:
+    def test_classify_failure_routes_test_contract_static_violation_to_compile_reuse(self) -> None:
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             refs = self._refs()
             self._seed(repo, refs)
-            (repo / refs.ir_ref / "compile_static_meta.json").write_text(
-                json.dumps({"failure_category": "compile_static_violation"}), encoding="utf-8")
+            (repo / refs.ir_ref / "test_contract_static_meta.json").write_text(
+                json.dumps({"failure_category": "test_contract_static_violation"}), encoding="utf-8")
             c = self._conductor(repo)
-            # outcomes models compile.generate(pass), compile.static(fail) — static is index 1.
+            # outcomes models test_contract.generate(pass), test_contract.static(fail) — static is index 1.
             outcomes = [wc.SubstepOutcome("g", "pass", [], 0),
                         wc.SubstepOutcome("s", "fail", [], 0)]
-            d = c.classify_failure(refs, "compile", outcomes)
+            d = c.classify_failure(refs, "test_contract", outcomes)
             self.assertEqual((d.action, d.target_phase, d.repair_strategy),
-                             ("retry", "compile", "reuse"))
-            self.assertTrue(d.reason.startswith("compile_static_"))
+                             ("retry", "test_contract", "reuse"))
+            self.assertTrue(d.reason.startswith("test_contract_static_"))
 
 class PostJudgeClassifierTest(unittest.TestCase):
     """G4: post_judge severity classification of free-text `--stage pre_judge` violations."""
@@ -22116,7 +23277,6 @@ class G3JudgeGateSubstepTest(unittest.TestCase):
         from tools.validate_pipeline_semantics import (
             DEVICE_KERNELS_ABSENT_EXIT_CODE,
             SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
-            HOST_AUTHORED_ARTIFACT_EXIT_CODE,
         )
         unknown_bullet = ("pipeline semantic validation: FAIL\n"
                           "- workspace/runs/n/perf.json: review_method must be "
@@ -22125,8 +23285,6 @@ class G3JudgeGateSubstepTest(unittest.TestCase):
             ["workspace/runs/n/perf.json: review_method must be llm_semantic_review"]), "unknown")
         for rc, expected in ((SOURCE_FRONTEND_UNAVAILABLE_EXIT_CODE,
                               "static_frontend_unavailable"),
-                             (HOST_AUTHORED_ARTIFACT_EXIT_CODE,
-                              "host_authored_artifact_violation"),
                              (DEVICE_KERNELS_ABSENT_EXIT_CODE, "device_kernels_absent")):
             with tempfile.TemporaryDirectory() as td:
                 repo, refs = Path(td), self._refs()
@@ -23051,6 +24209,7 @@ class VerifyMetaSchemaGateTests(unittest.TestCase):
             ir_id="x_20260101_001", pipeline_id="x_20260101_001",
             source_id="src_20260101_001", binary_id="bin_20260101_001",
             run_id="run_20260101_001", source_binary_id="bin_20260101_001",
+            review_ref="workspace/pipelines/x/review/rev_20260101_001",
         )
 
     def _repair_requests(self, c: _FakeConductor) -> list[dict]:
@@ -23065,9 +24224,9 @@ class VerifyMetaSchemaGateTests(unittest.TestCase):
         ]
 
     def _meta_path(self, repo: Path, refs: wc.NodeRefs, phase: str) -> Path:
-        if phase == "compile":
+        if phase == "test_contract":
             return repo / refs.ir_ref / "ir_meta.json"
-        return repo / refs.source_dir() / "source_meta.json"
+        return repo / refs.review_ref / "review_meta.json"
 
     def _write_meta(self, repo: Path, refs: wc.NodeRefs, phase: str, meta: dict) -> Path:
         path = self._meta_path(repo, refs, phase)
@@ -23138,12 +24297,12 @@ class VerifyMetaSchemaGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo, refs = Path(td), self._refs()
             bad = _conformant_stage_meta("fail", last_fail_reason=_INCIDENT_DICT_REASON)
-            self._write_meta(repo, refs, "generate", bad)
-            c = self._conductor(repo, refs, "generate", bad)
+            self._write_meta(repo, refs, "source_review", bad)
+            c = self._conductor(repo, refs, "source_review", bad)
             # The verify leaf exits nonzero (transport), leaving a contract-violating meta on
             # disk — the exact state in which the two branches disagree.
             c.verify_leaf_returncode = 1
-            oc = c.run_phase(refs, "generate")
+            oc = c.run_phase(refs, "source_review")
 
             self.assertEqual(oc.status, "fail")
             self.assertEqual(oc.decision.action, "fail_closed")
@@ -23159,11 +24318,11 @@ class VerifyMetaSchemaGateTests(unittest.TestCase):
         # never hand a dict downstream.
         with tempfile.TemporaryDirectory() as td:
             repo, refs = Path(td), self._refs()
-            self._write_meta(repo, refs, "generate", _conformant_stage_meta(
+            self._write_meta(repo, refs, "source_review", _conformant_stage_meta(
                 "fail", last_fail_reason=_INCIDENT_DICT_REASON))
             c = _TargetedConductor(repo_root=repo, orchestration_id="o",
                              orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={})
-            self.assertIsNone(c._read_repair_findings(refs, "verify_minor", "generate"))
+            self.assertIsNone(c._read_repair_findings(refs, "verify_minor", "source_review"))
 
 
 class LeafEntryThreadingTests(unittest.TestCase):
@@ -23220,13 +24379,13 @@ class LeafEntryThreadingTests(unittest.TestCase):
         a change to what they declare cannot pass as a change to how a flag is built. Both
         DECLARE a model and an effort, so both reach the CLI."""
         c = self._configured("claude")
-        self.assertEqual(c.leaf_command(c.entry_for("generate", "verify"),
-                                        **_leaf_kind("generate", "verify")),
+        self.assertEqual(c.leaf_command(c.entry_for("source_review", "verify"),
+                                        **_leaf_kind("source_review", "verify")),
                          ["claude", "--model", "opus", "--effort", "medium",
-                          *_leaf_tail("generate", "verify")])
+                          *_leaf_tail("source_review", "verify")])
         k = self._configured("codex")
-        verify = k.leaf_command(k.entry_for("generate", "verify"), session_id="arid-1",
-                               **_leaf_kind("generate", "verify"))
+        verify = k.leaf_command(k.entry_for("source_review", "verify"), session_id="arid-1",
+                               **_leaf_kind("source_review", "verify"))
         self.assertEqual(verify[:4], ["codex", "exec", "--model", "gpt-6.1-sol"])
         self.assertIn('model_reasoning_effort="medium"', verify)
         self.assertEqual(verify[-2:], ["--json", "-"])
@@ -23239,9 +24398,9 @@ class LeafEntryThreadingTests(unittest.TestCase):
             repo_root=_SHARED_REPO_ROOT, orchestration_id="o", orchestration_agent_run_id="O",
             env={}, llm_config=self._config_text(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"
-                "phases:\n  compile:\n    substeps:\n      verify:\n        model: haiku\n"))
-        verify = c.leaf_command(c.entry_for("compile", "verify"), **_leaf_kind("compile", "verify"))
-        self.assertEqual(verify, ["claude", "--model", "haiku", *_leaf_tail("compile", "verify")])
+                "phases:\n  test_contract:\n    substeps:\n      verify:\n        model: haiku\n"))
+        verify = c.leaf_command(c.entry_for("test_contract", "verify"), **_leaf_kind("test_contract", "verify"))
+        self.assertEqual(verify, ["claude", "--model", "haiku", *_leaf_tail("test_contract", "verify")])
         # ...and only that leaf.
         self.assertEqual(c.leaf_command(c.entry_for("generate", "generate"),
                                         **_leaf_kind("generate", "generate")),
@@ -23264,14 +24423,14 @@ class LeafEntryThreadingTests(unittest.TestCase):
             repo_root=_SHARED_REPO_ROOT, orchestration_id="o", orchestration_agent_run_id="O",
             env={}, llm_config=self._config_text(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  effort: xhigh\n"
-                "phases:\n  generate:\n    substeps:\n      verify:\n"
+                "phases:\n  source_review:\n    substeps:\n      verify:\n"
                 "        provider: codex_cli\n        model: gpt-6.1-sol\n"
                 "        effort: ultra\n"))
-        self.assertEqual(c.leaf_command(c.entry_for("compile", "verify"),
-                                        **_leaf_kind("compile", "verify")),
-                         ["claude", "--effort", "xhigh", *_leaf_tail("compile", "verify")])
-        verify = c.leaf_command(c.entry_for("generate", "verify"), session_id="arid-1",
-                               **_leaf_kind("generate", "verify"))
+        self.assertEqual(c.leaf_command(c.entry_for("test_contract", "verify"),
+                                        **_leaf_kind("test_contract", "verify")),
+                         ["claude", "--effort", "xhigh", *_leaf_tail("test_contract", "verify")])
+        verify = c.leaf_command(c.entry_for("source_review", "verify"), session_id="arid-1",
+                               **_leaf_kind("source_review", "verify"))
         self.assertIn('model_reasoning_effort="ultra"', verify)
         # `--config`, the spelling `CODEX_EXEC_RESUME_REQUIRED_FLAGS` certifies by name.
         self.assertIn("--config", verify)
@@ -23299,9 +24458,9 @@ class LeafEntryThreadingTests(unittest.TestCase):
         c = wc.Conductor(
             repo_root=_SHARED_REPO_ROOT, orchestration_id="o", orchestration_agent_run_id="O",
             env={}, llm_config=self._config_text("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"))
-        self.assertEqual(c.leaf_command(c.entry_for("compile", "verify"),
-                                        **_leaf_kind("compile", "verify")),
-                         ["claude", *_leaf_tail("compile", "verify")])
+        self.assertEqual(c.leaf_command(c.entry_for("test_contract", "verify"),
+                                        **_leaf_kind("test_contract", "verify")),
+                         ["claude", *_leaf_tail("test_contract", "verify")])
 
     def test_an_undeclared_model_is_still_left_unpinned(self) -> None:
         """The repo's long-standing rule: a model the FILE did not declare — one applied as a
@@ -23313,11 +24472,11 @@ class LeafEntryThreadingTests(unittest.TestCase):
             repo_root=_SHARED_REPO_ROOT, orchestration_id="o", orchestration_agent_run_id="O",
             env={}, llm_config=lc.apply_defaults_overrides(
                 self._config_text("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"), model="opus"))
-        entry = c.entry_for("generate", "verify")
+        entry = c.entry_for("source_review", "verify")
         self.assertEqual(entry.model, "opus")
         self.assertFalse(entry.model_declared)
-        self.assertEqual(c.leaf_command(entry, **_leaf_kind("generate", "verify")),
-                         ["claude", *_leaf_tail("generate", "verify")])
+        self.assertEqual(c.leaf_command(entry, **_leaf_kind("source_review", "verify")),
+                         ["claude", *_leaf_tail("source_review", "verify")])
 
     # --- capability predicates replace the backend tests --------------------------------
 
@@ -23421,7 +24580,7 @@ class LeafEntryThreadingTests(unittest.TestCase):
             return usage_reset.ResetReading(None, None, "probe_failed", "stub")
         with mock.patch.object(usage_reset, "read_reset_instant", _record):
             c._read_usage_reset(c.entry_for("generate", "generate"), "ar-dead-1")
-            c._read_usage_reset(c.entry_for("compile", "verify"), "ar-dead-2")
+            c._read_usage_reset(c.entry_for("test_contract", "verify"), "ar-dead-2")
         declared, overridden = seen
         self.assertEqual(declared["provider"], "claude_cli")
         self.assertEqual(declared["command_base"], ["/opt/wrap/claude", "--sandbox"])
@@ -23488,16 +24647,16 @@ class LeafEntryThreadingTests(unittest.TestCase):
             c2._child_env("arid", c2.entry_for("generate", "generate"))
             ["CLAUDE_CODE_MAX_OUTPUT_TOKENS"], "4096")
         self.assertEqual(
-            c2._child_env("arid", c2.entry_for("compile", "verify"))
+            c2._child_env("arid", c2.entry_for("test_contract", "verify"))
             ["CLAUDE_CODE_MAX_OUTPUT_TOKENS"], str(wc.LEAF_MAX_OUTPUT_TOKENS))
 
     def test_a_mixed_config_records_per_launch_backend_tokens(self) -> None:
         c = self._config_text(
             "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n"
-            "phases:\n  compile:\n    substeps:\n      verify:\n"
+            "phases:\n  test_contract:\n    substeps:\n      verify:\n"
             "        provider: codex_cli\n        model: gpt-6.1-sol\n")
         self.assertEqual(c.entry_for("generate", "generate").backend_token, "claude")
-        self.assertEqual(c.entry_for("compile", "verify").backend_token, "codex")
+        self.assertEqual(c.entry_for("test_contract", "verify").backend_token, "codex")
 
 
     def test_no_run_wide_backend_identity_is_readable_off_a_conductor(self) -> None:
@@ -23520,15 +24679,15 @@ class LeafEntryThreadingTests(unittest.TestCase):
             orchestration_agent_run_id="O",
             env={}, llm_config=self._config_text(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n"
-                "phases:\n  compile:\n    substeps:\n      verify:\n"
+                "phases:\n  test_contract:\n    substeps:\n      verify:\n"
                 "        provider: codex_cli\n        model: gpt-6.1-sol\n"))
         c.runtime = lambda argv, *, input=None: (                                  # type: ignore[assignment]
             recorded.append(json.loads(argv[argv.index("--response-json") + 1])) or {})
         c.record_launch("arid-1", {"step": "generate", "substep": "generate"},
                         c.entry_for("generate", "generate"),
                         mcp_config_json=_leaf_kind("generate", "generate")["mcp_config_json"], netns_socket_dir=netns_socket_dir())
-        c.record_launch("arid-2", {"step": "compile", "substep": "verify"},
-                        c.entry_for("compile", "verify"), netns_socket_dir=netns_socket_dir())
+        c.record_launch("arid-2", {"step": "test_contract", "substep": "verify"},
+                        c.entry_for("test_contract", "verify"), netns_socket_dir=netns_socket_dir())
         self.assertEqual([r["backend"] for r in recorded], ["claude", "codex"])
 
     def test_record_launch_names_the_executable_this_leaf_is_launched_through(self) -> None:
@@ -23543,11 +24702,11 @@ class LeafEntryThreadingTests(unittest.TestCase):
             env={}, llm_config=self._config_text(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n"
                 "  command: /opt/wrap/claude --sandbox\n"
-                "phases:\n  compile:\n    substeps:\n      verify:\n"
+                "phases:\n  test_contract:\n    substeps:\n      verify:\n"
                 "        command: /opt/other/claude\n"))
         c.runtime = lambda argv, *, input=None: (                                  # type: ignore[assignment]
             recorded.append(json.loads(argv[argv.index("--response-json") + 1])) or {})
-        for phase, substep in (("generate", "generate"), ("compile", "verify")):
+        for phase, substep in (("generate", "generate"), ("test_contract", "verify")):
             entry = c.entry_for(phase, substep)
             kind = _leaf_kind(phase, substep)
             c.record_launch(f"arid-{substep}", {"step": phase, "substep": substep}, entry,
@@ -23591,7 +24750,7 @@ class LeafEntryThreadingTests(unittest.TestCase):
             repo_root=repo, orchestration_id="o", orchestration_agent_run_id="O",
             env={}, llm_config=self._config_text(
                 "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n  model: opus\n"
-                "phases:\n  compile:\n    substeps:\n      verify:\n"
+                "phases:\n  test_contract:\n    substeps:\n      verify:\n"
                 "        provider: codex_cli\n        model: gpt-6.1-sol\n"))
         claude = self._record_launch_response(
             c, "arid-1", {"step": "generate", "substep": "generate"},
@@ -23606,8 +24765,8 @@ class LeafEntryThreadingTests(unittest.TestCase):
 
         # A codex leaf launches through a different argv, which names no `--tools` at all.
         codex = self._record_launch_response(
-            c, "arid-2", {"step": "compile", "substep": "verify"},
-            c.entry_for("compile", "verify"))
+            c, "arid-2", {"step": "test_contract", "substep": "verify"},
+            c.entry_for("test_contract", "verify"))
         self.assertNotIn("claude_tools", codex)
 
     def test_a_command_prefix_carrying_a_tools_flag_is_recorded_as_the_cli_reads_it(self) -> None:
@@ -23684,7 +24843,8 @@ class LeafEntryThreadingTests(unittest.TestCase):
                  if c._is_deterministic_substep(phase, substep)]
         self.assertEqual(
             cases,
-            [("build", None), ("compile", "static"), ("generate", "gate"),
+            [("build", None), ("compile", None), ("generate", "gate"),
+             ("test_contract", "static"),
              ("validate", "execute"), ("validate", "private_verify"),
              ("validate", "post_judge")],
             "the deterministic set changed; this test now covers a different set")
@@ -23732,7 +24892,7 @@ class LeafEntryThreadingTests(unittest.TestCase):
                          orchestration_agent_run_id="O", env={},
                          llm_config=self._config_text(
                              "defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"))
-        for phase in ("build", "compile", "generate", "validate"):
+        for phase in ("build", "test_contract", "generate", "validate"):
             with self.subTest(phase=phase):
                 response = self._record_launch_response(
                     c, f"arid-{phase}", {"step": phase, "substep": "diagnose"},
@@ -24162,7 +25322,7 @@ class LeafUsageRecordingTests(unittest.TestCase):
         durable row carries — in-boundary, and readable by `tools/audit_orchestration.py`."""
         c = self._conductor(wc.ProcResult(0, "done", "", usage=dict(self._CAPTURED_USAGE),
                                           model="claude-opus-5[1m]"))
-        c.run_substep(self._refs(), "compile", "verify")
+        c.run_substep(self._refs(), "test_contract", "verify")
         row = self._row(c)
         self.assertEqual(row["usage"], self._CAPTURED_USAGE)
         self.assertEqual(row["agent_model"], "claude-opus-5[1m]")
@@ -24172,7 +25332,7 @@ class LeafUsageRecordingTests(unittest.TestCase):
         were spent and are unrecorded — an honest `unavailable`, separable from a live leaf whose
         envelope was malformed by naming the exit."""
         c = self._conductor(wc.ProcResult(-9, "", "boom", timed_out=True))
-        c.run_substep(self._refs(), "compile", "verify")
+        c.run_substep(self._refs(), "test_contract", "verify")
         usage = self._row(c)["usage"]
         self.assertEqual(usage["status"], "unavailable")
         self.assertIn("provider reported no usage", usage["reason"])
@@ -24196,7 +25356,7 @@ class LeafUsageRecordingTests(unittest.TestCase):
         c = self._conductor(
             wc.ProcResult(0, "done", "", usage={"input_tokens": 10, "output_tokens": 20}),
             backend="codex")
-        c.run_substep(self._refs(), "compile", "verify")
+        c.run_substep(self._refs(), "test_contract", "verify")
         usage = self._row(c)["usage"]
         self.assertEqual(usage["total_tokens"], 30)
         self.assertEqual(usage["usage_source"], "codex_turn_event")
@@ -24310,9 +25470,9 @@ class RealValidatorAtTheRetiredArtifactSyntaxGateSitesTests(unittest.TestCase):
 
         return run
 
-    # --- site A: compile.static -----------------------------------------------------------
+    # --- site A: test_contract.static -----------------------------------------------------------
 
-    def test_the_real_compile_stage_evaluates_the_cases_and_writes_no_case_file(self) -> None:
+    def test_the_real_test_contract_stage_evaluates_the_cases_and_writes_no_case_file(self) -> None:
         # Issue #589 D2, through the real validator: its refusal of a case that cannot be
         # evaluated is the reason a writer refusal at Validate.execute is the host's, and
         # the evaluation leaves nothing behind in an IR directory every target's run shares.
@@ -24343,11 +25503,11 @@ class RealValidatorAtTheRetiredArtifactSyntaxGateSitesTests(unittest.TestCase):
             c = _TargetedConductor(repo_root=repo, orchestration_id="t",
                              orchestration_agent_run_id="x", llm_config=_cfg("claude"), env={})
             with mock.patch.object(wc.subprocess, "run", self._shim(repo)):
-                c._compile_static_inproc(refs, "child-1")
-            self.assertTrue((repo / refs.ir_ref / "compile_static_meta.json").is_file())
+                c._test_contract_static_inproc(refs, "child-1")
+            self.assertTrue((repo / refs.ir_ref / "test_contract_static_meta.json").is_file())
             self.assertFalse((repo / refs.ir_ref / "case_inputs").exists())
 
-    def test_compile_static_inproc_real_stage_compile_refuses_a_non_mapping_ir(self) -> None:
+    def test_test_contract_static_inproc_real_stage_compile_refuses_a_non_mapping_ir(self) -> None:
         from unittest import mock
 
         from tools.tests.test_validate_pipeline_semantics import (
@@ -24383,17 +25543,17 @@ class RealValidatorAtTheRetiredArtifactSyntaxGateSitesTests(unittest.TestCase):
             c = _TargetedConductor(repo_root=repo, orchestration_id="t",
                              orchestration_agent_run_id="x", llm_config=_cfg("claude"), env={})
             with mock.patch.object(wc.subprocess, "run", self._shim(repo)):
-                out = c._compile_static_inproc(refs, "child-1")
+                out = c._test_contract_static_inproc(refs, "child-1")
 
             meta = json.loads(
-                (repo / refs.ir_ref / "compile_static_meta.json").read_text(encoding="utf-8"))
+                (repo / refs.ir_ref / "test_contract_static_meta.json").read_text(encoding="utf-8"))
 
         self.assertEqual(out["returncode"], 0)  # content failure, not transport fail_closed
         self.assertEqual(meta["status"], "fail")
-        self.assertEqual(meta["failure_category"], "compile_static_violation")
-        self.assertIn(meta["failure_category"], wc.COMPILE_STATIC_FAILURE_ROUTING)
+        self.assertEqual(meta["failure_category"], "test_contract_static_violation")
+        self.assertIn(meta["failure_category"], wc.TEST_CONTRACT_STATIC_FAILURE_ROUTING)
         self.assertTrue(
-            out["stderr"].startswith("[compile compile_stage gate fail]"), out["stderr"][:200])
+            out["stderr"].startswith("[test_contract_stage gate fail]"), out["stderr"][:200])
         # The excerpt is the last 50 lines, so assert the violation on the full block.
         # `must be mapping` can only come from the list-valued `spec.ir.yaml`; `must be json
         # object` is emitted for BOTH seeded breakages, so it alone would not tell this row's
@@ -24641,7 +25801,7 @@ class WarmResumeUsageTest(unittest.TestCase):
 #: as the certified harness IR declares).
 class ConductTargetTests(unittest.TestCase):
     """`conduct` and the target (issue #284). The R4-a PR-1 bridge that stood in `conduct` —
-    refusing every phase after Compile when the IR's `impl_defaults` named another target — is
+    refusing every phase after TestContract when the IR's `impl_defaults` named another target — is
     deleted with `impl_defaults` in PR-3: the IR names no target, and a stale IR that still
     carries the section is not read. Driven through `conduct` with `run_phase` replaced, so the
     observation is which phases RAN."""
@@ -24682,7 +25842,7 @@ class ConductTargetTests(unittest.TestCase):
                    target_profile=tp.load_target_profile(SAMPLE_ROOT, "fortran_cpu"))
             c._seed_repairs_from_revocations = lambda refs, phases: {}  # type: ignore[assignment]
             self.assertEqual(c.conduct(refs, "validate"), "pass")
-            self.assertEqual(ran, ["compile", "generate", "build", "validate"])
+            self.assertEqual(ran, list(wc.PHASE_ORDER))
             self.assertFalse(hasattr(wc.Conductor, "_target_ir_mismatch"))
 
     def test_run_conductor_hands_the_driver_target_to_the_conductor(self) -> None:
@@ -24701,7 +25861,7 @@ class ConductTargetTests(unittest.TestCase):
                 mock.patch.object(wc.Conductor, "__post_init__", lambda self: None):
             wc.run_conductor(repo_root=REPO_ROOT, orchestration_id="o",
                              orchestration_agent_run_id="A", spec_ref="spec/x",
-                             source_dependency_ref="spec/x/deps.yaml", until_phase="compile",
+                             source_dependency_ref="spec/x/deps.yaml", until_phase="test_contract",
                              llm_config=_config_from_text("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"),
                              target_profile=profile)
             self.assertIs(seen[-1], profile)
@@ -24710,7 +25870,7 @@ class ConductTargetTests(unittest.TestCase):
                 wc.run_conductor(repo_root=REPO_ROOT, orchestration_id="o",
                                  orchestration_agent_run_id="A", spec_ref="spec/x",
                                  source_dependency_ref="spec/x/deps.yaml",
-                                 until_phase="compile",
+                                 until_phase="test_contract",
                                  llm_config=_config_from_text("defaults:\n  lineage_timeout_s: 2700\n  provider: claude_cli\n"))
             resolve.assert_called_once_with(REPO_ROOT, None)
             self.assertIs(seen[-1], profile)

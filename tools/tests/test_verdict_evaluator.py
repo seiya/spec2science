@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The host verdict (issue #582): a test's status is its `expected_outcome` when every predicate
 record of the test holds, else `fail`, and `evaluate_verdict` re-checks on the records what the
-Compile gate states. Records here are hand-built, and `test_primary_evidence` drives the same
+TestContract gate states. Records here are hand-built, and `test_primary_evidence` drives the same
 function over records the evaluator produced from real captures."""
 from __future__ import annotations
 
@@ -232,7 +232,7 @@ class ScalarPairingTest(unittest.TestCase):
     def test_a_cross_target_record_asks_for_no_pair(self) -> None:
         """R1-2: a cross-target record (an evaluated one is refused elsewhere, so the
         `no_comparand` placeholder) that reads a one-call scalar alone takes no part, as the
-        Compile gate reads only the predicates that are not cross-target; an own record that
+        TestContract gate reads only the predicates that are not cross-target; an own record that
         reads it alone still raises."""
         cross = {**CrossTargetTest.PLACEHOLDER, "quantity": "agree", "scalar_pairing": self.ALONE}
         self.assertEqual(self._verdict(_rec(), cross)["self_verdict"], "pass")
@@ -273,7 +273,7 @@ class ScalarPairingTest(unittest.TestCase):
 class VerdictRecordReadersTest(unittest.TestCase):
     """The audit readers of `verdict.json` `basis.predicates[]` read a record of either shape:
     one written before issue #589 (with `sources_read`, grammar 5) and one written after
-    (without it, `grammar_version: 6`). The conductor's failure report is the reader here;
+    (without it, `grammar_version: 6`). The conductor's notice of the failed tests is the reader here;
     `tools/judge_replay.py` reads no basis (`test_judge_replay`)."""
 
     def _doc(self, rec: dict) -> dict:
@@ -281,17 +281,18 @@ class VerdictRecordReadersTest(unittest.TestCase):
             {"test_id": "t", "status": "fail", "basis": {"predicates": [rec]}}]}
 
     def test_the_failure_report_reads_both_shapes(self) -> None:
-        from tools.workflow_conductor import _verdict_failure_report
+        from tools.workflow_conductor import _failed_test_notice
         failing = {"quantity": "q", "expr": "max(final.h)", "op": "le", "satisfied": False,
                    "evaluated": [{"case": "a", "value": 2.0, "rhs": 1.0, "satisfied": False}]}
         old = {**failing, "grammar_version": 5, "sources_read": {"operation": ["a"]}}
         new = {**failing, "grammar_version": 6, "scalar_pairing": {}}
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3}}]}}
         for rec in (old, new):
             with self.subTest(grammar=rec["grammar_version"]):
-                report = _verdict_failure_report(self._doc(rec))
-                self.assertIn("- test t: fail", report)
-                self.assertIn("quantity='q' expr='max(final.h)' op='le' case='a' value=2.0 "
-                              "rhs=1.0", report)
+                report = _failed_test_notice(ir, self._doc(rec))
+                self.assertIn("- test t\n", report)
+                self.assertIn('  case a: inputs {"n": 3}\n    q: max(final.h) le 1.0; actual 2.0',
+                              report)
 
 
 class ReduceTest(unittest.TestCase):

@@ -157,7 +157,7 @@ class ExternalProjectTests(unittest.TestCase):
                           encoding="utf-8")
         proc = subprocess.run(
             [sys.executable, str(FRAMEWORK_ROOT / "tools" / "run_workflow.py"), _HARNESS,
-             "compile", "--target", "fortran_cpu", "--orchestration-id", "orch_external",
+             "test_contract", "--target", "fortran_cpu", "--orchestration-id", "orch_external",
              "--no-run-conductor", "--stdout-format", "jsonl"],
             cwd=self.proj, env=self._env(), capture_output=True, text=True, timeout=120,
             check=False)
@@ -262,7 +262,7 @@ class RecordedCommandTests(unittest.TestCase):
         from tools import judge_replay as jr
         source = types.SimpleNamespace(
             meta={"spec_ref": _HARNESS}, orchestration_id="orch_src", agent_run_id="arid",
-            request={}, pair=("compile", "verify"))
+            request={}, pair=("test_contract", "verify"))
         llm = types.SimpleNamespace(path=FRAMEWORK_ROOT / "llm.yaml", sha256="x",
                                     provenance_map=dict)
         record = jr.replay_invocation(source, llm_config=llm, argv=["orch_src", "arid"],

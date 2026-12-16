@@ -3,7 +3,7 @@
 `docs/design/producer_workshop_leaf.md` decides the shape (issue #534): a PRODUCING leaf works
 in a host-seeded tree, and the host copies the tree's final state into the existing document
 contract after the leaf exits — the `CodegenBundle` of `generate.generate`
-(`assemble_bundle_document`), or the `{ir, compile_fail}` document of `compile.generate`
+(`assemble_bundle_document`), or the `{ir, compile_fail}` document of `test_contract.generate`
 (`assemble_ir_document`, step 2). This module is the host's half of that copy and
 of the lineage's bookkeeping. It holds no leaf launch and no gate: the document it assembles goes
 through the unchanged `codegen_bundle.pure_bundle_contract_violation`, and every artifact a later
@@ -52,10 +52,21 @@ import yaml
 #: The manifest the leaf writes at the tree root: the bundle document minus `files[].content`.
 BUNDLE_MANIFEST_NAME = "bundle.yaml"
 
-#: The IR a `compile.generate` leaf writes at the tree root, and the declaration it writes in its
+#: The IR a `test_contract.generate` leaf writes at the tree root, and the declaration it writes in its
 #: place when the phase cannot be completed from its inputs (issue #534 step 2).
 IR_DOCUMENT_NAME = "spec.ir.yaml"
 COMPILE_FAIL_NAME = "compile_fail.json"
+
+#: What a `test_contract.generate` leaf seeded `carried_tests.yaml` writes at the tree root
+#: beside the IR: its answer for each test carried forward from the previous contract, kept
+#: (under its id in the IR) or retired (issue #816 W-5a). The host writes it into `<ir_ref>`,
+#: where `TestContract.static` checks it against the seed.
+CARRIED_DOCUMENT_NAME = "carried.yaml"
+
+#: What a default-shape `generate.generate` leaf writes at the tree root, in place of a bundle,
+#: on its repair turn over the tests its source failed, to dispute a failed test (issue #816
+#: W-4b): the third exit of that turn, modeled on `COMPILE_FAIL_NAME`.
+DISPUTE_DOCUMENT_NAME = "dispute.yaml"
 
 #: The category of a tree that holds no output file at all (`docs/design/
 #: producer_workshop_leaf.md` §Output files in the tree).
@@ -63,7 +74,7 @@ WORKSHOP_TREE_EMPTY = "workshop_tree_empty"
 #: The category of every other assembly failure — the pure producer's own malformed-bundle
 #: category, so the routing of a defective document does not depend on its transport.
 BUNDLE_SCHEMA_VIOLATION = "bundle_schema_violation"
-#: The IR producer's own malformed-document category (`COMPILE_IR_DOCUMENT_VIOLATION`).
+#: The IR producer's own malformed-document category (`TEST_CONTRACT_IR_DOCUMENT_VIOLATION`).
 IR_DOCUMENT_VIOLATION = "ir_document_violation"
 
 #: Why a lineage ended. `None` while it is open. `superseded`: the host continued its work in
@@ -189,18 +200,32 @@ class LineagePaths:
             os.chmod(directory, 0o700)
 
 
+#: The tree directory the host places a `generate.generate` lineage's dependency artifacts in
+#: (issue #816 W-2c): the closure's objects and module files, compiled by the host when the
+#: lineage's tree has none (`workshop_wrapper.place_dependency_artifacts`).
+DEPENDENCY_ARTIFACTS_DIR = "deps"
+
+
 def reserved_tree_names(seed_names: Iterable[str], control_file_basename: str | None,
-                        outputs: Iterable[str] = (BUNDLE_MANIFEST_NAME,)) -> frozenset[str]:
+                        outputs: Iterable[str] = (BUNDLE_MANIFEST_NAME,),
+                        directories: Iterable[str] = ()) -> frozenset[str]:
     """The tree paths a bundle may not name as one of its files: every seed, the derived
-    control file (a lineage that derives one) and the producer's own output files (`bundle.yaml`;
-    `spec.ir.yaml` and `compile_fail.json` on an IR lineage). A bundle naming one is refused at
-    `derive` and at the snapshot alike, because the host — or the assembly — reads what these
-    names hold as something other than a bundle file."""
+    control file (a lineage that derives one), the producer's own output files (`bundle.yaml`;
+    `spec.ir.yaml` and `compile_fail.json` on an IR lineage) and every path under a host-placed
+    `directories` entry, which is reserved as `<name>/` (`is_reserved`). A bundle naming one is
+    refused at `derive` and at the snapshot alike, because the host — or the assembly — reads
+    what these names hold as something other than a bundle file."""
     names = {str(n) for n in seed_names}
     if control_file_basename:
         names.add(str(control_file_basename))
     names.update(str(n) for n in outputs)
+    names.update(f"{d}/" for d in directories)
     return frozenset(names)
+
+
+def is_reserved(path: str, reserved: Iterable[str]) -> bool:
+    """Whether the tree path `path` is a reserved name or lies under a reserved `<name>/`."""
+    return any(path == r or (r.endswith("/") and path.startswith(r)) for r in reserved)
 
 
 def plain_relative_path(name: str) -> PurePosixPath | None:
@@ -520,7 +545,7 @@ def _assemble(root: Path, reserved_set: frozenset[str]) -> dict[str, Any] | Asse
                 f"{where}: logical_path {logical!r} must be a relative path with no empty, "
                 "'.' or '..' segment")
             continue
-        if logical in reserved_set:
+        if is_reserved(logical, reserved_set):
             findings.append(
                 f"{where}: logical_path {logical!r} names a host-placed tree file; a bundle "
                 "file needs a name of its own")
@@ -539,7 +564,7 @@ def _assemble(root: Path, reserved_set: frozenset[str]) -> dict[str, Any] | Asse
 
 
 def assemble_ir_document(root: Path, reserved: Iterable[str] = ()) -> dict[str, Any] | AssemblyFailure:
-    """The `{ir, compile_fail}` document a `compile.generate` tree holds (issue #534 step 2), or
+    """The `{ir, compile_fail}` document a `test_contract.generate` tree holds (issue #534 step 2), or
     the `AssemblyFailure` that stops it. `root` is the work tree (the wrapper's `check_ir`) or the
     lineage's snapshot (the hand-off); `reserved` is accepted for the assembler's common shape
     and unused (an IR names no file).
@@ -550,7 +575,9 @@ def assemble_ir_document(root: Path, reserved: Iterable[str] = ()) -> dict[str, 
     refuses as two answers; NEITHER is `workshop_tree_empty`. A file reached through a link,
     not a regular file, not UTF-8, not parseable, or holding a value that is not a JSON value
     is an `ir_document_violation` finding. What passes goes through the same contract a pure
-    reply goes through, which owns every other rule. Never raises on the tree's content."""
+    reply goes through, which owns every other rule. `carried.yaml`, when the tree holds one,
+    is `yaml.safe_load`ed into `carried` under the same reading rules (issue #816 W-5a); its
+    content is `TestContract.static`'s to check. Never raises on the tree's content."""
     try:
         return _assemble_ir(Path(root))
     except (ValueError, UnicodeError, RecursionError, OSError) as exc:
@@ -585,12 +612,14 @@ def _read_tree_document(root: Path, name: str,
 def _assemble_ir(root: Path) -> dict[str, Any] | AssemblyFailure:
     has_ir, ir, ir_why = _read_tree_document(root, IR_DOCUMENT_NAME, yaml.safe_load)
     has_fail, declared, fail_why = _read_tree_document(root, COMPILE_FAIL_NAME, json.loads)
+    has_carried, carried, carried_why = _read_tree_document(root, CARRIED_DOCUMENT_NAME,
+                                                            yaml.safe_load)
     if not has_ir and not has_fail:
         return AssemblyFailure(
             WORKSHOP_TREE_EMPTY,
             f"the tree holds neither {IR_DOCUMENT_NAME} nor {COMPILE_FAIL_NAME}: write the IR "
             f"at the tree root as {IR_DOCUMENT_NAME}")
-    findings = [f for f in (ir_why, fail_why) if f]
+    findings = [f for f in (ir_why, fail_why, carried_why) if f]
     if has_fail and fail_why is None and declared is None:
         # A file that declares nothing is not the absence of a declaration: the contract says
         # a `compile_fail.json` beside an IR is refused, and a `null` one would slip through it.
@@ -603,7 +632,20 @@ def _assemble_ir(root: Path) -> dict[str, Any] | AssemblyFailure:
             IR_DOCUMENT_VIOLATION,
             f"{IR_DOCUMENT_NAME} must be a YAML mapping holding the IR's top-level sections; "
             f"got {type(ir).__name__}")
-    return {"ir": ir, "compile_fail": declared}
+    return {"ir": ir, "compile_fail": declared, **({"carried": carried} if has_carried else {})}
+
+
+def read_dispute_document(root: Path) -> tuple[bool, Any, str | None]:
+    """`(present, value, finding)` for the `dispute.yaml` a generator's tree holds (issue #816
+    W-4b): absent gives `(False, None, None)`; a file reached through a link, not regular, not
+    UTF-8, not parseable YAML or holding a value that is not a JSON value gives the finding. What
+    it holds is the caller's to check (`leaf_contract.dispute_document_violations`). Never raises
+    on the tree's content."""
+    try:
+        return _read_tree_document(Path(root), DISPUTE_DOCUMENT_NAME, yaml.safe_load)
+    except (ValueError, UnicodeError, RecursionError, OSError) as exc:
+        return True, None, (f"{DISPUTE_DOCUMENT_NAME} cannot be read: "
+                            f"{type(exc).__name__}: {exc}")
 
 
 # --- the reading kind (issue #534 step 3) ---------------------------------------------
@@ -725,7 +767,7 @@ def snapshot_tree(paths: LineagePaths, host_placed: Iterable[str]) -> dict[str, 
         shutil.rmtree(paths.snapshot)
     paths.snapshot.mkdir(parents=True)
     files, links = _walk_tree_files(paths.tree)
-    kept = [rel for rel in files if rel.as_posix() not in skip]
+    kept = [rel for rel in files if not is_reserved(rel.as_posix(), skip)]
     copied, unreadable = _copy_files(paths.tree, paths.snapshot, kept)
     return {"copied": copied, "links_refused": links, "unreadable": unreadable}
 
@@ -739,6 +781,6 @@ def seed_from_snapshot(new_paths: LineagePaths, old_paths: LineagePaths,
     skip = {str(n) for n in host_placed} - {BUNDLE_MANIFEST_NAME}
     files, _links = _walk_tree_files(old_paths.snapshot)
     kept = [rel for rel in files
-            if rel.as_posix() not in skip and not (new_paths.tree / rel).exists()]
+            if not is_reserved(rel.as_posix(), skip) and not (new_paths.tree / rel).exists()]
     copied, _refused = _copy_files(old_paths.snapshot, new_paths.tree, kept)
     return copied

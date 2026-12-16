@@ -8,7 +8,7 @@ format, `tools/capture_store.py`), over the
 case's declared inputs, and over grid coordinates the host derives from those inputs — evaluated
 HERE, by the host, with the generated code contributing nothing to the value but the
 captured arrays themselves (`initial.t` / `final.t` is the driver's own clock; an expression that needs the case's end time reads the
-declared `inputs.time.t_end`). The LLM writes the expression at Compile; no LLM holds the
+declared `inputs.time.t_end`). The LLM writes the expression at TestContract; no LLM holds the
 number. These predicates alone decide a test (issue #582, `tools/verdict_evaluator.py`).
 
 **What a predicate may count as a state read** (grammar 6, issue #589) is derived from the IR's
@@ -37,9 +37,10 @@ stands beside one that reads it TOGETHER with an array state the same operation 
 
 The host also EVALUATES each case's inputs (`evaluate_case_inputs` / `write_case_inputs`, issue
 #589 D2): the state extents from the bound dummies' `dims`, every `initial_state` entry and every
-`derived` entry, with the predicate grammar, into the case file the host-rendered driver reads.
+`derived` entry, with the predicate grammar; the case file the host-rendered driver reads
+holds them without the `derived` entries no binding reads (`case_file_payloads`).
 
-The IR shape (`docs/workflow/phases/phase_01_compile.md` §`spec.ir.yaml` schema)::
+The IR shape (`docs/workflow/phases/phase_01_test_contract.md` §`spec.ir.yaml` schema)::
 
     io_contract:
       raw_requirements:
@@ -148,7 +149,7 @@ raises `PrimaryEvidenceError`, which `evaluate_primary_predicates` records on th
 converts every arithmetic exception Python or numpy can raise on admitted operands into that
 error, so no evaluation escapes the per-predicate record.
 
-The Compile gate infers RANKS statically (`expr_rank`, issue #440) from the declared
+The TestContract gate infers RANKS statically (`expr_rank`, issue #440) from the declared
 `shape_expr`s, each coordinate's rank and each case's inputs, so an operand pair of unequal
 rank, a `roll` with the wrong shift count or a non-scalar shift, a `transpose` / `flip` /
 `coarsen` / `take` of a scalar or with a non-scalar axis, factor or index, a `transpose` given
@@ -299,7 +300,7 @@ _UNDEFINED_AS_ONE: contextvars.ContextVar[bool] = contextvars.ContextVar(
 
 class _Taken(np.ndarray):
     """A value `_reducible` admits whatever its extents: what `take` (grammar 8) made of an
-    admitted array, and what is computed from such values alone (`_carry_mark` decides every
+    admitted array, and what is computed over such a value's cells (`_carry_mark` decides every
     result's mark, not numpy's subclass rule). A one-cell state taken at an index reduces
     (issue #803). The mark travels with the value because the result's shape cannot tell it:
     deleting an axis of one capture can give the shape of a field the host left unexpanded
@@ -310,20 +311,23 @@ class _Taken(np.ndarray):
 
 def _carry_mark(out: Any, operands: Sequence[Any],
                 captured_shapes: frozenset[tuple[int, ...]]) -> Any:
-    """The mark of an operator's or function's result: `_Taken` when an operand is and every
-    array operand is marked or of a captured shape. An unexpanded field paired with a take
-    (review round 3), or taken at an index a take computed (round 4), is still unexpanded, so
-    its result is unmarked; an unmarked operand with no extent-1 axis puts no 1 in the result,
-    whose shape then admits it unmarked."""
+    """The mark of an operator's or function's result: `_Taken` when an operand is, and every
+    array operand is admitted (marked, or of a captured shape) or one admitted operand has the
+    result's shape. In the second case the result's cells are that operand's, and an operand of
+    extent 1 on an axis is constant along it, so no cell goes uncounted: a `derived` field
+    beside a `take` of the state on a grid of extent 1 (issue #816 stage D-5). Without such an
+    operand an unexpanded field is still unexpanded, and the result is unmarked: the field
+    scaled by a reduction of a take (issue #803, review round 3), or taken at an index a take
+    computed (round 4)."""
     if not isinstance(out, np.ndarray) or not (
             isinstance(out, _Taken) or any(isinstance(a, _Taken) for a in operands)):
         return out
     plain = out.view(np.ndarray)
-    for a in operands:
-        if (isinstance(a, np.ndarray) and not isinstance(a, _Taken)
-                and a.shape not in captured_shapes):
-            return plain
-    return plain.view(_Taken)
+    arrays = [a for a in operands if isinstance(a, np.ndarray)]
+    admitted = [a for a in arrays if isinstance(a, _Taken) or a.shape in captured_shapes]
+    if len(admitted) == len(arrays) or any(a.shape == out.shape for a in admitted):
+        return plain.view(_Taken)
+    return plain
 
 
 # --------------------------------------------------------------------------------- grammar
@@ -833,8 +837,8 @@ def predicate_reads_state(expr_refs: list[NameRef], bind_refs: dict[str, list[Na
     literal zero, an exponent of literal zero, a side subtracted from itself or added to its
     own negation), so
     `sum(final.h) * 0` is refused there (issue #483). Dependence in any
-    other way, and whether the expression is the test's own quantity, is `Compile.verify`
-    V3's judgment (`phase_01_compile.md`); the gate over `quantity` names
+    other way, and whether the expression is the test's own quantity, is `TestContract.verify`
+    V3's judgment (`phase_01_test_contract.md`); the gate over `quantity` names
     (`quantity_violations`) closes omission, not vacuity."""
     refs = list(expr_refs)
     for name in reached_binds(expr_refs, bind_refs):
@@ -899,7 +903,7 @@ def _predicate_refs(pred: dict[str, Any]) -> tuple[list[NameRef], dict[str, list
 
 def is_cross_target_predicate(pred: Any) -> bool:
     """Whether one `predicates[]` entry is a cross-target predicate. A malformed
-    entry (not a mapping, an expression outside the grammar) answers False here: the Compile
+    entry (not a mapping, an expression outside the grammar) answers False here: the TestContract
     gate refuses it, and `evaluate_primary_predicates` raises on it."""
     if not isinstance(pred, dict):
         return False
@@ -944,9 +948,15 @@ class ComparandResolution(NamedTuple):
     `derivation_key_mismatch:ir` from B's Generate when B was generated from an IR other than
     the node's standing certified one —, `revoked`, ...) — `compile_ir_mismatch` (B stands on
     the standing IR and the IR this run validates is not it) or `no_eligible_run`. The record is
-    as of this resolution; nothing of it is keyed (issue #383)."""
+    as of this resolution; nothing of it is keyed (issue #383). `pending` (issue #816 W-5b)
+    holds, in the same form, a target that would be `absent` but has eligible evidence over a
+    contract the current one was published over or the contract its base replaced, whatever
+    that contract's status, within the current contract's spec version
+    (`orchestration_runtime.evidence_predecessors`); such a target is in `pending` and not in
+    `absent`."""
     comparands: list[ComparandEvidence]
     absent: list[dict[str, str]]
+    pending: tuple[dict[str, str], ...] | list[dict[str, str]] = ()
 
 
 class CrossTargetAgreement(NamedTuple):
@@ -955,8 +965,10 @@ class CrossTargetAgreement(NamedTuple):
     run under the IR's cross-target predicates, evaluated NOW.
 
     `status` is `not_applicable` (the IR declares no cross-target predicate), `no_comparand`
-    (no other target has an eligible run), `agree`, `disagree` or `unevaluable`; only the last
-    two make a node not ready (`orchestration_runtime.cross_target_not_ready_reason`).
+    (no other target has an eligible run), `agree`, `pending` (no comparison failed, and a
+    target in `pending` has evidence only over an earlier revision of the contract, issue #816
+    W-5b), `disagree` or `unevaluable`; the last three make a node not ready as a dependency
+    (`orchestration_runtime.cross_target_not_ready_reason`), and only the last two stop a run.
     `comparands` are the other targets' runs read
     (`ComparandEvidence.detail`), `absent` the other declared targets that contributed none and
     why (`ComparandResolution.absent`), `disagreeing` the target ids a comparison failed
@@ -971,10 +983,13 @@ class CrossTargetAgreement(NamedTuple):
     records: list[dict[str, Any]]
     own_run: dict[str, str] | None
     error: str | None
+    #: `ComparandResolution.pending`.
+    pending: tuple[dict[str, str], ...] | list[dict[str, str]] = ()
 
     def document(self) -> dict[str, Any]:
         return {"status": self.status, "comparands": list(self.comparands),
-                "absent": list(self.absent), "disagreeing": list(self.disagreeing),
+                "absent": list(self.absent), "pending": list(self.pending),
+                "disagreeing": list(self.disagreeing),
                 "records": list(self.records), "own_run": self.own_run, "error": self.error}
 
 
@@ -1033,7 +1048,7 @@ class CaseEnv(NamedTuple):
 
 def _shape_dims(shape_expr: Any) -> list[str]:
     """The dimension tokens of a `shape_expr` (`[]` for `scalar`). The full grammar is
-    `spec/schema/ir/shape_expr.schema.json`, gated at Compile; this reads the accepted forms."""
+    `spec/schema/ir/shape_expr.schema.json`, gated at TestContract; this reads the accepted forms."""
     token = str(shape_expr or "").strip()
     if token.lower() == "scalar":
         return []
@@ -1070,7 +1085,7 @@ def is_zero_token(token: str) -> bool:
 
 def zero_extent_variables(schema: dict[str, Any]) -> frozenset[str]:
     """The schema variables declared with a zero extent (issue #644 O15): a `shape_expr` token
-    that `is_zero_token`. The one predicate of the Compile gate that holds them to the
+    that `is_zero_token`. The one predicate of the TestContract gate that holds them to the
     `tests.md` `zero_extent:` line and of both readers of a record (`_load_capture`, the
     post-execute shape check)."""
     out: set[str] = set()
@@ -1384,7 +1399,14 @@ def _load_capture(captures: _Captures, group: str, case_id: str, step: int | Non
 
 def _contains_non_number(value: Any) -> bool:
     if isinstance(value, list):
-        return any(_contains_non_number(v) for v in value)
+        # Captures consist mostly of lists of plain JSON numbers. Walk their
+        # elements here so each scalar costs neither recursion nor a generator yield.
+        for element in value:
+            if type(element) is float or type(element) is int:
+                continue
+            if _contains_non_number(element):
+                return True
+        return False
     return not _is_number(value)
 
 
@@ -1949,11 +1971,11 @@ def evaluate_binds(bind: Any, env: CaseEnv, at_envs: dict[str, CaseEnv],
     With ``reached`` (`reached_binds` of the predicate's unpruned references), an entry
     outside it is not evaluated: it enters no value, so an evaluation error in it would fail a
     predicate that no source can satisfy (issue #725). Its parse, names and rank are still the
-    Compile gate's. None evaluates every entry."""
+    TestContract gate's. None evaluates every entry."""
     out: dict[str, Any] = {}
     if bind is None:
         return out
-    # The mapping, its names and their shadowing are the Compile gate's
+    # The mapping, its names and their shadowing are the TestContract gate's
     # (`validate_primary_predicate_schema`).
     for name, text in bind.items():
         if reached is not None and str(name) not in reached:
@@ -2099,7 +2121,7 @@ def evaluate_primary_predicates(ir: dict[str, Any], run_dir: Path, *,
     comparison was false) / ``structural`` (the
     expression, or a bind it reaches, could not be evaluated: `PrimaryEvidenceError`; a bind
     it does not reach is not evaluated, issue #725) / ``no_comparand``. An empty
-    list when the IR declares no primary predicate. ``ir`` is one the Compile gate certified
+    list when the IR declares no primary predicate. ``ir`` is one the TestContract gate certified
     (`validate_primary_predicate_schema`): the entries' shape,
     their thresholds, the `state_snapshots` entry and the reads-state rule are the gate's and
     are not re-checked here; an `expr` that does not parse or an inadmissible scope raises
@@ -2461,7 +2483,7 @@ def validate_primary_predicate_schema(
     driven: bool = False,
     refusal_cases: frozenset[str] = frozenset(),
 ) -> list[str]:
-    """The Compile-stage gate over `io_contract.predicates` (present-or-absent; the per-test
+    """The TestContract-stage gate over `io_contract.predicates` (present-or-absent; the per-test
     rules over quantities and the one-call scalar pairing are `quantity_violations` and
     `scalar_pairing_violations`). Returns violation strings (empty == valid).
 
@@ -2924,7 +2946,7 @@ def quantity_violations(tests: Any, predicates: Any,
     (issue #383), so its `quantity` standing for a listed judgment would pass that judgment on
     every run, and the set of tests that carry one is pinned separately against `tests.md`
     (`CROSS_TARGET_JUDGMENT_PHRASE`). Names only: whether an expression measures that judgment
-    is `Compile.verify` V3's. A malformed entry is the schema gates' to report.
+    is `TestContract.verify` V3's. A malformed entry is the schema gates' to report.
 
     With ``state_names`` (a `StateReads`, or a set of names counted at both capture points),
     every target case of a test must be valued by some predicate of the test
@@ -3830,6 +3852,19 @@ def _input_paths(block: DriveBlock, entries: list[DriveEntry]) -> list[str]:
     return sorted(set(paths))
 
 
+def _derived_names(block: DriveBlock, entries: list[DriveEntry]) -> set[str]:
+    """The `derived` names ``entries`` and the loop bind, a procedure's expression included."""
+    names: set[str] = set()
+    for binding in [*(b for entry in entries for b in entry.arguments.values()),
+                    *(block.loop or {}).values()]:
+        if binding.kind == _DERIVED:
+            names.add(binding.ref)
+        elif binding.kind == "procedure":
+            names.update(r.name for r in expr_names(parse_expr(binding.ref))
+                         if r.kind == _DERIVED)
+    return names
+
+
 def _evaluate_case(model: DriveModel, schema: dict[str, Any],
                    case: dict[str, Any], *, refusal_subject: bool = False) -> CaseValues:
     """SHAPE §4 steps 1-4 for one case; raises `PrimaryEvidenceError` naming the entry.
@@ -4191,8 +4226,8 @@ def _all_ints_or_bools(value: Any) -> bool:
 
 
 def evaluate_case_inputs(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The host's evaluation of every case's inputs (issue #589 D2, SHAPE §4): case_id -> the
-    one flat JSON object the driver reads (`write_case_inputs`). For an IR with `drive`: the
+    """The host's evaluation of every case's inputs (issue #589 D2, SHAPE §4): case_id -> one
+    flat JSON object, of which the driver's file holds a part (`case_file_payloads`). For an IR with `drive`: the
     state extents from the bound dummies' `dims` (gate (c)), every `initial_state` and
     `derived` entry evaluated with the predicate grammar (gate (g)'s names), the bound host
     data's shapes, the loop scalars that are host data (`n_step` an integer >= 1; `dt` > 0 and
@@ -4202,7 +4237,7 @@ def evaluate_case_inputs(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
     object holds `inputs.<path>` for every input the block references, `derived.<name>` for
     every derived entry and `<var>` for every `initial_state` entry. For an IR with none:
     every numeric `inputs.*` leaf. Raises `PrimaryEvidenceError` naming the case and the entry.
-    `Compile.static` calls it as a gate (and writes nothing).
+    `TestContract.static` calls it as a gate (and writes nothing).
 
     On a node whose `drive` declares `loop` every object also holds the host-owned
     `restart.step` = 0 (issue #632), which the driver reads; a continuation case keeps an entry
@@ -4231,26 +4266,45 @@ def evaluate_case_inputs(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
-#: The directory beside `spec.ir.yaml` the case files are written to.
+#: The directory the case files are written to, under the directory of the `--cases` path.
 CASE_INPUTS_DIRNAME = "case_inputs"
+#: The last component of the path a host run passes to `--cases`. The host places no file there:
+#: the program reads the path's directory alone (`docs/workflow/RUNNER_OUTPUT_CONTRACT.md` §6).
+CASES_ARGUMENT_BASENAME = "cases"
 
 
-def write_case_inputs(ir: dict[str, Any], ir_dir: Path) -> list[Path]:
-    """Write `<ir_dir>/case_inputs/<case_id>.json` for every case that is no continuation
-    (`evaluate_case_inputs`; a continuation's file is `write_continuation_inputs`'),
+def case_file_payloads(ir: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """What each case's file holds: `evaluate_case_inputs` without the `derived.<name>` entries
+    no `drive` binding of the case reads. Such a value is a predicate's alone, and the program
+    under judgment is not handed what it is judged by (issue #816, C1)."""
+    payloads = evaluate_case_inputs(ir)
+    if not _has_drive(ir):
+        return payloads
+    block = drive_model(ir).block
+    out: dict[str, dict[str, Any]] = {}
+    for cid, payload in payloads.items():
+        read = {f"{_DERIVED}.{name}" for name in _derived_names(block, block.entries_for(cid))}
+        out[cid] = {key: value for key, value in payload.items()
+                    if key in read or not key.startswith(f"{_DERIVED}.")}
+    return out
+
+
+def write_case_inputs(ir: dict[str, Any], case_dir: Path) -> list[Path]:
+    """Write `<case_dir>/case_inputs/<case_id>.json` for every case that is no continuation
+    (`case_file_payloads`; a continuation's file is `write_continuation_inputs`'),
     each through a temporary name of its own beside it (`tempfile.mkstemp`) and `os.replace`,
     so a reader never sees a truncated file and two writers never share a temporary name. The
     directory is created when absent and never removed, and no other file in it is touched.
     Bytes are deterministic: sorted keys, finite numbers only (`allow_nan=False`). Returns the
     paths written, in case order."""
     bases = set(base_case_ids(ir))
-    payloads = {cid: p for cid, p in evaluate_case_inputs(ir).items() if cid in bases}
-    return _write_case_files(payloads, Path(ir_dir) / CASE_INPUTS_DIRNAME)
+    payloads = {cid: p for cid, p in case_file_payloads(ir).items() if cid in bases}
+    return _write_case_files(payloads, Path(case_dir) / CASE_INPUTS_DIRNAME)
 
 
 def _write_case_files(payloads: dict[str, dict[str, Any]], out_dir: Path) -> list[Path]:
     """`write_case_inputs`' writer: one file per case id, each through a temporary name of its
-    own and `os.replace`, in case order. The ids are the IR's, which the Compile gate
+    own and `os.replace`, in case order. The ids are the IR's, which the TestContract gate
     (`_validate_case_ids`) holds to the case-id token rule."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -4273,8 +4327,8 @@ def _write_case_files(payloads: dict[str, dict[str, Any]], out_dir: Path) -> lis
 
 
 #: The subdirectory of an execution shape's directory the second pass runs in (issue #632):
-#: `<shape>/restart/case_inputs/<C>.json`, `<shape>/restart/spec.ir.yaml` and the
-#: continuations' captures under `<shape>/restart/raw/state_snapshots/`.
+#: `<shape>/restart/case_inputs/<C>.json` and the continuations'
+#: captures under `<shape>/restart/raw/state_snapshots/`.
 RESTART_DIRNAME = "restart"
 
 
@@ -4366,8 +4420,8 @@ def write_continuation_inputs(ir: dict[str, Any], shape_dir: Path, read: Restart
     continuation case `C` (`continuation_cases`, base `B`, step `K`), from the restart point
     ``read`` returns for `B` at `K` — the shape's OWN restart point for the conductor
     (`restart_point_reader(shape_dir, <the target's output format>)`) —
-    `<shape_dir>/restart/case_inputs/<C>.json`: `B`'s evaluated payload whole
-    (`evaluate_case_inputs`), with `restart.step` = `K` and, per restart variable `v`
+    `<shape_dir>/restart/case_inputs/<C>.json`: `B`'s payload
+    (`case_file_payloads`), with `restart.step` = `K` and, per restart variable `v`
     (`restart_variables`), the sample's value under `restart.<v>` (an integer for an
     integer-typed state). A refused restart point (`_restart_point`) writes no file for `C`.
     Returns the files written, in case order, and case_id -> the refusal of each other one."""
@@ -4378,7 +4432,7 @@ def write_continuation_inputs(ir: dict[str, Any], shape_dir: Path, read: Restart
     names = restart_variables(ir)
     model = drive_model(ir)
     evaluated = _evaluate_cases(ir)
-    payloads = evaluate_case_inputs(ir)
+    payloads = case_file_payloads(ir)
     files: dict[str, dict[str, Any]] = {}
     points: dict[str, dict[str, Any]] = {}
     refused: dict[str, str] = {}
@@ -4470,7 +4524,7 @@ def predicate_schema_context(ir: dict[str, Any]) -> dict[str, Any]:
     """The grammar 6 keyword arguments of `validate_primary_predicate_schema` for ``ir``:
     `reads` (`state_reads`; the pre-drive rule when the `drive` block is malformed, which
     `drive_violations` refuses on its own), `case_inputs` (`evaluate_case_inputs`, None when it
-    raises — `Compile.static` reports that itself through `drive_violations` (c) — and a
+    raises — `TestContract.static` reports that itself through `drive_violations` (c) — and a
     `derived.*` read is then judged against the names the case declares),
     `series_names`, `history_declared`, `history_strides` (`drive.history`; None with no
     `drive` or a malformed one), `restart_point_names` (when a `restart_points` entry is
@@ -4515,7 +4569,7 @@ def _expected_outcome(test: dict[str, Any]) -> str:
 
 def _xfail_only_cases(ir: dict[str, Any]) -> frozenset[str]:
     """The cases some test targets and every test targeting them is `xfail` (review round 6,
-    R6-2; the label is pinned to `tests.md`): the kernel's refusal of their inputs is the subject.
+    R6-2; `tests.md` fixes the label of a test it declares): the kernel's refusal of their inputs is the subject.
     A case no test targets is not one, nor is one a malformed outcome targets. Such a case is
     spared three things: a state extent of 0 (a dims token below 0 included, `_extent_by`), an
     invalid `dt` with its `t_end` check, and an undefined `derived` value (`REFUSAL_STAND_IN`,
@@ -4561,7 +4615,7 @@ def scalar_pairing_violations(ir: dict[str, Any]) -> list[str]:
     `reported_read_violations` refused, is refused (review round 1, R1-4). It is SYNTACTIC, like
     every gate here: it sees that the array is read, not that it weighs in, so `final.s` beside
     `final.s + 1e-300 * sum(final.F)` is admitted — no gate parses thresholds or coefficients,
-    and whether the pair's array term carries weight is `Compile.verify` V3's judgment (review
+    and whether the pair's array term carries weight is `TestContract.verify` V3's judgment (review
     round 2, R2-4). An IR with no `drive`, or a malformed one (`drive_violations` reports it),
     gives none here."""
     if not _has_drive(ir):
@@ -5091,7 +5145,7 @@ def _distribute_violations(ir: dict[str, Any], model: DriveModel,
 
 
 def drive_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
-    """The Compile gate over `drive` (issue #589, SHAPE §6 gates (a)-(l); issue #610 gate
+    """The TestContract gate over `drive` (issue #589, SHAPE §6 gates (a)-(l); issue #610 gate
     (n)); ``kind`` is the node's `spec_kind` as the catalog answers it (never the IR's own
     `meta.spec_kind`), one of `component`, `infrastructure`, `problem`: the caller runs this on
     no other kind, which `_validate_catalog_spec_kind` refuses. Gates (m) and (o) read `tests.md` and are the validator's. An `infrastructure` IR carries no `drive`; a
@@ -5371,6 +5425,9 @@ def _drive_kind_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
         if str(test.get("expected_outcome") or "").strip().lower() != "pass":
             continue
         tid = test["test_id"].strip()
+        # where the test's quantities are listed: an added test is in no tests.md
+        line = ("`quantities`" if test.get("origin") in ("derived", "review")
+                else "tests.md `quantities` line")
         mine = [p for _i, p in own if p["test_id"].strip() == tid and _covers_test(p, test)]
         targets = [str(c).strip() for c in (test.get("target_cases") or [])]
         if block.loop is not None:
@@ -5381,14 +5438,14 @@ def _drive_kind_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
                          "cases whose <ref> is the closure counterpart of drive.loop.n_step: "
                          f"for this IR {_or_list(accepted)} (the zero-step closure), under "
                          f"`quantity: {ZERO_STEP_QUANTITY}`, the name each `pass` test of a "
-                         "`loop` node lists in its tests.md `quantities` line")
+                         f"`loop` node lists in its {line}")
             init_result = _init_result_state(block)
             if init_result is not None and not any(
                     is_flag_predicate_of(p, reads, f"initial.{init_result}", 1) for p in mine):
                 v.append(f"(l) test {tid!r} (pass) carries no predicate `expr: \"initial."
                          f"{init_result}\"`, `op: eq`, `value: 1`, `per_case: true` over all its "
                          f"target cases under `quantity: {init_result}`, the init result's own "
-                         "name its tests.md `quantities` line lists: drive.loop.n_step is a "
+                         f"name its {line} lists: drive.loop.n_step is a "
                          "scalar init writes, so the closure counts the steps against init's "
                          "own plan, which a refused init (result 0) planning 0 steps satisfies "
                          "with 0 - 0; the init result closes it")
@@ -5407,7 +5464,7 @@ def _drive_kind_violations(ir: dict[str, Any], *, kind: str) -> list[str]:
                     v.append(f"(l) test {tid!r} (pass) carries no predicate `expr: "
                              f"\"final.{state}\"`, `op: eq`, `value: 1`, `per_case: true` over "
                              f"all its target cases under `quantity: {state}`, the result's own "
-                             "name its tests.md `quantities` line lists (the call's result, the "
+                             f"name its {line} lists (the call's result, the "
                              "zero-step closure of a one-call node)")
 
     # (n) the spatial axes and the layouts they derive (issue #610), appended: never a return

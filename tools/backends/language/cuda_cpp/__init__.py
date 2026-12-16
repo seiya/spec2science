@@ -9,7 +9,7 @@ a module name:
 * `syntax` — `syntax_promotions`: which files the `Generate.gate` syntax stage reads and in what
   order.
 * `prompts` — `prompt_fragments`: the `harness` and physics shapes' fragments, the runner-output
-  binding, the generate rules' document and the exemplar note.
+  binding and the generate rules' document.
 * `source` — `source_reading`: how the deterministic `Generate` gates read a CUDA C++ source.
 * `signatures` — `signatures`: the lowering of the neutral §5.1 form to CUDA C++ and its pin on a
   generated source.

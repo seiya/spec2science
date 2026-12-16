@@ -137,10 +137,30 @@ def _node_ir(state_vars=("h", "u", "v")) -> dict:
     }
 
 
+def _the_rendered_driver():
+    """The render of this module's fixture node (`_runner_text`), as the node's driver."""
+    return mock.patch("tools.host_render.node_runner_text", return_value=_runner_text())
+
+
+def _write_interface(repo: Path, safe: str, ir: dict, graph: dict,
+                     interface_id: str = "if_20260715_001") -> str:
+    """The node's Compile output beside its IR: `interface.yaml` (the IR's `meta`, `dependency`
+    and `public_api`, as `merge_ir` makes them equal) and the dependency graph. A Generate reads
+    the node through it (issue #816 W-2c)."""
+    import yaml
+    interface_dir = repo / "workspace" / "interface" / safe / interface_id
+    interface_dir.mkdir(parents=True, exist_ok=True)
+    (interface_dir / "interface.yaml").write_text(yaml.safe_dump(
+        {k: ir[k] for k in ("meta", "dependency", "public_api") if k in ir}), encoding="utf-8")
+    # Compile's builder always records the adopted profiles; this node adopts none.
+    (interface_dir / "dependency_graph.json").write_text(
+        json.dumps({"profiles": [], **graph}), encoding="utf-8")
+    return interface_id
+
+
 def _write_node(repo: Path, *, ir_id="sw_20260715_001", source_id="src_20260715_001",
-                state_vars=("h", "u", "v"), stage_runner=True) -> wc.NodeRefs:
-    """Write a minimal M3c IR + dependency-graph sidecar + tests.md for the node, and stage the
-    host-rendered runner the way `run_phase` does before any generate substep runs."""
+                state_vars=("h", "u", "v")) -> wc.NodeRefs:
+    """Write a minimal M3c IR + dependency-graph sidecar + tests.md for the node."""
     # The target the pipeline is built for (issue #284): a reader holding only a path loads it.
     from tools.tests.orchestration_fixtures import ensure_spec_entry
     from tools.tests.target_fixtures import install_target_profile
@@ -152,13 +172,14 @@ def _write_node(repo: Path, *, ir_id="sw_20260715_001", source_id="src_20260715_
     ir = _node_ir(state_vars)
     import yaml
     (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(ir), encoding="utf-8")
-    # The target-free Compile's sidecar: no harness (the pipeline closure adds the target's).
+    # The target-free TestContract's sidecar: no harness (the pipeline closure adds the target's).
     sidecar = {
         "all_nodes": [
             {"node_key": _NODE, "topo_level": 0, "direct_deps": []},
         ],
     }
     (ir_dir / "dependency_graph.json").write_text(json.dumps(sidecar), encoding="utf-8")
+    interface_id = _write_interface(repo, _SAFE, ir, sidecar)
     spec_dir = repo / _SPEC_PATH
     spec_dir.mkdir(parents=True, exist_ok=True)
     (spec_dir / "tests.md").write_text("- test: conserves mass\n", encoding="utf-8")
@@ -166,11 +187,10 @@ def _write_node(repo: Path, *, ir_id="sw_20260715_001", source_id="src_20260715_
         "## 5 Algorithm\nhydrostatic reconstruction: h_star = max(0, eta - z_b)\n",
         encoding="utf-8")
     refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=_NODE, spec_path=_SPEC_PATH, ir_id=ir_id,
-                       pipeline_id="sw_20260715_001", source_id=source_id)
-    if stage_runner:
-        src_dir = repo / refs.source_dir() / "src"
-        src_dir.mkdir(parents=True, exist_ok=True)
-        (src_dir / f"{_SPEC_ID}_runner.f90").write_text(_runner_text(), encoding="utf-8")
+                       pipeline_id="sw_20260715_001", source_id=source_id,
+                       interface_id=interface_id)
+    refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260715_001"
+    (repo / refs.source_dir() / "src").mkdir(parents=True, exist_ok=True)
     return refs
 
 
@@ -321,7 +341,7 @@ class _WorkshopLeafFake(_PureFakeConductor):
         # Not self-tested (issue #788 §1): these rows are about the producer loop; the
         # submission check is `test_workshop_producer.SelfTestSubmissionTests`'.
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id,
-                               self_test_unavailable="a fixture target")
+                               self_test_unavailable="a fixture target", toolchain_ro_roots=(), run_unavailable=None)
 
     def _freeze_ir_check_context(self, refs, paths, *, agent_run_id, **kw):  # type: ignore
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id)
@@ -500,21 +520,36 @@ class PureBundleViolationsTests(unittest.TestCase):
 
 
 class PureContextRunnerInjectionTests(unittest.TestCase):
-    """The producer is shown the host-rendered driver that will call its model, as a document,
-    so the calls and the module name it must satisfy are in what it reads (`runner_document`)."""
+    """What the default-shape producer is shown of its node (issue #816 W-2c): the interface,
+    byte for byte, and the Controlled Spec — not the IR, tests.md or the host-rendered driver
+    (`runner_document`, which it was shown until then)."""
 
-    def test_runner_document_is_the_staged_file_verbatim(self) -> None:
+    def test_the_producer_is_shown_the_interface_and_not_the_driver(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _write_node(repo)
+            c = _conductor(repo)
+            with _the_rendered_driver():
+                ctx = c._build_leaf_context(refs)
+            self.assertEqual(ctx["interface_document"],
+                             (repo / refs.interface_ref / "interface.yaml").read_text(
+                                 encoding="utf-8"))
+            self.assertEqual(set(ctx), set(ort.PURE_CONTEXT_REQUIRED_KEYS[
+                ("generate", "generate")]))
+            for key in ("runner_document", "ir_document", "tests_document"):
+                self.assertNotIn(key, ctx)
+
+    def test_the_producer_s_context_reads_neither_the_ir_nor_tests_md(self) -> None:
+        """The context assembles with the IR and tests.md both absent: neither is read, not
+        only not shown (review round 3: re-adding either read survived the suite)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _write_node(repo)
+            (repo / refs.ir_ref / "spec.ir.yaml").unlink()
+            (repo / refs.spec_path / "tests.md").unlink()
             ctx = _conductor(repo)._build_leaf_context(refs)
-            staged = (repo / refs.source_dir() / "src"
-                      / f"{_SPEC_ID}_runner.f90").read_text(encoding="utf-8")
-            self.assertEqual(ctx["runner_document"], staged)
-            # What the leaf must author against is reachable in what it is shown: the driver
-            # imports the model's module and the published operation by name.
-            self.assertIn(f"use {_SPEC_ID}_model, only:", ctx["runner_document"])
-            self.assertIn("sw_update", ctx["runner_document"])
+            self.assertEqual(set(ctx), set(ort.PURE_CONTEXT_REQUIRED_KEYS[
+                ("generate", "generate")]))
 
     def test_controlled_spec_is_the_producers_algorithm_authority(self) -> None:
         # Issue #724 change 1: the producer reads the node's controlled_spec.md as the authority
@@ -530,31 +565,6 @@ class PureContextRunnerInjectionTests(unittest.TestCase):
             self.assertEqual(
                 wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["generate"][
                     "controlled_spec_document"], "controlled_spec.md")
-
-    def test_non_utf8_runner_raises_the_named_contract_not_a_bare_decode_error(self) -> None:
-        # UnicodeDecodeError is a ValueError, not an OSError: catching OSError alone let it escape
-        # unnamed. The caller recovers any exception, so this is about the diagnosis an operator
-        # reads, not about containment.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = _write_node(repo)
-            (repo / refs.source_dir() / "src" / f"{_SPEC_ID}_runner.f90").write_bytes(
-                b"program p\n  use x_model, only: \xff\xfe bar\nend program\n")
-            with self.assertRaises(RuntimeError) as cm:
-                _conductor(repo)._build_leaf_context(refs)
-            self.assertIn("pure_runner_document_missing", str(cm.exception))
-
-    def test_missing_runner_raises_rather_than_shipping_a_blank_abi(self) -> None:
-        # Raises, as the ir/tests reads do since issue #467. Measured in issue #169's review: a
-        # whitespace-only `pure_context` value never reaches the leaf — the launch
-        # validator counts it missing and raises — so degrading only defers the refusal
-        # one frame, into `record_launch`, where it escapes the loop's named branch.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = _write_node(repo, stage_runner=False)
-            with self.assertRaises(RuntimeError) as cm:
-                _conductor(repo)._build_leaf_context(refs)
-            self.assertIn("pure_runner_document_missing", str(cm.exception))
 
 
 class PureHarnessManifestNarrowingTests(unittest.TestCase):
@@ -683,11 +693,34 @@ class WorkshopWrapperContextTests(unittest.TestCase):
         self.assertEqual(self.ctx.violations(bad), self.c._leaf_bundle_violations(self.refs, bad))
 
     def test_the_control_file_is_the_pure_paths(self) -> None:
+        """The default shape (issue #816 W-2c): the wrapper's graph and control file are the
+        host's renderer over the host's inputs, without the driver (no host glue unit) and with
+        no case, and `compile` builds the objects target over three operations."""
+        from tools.backends.build_system.make.control_file import OBJECTS_TARGET
+        from tools.codegen_bundle import derive_build_graph
+        from tools.workshop_wrapper import SOURCE_OPS
         doc = _valid_bundle()
-        self.assertEqual(
-            self.ctx.render_control_file(graph=self.ctx.build_graph(doc)),
-            self.c._render_leaf_makefile_from_graph(
-                self.refs, self.c._build_leaf_bundle_graph(self.refs, doc)))
+        graph = derive_build_graph(doc, **self.c._leaf_bundle_graph_inputs(self.refs, glue=False))
+        render, inputs = self.c._control_file_render_inputs(self.refs, cases=False)
+        rendered = self.ctx.render_control_file(graph=self.ctx.build_graph(doc))
+        self.assertEqual(rendered, render(graph=graph, **inputs))
+        self.assertNotIn(f"{_SPEC_ID}_runner.o", rendered)
+        self.assertIn("CASES ?= \n", rendered)
+        self.assertIn(f"\n{OBJECTS_TARGET}: ", rendered)
+        self.assertEqual((self.ctx.ops, self.ctx.build_target), (SOURCE_OPS, OBJECTS_TARGET))
+
+    def test_the_graph_s_edges_are_the_interface_s(self) -> None:
+        """The default generator's graph takes its dependency edges from the sidecar Compile
+        wrote under the interface, which its key binds, not from the copy TestContract places
+        under the IR, which a default Generate does not bind (issue #816 W-2c; review round 3:
+        reading the IR's copy survived the suite)."""
+        interface_graph = json.loads((self.repo / self.refs.interface_ref /
+                                      "dependency_graph.json").read_text(encoding="utf-8"))
+        (self.repo / self.refs.ir_ref / "dependency_graph.json").write_text(
+            json.dumps({"all_nodes": []}), encoding="utf-8")
+        edges = self.c._leaf_bundle_graph_inputs(self.refs, glue=False)["dependency_edges"]
+        self.assertEqual(edges, {e["node_key"]: list(e.get("direct_deps") or [])
+                                 for e in interface_graph["all_nodes"]})
 
     def test_the_toolchain_facts_are_the_gates(self) -> None:
         self.assertEqual(self.ctx.syntax_compiler, str(_backend_registry.capability_module(
@@ -782,9 +815,15 @@ class WorkshopWrapperContextTests(unittest.TestCase):
                                return_value=SimpleNamespace(basename=lambda s: f"{s}.hdr")):
             self.assertEqual(self._freeze().interface_header_basename, f"{_SPEC_ID}.hdr")
 
+    def _on_the_harness(self) -> None:
+        """Freeze later contexts for a harness node: a default-shape lineage is served no
+        `run` and no `self_test` (issue #816 W-2c), so the rows about them are the harness's."""
+        self.refs = _write_harness_node(self.repo)
+
     def test_the_launch_shape_is_the_local_sites(self) -> None:
         # The wrapper runs where the conductor runs, whatever site the target maps to.
         import tools.host_execution as he
+        self._on_the_harness()
 
         from tools.execution_sites import Site
 
@@ -825,10 +864,11 @@ class WorkshopWrapperContextTests(unittest.TestCase):
     def test_the_self_test_facts_are_wired(self) -> None:
         """Issue #788 §1: the fields `self_test` and the submission check read are the
         conductor's, frozen here — the probed toolchain identity, the target's capture format,
-        the node's binary name and catalog kind, and the runner renderer bound to this node."""
+        the node's binary name and catalog kind. Only a harness lineage self-tests (issue #816
+        W-2c), and its runner is the leaf's."""
         from tools.orchestration_runtime import _target_toolchain_identity
-        from tools.target_profile import harness_capabilities
-        ctx = self.ctx
+        self._on_the_harness()
+        ctx = self._freeze()
         self.assertIsNone(ctx.self_test_unavailable)
         self.assertEqual(json.loads(ctx.self_test_environment),
                          {"toolchain": _target_toolchain_identity(self.c.target, probe=True),
@@ -837,33 +877,18 @@ class WorkshopWrapperContextTests(unittest.TestCase):
         self.assertTrue(ctx.output_format)
         self.assertEqual(ctx.exe_name, self.c._resolve_exe_name(self.refs))
         self.assertTrue(ctx.exe_name)
-        # No runner among the seeds: nothing to re-render.
-        self.assertEqual((ctx.runner_seed_name, ctx.render_dev_runner), (None, None))
         with mock.patch("tools.validate_pipeline_semantics._ir_catalog_spec_kind",
                         return_value="problem"):
             self.assertEqual(self._freeze().spec_kind, "problem")
-        runner = self.c._runner_basename(self.refs)
-        seeds = {"spec.ir.yaml": "ir: x\n", runner: "! seeded runner\n"}
-        calls: list = []
-        with mock.patch("tools.host_render.render_runner",
-                        lambda *a, **k: calls.append((a, k)) or "! re-rendered\n"):
-            ctx = self._freeze(seed_names=tuple(sorted(seeds)), seed_texts=seeds)
-            self.assertEqual(ctx.runner_seed_name, runner)
-            self.assertEqual(ctx.render_dev_runner(ir={"the": "dev ir"}), "! re-rendered\n")
-        self.assertEqual(calls, [(("fortran",), {
-            "ir": {"the": "dev ir"}, "spec_id": self.refs.spec_id,
-            "harness_spec_id": "harness_fortran_cpu", "target": self.c.target.doc,
-            "harness_provides": harness_capabilities(self.c.target)})])
-        # A node whose runner the leaf authors: the seed is not the host's to re-render.
-        with mock.patch.object(type(self.c), "_conductor_authors_runner", lambda s, r: False):
-            ctx = self._freeze(seed_names=tuple(sorted(seeds)), seed_texts=seeds)
-        self.assertEqual((ctx.runner_seed_name, ctx.render_dev_runner), (None, None))
+        # The default shape freezes none of these: it is not self-tested at all.
+        self.assertEqual((self.ctx.self_test_environment, self.ctx.output_format), ("", ""))
 
     def test_a_target_not_run_here_is_not_self_tested(self) -> None:
         """Issue #788 §1: a run the wrapper cannot make, and a Validate at another site, each
         freeze a reason, which exempts the lineage from the submission condition."""
         import tools.host_execution as he
         from tools.execution_sites import Site
+        self._on_the_harness()
         with mock.patch.object(he, "launch_shape", side_effect=he.LaunchUnavailable("no gpu")):
             ctx = self._freeze()
         self.assertIn("no gpu", ctx.self_test_unavailable)
@@ -878,15 +903,21 @@ class WorkshopWrapperContextTests(unittest.TestCase):
     def test_a_device_class_is_not_run_by_the_wrapper(self) -> None:
         # A wrapper run binds no device node, so a class whose launch names a device probe is
         # declared unavailable rather than run to a failure the leaf cannot repair.
+        # The default shape freezes the reason too: its prompt asks for a build and a link
+        # alone (issue #816 W-2c, review round 2).
         import tools.host_execution as he
 
         real = he.launch_shape(self.c.target)
         device = he.LaunchShape(argv_prefix=real.argv_prefix, env=real.env,
                                 platform_probe=("probe",))
-        with mock.patch.object(he, "launch_shape", return_value=device):
-            ctx = self._freeze()
-        self.assertIsNone(ctx.launch_argv_prefix)
-        self.assertIn("binds no device node", ctx.run_unavailable)
+        for harness in (False, True):
+            if harness:
+                self._on_the_harness()
+            with self.subTest(harness=harness):
+                with mock.patch.object(he, "launch_shape", return_value=device):
+                    ctx = self._freeze()
+                self.assertIsNone(ctx.launch_argv_prefix)
+                self.assertIn("binds no device node", ctx.run_unavailable)
 
     def test_the_syntax_compiler_and_the_launcher_are_bound(self) -> None:
         import tools.host_execution as he
@@ -1039,8 +1070,7 @@ class PureProducerSubstepTests(unittest.TestCase):
         self.assertTrue((base / "bundle_meta.json").exists())
         self.assertTrue((base / "src" / f"{_SPEC_ID}_model.f90").exists())
         self.assertEqual(sorted(p.name for p in (base / "src").iterdir()),
-                         sorted([f"{_SPEC_ID}_model.f90", f"{_SPEC_ID}_runner.f90", "Makefile"]))
-        self.assertTrue((base / "src" / "Makefile").exists())
+                         [f"{_SPEC_ID}_model.f90"])
         meta = json.loads((base / "bundle_meta.json").read_text())
         self.assertEqual(meta["result"], "pass")
         self.assertEqual(meta["prompt_contract_version"], LEAF_PROMPT_CONTRACT_VERSION)
@@ -1339,48 +1369,22 @@ class PureProducerSubstepTests(unittest.TestCase):
         for category in ("bundle_checks_abi_violation", "bundle_state_binding_mismatch"):
             self.assertNotIn(category, wc.GENERATE_BUNDLE_FAILURE_ROUTING)
 
-    def test_missing_runner_fails_closed_before_any_leaf_spawn(self) -> None:
-        # A host artifact the conductor itself renders is not something a generate retry can fix:
-        # fail_closed (operator --resume), and no leaf is spawned to burn tokens on it.
-        self._tmp = tempfile.TemporaryDirectory()
-        repo = Path(self._tmp.name)
-        refs = _write_node(repo, stage_runner=False)
-        c = _conductor(repo)
-        c.envelopes = [_envelope(_valid_bundle())]
-        events: list = []
-        _real_emit = c.emit
-        def _emit(event, **fields):  # type: ignore[no-untyped-def]
-            events.append({"event": event, **fields})
-            _real_emit(event, **fields)
-        c.emit = _emit  # type: ignore[assignment,method-assign]
-        oc = _run_producer(c, refs)
-        self.assertEqual(oc.status, "fail")
-        self.assertEqual(oc.leaf_returncode, 1)
-        self.assertEqual(oc.infra_error[0], "pure_context_assembly_failed")
-        self.assertEqual(getattr(c, "_spawn", 0), 0)
-        # The TWIN of the reviewer's pin (issue #142 round 1 closed only that half; round 2
-        # measured this one as a surviving mutant — deleting the two emit lines here left 201
-        # tests green). The run-log row is where an operator reads WHICH document was missing:
-        # the fail_closed reason downstream carries the tag but not the path.
-        rows = [e for e in events if e["event"] == "pure_context_assembly_failed"]
-        self.assertEqual(len(rows), 1, events)
-        self.assertEqual(rows[0]["node_key"], refs.node_key)
-        self.assertIn("pure_runner_document_missing", rows[0]["detail"])
-
     def test_a_missing_node_artifact_fails_closed_before_any_leaf_spawn(self) -> None:
         """Issue #467: the IR and tests reads degraded to `""`, and the blank was refused one
         frame later inside `record_launch`, escaping `run_substep` and aborting the conductor
         with no outcome row. Driven through the production loop so the recovery branch is what
-        is observed, not the builder's raise alone."""
+        is observed, not the builder's raise alone. The default-shape producer reads the
+        interface and the Controlled Spec, not the IR or tests.md (issue #816 W-2c)."""
         for rel_of, marker, empty in (
-                (lambda refs: f"{refs.ir_ref}/spec.ir.yaml", "pure_ir_document_missing", False),
-                (lambda refs: f"{refs.spec_path}/tests.md", "pure_tests_document_missing", False),
+                (lambda refs: f"{refs.interface_ref}/interface.yaml",
+                 "pure_interface_document_missing", False),
                 # Issue #724 change 1: the producer reads the spec too.
                 (lambda refs: f"{refs.spec_path}/controlled_spec.md",
                  "pure_controlled_spec_document_missing", False),
                 # Present but whitespace-only: refused by the launch validator like "", so the
                 # same recorded outcome is owed.
-                (lambda refs: f"{refs.spec_path}/tests.md", "pure_tests_document_missing", True)):
+                (lambda refs: f"{refs.spec_path}/controlled_spec.md",
+                 "pure_controlled_spec_document_missing", True)):
             with self.subTest(marker=marker, empty=empty), tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
                 refs = _write_node(repo)
@@ -1843,7 +1847,7 @@ class PureUsageLimitWaitTest(unittest.TestCase):
         `test_transport_usage_limit_waits_then_passes` already pinned, for a wait rather than a
         flake). Only a re-launch in the history separates `len(per_attempt)` from
         `attempt + 1`. Not pinned here: the count `write_artifacts` receives, which
-        `generate.generate`'s writer ignores and which reaches only `compile.generate`'s pending
+        `generate.generate`'s writer ignores and which reaches only `test_contract.generate`'s pending
         `ir_meta.json#attempt_count`."""
         flake = wc.ProcResult(1, "", "API Error: Connection closed mid-response.")
         with tempfile.TemporaryDirectory() as tmp:
@@ -2261,9 +2265,8 @@ class PureLaunchRequestTests(unittest.TestCase):
                 agent_model="opus", workflow_mode="dev",
                 runner_host_authored=True,
                 pure_leaf=True, pure_context={"harness_capabilities": "x", "target_profile": "y",
-                                              "ir_document": "z", "tests_document": "t",
-                                              "controlled_spec_document": "s",
-                                              "runner_document": "program r\nend program\n"},
+                                              "interface_document": "z",
+                                              "controlled_spec_document": "s"},
                 workshop_lineage_id="c", workshop_provider="claude_cli")
             self.assertEqual(req["leaf_mode"], "workshop")
             self.assertEqual((req["workshop_lineage_id"], req["workshop_provider"]),
@@ -2312,24 +2315,17 @@ class PureTerminalCarveOutTests(unittest.TestCase):
 
 
 # ======================================================================================
-# Exemplar attachment on the pure launch (defect B)
+# The producer's request through the real render
 # ======================================================================================
 class _RenderingFakeConductor(_PureFakeConductor):
     """`_PureFakeConductor` whose record-launch runs the REAL prompt pipeline.
 
     The base stub returns a literal "PROMPT", so every prompt-content regression is invisible to
-    it — exactly how defect B (`exemplar=` never passed to `build_launch_request`) survived a
-    green suite. Here record-launch drives the real `prepare_launch_request_payload` over the
+    it — exactly how defect B (a value never passed to `build_launch_request`, the certified
+    sibling exemplar deleted in issue #816 W-2c) survived a green suite. Here record-launch drives the real `prepare_launch_request_payload` over the
     conductor's ACTUAL request, so a request the renderer would reject fails the test too. Same anti-mock-green shape as the
     finalize-payload test above.
     """
-
-    exemplar_value: dict | None = None
-
-    def _resolve_exemplar(self, refs):  # type: ignore[override]
-        # Canned: the real selector needs a certified sibling on disk, which this fixture has no
-        # reason to build — the wiring under test is whether the resolved value reaches the render.
-        return self.exemplar_value
 
     def runtime(self, args, *, input=None):  # type: ignore[override]
         out = super().runtime(args, input=input)
@@ -2354,27 +2350,17 @@ class _RenderingWorkshopFake(_WorkshopLeafFake, _RenderingFakeConductor):
     and validated, and the prompt the leaf would be handed is the rendered one."""
 
 
-class PureProducerExemplarTests(unittest.TestCase):
+class ProducerOuterRepairSeedTests(unittest.TestCase):
     """The outer-repair seed of the `generate.generate` producer loop, through the real render.
 
-    (The rows that pinned the exemplar's render into the PURE launch prompt went with that
-    template in issue #534 PR-J4-b: on the workshop loop the exemplar is the tree's
-    `EXEMPLAR.md` seed and every request records it — `test_workshop_producer.py`
-    `ExemplarRecordTests`.)"""
-
-    _EXEMPLAR = {
-        "node_key": "component/sibling@1.0.0",
-        "sources": [{"filename": "sibling_model.f90",
-                     "text": "module sibling_model\n  ! prior art body\nend module sibling_model\n"}],
-        "source_ref": "workspace/pipelines/component__sibling__1.0.0/sibling_20260101_001/source/src_20260101_001",
-    }
+    (The rows that pinned the certified sibling exemplar's render and record went with that
+    mechanism in issue #816 W-2c.)"""
 
     def _run(self, envelopes, repair=None):
         self._tmp = tempfile.TemporaryDirectory()
         repo = Path(self._tmp.name)
         refs = _write_node(repo)
         c = _workshop_conductor(repo, _RenderingWorkshopFake)
-        c.exemplar_value = self._EXEMPLAR
         c.envelopes = envelopes
         oc = _run_producer(c, refs, repair=repair)
         return c, oc
@@ -2397,7 +2383,7 @@ class PureProducerExemplarTests(unittest.TestCase):
                     [_envelope(_valid_bundle())],
                     repair={"issue_severity": "major", "repair_strategy": strategy,
                             "repair_target_agent_run_id": "prior-arid",
-                            "repair_reason": f"build_{'make' if strategy == 'restart' else 'compile'}_error",
+                            "repair_reason": f"build_{'make' if strategy == 'restart' else 'test_contract'}_error",
                             "repair_findings": excerpt})
                 self.assertEqual(oc.status, "pass")
                 self.assertEqual(excerpt in c.prompts[0], carried)
@@ -2423,9 +2409,7 @@ class PureColdRepairPromptTests(unittest.TestCase):
                            ("generate", substep, shape)]}
         else:
             context = {"harness_capabilities": "hc", "target_profile": "tp",
-                       "ir_document": "ir", "tests_document": "tt",
-                       "controlled_spec_document": "cs",
-                       "runner_document": "program r\nend program\n"}
+                       "interface_document": "if", "controlled_spec_document": "cs"}
         req = {
             "leaf_mode": "workshop", "step": "generate", "substep": "generate",
             "pure_language": "fortran",
@@ -2518,7 +2502,9 @@ class PureColdRepairPromptTests(unittest.TestCase):
         and the repair templates themselves."""
         out = []
         for key in sorted(ort._PROMPT_TEMPLATE_FILES):
-            if not key.startswith("workshop ") or key.endswith(" repair"):
+            # A repair template's key may carry a shape (`workshop bundle repair.harness`,
+            # issue #816 W-2c).
+            if not key.startswith("workshop ") or key.split(".", 1)[0].endswith(" repair"):
                 continue
             parts = key[len("workshop "):].split(".")
             step, substep, shape = parts[0], parts[1], (parts[2] if len(parts) > 2 else "")
@@ -2540,9 +2526,10 @@ class PureColdRepairPromptTests(unittest.TestCase):
         context document under a label paragraph, which this row also pinned; a workshop
         template has no document slot — `test_workshop_producer.py` `TemplateTests` — so that
         half went with the pure templates in issue #534 PR-J4-b.)"""
-        # The six workshop pairs with a repair loop: the two producers (with the harness
-        # shape) and the two reviewers (with the harness shape).
-        self.assertEqual(len(self._repair_loop_pairs()), 6)
+        # The eight workshop pairs with a repair loop: the two producers (with the harness
+        # shape), the two reviewers (with the harness shape), the test reviewer (issue #816
+        # W-3) and the dispute decider (W-4b).
+        self.assertEqual(len(self._repair_loop_pairs()), 8)
         for step, substep, shape in self._repair_loop_pairs():
             with self.subTest(pair=f"{step}.{substep}{('.' + shape) if shape else ''}"):
                 keys = (ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[(step, substep, shape)]
@@ -2554,7 +2541,7 @@ class PureColdRepairPromptTests(unittest.TestCase):
                        "workshop_lineage_id": "c", "workshop_provider": "claude_cli",
                        "repair_findings": "x is missing",
                        "pure_context": {k: f"<{k} body>" for k in keys}}
-                if step == "generate":
+                if step in ("generate", "source_review"):
                     req["pure_language"] = "fortran"
                     req["pure_parallel"] = "openmp"
                 if shape:
@@ -2566,6 +2553,10 @@ class PureColdRepairPromptTests(unittest.TestCase):
                 for line in (ln.strip() for ln in body.splitlines()):
                     if not line or self._IDENTITY_LINE_RE.match(line):
                         continue
+                    # The generator's in-line `<run_unavailable>`, empty for a request with no
+                    # reason, and its `<own_tests_done>` (issue #816 W-2c).
+                    line = line.replace("<run_unavailable>", "").replace(
+                        "<own_tests_done>", ort.WORKSHOP_OWN_TESTS_DONE[False])
                     self.assertIsNone(ort._LEAF_PLACEHOLDER_RE.fullmatch(line), line)
                     self.assertEqual(cold.count(line), 1, f"{line[:70]!r} not exactly once")
                     at = cold.index(line)
@@ -2591,6 +2582,53 @@ class PureColdRepairPromptTests(unittest.TestCase):
                 self.assertNotIn(persona, cold)
                 for marker in ("Target node_key: ", "agent_run_id: ", "prompt_contract_version: "):
                     self.assertEqual(cold.count(marker), 1, marker)
+
+    def test_the_generator_is_asked_to_build_alone_where_its_binaries_cannot_run(self) -> None:
+        """The default generator's launch, and its cold repair, carry one sentence when its
+        sandbox cannot run the target's binaries (a device class), with the reason, and none
+        when it can (issue #816 W-2c, review round 2, Cluster 2: Codex P2, GPU)."""
+        req = {"leaf_mode": "workshop", "step": "generate", "substep": "generate",
+               "node_key": _NODE, "orchestration_id": "o", "agent_run_id": "c",
+               "prompt_contract_version": LEAF_PROMPT_CONTRACT_VERSION,
+               "workshop_lineage_id": "c", "workshop_provider": "claude_cli",
+               "repair_findings": "x is missing", "pure_language": "fortran",
+               "pure_parallel": "openmp", "pure_context": {
+                   k: f"<{k} body>" for k in ort.PURE_CONTEXT_REQUIRED_KEYS[
+                       ("generate", "generate")]}}
+        sentence = "This sandbox cannot run the target's binaries"
+        for reason in (None, "no device node"):
+            with self.subTest(reason=reason):
+                payload = {**req, "run_unavailable": reason}
+                for prompt in (ort._render_leaf_launch_prompt(payload),
+                               ort._render_leaf_repair_prompt(payload)):
+                    self.assertNotIn("<run_unavailable>", prompt)
+                    self.assertEqual(prompt.count(sentence), 1 if reason else 0)
+                    if reason:
+                        self.assertIn(f"do not run them: {reason}.", prompt)
+                    # The finish condition agrees with the testing paragraph: a leaf told not
+                    # to run its tests is not asked for tests that pass (review round 4).
+                    self.assertNotIn("<own_tests_done>", prompt)
+                    self.assertEqual(prompt.count(
+                        "`derive` and `compile` return ok and your own tests build and link"
+                        " — end your turn"), 1 if reason else 0)
+                    self.assertEqual("your own tests pass" in prompt, not reason)
+
+    def test_the_one_off_build_rule_leaves_the_generator_s_own_tests_to_it(self) -> None:
+        """The default generator is told to build its own tests in its shell, so every copy of
+        the rule against one-off compiler builds is stated for the workflow's builds and leaves
+        the generator's own to it (review round 2, B F6)."""
+        from tools.framework_root import FRAMEWORK_ROOT
+        launch = (FRAMEWORK_ROOT / "tools/prompt_templates/workshop_generate_generate.txt"
+                  ).read_text(encoding="utf-8")
+        self.assertIn("test your source in your shell", launch)
+        for rel in ("AGENTS.md", "README.md", "docs/BUILD_RUNTIME.md", "docs/IMPL_PLAN_SPEC.md"):
+            with self.subTest(document=rel):
+                lines = [line for line in (FRAMEWORK_ROOT / rel).read_text(
+                    encoding="utf-8").splitlines() if "one-off" in line
+                         and ("`gcc`" in line or "compiler directly" in line)]
+                self.assertTrue(lines)
+                for line in lines:
+                    self.assertIn("generator's builds of its own tests", line)
 
     def test_cold_repair_keeps_rule_text_that_mentions_placeholders(self) -> None:
         # Only a line that is nothing but a slot is a slot (`_LEAF_PLACEHOLDER_RE` is a
@@ -2755,15 +2793,18 @@ def _write_harness_node(repo: Path, *, ir_id="h_20260908_001",
     ir_dir = repo / "workspace" / "ir" / _HARNESS_SAFE / ir_id
     ir_dir.mkdir(parents=True, exist_ok=True)
     (ir_dir / "spec.ir.yaml").write_text(yaml.safe_dump(_harness_ir()), encoding="utf-8")
-    (ir_dir / "dependency_graph.json").write_text(
-        json.dumps({"all_nodes": [
-            {"node_key": _HARNESS, "topo_level": 0, "direct_deps": []}]}), encoding="utf-8")
+    graph = {"all_nodes": [{"node_key": _HARNESS, "topo_level": 0, "direct_deps": []}]}
+    (ir_dir / "dependency_graph.json").write_text(json.dumps(graph), encoding="utf-8")
+    interface_id = _write_interface(repo, _HARNESS_SAFE, _harness_ir(), graph)
     spec_dir = repo / _HARNESS_SPEC_PATH
     spec_dir.mkdir(parents=True, exist_ok=True)
     (spec_dir / "tests.md").write_text("- test: the plumbing round-trips\n", encoding="utf-8")
     (spec_dir / "controlled_spec.md").write_text(_HARNESS_SPEC_TEXT, encoding="utf-8")
-    return wc.NodeRefs(target_id=_TARGET_ID, node_key=_HARNESS, spec_path=_HARNESS_SPEC_PATH, ir_id=ir_id,
-                       pipeline_id="h_20260908_001", source_id=source_id)
+    refs = wc.NodeRefs(target_id=_TARGET_ID, node_key=_HARNESS, spec_path=_HARNESS_SPEC_PATH,
+                       ir_id=ir_id, pipeline_id="h_20260908_001", source_id=source_id,
+                       interface_id=interface_id)
+    refs.review_ref = f"{refs.pipeline_ref}/review/rev_20260908_001"
+    return refs
 
 
 #: A harness `controlled_spec.md` with the numbered sections the producer's slice reads.
@@ -2827,7 +2868,7 @@ class PureHarnessProducerEndToEndTests(unittest.TestCase):
         self.assertEqual([sub for sub, _ in getattr(self.c, "calls", [])
                           if sub == "record-launch"], [])
 
-    def test_one_accepted_turn_writes_the_declared_sources_and_the_control_file(self) -> None:
+    def test_one_accepted_turn_writes_the_sources_build_compiles(self) -> None:
         self.c.envelopes = [_envelope(_harness_bundle())]
         oc = _run_producer(self.c, self.refs)
         self.assertEqual(oc.status, "pass", getattr(oc, "failure_excerpt", None))
@@ -2835,7 +2876,11 @@ class PureHarnessProducerEndToEndTests(unittest.TestCase):
         for entry in _harness_bundle()["files"]:
             self.assertEqual((src / entry["logical_path"]).read_text(encoding="utf-8"),
                              entry["content"])
-        control = (src / self.c._control_file_basename(self.refs)).read_text(encoding="utf-8")
+        tree = self.c._lay_out_build_tree(self.refs)
+        for entry in _harness_bundle()["files"]:   # the runner is the leaf's, as it wrote it
+            self.assertEqual((tree / entry["logical_path"]).read_text(encoding="utf-8"),
+                             entry["content"])
+        control = (tree / self.c._control_file_basename(self.refs)).read_text(encoding="utf-8")
         self.assertIn(f"$(OBJDIR)/{_HARNESS_SPEC_ID}_model.o", control)
         self.assertIn(f"$(OBJDIR)/{_HARNESS_SPEC_ID}_runner.o", control)
         self.assertIn(f"BIN ?= {_HARNESS_SPEC_ID}_runner", control)
@@ -2901,7 +2946,7 @@ class PureHarnessShapeTests(unittest.TestCase):
     def test_the_node_takes_the_harness_shape_and_both_generate_pairs_go_pure(self) -> None:
         self.assertEqual(self.c._bundle_shape(self.refs), "harness")
         self.assertTrue(self.c._leaf_substep(self.refs, "generate", "generate"))
-        self.assertTrue(self.c._leaf_substep(self.refs, "generate", "verify"))
+        self.assertTrue(self.c._leaf_substep(self.refs, "source_review", "verify"))
 
     def test_the_producer_context_carries_the_output_contract_not_a_runner(self) -> None:
         ctx = self.c._build_leaf_harness_context(self.refs)
@@ -3083,7 +3128,7 @@ class PureHarnessShapeTests(unittest.TestCase):
             + json_store.capture_layout_document()))
         self.assertEqual(
             sorted(ctx),
-            sorted(ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("generate", "verify", "harness")]))
+            sorted(ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("source_review", "verify", "harness")]))
 
     def test_the_assembly_declares_no_host_glue(self) -> None:
         graph = self.c._build_leaf_bundle_graph(self.refs, _harness_bundle())
@@ -3135,7 +3180,6 @@ class PureHarnessShapeTests(unittest.TestCase):
     def test_the_launch_request_stamps_the_shape_and_the_real_authorship(self) -> None:
         spec = self.c._leaf_producer_spec("generate", self.c._bundle_shape(self.refs))
         self.assertEqual(spec.pure_shape, "harness")
-        self.assertFalse(spec.wants_exemplar)
         runner_ha = spec.runner_host_authored(self.refs)
         # The host still authors this shape's control file; it renders no runner.
         self.assertTrue(self.c._conductor_authors_makefile(self.refs))
@@ -3157,7 +3201,7 @@ class PureHarnessShapeTests(unittest.TestCase):
         ort._validate_launch_request_payload(ort.prepare_launch_request_payload(req))
 
     def test_the_reviewer_spec_takes_the_harness_shape(self) -> None:
-        spec = self.c._leaf_reviewer_spec("generate", "verify", "harness")
+        spec = self.c._leaf_reviewer_spec("source_review", "verify", "harness")
         self.assertEqual(spec.pure_shape, "harness")
         self.assertIs(spec.build_context.__func__,
                       wc.Conductor._build_leaf_harness_verify_context)
@@ -3223,6 +3267,12 @@ class CudaCppHarnessTests(unittest.TestCase):
                            for s in struct["types"] + struct["procedures"]],
             "module_parameters": struct["module_parameters"]})
         ir_path.write_text(yaml.safe_dump(ir), encoding="utf-8")
+        # The header is rendered from the interface (issue #816 W-2c), which `merge_ir` keeps
+        # equal to the IR's `public_api`.
+        interface_path = self.repo / self.refs.interface_ref / "interface.yaml"
+        interface = yaml.safe_load(interface_path.read_text(encoding="utf-8"))
+        interface["public_api"] = ir["public_api"]
+        interface_path.write_text(yaml.safe_dump(interface), encoding="utf-8")
         self.public_api = ir["public_api"]
         self.c = _conductor(self.repo)
 
@@ -3233,7 +3283,7 @@ class CudaCppHarnessTests(unittest.TestCase):
         self.assertEqual("harness", self.c._bundle_shape(self.refs))
         self.assertTrue(self.c._leaf_substep(self.refs, "generate", "generate"))
 
-    def test_the_bundle_write_renders_the_header_and_an_nvcc_makefile(self) -> None:
+    def test_the_bundle_write_renders_the_header_and_build_an_nvcc_makefile(self) -> None:
         from tools.backends.language.cuda_cpp import header as cpp_header
         doc = {
             "bundle_schema_version": "1.2.0",
@@ -3248,13 +3298,14 @@ class CudaCppHarnessTests(unittest.TestCase):
                  "content": "int main() { return 0; }\n", "modules": []},
             ],
         }
-        graph = self.c._build_leaf_bundle_graph(self.refs, doc)
-        self.c._write_leaf_bundle_artifacts(self.refs, doc, graph)
+        self.c._write_leaf_bundle_artifacts(self.refs, doc)
         src = self.repo / self.refs.source_dir() / "src"
         self.assertEqual(cpp_header.render(_HARNESS_SPEC_ID, self.public_api,
                                            spec_kind="infrastructure"),
                          (src / f"{_HARNESS_SPEC_ID}_model.cuh").read_text(encoding="utf-8"))
-        makefile = (src / "Makefile").read_text(encoding="utf-8")
+        tree = self.c._lay_out_build_tree(self.refs)
+        self.assertTrue((tree / f"{_HARNESS_SPEC_ID}_model.cuh").is_file())
+        makefile = (tree / "Makefile").read_text(encoding="utf-8")
         self.assertIn("NVCC    := nvcc", makefile)
         self.assertIn("-std=c++17 -O2 -rdc=true -arch=sm_90 -I$(OBJDIR)", makefile)
         self.assertIn(f"$(OBJDIR)/{_HARNESS_SPEC_ID}_model.o: {_HARNESS_SPEC_ID}_model.cu", makefile)

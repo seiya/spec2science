@@ -273,8 +273,8 @@ class CommandSpec:
     under (the validator requires the names the local path records). `argv` and `cwd` are
     REMOTE paths, and `cwd` lies under the job directory. `record_cwd` is the LOCAL directory the
     command stands for — the `project_dir` the local path would have handed the library — and it
-    is what the entry records as `cwd` (a quality check's is the node's own
-    `source/<source_id>/src`, holding its build control file). The remote
+    is what the entry records as `cwd` (a quality check's is the build tree,
+    `binary/<binary_id>/src`, holding the build control file). The remote
     `cwd` is the entry's `site.remote_cwd`. `env` is an override set whose names must be
     variable names (each word is rendered through `shlex.quote`). `timeout_sec` has
     no default: the local library's are 3600 for `run_program`, 1800 for `run_quality_checks`

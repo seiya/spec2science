@@ -5,7 +5,7 @@
 > language-neutral JSON serialization requirement of `docs/workflow/RUNNER_OUTPUT_CONTRACT.md` §4
 > to CUDA C++ host code. Wherever `RUNNER_OUTPUT_CONTRACT.md` is seeded whole (the
 > `runner_output_contract.md` seed of the `harness` shape's `generate.generate` and
-> `generate.verify` work trees), the host appends this document after it in the same seed file,
+> `source_review.verify` work trees), the host appends this document after it in the same seed file,
 > through the CUDA C++ language backend's `prompt_fragments` capability
 > (`tools/backends/language/cuda_cpp/prompts.py`).
 

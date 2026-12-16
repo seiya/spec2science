@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `shallow_water2d_rotating`
-- `spec_version`: `0.1.2`
+- `spec_version`: `0.1.3`
 - `status`: `controlled_draft`
 - `spec_kind`: `problem`
 - `domain`: `dynamics`
@@ -71,6 +71,7 @@ $$
 which is `dynamics_shallow_water_source_2d_coriolis__apply` of the stage state RK4 hands to the tendency, with THIS call's `f`. The RK4 result unpacked into `h`, `hu`, `hv` is the state after the step.
 
 The requirements on the rotation process, whatever means of its language the model uses to meet them:
+- The tendency is a procedure of this `problem`'s generated model, passed as the argument `rhs` of `dynamics_shallow_water_time_update_2d_rk4__advance`. Its arguments match the prototype `dynamics_shallow_water_time_update_2d_rk4_rhs` of that `component`'s §5.1 in order, type, kind, rank, explicit shape and `intent`: `ncomp`, `nx`, `ny` (integer scalars, `in`), `t` (`real(dp)` scalar, `in`), `U` (`real(dp)`, `(ncomp, nx, ny)`, `in`) and `dUdt` (`real(dp)`, `(ncomp, nx, ny)`, `out`); their names are this `problem`'s own.
 - The tendency RK4 evaluates is the Coriolis source of the state it is handed, with this call's `f`, in each of the four stages. The RK4 tendency prototype carries neither `f` nor a logical: the model carries them by private state `__step` sets from its own arguments at every call before RK4 (and resets before RK4 and reads after it, for the flag), or by a tendency that reads this call's `f` directly. A value of `f` from an earlier call, or from an earlier case, is not this call's `f`.
 - A `false` guard of the Coriolis operation in any stage, and a `false` guard of RK4, each make this step's result `false`. Neither can overwrite a `false` result of the member, because step 2 ends the call there.
 - `U` is packed and unpacked over the interior cells with the extents `nx` × `ny` of this call: cell $(i,j)$ of `h`, `hu`, `hv` is cell $(i,j)$ of `U`.
@@ -217,7 +218,7 @@ The physical constants and the bottom topography are the member's: `g=9.81 m/s2`
 - `rotation_every`: the interval $k$ of the rotation process in member steps, an integer of at least `1`. A smaller value is refused by step 1 of §5. It is read whatever the value of `rotation`.
 - `f`: the Coriolis parameter per cell, unit `1/s`. It is host data: `tests.md` states it as a closed form over the inputs, and the host evaluates it per case and hands it to the driver with the initial state.
 
-The `dt` rule is the member's, host data: `tests.md` §3 states it, and `f` does not enter it. A case in which $\max_{i,j}|f_{i,j}|\,k\,\Delta t > 2\sqrt{2}$ lies outside the stability interval of RK4 on the imaginary axis, and outside the domain of validity of this `spec`; no step refuses it. The member's conditions on the initial state (`h>0`, the free surface above the bottom of the face neighbours) apply. An undefined parameter is an error without implicit completion.
+The `dt` rule is the member's, host data: `tests.md` §3 states it, and `f` does not enter it. A case in which $\max_{i,j}|f_{i,j}|\,k\,\Delta t > 2\sqrt{2}$ lies outside the stability interval of RK4 on the imaginary axis, and outside the domain of validity of this `spec`; no step refuses it. The condition bounds the rotation step, so it does not apply to a case in which the rotation process fires on no step of the run (`rotation` $=0$, or $k$ larger than the case's step count from its initial state). The member's conditions on the initial state (`h>0`, the free surface above the bottom of the face neighbours) apply. An undefined parameter is an error without implicit completion.
 
 ## 7. Prohibitions
 Everything the member's §7 forbids is forbidden here; in particular the scheme of the member's step is the member's, and this `spec` adds no term to it. Further:

@@ -11,7 +11,6 @@ workshop request by `test_workshop_launch.py`, and the real templates by the row
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import os
 import re
@@ -117,7 +116,7 @@ class _WorkshopFakeConductor(_PureFakeConductor):
                 lineage_deadline=float(kw["lineage_deadline"]),
                 self_test_unavailable=unavailable, **getattr(self, "frozen_extra", {}))
         return SimpleNamespace(paths=paths, agent_run_id=agent_run_id,
-                               self_test_unavailable=unavailable,
+                               self_test_unavailable=unavailable, toolchain_ro_roots=(), run_unavailable=None,
                                **getattr(self, "frozen_extra", {}))
 
     def _start_wrapper_endpoint(self, ctx, on_end):  # type: ignore[override]
@@ -201,16 +200,13 @@ class _Base(unittest.TestCase):
 
     def fresh_source(self) -> None:
         """What `run_phase` does before a reopened attempt (`_ensure_fresh_producer_id`): a new
-        source directory holding only what the host places in it."""
-        runner = self.c._runner_basename(self.refs)
-        text = (self.repo / self.refs.source_dir() / "src" / runner).read_text()
+        source directory."""
         self.refs = wc.NodeRefs(target_id=self.refs.target_id, node_key=self.refs.node_key,
                                 spec_path=self.refs.spec_path, ir_id=self.refs.ir_id,
                                 pipeline_id=self.refs.pipeline_id,
-                                source_id="src_20260715_002")
-        src = self.repo / self.refs.source_dir() / "src"
-        src.mkdir(parents=True)
-        (src / runner).write_text(text, encoding="utf-8")
+                                source_id="src_20260715_002",
+                                interface_id=self.refs.interface_id)
+        (self.repo / self.refs.source_dir() / "src").mkdir(parents=True)
 
     def run_substep(self, repair=None) -> wc.SubstepOutcome:
         return self.c.run_substep(self.refs, "generate", "generate", repair=repair)
@@ -226,6 +222,175 @@ class _Base(unittest.TestCase):
 
     def bundle_meta(self) -> dict:
         return json.loads((self.repo / self.refs.source_dir() / "bundle_meta.json").read_text())
+
+
+class FailedTestDisputeTests(_Base):
+    """Drive a repair from a recorded failed test through the real producer and decider."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        record = self.refs.pipeline_ref + "/runs/failed"
+        node_dir = self.repo / record / self.refs.safe
+        node_dir.mkdir(parents=True)
+        (node_dir / "trial_meta.json").write_text(json.dumps({"ir_ref": self.refs.ir_ref}))
+        (node_dir / "verdict.json").write_text(json.dumps({"per_test": [
+            {"test_id": "c1", "status": "fail"}, {"test_id": "good", "status": "pass"}]}))
+        self.c._repair_of[self.refs.node_key] = {"record": record}
+
+    def dispute(self, test_id="c1", reading="§3 says otherwise", *, dies=False):
+        def write(c, tree, kwargs):
+            doc = {"disputes": [{"test_id": test_id, "clause": "§3", "reading": reading}]}
+            (tree / "dispute.yaml").write_text(json.dumps(doc))
+            if dies:
+                return wc.ProcResult(1, "", "Claude AI usage limit reached")
+        return write
+
+    def decision(self, decision):
+        def write(c, tree, kwargs):
+            doc = {"decisions": [{"test_id": "c1", "decision": decision,
+                                  "clause": "§3", "reason": "the model has the wrong sign"}]}
+            (tree / "decisions.json").write_text(json.dumps(doc))
+        return write
+
+    def run_repair(self, actions, *, initial=_writes_bundle, reason=ort.FAILED_TEST_REPAIR_REASON):
+        self.c.leaf_actions = [initial, *actions]
+        self.assertEqual(self.run_substep().status, "pass")
+        self.fresh_source()
+
+        def read(repo_root, oid, *, agent_run_id):
+            return self.c.evidence.get(f"{agent_run_id}.request.input.json")
+
+        with mock.patch.object(ort, "_read_launch_request_payload", read):
+            return self.run_substep(repair={
+                "repair_strategy": "reuse", "repair_target_agent_run_id": "child-1",
+                "repair_reason": reason, "repair_findings": "failed test c1 (§3)"})
+
+    def steps(self) -> list[tuple[str, str]]:
+        return [(r["step"], r["substep"]) for r in self.requests()]
+
+    def assert_no_decision(self) -> None:
+        self.assertEqual(list((self.repo / "workspace/disputes").glob("*/*/decision.json")), [])
+
+    def test_the_generator_repairs_refused_disputes_without_a_decider(self) -> None:
+        outcome = self.run_repair([self.dispute("good"), self.dispute(reading=""), _writes_bundle])
+        self.assertEqual(outcome.status, "pass", outcome)
+        repairs = self.requests()[2:]
+        self.assertEqual(self.steps(), [("generate", "generate")] * 4)
+        self.assertIn("'good' is not one of the tests your source failed",
+                      repairs[0]["repair_findings"])
+        self.assertIn("reading must be a non-empty string", repairs[1]["repair_findings"])
+        self.assert_no_decision()
+
+    def test_the_last_refusal_stops_the_repair_without_inviting_another_dispute(self) -> None:
+        outcome = self.run_repair([self.dispute(reading="")])
+        self.assertEqual(outcome.status, "fail", outcome)
+        meta = self.bundle_meta()
+        self.assertEqual(meta["failure_category"], wc.DISPUTE_TURNS_EXHAUSTED)
+        route = self.c.classify_failure(self.refs, "generate", [outcome])
+        self.assertEqual(route.action, "fail_closed")
+        self.assertTrue(route.reason.startswith(wc.DISPUTE_TURNS_EXHAUSTED + ": "), route)
+        self.assertIn("did not accept your dispute.yaml", meta["failure_excerpt"])
+        self.assertNotIn("write dispute.yaml again", meta["failure_excerpt"])
+        self.assertEqual([a["dispute"]["outcome"] for a in meta["per_attempt"]],
+                         ["refused"] * (1 + leaf_contract.MAX_BUNDLE_REPAIR_TURNS))
+        self.assertNotIn(("test_contract", "dispute"), self.steps())
+        self.assert_no_decision()
+
+    def test_a_dead_generator_cannot_submit_its_dispute(self) -> None:
+        outcome = self.run_repair([self.dispute(dies=True)])
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.leaf_returncode, 1)
+        self.assertEqual(outcome.infra_error[0], "llm_usage_limit", outcome)
+        self.assertEqual(self.steps(), [("generate", "generate")] * 2)
+        self.assert_no_decision()
+
+    def test_a_dead_decider_returns_its_own_transport_failure(self) -> None:
+        def dies(c, tree, kwargs):
+            return wc.ProcResult(19, "", "Claude AI usage limit reached")
+
+        outcome = self.run_repair([self.dispute(), dies])
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.leaf_returncode, 19)
+        self.assertEqual(outcome.infra_error[0], "llm_usage_limit", outcome)
+        self.assertEqual(outcome.agent_run_id, self.c.spawns[-1]["child_arid"])
+        self.assertEqual(self.steps()[-1], ("test_contract", "dispute"))
+        self.assert_no_decision()
+
+    def test_invalid_decisions_exhaust_the_decider_and_stop_generation(self) -> None:
+        def invalid(c, tree, kwargs):
+            (tree / "decisions.json").write_text("not a document")
+
+        outcome = self.run_repair([self.dispute(), invalid])
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(outcome.leaf_returncode, 0, outcome)
+        self.assertEqual(self.steps()[:2], [("generate", "generate")] * 2)
+        self.assertEqual(self.steps()[2:], [("test_contract", "dispute")]
+                         * (1 + leaf_contract.MAX_BUNDLE_REPAIR_TURNS))
+        route = self.c.classify_failure(self.refs, "generate", [outcome])
+        self.assertEqual(route.action, "fail_closed")
+        self.assertTrue(route.reason.startswith(wc.DISPUTE_DECISION_FAILED + ": "), route)
+        self.assert_no_decision()
+
+    def test_an_unoffered_dispute_does_not_persist_into_the_failed_test_repair(self) -> None:
+        def initial(c, tree, kwargs):
+            _write_bundle(tree)
+            self.dispute()(c, tree, kwargs)
+
+        outcome = self.run_repair([_writes_bundle], initial=initial)
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.steps(), [("generate", "generate")] * 2)
+        self.assertEqual(self.requests()[0]["workshop_lineage_id"],
+                         self.requests()[1]["workshop_lineage_id"])
+        self.assert_no_decision()
+
+    def test_a_repeated_dispute_reads_its_record_before_the_next_bundle_passes(self) -> None:
+        outcome = self.run_repair([self.dispute(), self.decision("test_correct"),
+                                   self.dispute(), _writes_bundle])
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.steps().count(("test_contract", "dispute")), 1)
+        self.assertEqual(self.steps().count(("generate", "generate")), 4)
+        rows = [a["dispute"] for a in self.bundle_meta()["per_attempt"] if a.get("dispute")]
+        self.assertEqual([(r["outcome"], r["tests"][0]["recorded"]) for r in rows],
+                         [("test_correct", False), ("test_correct", True)])
+        self.assertEqual(len(list((self.repo / "workspace/disputes").glob("*/*/decision.json"))), 1)
+
+    def test_an_ambiguous_clause_stops_generation_after_the_decider(self) -> None:
+        outcome = self.run_repair([self.dispute(), self.decision("spec_ambiguous")])
+        self.assertEqual(outcome.status, "fail", outcome)
+        self.assertEqual(self.steps()[-1], ("test_contract", "dispute"))
+        route = self.c.classify_failure(self.refs, "generate", [outcome])
+        self.assertEqual(route.action, "fail_closed")
+        self.assertTrue(route.reason.startswith(wc.DISPUTE_SPEC_AMBIGUOUS + ": test(s) c1: "), route)
+
+    def test_a_defective_bundle_repair_is_not_offered_the_failed_test_dispute(self) -> None:
+        def broken(c, tree, kwargs):
+            _write_bundle(tree, manifest="not a bundle")
+
+        def unoffered(c, tree, kwargs):
+            self.dispute()(c, tree, kwargs)
+            _write_bundle(tree)
+
+        outcome = self.run_repair([broken, unoffered])
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.steps(), [("generate", "generate")] * 3)
+        self.assertEqual([r["repair_reason"] for r in self.requests()[1:]],
+                         [ort.FAILED_TEST_REPAIR_REASON, "pure_bundle_repair"])
+        prompt = ort.render_launch_prompt_text(ort.prepare_launch_request_payload(self.requests()[-1]))
+        self.assertNotIn("dispute.yaml", prompt)
+        self.assert_no_decision()
+
+    def test_a_review_finding_repair_ignores_a_dispute_written_beside_the_bundle(self) -> None:
+        def unoffered(c, tree, kwargs):
+            self.dispute()(c, tree, kwargs)
+            _write_bundle(tree)
+
+        outcome = self.run_repair([unoffered], reason="source_review_verify_minor")
+        self.assertEqual(outcome.status, "pass", outcome)
+        self.assertEqual(self.steps(), [("generate", "generate")] * 2)
+        for request in self.requests():
+            prompt = ort.render_launch_prompt_text(ort.prepare_launch_request_payload(request))
+            self.assertNotIn("dispute.yaml", prompt)
+        self.assert_no_decision()
 
 
 class HappyPathTests(_Base):
@@ -292,14 +457,16 @@ class HappyPathTests(_Base):
     def test_the_tree_is_seeded_with_every_host_placed_file(self) -> None:
         self.run_substep()
         tree = self.paths("child-1").tree
+        # The default-shape generator is blind to the test contract (issue #816 W-2c): it is
+        # seeded the interface byte-exact and the controlled spec, and neither the IR, tests.md
+        # nor the rendered runner.
+        self.assertEqual((tree / "interface.yaml").read_bytes(),
+                         (self.repo / self.refs.interface_ref / "interface.yaml").read_bytes())
+        self.assertEqual((tree / "controlled_spec.md").read_text(),
+                         (self.repo / self.refs.spec_path / "controlled_spec.md").read_text())
         runner = self.c._runner_basename(self.refs)
-        self.assertEqual((tree / runner).read_text(),
-                         (self.repo / self.refs.source_dir() / "src" / runner).read_text())
-        self.assertEqual((tree / "tests.md").read_text(),
-                         (self.repo / self.refs.spec_path / "tests.md").read_text())
-        self.assertEqual(yaml.safe_load((tree / "spec.ir.yaml").read_text()),
-                         yaml.safe_load((self.repo / self.refs.ir_ref
-                                         / "spec.ir.yaml").read_text()))
+        for absent in ("spec.ir.yaml", "tests.md", runner, "EXEMPLAR.md"):
+            self.assertFalse((tree / absent).exists(), absent)
         for name in ("harness_capabilities.json", "target_profile.json"):
             self.assertTrue((tree / name).is_file(), name)
         self.assertEqual((tree / "CONTRACT.md").read_text(), "PROMPT")
@@ -308,8 +475,9 @@ class HappyPathTests(_Base):
         # Every seed but the contract copy is frozen for the wrapper to re-place.
         self.assertEqual(set(frozen["seed_texts"]),
                          set(frozen["seed_names"]) - {"CONTRACT.md"})
-        self.assertEqual(frozen["seed_texts"]["tests.md"], (tree / "tests.md").read_text())
-        self.assertIn(runner, frozen["seed_names"])
+        self.assertEqual(frozen["seed_texts"]["controlled_spec.md"],
+                         (tree / "controlled_spec.md").read_text())
+        self.assertNotIn(runner, frozen["seed_names"])
         self.assertIn(workshop_tree.BUNDLE_MANIFEST_NAME, frozen["reserved_names"])
         self.assertIn(self.c._control_file_basename(self.refs), frozen["reserved_names"])
         self.assertEqual(frozen["max_wrapper_calls"], 30)
@@ -360,17 +528,18 @@ class RepairTests(_Base):
 
     def test_a_seed_the_leaf_edited_is_restored_before_a_warm_launch(self) -> None:
         def edits_seed(c, tree, kwargs):
-            (tree / "tests.md").write_text("edited\n", encoding="utf-8")
+            (tree / "controlled_spec.md").write_text("edited\n", encoding="utf-8")
 
         seen: list[str] = []
 
         def reads_seed(c, tree, kwargs):
-            seen.append((tree / "tests.md").read_text())
+            seen.append((tree / "controlled_spec.md").read_text())
             _write_bundle(tree)
 
         self.c.leaf_actions = [edits_seed, reads_seed]
         self.run_substep()
-        self.assertEqual(seen, [(self.repo / self.refs.spec_path / "tests.md").read_text()])
+        self.assertEqual(seen, [(self.repo / self.refs.spec_path
+                                 / "controlled_spec.md").read_text()])
 
     def test_an_ended_lineage_is_repaired_by_a_cold_reuse_seeded_from_its_snapshot(
             self) -> None:
@@ -386,7 +555,7 @@ class RepairTests(_Base):
 
         def finishes(c, tree, kwargs):
             seen["draft"] = (tree / "draft.txt").read_text()
-            seen["runner"] = (tree / c._runner_basename(self.refs)).is_file()
+            seen["interface"] = (tree / "interface.yaml").is_file()
             _write_bundle(tree)
 
         self.c.leaf_actions = [ends_by_the_cap, finishes]
@@ -399,7 +568,7 @@ class RepairTests(_Base):
         self.assertEqual(second["repair_target_agent_run_id"], "child-1")
         self.assertIn("max_wrapper_calls", second["repair_findings"])
         self.assertIsNone(self.c.spawns[1]["resume_session_id"])
-        self.assertEqual(seen, {"draft": "my work\n", "runner": True})
+        self.assertEqual(seen, {"draft": "my work\n", "interface": True})
         rows = self.bundle_meta()["per_attempt"]
         self.assertEqual(rows[0]["ended_by"], "max_wrapper_calls")
         self.assertEqual(rows[0]["failure_category"], "bundle_schema_violation")
@@ -427,7 +596,7 @@ class RepairTests(_Base):
 
     def test_a_file_at_a_reserved_name_is_a_schema_violation(self) -> None:
         bad = _valid_bundle()
-        bad["files"][0]["logical_path"] = "tests.md"
+        bad["files"][0]["logical_path"] = "controlled_spec.md"
 
         def writes_bad(c, tree, kwargs):
             _write_bundle(tree, bad)
@@ -723,17 +892,17 @@ class OuterReopenTests(_Base):
         self.assertEqual(first["repair_findings"], "lint: unused x")
         self.assertEqual((event["mode"], event["findings_carried"]), ("cold", True))
 
-    def test_a_reopen_naming_the_none_target_carries_nothing_and_says_so(self) -> None:
-        """`"none"` is the payload-absent spelling: no launch is recorded under it, and
-        `_validate_launch_request_payload` refuses a reuse repair naming it. So the reopen is
-        a plain launch, and its event says the findings did not ride."""
+    def test_a_reopen_naming_the_none_target_is_cold_and_carries_the_findings(self) -> None:
+        """`"none"` names no attempt of this orchestration (the output under repair is another
+        run's), so no launch record is read and nothing is resumed; the findings ride."""
         with mock.patch.object(ort, "_read_launch_request_payload") as read:
             event = self._reopen_event("none", "lint: unused x")
         read.assert_not_called()
         first = self.requests()[0]
-        self.assertNotIn("repair_findings", first)
-        self.assertNotEqual(first.get("repair_strategy"), "reuse")
-        self.assertEqual((event["target"], event["findings_carried"]), ("none", False))
+        self.assertFalse(first.get("warm_resume"))
+        self.assertEqual(first["repair_findings"], "lint: unused x")
+        self.assertEqual((event["target"], event["mode"], event["findings_carried"]),
+                         ("none", "cold", True))
 
     def test_a_reopen_without_findings_is_a_plain_launch(self) -> None:
         event = self._reopen_event("ar_prior", None)
@@ -807,20 +976,18 @@ class SeedTests(_Base):
     def test_every_file_the_host_placed_in_src_is_a_seed(self) -> None:
         src = self.repo / self.refs.source_dir() / "src"
         (src / "dep_model.h").write_text("// dep\n", encoding="utf-8")
-        (src / self.c._control_file_basename(self.refs)).write_text("x", encoding="utf-8")
         seeds = _seeds(self.c, self.refs, self.c._build_leaf_context(self.refs))
         self.assertEqual(seeds["dep_model.h"], "// dep\n")
-        self.assertNotIn(self.c._control_file_basename(self.refs), seeds)
 
 
 # --- the templates ---------------------------------------------------------------------
 
 _TEMPLATES = ("workshop_generate_generate.txt", "workshop_generate_generate_harness.txt",
-              "workshop_bundle_repair.txt", "workshop_compile_generate.txt",
+              "workshop_bundle_repair.txt", "workshop_test_contract_generate.txt",
               "workshop_ir_repair.txt",
               # Step 3: the reading kind's templates (the judging substeps).
-              "workshop_compile_verify.txt", "workshop_generate_verify.txt",
-              "workshop_generate_verify_harness.txt", "workshop_verdict_repair.txt",
+              "workshop_test_contract_verify.txt", "workshop_source_review_verify.txt",
+              "workshop_source_review_verify_harness.txt", "workshop_verdict_repair.txt",
               # PR-J4-a: the diagnostician's reading template (`workshop-9` onward).
               "workshop_escalate_diagnose.txt")
 _DIR = Path(ort.__file__).resolve().parent / "prompt_templates"
@@ -872,10 +1039,17 @@ _WORKSHOP_CONTRACT_DIGESTS = {
 
 class _SelfTestBase(_Base):
     """A self-tested target, and the rows `_op_self_test` writes, from the inputs function the
-    submission check itself calls."""
+    submission check itself calls. On a harness node: the submission check is the harness
+    shape's alone since issue #816 W-2c (the default shape self-tests nothing), so the node and
+    the bundle the rows write are the harness's."""
 
     def setUp(self) -> None:
         super().setUp()
+        from tools.tests.test_leaf_producer import _harness_bundle, _write_harness_node
+        self.refs = _write_harness_node(self.repo)
+        patcher = mock.patch(f"{__name__}._valid_bundle", _harness_bundle)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.c.self_test_unavailable = None
         self.c.frozen_extra = self.frozen(seed_ir="ir: A\n")
         self.rows: list[str] = []
@@ -1053,291 +1227,6 @@ class SelfTestSubmissionTests(_SelfTestBase):
                          ("generate", "reuse"))
 
 
-class RemeasureTests(_SelfTestBase):
-    """Issue #788 §1 PR-3: a fresh `generate.generate` attempt whose key moved by the
-    dependencies' implementations alone starts from the earlier output. Its first attempt is
-    the host's `self_test` of it (no leaf); an ok measurement is accepted as a submission is,
-    and a failed one is repaired by the producer from that tree. The candidate's selection is
-    `generate_remeasure_candidate`'s (`test_orchestration_runtime`), stubbed here; the
-    measurement runs through the wrapper's real entry point and record row
-    (`run_wrapper_op` -> `_op_self_test`), with only its build-and-run body
-    (`workshop_wrapper._self_test`, `test_workshop_tree`) stubbed."""
-
-    DEV = "cases: []\n"
-
-    def setUp(self) -> None:
-        super().setUp()
-        stage = (self.repo / self.refs.pipeline_ref / "source" / "src_20260101_001")
-        stage.mkdir(parents=True)
-        (stage / "codegen_bundle.json").write_text(json.dumps(_valid_bundle()),
-                                                   encoding="utf-8")
-        (stage / "dev_cases.yaml").write_text(self.DEV, encoding="utf-8")
-        self.meta_ref = f"{self.refs.pipeline_ref}/source/src_20260101_001/source_meta.json"
-        self.c._phase_derivations[(self.refs.node_key, "generate")] = {
-            "derivation_key": "k", "derivation_inputs": {}}
-        self.asked = mock.MagicMock(return_value=self.meta_ref)
-        patcher = mock.patch.object(ort, "generate_remeasure_candidate", self.asked)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.measured: list[Path] = []
-        self.measure_ok = True
-        self.c.real_wrapper_context = True
-
-        def measure(ctx, row, on_spawn):
-            from tools import self_test
-            tree = ctx.paths.tree
-            self.measured.append(tree)
-            doc = workshop_tree.assemble_bundle_document(tree, ())
-            row["inputs"] = self_test.self_test_inputs(
-                document=doc, control_text="all:\n",
-                seed_texts=self.c.frozen_extra["seed_texts"],
-                dev_text=self_test.read_dev_text(tree)[0],
-                closure=self_test.closure_digest(tree.parent / "staged" / "closure", ()),
-                environment=self.c.frozen_extra["self_test_environment"])
-            return ({"ok": True, "tests": []} if self.measure_ok else
-                    {"ok": False, "category": "self_test_failed", "stage": "tests",
-                     "findings": "tests not at their expected outcome: ['t_dep']"})
-
-        patcher = mock.patch("tools.workshop_wrapper._self_test", measure)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def test_an_output_that_measures_ok_is_accepted_without_a_launch(self) -> None:
-        outcome = self.run_with(_writes_bundle)
-        self.assertEqual(outcome.status, "pass", outcome)
-        self.assertEqual(getattr(self.c, "spawns", []), [])
-        self.assertEqual(len(self.measured), 1)
-        # The measured tree held the earlier bundle and its development cases.
-        tree = self.measured[0]
-        self.assertTrue((tree / workshop_tree.BUNDLE_MANIFEST_NAME).is_file())
-        self.assertEqual((tree / "dev_cases.yaml").read_text(), self.DEV)
-        (request,) = self.requests()
-        self.assertIs(request.get("deterministic"), True)
-        self.assertEqual(request["substep"], "generate")
-        source_dir = self.refs.source_dir()
-        self.assertEqual(request["allowed_output_paths"],
-                         [f"{source_dir}/codegen_bundle.json", f"{source_dir}/bundle_meta.json"])
-        self.assertNotIn("workshop_lineage_id", request)
-        meta = self.bundle_meta()
-        self.assertEqual(meta["remeasured_from"], self.meta_ref)
-        self.assertEqual(meta["per_attempt"][0]["remeasured_from"], self.meta_ref)
-        self.assertEqual(meta["per_attempt"][0]["usage"]["status"], "not_measured")
-        self.assertEqual(meta["per_attempt"][0]["wrapper_calls"], 1)
-        self.assertEqual(meta["self_test"]["applied"], True)
-        # Kept beside the new bundle for the next re-measurement, outside the meta.
-        source = self.repo / self.refs.source_dir()
-        self.assertEqual((source / "dev_cases.yaml").read_text(), self.DEV)
-        self.assertNotIn("dev_cases_text", meta["self_test"])
-        written = json.loads((source / "codegen_bundle.json").read_text())
-        self.assertEqual([f["content"] for f in written["files"]],
-                         [f["content"] for f in _valid_bundle()["files"]])
-
-    def test_an_output_that_fails_its_measurement_is_repaired_from_it(self) -> None:
-        self.measure_ok = False
-        held: list[bool] = []
-
-        def repairs(c, tree, kwargs):
-            held.append((tree / workshop_tree.BUNDLE_MANIFEST_NAME).is_file()
-                        and (tree / "dev_cases.yaml").read_text() == self.DEV)
-            self.record(tree)
-
-        outcome = self.run_with(repairs)
-        self.assertEqual(outcome.status, "pass", outcome)
-        self.assertEqual(held, [True])
-        first, second = self.requests()
-        self.assertIs(first.get("deterministic"), True)
-        self.assertNotIn("deterministic", second)
-        self.assertEqual(second["repair_strategy"], "reuse")
-        self.assertEqual(second["repair_target_agent_run_id"], first["agent_run_id"])
-        self.assertIn(self.meta_ref, second["repair_findings"])
-        self.assertIn("t_dep", second["repair_findings"])
-        meta = self.bundle_meta()
-        self.assertEqual([a.get("failure_category") for a in meta["per_attempt"]],
-                         ["self_test_unmet", None])
-        self.assertEqual(meta["remeasured_from"], self.meta_ref)
-        # The repair is the producer's first turn: the measurement spent none of its turns.
-        self.assertEqual(meta["attempts"], 2)
-
-    def test_the_measurement_spends_no_repair_turn(self) -> None:
-        self.measure_ok = False
-        self.c.leaf_actions = [_writes_nothing] * (leaf_contract.MAX_BUNDLE_REPAIR_TURNS + 1)
-        self.rows = []
-        outcome = self.run_substep()
-        self.assertEqual(outcome.status, "fail")
-        self.assertEqual(len(self.c.spawns), leaf_contract.MAX_BUNDLE_REPAIR_TURNS + 1)
-        # A bundle that was not accepted started from nothing the meta could name.
-        self.assertNotIn("remeasured_from", self.bundle_meta())
-
-    def test_a_repair_or_a_forced_rederive_re_measures_nothing(self) -> None:
-        def tests(c, tree, kwargs):
-            _write_bundle(tree)
-            self.record(tree)
-
-        self.c.leaf_actions = [tests]
-        self.fresh_source()
-        self.run_substep(repair={"repair_strategy": "restart",
-                                 "repair_target_agent_run_id": "child-1",
-                                 "issue_severity": "major", "repair_reason": "verify"})
-        self.c.rederive = frozenset({"generate"})
-        self.fresh_source_again()
-        self.run_substep()
-        self.asked.assert_not_called()
-        self.assertEqual(self.measured, [])
-        self.assertTrue(all("deterministic" not in r for r in self.requests()))
-
-    def fresh_source_again(self) -> None:
-        runner = self.c._runner_basename(self.refs)
-        text = (self.repo / self.refs.source_dir() / "src" / runner).read_text()
-        self.refs = wc.NodeRefs(target_id=self.refs.target_id, node_key=self.refs.node_key,
-                                spec_path=self.refs.spec_path, ir_id=self.refs.ir_id,
-                                pipeline_id=self.refs.pipeline_id,
-                                source_id="src_20260715_003")
-        src = self.repo / self.refs.source_dir() / "src"
-        src.mkdir(parents=True)
-        (src / runner).write_text(text, encoding="utf-8")
-
-    def test_a_target_not_self_tested_takes_the_earlier_bundle_on_the_other_checks(
-            self) -> None:
-        self.c.self_test_unavailable = "its binaries are not run here"
-        outcome = self.run_with(_writes_bundle)
-        self.assertEqual(outcome.status, "pass", outcome)
-        self.assertEqual(getattr(self.c, "spawns", []), [])
-        meta = self.bundle_meta()
-        self.assertEqual(meta["self_test"],
-                         {"applied": False, "reason": "its binaries are not run here"})
-        self.assertEqual(meta["remeasured_from"], self.meta_ref)
-
-    def test_the_measurement_is_recorded_as_a_deterministic_pass_row(self) -> None:
-        """The records a real runtime validates (round 1 of PR-3's review): the accepted
-        measurement finalizes `pass` publishing the bundle it produced (a deterministic row
-        with no output is refused), and it is recorded under `defaults`, as `generate.gate`
-        is, not under the producer's entry."""
-        orig = self.c.entry_for
-        producer = dataclasses.replace(orig("generate", "generate"), provider="codex_cli")
-        self.assertNotEqual(producer.backend_token, orig(None, None).backend_token)
-        with mock.patch.object(self.c, "entry_for",
-                               lambda p, s: producer if (p, s) == ("generate", "generate")
-                               else orig(p, s)):
-            outcome = self.run_with(_writes_bundle)
-        self.assertEqual(outcome.status, "pass", outcome)
-        (request,) = self.requests()
-        (final,) = [c[1]["--agent-run-json"] for c in self.c.calls
-                    if c[0] == "finalize-child"]
-        self.assertEqual(final["status"], "pass")
-        self.assertEqual(final["output_refs"], request["allowed_output_paths"])
-        self.assertEqual(final["agent_backend"], orig(None, None).backend_token)
-        self.assertEqual(request["remeasure_lineage_id"], request["agent_run_id"])
-
-    def test_a_reopen_naming_the_measurement_continues_from_its_tree(self) -> None:
-        """A gate or verify failure after an accepted measurement names the measurement as
-        its repair target: the producer it launches holds the measured bundle, not an empty
-        tree (round 1 of PR-3's review)."""
-        self.assertEqual(self.run_with(_writes_bundle).status, "pass")
-        (measure,) = self.requests()
-        held: list[bool] = []
-
-        def repairs(c, tree, kwargs):
-            held.append((tree / workshop_tree.BUNDLE_MANIFEST_NAME).is_file()
-                        and (tree / "dev_cases.yaml").read_text() == self.DEV)
-            _write_bundle(tree)
-            self.record(tree)
-
-        self.fresh_source_again()
-        self.c.leaf_actions = [repairs]
-        self.rows = []
-        evidence = self.c.__dict__.setdefault("evidence", {})
-
-        def read(repo_root, oid, *, agent_run_id):
-            return evidence.get(f"{agent_run_id}.request.input.json")
-
-        with mock.patch.object(ort, "_read_launch_request_payload", read):
-            self.run_substep(repair={"repair_strategy": "reuse",
-                                     "repair_target_agent_run_id": measure["agent_run_id"],
-                                     "repair_findings": "gate: the bundle does not compile",
-                                     "issue_severity": "major", "repair_reason": "gate"})
-        self.assertEqual(held, [True])
-        # The accepted bundle started from the measured output, and says so (Codex, round 2).
-        self.assertEqual(self.bundle_meta()["remeasured_from"], self.meta_ref)
-
-    def test_an_attempt_that_never_reached_its_meta_leaves_no_remeasured_from(self) -> None:
-        """A re-measuring attempt that ends before it writes its meta (the wrapper context
-        cannot be frozen) leaves nothing the node's next attempt would record as its start."""
-        real = self.c._freeze_wrapper_context
-
-        def refuse(*a, **kw):
-            raise OSError("no context")
-
-        with mock.patch.object(self.c, "_freeze_wrapper_context", refuse):
-            outcome = self.run_with(_writes_bundle)
-        self.assertEqual(outcome.infra_error[0], "workshop_lineage_setup_failed", outcome)
-        self.asked.return_value = None
-        self.c._freeze_wrapper_context = real
-        self.fresh_source_again()
-
-        def produces(c, tree, kwargs):
-            _write_bundle(tree)
-            self.record(tree)
-
-        self.assertEqual(self.run_with(produces).status, "pass")
-        self.assertNotIn("remeasured_from", self.bundle_meta())
-
-    def test_a_measurement_the_host_could_not_run_is_not_sent_to_a_repair(self) -> None:
-        """The wrapper's own error during the measurement (Codex, round 2 of PR-3's review) is
-        a host fault no repair turn can fix: the substep fails closed, naming it, and no
-        producer is launched."""
-        def broken(ctx, row, on_spawn):
-            raise OSError("seed write failed")
-
-        with mock.patch("tools.workshop_wrapper._self_test", broken):
-            outcome = self.run_with(_writes_bundle)
-        self.assertEqual(outcome.status, "fail", outcome)
-        self.assertEqual(outcome.infra_error[0], "workshop_lineage_setup_failed", outcome)
-        self.assertIn("seed write failed", outcome.infra_error[1])
-        # Non-zero: `run_phase` fails the phase closed on it, where a `0` would route the
-        # phase to a producer restart (round 3 of PR-3's review).
-        self.assertNotEqual(outcome.leaf_returncode, 0)
-        self.assertEqual(getattr(self.c, "spawns", []), [])
-
-    def test_a_host_fault_fails_the_generate_phase_closed(self) -> None:
-        """Through `run_phase` (round 4 of PR-3's review): the host fault's outcome is read as
-        the substep's own failure — the phase decision is `fail_closed`, not a producer
-        restart, and no step result is written."""
-        def broken(ctx, row, on_spawn):
-            raise OSError("seed write failed")
-
-        c = self.c
-        c.leaf_actions = [_writes_bundle]
-        derivation = {"derivation_key": "k", "derivation_inputs": {}, "transformation": ["t"]}
-        with mock.patch("tools.workshop_wrapper._self_test", broken), \
-                mock.patch.object(c, "check_phase_certified", return_value={}), \
-                mock.patch.object(c, "workflow_launch_check", return_value=None), \
-                mock.patch.object(c, "_ensure_fresh_producer_id", return_value=None), \
-                mock.patch.object(c, "_write_lineage", return_value=[]), \
-                mock.patch.object(c, "_write_runner", return_value=None), \
-                mock.patch.object(c, "_phase_derivation", return_value=derivation), \
-                mock.patch.object(c, "_write_dependency_headers", return_value=None):
-            oc = c.run_phase(self.refs, "generate")
-        self.assertEqual(oc.status, "fail", oc)
-        self.assertEqual(oc.decision.action, "fail_closed", oc.decision)
-        self.assertIn("workshop_lineage_setup_failed", oc.decision.reason)
-        self.assertEqual(getattr(c, "spawns", []), [])
-        (request,) = self.requests()
-        self.assertIs(request.get("deterministic"), True)
-        self.assertNotIn("write-step-result", [sub for sub, _ in c.calls])
-
-    def test_no_candidate_launches_the_producer(self) -> None:
-        self.asked.return_value = None
-
-        def tests(c, tree, kwargs):
-            self.assertFalse((tree / workshop_tree.BUNDLE_MANIFEST_NAME).exists())
-            _write_bundle(tree)
-            self.record(tree)
-
-        self.assertEqual(self.run_with(tests).status, "pass")
-        self.assertEqual(self.measured, [])
-        self.assertNotIn("remeasured_from", self.bundle_meta())
-
-
 class TemplateTests(unittest.TestCase):
     def test_each_opens_with_the_workshop_sentinel(self) -> None:
         for name in _TEMPLATES:
@@ -1347,9 +1236,9 @@ class TemplateTests(unittest.TestCase):
 
     def test_no_document_is_inlined(self) -> None:
         for phase, names in (("generate", _TEMPLATES[:2]),
-                             ("compile", ("workshop_compile_generate.txt",))):
+                             ("test_contract", ("workshop_test_contract_generate.txt",))):
             documents = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE[phase]) | {
-                "runner_document", "dependency_facts", "exemplar"}
+                "runner_document", "dependency_facts"}
             for name in names:
                 with self.subTest(template=name):
                     slots = set(ort._LEAF_PLACEHOLDER_RE.findall((_DIR / name).read_text()))
@@ -1358,24 +1247,30 @@ class TemplateTests(unittest.TestCase):
 
     def test_each_seed_name_the_templates_cite_is_one_the_loop_places(self) -> None:
         text = (_DIR / "workshop_generate_generate.txt").read_text()
-        for name in ("harness_capabilities.json", "target_profile.json", "spec.ir.yaml",
-                     "tests.md", "DEPENDENCIES.md", "EXEMPLAR.md", "CONTRACT.md",
+        # The default shape is seeded the interface and the controlled spec, never the IR or
+        # tests.md (issue #816 W-2c).
+        for name in ("harness_capabilities.json", "target_profile.json", "interface.yaml",
+                     "controlled_spec.md", "DEPENDENCIES.md", "CONTRACT.md",
+                     f"{workshop_tree.DEPENDENCY_ARTIFACTS_DIR}/",
                      workshop_tree.BUNDLE_MANIFEST_NAME):
             self.assertIn(f"`{name}`", text)
+        for name in ("spec.ir.yaml", "tests.md"):
+            self.assertNotIn(f"`{name}`", text)
         placed = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["generate"].values()) | {
-            wc.Conductor._WORKSHOP_DEPENDENCIES_SEED, wc.Conductor._WORKSHOP_EXEMPLAR_SEED,
-            wc.Conductor._WORKSHOP_CONTRACT_SEED}
+            wc.Conductor._WORKSHOP_DEPENDENCIES_SEED, wc.Conductor._WORKSHOP_CONTRACT_SEED}
         harness = (_DIR / "workshop_generate_generate_harness.txt").read_text()
         for name in placed:
             self.assertTrue(f"`{name}`" in text or f"`{name}`" in harness, name)
-        for op in ("derive", "compile", "syntax_check", "run", "self_test"):
+        from tools.workshop_wrapper import SOURCE_OPS, WRAPPER_OPS
+        for op in SOURCE_OPS:
             self.assertIn(f"`{op}`", text)
-        compile_text = (_DIR / "workshop_compile_generate.txt").read_text()
+        for op in set(WRAPPER_OPS) - set(SOURCE_OPS):
+            self.assertNotIn(f"`{op}`", text)
+        compile_text = (_DIR / "workshop_test_contract_generate.txt").read_text()
         compile_placed = set(
-            wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"].values()) | {
+            wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"].values()) | {
             wc.Conductor._WORKSHOP_DEPENDENCIES_SEED, wc.Conductor._WORKSHOP_CONTRACT_SEED,
-            workshop_tree.IR_DOCUMENT_NAME, workshop_tree.COMPILE_FAIL_NAME, "check_ir",
-            "run_script"}
+            workshop_tree.IR_DOCUMENT_NAME, workshop_tree.COMPILE_FAIL_NAME, "check_ir"}
         for name in sorted(compile_placed):
             self.assertIn(f"`{name}`", compile_text, name)
         self.assertNotIn("`derive`", compile_text)
@@ -1408,15 +1303,20 @@ class TemplateTests(unittest.TestCase):
 
     def test_a_repair_turn_finishes_on_a_self_test(self) -> None:
         """Issue #788 §1: a warm repair carries no launch body, so its own first paragraph is
-        the finish rule the leaf reads — and it is the launch's: end after a `self_test` that
-        returned ok, never after `derive` alone (a turn that did would be refused
-        `self_test_unmet` again)."""
+        the finish rule the leaf reads — and it is the launch's: on the harness shape, end after
+        a `self_test` that returned ok, never after `derive` alone (a turn that did would be
+        refused `self_test_unmet` again). The default shape is served no `self_test` (issue
+        #816 W-2c), so its repair turn names none."""
         warm = self._render(repair_findings="fix it", repair_strategy="reuse",
-                            repair_target_agent_run_id="ar_w", warm_resume=True)
+                            repair_target_agent_run_id="ar_w", warm_resume=True,
+                            pure_shape="harness")
         head = warm.split("Target node_key:")[0]
         self.assertIn("call `self_test` on the tree as you will leave it and end your turn "
                       "only after it returns ok", head)
         self.assertNotIn("returns ok, and end your turn", head)
+        default = self._render(repair_findings="fix it", repair_strategy="reuse",
+                               repair_target_agent_run_id="ar_w", warm_resume=True)
+        self.assertNotIn("self_test", default.split("Target node_key:")[0])
 
 
 
@@ -1427,8 +1327,8 @@ class DriverPromptTests(unittest.TestCase):
 
     TARGETS = ("fortran_cpu", "cpp_gpu")
     PAIRS = (("generate", "generate", ""), ("generate", "generate", "harness"),
-             ("generate", "verify", ""), ("generate", "verify", "harness"),
-             ("compile", "generate", ""), ("compile", "verify", ""))
+             ("source_review", "verify", ""), ("source_review", "verify", "harness"),
+             ("test_contract", "generate", ""), ("test_contract", "verify", ""))
 
     #: The words of the deleted checks module. `_checks` as a token suffix: `<spec_id>_checks`,
     #: `x_checks`, and so on, however the prefix is spelled.
@@ -1455,7 +1355,7 @@ class DriverPromptTests(unittest.TestCase):
                            spec_path="spec/component/x", ir_id="ir_20260908_001",
                            pipeline_id="p_20260908_001", source_id="src_20260908_001",
                            binary_id="bin_20260908_001", run_id="run_20260908_001")
-        told = step == "generate"
+        told = step in ("generate", "source_review")
         req = wc.build_launch_request(
             refs, step=step, substep=substep, orchestration_id=_ORCH,
             orchestration_agent_run_id="orch", child_agent_run_id="ar_x",
@@ -1491,17 +1391,17 @@ class DriverPromptTests(unittest.TestCase):
         the spec documents: `tests.md` of 14 unconverted nodes still names the retired module until
         PR-3 converts them."""
         from tools.backends import registry as backend_registry
-        from tools.tests.framework_fixture import COMPILE_CONTRACT_PARTS
+        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
         from tools.workshop_mcp import TOOL_DEFINITIONS
         root = Path(wc.__file__).resolve().parents[1]
-        phase_02 = (root / ort.WORKFLOW_PHASE_DOC_BY_STEP["generate"]).read_text(encoding="utf-8")
+        phase_02 = (root / ort.WORKFLOW_PHASE_DOC_BY_STEP["source_review"]).read_text(encoding="utf-8")
         shared = {
             "the runner-output contract": (root / ort.RUNNER_OUTPUT_CONTRACT_REF).read_text(
                 encoding="utf-8"),
-            "the severity rubric": wc._generate_verify_severity_rubric_section(phase_02),
+            "the severity rubric": wc._source_review_severity_rubric_section(phase_02),
             # Its four parts (issue #750 PR-3), every one a seed of the producer's tree.
-            **{f"the compile phase contract ({Path(rel).name})":
-               (root / rel).read_text(encoding="utf-8") for rel in COMPILE_CONTRACT_PARTS},
+            **{f"the test_contract phase contract ({Path(rel).name})":
+               (root / rel).read_text(encoding="utf-8") for rel in TEST_CONTRACT_CONTRACT_PARTS},
             "the operations": json.dumps(TOOL_DEFINITIONS),
         }
         for name, text in shared.items():
@@ -1569,7 +1469,9 @@ class DriverPromptTests(unittest.TestCase):
         self.assertIn("You author the model and nothing else", text)
         self.assertIn("`kind` (the literal `operation`: every entrypoint is one)", text)
         self.assertEqual(set(cb.ROLE_FOR_ENTRYPOINT_KIND), {"operation"})
-        self.assertIn(f"`{ww.SEEDED_IR_NAME}` (the default case file of `run`)", text)
+        # The default shape reads the node through its interface (issue #816 W-2c).
+        self.assertIn("In your tree: `interface.yaml`.", text)
+        self.assertNotIn(f"`{ww.SEEDED_IR_NAME}`", text)
         self.assertIn("The driver alone reads the case file and writes every capture", text)
         self.assertIn("so what your operations leave in their arguments and their result logical "
                       "is the whole of the evidence", text)
@@ -1592,8 +1494,8 @@ class DriverPromptTests(unittest.TestCase):
                 ("more than the model", "You author the model and nothing else",
                  "You author the model and the checks"),
                 ("another kind", "(the literal `operation`:", "(the literal `checks_interface`:"),
-                ("another case file", "`spec.ir.yaml` (the default case file",
-                 "`cases.yaml` (the default case file"),
+                ("the IR seeded", "In your tree: `interface.yaml`.",
+                 "In your tree: `spec.ir.yaml`."),
                 ("the model captures", "The driver alone reads the case file",
                  "Your model reads the case file"),
                 ("a kernel's own report", "is the whole of the evidence", "is part of the evidence"),
@@ -1615,7 +1517,7 @@ class DriverPromptTests(unittest.TestCase):
     def test_the_reviewer_does_not_fail_a_bundle_for_the_driver_on_both_targets(self) -> None:
         for target_id in self.TARGETS:
             with self.subTest(target=target_id):
-                text = self._render("generate", "verify", "", target_id)
+                text = self._render("source_review", "verify", "", target_id)
                 self._assert_reviewer_scope(text)
                 for old, new in (("The model does none of that", "The model does all of that"),
                                  ("you do not fail the bundle for driver",
@@ -1707,7 +1609,7 @@ class AuditTests(unittest.TestCase):
         row = _summarize_one_pure_meta(meta)
         self.assertEqual((row["model_turns"], row["items_completed"]), (None, 53))
         lines: list[str] = []
-        _render_pure_leaf_row("compile", row, lines)
+        _render_pure_leaf_row("test_contract", row, lines)
         text = "\n".join(lines)
         self.assertIn("wrapper calls 3, items completed 53", text)
         self.assertNotIn("model turns", text)
@@ -1754,45 +1656,18 @@ class SetupFailureTests(_Base):
         self.assertIn("seed boom", outcome.infra_error[1])
 
 
-_EXEMPLAR = {"node_key": "problem/sibling@0.1.0", "source_ref": "workspace/pipelines/sib/src_1",
-             "sources": [{"filename": "sibling_model.f90", "text": "module m\nend module\n"}]}
-
-
-class ExemplarRecordTests(_Base):
-    """Every attempt whose tree holds `EXEMPLAR.md` records the exemplar, in its
-    `per_attempt[].exemplar_ref` and on its launch request — a repair turn included."""
-
-    def _run(self, actions) -> None:
-        self.c.leaf_actions = actions
-        with mock.patch.object(_WorkshopFakeConductor, "_resolve_exemplar",
-                               return_value=_EXEMPLAR):
-            self.assertEqual(self.run_substep().status, "pass")
-
-    def test_a_warm_repair_records_the_exemplar_its_tree_holds(self) -> None:
-        self._run([_writes_nothing, _writes_bundle])
-        rows = self.bundle_meta()["per_attempt"]
-        self.assertEqual([r["exemplar_ref"] for r in rows], [_EXEMPLAR["source_ref"]] * 2)
-        self.assertTrue((self.paths("child-1").tree / "EXEMPLAR.md").is_file())
-        self.assertEqual([r.get("exemplar") for r in self.requests()], [_EXEMPLAR] * 2)
-
-    def test_a_cold_reuse_reseeds_and_records_the_exemplar(self) -> None:
-        self._run([lambda c, t, kw: wc.ProcResult(-9, "", "x", timed_out=True),
-                   _writes_bundle])
-        self.assertIn("sibling_model.f90",
-                      (self.paths("child-2").tree / "EXEMPLAR.md").read_text())
-        rows = self.bundle_meta()["per_attempt"]
-        self.assertEqual([r["exemplar_ref"] for r in rows], [_EXEMPLAR["source_ref"]] * 2)
-
-    def test_no_exemplar_no_seed_no_record(self) -> None:
-        self.run_substep()
-        self.assertFalse((self.paths("child-1").tree / "EXEMPLAR.md").exists())
-        self.assertIsNone(self.bundle_meta()["per_attempt"][0]["exemplar_ref"])
+class LoopRequestValidationTests(_Base):
+    """The requests the producer loop builds hold to the real validator and renderer. (The
+    rows beside it until issue #816 W-2c pinned the certified sibling exemplar's seed and
+    record, and went with that mechanism.)"""
 
     def test_each_request_the_loop_builds_passes_the_real_validator(self) -> None:
         """The cold, warm and cold-reuse requests, through the real request validator and
         renderer (the fake runtime does not run them)."""
-        self._run([_writes_nothing, lambda c, t, kw: wc.ProcResult(-9, "", "x", timed_out=True),
-                   _writes_bundle])
+        self.c.leaf_actions = [_writes_nothing,
+                               lambda c, t, kw: wc.ProcResult(-9, "", "x", timed_out=True),
+                               _writes_bundle]
+        self.assertEqual(self.run_substep().status, "pass")
         requests = self.requests()
         self.assertEqual([(r["workshop_lineage_id"], bool(r.get("warm_resume")))
                           for r in requests],
@@ -1928,10 +1803,10 @@ class GapTests(_Base):
 class SeedRefusalTests(_Base):
     def test_two_seeds_of_one_name_are_refused(self) -> None:
         src = self.repo / self.refs.source_dir() / "src"
-        (src / "tests.md").write_text("x", encoding="utf-8")
+        (src / "controlled_spec.md").write_text("x", encoding="utf-8")
         with self.assertRaises(RuntimeError) as ctx:
             _seeds(self.c, self.refs, self.c._build_leaf_context(self.refs))
-        self.assertIn("tests.md", str(ctx.exception))
+        self.assertIn("controlled_spec.md", str(ctx.exception))
 
     def test_a_host_file_named_like_the_contract_is_refused(self) -> None:
         src = self.repo / self.refs.source_dir() / "src"
@@ -1943,36 +1818,6 @@ class SeedRefusalTests(_Base):
 
 class Round2Tests(_Base):
     """Rows for round 2's findings (issue #534 PR-3)."""
-
-    def test_an_exemplar_the_host_no_longer_resolves_leaves_the_reopened_tree(self) -> None:
-        with mock.patch.object(_WorkshopFakeConductor, "_resolve_exemplar",
-                               return_value=_EXEMPLAR):
-            self.assertEqual(self.run_substep().status, "pass")
-        tree = self.paths("child-1").tree
-        self.assertTrue((tree / "EXEMPLAR.md").is_file())
-        seen: list[bool] = []
-
-        def checks(c, t, kw):
-            seen.append((t / "EXEMPLAR.md").exists())
-            _write_bundle(t)
-
-        self.c.leaf_actions = [checks]
-        with mock.patch.object(_WorkshopFakeConductor, "_resolve_exemplar", return_value=None):
-            self.assertEqual(OuterReopenTests._reopen(self, "child-1").status, "pass")
-        self.assertTrue(self.requests()[-1]["warm_resume"])
-        self.assertEqual(seen, [False])
-        self.assertIsNone(self.bundle_meta()["per_attempt"][-1]["exemplar_ref"])
-        self.assertNotIn("EXEMPLAR.md",
-                         [p.name for p in self.paths("child-1").snapshot.iterdir()])
-
-    def test_a_reopen_keeping_its_exemplar_records_it(self) -> None:
-        with mock.patch.object(_WorkshopFakeConductor, "_resolve_exemplar",
-                               return_value=_EXEMPLAR):
-            self.assertEqual(self.run_substep().status, "pass")
-            self.c.leaf_actions = [_writes_bundle]
-            self.assertEqual(OuterReopenTests._reopen(self, "child-1").status, "pass")
-        self.assertEqual(self.bundle_meta()["per_attempt"][-1]["exemplar_ref"],
-                         _EXEMPLAR["source_ref"])
 
     def test_the_host_judges_the_snapshot_not_the_live_tree(self) -> None:
         real = workshop_tree.snapshot_tree
@@ -2172,14 +2017,14 @@ class CodexWorkshopLoopTests(OuterReopenTests):
         self.assertFalse(check(self.c, claude, "01a1-thread"))
 
 
-# --- `compile.generate` (issue #534 step 2) -----------------------------------------------
+# --- `test_contract.generate` (issue #534 step 2) -----------------------------------------------
 
 def _compile_config(repo: Path) -> lc.LlmConfig:
     path = repo / "llm_workshop_compile.yaml"
     path.write_text(
         llm_samples.workshop_yaml(
             "defaults: {lineage_timeout_s: 2700, provider: claude_cli, model: opus}\n"
-            "phases: {compile: {substeps: {generate: {provider: claude_cli, model: opus, "
+            "phases: {test_contract: {substeps: {generate: {provider: claude_cli, model: opus, "
             "max_wrapper_calls: 30, lineage_timeout_s: 2700}}}}\n"),
         encoding="utf-8")
     return lc.load_llm_config(path)
@@ -2211,12 +2056,12 @@ def _writes_long_declaration(c, tree, kwargs):
 
 
 _SURFACE = ({"node_key": "component/dep@0.1.0",
-             "published_operations": ["dep__apply"], "source": "ir_public_api",
+             "published_operations": ["dep__apply"], "source": "interface",
              "public_api": {}},)
 
 
 class WorkshopCompileProducerTests(unittest.TestCase):
-    """The loop on a `compile.generate` workshop entry: the leaf authors the WHOLE IR in its
+    """The loop on a `test_contract.generate` workshop entry: the leaf authors the WHOLE IR in its
     tree (`spec.ir.yaml`, or `compile_fail.json` instead), and the host takes it through the
     IR document checks, writers, routing and declared-fail exit. The wrapper's
     context is the REAL `_freeze_ir_check_context` (no subprocess), the endpoint the fake."""
@@ -2236,7 +2081,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.c.leaf_actions = [_writes_ir()]
 
     def run_substep(self, repair=None) -> wc.SubstepOutcome:
-        return self.c.run_substep(self.refs, "compile", "generate", repair=repair,
+        return self.c.run_substep(self.refs, "test_contract", "generate", repair=repair,
                                   dependency_surface=_SURFACE)
 
     def requests(self) -> list[dict]:
@@ -2250,16 +2095,17 @@ class WorkshopCompileProducerTests(unittest.TestCase):
 
     def meta(self) -> dict:
         return json.loads((self.repo / self.refs.ir_ref
-                           / "compile_generate_meta.json").read_text())
+                           / "test_contract_generate_meta.json").read_text())
 
     def test_a_tree_holding_the_whole_ir_passes_and_is_written(
             self) -> None:
-        from tools.tests.test_leaf_compile import _assembled_ir
+        from tools.interface_contract import merge_ir
+        from tools.tests.test_leaf_compile import _assembled_ir, _interface
         outcome = self.run_substep()
         self.assertEqual(outcome.status, "pass", outcome)
         ir_dir = self.repo / self.refs.ir_ref
         self.assertEqual((ir_dir / "spec.ir.yaml").read_text(),
-                         wc.Conductor._leaf_ir_yaml(_assembled_ir()))
+                         wc.Conductor._leaf_ir_yaml(merge_ir(_interface(), _assembled_ir())))
         self.assertEqual(json.loads((ir_dir / "ir_meta.json").read_text())
                          ["verification_status"], "pending")
         meta = self.meta()
@@ -2289,45 +2135,46 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         ort._validate_launch_request_payload(payload)
         prompt = ort.render_launch_prompt_text(payload)
         self.assertTrue(prompt.startswith(leaf_contract.WORKSHOP_PROMPT_SENTINEL))
-        self.assertIn("`compile.generate` producer", prompt.splitlines()[0])
-        self.assertIn(leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT["claude_cli"], prompt)
+        self.assertIn("`test_contract.generate` producer", prompt.splitlines()[0])
+        self.assertIn(leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT["claude_cli"], prompt)
         self.assertIn("`check_ir`", prompt)
 
     def test_the_compile_producer_prompt_renders_for_every_declared_provider(self) -> None:
         """Issue #771: one template text for every provider. The cold launch prompt holds each
-        provider's tool-surface row and names both IR operations; the cold `ir_repair` prompt
-        holds the row and `run_script`."""
+        provider's tool-surface row and names the IR operation; the cold `ir_repair` prompt
+        holds the row."""
         from tools import llm_config
-        self.assertEqual(set(leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT),
+        self.assertEqual(set(leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT),
                          set(llm_config.SUPPORTED_PROVIDERS))
         self.run_substep()
         (request,) = self.requests()
-        for provider, row in leaf_contract.WORKSHOP_TOOL_SURFACE_TEXT.items():
+        for provider, row in leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT.items():
             with self.subTest(provider=provider):
                 payload = ort.prepare_launch_request_payload(
                     dict(request, workshop_provider=provider))
                 prompt = ort.render_launch_prompt_text(payload)
                 self.assertIn(row, prompt)
-                for op in ("run_script", "check_ir"):
-                    self.assertIn(f"`{op}`", prompt)
+                self.assertIn("`check_ir`", prompt)
                 repair = ort.render_launch_prompt_text(dict(
-                    payload, repair_findings="compile_static_violation: x", warm_resume=False))
-                self.assertIn("repair turn for `compile.generate`", repair)
+                    payload, repair_findings="test_contract_static_violation: x", warm_resume=False))
+                self.assertIn("repair turn for `test_contract.generate`", repair)
                 self.assertIn(row, repair)
-                self.assertIn("running it again with `run_script`", repair)
+                self.assertIn("running it again", repair)
+                self.assertNotIn("run_script", prompt + repair)
 
     def test_the_tree_holds_the_compile_documents_and_the_published_catalog(self) -> None:
         self.run_substep()
         tree = self.paths("child-1").tree
         names = {p.name for p in tree.iterdir()}
-        expected = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"].values())
+        # The carried tests are seeded only to a base that carries tests forward (W-5a).
+        expected = set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"].values()
+                       ) - {"carried_tests.yaml"}
         self.assertTrue(expected <= names, expected - names)
         self.assertEqual((tree / "tests.md").read_text(),
                          (self.repo / self.refs.spec_path / "tests.md").read_text())
         self.assertIn("dep__apply", (tree / "DEPENDENCIES.md").read_text())
-        # Nothing of Generate's: no src/ file, no interface header, no exemplar.
-        self.assertFalse(names & {"EXEMPLAR.md", "harness_capabilities.json",
-                                  "target_profile.json"})
+        # Nothing of Generate's: no src/ file, no interface header.
+        self.assertFalse(names & {"harness_capabilities.json", "target_profile.json"})
         self.assertEqual(names - expected - {"DEPENDENCIES.md", "CONTRACT.md",
                                              workshop_tree.IR_DOCUMENT_NAME}, set())
 
@@ -2341,8 +2188,34 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertFalse((self.paths("child-1").tree / "node_model.h").exists())
 
     def test_every_pure_context_key_of_the_compile_producer_has_a_tree_name(self) -> None:
-        self.assertEqual(set(ort.PURE_CONTEXT_REQUIRED_KEYS[("compile", "generate")]),
-                         set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["compile"]))
+        # The required keys, and the carried tests of a base that carries tests forward (W-5a).
+        self.assertEqual(set(ort.PURE_CONTEXT_REQUIRED_KEYS[("test_contract", "generate")])
+                         | {"carried_tests_document"},
+                         set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["test_contract"]))
+
+    def test_a_base_that_carries_tests_seeds_them_and_takes_the_answer(self) -> None:
+        """Issue #816 W-5a: the host's `<ir_ref>/carried_tests.yaml` is seeded to the author,
+        and the author's `carried.yaml` is written into `<ir_ref>` beside the IR, and is
+        removed when a later attempt gives none."""
+        ir_dir = self.repo / self.refs.ir_ref
+        ir_dir.mkdir(parents=True, exist_ok=True)
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{carry_id: carry_1, test_id: review_t}]\n")
+        write_ir = self.c.leaf_actions[0]
+
+        def answers(c, tree, kwargs):
+            (tree / "carried.yaml").write_text("carry_1: {kept: review_t}\n")
+            return write_ir(c, tree, kwargs)
+
+        self.c.leaf_actions = [answers]
+        self.run_substep()
+        tree = self.paths("child-1").tree
+        self.assertEqual((tree / "carried_tests.yaml").read_text(),
+                         "tests: [{carry_id: carry_1, test_id: review_t}]\n")
+        self.assertEqual(yaml.safe_load((ir_dir / "carried.yaml").read_text()),
+                         {"carry_1": {"kept": "review_t"}})
+        self.c._write_leaf_ir_artifacts(self.refs, {"ir": {}, "compile_fail": None},
+                                        attempts=1)
+        self.assertFalse((ir_dir / "carried.yaml").exists())
 
     def test_the_wrapper_context_serves_the_ir_operations_over_the_host_s_sidecars(
             self) -> None:
@@ -2357,21 +2230,20 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy):
             self.run_substep()
         (ctx,) = frozen
-        self.assertEqual(ctx.ops, ("run_script", "check_ir"))
+        self.assertEqual(ctx.ops, ("check_ir",))
         self.assertEqual({n for n, _ in ctx.sidecar_texts},
                          {"dependency_graph.json", "dependency_surface.json"})
         self.assertIn(workshop_tree.IR_DOCUMENT_NAME, ctx.reserved_names)
         self.assertIn(workshop_tree.COMPILE_FAIL_NAME, ctx.reserved_names)
 
-    def test_the_ir_context_freezes_the_conductor_s_interpreter_and_its_reach(self) -> None:
-        """Issue #771: `run_script` runs the conductor's own interpreter, the directory its
-        `yaml` was imported from is on `PYTHONPATH`, and that directory is reached inside the
-        sandbox: under a system bind or one of the context's install roots."""
-        import sys
-
-        import yaml as _yaml
-
-        from tools.orchestration_runtime import _runtime_ro_bind_paths
+    def test_check_ir_reads_the_answer_against_the_carried_tests(self) -> None:
+        """Round 1 U5 (issue #816 W-5a): `check_ir` checks the tree's `carried.yaml` against the
+        host's `carried_tests.yaml`, which it holds as a sidecar, as `TestContract.static`
+        will: an unanswered carried test is refused, an answered one is not."""
+        from tools import workshop_wrapper
+        ir_dir = self.repo / self.refs.ir_ref
+        ir_dir.mkdir(parents=True, exist_ok=True)
+        (ir_dir / "carried_tests.yaml").write_text("tests: [{carry_id: carry_1, test_id: review_t}]\n")
         frozen: list = []
         real = wc.Conductor._freeze_ir_check_context
 
@@ -2380,71 +2252,21 @@ class WorkshopCompileProducerTests(unittest.TestCase):
             frozen.append(ctx)
             return ctx
 
-        from tools import orchestration_runtime
-        from tools.workshop_wrapper import wrapper_base_env
-        roots_calls: list = []
-        real_roots = orchestration_runtime.wrapper_toolchain_ro_roots
-
-        def roots_spy(executables, repo_root=None):
-            roots_calls.append((list(executables), repo_root))
-            return real_roots(executables, repo_root)
-
-        self.c.env = {"PATH": "/opt/conductor-771/bin:/usr/bin:/bin"}
-        with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy), \
-                mock.patch.object(orchestration_runtime, "wrapper_toolchain_ro_roots", roots_spy):
+        with mock.patch.object(wc.Conductor, "_freeze_ir_check_context", spy):
             self.run_substep()
         (ctx,) = frozen
-        self.assertEqual(ctx.script_argv_prefix, (sys.executable,))
-        # The interpreter's roots are found against the checkout, so a virtualenv inside it
-        # is bound as its own directory rather than as the whole (refused) checkout.
-        self.assertEqual(roots_calls, [([sys.executable], self.c.repo_root)])
-        env = dict(ctx.base_env)
-        # `PATH` is the conductor's environment's: neither this process's nor the fallback.
-        self.assertEqual(env["PATH"], "/opt/conductor-771/bin:/usr/bin:/bin")
-        site = Path(_yaml.__file__).resolve().parent.parent
-        self.assertEqual(env["PYTHONPATH"], str(site))
-        self.assertEqual((env["HOME"], env["TMPDIR"]), ("/tmp", "/tmp"))
-        covered = [Path(p) for p in (*_runtime_ro_bind_paths(), *ctx.toolchain_ro_roots)]
-        self.assertTrue(any(site == c or site.is_relative_to(c) for c in covered), covered)
-
-    def test_a_yaml_outside_every_bind_is_bound_as_an_install_root(self) -> None:
-        """The user-site branch (issue #771, finding 3): a `yaml` package whose directory no
-        system bind and no interpreter root covers is added to the install roots."""
-        import sys
-
-        from tools import workshop_wrapper
-        site = self.repo.parent / (self.repo.name + "_usersite")
-        (site / "yaml").mkdir(parents=True)
-        self.addCleanup(lambda: __import__("shutil").rmtree(site, ignore_errors=True))
-        with mock.patch.object(workshop_wrapper.yaml, "__file__",
-                               str(site / "yaml" / "__init__.py")):
-            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
-        self.assertIn(str(site.resolve()), fields["toolchain_ro_roots"])
-        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(site.resolve()))
-        # A `yaml` a system bind already covers adds no root (inside a checkout an extra root
-        # would be refused by the sandbox renderer, failing every `run_script`).
-        system_site = Path("/usr/lib/python3/dist-packages")
-        with mock.patch.object(workshop_wrapper.yaml, "__file__",
-                               str(system_site / "yaml" / "__init__.py")):
-            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
-        self.assertNotIn(str(system_site), fields["toolchain_ro_roots"])
-        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(system_site))
-        # Nor does a `yaml` inside the interpreter's own root: a conductor in a virtualenv
-        # kept in the checkout binds `.venv` alone, and the renderer would refuse its
-        # `site-packages` as a second root inside the checkout.
-        venv = self.repo / ".venv"
-        (venv / "bin").mkdir(parents=True)
-        python = venv / "bin" / "python3"
-        python.write_text("#!/bin/sh\n")
-        python.chmod(0o755)
-        venv_site = venv / "lib" / "python3" / "site-packages"
-        (venv_site / "yaml").mkdir(parents=True)
-        with mock.patch.object(sys, "executable", str(python)), \
-                mock.patch.object(workshop_wrapper.yaml, "__file__",
-                                  str(venv_site / "yaml" / "__init__.py")):
-            fields = workshop_wrapper.script_runtime({"PATH": "/usr/bin"}, self.repo)
-        self.assertEqual(fields["toolchain_ro_roots"], (str(venv.resolve()),))
-        self.assertEqual(dict(fields["base_env"])["PYTHONPATH"], str(venv_site.resolve()))
+        self.assertIn("carried_tests.yaml", {n for n, _ in ctx.sidecar_texts})
+        tree = ctx.paths.tree
+        self.c.leaf_actions[0](self.c, tree, {})
+        (tree / "carried.yaml").write_text("{}\n")
+        refused = workshop_wrapper._check_ir(ctx)
+        self.assertFalse(refused["ok"], refused)
+        self.assertIn("carried finding 'carry_1' has no answer", refused["findings"])
+        (tree / "carried.yaml").write_text(
+            "carry_1: {retired: {clause: §3, change: removed}}\n")
+        taken = workshop_wrapper._check_ir(ctx)
+        # This fixture's IR is refused on other grounds; none of them is the answer's.
+        self.assertNotIn("carried", str(taken.get("findings")), taken)
 
     def test_a_declaration_is_the_third_exit_and_ends_the_lineage(self) -> None:
         self.c.leaf_actions = [_writes_declaration]
@@ -2457,16 +2279,16 @@ class WorkshopCompileProducerTests(unittest.TestCase):
                          ("fail", "tests §1: declares no test"))
         meta = self.meta()
         self.assertEqual((meta["failure_category"], meta["leaf_mode"]),
-                         (wc.COMPILE_DECLARED_FAIL, "workshop"))
+                         (wc.TEST_CONTRACT_DECLARED_FAIL, "workshop"))
         self.assertEqual(meta["per_attempt"][0]["ended_by"], "declared_fail")
         self.assertEqual(workshop_tree.read_lineage_record(self.paths("child-1"))["ended_by"],
                          "declared_fail")
         self.assertEqual(len(self.requests()), 1, "a declaration was repaired")
         finals = [c[1]["--agent-run-json"] for c in self.c.calls if c[0] == "finalize-child"]
         self.assertEqual(finals[-1]["result_summary"],
-                         f"workshop_compile_fail: {wc.COMPILE_DECLARED_FAIL}: "
+                         f"workshop_test_contract_fail: {wc.TEST_CONTRACT_DECLARED_FAIL}: "
                          "tests §1: declares no test")
-        self.assertNotIn(wc.COMPILE_DECLARED_FAIL, wc.COMPILE_DOCUMENT_FAILURE_ROUTING)
+        self.assertNotIn(wc.TEST_CONTRACT_DECLARED_FAIL, wc.TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING)
 
     def test_the_summary_keeps_300_characters_of_a_long_declaration(self) -> None:
         self.c.leaf_actions = [_writes_long_declaration]
@@ -2475,7 +2297,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertGreater(len(reason), 300)
         finals = [c[1]["--agent-run-json"] for c in self.c.calls if c[0] == "finalize-child"]
         self.assertEqual(finals[-1]["result_summary"],
-                         f"workshop_compile_fail: {wc.COMPILE_DECLARED_FAIL}: {reason[:300]}")
+                         f"workshop_test_contract_fail: {wc.TEST_CONTRACT_DECLARED_FAIL}: {reason[:300]}")
 
     def test_a_declaration_beside_an_ir_is_repaired_warm_with_the_ir_repair_turn(self) -> None:
         def both(c, tree, kwargs):
@@ -2495,7 +2317,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         prompt = ort.render_launch_prompt_text(ort.prepare_launch_request_payload(dict(second)))
         self.assertIn("The IR the host read from your work tree", prompt)
         self.assertEqual(self.meta()["per_attempt"][0]["failure_category"],
-                         wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                         wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
 
     def test_an_empty_tree_is_workshop_tree_empty_routed_to_a_compile_reuse(self) -> None:
         self.c.leaf_actions = [_writes_nothing]
@@ -2503,8 +2325,8 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertEqual(outcome.status, "fail")
         meta = self.meta()
         self.assertEqual(meta["failure_category"], workshop_tree.WORKSHOP_TREE_EMPTY)
-        self.assertEqual(wc.COMPILE_DOCUMENT_FAILURE_ROUTING[meta["failure_category"]],
-                         ("compile", "reuse"))
+        self.assertEqual(wc.TEST_CONTRACT_DOCUMENT_FAILURE_ROUTING[meta["failure_category"]],
+                         ("test_contract", "reuse"))
         self.assertEqual(len(meta["per_attempt"]), 1 + leaf_contract.MAX_BUNDLE_REPAIR_TURNS)
 
     def test_a_non_mapping_ir_is_a_finding_not_a_raise(self) -> None:
@@ -2514,38 +2336,18 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.c.leaf_actions = [scalar, _writes_ir()]
         self.assertEqual(self.run_substep().status, "pass")
         self.assertEqual(self.meta()["per_attempt"][0]["failure_category"],
-                         wc.COMPILE_IR_DOCUMENT_VIOLATION)
+                         wc.TEST_CONTRACT_IR_DOCUMENT_VIOLATION)
 
     def test_the_document_contract_judges_the_tree_s_ir(self) -> None:
         from tools.tests.test_leaf_compile import _assembled_ir
         wrong = _assembled_ir()
-        wrong["meta"]["spec_kind"] = "problem"
+        wrong["meta"] = {"spec_kind": "problem"}
         self.c.leaf_actions = [_writes_ir(wrong), _writes_ir()]
         self.assertEqual(self.run_substep().status, "pass")
-        self.assertIn("ir.meta.spec_kind",
+        self.assertIn("`meta`",
                       self.meta()["per_attempt"][0]["failure_excerpt"])
 
-    def test_an_ir_judged_against_a_tests_copy_in_the_tree_is_refused(self) -> None:
-        """Round 1 (issue #534 step 2): the leaf writes a cut-down `tests.md` into its tree and
-        points `meta.source_refs.tests` at it. The ref is the host's fact, so the document
-        contract refuses it, the repair turn names the node's own path, and nothing of the
-        copy reaches the written IR."""
-        from tools.tests.test_leaf_compile import _assembled_ir
-
-        def decoy(c, tree, kwargs):
-            (tree / "mytests.md").write_text("## 1. Tests\n", encoding="utf-8")
-            ir = _assembled_ir()
-            ir["meta"]["source_refs"] = {"tests": str(tree / "mytests.md")}
-            _writes_ir(ir)(c, tree, kwargs)
-
-        self.c.leaf_actions = [decoy, _writes_ir()]
-        self.assertEqual(self.run_substep().status, "pass")
-        first = self.meta()["per_attempt"][0]
-        self.assertEqual(first["failure_category"], wc.COMPILE_IR_DOCUMENT_VIOLATION)
-        self.assertIn(f"{self.refs.spec_path}/tests.md", first["failure_excerpt"])
-        self.assertNotIn("mytests.md", (self.repo / self.refs.ir_ref / "spec.ir.yaml").read_text())
-
-    def test_a_compile_static_reopen_continues_the_open_lineage_warm(self) -> None:
+    def test_a_test_contract_static_reopen_continues_the_open_lineage_warm(self) -> None:
         self.assertEqual(self.run_substep().status, "pass")
         evidence = self.c.__dict__.setdefault("evidence", {})
         self.c.leaf_actions = [_writes_ir()]
@@ -2555,7 +2357,7 @@ class WorkshopCompileProducerTests(unittest.TestCase):
             outcome = self.run_substep(repair={
                 "repair_strategy": "reuse", "repair_target_agent_run_id": "child-1",
                 "repair_findings": "zero_rhs_invariance carries per_case_status",
-                "issue_severity": "major", "repair_reason": "compile_static_violation"})
+                "issue_severity": "major", "repair_reason": "test_contract_static_violation"})
         self.assertEqual(outcome.status, "pass", outcome)
         request = self.requests()[-1]
         self.assertEqual((request["workshop_lineage_id"], request["warm_resume"]),
@@ -2571,19 +2373,19 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertEqual(outcome.infra_error[0], "workshop_wrapper_not_stopped")
         finals = [c[1]["--agent-run-json"] for c in self.c.calls if c[0] == "finalize-child"]
         self.assertEqual(finals[0]["result_summary"],
-                         "workshop_compile_fail: workshop_wrapper_not_stopped")
+                         "workshop_test_contract_fail: workshop_wrapper_not_stopped")
 
     def test_a_seed_named_after_an_output_file_is_refused(self) -> None:
-        spec = self.c._leaf_producer_spec("compile")
+        spec = self.c._leaf_producer_spec("test_contract")
         bad = spec._replace(workshop_document_seeds={
             **spec.workshop_document_seeds, "tests_document": workshop_tree.IR_DOCUMENT_NAME})
         with self.assertRaises(RuntimeError) as ctx:
-            self.c._workshop_seeds(self.refs, self.c._build_leaf_compile_context(self.refs),
+            self.c._workshop_seeds(self.refs, self.c._build_leaf_test_contract_context(self.refs),
                                    {}, bad)
         self.assertIn("named after an output file", str(ctx.exception))
 
     def test_compile_generate_dispatches_to_the_workshop_producer(self) -> None:
-        """Dispatch: `compile.generate` runs the workshop producer loop with its tool surface.
+        """Dispatch: `test_contract.generate` runs the workshop producer loop with its tool surface.
         (Its pure half — a pure entry running the part split — went with the part split in
         issue #534 PR-J4-b.)"""
         with mock.patch.object(wc.Conductor, "_run_workshop_producer_substep",
@@ -2595,15 +2397,41 @@ class WorkshopCompileProducerTests(unittest.TestCase):
 
 class WorkshopSpecTests(_Base):
     def test_both_generate_shapes_carry_the_same_workshop_half(self) -> None:
+        """The same workshop half but for what issue #816 W-2c split by shape: the harness
+        shape alone outputs `dev_cases.yaml`, the default shape alone reserves `deps/` and
+        (W-4b) outputs `dispute.yaml`."""
+        from tools.self_test import DEV_CASES_NAME
         default = self.c._leaf_producer_spec("generate", "m3c")
         harness = self.c._leaf_producer_spec("generate", "harness")
         fields = [f for f in wc.Conductor._LeafProducerSpec._fields if f.startswith("workshop_")]
-        self.assertEqual(len(fields), 8)
+        self.assertEqual(len(fields), 9)
+        split = {"workshop_outputs", "workshop_reserved_dirs"}
         for name in fields:
             with self.subTest(field=name):
-                self.assertEqual(getattr(harness, name), getattr(default, name))
+                if name not in split:
+                    self.assertEqual(getattr(harness, name), getattr(default, name))
                 self.assertIsNotNone(getattr(default, name))
+        self.assertEqual(default.workshop_outputs, (workshop_tree.BUNDLE_MANIFEST_NAME,
+                                                    workshop_tree.DISPUTE_DOCUMENT_NAME))
+        self.assertEqual(harness.workshop_outputs,
+                         (workshop_tree.BUNDLE_MANIFEST_NAME, DEV_CASES_NAME))
+        self.assertEqual(default.workshop_reserved_dirs,
+                         (workshop_tree.DEPENDENCY_ARTIFACTS_DIR,))
+        self.assertEqual(harness.workshop_reserved_dirs, ())
         self.assertTrue(default.workshop_seeds_host_sources and default.workshop_control_file)
+
+    def test_the_default_lineage_reserves_deps(self) -> None:
+        """The spec's reserved directory reaches the lineage's name sets: `deps/` is reserved
+        and host-placed on the default shape, not on the harness's (issue #816 W-2c; review
+        round 3: dropping it at the lineage survived the suite)."""
+        reserved = f"{workshop_tree.DEPENDENCY_ARTIFACTS_DIR}/"
+        for shape, held in (("m3c", True), ("harness", False)):
+            with self.subTest(shape=shape):
+                spec = self.c._leaf_producer_spec("generate", shape)._replace(
+                    workshop_stage_closure=None)
+                lineage = self.c._workshop_lineage_from_seeds(self.refs, None, {}, 0.0, spec)
+                self.assertEqual(reserved in lineage.reserved, held)
+                self.assertEqual(reserved in lineage.host_placed, held)
 
     def test_a_workshop_request_carries_its_lineage_and_provider(self) -> None:
         """The builder writes the lineage and the provider it is given. (Its refusals of a

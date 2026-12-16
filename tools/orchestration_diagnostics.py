@@ -639,8 +639,8 @@ _PURE_ATTEMPT_USAGE_KEYS: tuple[str, ...] = LEAF_TOKEN_CLASS_KEYS
 
 # The structural discriminator of a pure-leaf meta envelope. `per_attempt` is the
 # measurement payload the conductor always writes — by `_write_bundle_meta` /
-# `_write_verdict_meta` for the generate pair and `_write_compile_generate_meta` /
-# `_write_compile_verify_meta` for the compile pair, all four through one writer —
+# `_write_verdict_meta` for the generate pair and `_write_test_contract_generate_meta` /
+# `_write_test_contract_verify_meta` for the test_contract pair, all four through one writer —
 # and is what an unrelated or stale JSON document at the
 # same path will not carry. Keying on it (rather than on common keys like `result`
 # / `attempts`) keeps a foreign `{"result": "ok"}` from being reported as a
@@ -703,7 +703,7 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
     """Project one pure-leaf per-attempt record into an A/B metrics row.
 
     All four of them — `bundle_meta.json` / `verdict_meta.json` (generate) and
-    `compile_generate_meta.json` / `compile_verify_meta.json` (compile) — share a
+    `test_contract_generate_meta.json` / `test_contract_verify_meta.json` (compile) — share a
     schema: `{result, failure_category, attempts, prompt_contract_version,
     per_attempt[], failure_excerpt?}`. `result` is `pass`/`fail`; `attempts`
     counts every LAUNCH (== len(per_attempt)). Not every launch is a repair turn:
@@ -713,11 +713,10 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
     from `per_attempt` (no separate counter is persisted): a `pure_transport`
     attempt that is NOT the terminating (last) row is a re-launch in place — a
     transport death that is neither retried nor waited is terminal, hence always
-    the last row. `compile_generate_meta.json` is the one record that also carries
+    the last row. `test_contract_generate_meta.json` is the one record that also carries
     `parts[]` (issue #526): its substep runs one pure loop per part, each launching its own
     first turn, so those first launches are not repair turns either — one per `parts[]` row
-    is subtracted rather than one in all. A row carrying `remeasured_from` is the host's own
-    re-measurement (issue #788 §1 PR-3), not a launch of the leaf, and is subtracted too. `found=False` when the file is absent, unparseable, or not
+    is subtracted rather than one in all. `found=False` when the file is absent, unparseable, or not
     a pure-leaf meta envelope (see `_PURE_META_PAYLOAD_KEY`). When `attempts` is
     absent or corrupt it falls back to the count of structurally valid (dict)
     attempt entries.
@@ -739,11 +738,6 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
     relaunch_rows = sum(
         1 for a in per_attempt[:-1]
         if isinstance(a, dict) and a.get("failure_category") == "pure_transport")
-    # The host's re-measurement of an earlier output (issue #788 §1 PR-3) is an attempt with no
-    # leaf, and it spends none of the producer's repair turns: the producer's first launch after
-    # it is its first turn.
-    measurement_rows = sum(
-        1 for a in per_attempt if isinstance(a, dict) and a.get("remeasured_from"))
     parts = meta.get("parts")
     loops = max(sum(1 for row in parts if isinstance(row, dict)), 1) \
         if isinstance(parts, list) else 1
@@ -751,7 +745,7 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
         "found": True,
         "result": meta.get("result"),
         "attempts": attempts,
-        "repair_turns": max(attempts - loops - relaunch_rows - measurement_rows, 0),
+        "repair_turns": max(attempts - loops - relaunch_rows, 0),
         "failure_category": meta.get("failure_category"),
         "prompt_contract_version": meta.get("prompt_contract_version"),
         "usage_total": usage_total,
@@ -789,9 +783,12 @@ def _summarize_one_pure_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
 #: rather than a producer/reviewer PAIR since Z3 (issue #169), when `validate` had one pure
 #: leaf; its `judge` row went with that substep in issue #724 PR-2.
 PURE_LEAF_META_FILES: dict[str, dict[str, str]] = {
-    "generate": {"generate": "bundle_meta.json", "verify": "verdict_meta.json"},
-    "compile": {"generate": "compile_generate_meta.json",
-                "verify": "compile_verify_meta.json"},
+    "generate": {"generate": "bundle_meta.json"},
+    "source_review": {"verify": "verdict_meta.json", "confirm": "confirm_meta.json"},
+    "test_contract": {"generate": "test_contract_generate_meta.json",
+                "verify": "test_contract_verify_meta.json",
+                # The dispute decider (issue #816 W-4b), beside the contract it decided over.
+                "dispute": "dispute_meta.json"},
 }
 
 #: Where a REVIEWER substep's verdict is projected, beside its per-attempt record: the file
@@ -803,8 +800,8 @@ PURE_LEAF_META_FILES: dict[str, dict[str, str]] = {
 #: the verdict is read from its projection and carried as a second field. A producer substep
 #: has no verdict and no entry here.
 PURE_LEAF_VERDICT_FILES: dict[str, dict[str, tuple[str, str]]] = {
-    "generate": {"verify": ("source_meta.json", "verification_status")},
-    "compile": {"verify": ("ir_meta.json", "verification_status")},
+    "source_review": {"verify": ("review_meta.json", "verification_status")},
+    "test_contract": {"verify": ("ir_meta.json", "verification_status")},
 }
 
 
@@ -826,9 +823,9 @@ def _projected_verdict(artifact_dir: Path, basename: str, field: str
 
     `verdict` is `None` when no projection was written — the reviewer loop ended without an
     accepted document, whether by budget exhaustion or by a transport death; the row's
-    `failure_category` says which — for `generate`, and the renderer prints that
-    as `verdict=none` rather than guessing. `compile` is the exception — its producer writes
-    `ir_meta.json` at `pending` before the reviewer runs, so the same end on `compile.verify`
+    `failure_category` says which — for `source_review`, and the renderer prints that
+    as `verdict=none` rather than guessing. `test_contract` is the exception — its producer writes
+    `ir_meta.json` at `pending` before the reviewer runs, so the same end on `test_contract.verify`
     reads `pending`, which is what the file says. Best-effort like every reader here: a
     malformed file reads as absent."""
     doc = _read_json(artifact_dir / basename)
@@ -846,17 +843,48 @@ def _projected_verdict(artifact_dir: Path, basename: str, field: str
             by if isinstance(by, str) else "")
 
 
-def summarize_pure_leaf_metas(artifact_dir: Path, phase: str) -> dict[str, Any]:
+#: The per-attempt records whose file other orchestrations share and whose records each name
+#: the orchestration that wrote them (`orchestration_id`): an audit of one orchestration reads
+#: its own records alone (issue #816 W-4b round 2 V4). `dispute_meta.json` sits beside a
+#: contract, which every orchestration that selects it shares.
+ORCHESTRATION_ATTRIBUTED_META_FILES: frozenset[str] = frozenset({"dispute_meta.json"})
+
+
+def _fold_earlier(meta: Any, orchestration_id: str | None = None) -> Any:
+    """`confirm_meta.json` keeps one record per submission of a review's tests, the earlier ones
+    under `earlier[]` (issue #816 W-3), and `dispute_meta.json` one per dispute decided over a
+    contract (W-4b). Folded into one row: every submission's attempts, and
+    one `parts[]` row per submission, since each submission's first launch is no repair turn.
+    A record without `earlier` is returned as it is. With `orchestration_id`, only the records
+    that name it are folded, and None is returned when none does."""
+    if orchestration_id is not None and isinstance(meta, dict):
+        records = [r for r in [*(meta.get("earlier") or []), meta]
+                   if isinstance(r, dict) and r.get("orchestration_id") == orchestration_id]
+        if not records:
+            return None
+        meta = {**records[-1], "earlier": records[:-1]}
+    if not isinstance(meta, dict) or not isinstance(meta.get("earlier"), list):
+        return meta
+    records = [r for r in meta["earlier"] if isinstance(r, dict)] + [meta]
+    per_attempt = [a for r in records for a in (r.get(_PURE_META_PAYLOAD_KEY) or [])
+                   if isinstance(r.get(_PURE_META_PAYLOAD_KEY), list)]
+    return {**meta, _PURE_META_PAYLOAD_KEY: per_attempt,
+            "attempts": sum(_nonneg_int_or_none(r.get("attempts")) or 0 for r in records),
+            "parts": [{"submission": r.get("submission")} for r in records]}
+
+
+def summarize_pure_leaf_metas(artifact_dir: Path, phase: str,
+                              orchestration_id: str | None = None) -> dict[str, Any]:
     """A/B metrics for one phase's pure producer / reviewer leaves in one artifact directory.
 
     Reads the phase's per-attempt records — the in-repo, ~/.claude-free per-attempt
     usage/model provenance — and returns one row per SUBSTEP plus `found`. For `generate` that
-    is `<source_dir>/bundle_meta.json` + `verdict_meta.json` (Z2, milestone M-E); for `compile`
-    it is `<ir_ref>/compile_generate_meta.json` + `compile_verify_meta.json` (Z1, issue #168).
+    is `<source_dir>/bundle_meta.json` (Z2, milestone M-E) and for `source_review`
+    `<review_ref>/verdict_meta.json` (issue #816); for `test_contract` it is
+    `<ir_ref>/test_contract_generate_meta.json` + `test_contract_verify_meta.json` (Z1, issue #168).
     (`validate`'s `judge_meta.json` row went with `validate.judge` in issue #724 PR-2; the phase
     is now an unknown one here.) The keys name the SUBSTEP, which is what the A/B table
-    compares, not the phase — so a `compile` node's rows read `generate` / `verify` exactly as
-    a `generate` node's do.
+    compares, not the phase.
 
     Each substep key holds a per-leaf row (see `_summarize_one_pure_meta`); a REVIEWER row
     additionally carries `verdict`, the decision projected beside the record
@@ -879,8 +907,14 @@ def summarize_pure_leaf_metas(artifact_dir: Path, phase: str) -> dict[str, Any]:
     can name no substeps: `{"found": False}`. "Best-effort: never raises" is the contract every
     caller relies on, and a `KeyError` out of a DIAGNOSTICS helper would break an audit rather
     than report a gap.
+
+    `orchestration_id`, when given, confines a file of `ORCHESTRATION_ATTRIBUTED_META_FILES` to
+    the records of that orchestration: such a file is shared, and another orchestration's
+    attempts are not this one's.
     """
-    rows = {substep: _summarize_one_pure_meta(_read_json(artifact_dir / basename))
+    rows = {substep: _summarize_one_pure_meta(_fold_earlier(
+                _read_json(artifact_dir / basename),
+                orchestration_id if basename in ORCHESTRATION_ATTRIBUTED_META_FILES else None))
             for substep, basename in PURE_LEAF_META_FILES.get(phase, {}).items()}
     # A reviewer row carries the verdict as well as the loop outcome (issue #241). The keys are
     # present on every reviewer row that was found — `verdict` is `None` when the projection is

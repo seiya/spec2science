@@ -78,7 +78,7 @@ channel's history, not a live route.) Two things that cost time:
 - **A RECORD OF WHAT THE LEAF WAS SHOWN is a channel too, and two things make it one: that it is
   COMPLETE and that it is UNEDITABLE — and each is a claim about every path and every
   configuration (issue #547, PR #550).** The codex reader row told a judge that an output over
-  about 10,000 tokens reaches it with its middle cut and how to page instead; nothing on the host
+  its token budget reaches it with its middle cut and how to page instead; nothing on the host
   read whether it did, and a billed channel judge received five cut outputs and returned `pass`
   over a 1 MB verdict it was never shown. A sentence told to a leaf with no host reader behind it
   is the shape that failed. The fix read two records instead of the leaf's word: the host's own
@@ -476,7 +476,7 @@ takes the deterministic compile gate from 2 violations to 1, dropping the `publi
 harness `infrastructure` node it drops 34 of the 38 (the second run directory gives 36 — the
 denominator depends on which artifact you take it from, which is itself why a record naming
 neither the run nor the command is uncheckable). A round-4 reviewer confirmed the other half by
-execution: with the floor's clause in place, `--stage compile` still passes a flipped IR, so the
+execution: with the floor's clause in place, `--stage test_contract` still passes a flipped IR, so the
 host check is the ONLY thing catching it and is correctly placed.
 
 **The gain sentence, which is what makes this a finding rather than a mechanism description**: a
@@ -484,7 +484,7 @@ leaf taking it skips the entire published-interface transcription its own prompt
 — every operation id, published type, structured signature and module parameter copied verbatim —
 and still reports the `substep` done behind a green phase. It surfaces in the NEXT phase, at the
 `post_generate` gate, whose own resolver reads the kind from the execution record instead — so it
-fail-closes saying "Compile certified them" and routes the finding to a `substep` that cannot edit
+fail-closes saying "TestContract certified them" and routes the finding to a `substep` that cannot edit
 the IR. (An earlier version of this sentence, and the commit message it came from, said "two
 phases later". One.)
 
@@ -654,7 +654,7 @@ is seeded the contract and the IR, and only the reviewer is seeded the spec. The
 green and two review rounds on function passed over it.
 
 - Round 2's blank-slate reviewer, told to act as that leaf and read only what it is handed,
-  found the layout of every group but `final` reaching the producer only through what a Compile
+  found the layout of every group but `final` reaching the producer only through what a TestContract
   leaf writes into the IR. `c57c07f7` seeds the format's layout document after the contract and
   the language binding (`_runner_output_contract_with_binding`) and pins it as a leaf-read member.
 - Round 3's reviewer grepped the three producers' rendered seed for five phrases of the spec's
@@ -675,13 +675,13 @@ consumers at `Validate.execute`, where no leaf can repair it.
 The operator decided that a harness `generate.generate` producer is seeded §3 and §4 of its
 own `controlled_spec.md`, which reverses `phase_02_generate.md` §2-1 for harness nodes. The
 branch added the seed, a label for it in the producer's template, and the exception in §2-1.
-The harness `generate.verify` reviewer is seeded the whole spec and the severity rubric of
+The harness `source_review.verify` reviewer is seeded the whole spec and the severity rubric of
 §2-2. Neither was edited. The rubric's `major` example is "`spec.ir.yaml` drops or distorts a
 requirement that `controlled_spec.md` carries", and checklist item H4 fails code that adds
 "an operation, iteration, branch the IR omits". Both were true of a producer that read no
 spec. With the seed, a source that departs from §3 is the producer's defect and a producer
 re-run resolves it, and a stop condition §4 states is no addition. A reviewer following its
-own text would send such a finding to a Compile re-derivation, after a billed Generate.
+own text would send such a finding to a TestContract re-derivation, after a billed Generate.
 
 The reviewers of rounds 1 and 2 read the producer's prompt and seeds and reported them consistent.
 The round-3 disclosure reviewer rendered the reviewer's prompt with the real MPI spec and

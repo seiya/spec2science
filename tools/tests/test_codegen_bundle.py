@@ -498,20 +498,14 @@ class DeterministicBuildGraphTest(unittest.TestCase):
         self.assertEqual(len(set(objects)), len(objects))
         self.assertIn("core__util.o", objects)
 
-    def test_m3c_parity_with_the_conductor_authored_makefile(self) -> None:
-        """The derived object order for an M3c-shape bundle equals the object order of the
-        Makefile the conductor renders on the `legacy` executor (`_write_makefile`).
-
-        Z2 landed WITHOUT replacing `_write_makefile`: the pure executor renders from this
-        graph via its own `_render_leaf_makefile_from_graph`, and `_write_makefile` is
-        unchanged. So the two renders are NOT byte-identical (header comments differ, and
-        legacy carries `MODEL_SRC`/`MODEL_OBJ` variables where pure inlines per-compile-unit
-        paths). What must agree is the derived build graph — the object set and its order —
-        which is what this test pins. Canonical: `CODEGEN_BUNDLE_CONTRACT.md` §Parity."""
+    def test_the_m3c_object_order_is_closure_model_driver(self) -> None:
+        """An `m3c` bundle's objects: the pipeline closure (the target's harness first, then the
+        sidecar's, deepest first), the model, the host's driver."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="problem/adv1d@0.1.0", spec_path="spec/problem/adv1d",
-                               ir_id="i1", pipeline_id="p1", source_id="s1", binary_id="b1")
+                               ir_id="i1", pipeline_id="p1", source_id="s1", binary_id="b1",
+                               interface_id="if1")
             ir_dir = repo / refs.ir_ref
             ir_dir.mkdir(parents=True, exist_ok=True)
             # Target-free since R4-a PR-3 (issue #284): the IR and its sidecar carry no harness;
@@ -525,7 +519,9 @@ class DeterministicBuildGraphTest(unittest.TestCase):
                 encoding="utf-8")
             from tools.tests.orchestration_fixtures import ensure_spec_entry
             ensure_spec_entry(repo, HARNESS)
-            (ir_dir / "dependency_graph.json").write_text(json.dumps({
+            # The closure is read off the interface's graph (issue #816 W-2c).
+            (repo / refs.interface_ref).mkdir(parents=True, exist_ok=True)
+            (repo / refs.interface_ref / "dependency_graph.json").write_text(json.dumps({
                 "node_key": ADV,
                 "all_nodes": [
                     {"node_key": FLUX, "topo_level": 0},
@@ -544,48 +540,14 @@ class DeterministicBuildGraphTest(unittest.TestCase):
             # derive_build_graph takes node_keys (deepest-first); the conductor maps the same
             # ordered node list to the spec_id object basenames the Makefile uses.
             closure = tuple(conductor._dependency_closure_nodes(refs))
-            conductor._write_makefile(refs)
-            makefile = (repo / refs.source_dir() / "src" / "Makefile").read_text(encoding="utf-8")
 
         graph = cb.derive_build_graph(
             _minimal_bundle(), dependency_closure=closure,
             toolchain={"language": "fortran", "build_system": "make"},
             host_glue_sources=("adv1d_runner.f90",))
-        self.assertEqual(graph["link"]["objects"],
-                         self._makefile_link_objects(makefile))
-        # ...and the two renderers' `test:` recipes are one recipe, pre-creating the store's
-        # directories (issue #644 P4: on every node, which reversed issue #368's
-        # host-rendered-only `initial/`).
-        from tools.backends.build_system.make import control_file
-        rules = conductor._control_file_rules(conductor._read_toolchain(refs),
-                                              conductor._target_architecture())
-        common = dict(rules=rules, compiler="fc", bin_name="b", cases_default="c")
-        node = control_file.render_node(
-            **common, model_stem="m", runner_stem="r", closure=(),
-            capture_dirs=capture_store.run_dirs("json"))
-        pure = control_file.render_from_graph(
-            **common, graph=graph, capture_dirs=capture_store.run_dirs("json"))
-        self.assertEqual(self._test_recipe(node), self._test_recipe(pure))
-        for sub in ("initial", "history", "restart_point", "series"):
-            self.assertIn(f"/raw/state_snapshots/{sub}", self._test_recipe(node))
-
-    @staticmethod
-    def _test_recipe(text: str) -> str:
-        return re.search(r"^test:\n((?:\t.*\n)+)", text, flags=re.MULTILINE).group(1)
-
-    @staticmethod
-    def _makefile_link_objects(text: str) -> list[str]:
-        """The ordered object basenames of the Makefile's link prerequisites, resolved
-        through the variable declarations in the same file."""
-        variables = dict(re.findall(r"^([A-Z_]+)\s*=\s*(.+)$", text, flags=re.MULTILINE))
-        link = re.search(r"^\$\(BINDIR\)/\$\(BIN\):(.*?)(?:\||$)", text, flags=re.MULTILINE)
-        assert link is not None
-        objects: list[str] = []
-        for token in link.group(1).split():
-            expanded = variables.get(token[2:-1], token) if token.startswith("$(") else token
-            for obj in expanded.split():
-                objects.append(obj.replace("$(OBJDIR)/", ""))
-        return objects
+        self.assertEqual(graph["link"]["objects"], [
+            f"{HARNESS.split('/')[1].split('@')[0]}_model.o",
+            f"{FLUX.split('/')[1].split('@')[0]}_model.o", "adv1d_model.o", "adv1d_runner.o"])
 
 
 class CompileAfterTest(unittest.TestCase):
@@ -2709,12 +2671,11 @@ class PurePublishedSurfacePinTests(unittest.TestCase):
         self.assertEqual(r[0], "bundle_published_surface_mismatch")
         self.assertIn("bx__capture_real", r[1])
 
-    def test_l1c_spec_kinds_equal_the_ir_producer_s(self) -> None:
-        # The set is DEFINED once in the code and the two readers must agree: a kind the IR
-        # producer authors no `public_api` for has no pinned surface to compare against.
-        from tools.workflow_conductor import Conductor
-        self.assertEqual(cb.L1C_PUBLISHED_SURFACE_SPEC_KINDS,
-                         Conductor._LEAF_IR_PUBLIC_API_KINDS)
+    def test_l1c_spec_kinds_equal_the_validators(self) -> None:
+        # The two readers of which kinds publish an exact surface must agree.
+        from tools.validate_pipeline_semantics import _EXACT_PUBLISHED_SURFACE_KINDS
+        self.assertEqual(set(cb.L1C_PUBLISHED_SURFACE_SPEC_KINDS),
+                         set(_EXACT_PUBLISHED_SURFACE_KINDS))
 
     def test_a_problem_node_is_pinned_too(self) -> None:
         # Issue #589 D3: a problem's published operations are its IR's, `__init` and `__step`
@@ -2810,54 +2771,6 @@ class RunnerRoleTest(unittest.TestCase):
                          ["harness_fortran_cpu_model.o", "hfc_types.o",
                           "harness_fortran_cpu_runner.o"])
 
-    def test_a_private_file_that_imports_the_model_passes_the_host_rendered_gate(self) -> None:
-        """Issue #415: the measured refusal. A harness whose private file `use`s the model (its
-        kinds and types — the file serves the runner) and whose runner `use`s both is the
-        shape the contract asks for; the HOST renders its control file from the derived graph,
-        and the host's own module-prerequisite gate must accept it. Before the fix
-        `ROLE_BUILD_PRECEDENCE` put every private role before the model, so the rendered
-        control file gave the private object no prerequisite and this gate refused the host's
-        own file (`missing prerequisite for used module`). Drives the production chain:
-        `derive_build_graph` -> the build system's `render_from_graph` -> `validate_src_dir`."""
-        from tools.backends import registry
-        from tools.backends.build_system.make import gates
-        from tools.backends.language.fortran import source as fortran_source
-        doc = self._harness_bundle()
-        contents = {
-            "harness_fortran_cpu_model.f90":
-                "module harness_fortran_cpu_model\nimplicit none\n"
-                "integer, parameter :: dp = kind(1.0d0)\n"
-                "end module harness_fortran_cpu_model\n",
-            "hfc_selftest.f90":
-                "module hfc_selftest\nuse harness_fortran_cpu_model, only: dp\nimplicit none\n"
-                "end module hfc_selftest\n",
-            "harness_fortran_cpu_runner.f90":
-                "program harness_fortran_cpu_runner\nuse harness_fortran_cpu_model\n"
-                "use hfc_selftest\nimplicit none\nend program harness_fortran_cpu_runner\n",
-        }
-        doc["files"].insert(0, _file("hfc_selftest.f90", "internal_module", HARNESS,
-                                     modules=["hfc_selftest"]))
-        for entry in doc["files"]:
-            entry["content"] = contents[entry["logical_path"]]
-        self.assertEqual(cb.validate_bundle(doc), [])
-        graph = cb.derive_build_graph(doc, toolchain={"build_system": "make", "language": "fortran"})
-        rules = registry.capability_module("language", "fortran", "control_file").rules(
-            standard="f2008", parallel_backend="none")
-        makefile = registry.capability_module("build_system", "make", "control_file") \
-            .render_from_graph(rules=rules, compiler="gfortran",
-                               bin_name="harness_fortran_cpu_runner", cases_default="c1",
-                               graph=graph,
-                               capture_dirs=capture_store.run_dirs("json"))
-        with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp)
-            for entry in doc["files"]:
-                (src / entry["logical_path"]).write_text(entry["content"], encoding="utf-8")
-            (src / "Makefile").write_text(makefile, encoding="utf-8")
-            violations: list[str] = []
-            gates.validate_src_dir(src, violations, source_reading=fortran_source,
-                                   language="fortran")
-        self.assertEqual(violations, [])
-
     def test_a_bundle_runner_colliding_with_host_glue_fails_assembly(self) -> None:
         # The structural guarantee that a runner role cannot be smuggled onto an M3c node
         # even if the shape layer were bypassed: the object names collide.
@@ -2949,16 +2862,16 @@ class PureContractLayersTests(unittest.TestCase):
 
     def test_the_conductor_hands_the_contract_the_harness_and_the_published_surface(self) -> None:
         """The conductor's acceptance entry, driven with its real input derivation: the harness's
-        node key, the set its target implies and the IR's published operations reach the
-        contract."""
+        node key, the set its target implies and the interface's published operations reach the
+        contract (a Generate reads the node through its interface, issue #816 W-2c)."""
         from types import SimpleNamespace
 
         import yaml
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)
-            ir_ref = "workspace/ir/problem__bx__0.1.0/ir_1"
-            (root / ir_ref).mkdir(parents=True)
-            (root / ir_ref / "spec.ir.yaml").write_text(yaml.safe_dump({"public_api": {
+            interface_ref = "workspace/interface/problem__bx__0.1.0/if_1"
+            (root / interface_ref).mkdir(parents=True)
+            (root / interface_ref / "interface.yaml").write_text(yaml.safe_dump({"public_api": {
                 "published_operations": [{"operation_id": "bx__step"}]}}))
             holder = SimpleNamespace(
                 repo_root=root,
@@ -2968,9 +2881,10 @@ class PureContractLayersTests(unittest.TestCase):
                 _runner_basename=lambda refs: "bx_runner.f90",
                 _build_leaf_bundle_graph=lambda refs, d: None,
                 target=tp.load_target_profile(SAMPLE_ROOT, "fortran_cpu_mpi"))
+            holder._node_interface = lambda refs: wc.Conductor._node_interface(holder, refs)
             holder._leaf_bundle_violation_inputs = (
                 lambda refs: wc.Conductor._leaf_bundle_violation_inputs(holder, refs))
-            refs = SimpleNamespace(ir_ref=ir_ref, node_key=self._NK, spec_id="bx")
+            refs = SimpleNamespace(interface_ref=interface_ref, node_key=self._NK, spec_id="bx")
             with mock.patch.object(cb, "pure_bundle_contract_violation",
                                    autospec=True, return_value=None) as spy:
                 wc.Conductor._leaf_bundle_violations(holder, refs, {})

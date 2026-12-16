@@ -13,11 +13,11 @@ site that executes the run (this host for the local site, the job directory's `r
 remote one), in this order:
 
 ```
-nsys profile -t cuda -o kernel_trace --force-overwrite=true <binary> --cases <spec.ir.yaml> <case_id>...
+nsys profile -t cuda -o kernel_trace --force-overwrite=true <binary> --cases <path> <case_id>...
 sh -c '<frame>' kernel-trace-summary kernel_trace_cuda_gpu_kern_sum.csv kernel_trace.sqlite \
   nsys stats -r cuda_gpu_kern_sum -f csv -o kernel_trace --force-export=true --force-overwrite=true kernel_trace.nsys-rep
 make test    # the quality check, unchanged and untraced
-<binary> --cases <spec.ir.yaml> <case_id>...   # once per block size of execution.sweep, untraced
+<binary> --cases <path> <case_id>...   # once per block size of execution.sweep, untraced
 ```
 
 Every run of the binary carries `SPEC2SCIENCE_CUDA_BLOCK` (issue #512): the profiled run and
@@ -226,7 +226,7 @@ the summary's rows (`kernel_instances`):
   producer launches it where a case reaches it, with a configuration the device accepts, or
   removes it only if its work is not needed. Moving the work to a host loop is what the producer
   is told not to do and this gate cannot see; since issue #724 no check holds it, because it makes
-  no returned value wrong (`generate.verify` finds a lowering only where it does).
+  no returned value wrong (`source_review.verify` finds a lowering only where it does).
 - The summary is read only when `trial_meta.json#kernel_trace` names a successful `run_program`
   record of §1's summary command in the node's `command_log.jsonl`; a missing summary, a summary
   without that record, or one the reader refuses (`SummaryUnreadable`) is an ordinary violation.
