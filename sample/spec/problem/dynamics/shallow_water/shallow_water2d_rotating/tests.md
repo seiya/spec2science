@@ -6,7 +6,7 @@
 - `test_profile_version`: `0.3.0`
 - `spec_ref.spec_kind`: `problem`
 - `spec_ref.spec_id`: `shallow_water2d_rotating`
-- `spec_ref.spec_version`: `0.1.2`
+- `spec_ref.spec_version`: `0.1.3`
 - `spec_ref.controlled_spec_path`: `spec/problem/dynamics/shallow_water/shallow_water2d_rotating/controlled_spec.md`
 
 ## 1. Test purpose
@@ -203,6 +203,7 @@ Sums, means and extrema run over every cell of the case's grid; a `history` quan
 - `run.n_step`: the captured committed step count minus $\mathrm{n\_step}$ of §3.
 - `run.state_moved`: $\max_{i,j}|h^{final}-h^{initial}|$; positive when at least one step was committed.
 - `run.first_call_refused`: the captured committed step count plus $\max\left(\max_{i,j}|h^{final}-h^{initial}|,\ \max_{i,j}|hu^{final}-hu^{initial}|,\ \max_{i,j}|hv^{final}-hv^{initial}|\right)$; `0` exactly when the first call refused (no step committed, the state as the host gave it).
+- `cross_target_state_agreement`: this target's run compared with every other target's certified variant of this node, case by case (`docs/TESTS.md` §Cross-target judgment): for each of the state variables `h`, `hu` and `hv`, with `q` that variable captured after the run and `q_ref` the same variable of the same case in the other variant, `max|q - q_ref| / max(max|q|, max|q_ref|, 1)` over every element. The host evaluates it from the captured state, against each other variant separately; on a target with no other certified variant it holds vacuously. It is outside the `quantities` line.
 - `ok`: the captured logical result after the run.
 - `restart.<v>`: $\max_{i,j}|v^{cont}_{i,j}-v^{base}_{i,j}|$ over the final states of `swr_shear_n064_restart_cont` and `swr_shear_n064_restart`, `maxabs(final.<v> - at('swr_shear_n064_restart').final.<v>)` (2-13); exactly `0` under a kernel that keeps nothing between two steps outside the state.
 
