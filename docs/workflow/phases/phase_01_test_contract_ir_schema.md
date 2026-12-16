@@ -112,7 +112,18 @@ io_contract:
       # A test the source review proposed and the source-blind test reviewer admitted (issue #816 W-3) carries `origin: review` and `clause` the same way, and its test_id, and the
       # case_id of each case only review tests target, start with `review_`. A new base keeps such a test, carried from the node's previous contract, under the same keys
       # (issue #816 W-5a; phase_01_test_contract.md §1-1). `origin` takes no other value; a test of tests.md carries none.
-  guard_coverage: ["<one line per guard, operation and guarded argument>", ...]   # optional, with derived tests: the degenerate values considered, and for each the test that exercises it or the reason no case can
+  guard_coverage: ["<one line per guard, operation and guarded argument>", ...]   # optional, with derived tests: the degenerate values of the closed list below, and for each the test that exercises it or the reason no case can
+    # THE DEGENERATE VALUES OF A GUARD are a closed list (issue #816). A refusal stated as several conditions joined by "or" is one guard per condition.
+    # For each guard, each operation the driver calls that it can be reached through and each argument it reads, every other argument being valid, the values are:
+    #   - an integer argument (a count, an extent, an index): the refused value nearest to the accepted ones (`nx < 2`: nx = 1; `ke > ka`: ke = ka + 1 for ke,
+    #     ka = ke - 1 for ka; `n /= 3`: 2 and 4), and 0 as well where the argument sizes an array and the guard refuses 0;
+    #   - a real argument: for a guard on its sign, one negative value, and 0 as well where the guard refuses 0; for any other guard, one value past the bound;
+    #   - an array judged cell by cell: the values above, at one cell the guard covers;
+    #   - a selector, or a condition on a value the operation computes or a dependency returns: one case that meets it.
+    # One case serves every argument whose listed value it holds (a case with ke = ka + 1 serves both arguments of `ke > ka`), and a test of tests.md serves as a derived one does.
+    # Nothing outside the list is owed: no value farther from the accepted ones, no second cell, no cell the guard does not cover (a halo cell), no other way of meeting
+    # a guard already exercised, no value the guard accepts. The reason no case can hold a listed value is that the static gate refuses the case or that no
+    # valid choice of the other arguments exists; that the value exercises no new path of a kernel is not one.
   spec_findings: ["<a clause that leaves an input's outcome undefined>", ...]   # optional
   predicates:
     # Z6 (issue #255), issues #582 and #589: the HOST-EVALUATED judgment of each test, and all of it. A

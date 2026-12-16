@@ -1306,6 +1306,9 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # dd4d1e24 again. The digest at cd4b7939:
     "compile-docs-43@cd4b7939": "f5cfa5bd79919a37fbc5ea2cc9460d8168c79b4ccd417b2aab9ae475fa91ee32",
     "compile-docs-43": "1a35bc09e9ad6cda13c883428a43db147fa263e109149f6c850069c1318e3336",
+    # compile-docs-44 (issue #816, stage D): the IR schema states the closed list of a guard's
+    # degenerate values beside `guard_coverage`.
+    "compile-docs-44": "c2067511b5428e67966b61bfa7878677dac79aa3690d27870ac5e8b874ad755b",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

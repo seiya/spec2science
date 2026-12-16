@@ -8995,9 +8995,51 @@ class Conductor:
                 f"{refs.source_dir()}/codegen_bundle.json", "bundle"),
             # The test contract and the part of its schema a test is written in (issue #816
             # W-3): the reviewer may attach a contract-form test to a finding. Its key holds
-            # every case of the contract (`cases`), so the contract may be shown.
-            "ir_document": self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir"),
+            # every case of the contract (`cases`), so the contract may be shown. It is shown
+            # a summary (`_test_contract_summary`): a codex leaf reads 20 KB a call and pays
+            # for its whole context each time, and the contract runs to 300 KB.
+            "ir_document": self._leaf_ir_yaml(self._test_contract_summary(cached_safe_load(
+                self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir")))),
             "ir_schema_document": self._ir_schema_test_section(),
+        }
+
+    @staticmethod
+    def _test_contract_summary(contract: dict[str, Any]) -> dict[str, Any]:
+        """The contract as the model source reviewer is shown it (issue #816 stage D, decision
+        R2): `contract` without the two parts that make up most of its bytes and that `tests.md`
+        states, `io_contract.predicates` and the cases' `initial_state`. What a test of the
+        reviewer's own needs of them stays: whole, the predicates and the cases of the tests of
+        `origin: review`, which a later review carries unchanged (`_review_test_in`); the
+        predicates of the `pass` test with the fewest, which show the zero-step closure, whose
+        text no other seed of the reviewer states; and the `initial_state` of the first case of
+        each set of `drive.step` entries, which names the states a new case of those
+        operations initializes."""
+        io, case = contract["io_contract"], contract["case"]
+        tests, predicates = io["tests"], io["predicates"]
+        review = [t for t in tests if t.get("origin") == "review"]
+        shown_tests = {t["test_id"] for t in review}
+        examples = [t["test_id"] for t in tests
+                    if t["expected_outcome"] == "pass" and t["test_id"] not in shown_tests]
+        if examples:
+            shown_tests.add(min(examples, key=lambda test_id: sum(
+                p["test_id"] == test_id for p in predicates)))
+        shown_cases = {case_id for t in review for case_id in t["target_cases"]}
+        step = (contract.get("drive") or {}).get("step")
+        entries = step if isinstance(step, list) else []
+        seen: set[tuple[int, ...]] = set()
+        for entry in case["test_case_set"]:
+            runs = tuple(n for n, e in enumerate(entries) if entry["case_id"] in e["cases"])
+            if runs not in seen:
+                seen.add(runs)
+                shown_cases.add(entry["case_id"])
+        return {
+            **contract,
+            "case": {**case, "test_case_set": [
+                entry if entry["case_id"] in shown_cases
+                else {k: v for k, v in entry.items() if k != "initial_state"}
+                for entry in case["test_case_set"]]},
+            "io_contract": {**io, "predicates": [
+                p for p in predicates if p["test_id"] in shown_tests]},
         }
 
     def _ir_schema_test_section(self) -> str:
@@ -9319,7 +9361,7 @@ class Conductor:
             "tests_document": "tests.md",
             "target_profile": "target_profile.json",
             "severity_rubric_document": "SEVERITY_RUBRIC.md",
-            "ir_document": "spec.ir.yaml",
+            "ir_document": "test_contract_summary.yaml",
             "ir_schema_document": "IR_SCHEMA.md",
         }),
         ("source_review", "confirm", ""): MappingProxyType({

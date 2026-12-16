@@ -126,7 +126,11 @@ from typing import Any, NamedTuple
 # retirement of the test author and the test reviewer name the adopted profiles beside the
 # Controlled Spec. The drift pin keeps each earlier digest (`leaf-132@70ae70ca`,
 # `leaf-132@9856f7af`).
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-132"
+# `leaf-133` (issue #816, stage D, the contract review's cost): the degenerate values of a guard
+# are a closed list, stated beside `guard_coverage` in the IR schema, for the test author and the
+# test reviewer; the test reviewer lists every input-side finding of the documents; the model
+# source reviewer is seeded a summary of the test contract (`test_contract_summary.yaml`).
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-133"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -145,7 +149,10 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-132"
 # issue-816/workflow): a carried test's retirement is judged against the adopted profiles too,
 # beside the controlled spec and the tests document. The drift pin keeps the earlier digest
 # (`compile-verify-10@9856f7af`).
-TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
+# `compile-verify-11` (issue #816, stage D): the degenerate values of a guard a derived test is
+# asked for are a closed list, and a value outside it is no finding; an input-side finding does
+# not end the review of the documents.
+TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-11"
 # The default reviewer's (`workshop_source_review_verify.txt`). The version strings keep the
 # name the review had as a substep of `generate`, until issue #816.
 # `generate-verify-15` (issue #724 PR-3): the model reviewer is spec-relative — no IR in its
@@ -185,7 +192,9 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # Re-pinned in place again (stage D-2 round 2, P-4): a finding's `clause` may cite an adopted
 # profile, and the review scope names the profiles as reference. The drift pin keeps each
 # earlier digest (`generate-verify-19@67808af2`, `generate-verify-19@9856f7af`).
-SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
+# `generate-verify-20` (issue #816, stage D): the reviewer is seeded a summary of the test
+# contract in place of the contract (`Conductor._test_contract_summary`).
+SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-20"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
 # revision adds; not a member of any key (the revision keeps the base contract's key).

@@ -188,6 +188,65 @@ class PureVerifyContextTests(unittest.TestCase):
             self.assertEqual(json.loads(ctx["target_profile"]), conductor.target.doc)
             self.assertIn("bundle_schema_version", ctx["bundle_document"])
 
+    def test_the_contract_summary_cuts_what_tests_md_states(self) -> None:
+        """Issue #816 stage D (decision R2): the model reviewer's contract holds every test,
+        every case and its inputs, and of the predicates and initial states only what a test of
+        its own needs: those of a `review` test whole, one example `pass` test (the one with the
+        fewest predicates), and the first case of each set of operations."""
+        def predicates(test_id: str, count: int) -> list[dict]:
+            return [{"test_id": test_id, "n": n} for n in range(count)]
+
+        def case(case_id: str) -> dict:
+            return {"case_id": case_id, "inputs": {"n": case_id}, "derived": {"d": 1},
+                    "initial_state": {"h": case_id}}
+        tests = [
+            {"test_id": "long", "expected_outcome": "pass", "target_cases": ["a1", "a2"]},
+            {"test_id": "refused", "expected_outcome": "xfail", "target_cases": ["b1"]},
+            {"test_id": "short", "expected_outcome": "pass", "target_cases": ["a2"]},
+            {"test_id": "review_x", "origin": "review", "expected_outcome": "xfail",
+             "target_cases": ["b3"]},
+        ]
+        io = {"raw_requirements": {"required_evidence": []}, "tests": tests,
+              "guard_coverage": ["n < 2"],
+              "predicates": [*predicates("long", 3), *predicates("refused", 1),
+                             *predicates("short", 2), *predicates("review_x", 4)]}
+        contract = {"meta": {"ir_id": "i"},
+                    "case": {"test_case_set": [case(c) for c in ("a1", "a2", "b1", "b2", "b3")],
+                             "sweeps": []},
+                    "drive": {"step": [{"operation": "s", "cases": ["a1", "a2"]},
+                                       {"operation": "t", "cases": ["b1", "b2", "b3"]}]},
+                    "io_contract": io}
+        before = json.dumps(contract)
+        summary = wc.Conductor._test_contract_summary(contract)
+        self.assertEqual(json.dumps(contract), before)
+        self.assertEqual(summary["io_contract"]["predicates"],
+                         [*predicates("short", 2), *predicates("review_x", 4)])
+        shown = summary["case"]["test_case_set"]
+        self.assertEqual([c["case_id"] for c in shown if "initial_state" in c],
+                         ["a1", "b1", "b3"])
+        # The cut fields are the only difference.
+        self.assertEqual([{**c, "initial_state": {"h": c["case_id"]}} for c in shown],
+                         contract["case"]["test_case_set"])
+        self.assertEqual({**summary["io_contract"], "predicates": io["predicates"]}, io)
+        self.assertEqual({k: v for k, v in summary.items() if k not in ("case", "io_contract")},
+                         {k: v for k, v in contract.items() if k not in ("case", "io_contract")})
+        # One `step` entry every case runs: the first case shows its states.
+        one = {**contract, "drive": {"step": {"operation": "s"}}}
+        self.assertEqual([c["case_id"] for c in wc.Conductor._test_contract_summary(one)[
+            "case"]["test_case_set"] if "initial_state" in c], ["a1", "b3"])
+
+    def test_the_reviewer_is_shown_the_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = _verify_node(repo)
+            c = _conductor(repo)
+            with mock.patch.object(wc.Conductor, "_test_contract_summary",
+                                   return_value={"summary": 1}) as summary:
+                ctx = c._build_leaf_verify_context(refs)
+            self.assertEqual(ctx["ir_document"], "summary: 1\n")
+            self.assertEqual(summary.call_args.args[0], yaml.safe_load(
+                (repo / refs.ir_ref / "spec.ir.yaml").read_text(encoding="utf-8")))
+
     def test_each_unreadable_node_artifact_raises_its_named_document(self) -> None:
         """Issue #467: the builder-level rows for the three node artifacts, plus one undecodable
         bundle — `UnicodeError` takes the same named path as a missing file — and one
@@ -1970,9 +2029,10 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
                       wc_ort.PURE_CONTEXT_REQUIRED_KEYS_BY_SHAPE[("source_review", "verify", "harness")])
         seeds = wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS
         self.assertEqual(seeds[("source_review", "verify", "harness")]["ir_document"], "spec.ir.yaml")
-        # The model reviewer is seeded the IR too since issue #816 W-3, as what a test it
-        # attaches to a finding is added to.
-        self.assertEqual(seeds[("source_review", "verify", "")]["ir_document"], "spec.ir.yaml")
+        # The model reviewer is seeded a summary of the IR (issue #816 stage D), as what a test
+        # it attaches to a finding is added to.
+        self.assertEqual(seeds[("source_review", "verify", "")]["ir_document"],
+                         "test_contract_summary.yaml")
         self.assertIn("ir_document", wc_ort.PURE_CONTEXT_REQUIRED_KEYS[("source_review", "verify")])
 
     def test_a_missing_node_artifact_is_a_recorded_fail_closed_outcome(self) -> None:

@@ -18803,8 +18803,10 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # the measured size plus about 300 bytes. Review round 2: one item per finding, a
         # retired test leaves the IR, a correction takes precedence over its finding: the main
         # file is 16785, the reviewer's part 24898.
+        # Raised (issue #816 stage D): the closed list of a guard's degenerate values, which both
+        # test roles read beside `guard_coverage`: the IR schema is 54700.
         "docs/workflow/phases/phase_01_test_contract.md": 17100,
-        "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 53250,
+        "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 55000,
         "docs/workflow/phases/phase_01_test_contract_gates.md": 19400,
         "docs/workflow/phases/phase_01_test_contract_verify.md": 25200,
     }
