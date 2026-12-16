@@ -114,7 +114,7 @@ io_contract:
       # (issue #816 W-5a; phase_01_test_contract.md §1-1). `origin` takes no other value; a test of tests.md carries none.
   guard_coverage: ["<one line per guard, operation and guarded argument>", ...]   # optional, with derived tests: the degenerate values of the closed list below, and for each the test that exercises it or the reason no case can
     # THE DEGENERATE VALUES OF A GUARD are a closed list (issue #816). It bounds this field and the tests of `origin: derived` alone: not the tests of tests.md,
-    # not a test of `origin: review`, and not the inputs a source review examines. A refusal stated as several conditions joined by "or" is one guard per condition.
+    # not a test of `origin: review`, and not the inputs a source review examines. A refusal stated as several conditions joined by "or", or over any of several arguments, is one guard per condition and argument.
     # The guards are those the controlled spec, an adopted profile or tests.md states. One of them that a dependency holds, on a value the operation passes it
     # from its own argument, is a guard of the operation on that argument.
     # For each guard, each operation the driver calls that it can be reached through and each argument it reads, every other argument being valid:
@@ -126,7 +126,8 @@ io_contract:
     #   - a choice among named values: one value outside them;
     #   - a condition on a value the operation computes, or a dependency's refusal of values the operation computed (one condition, whatever the
     #     dependency refuses): one case that meets it, whichever value, call or stage it is met at.
-    # One case holds listed values of one guard alone, and one listed value of an array; it serves every argument of that guard whose listed value it holds (a case with
+    # One case holds listed values of one guard alone (another guard may refuse the same value of the same argument: nx = 0 under `nx < 2` and `nx < 1`), and one
+    # listed value of an array; it serves every argument of that guard whose listed value it holds (a case with
     # ke = ka + 1 serves both arguments of `ke > ka`). A test of tests.md serves as a derived one does.
     # Nothing outside the list is owed: no value farther from the accepted ones, no second cell, no cell the guard does not cover (a halo cell), no second way of
     # meeting a condition on computed values, no value the guard accepts. The reason no case can hold a listed value is one of three: the static gate refuses the case under

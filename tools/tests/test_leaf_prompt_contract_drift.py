@@ -1359,7 +1359,7 @@ PINNED: dict[str, str] = {
     "leaf-132": "6071473f9ddd1182356a62560e2ceb190d11b6d6d4361b7ca8d4c5a72f5d4a4d",
     # leaf-133 (issue #816, stage D): the closed list of a guard's degenerate values, the test
     # reviewer's input-side findings, the source reviewer's contract summary.
-    "leaf-133": "028c81a1944c32f7379fac39db58dff08dd9d96874b172d6283c9f6a6c1648df",
+    "leaf-133": "2a44ab161a3f1594ba216a1c4576379d114aea774e1b3d5e87e1b818cbaf9fb9",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1405,7 +1405,7 @@ PINNED_READER: dict[str, str] = {
     "compile-verify-10": "9a9f2cd6629bed59d89a4c4517822b3b9879619d372c8e94bc8fc807b1222383",
     # compile-verify-11 (issue #816, stage D): a degenerate value outside the closed list is no
     # finding; an input-side finding does not end the review of the documents.
-    "compile-verify-11": "3bf326e8aedbad2cafe096e38fd31cfead6653a3548175efb93fb2cb8e9e06cd",
+    "compile-verify-11": "42ac1813e82a32f43c24d5088252ab590e80458a29d87cc611c19a4bee5036ac",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
