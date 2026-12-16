@@ -10244,8 +10244,8 @@ class Conductor:
         carried requirements forward from, or the absence of one on first publication;
         operator decision of 2026-12-16): `evidence_predecessors` reads a peer's evidence over
         that contract as behind, not absent, whether or not the contract held a review test and
-        whatever its status (a contract a dispute revoked included), and in its own version
-        directory.
+        whatever its status (a contract a dispute revoked included), when it is of this base's
+        spec version: one of an earlier version is recorded and not walked.
         Empty on the node's first contract."""
         from tools.leaf_contract import FINDING_FIELDS
         from tools.workshop_tree import CARRIED_DOCUMENT_NAME

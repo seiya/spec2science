@@ -948,7 +948,7 @@ class ComparandResolution(NamedTuple):
     as of this resolution; nothing of it is keyed (issue #383). `pending` (issue #816 W-5b)
     holds, in the same form, a target that would be `absent` but has eligible evidence over a
     contract the current one was published over or the contract its base replaced, whatever
-    that contract's status, in that contract's own version directory
+    that contract's status, within the current contract's spec version
     (`orchestration_runtime.evidence_predecessors`); such a target is in `pending` and not in
     `absent`."""
     comparands: list[ComparandEvidence]

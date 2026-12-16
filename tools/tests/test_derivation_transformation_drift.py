@@ -3012,7 +3012,11 @@ PINNED_EXECUTE: dict[str, str] = {
     # `ComparandResolution.pending` says the walk passes any status and searches the
     # contract's own version directory; nothing computed moves. At 1aced2a9:
     "execute-29@1aced2a9": "434ac13f1596b512fcccb3865874a8ac309e73aaf5ec3101c95969ada8168869",
-    "execute-29": "e6d7f134445a6fba3d8255f99b85d4e6ff54b257b50b7f989bbc1fe90e6a803d",
+    # execute-29 re-pinned in place again (stage D-2 round 3, Q-1): the docstring of
+    # `ComparandResolution.pending` says the walk stays within the current contract's spec
+    # version; nothing computed moves. At 4d508a6b:
+    "execute-29@4d508a6b": "e6d7f134445a6fba3d8255f99b85d4e6ff54b257b50b7f989bbc1fe90e6a803d",
+    "execute-29": "e4e93d4f4d2fcf6f3fdae12c721aeaf432dae2159b2e252522f175e1e6b71fb9",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3408,7 +3412,11 @@ PINNED_VERDICT: dict[str, str] = {
     # `ComparandResolution.pending` says the walk passes any status and searches the
     # contract's own version directory; nothing computed moves. At 1aced2a9:
     "verdict-25@1aced2a9": "36c76205495183092948db5c4f5f3a7530ad7a24257525e95a80adeb9ff28d0a",
-    "verdict-25": "4a8ae8a73fe84ce58ca9d6dbe2327fa7c606d0e027c5fd72711b33c65e6f5674",
+    # verdict-25 re-pinned in place again (stage D-2 round 3, Q-1): the docstring of
+    # `ComparandResolution.pending` says the walk stays within the current contract's spec
+    # version; nothing computed moves. At 4d508a6b:
+    "verdict-25@4d508a6b": "4a8ae8a73fe84ce58ca9d6dbe2327fa7c606d0e027c5fd72711b33c65e6f5674",
+    "verdict-25": "2d7fb40ca5f21e44cc6f5a9df8da8d4dd7bf1cb99c8b873ceb6143408529c4ff",
 }
 
 

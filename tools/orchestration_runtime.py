@@ -2900,26 +2900,34 @@ def evidence_predecessors(repo_root: Path,
     (issue #816 W-5b and stage D-2, DN C5 trial 8), nearest first, each as `(ir_ref, ir_meta)`:
     the contract a revision was published over (`revision_of`, in its node directory), and the
     contract a base replaced (`ir_meta.json#carried_from`, recorded on every base that had a
-    predecessor, whether or not it carried a test, and not copied by a revision; a whole
-    `ir_ref`, so it may name another version's directory), transitively. A peer whose
-    evidence is over any of them is behind, not absent.
+    predecessor, whether or not it carried a test, and not copied by a revision), transitively,
+    all in `ir_ref`'s node (version) directory. A peer whose evidence is over any of them is
+    behind, not absent.
 
     The walk passes a contract whatever its status (operator decision of 2026-12-16): a
     contract a dispute decided a translation error is revoked, and the base re-derived over it
     replaces it, so a peer that ran it must run the new base, not be read as never having run.
-    It ends at a contract whose `ir_meta.json` does not read, at one that names neither, and
-    at a contract it has already reached (a record is written once, naming a contract that
-    existed then, so there is no cycle; the guard keeps a hand-edited record from looping)."""
+    It does not cross a spec version bump (operator decision of 2026-12-16, stage D-2 round 3):
+    a `carried_from` is a whole `ir_ref` and may name an earlier version's directory, but a
+    bump is the operator's alone, and an operator may run the new version on some targets
+    only, so a peer that ran only the earlier version reads absent rather than holding the
+    node pending on every later version. The walk ends at a `carried_from` naming another
+    node directory (that contract is not returned), at a contract whose `ir_meta.json` does
+    not read, at one that names neither `revision_of` nor `carried_from`, and at a contract it
+    has already reached (a record is written once, naming a contract that existed then, so
+    there is no cycle; the guard keeps a hand-edited record from looping)."""
     out: list[tuple[str, dict[str, Any]]] = []
     seen = {ir_ref}
     meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
+    node_dir = ir_ref.rstrip("/").rsplit("/", 1)[0]
     ref = ir_ref
     while isinstance(meta, dict):
         parent = meta.get("revision_of")
         previous = meta.get("carried_from")
         if isinstance(parent, str) and parent:
-            ref = f"{ref.rstrip('/').rsplit('/', 1)[0]}/{parent}"
-        elif isinstance(previous, str) and previous:
+            ref = f"{node_dir}/{parent}"
+        elif (isinstance(previous, str) and previous
+              and previous.rstrip("/").rsplit("/", 1)[0] == node_dir):
             ref = previous
         else:
             break
@@ -3042,9 +3050,10 @@ def resolve_comparands(
     refused: the comparand resolver's Build `reason`, `compile_ir_mismatch`, or
     `no_eligible_run`. Such a B is in `pending` instead of `absent` (issue #816 W-5b) when
     `ir_ref`, the contract whose hash `ir_hash` is, was published over others or its base
-    replaced another (`evidence_predecessors`, whatever their status), and B holds a run, in
-    any of its pipelines of that contract's own version directory, that the clauses above but
-    the binary's admit over one of theirs.
+    replaced another of the same spec version (`evidence_predecessors`, whatever their status;
+    the walk does not cross a version bump), and B holds a run, in any of its pipelines of
+    this version's node directory, that the clauses above but the binary's admit over one of
+    theirs.
 
     Cycle-free by construction: B is selected up to BUILD, and whether B's own Validate is
     certified is never asked (issue #788 §2 Q8 b: a Validate of B that is stale — a
@@ -3105,23 +3114,20 @@ def resolve_comparands(
     # A target with no evidence over this contract that had it over a contract this one only
     # adds review tests to (issue #816 W-5b, DN C5), or over one its base replaced (stage
     # D-2: a base re-derived over a peer's regression, over a contract a dispute revoked, or
-    # over any contract a peer ran, of this version or an earlier one): its agreement is
-    # pending, not absent. Left absent, a node whose revision one target has run and another
-    # has not reads as having no comparand, which is ready, and a consumer takes it as a
-    # dependency before the other target's evidence is compared. A target that never ran the
-    # chain stays absent: a node need not run every declared target.
-    # Each predecessor's evidence is searched in its own node directory: one of another
-    # version (a version bump re-derives a base that replaces the old version's contract) was
-    # run under that version's pipelines.
-    ancestors: dict[str, set[str]] = {}
-    for ref, meta in (evidence_predecessors(repo_root, ir_ref) if ir_ref else []):
-        if isinstance(meta.get("output_hash"), str):
-            ancestors.setdefault(ref.rstrip("/").split("/")[-2], set()).add(meta["output_hash"])
-    pending = [a for a in absent if any(
-        _comparand_run(node_dir, hashes)
-        for dir_safe, hashes in ancestors.items()
-        for node_dir in (repo_root / pipelines_dir(dir_safe, a["target_id"])).glob(
-            f"*/runs/*/{dir_safe}"))]
+    # over any contract of this version a peer ran): its agreement is pending, not absent.
+    # Left absent, a node whose revision one target has run and another has not reads as
+    # having no comparand, which is ready, and a consumer takes it as a dependency before the
+    # other target's evidence is compared. A target that never ran the chain stays absent: a
+    # node need not run every declared target. The chain stays in this version's directory
+    # (`evidence_predecessors`), so only this version's pipelines are searched: a target that
+    # ran only an earlier version reads absent (stage D-2 round 3).
+    ancestors = {meta["output_hash"] for _ref, meta in (
+        evidence_predecessors(repo_root, ir_ref) if ir_ref else [])
+        if isinstance(meta.get("output_hash"), str)}
+    pending = [a for a in absent if ancestors and any(
+        _comparand_run(node_dir, ancestors)
+        for node_dir in (repo_root / pipelines_dir(safe, a["target_id"])).glob(
+            f"*/runs/*/{safe}"))]
     return ComparandResolution(comparands=out, absent=[a for a in absent if a not in pending],
                                pending=pending)
 

@@ -25447,12 +25447,14 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertEqual([ref for ref, _ in ort.evidence_predecessors(self.repo, loop)],
                          [f"{b['ir_ref'].rsplit('/', 1)[0]}/rebased_d"])
 
-    def test_a_target_with_evidence_over_another_version_s_contract_is_pending(self) -> None:
-        """Round 2 P-1 (operator decision of 2026-12-16): after a version bump the new
-        version's base replaces the old version's contract (`carried_from` names its whole
-        `ir_ref`, in the old version's directory). A target that ran the old version and not
-        the new one is pending: its evidence is searched in the node directory of the contract
-        it is over, not in the current version's."""
+    def test_a_target_with_evidence_over_another_version_s_contract_is_absent(self) -> None:
+        """Round 3 Q-1 (operator decision of 2026-12-16, re-pinning round 2 P-1's
+        `..._is_pending` row): after a version bump the new version's base records the old
+        version's contract as `carried_from` (its whole `ir_ref`, in the old version's
+        directory), and the walk does not follow it there. A target that ran the old version
+        and not the new one is absent, not pending: a bump is the operator's alone, and an
+        operator may run the new version on some targets only (sample/ does), so a pending
+        peer of an earlier version would hold the node on every later version."""
         b = self._seed_b()
         node = "component/spec_x@0.2.0"
         ref = "workspace/ir/component__spec_x__0.2.0/ir_20260201_001"
@@ -25461,13 +25463,12 @@ class ResolveComparandsTests(unittest.TestCase):
             "ir_id": "ir_20260201_001", "derivation_key": "sha256:" + "d" * 64,
             "verification_status": "pass", "carried_from": b["ir_ref"],
             "output_hash": "sha256:" + "f" * 64}))
-        self.assertEqual([r for r, _ in ort.evidence_predecessors(self.repo, ref)],
-                         [b["ir_ref"]])
+        self.assertEqual(ort.evidence_predecessors(self.repo, ref), [])
         resolution = ort.resolve_comparands(self.repo, node_key=node,
                                             ir_hash="sha256:" + "f" * 64, target=_TP,
                                             ir_ref=ref)
-        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
-        self.assertNotIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        self.assertEqual(resolution.pending, [])
+        self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
 
     def test_the_walk_reads_a_revision_s_base_and_follows_every_carry_hop(self) -> None:
         """Stage D-2 round 1 F2: the target's evidence is over the revision R1 alone (its run
