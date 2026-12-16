@@ -1311,6 +1311,9 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-44": "a3720e15d3ed219b35b52f4bacbd6cf8fdbfd9254caaba5fee3c801d03edea80",
     # compile-docs-45 (issue #816, stage D): the IR schema says what a guard is.
     "compile-docs-45": "4bdb19f406f3dbb1b537f6ca8182125b7631a1b2f6d226cf54360c647604d035",
+    # compile-docs-46 (issue #816, stage D-5): the IR schema says a case only `xfail` tests target
+    # may have a negative extent or coordinate count.
+    "compile-docs-46": "5f4b4ffffcbc23099c39df4f71bb34bfad1dbe8c54e8b36bb1db014a95fbd585",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
