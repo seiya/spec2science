@@ -8996,8 +8996,8 @@ class Conductor:
             # The test contract and the part of its schema a test is written in (issue #816
             # W-3): the reviewer may attach a contract-form test to a finding. Its key holds
             # every case of the contract (`cases`), so the contract may be shown. It is shown
-            # a summary (`_test_contract_summary`): a codex leaf reads 20 KB a call and pays
-            # for its whole context each time, and the contract runs to 300 KB.
+            # a summary (`_test_contract_summary`): a codex leaf pays for its whole
+            # context at each read, and the contract runs to 300 KB.
             "ir_document": self._leaf_ir_yaml(self._test_contract_summary(cached_safe_load(
                 self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir")))),
             "ir_schema_document": self._ir_schema_test_section(),
@@ -10612,7 +10612,7 @@ class Conductor:
         #795, `docs/ORCHESTRATION.md` §workshop leaf): the host's capture of each command's
         whole output
         (`_WorkshopTurn.command_outputs`), where a command over `CODEX_READ_BUDGET_BYTES`
-        could not have reached the model whole at the default budget; and the rollout of the
+        could not have reached the model whole at the raised budget; and the rollout of the
         launch's thread (`codex_rollout.scan_launch`), where a text the model received holds
         codex's cut header or marker or is over the same size — the cut the byte rule cannot
         see per command (several small outputs printed together, or a raised budget's cut) —

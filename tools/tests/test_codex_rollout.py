@@ -83,11 +83,18 @@ class ScanTests(unittest.TestCase):
 
     def test_a_text_over_the_raised_budget_is_cut_by_its_size(self) -> None:
         """A budget raised past the CLI's own bound leaves its text whole in the rollout
-        (MR5-e): counted by its UTF-8 size, strictly over the raised budget."""
+        (MR5-e): an output is counted by the UTF-8 size of its texts TOGETHER, since they share
+        that bound (MR6), and once. `slack` is the size of an item's own `type` string, which
+        the reader sums with its text."""
         rule = leaf_contract.CODEX_READ_BUDGET_BYTES
-        self.write([_start(), _out(_items("y" * rule)), _out(_items("y" * (rule + 1))),
-                    _out(_items("\u00e9" * (rule // 2) + "y"))])
-        self.assertEqual(self.counts(), (None, 3, 2))
+        slack = len("input_text")
+        half = "y" * (rule // 2 - slack)
+        self.write([_start(), _out(_items("y" * (rule - slack))), _out(_items(half, half))])
+        self.assertEqual(self.counts(), (None, 2, 0))
+        self.write([_start(), _out(_items("y" * (rule + 1))),
+                    _out(_items("\u00e9" * (rule // 2) + "y")),
+                    _out(_items(half, half + "y")), _out(_items(half, half, _HEADER))])
+        self.assertEqual(self.counts(), (None, 4, 4))
 
     def test_a_whole_output_and_the_quoted_row_are_not_cut(self) -> None:
         row = leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["codex_cli"]

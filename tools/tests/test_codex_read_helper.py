@@ -106,7 +106,10 @@ class CodexReadHelperTests(unittest.TestCase):
                          "python3 read.py long.txt:2 b")
         over = self.run_helper("long.txt:2", "b")
         self.assertEqual(over.returncode, 0)
-        piece = CAP // 2
+        piece = CAP // 4
+        # A piece needs no raised budget: the line's command is not the row's script.
+        self.assertLess(piece, leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_TOKENS
+                        * leaf_contract.CODEX_BYTES_PER_TOKEN)
         command = "sed -n '2p' long.txt | cut -b "
         self.assertEqual(over.stdout.decode(), (
             f"== read.py long.txt: line 2 is {size} bytes, too long for one page; read it in "

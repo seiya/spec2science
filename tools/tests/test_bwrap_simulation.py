@@ -3429,6 +3429,26 @@ class CodexReadingLeafCliTests(_CodexLeafCliCase):
             wc._codex_command_output(line, wc._parse_codex_line(line), commands)
         self.assertEqual([size > leaf_contract.CODEX_READ_BUDGET_BYTES for _c, size in commands],
                          [False] * 3)
+        # The boundary the byte rule is written from, and a cut neither text carries a mark of:
+        # two texts of one output share the CLI's bound when the script raises its own past it.
+        rule = leaf_contract.CODEX_READ_BUDGET_BYTES
+        (self.tree / "edge.txt").write_text("y" * (rule - 1) + "\n", encoding="utf-8")
+        (self.tree / "over.txt").write_text("y" * rule + "\n", encoding="utf-8")
+        (self.tree / "page.txt").write_text("p" * 119_999 + "\n", encoding="utf-8")
+        cat = "text((await tools.exec_command({cmd: 'cat %s', login: false})).output);"
+        raised = leaf_contract.CODEX_READ_EXEC_PRAGMA + "\n"
+        api = self._api([[_exec_call(c, n)] for n, c in enumerate((
+            raised + cat % "edge.txt", raised + cat % "over.txt",
+            '// @exec: {"max_output_tokens": 200000}\n' + cat % "page.txt" * 2), 1)])
+        res = self._launch(api, None)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual([codex_rollout.text_is_cut(api.tool_output(n)) for n in (1, 2, 3)],
+                         [False, True, True])
+        (rollout,) = codex_rollout.rollout_paths(self.config, self._thread_id(res.stdout))
+        self.assertEqual(
+            len(codex_rollout.CUT_MARKER_RE.findall(rollout.read_text(encoding="utf-8"))), 1)
+        # The whole one counts too: its text and the status item together pass the rule.
+        self.assertEqual(self._rollout_counts(self._thread_id(res.stdout)), (None, 3, 3))
         # Without the host's setting the CLI's own bound cuts the raised output.
         argv = self._argv(None, None)
         at = argv.index(f"tool_output_token_limit={leaf_contract.CODEX_READ_BUDGET_TOKENS}")

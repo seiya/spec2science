@@ -24,9 +24,10 @@ text whole and the cut happens later, on the way to the model, with the marker a
 (measured on codex-cli 0.164.0, `test_bwrap_simulation.CodexReadingLeafCliTests` MR5-e: a
 600,000-character text in the rollout, about 48,000 characters reaching the model). The bound
 that later cut applies is the one a reading launch sets with `tool_output_token_limit`
-(`leaf_contract.CODEX_READ_BUDGET_TOKENS`, issue #816 stage D), so a text over
-`CODEX_READ_BUDGET_BYTES` is counted as cut too: no read the codex reader row asks for is that
-long.
+(`leaf_contract.CODEX_READ_BUDGET_TOKENS`, issue #816 stage D), and it is spent by the texts of
+one output TOGETHER (two texts of 120,000 bytes: the second arrives cut, measured on 0.177.4).
+So an output whose texts sum to more than `CODEX_READ_BUDGET_BYTES` is counted as cut too: no
+read the codex reader row asks for is that long.
 
 A read the leaf DELEGATES is not in this rollout at all: codex offers a reading judge its
 `collaboration` tools (`spawn_agent`, …), and a sub-agent runs in a thread of its own, whose
@@ -37,8 +38,8 @@ its summary has made no read the host can hold to the rule.
 
 What this does not see, by construction: an output the leaf's script cut itself (a lowered
 `exec_command` budget) and then stripped of both marks before emitting it. The host's own
-capture of each command's bytes (`workflow_conductor`, the byte rule) closes that shape at the
-default budget; the lowered-budget variant is the residual `docs/ORCHESTRATION.md` names, and
+capture of each command's bytes (`workflow_conductor`, the byte rule) closes that shape
+above `CODEX_READ_BUDGET_BYTES`; the lowered-budget variant is the residual `docs/ORCHESTRATION.md` names, and
 so is a leaf that edits the rollout or the capture itself (issue #795: codex's own sandbox is
 off, and both are within its command's reach).
 """
@@ -93,11 +94,8 @@ class RolloutScan:
 
 def text_is_cut(text: str) -> bool:
     """Whether one text a tool returned to the model reached it cut: it holds codex's cut
-    header or marker, or it is longer than the reading budget lets through whole (a budget
-    raised past it, whose cut the rollout does not record)."""
-    return bool(CUT_HEADER_RE.search(text) or CUT_MARKER_RE.search(text)
-                or len(text.encode("utf-8", "backslashreplace"))
-                > CODEX_READ_BUDGET_BYTES)
+    header or marker."""
+    return bool(CUT_HEADER_RE.search(text) or CUT_MARKER_RE.search(text))
 
 
 def _texts(value: Any) -> list[str]:
@@ -177,7 +175,11 @@ def scan_launch(config_dir: Path, thread_id: str | None) -> RolloutScan:
         if not kind.endswith("_call_output"):
             continue
         output_rows += 1
-        hits = sum(1 for text in _texts(payload.get("output")) if text_is_cut(text))
+        texts = _texts(payload.get("output"))
+        hits = sum(map(text_is_cut, texts))
+        if not hits and sum(len(text.encode("utf-8", "backslashreplace"))
+                            for text in texts) > CODEX_READ_BUDGET_BYTES:
+            hits = 1
         cut += hits
         cut_calls += [calls.get(str(payload.get("call_id") or ""), "")] * hits
     return RolloutScan(None, output_rows, cut, delegations, tuple(cut_calls))

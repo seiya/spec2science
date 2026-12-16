@@ -9111,7 +9111,7 @@ WORKSHOP_CUT_READ_SCOPE_PARAGRAPH = (
     "tree, and no document of that session is in it: review again from the seeds, keeping "
     "every output under the budget — everything one command prints is one output, however "
     "many files it reads or programs it chains, and so is everything one `exec` prints: read "
-    "through the host's `python3 read.py <file> <file> ...` alone, one page per `exec`, its "
+    "through the host's `python3 read.py <file> <file> ...`, one page per `exec`, its "
     "first line the one that raises the budget — and reading for yourself, "
     "and write the whole document from what this session sees. A session in which any output "
     "exceeds the budget, reaches you cut, or is a sub-agent's comes back the same way."

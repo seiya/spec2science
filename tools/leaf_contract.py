@@ -201,7 +201,8 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-12"
 # contract in place of the contract (`Conductor._test_contract_summary`).
 # `generate-verify-20` re-pinned in place (issue #816, stage D), and
 # `generate-verify-harness-22` below with it: how a codex reviewer pages the files of its tree
-# changes, what it judges does not, so no key moves.
+# changes, and the schema slice it is seeded says what a guard is, which bounds derived tests
+# alone; what the reviewer judges does not change, so no key moves.
 SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-20"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
@@ -563,7 +564,7 @@ def load(arg):
 
 
 def pieces(name, first, lines, rest):
-    piece = CAP // 2
+    piece = CAP // 4
     size = len(lines[first - 1].rstrip(b"\\n"))
     line = "sed -n '" + str(first) + "p' " + name + " | cut -b "
     after = ([name + ":" + str(first + 1)] if first < len(lines) else []) + rest
