@@ -94,7 +94,8 @@ SELECTION_POLICY_VERSION = 1
 #: issue #816, says the interface sections are the host's and admits derived tests; `compile-docs-44`,
 #: issue #816 stage D, states the closed list of a guard's degenerate values; `compile-docs-45`, the same stage, says
 #: what a guard is: a condition with a stated refusal; `compile-docs-46`, the same stage, says a
-#: case only `xfail` tests target may have a negative extent). Before that the one file — "inlined" into the pure prompt until issue #534
+#: case only `xfail` tests target may have a negative extent; `test-contract-docs-47`, issue #816, takes the
+#: phase's own name, and the gates part no longer names the deleted lint). Before that the one file — "inlined" into the pure prompt until issue #534
 #: PR-J4-b, a seed file of the workshop leaf's tree since; the two IR `algorithm` examples were
 #: members until `compile-docs-39`, issue #737, which deleted them with the IR section, and the
 #: `impl_defaults` schema was the fourth until R4-a PR-3, issue #284, which deleted it with that
@@ -104,20 +105,22 @@ SELECTION_POLICY_VERSION = 1
 #: earlier-version exemplars — the reason the prompt drift test refuses to pin these documents; a
 #: `--resume` across it is no longer refused, issue #643); a bump HERE costs exactly one re-derivation of every
 #: node's TestContract, and nothing downstream whose IR comes out byte-identical.
-TEST_CONTRACT_INLINED_DOCUMENTS_VERSION = "compile-docs-46"
+TEST_CONTRACT_INLINED_DOCUMENTS_VERSION = "test-contract-docs-47"
 
 #: The versions of the DETERMINISTIC transformations. Each is the identity of the implementing
 #: code, pinned by `tools/tests/test_derivation_transformation_drift.py` as a digest of the
 #: functions / files that implement it; an edit there fails that test until a maintainer
 #: either re-pins (behaviour-preserving) or bumps the constant (every key of that phase moves).
 INTERFACE_VERSION = "interface-1"  # `tools/interface_contract.py`: the interface Compile composes
-RENDER_VERSION = "render-24"     # host-rendered driver + build control file (Generate, Build)
+RENDER_VERSION = "render-25"     # host-rendered driver + build control file (Generate, Build)
 BUILD_VERSION = "build-7"        # build-runtime library `compile_project` + the in-process build
 EXECUTE_VERSION = "execute-29"   # `run_program` / `run_quality_checks` + the in-process execute + private_verify
 VERDICT_VERSION = "verdict-25"   # `tools/verdict_evaluator.py` + `tools/primary_evidence.py` + the derived-artifact author
 #: The default-shape Generate (issue #816 W-2c): the generator that reads neither the test
-#: contract nor tests.md, its three wrapper operations and the gate over its source alone. Not
-#: a digest pin: bump it when what that Generate is given or gated by changes.
+#: contract nor tests.md, its three wrapper operations and the gate over its source alone. Bump
+#: it when what that Generate is given, writes or is gated by changes. The digest pins one part
+#: of that alone: the published-surface headers the host writes into the source, which Build
+#: copies and does not render again, so `RENDER_VERSION` does not reach them on this shape.
 GENERATE_VERSION = "generate-1"
 
 #: The phases that ARE derivations, in pipeline order.
@@ -139,7 +142,8 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
     the node key, as `Conductor._bundle_shape` reads it, never off the IR. `generate` is per
     shape too (issue #816 W-2c): the harness producer's `RENDER_VERSION` and self-test contract
     (`self_test.SELF_TEST_VERSION`, issue #788 §1: a harness output is accepted only under it),
-    the default producer's `GENERATE_VERSION`, which renders no driver and self-tests nothing.
+    the default producer's `GENERATE_VERSION`, which renders no driver, only the published-surface
+    header, and self-tests nothing.
     The other steps ignore `node_key`. `source_review` and `generate` without a node key raise:
     with a default, a caller that forgot it would stamp and select a node under the other
     shape's version, and a bump of that one would leave the row standing.

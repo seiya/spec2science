@@ -60,7 +60,7 @@ The only published `operation_id` is `dense_solve_lu__solve`.
 A change breaking compatibility of the published signature — the argument names, their order, their types, their ranks, or their `intent`s — is a **breaking change released under a new `spec_version`**, and so is a change to how the surface is carried. An update that keeps the signature and every result is a `minor` update. A change of the library the `operation` reaches, or of the library procedure it calls, is released under a new `spec_version`.
 
 ### 5.1 Canonical interface block
-The exact published surface as a machine-readable, language-neutral signature block. The rules are those of `docs/CONTROLLED_SPEC.md` §5.1: the deterministic gates render this block to the target language and pin the `IR`'s `public_api` and the generated model source against it.
+The exact published surface as a machine-readable, language-neutral signature block. The rules are those of `docs/CONTROLLED_SPEC.md` §5.1: `Compile` composes the interface's `public_api` from this block and fails closed when its symbols and §5's disagree, and the `Generate.gate` static check renders the block to the target language and pins the generated model source against it.
 
 ```yaml
 module_parameters:

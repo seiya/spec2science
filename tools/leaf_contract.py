@@ -133,7 +133,9 @@ from typing import Any, NamedTuple
 # `leaf-134` (issue #816, stage D): a guard is a condition for which a document states that the
 # operation refuses, for the test author and the test reviewer; a codex reader is told to read
 # several files per command, a 120,000-byte page per request (`CODEX_READ_BUDGET_TOKENS`).
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-134"
+# `leaf-135` (issue #816): the default-shape generator's seed `interface.yaml` is called the
+# interface, not the IR.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-135"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -157,9 +159,10 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-134"
 # not end the review of the documents.
 # `compile-verify-12` (issue #816, stage D): a requirement stated with no refusal is no guard, and
 # its absence from `guard_coverage` is no finding.
-TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-12"
-# The default reviewer's (`workshop_source_review_verify.txt`). The version strings keep the
-# name the review had as a substep of `generate`, until issue #816.
+# `test-contract-verify-12` is `compile-verify-12` under the phase's own name (issue #816).
+TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "test-contract-verify-12"
+# The default reviewer's (`workshop_source_review_verify.txt`). The version strings up to
+# `generate-verify-20` keep the name the review had as a substep of `generate`, until issue #816.
 # `generate-verify-15` (issue #724 PR-3): the model reviewer is spec-relative — no IR in its
 # context, G1-G7 replaced by a definition of a finding, the rubric restated, the parallel
 # fragments trimmed to what makes a returned value wrong, and the driver's whole-case default
@@ -203,7 +206,8 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-12"
 # `generate-verify-harness-22` below with it: how a codex reviewer pages the files of its tree
 # changes, and the schema slice it is seeded says what a guard is, which bounds derived tests
 # alone; what the reviewer judges does not change, so no key moves.
-SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-20"
+# `source-review-20` is `generate-verify-20` under the phase's own name (issue #816).
+SOURCE_REVIEW_CONTRACT_VERSION = "source-review-20"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
 # revision adds; not a member of any key (the revision keeps the base contract's key).
@@ -275,7 +279,8 @@ DISPUTE_CONTRACT_VERSION = "test-contract-dispute-1"
 # trailing blank) and 4 unclear (a line feed inside the object twice, a linear column search
 # against the Cost bullet twice). Not measured before it shipped.
 # `generate-verify-harness-22` (issue #816, W-1): a phase's name in the runner-output contract.
-SOURCE_REVIEW_HARNESS_CONTRACT_VERSION = "generate-verify-harness-22"
+# `source-review-harness-22` is that version under the phase's own name (issue #816).
+SOURCE_REVIEW_HARNESS_CONTRACT_VERSION = "source-review-harness-22"
 # `VALIDATE_JUDGE_CONTRACT_VERSION` (last `validate-judge-11`) went with the `Validate.judge`
 # substep in issue #724 PR-2: `Validate` has no reading leaf, and its tuple is the two
 # deterministic versions alone (`tools/derivation.py`).

@@ -25,7 +25,7 @@
 # and how hard does it think" — a reader should get that answer by reading it, not by
 # re-deriving it from an inheritance chain.
 #
-# The four entries below are the complete set of LLM leaves. Every other substep
+# The entries below are the complete set of LLM leaves. Every other substep
 # (test_contract.static, generate.gate, and the whole build and validate phases) is deterministic and
 # runs in-process, so naming one here is rejected.
 #

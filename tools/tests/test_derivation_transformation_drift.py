@@ -23,6 +23,10 @@ This module pins the REST:
   most branches) and of whole FILES (for the dedicated modules, which change rarely). A digest
   moves on a comment edit too; that is accepted — the alternative, pinning behaviour, is what the
   stages' own tests do, and this pin is only the prompt to ask "did the transformation change".
+* `GENERATE_VERSION` — the default-shape Generate (issue #816 W-2c), of which the digest covers
+  the published-surface headers alone: they are the one host render that Generate writes into its
+  certified source, and Build copies them. The same members are `RENDER_VERSION`'s, for the harness
+  shape, so an edit that changes a header bumps both.
 * `SELF_TEST_VERSION` (`tools/self_test.py`, issue #788 §1 PR-3) — the self-test a Generate
   output is accepted under, the generate tuple's last member: pinned the same way, and bumped
   in `tools/self_test.py` rather than in `tools/derivation.py`.
@@ -105,6 +109,26 @@ def registry_attr(capability: str) -> str:
 def _value_digest_of_column_limit() -> str:
     from tools.backends.language.fortran import runner
     return hashlib.sha256(f"fortran:{runner.MAX_RENDERED_LINE}".encode("utf-8")).hexdigest()
+
+
+def generate_tuple() -> dict[str, str]:
+    """The published-surface headers a default-shape Generate writes into its source (its own and
+    the copy of each closure member's): the renderer, its lowering, the dispatch, the writers."""
+    return {
+        "tools/backends/language/cuda_cpp/header.py":
+            _file_digest("tools/backends/language/cuda_cpp/header.py"),
+        "tools/backends/language/cuda_cpp/signatures.py":  # the header's lowering
+            _file_digest("tools/backends/language/cuda_cpp/signatures.py"),
+        "registry interface_header attr": registry_attr("interface_header"),
+        "Conductor._interface_header_module":
+            _source_digest(wc.Conductor._interface_header_module),
+        "Conductor._interface_header_text":
+            _source_digest(wc.Conductor._interface_header_text),
+        "Conductor._write_interface_header":
+            _source_digest(wc.Conductor._write_interface_header),
+        "Conductor._write_dependency_headers":
+            _source_digest(wc.Conductor._write_dependency_headers),
+    }
 
 
 def render_tuple() -> dict[str, str]:
@@ -1314,6 +1338,12 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # compile-docs-46 (issue #816, stage D-5): the IR schema says a case only `xfail` tests target
     # may have a negative extent or coordinate count.
     "compile-docs-46": "5f4b4ffffcbc23099c39df4f71bb34bfad1dbe8c54e8b36bb1db014a95fbd585",
+    # test-contract-docs-47 (issue #816): the string takes the phase's own name, and the gates part
+    # no longer names the deleted lint.
+    "test-contract-docs-47": "3b2585153e1ad4cb63fc79d103b231724ea365e466d19879f74c1d2c77d3917e",
+}
+PINNED_GENERATE: dict[str, str] = {
+    "generate-1": "a9b78097e7c16a5c28935f2c0b5017bc61188cec8ea91822cd282485b3e03bea",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -1949,6 +1979,9 @@ PINNED_RENDER: dict[str, str] = {
     # a default-shape generator's control file is handed; the file Build writes is unchanged
     # (round 2, Cluster 2).
     "render-24": "135a81bb9e1f2ed75e8a2371c1e854bdcee9e79247e0cd88fb670047e909bff2",
+    # render-25 (issue #816): the driver's usage text calls the positional argument `<path>`, not
+    # `<spec>`: no file need be there.
+    "render-25": "9e30f18ddd819b0012749b0531ad60b3d0c9e5224156e8a639ad039fd9b1f898",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -3451,6 +3484,7 @@ def _cases() -> list[_DriftCase]:
     return [
         _DriftCase("TEST_CONTRACT_INLINED_DOCUMENTS_VERSION", d.TEST_CONTRACT_INLINED_DOCUMENTS_VERSION,
                    contract_documents_tuple, PINNED_TEST_CONTRACT_DOCUMENTS),
+        _DriftCase("GENERATE_VERSION", d.GENERATE_VERSION, generate_tuple, PINNED_GENERATE),
         _DriftCase("RENDER_VERSION", d.RENDER_VERSION, render_tuple, PINNED_RENDER),
         _DriftCase("BUILD_VERSION", d.BUILD_VERSION, build_tuple, PINNED_BUILD),
         _DriftCase("EXECUTE_VERSION", d.EXECUTE_VERSION, execute_tuple, PINNED_EXECUTE),
