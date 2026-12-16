@@ -78,7 +78,7 @@ channel's history, not a live route.) Two things that cost time:
 - **A RECORD OF WHAT THE LEAF WAS SHOWN is a channel too, and two things make it one: that it is
   COMPLETE and that it is UNEDITABLE — and each is a claim about every path and every
   configuration (issue #547, PR #550).** The codex reader row told a judge that an output over
-  about 10,000 tokens reaches it with its middle cut and how to page instead; nothing on the host
+  its token budget reaches it with its middle cut and how to page instead; nothing on the host
   read whether it did, and a billed channel judge received five cut outputs and returned `pass`
   over a 1 MB verdict it was never shown. A sentence told to a leaf with no host reader behind it
   is the shape that failed. The fix read two records instead of the leaf's word: the host's own

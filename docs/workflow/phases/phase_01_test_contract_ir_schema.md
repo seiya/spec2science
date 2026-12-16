@@ -115,14 +115,16 @@ io_contract:
   guard_coverage: ["<one line per guard, operation and guarded argument>", ...]   # optional, with derived tests: the degenerate values of the closed list below, and for each the test that exercises it or the reason no case can
     # THE DEGENERATE VALUES OF A GUARD are a closed list (issue #816). It bounds this field and the tests of `origin: derived` alone: not the tests of tests.md,
     # not a test of `origin: review`, and not the inputs a source review examines. A refusal stated as several conditions joined by "or", or over any of several arguments, is one guard per condition and argument.
-    # The guards are those the controlled spec, an adopted profile or tests.md states. One of them that a dependency holds, on a value the operation passes it
-    # from its own argument, is a guard of the operation on that argument.
+    # A guard is a condition for which the controlled spec, an adopted profile or tests.md states that the operation refuses (a failure result, an input called
+    # invalid). A requirement they state with no refusal (`h + z_b > 0` is required in the initial state) is no guard: nothing is owed for it here.
+    # A guard that a dependency holds, on a value the operation passes it from its own argument, is a guard of the operation on that argument.
     # For each guard, each operation the driver calls that it can be reached through and each argument it reads, every other argument being valid:
     #   - an integer argument (a count, an extent, an index): the refused value nearest to the accepted ones (`nx < 2`: nx = 1; `ke > ka`: ke = ka + 1 for ke,
     #     ka = ke - 1 for ka; n other than 3: 2 and 4), and 0 as well where the argument is itself the extent of an array dimension and the guard refuses 0
     #     (`nx < 2`: nx = 0; `ke > ka` on arrays of ka levels: ka = 0);
     #   - a real argument: for a guard on its sign, one value of each sign it refuses, and 0 as well where it refuses 0; for any other guard, one value past each bound;
     #   - an array judged cell by cell: the values above, at one cell the guard covers;
+    #   - a condition that reads several arrays together: one case that meets it, through whichever array, and one line for all of them;
     #   - a choice among named values: one value outside them;
     #   - a condition on a value the operation computes, or a dependency's refusal of values the operation computed (one condition, whatever the
     #     dependency refuses): one case that meets it, whichever value, call or stage it is met at.

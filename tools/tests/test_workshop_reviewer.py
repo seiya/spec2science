@@ -745,7 +745,7 @@ def _codex_paths(case, lineage: str) -> workshop_tree.LineagePaths:
         orchestration_dir=case.repo / "workspace" / "orchestrations" / _ORCH, backend="codex")
 
 
-_BUDGET = leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_BYTES
+_BUDGET = leaf_contract.CODEX_READ_BUDGET_BYTES
 _CUT_HEADER = ("Warning: truncated output (original token count: 150000)\n"
                "Total output lines: 20000\n\nL00001 x\n\u20269000 tokens truncated\u2026L20000 x\n")
 
@@ -849,7 +849,7 @@ class _CodexCutReadRows:
         — and the findings hold the hits alone, so a chained over-budget command is one
         `cut_outputs` hit and names itself."""
         chained = [("/usr/bin/zsh -lc \"sed -n '1,125p' tests.md; sed -n '1,125p' m.f90\"",
-                    40_963)]
+                    _BUDGET + 963)]
         self.c.leaf_actions = [
             _reads(commands=chained, then=_writes(self.OUTPUT, self.passing())),
             _writes(self.OUTPUT, self.passing())]
@@ -890,7 +890,7 @@ class _CodexCutReadRows:
                 self.assertIn(expect, first["failure_excerpt"])
 
     def test_the_findings_name_six_and_count_the_rest(self) -> None:
-        commands = [(f"cat part{i}", 50_000) for i in range(9)]
+        commands = [(f"cat part{i}", _BUDGET + 1) for i in range(9)]
         self.c.leaf_actions = [_reads(commands=commands, then=_writes(self.OUTPUT, self.passing())),
                                _writes(self.OUTPUT, self.passing())]
         self.assertEqual(self.run_substep().status, "pass")
@@ -1433,7 +1433,10 @@ class LaunchShapeTests(unittest.TestCase):
                          ["--config", 'approval_policy="never"',
                           "--config", "features.apps=false",
                           # issue #534 step 4: the provider-side web search tool removed
-                          "--config", 'web_search="disabled"'])
+                          "--config", 'web_search="disabled"',
+                          # issue #816 stage D: what makes a page arrive whole (MR6)
+                          "--config", "tool_output_token_limit="
+                          f"{leaf_contract.CODEX_READ_BUDGET_TOKENS}"])
         with self.assertRaises(ValueError):
             leaf_contract.codex_workshop_overrides(
                 leaf_contract.workshop_mcp_config_json("http://127.0.0.1:5/mcp"), reading=True)
@@ -1596,20 +1599,20 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(ort.WORKSHOP_CUT_READ_REPAIR_REASON, wc.WORKSHOP_CUT_READ_REPAIR_REASON)
 
     def test_the_codex_reader_row_states_the_budget_numbers_of_the_constants(self) -> None:
-        """The row's numbers are the byte rule's (skill rule 3): derived from the two measured
+        """The row's numbers are the byte rule's (skill rule 3): derived from the measured
         constants, each said once, and the advice under the rule."""
         row = leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["codex_cli"]
-        budget = leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_TOKENS
-        rule = leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_BYTES
+        default = leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_TOKENS
+        budget = leaf_contract.CODEX_READ_BUDGET_TOKENS
+        rule = leaf_contract.CODEX_READ_BUDGET_BYTES
         advice = leaf_contract.CODEX_READ_ADVICE_BYTES
         self.assertEqual(rule, budget * leaf_contract.CODEX_BYTES_PER_TOKEN)
         self.assertLess(advice, rule)
-        for phrase in (f"({budget:,} tokens)", f"A token here is {leaf_contract.CODEX_BYTES_PER_TOKEN} "
-                       "bytes", f"under {advice:,} bytes", f"exceeded {rule:,} bytes"):
+        for phrase in (f"({default:,} tokens without that first line",
+                       f"a token here is {leaf_contract.CODEX_BYTES_PER_TOKEN} bytes",
+                       f'"max_output_tokens": {budget}}}',
+                       f"under {advice:,} bytes", f"exceeded {rule:,} bytes"):
             self.assertEqual(row.count(phrase), 1, phrase)
-        for budget_name in ("`exec` result's own", "`exec_command`'s", "`write_stdin`'s",
-                            "`wait`'s `max_tokens`"):
-            self.assertIn(budget_name, row)
 
 
 class ReaderTemplateTests(unittest.TestCase):

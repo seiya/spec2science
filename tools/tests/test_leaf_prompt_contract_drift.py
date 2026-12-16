@@ -1360,6 +1360,9 @@ PINNED: dict[str, str] = {
     # leaf-133 (issue #816, stage D): the closed list of a guard's degenerate values, the test
     # reviewer's input-side findings, the source reviewer's contract summary.
     "leaf-133": "2a44ab161a3f1594ba216a1c4576379d114aea774e1b3d5e87e1b818cbaf9fb9",
+    # leaf-134 (issue #816, stage D): a guard is a condition with a stated refusal; a codex
+    # reader reads several files per command at the raised budget.
+    "leaf-134": "ca59b269e744b352b817bcc84a79ead74175b000f06f8714734282c31bd118c4",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1406,6 +1409,8 @@ PINNED_READER: dict[str, str] = {
     # compile-verify-11 (issue #816, stage D): a degenerate value outside the closed list is no
     # finding; an input-side finding does not end the review of the documents.
     "compile-verify-11": "42ac1813e82a32f43c24d5088252ab590e80458a29d87cc611c19a4bee5036ac",
+    # compile-verify-12 (issue #816, stage D): a requirement with no stated refusal is no guard.
+    "compile-verify-12": "c38643d719154762e24cd2da0b0a9e537b9cc40211981256ea177057e40a8c79",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
@@ -1541,7 +1546,11 @@ PINNED_READER: dict[str, str] = {
     "generate-verify-19@9856f7af": "361d7976ed1b3cb872e29da52dc3bdb00c1b8827333e79901585ede163f95363",
     "generate-verify-19": "d920e99f430bd5de625201704380e8568cc587f1f1f78dee6525376c4ae028dc",
     # generate-verify-20 (issue #816, stage D): the reviewer is seeded a summary of the contract.
-    "generate-verify-20": "1afa8a95f2b75a80a0ccaf9786dccf5f5b26f4caa29d18c07d4a36bd4d9e1648",
+    # generate-verify-20 re-pinned in place (issue #816, stage D): the codex reader row and the
+    # reading helper page several files per command; what the reviewer judges is the same. The
+    # digest at 85d5af59:
+    "generate-verify-20@85d5af59": "1afa8a95f2b75a80a0ccaf9786dccf5f5b26f4caa29d18c07d4a36bd4d9e1648",
+    "generate-verify-20": "ddf627a2d6a3123fbdfc5160283c9668019efe06b9de1b67899cae9bf3ed9e64",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
@@ -1574,7 +1583,9 @@ PINNED_READER: dict[str, str] = {
     # ... and by issue #816 (W-2b): the same contract names the `--cases` path by what it is. The
     # reader the reviewer judges behaves the same. The digest at f7576d7b:
     "harness:generate-verify-harness-22@f7576d7b": "be97ca00b219cf22f0e3e82aa4af49f94cbdd2a274fc1239f4e3974ddf00bb09",
-    "harness:generate-verify-harness-22": "3b641df4827de64f9127d597d4166301f4e582460ba1341c97b39c9e0737f7a0",
+    # ... and by issue #816 (stage D), with generate-verify-20. The digest at 85d5af59:
+    "harness:generate-verify-harness-22@85d5af59": "3b641df4827de64f9127d597d4166301f4e582460ba1341c97b39c9e0737f7a0",
+    "harness:generate-verify-harness-22": "3c80ae100c33eea42d6d0a3c42594c43887b57c1270e7ee72af0120a089c3923",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

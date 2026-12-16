@@ -130,7 +130,10 @@ from typing import Any, NamedTuple
 # are a closed list, stated beside `guard_coverage` in the IR schema, for the test author and the
 # test reviewer; the test reviewer lists every input-side finding of the documents; the model
 # source reviewer is seeded a summary of the test contract (`test_contract_summary.yaml`).
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-133"
+# `leaf-134` (issue #816, stage D): a guard is a condition for which a document states that the
+# operation refuses, for the test author and the test reviewer; a codex reader is told to read
+# several files per command, a 120,000-byte page per request (`CODEX_READ_BUDGET_TOKENS`).
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-134"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -152,7 +155,9 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-133"
 # `compile-verify-11` (issue #816, stage D): the degenerate values of a guard a derived test is
 # asked for are a closed list, and a value outside it is no finding; an input-side finding does
 # not end the review of the documents.
-TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-11"
+# `compile-verify-12` (issue #816, stage D): a requirement stated with no refusal is no guard, and
+# its absence from `guard_coverage` is no finding.
+TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-12"
 # The default reviewer's (`workshop_source_review_verify.txt`). The version strings keep the
 # name the review had as a substep of `generate`, until issue #816.
 # `generate-verify-15` (issue #724 PR-3): the model reviewer is spec-relative — no IR in its
@@ -194,6 +199,9 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-11"
 # earlier digest (`generate-verify-19@67808af2`, `generate-verify-19@9856f7af`).
 # `generate-verify-20` (issue #816, stage D): the reviewer is seeded a summary of the test
 # contract in place of the contract (`Conductor._test_contract_summary`).
+# `generate-verify-20` re-pinned in place (issue #816, stage D), and
+# `generate-verify-harness-22` below with it: how a codex reviewer pages the files of its tree
+# changes, what it judges does not, so no key moves.
 SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-20"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
@@ -475,16 +483,15 @@ WORKSHOP_SHELL_TOOL_SURFACE_TEXT: dict[str, str] = {
 CODEX_EXEC_OUTPUT_BUDGET_TOKENS = 10_000
 
 #: How codex counts a token of command output: `original_token_count == ceil(bytes / 4)` on
-#: every command measured (MR5-e (vi)), so a command whose captured output exceeds
-#: `CODEX_EXEC_OUTPUT_BUDGET_BYTES` cannot have reached the model whole at the default budget
-#: (MR5-e (vii): 40,000 bytes arrive whole, 40,001 cut).
+#: every command measured (MR5-e (vi)), and the budget is spent in that
+#: unit (MR5-e (vii): at the default budget 40,000 bytes arrive whole, 40,001 cut).
 CODEX_BYTES_PER_TOKEN = 4
 
 #: The token budget a codex READING launch works under (issue #816 stage D). The host raises the
 #: CLI's own bound on what it keeps of a tool output with `tool_output_token_limit`
 #: (`codex_workshop_overrides(reading=True)`), and the leaf raises the `exec` result's budget,
 #: which no setting of the host reaches, with `CODEX_READ_EXEC_PRAGMA`. Measured on codex-cli
-#: 0.177.4 (MR5-g): with both, an output of this many tokens arrives whole; with the pragma
+#: 0.177.4 (MR6): with both, an output of this many tokens arrives whole; with the pragma
 #: alone about 48,000 bytes do, and with the setting alone `CODEX_EXEC_OUTPUT_BUDGET_TOKENS`.
 #: Why it is raised: every request of a launch carries the whole conversation again, so the
 #: input a review costs grows with the number of reads, and at 20,000 bytes a page one review of
@@ -585,7 +592,8 @@ def main(args):
             head = say(name + (": empty file" if not total else
                                ": from line " + str(first) + " of " + str(total)))
         # What the last line of this call can need: the next command names the files left.
-        keep = len(say(arg + arg + " ".join(rest))) + CAP // 100
+        keep = len(say(": lines of ; next: python3 read.py end of all files" + arg * 3
+                       + " ".join(rest) + str(CAP) * 4))
         k = end = first - 1 if lines else 0
         room -= len(head) + keep
         while k < len(lines) and len(lines[k]) < room:
@@ -632,7 +640,7 @@ if __name__ == "__main__":
 #: token cap and says so; codex cuts the MIDDLE of an output over any of its budgets, so its last
 #: line is the file's last line — the claude rule ("continue from the last line it returned")
 #: would read as done there. A row's sentence about reading is a request only: on codex the host
-#: also refuses a `pass` written in a turn whose commands printed more than the budget or reached
+#: also refuses a `pass` written in a turn whose commands printed more than the raised budget or reached
 #: the model cut (issue #547, `tools/codex_rollout.py`), which is what the row's last sentence
 #: states. The `codex_cli` row rests on MR5-a (no `mcp__` tool on the reading argv) and MR5-b (a
 #: command-written document assembles).

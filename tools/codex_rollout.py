@@ -22,11 +22,11 @@ The rollout is NOT the whole record of what the model received in one case: when
 RAISES the `exec` result's budget (its first-line `// @exec:` pragma), the rollout keeps the
 text whole and the cut happens later, on the way to the model, with the marker and no header
 (measured on codex-cli 0.164.0, `test_bwrap_simulation.CodexReadingLeafCliTests` MR5-e: a
-600,000-character text in the rollout, about 48,000 characters reaching the model). At the
-default budget no text over `CODEX_READ_BUDGET_BYTES` is ever recorded uncut, so a
-text over it is counted as cut too: it is either cut, or the trace of a raised budget, which
-the codex reader row forbids. (A default-budget cut text, its header included, is itself just
-over that size: 40,103 and 40,113 bytes, UTF-8, for MR5-e's two default-budget cuts.)
+600,000-character text in the rollout, about 48,000 characters reaching the model). The bound
+that later cut applies is the one a reading launch sets with `tool_output_token_limit`
+(`leaf_contract.CODEX_READ_BUDGET_TOKENS`, issue #816 stage D), so a text over
+`CODEX_READ_BUDGET_BYTES` is counted as cut too: no read the codex reader row asks for is that
+long.
 
 A read the leaf DELEGATES is not in this rollout at all: codex offers a reading judge its
 `collaboration` tools (`spawn_agent`, …), and a sub-agent runs in a thread of its own, whose
@@ -93,8 +93,8 @@ class RolloutScan:
 
 def text_is_cut(text: str) -> bool:
     """Whether one text a tool returned to the model reached it cut: it holds codex's cut
-    header or marker, or it is longer than the default budget lets through whole (a raised
-    budget, whose cut the rollout does not record)."""
+    header or marker, or it is longer than the reading budget lets through whole (a budget
+    raised past it, whose cut the rollout does not record)."""
     return bool(CUT_HEADER_RE.search(text) or CUT_MARKER_RE.search(text)
                 or len(text.encode("utf-8", "backslashreplace"))
                 > CODEX_READ_BUDGET_BYTES)

@@ -81,10 +81,10 @@ class ScanTests(unittest.TestCase):
                     _out("Script completed\n" + _HEADER, "function_call_output")])
         self.assertEqual(self.counts(), (None, 2, 3))
 
-    def test_a_text_over_the_default_budget_is_cut_by_its_size(self) -> None:
-        """A raised `exec` budget leaves its text whole in the rollout (MR5-e): counted by its
-        UTF-8 size, strictly over the budget."""
-        rule = leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_BYTES
+    def test_a_text_over_the_raised_budget_is_cut_by_its_size(self) -> None:
+        """A budget raised past the CLI's own bound leaves its text whole in the rollout
+        (MR5-e): counted by its UTF-8 size, strictly over the raised budget."""
+        rule = leaf_contract.CODEX_READ_BUDGET_BYTES
         self.write([_start(), _out(_items("y" * rule)), _out(_items("y" * (rule + 1))),
                     _out(_items("\u00e9" * (rule // 2) + "y"))])
         self.assertEqual(self.counts(), (None, 3, 2))
@@ -200,7 +200,7 @@ class CommandCaptureTests(unittest.TestCase):
         (clipped,) = reassembler.feed(line)
         self.assertIsNone(wc._parse_codex_line(clipped))
         ((_, size),) = self.take(clipped)
-        self.assertGreater(size, leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_BYTES)
+        self.assertGreater(size, leaf_contract.CODEX_READ_BUDGET_BYTES)
 
     def test_the_spawn_collects_the_list_it_hands_the_reader(self) -> None:
         """`_spawn_codex_json_leaf` sets `command_outputs` from the list its reader filled."""
