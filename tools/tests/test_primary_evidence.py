@@ -610,6 +610,36 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(rec["kind"], "pass", rec)
         self.assertEqual(rec["evaluated"][0]["value"], 0.0)
 
+    def test_a_derived_field_beside_a_take_reduces_on_a_grid_of_extent_1(self) -> None:
+        """Issue #816 stage D-5, L7: `derived.f` (`[nx, ny]`) beside a `take` of the state
+        `[3, nx, ny]` on a 2 by 1 grid. The right source passes and a wrong cell fails, in
+        either operand order; on a grid with no extent 1 nothing changes. A function of arrays
+        (`max` of three) keeps the admission as an operator does."""
+        variables = [{"name": n, "shape_expr": "[ncomp, nx, ny]"} for n in ("U", "S")]
+        expr = ("max(maxabs(take(final.S, 0, 0)), "
+                "maxabs(take(final.S, 0, 1) - derived.f * take(initial.U, 0, 2)), "
+                "maxabs(derived.f * take(initial.U, 0, 1) + take(final.S, 0, 2)))")
+        for nx, ny in ((2, 1), (1, 2), (1, 1), (2, 3)):
+            u = np.arange(1.0, 3 * nx * ny + 1).reshape(3, nx, ny)
+            f = np.arange(1.0, nx * ny + 1).reshape(nx, ny)
+            s = np.stack([0 * f, f * u[2], -f * u[1]])
+            wrong = s.copy()
+            wrong[2, -1, -1] += 1.0
+            for final, kind, value in ((s, "pass", 0.0), (wrong, "physics", 1.0)):
+                with self.subTest(nx=nx, ny=ny, kind=kind):
+                    run = _RunDir()
+                    self.addCleanup(run.cleanup)
+                    run.write("c", initial={"U": u.tolist(), "S": s.tolist(), "t": 0.0},
+                              final={"U": u.tolist(), "S": final.tolist(), "t": 0.1})
+                    case = _case("c")
+                    case["inputs"]["ncomp"] = 3
+                    env = pe.load_case_env(
+                        run.root, case, pe.snapshot_schema(_ir([], variables=variables)),
+                        {"f": f}, output_format="json")
+                    self.assertEqual(pe.evaluate(pe.parse_expr(expr), env), value)
+                    self.assertEqual(pe.evaluate(pe.parse_expr(
+                        "min(max(derived.f, derived.f - 1, take(final.S, 0, 0)))"), env), 1.0)
+
     def test_two_takes_of_a_one_cell_state_reduce(self) -> None:
         """Issue #803: a chain of `take`s deletes one axis each; `[2, 3, 1, 1]` taken twice is
         `[1, 1]`, still the captured cell."""
@@ -634,25 +664,41 @@ class EvaluationTest(unittest.TestCase):
         beside captures `[4, 3, 5]` and `[4, 3, 5, 1]` a `derived` field the host left
         `[4, 3, 1]` is refused alone, through `take`, `flip` or `transpose`, beside a `take` of
         the same shape in the same expression, in either order (review round 2: the shape-keyed
-        record admitted the second), paired with that `take` (nothing expands its extent-1 axis)
-        and scaled by a reduction of a `take` (review round 3: the scalar carried the mark)."""
+        record admitted the second), and scaled by a reduction of a `take` (review round 3: the
+        scalar carried the mark). Paired with that `take` it reduces over the take's cells
+        (issue #816 stage D-5)."""
         s = np.ones((4, 3, 5))
         w = np.ones((4, 3, 5, 1))
         env = pe.CaseEnv(case_id="c", initial=None, final={"s": s, "w": w}, inputs={},
-                         coordinates={}, derived={"vw": np.ones((4, 3, 1))}, state_rank=4,
+                         coordinates={}, derived={"vw": np.ones((4, 3, 1)),
+                                                    "one": np.ones((1, 1, 1))}, state_rank=4,
                          captured_shapes=frozenset({s.shape, w.shape}))
         self.assertEqual(pe.evaluate(pe.parse_expr("sum(take(final.w, 2, 0))"), env), 12.0)
         for expr in ("sum(derived.vw)", "sum(take(derived.vw, 0, 0))",
                      "sum(flip(derived.vw, 0))", "sum(transpose(derived.vw))",
                      "sum(take(final.w, 2, 0)) - sum(derived.vw)",
                      "sum(derived.vw) - sum(take(final.w, 2, 0))",
-                     "sum(take(final.w, 2, 0) * derived.vw)",
-                     "maxabs(derived.vw - take(final.w, 2, 0))",
                      "sum(derived.vw * mean(take(final.s, 2, 0)))",
-                     "sum(derived.vw + 0 * maxabs(take(final.w, 2, 0)))"):
+                     "sum(derived.vw + 0 * maxabs(take(final.w, 2, 0)))",
+                     "sum(derived.one * mean(take(final.w, 2, 0)))"):
             with self.subTest(expr=expr), \
                     self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
                 pe.evaluate(pe.parse_expr(expr), env)
+        for expr, value in (("sum(take(final.w, 2, 0) * derived.vw)", 12.0),
+                            ("maxabs(derived.vw - take(final.w, 2, 0))", 0.0)):
+            with self.subTest(expr=expr):
+                self.assertEqual(pe.evaluate(pe.parse_expr(expr), env), value)
+        # two fields broadcast against each other: no operand has the result's shape
+        benv = pe.CaseEnv(case_id="c", initial=None, final={"m": np.ones((3, 4, 1, 1))},
+                          inputs={}, coordinates={}, derived={"g": np.ones((1, 5, 1))},
+                          state_rank=4, captured_shapes=frozenset({(3, 4, 1, 1)}))
+        with self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
+            pe.evaluate(pe.parse_expr("sum(take(final.m, 0, 0) * derived.g)"), benv)
+        # with no `take` in the expression nothing is marked: a capture coarsened to one cell
+        oenv = pe.CaseEnv(case_id="c", initial=None, final={"h": np.ones((4, 4))}, inputs={},
+                          coordinates={}, state_rank=2, captured_shapes=frozenset({(4, 4)}))
+        with self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
+            pe.evaluate(pe.parse_expr("sum(coarsen(final.h, 4))"), oenv)
         # paired with the state first, it reduces (the #589 rule, unchanged)
         self.assertEqual(pe.evaluate(pe.parse_expr("sum(derived.vw * final.s)"), env), 60.0)
         # review round 4: an unexpanded coordinate taken at an index (or along an axis) a take
