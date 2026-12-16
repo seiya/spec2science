@@ -21,7 +21,7 @@ This design does not rest on a misreading made in `Compile` reaching a certified
 
 ## Terms of this note
 
-These terms are local to this note. `docs/GLOSSARY.md` holds the terms the workflow documents use.
+These terms are local to this note.
 
 - **scientific specification**: the node's complete `controlled_spec.md` and each scientific `profile` it adopts. §Phases and artifacts states how the host resolves and supplies it.
 - **interface contract**: the node's target-free public operations and types and their application binary interface (ABI). A **public entry** is one published operation or type of a contract. A contract names no clause and restates no requirement: the whole scientific specification of its node gives its entries their meaning. The host supplies each resolved dependency's contract alongside the node's own contract, and with it the scientific specification of a dependency that delegates its ABI. Their identities are recorded separately in §Derivation and reuse.
@@ -321,9 +321,9 @@ C7 is met when each of the following is observed.
 
 ## Not verified
 
-- The suites of E4 were free executable code. Whether the declarative form keeps their detection is what C1 measures.
-- No measurement concerns a generator that does not read `tests.md`. Its first-source defect rate and the number of repairs per node are unknown.
-- The general agent of E1 worked outside the pipeline's static checks, which refused every one of its correct sources on form (14 of 14) before the lint was deleted. A shell-holding generator inside the pipeline is not measured.
+- The suites of E4 were free executable code. C1 measured the declarative form: it kept every detection recorded for the current workflow, and a contract the author wrote alone missed E3 in some runs ([record](https://github.com/seiya/spec2science/issues/816#issuecomment-7777558585)).
+- The first-source defect rate of a generator that does not read `tests.md` was measured on prototype prompts, before the workflow was built: 12 of 13 sources passed on codex and 10 of 13 on claude, and all 4 failures were E3 ([record](https://github.com/seiya/spec2science/issues/816#issuecomment-7777558585)). It was not measured again on the implemented workflow.
+- The general agent of E1 worked outside the pipeline's static checks, which refused every one of its correct sources on form (14 of 14) before the lint was deleted. The runs of C4 to C6 used a shell-holding generator inside the pipeline; no run compared it with one that has no shell.
 - The record of `Compile.verify` is carried to the test reviewer by argument: the subject is the same sections, in a contract that no longer holds the published surface.
 - No reviewer measured finds every defect of `tests.md`. On the [issue #754](https://github.com/seiya/spec2science/issues/754) replay set, one launch per round, the test reviewer named the recorded defect in 5 of 6 rounds on codex and 1 of 6 on claude. The spec input check on claude, which reads no contract, named 4 of 7. None of these launches named the defect of one round: refusal tests whose "no committed step" judgment is declared by no quantity. C2 required all of them on both families until these measurements, and the requirement was removed because of them. A `tests.md` defect that all checks miss can certify a wrong source.
 - C2 measures routing of contradictory and scientifically unsupported authored outcomes. C4 measures disputes over derived tests and resumption after a verdict changes.
