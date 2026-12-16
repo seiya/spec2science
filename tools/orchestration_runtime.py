@@ -2854,9 +2854,9 @@ def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
     # a source the review found defective without the test that shows it. Every test of
     # `origin: review` is in, another target's included, so a revision another target's review
     # published moves this review too. The contract's other tests and predicates stay out,
-    # although the reviewer is seeded a summary of the contract: they are no reference of its review
-    # (it judges the source against `controlled_spec.md` and `tests.md`, and is seeded the
-    # contract to write a test in), so a change to them changes nothing it judges.
+    # although the reviewer is seeded a summary of the contract: they are no reference of its
+    # review (it judges the source against `controlled_spec.md` and `tests.md`, and is seeded the
+    # summary to write a test in), so a change to them changes nothing it judges.
     io = ir.get("io_contract") if isinstance(ir, dict) else None
     tests = io.get("tests") if isinstance(io, dict) else None
     review = sorted((t for t in tests if isinstance(t, dict) and t.get("origin") == "review")

@@ -8948,7 +8948,7 @@ class Conductor:
         reviewer reads controlled_spec.md with each adopted profile's text and the tests (its
         reference), the target profile, the
         severity rubric and the producer's `codegen_bundle.json` (the artifact under review). It
-        reads the IR, and the schema part of its cases and tests, as what a test it attaches
+        reads a summary of the IR, and the schema part of its cases and tests, as what a test it attaches
         to a finding is added to (issue #816 W-3), not as a reference: the published
         interfaces are the spec's §5.1 and `DEPENDENCIES.md`. It does not read the
         host-rendered runner/Makefile glue (deterministic, not the reviewer's concern).
@@ -9008,33 +9008,20 @@ class Conductor:
         """The contract as the model source reviewer is shown it (issue #816 stage D, decision
         R2): `contract` without the two parts that make up most of its bytes,
         `io_contract.predicates` and the cases' `initial_state`. What a test of the reviewer's
-        own needs of them stays: whole, the predicates and the cases of the tests of
-        `origin: review`, which a later review carries unchanged (`_review_test_in`); the
-        predicates of the `pass` test with the fewest, which show the closure as this contract
-        writes it; and the `initial_state` of one case of each set of `drive.step` entries,
-        which names the states a new case of those operations initializes (a case a `pass` test
-        targets where there is one: a refusal case's states are often degenerate)."""
+        own needs of them stays: the predicates of the tests of `origin: review`, which a later
+        review carries unchanged (`_review_test_in`), and of one example, the `pass` test with
+        the fewest, which shows the closure as this contract writes it; and the `initial_state`
+        of the cases these tests and those of `origin: derived`, which `tests.md` does not hold,
+        target."""
         io, case = contract["io_contract"], contract["case"]
         tests, predicates = io["tests"], io["predicates"]
-        review = [t for t in tests if t.get("origin") == "review"]
-        shown_tests = {t["test_id"] for t in review}
-        examples = [t["test_id"] for t in tests
-                    if t["expected_outcome"] == "pass" and t["test_id"] not in shown_tests]
-        shown_tests.add(min(examples, default=None, key=lambda test_id: sum(
-            p["test_id"] == test_id for p in predicates)))
-        shown_cases = {case_id for t in review for case_id in t["target_cases"]}
-        step = (contract.get("drive") or {}).get("step")
-        entries = step if isinstance(step, list) else []
-        passing = {case_id for t in tests if t["expected_outcome"] == "pass"
-                   for case_id in t["target_cases"]}
-        seen: set[tuple[int, ...]] = set()
-        # A continuation case has no `initial_state` to show.
-        for entry in sorted((c for c in case["test_case_set"] if "initial_state" in c),
-                            key=lambda c: c["case_id"] not in passing):
-            runs = tuple(n for n, e in enumerate(entries) if entry["case_id"] in e["cases"])
-            if runs not in seen:
-                seen.add(runs)
-                shown_cases.add(entry["case_id"])
+        example = min((t["test_id"] for t in tests
+                       if t["expected_outcome"] == "pass" and not t.get("origin")),
+                      default=None,
+                      key=lambda test_id: sum(p["test_id"] == test_id for p in predicates))
+        shown_tests = {example, *(t["test_id"] for t in tests if t.get("origin") == "review")}
+        shown_cases = {case_id for t in tests if t.get("origin") or t["test_id"] == example
+                       for case_id in t["target_cases"]}
         return {
             **contract,
             "case": {**case, "test_case_set": [

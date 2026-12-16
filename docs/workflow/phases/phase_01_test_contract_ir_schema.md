@@ -115,20 +115,21 @@ io_contract:
   guard_coverage: ["<one line per guard, operation and guarded argument>", ...]   # optional, with derived tests: the degenerate values of the closed list below, and for each the test that exercises it or the reason no case can
     # THE DEGENERATE VALUES OF A GUARD are a closed list (issue #816). It bounds this field and the tests of `origin: derived` alone: not the tests of tests.md,
     # not a test of `origin: review`, and not the inputs a source review examines. A refusal stated as several conditions joined by "or" is one guard per condition.
-    # A guard of a dependency on a value the operation passes it from its own argument is a guard of the operation on that argument.
-    # For each guard, each operation the driver calls that it can be reached through and each argument it reads, the other arguments chosen so that no other guard refuses them:
+    # The guards are those the controlled spec, an adopted profile or tests.md states. One of them that a dependency holds, on a value the operation passes it
+    # from its own argument, is a guard of the operation on that argument.
+    # For each guard, each operation the driver calls that it can be reached through and each argument it reads, every other argument being valid:
     #   - an integer argument (a count, an extent, an index): the refused value nearest to the accepted ones (`nx < 2`: nx = 1; `ke > ka`: ke = ka + 1 for ke,
-    #     ka = ke - 1 for ka; `n /= 3`: 2 and 4), and 0 as well where the argument is itself the extent of an array dimension and the guard refuses 0;
-    #   - a real argument: for a guard on its sign, one negative value, and 0 as well where the guard refuses 0; for any other guard, one value past each bound;
+    #     ka = ke - 1 for ka; n other than 3: 2 and 4), and 0 as well where the argument is itself the extent of an array dimension and the guard refuses 0;
+    #   - a real argument: for a guard on its sign, one value of each sign it refuses, and 0 as well where it refuses 0; for any other guard, one value past each bound;
     #   - an array judged cell by cell: the values above, at one cell the guard covers;
     #   - a choice among named values: one value outside them;
-    #   - a condition on a value the operation computes, or on a result of a dependency that is no guard on an argument: one case that meets it, for each
-    #     call in the operation that can return it.
+    #   - a condition on a value the operation computes, or a refusal of a dependency on values the operation computed: one case that meets it, whichever
+    #     value, call or stage it is met at.
     # One case serves every argument whose listed value it holds (a case with ke = ka + 1 serves both arguments of `ke > ka`), and a test of tests.md serves as a derived one does.
-    # Nothing outside the list is owed: no value farther from the accepted ones, no second cell, no cell the guard does not cover (a halo cell), no other way of meeting
-    # a guard already exercised, no value the guard accepts. The reason no case can hold a listed value is one of three: the static gate refuses the case under
-    # this contract's `drive`; no valid choice of the other arguments exists; or the operation, as the specification states it, fixes the value or refuses the case before the
-    # guard is reached. That the value exercises no new path of a kernel is not one.
+    # Nothing outside the list is owed: no value farther from the accepted ones, no second cell, no cell the guard does not cover (a halo cell), no second way of
+    # meeting a condition on computed values, no value the guard accepts. The reason no case can hold a listed value is one of three: the static gate refuses the case under
+    # this contract's `drive`, however its `derived` and `initial_state` state it; no valid choice of the other arguments exists; or the operation, as the specification states it, fixes the value or refuses the case before the
+    # guard is reached.
   spec_findings: ["<a clause that leaves an input's outcome undefined>", ...]   # optional
   predicates:
     # Z6 (issue #255), issues #582 and #589: the HOST-EVALUATED judgment of each test, and all of it. A
