@@ -300,7 +300,7 @@ _UNDEFINED_AS_ONE: contextvars.ContextVar[bool] = contextvars.ContextVar(
 
 class _Taken(np.ndarray):
     """A value `_reducible` admits whatever its extents: what `take` (grammar 8) made of an
-    admitted array, and what is computed from such values alone (`_carry_mark` decides every
+    admitted array, and what is computed over such a value's cells (`_carry_mark` decides every
     result's mark, not numpy's subclass rule). A one-cell state taken at an index reduces
     (issue #803). The mark travels with the value because the result's shape cannot tell it:
     deleting an axis of one capture can give the shape of a field the host left unexpanded
@@ -311,20 +311,23 @@ class _Taken(np.ndarray):
 
 def _carry_mark(out: Any, operands: Sequence[Any],
                 captured_shapes: frozenset[tuple[int, ...]]) -> Any:
-    """The mark of an operator's or function's result: `_Taken` when an operand is and every
-    array operand is marked or of a captured shape. An unexpanded field paired with a take
-    (review round 3), or taken at an index a take computed (round 4), is still unexpanded, so
-    its result is unmarked; an unmarked operand with no extent-1 axis puts no 1 in the result,
-    whose shape then admits it unmarked."""
+    """The mark of an operator's or function's result: `_Taken` when an operand is, and every
+    array operand is admitted (marked, or of a captured shape) or one admitted operand has the
+    result's shape. In the second case the result's cells are that operand's, and an operand of
+    extent 1 on an axis is constant along it, so no cell goes uncounted: a `derived` field
+    beside a `take` of the state on a grid of extent 1 (issue #816 stage D-5). Without such an
+    operand an unexpanded field is still unexpanded, and the result is unmarked: the field
+    scaled by a reduction of a take (issue #803, review round 3), or taken at an index a take
+    computed (round 4)."""
     if not isinstance(out, np.ndarray) or not (
             isinstance(out, _Taken) or any(isinstance(a, _Taken) for a in operands)):
         return out
     plain = out.view(np.ndarray)
-    for a in operands:
-        if (isinstance(a, np.ndarray) and not isinstance(a, _Taken)
-                and a.shape not in captured_shapes):
-            return plain
-    return plain.view(_Taken)
+    arrays = [a for a in operands if isinstance(a, np.ndarray)]
+    admitted = [a for a in arrays if isinstance(a, _Taken) or a.shape in captured_shapes]
+    if len(admitted) == len(arrays) or any(a.shape == out.shape for a in admitted):
+        return plain.view(_Taken)
+    return plain
 
 
 # --------------------------------------------------------------------------------- grammar
