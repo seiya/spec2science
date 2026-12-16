@@ -117,8 +117,10 @@ BUILD_VERSION = "build-7"        # build-runtime library `compile_project` + the
 EXECUTE_VERSION = "execute-29"   # `run_program` / `run_quality_checks` + the in-process execute + private_verify
 VERDICT_VERSION = "verdict-25"   # `tools/verdict_evaluator.py` + `tools/primary_evidence.py` + the derived-artifact author
 #: The default-shape Generate (issue #816 W-2c): the generator that reads neither the test
-#: contract nor tests.md, its three wrapper operations and the gate over its source alone. Not
-#: a digest pin: bump it when what that Generate is given or gated by changes.
+#: contract nor tests.md, its three wrapper operations and the gate over its source alone. Bump
+#: it when what that Generate is given, writes or is gated by changes. The digest pins one part
+#: of that alone: the published-surface headers the host writes into the source, which Build
+#: copies and does not render again, so `RENDER_VERSION` does not reach them on this shape.
 GENERATE_VERSION = "generate-1"
 
 #: The phases that ARE derivations, in pipeline order.
@@ -140,7 +142,8 @@ def transformation_tuple(step: str, node_key: str | None = None) -> tuple[str, .
     the node key, as `Conductor._bundle_shape` reads it, never off the IR. `generate` is per
     shape too (issue #816 W-2c): the harness producer's `RENDER_VERSION` and self-test contract
     (`self_test.SELF_TEST_VERSION`, issue #788 §1: a harness output is accepted only under it),
-    the default producer's `GENERATE_VERSION`, which renders no driver and self-tests nothing.
+    the default producer's `GENERATE_VERSION`, which renders no driver, only the published-surface
+    header, and self-tests nothing.
     The other steps ignore `node_key`. `source_review` and `generate` without a node key raise:
     with a default, a caller that forgot it would stamp and select a node under the other
     shape's version, and a bump of that one would leave the row standing.
