@@ -1314,6 +1314,9 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # compile-docs-46 (issue #816, stage D-5): the IR schema says a case only `xfail` tests target
     # may have a negative extent or coordinate count.
     "compile-docs-46": "5f4b4ffffcbc23099c39df4f71bb34bfad1dbe8c54e8b36bb1db014a95fbd585",
+    # test-contract-docs-47 (issue #816): the string takes the phase's own name, and the gates part
+    # no longer names the deleted lint.
+    "test-contract-docs-47": "3b2585153e1ad4cb63fc79d103b231724ea365e466d19879f74c1d2c77d3917e",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -1949,6 +1952,9 @@ PINNED_RENDER: dict[str, str] = {
     # a default-shape generator's control file is handed; the file Build writes is unchanged
     # (round 2, Cluster 2).
     "render-24": "135a81bb9e1f2ed75e8a2371c1e854bdcee9e79247e0cd88fb670047e909bff2",
+    # render-25 (issue #816): the driver's usage text calls the positional argument `<path>`, not
+    # `<spec>`: no file need be there.
+    "render-25": "9e30f18ddd819b0012749b0531ad60b3d0c9e5224156e8a639ad039fd9b1f898",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:

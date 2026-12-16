@@ -56,7 +56,7 @@ def max_spec_id_len() -> int:
 # (`orchestration_runtime._is_safe_path_token`): `[A-Za-z0-9._-]`, no `..`, narrowed further
 # because a case id also reaches the runner's argv.
 # The first character additionally may not be `-`: a case id reaches the runner's argv
-# (`--cases <spec> <case_id>...`), where a word opening with `-` is an option's spelling, and
+# (`--cases <path> <case_id>...`), where a word opening with `-` is an option's spelling, and
 # nothing between here and that argv refuses one (the build-runtime library passes
 # `run_program`'s `command` through unconstrained, by design). Refusing it here is the one
 # place it is stated. (Until issue #444 this comment said the MCP server refused it; it did

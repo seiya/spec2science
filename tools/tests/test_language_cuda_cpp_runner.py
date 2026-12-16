@@ -750,7 +750,7 @@ class NvccSmokeTest(unittest.TestCase):
             self._build(d, RANK_SID)
             r = subprocess.run(["./runner"], cwd=d, capture_output=True, text=True, check=False)
             self.assertEqual(1, r.returncode)
-            self.assertIn("--cases <spec> <case_id>... required", r.stderr)
+            self.assertIn("--cases <path> <case_id>... required", r.stderr)
             self.assertFalse((d / "perf.json").exists())
 
 
