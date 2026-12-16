@@ -10614,7 +10614,7 @@ class Conductor:
         (`_WorkshopTurn.command_outputs`), where a command over `CODEX_READ_BUDGET_BYTES`
         could not have reached the model whole at the raised budget; and the rollout of the
         launch's thread (`codex_rollout.scan_launch`), where a text the model received holds
-        codex's cut header or marker or is over the same size — the cut the byte rule cannot
+        codex's cut header or marker, or one output's texts together are over the same size — the cut the byte rule cannot
         see per command (several small outputs printed together, or a raised budget's cut) —
         or the launch called a `collaboration` tool (a read delegated to a sub-agent, which
         neither record shows: MR5-f). A finding on either record wins over an unreadable

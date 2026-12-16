@@ -95,6 +95,9 @@ class ScanTests(unittest.TestCase):
                     _out(_items("\u00e9" * (rule // 2) + "y")),
                     _out(_items(half, half + "y")), _out(_items(half, half, _HEADER))])
         self.assertEqual(self.counts(), (None, 4, 4))
+        # Each hit names its call, or the finding of an output over the size is lost beside a
+        # marked one's.
+        self.assertEqual(len(self.scan().cut_calls), 4)
 
     def test_a_whole_output_and_the_quoted_row_are_not_cut(self) -> None:
         row = leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["codex_cli"]

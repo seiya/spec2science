@@ -503,8 +503,8 @@ CODEX_READ_BUDGET_TOKENS = 40_000
 CODEX_READ_EXEC_PRAGMA = f'// @exec: {{"max_output_tokens": {CODEX_READ_BUDGET_TOKENS}}}'
 
 #: The byte rule the host applies to a codex reading lineage's own capture of each command
-#: (`workflow_conductor.Conductor._run_leaf_reviewer_substep`, issue #547) and to each text of
-#: its rollout: past it, an output cannot have reached the model whole under the raised budget.
+#: (`workflow_conductor.Conductor._run_leaf_reviewer_substep`, issue #547) and to the
+#: texts of each output of its rollout together: past it, an output cannot have reached the model whole under the raised budget.
 #: An output between the default budget and this one, printed without the pragma, carries the
 #: cut marks in the rollout, which the scan reads.
 CODEX_READ_BUDGET_BYTES = CODEX_READ_BUDGET_TOKENS * CODEX_BYTES_PER_TOKEN
