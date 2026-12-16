@@ -121,6 +121,11 @@ from typing import Any, NamedTuple
 # Re-pinned in place (stage D-2 round 1; it has not left issue-816/workflow): the test reviewer
 # and the dispute decider are seeded it too, and their templates name it beside the Controlled
 # Spec as the reference they judge a test against.
+# Re-pinned in place again (stage D-2 round 2, P-4): the source reviewer's output contract and
+# review scope, the generator's dispute turn, the dispute decider's task, and the carried-test
+# retirement of the test author and the test reviewer name the adopted profiles beside the
+# Controlled Spec. The drift pin keeps each earlier digest (`leaf-132@70ae70ca`,
+# `leaf-132@9856f7af`).
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-132"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
@@ -136,6 +141,10 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-132"
 # template points at them; no verification item or rubric line changes.
 # `compile-verify-10` (issue #816, W-1): the interface sections are the host's and not under
 # review, and a derived test is (`origin: derived`).
+# `compile-verify-10` re-pinned in place by issue #816 stage D-2 round 2 (P-4; it has not left
+# issue-816/workflow): a carried test's retirement is judged against the adopted profiles too,
+# beside the controlled spec and the tests document. The drift pin keeps the earlier digest
+# (`compile-verify-10@9856f7af`).
 TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # The default reviewer's (`workshop_source_review_verify.txt`). The version strings keep the
 # name the review had as a substep of `generate`, until issue #816.
@@ -173,6 +182,9 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # `generate-verify-19` re-pinned in place by issue #816 stage D-2: the reviewer is seeded each
 # adopted profile's controlled spec (`profile_spec.yaml`). A node that adopts none is seeded a
 # sentence saying so; the key of one that adopts a profile moves by its `profiles` member.
+# Re-pinned in place again (stage D-2 round 2, P-4): a finding's `clause` may cite an adopted
+# profile, and the review scope names the profiles as reference. The drift pin keeps each
+# earlier digest (`generate-verify-19@67808af2`, `generate-verify-19@9856f7af`).
 SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
@@ -180,7 +192,9 @@ SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
 # `source-review-confirm-1` re-pinned in place by issue #816 stage D-2 (it has not left
 # issue-816/workflow): the reviewer is seeded each adopted profile's controlled spec
 # (`profile_spec.yaml`), part of the reference it judges a test against. It is read within one
-# source review, whose key binds the profiles (`profiles`), so no key of its own moves.
+# source review, whose key binds the profiles (`profiles`), so no key of its own moves. Round 1
+# of stage D-2 made that change (no digest pins this template); round 2 checked the template and
+# left it unchanged.
 SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
 # The dispute decider's (`workshop_test_contract_dispute.txt`, issue #816 W-4b): it decides each
 # test a generator disputes. A member of the key of the dispute's decision record
@@ -190,7 +204,8 @@ SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
 # issue-816/workflow): the decider is seeded each adopted profile's controlled spec and measures
 # a test against it as against the Controlled Spec. The key of a node that adopts a profile moves
 # by its `profiles` member; one that adopts none is seeded a sentence saying so, and its key
-# stays.
+# stays. That was round 1 of stage D-2; re-pinned in place again in round 2 (P-4): the generator
+# quotes a clause of the Controlled Spec or an adopted profile. No digest pins this template.
 DISPUTE_CONTRACT_VERSION = "test-contract-dispute-1"
 # The harness reviewer's (`workshop_source_review_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`

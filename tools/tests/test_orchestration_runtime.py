@@ -25361,9 +25361,10 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertEqual(set(inputs), {"binary", "source_review", "ir", "spec", "run_policy",
                                        "source"})
 
-    # Issue #816 W-5b (Q7): a target with no evidence over the contract a run validates, but
-    # eligible evidence over a contract that one was published over (`additive_ancestors`), is
-    # `pending`, not `absent`; a target that never had evidence over the chain stays absent.
+    # Issue #816 W-5b (Q7) and stage D-2: a target with no evidence over the contract a run
+    # validates, but eligible evidence over a contract that one was published over or its base
+    # replaced, within one spec version (`evidence_predecessors`), is `pending`, not `absent`;
+    # a target that never had evidence over the chain stays absent.
 
     def _revision(self, base: dict[str, str], *,
                   status: str = "pass", ir_id: str = "revision_a") -> str:
