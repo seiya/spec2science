@@ -27,6 +27,7 @@ case:
   # (profile_selection, test_profile_id, test_profile_version) point at what the case was authored
   # under and are the host's. Any other key or member (a value only the tests compare against, a
   # label, a note) asks nothing of the code.
+  # An extent or coordinate count may be 0 or negative (`nx: -1`) only on a case only `xfail` tests target: an axis of no element, the operation given the value as written.
   test_case_set:
     - case_id: "<case_id>"
       inputs:
@@ -432,7 +433,7 @@ drive:
   #   procedure binding as stated above; (c) each array
   #   dummy's `dims` (a dims-less one: its state's `shape_expr`) EVALUATE PER CASE under the entry's bindings
   #   — a token naming a rank-0 dummy bound to an input, a `derived` value or a literal, or in a `shape_expr` a
-  #   scalar `derived` value, resolves, `nx + 1` arithmetic included, any other token is refused; an extent of 0 only on a case only `xfail` tests target
+  #   scalar `derived` value, resolves, `nx + 1` arithmetic included, any other token is refused; an extent of 0 or below only on a case only `xfail` tests target
   #   (the flag judges it); an array no entry running the case binds: as the
   #   driver block states — every dummy bound to one state gives the same
   #   extents, a numeric `shape_expr` extent agrees, and an array input or `derived` value has its dummy's
