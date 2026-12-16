@@ -177,10 +177,10 @@ ROWS: list[tuple[str, str, list[str], str]] = [
               "the producer writes is scripted: its authoring is the model's; the fake "
               "generator's bytes do not depend on the profile)"),
      [FLL + "ProfileConstraintFakeLeafTests",
-      "tools/tests/test_leaf_compile.py::PureCompileProfileContextTests::"
-      "test_the_test_reviewer_and_the_dispute_decider_read_the_adopted_profile",
-      "tools/tests/test_orchestration_runtime.py::DerivationInputsTests::"
-      "test_a_node_adopting_no_profile_has_no_profiles_member"], ""),
+      ("tools/tests/test_leaf_compile.py::PureCompileProfileContextTests::"
+       "test_the_test_reviewer_and_the_dispute_decider_read_the_adopted_profile"),
+      ("tools/tests/test_orchestration_runtime.py::DerivationInputsTests::"
+       "test_a_node_adopting_no_profile_has_no_profiles_member")], ""),
     ("5.17", ("Coriolis consumer on two targets: a repair and a dependency change (the "
               "test-only consumer coriolis_doubled; the sample's shallow_water2d_rotating is not "
               "a host fixture: its ~6-node closure, W-5 plan)"),
