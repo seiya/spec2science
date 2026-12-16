@@ -18804,9 +18804,9 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # retired test leaves the IR, a correction takes precedence over its finding: the main
         # file is 16785, the reviewer's part 24898.
         # Raised (issue #816 stage D): the closed list of a guard's degenerate values, which both
-        # test roles read beside `guard_coverage`: the IR schema is 55426.
+        # test roles read beside `guard_coverage`: the IR schema is 55636.
         "docs/workflow/phases/phase_01_test_contract.md": 17100,
-        "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 55650,
+        "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 55900,
         "docs/workflow/phases/phase_01_test_contract_gates.md": 19400,
         "docs/workflow/phases/phase_01_test_contract_verify.md": 25200,
     }

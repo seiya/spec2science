@@ -1308,7 +1308,7 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-43": "1a35bc09e9ad6cda13c883428a43db147fa263e109149f6c850069c1318e3336",
     # compile-docs-44 (issue #816, stage D): the IR schema states the closed list of a guard's
     # degenerate values beside `guard_coverage`.
-    "compile-docs-44": "f2315f89634f03f826df378cb09632b0e5e7a3d2cf75b0e7a26ff0b0095f9826",
+    "compile-docs-44": "31b28f29dabf7a330667a96089f6377a85208dc842868d24ea0068c990bbc688",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

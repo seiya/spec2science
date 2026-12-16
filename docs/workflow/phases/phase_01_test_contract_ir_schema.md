@@ -119,13 +119,15 @@ io_contract:
     # from its own argument, is a guard of the operation on that argument.
     # For each guard, each operation the driver calls that it can be reached through and each argument it reads, every other argument being valid:
     #   - an integer argument (a count, an extent, an index): the refused value nearest to the accepted ones (`nx < 2`: nx = 1; `ke > ka`: ke = ka + 1 for ke,
-    #     ka = ke - 1 for ka; n other than 3: 2 and 4), and 0 as well where the argument is itself the extent of an array dimension and the guard refuses 0;
+    #     ka = ke - 1 for ka; n other than 3: 2 and 4), and 0 as well where the argument is itself the extent of an array dimension and the guard refuses 0
+    #     (`nx < 2`: nx = 0; `ke > ka` on arrays of ka levels: ka = 0);
     #   - a real argument: for a guard on its sign, one value of each sign it refuses, and 0 as well where it refuses 0; for any other guard, one value past each bound;
     #   - an array judged cell by cell: the values above, at one cell the guard covers;
     #   - a choice among named values: one value outside them;
-    #   - a condition on a value the operation computes, or a refusal of a dependency on values the operation computed: one case that meets it, whichever
-    #     value, call or stage it is met at.
-    # One case serves every argument whose listed value it holds (a case with ke = ka + 1 serves both arguments of `ke > ka`), and a test of tests.md serves as a derived one does.
+    #   - a condition on a value the operation computes, or a dependency's refusal of values the operation computed (one condition, whatever the
+    #     dependency refuses): one case that meets it, whichever value, call or stage it is met at.
+    # One case holds listed values of one guard alone, and one listed value of an array; it serves every argument of that guard whose listed value it holds (a case with
+    # ke = ka + 1 serves both arguments of `ke > ka`). A test of tests.md serves as a derived one does.
     # Nothing outside the list is owed: no value farther from the accepted ones, no second cell, no cell the guard does not cover (a halo cell), no second way of
     # meeting a condition on computed values, no value the guard accepts. The reason no case can hold a listed value is one of three: the static gate refuses the case under
     # this contract's `drive`, however its `derived` and `initial_state` state it; no valid choice of the other arguments exists; or the operation, as the specification states it, fixes the value or refuses the case before the
