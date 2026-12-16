@@ -31,6 +31,7 @@ from tools.orchestration_runtime import (
     render_bwrap_command,
     write_preflight,
 )
+from tools import leaf_contract
 from tools.leaf_contract import workshop_mcp_config_json
 from tools.tests.test_leaf_producer import _PureFakeConductor
 from tools.tests.llm_samples import workshop_yaml
@@ -387,7 +388,9 @@ class CodexLeafCommandTests(unittest.TestCase):
                                llm_config=lc.load_llm_config(path))
         entry = c.entry_for("test_contract", "verify")
         overrides = ["--config", 'approval_policy="never"', "--config", "features.apps=false",
-                     "--config", 'web_search="disabled"']
+                     "--config", 'web_search="disabled"',
+                     "--config", "tool_output_token_limit="
+                     f"{leaf_contract.CODEX_READ_BUDGET_TOKENS}"]
         self.assertEqual(
             wc.Conductor.leaf_command(c, entry, session_id="s", reading=True),
             ["codex", "exec", "--model", "gpt-x", "--config", 'model_reasoning_effort="medium"',

@@ -130,7 +130,10 @@ from typing import Any, NamedTuple
 # are a closed list, stated beside `guard_coverage` in the IR schema, for the test author and the
 # test reviewer; the test reviewer lists every input-side finding of the documents; the model
 # source reviewer is seeded a summary of the test contract (`test_contract_summary.yaml`).
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-133"
+# `leaf-134` (issue #816, stage D): a guard is a condition for which a document states that the
+# operation refuses, for the test author and the test reviewer; a codex reader is told to read
+# several files per command, a 120,000-byte page per request (`CODEX_READ_BUDGET_TOKENS`).
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-134"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -152,7 +155,9 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-133"
 # `compile-verify-11` (issue #816, stage D): the degenerate values of a guard a derived test is
 # asked for are a closed list, and a value outside it is no finding; an input-side finding does
 # not end the review of the documents.
-TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-11"
+# `compile-verify-12` (issue #816, stage D): a requirement stated with no refusal is no guard, and
+# its absence from `guard_coverage` is no finding.
+TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-12"
 # The default reviewer's (`workshop_source_review_verify.txt`). The version strings keep the
 # name the review had as a substep of `generate`, until issue #816.
 # `generate-verify-15` (issue #724 PR-3): the model reviewer is spec-relative — no IR in its
@@ -194,6 +199,10 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-11"
 # earlier digest (`generate-verify-19@67808af2`, `generate-verify-19@9856f7af`).
 # `generate-verify-20` (issue #816, stage D): the reviewer is seeded a summary of the test
 # contract in place of the contract (`Conductor._test_contract_summary`).
+# `generate-verify-20` re-pinned in place (issue #816, stage D), and
+# `generate-verify-harness-22` below with it: how a codex reviewer pages the files of its tree
+# changes, and the schema slice it is seeded says what a guard is, which bounds derived tests
+# alone; what the reviewer judges does not change, so no key moves.
 SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-20"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
@@ -475,42 +484,54 @@ WORKSHOP_SHELL_TOOL_SURFACE_TEXT: dict[str, str] = {
 CODEX_EXEC_OUTPUT_BUDGET_TOKENS = 10_000
 
 #: How codex counts a token of command output: `original_token_count == ceil(bytes / 4)` on
-#: every command measured (MR5-e (vi)), so a command whose captured output exceeds
-#: `CODEX_EXEC_OUTPUT_BUDGET_BYTES` cannot have reached the model whole at the default budget
-#: (MR5-e (vii): 40,000 bytes arrive whole, 40,001 cut).
+#: every command measured (MR5-e (vi)), and the budget is spent in that
+#: unit (MR5-e (vii): at the default budget 40,000 bytes arrive whole, 40,001 cut).
 CODEX_BYTES_PER_TOKEN = 4
 
+#: The token budget a codex READING launch works under (issue #816 stage D). The host raises the
+#: CLI's own bound on what it keeps of a tool output with `tool_output_token_limit`
+#: (`codex_workshop_overrides(reading=True)`), and the leaf raises the `exec` result's budget,
+#: which no setting of the host reaches, with `CODEX_READ_EXEC_PRAGMA`. Measured on codex-cli
+#: 0.177.4 (MR6): with both, an output of this many tokens arrives whole; with the pragma
+#: alone about 48,000 bytes do, and with the setting alone `CODEX_EXEC_OUTPUT_BUDGET_TOKENS`.
+#: Why it is raised: every request of a launch carries the whole conversation again, so the
+#: input a review costs grows with the number of reads, and at 20,000 bytes a page one review of
+#: a 510,000-byte tree took 36 to 39 requests.
+CODEX_READ_BUDGET_TOKENS = 40_000
+
+#: The first line of a reading leaf's `exec` script, which raises that `exec` result's budget.
+CODEX_READ_EXEC_PRAGMA = f'// @exec: {{"max_output_tokens": {CODEX_READ_BUDGET_TOKENS}}}'
+
 #: The byte rule the host applies to a codex reading lineage's own capture of each command
-#: (`workflow_conductor.Conductor._run_leaf_reviewer_substep`, issue #547).
-CODEX_EXEC_OUTPUT_BUDGET_BYTES = CODEX_EXEC_OUTPUT_BUDGET_TOKENS * CODEX_BYTES_PER_TOKEN
+#: (`workflow_conductor.Conductor._run_leaf_reviewer_substep`, issue #547) and to the
+#: texts of each output of its rollout together: past it, an output cannot have reached the model whole under the raised budget.
+#: An output between the default budget and this one, printed without the pragma, carries the
+#: cut marks in the rollout, which the scan reads.
+CODEX_READ_BUDGET_BYTES = CODEX_READ_BUDGET_TOKENS * CODEX_BYTES_PER_TOKEN
 
 #: The size the codex reader row tells a leaf to keep each command's output under, and the page
-#: of the host's reading helper (`CODEX_READ_HELPER_TEXT`): HALF the byte rule (5,000 tokens at
-#: `CODEX_BYTES_PER_TOKEN`), not a margin under it, because a page must survive a budget the
-#: leaf lowers on its own — codex closing run (3)'s judges passed `max_output_tokens` 7,800
-#: (with 6,000 and 7,000 in the same launch: the findings of its repair launch,
-#: `orch_20261025T224100Z_ea947f2e/launches/213e6ecf-….prompt.txt`), 7,500 and 8,500
-#: (`src_20261025_003/verdict_meta.json`) to `exec_command` (issue #534 PR-J3-a), which the row tells it not to do; a page fits the
-#: smallest of them (6,000 tokens is 24,000 bytes). It was 32,000 (four fifths of the rule) until `workshop-7`.
-CODEX_READ_ADVICE_BYTES = CODEX_EXEC_OUTPUT_BUDGET_BYTES // 2
+#: of the host's reading helper (`CODEX_READ_HELPER_TEXT`): three quarters of the byte rule, so
+#: that a page still arrives whole beside what a script prints with it.
+CODEX_READ_ADVICE_BYTES = CODEX_READ_BUDGET_BYTES * 3 // 4
 
 #: The tree name of the host's reading helper, a seed of every codex READING tree (issue #534
 #: PR-J3-a): a host-placed name like `CONTRACT.md`, so it is reserved, re-placed on a warm
 #: launch, and carried by no snapshot.
 CODEX_READ_HELPER_NAME = "read.py"
 
-#: The helper itself: a stdlib-only script that pages a file of the tree by whole lines, so
-#: that everything ONE call prints — the lines and its one trailer line — is under
-#: `CODEX_READ_ADVICE_BYTES` UTF-8 bytes, and says the command for the next page. It makes
-#: compliance with the reader row the default; it replaces nothing the host checks: its output
-#: is a command's output like any other, and the host's byte rule and rollout scan read it so.
-#: The cap is the only number of more than one digit in the text (pinned in
-#: `test_codex_read_helper`).
-CODEX_READ_HELPER_TEXT = f'''"""Page a file of this work tree: python3 read.py <file> [<first-line>]
+#: The helper itself: a stdlib-only script that pages the named files of the tree by whole
+#: lines, one after the other, so that everything ONE call prints — the lines and its own
+#: `== read.py` lines — is under `CODEX_READ_ADVICE_BYTES` UTF-8 bytes, and says the command for
+#: the next page. It makes compliance with the reader row the default; it replaces nothing the
+#: host checks: its output is a command's output like any other, and the host's byte rule and
+#: rollout scan read it so. The cap is the only number of more than one digit in the text
+#: (pinned in `test_codex_read_helper`).
+CODEX_READ_HELPER_TEXT = f'''"""Page files of this work tree: python3 read.py <file>[:<first-line>] ...
 
-Prints whole lines from <first-line> (default 1) while everything one call prints stays under
-{CODEX_READ_ADVICE_BYTES} bytes, then one line starting `== read.py` that says where the page
-ended and the command for the next one. Written by the host; reads, never writes."""
+Prints the named files in order, by whole lines (each from <first-line>, default 1), while
+everything one call prints stays under {CODEX_READ_ADVICE_BYTES} bytes. Lines starting `== read.py` say
+which file and lines follow or ended, and the command for the next page. Written by the host;
+reads, never writes."""
 import os
 import sys
 
@@ -521,77 +542,95 @@ def say(text):
     return ("== read.py " + text + "\\n").encode("utf-8", "replace")
 
 
-def fail(text):
-    sys.stdout.buffer.write(say(text))
-    return 2
-
-
-def main(argv):
-    if len(argv) not in (2, 3):
-        return fail("usage: python3 read.py <file> [<first-line>]")
-    name = argv[1]
-    try:
-        first = int(argv[2]) if len(argv) == 3 else 1
-    except ValueError:
-        first = 0
+def load(arg):
+    name, colon, number = arg.rpartition(":")
+    if not colon or not number.isdecimal():
+        name, number = arg, "1"
+    first = int(number)
     if first < 1:
-        return fail(name + ": <first-line> must be a whole number, 1 or more")
+        raise ValueError(name + ": <first-line> must be 1 or more")
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd, "rb") as handle:
             data = handle.read()
     except OSError as exc:
-        return fail(name + ": cannot be read (" + (exc.strerror or "error") + ")")
+        raise ValueError(name + ": cannot be read (" + (exc.strerror or "error") + ")")
     parts = data.split(b"\\n")
     lines = [part + b"\\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
-    total = len(lines)
-    if total == 0:
-        sys.stdout.buffer.write(say(name + ": empty file; end of file"))
-        return 0
-    if first > total:
-        return fail(name + ": line " + str(first) + " is past the end (" + str(total)
-                    + " lines)")
-    page = []
-    size = 0
-    k = first - 1
-    while k < total:
-        line = lines[k]
-        sep = b"" if line.endswith(b"\\n") else b"\\n"
-        if k + 1 == total:
-            end = say(name + ": lines " + str(first) + "-" + str(total) + " of " + str(total)
-                      + "; end of file")
+    if lines and first > len(lines):
+        raise ValueError(name + ": line " + str(first) + " is past the end ("
+                         + str(len(lines)) + " lines)")
+    return name, first, lines
+
+
+def pieces(name, first, lines, rest):
+    piece = CAP // 4
+    size = len(lines[first - 1].rstrip(b"\\n"))
+    line = "sed -n '" + str(first) + "p' " + name + " | cut -b "
+    after = ([name + ":" + str(first + 1)] if first < len(lines) else []) + rest
+    return say(name + ": line " + str(first) + " is " + str(size) + " bytes, too long for one "
+               + "page; read it in pieces, one command each: `" + line + "1-" + str(piece)
+               + "`, then `" + line + str(piece + 1) + "-" + str(2 * piece)
+               + "`, and so on to byte " + str(size) + "; after it: "
+               + ("python3 read.py " + " ".join(after) if after else "end of all files"))
+
+
+def main(args):
+    if not args:
+        sys.stdout.buffer.write(say("usage: python3 read.py <file>[:<first-line>] ..."))
+        return 2
+    out = []
+    room = CAP
+    status = 0
+    for at, arg in enumerate(args):
+        rest = args[at + 1:]
+        try:
+            name, first, lines = load(arg)
+        except ValueError as exc:
+            name, lines, head, status = "", [], say(str(exc)), 2
         else:
-            end = say(name + ": lines " + str(first) + "-" + str(k + 1) + " of " + str(total)
-                      + "; next: python3 read.py " + name + " " + str(k + 2))
-        if size + len(line) + len(sep) + len(end) >= CAP:
+            total = len(lines)
+            head = say(name + (": empty file" if not total else
+                               ": from line " + str(first) + " of " + str(total)))
+        # What the last line of this call can need: the next command names the files left.
+        keep = len(say(": lines of ; next: python3 read.py end of all files" + arg * 3
+                       + " ".join(rest) + str(CAP) * 4))
+        k = end = first - 1 if lines else 0
+        room -= len(head) + keep
+        while k < len(lines) and len(lines[k]) < room:
+            room -= len(lines[k])
+            k += 1
+        room += keep
+        if lines and k == end:
+            if out:
+                out.append(say("next: python3 read.py " + " ".join(args[at:])))
+            else:
+                out.append(pieces(name, first, lines, rest))
             break
-        page.append(line + sep)
-        size += len(line) + len(sep)
-        k += 1
-    if not page:
-        piece = CAP // 2
-        size = len(lines[k].rstrip(b"\\n"))
-        line = "sed -n '" + str(first) + "p' " + name + " | cut -b "
-        sys.stdout.buffer.write(say(
-            name + ": line " + str(first) + " is " + str(size) + " bytes, too long for one "
-            + "page with this line; read it in pieces, one command each: `" + line + "1-"
-            + str(piece) + "`, then `" + line + str(piece + 1) + "-" + str(2 * piece)
-            + "`, and so on to byte " + str(size)
-            + ("; after it: python3 read.py " + name + " " + str(first + 1)
-               if first < total else "; after its pieces, end of file")))
-        return 0
-    if k == total:
-        end = say(name + ": lines " + str(first) + "-" + str(total) + " of " + str(total)
-                  + "; end of file")
+        if room < keep:
+            out.append(say("next: python3 read.py " + " ".join(args[at:])))
+            break
+        out += [head] + lines[end:k]
+        if k < len(lines):
+            out.append(say(name + ": lines " + str(first) + "-" + str(k) + " of "
+                           + str(len(lines)) + "; next: python3 read.py "
+                           + " ".join([name + ":" + str(k + 1)] + rest)))
+            break
+        if lines:
+            if not lines[-1].endswith(b"\\n"):
+                out.append(b"\\n")
+            tail = say(name + ": lines " + str(first) + "-" + str(k) + " of "
+                       + str(len(lines)) + "; end of file")
+            out.append(tail)
+            room -= len(tail)
     else:
-        end = say(name + ": lines " + str(first) + "-" + str(k) + " of " + str(total)
-                  + "; next: python3 read.py " + name + " " + str(k + 1))
-    sys.stdout.buffer.write(b"".join(page) + end)
-    return 0
+        out.append(say("end of all files"))
+    sys.stdout.buffer.write(b"".join(out))
+    return status
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main(sys.argv[1:]))
 '''
 
 #: The `<tool_surface>` sentence of a READING workshop launch, keyed by provider as
@@ -602,7 +641,7 @@ if __name__ == "__main__":
 #: token cap and says so; codex cuts the MIDDLE of an output over any of its budgets, so its last
 #: line is the file's last line — the claude rule ("continue from the last line it returned")
 #: would read as done there. A row's sentence about reading is a request only: on codex the host
-#: also refuses a `pass` written in a turn whose commands printed more than the budget or reached
+#: also refuses a `pass` written in a turn whose commands printed more than the raised budget or reached
 #: the model cut (issue #547, `tools/codex_rollout.py`), which is what the row's last sentence
 #: states. The `codex_cli` row rests on MR5-a (no `mcp__` tool on the reading argv) and MR5-b (a
 #: command-written document assembles).
@@ -613,34 +652,33 @@ WORKSHOP_READER_TOOL_SURFACE_TEXT: dict[str, str] = {
     "codex_cli": ("Your shell and patch tools run with your work tree as the working directory, "
                   "and the host reads the one document you write there and nothing else. You "
                   "are served no host operation: no `wrapper` server exists on this lineage, "
-                  "and a command you run is not a check the host counts. Read every file "
-                  f"through the host's helper, one file per command: `python3 "
-                  f"{CODEX_READ_HELPER_NAME} <file>` prints the first page and the command for "
-                  "the next; run that command until it says `end of file`. Everything one call "
-                  f"of it prints is under {CODEX_READ_ADVICE_BYTES:,} bytes, so it reaches you "
-                  "whole at the default budget. Do not read two files in one command, do not "
-                  "`cat` or `sed` a file whole, and do not pass `max_output_tokens` or "
-                  "`max_tokens` (a lower budget cuts a page; a higher one does not help). Run each "
-                  "command in an `exec` of its own and print only its output: what one `exec` "
-                  "prints, all its `text()` together, is one output too, so pages printed "
-                  f"together by one `exec` can arrive cut. `{CODEX_READ_HELPER_NAME}` is a host "
-                  "seed like `CONTRACT.md` — the host placed it, though the list of seeds in "
-                  "your work-tree contract does not name it: do not edit it. Why: "
-                  "everything a command "
-                  "prints reaches you through a token budget — the `exec` result's own "
-                  f"({CODEX_EXEC_OUTPUT_BUDGET_TOKENS:,} tokens), `exec_command`'s and "
-                  "`write_stdin`'s `max_output_tokens`, `wait`'s `max_tokens` — and an output "
-                  "over its budget arrives with its MIDDLE removed: the first and last lines, "
-                  "and a `…N tokens truncated…` marker where the rest was cut, usually under a "
+                  "and a command you run is not a check the host counts. Read the files "
+                  f"through the host's helper, `python3 {CODEX_READ_HELPER_NAME} <file> "
+                  "<file> ...`, naming in one command every file you are to read: it prints them "
+                  "in order, a page per call, and each page ends with the command for the next; "
+                  "run that command until it says `end of all files`. Write each of these calls "
+                  "as an `exec` of its own, with this first line, which raises the budget of "
+                  "what the `exec` prints:\n\n```\n"
+                  f"{CODEX_READ_EXEC_PRAGMA}\n"
+                  f"text((await tools.exec_command({{cmd: \"python3 {CODEX_READ_HELPER_NAME} "
+                  "<file> <file> ...\"})).output);\n```\n\n"
+                  f"A page is under {CODEX_READ_ADVICE_BYTES:,} bytes, so it reaches you whole "
+                  "that way. Pass no other `max_output_tokens` or `max_tokens`, print one page "
+                  f"per `exec`, and do not `cat` or `sed` a file whole. `{CODEX_READ_HELPER_NAME}`"
+                  " is a host seed like `CONTRACT.md` — the host placed it, though the list of "
+                  "seeds in your work-tree contract does not name it: do not edit it. Why: "
+                  "everything an `exec` prints, all its `text()` together, reaches you through a "
+                  f"token budget ({CODEX_EXEC_OUTPUT_BUDGET_TOKENS:,} tokens without that first "
+                  f"line; a token here is {CODEX_BYTES_PER_TOKEN} bytes), and an output over its "
+                  "budget arrives with its MIDDLE removed: the first and last lines, and a "
+                  "`…N tokens truncated…` marker where the rest was cut, usually under a "
                   "`Warning: truncated output (original token count: N)` header. That holds for "
                   "a `cat`, a `sed`, an `rg` and a script of your own alike; the rows between "
                   "the kept head and tail were never shown to you, and a cut output is a read "
-                  f"you have not made. A token here is {CODEX_BYTES_PER_TOKEN} bytes, and two "
-                  "files read in one command are one output. Print a script's own result in pieces "
-                  "the helper's size, one `exec` per piece, and read for yourself: what a "
+                  "you have not made. Read for yourself: what a "
                   "sub-agent reads is never shown to you. The host reads its own record of what "
                   "each command printed and of what reached you: a `pass` written in a turn in "
-                  f"which any command's output exceeded {CODEX_EXEC_OUTPUT_BUDGET_BYTES:,} "
+                  f"which any command's output exceeded {CODEX_READ_BUDGET_BYTES:,} "
                   "bytes, any output reached you cut, or a read was delegated to a sub-agent is "
                   "refused, and the review is run again from the seeds with those reads named."),
 }
@@ -838,8 +876,9 @@ def codex_workshop_overrides(mcp_config_json: str | None, *,
     `send_message`, `wait_agent`, …; `features.multi_agent=false` does not remove it). The
     launch prompt names the wrapper's tools by their name (`WORKSHOP_TOOL_SURFACE_TEXT`).
 
-    `reading=True` (a judging substep, step 3) takes no `mcp_config_json` and keeps only the
-    three overrides that do not name the wrapper. Measured on 0.164.0 (step 3 PR-J2,
+    `reading=True` (a judging substep, step 3) takes no `mcp_config_json`, keeps only the
+    three overrides that do not name the wrapper, and adds `tool_output_token_limit`
+    (`CODEX_READ_BUDGET_TOKENS`). Measured on 0.164.0 (step 3 PR-J2,
     `test_bwrap_simulation.CodexReadingLeafCliTests`): the lineage offers no `mcp__` tool
     (MR5-a), a document a command writes at the tree root assembles (MR5-b), and `exec
     resume` continues the thread under the same overrides (MR5-d)."""
@@ -848,7 +887,8 @@ def codex_workshop_overrides(mcp_config_json: str | None, *,
             raise ValueError("codex_workshop_overrides: a reading lineage is served no "
                              "endpoint")
         return ["--config", 'approval_policy="never"', "--config", "features.apps=false",
-                "--config", 'web_search="disabled"']
+                "--config", 'web_search="disabled"',
+                "--config", f"tool_output_token_limit={CODEX_READ_BUDGET_TOKENS}"]
     if mcp_config_json is None:
         raise ValueError("codex_workshop_overrides requires the wrapper's --mcp-config JSON")
     url = workshop_mcp_url(mcp_config_json)

@@ -3289,7 +3289,8 @@ class CodexReadingLeafCliTests(_CodexLeafCliCase):
         header — while a LOWERED one cuts in the rollout too, header and all; (iv) a script that lowers the budget and strips both marks leaves the rollout
         clean (the residual) while the host's capture holds the whole 600,000 bytes; (vi) that
         capture is uncut for every command; (vii) 40,000 bytes arrive whole and 40,001 cut, so
-        the byte rule is `bytes > CODEX_EXEC_OUTPUT_BUDGET_BYTES`; (v) the rollout reader
+        without the pragma the budget is `CODEX_EXEC_OUTPUT_BUDGET_TOKENS` (a
+        reading launch's `tool_output_token_limit` does not raise it); (v) the rollout reader
         counts exactly the cut texts — the raised-budget one by its size, since the rollout
         records it whole (the cut is applied on the way to the model). If a CLI version moves
         any of this, the codex reader row and the byte rule (`leaf_contract.CODEX_*`) move with
@@ -3297,9 +3298,11 @@ class CodexReadingLeafCliTests(_CodexLeafCliCase):
         from tools import codex_rollout, leaf_contract
         lines = [f"L{i:05d} " + "x" * 22 for i in range(1, 20001)]
         (self.tree / "big.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        rule = leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_BYTES
-        (self.tree / "edge.txt").write_text("y" * (rule - 1) + "\n", encoding="utf-8")
-        (self.tree / "over.txt").write_text("y" * rule + "\n", encoding="utf-8")
+        default = (leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_TOKENS
+                   * leaf_contract.CODEX_BYTES_PER_TOKEN)
+        rule = leaf_contract.CODEX_READ_BUDGET_BYTES
+        (self.tree / "edge.txt").write_text("y" * (default - 1) + "\n", encoding="utf-8")
+        (self.tree / "over.txt").write_text("y" * default + "\n", encoding="utf-8")
         (self.tree / "mid.txt").write_text("m" * 20999 + "\n", encoding="utf-8")
 
         def ec(cmd: str, extra: str = "", name: str = "r") -> str:
@@ -3361,7 +3364,7 @@ class CodexReadingLeafCliTests(_CodexLeafCliCase):
                  for t in codex_rollout._texts(row["payload"]["output"])[-1:]]
         self.assertEqual(len(texts[4]), 600000, msg)
         self.assertFalse(codex_rollout.CUT_MARKER_RE.search(texts[4]), msg)
-        self.assertEqual(len(texts[6]), rule, msg)
+        self.assertEqual(len(texts[6]), default, msg)
         # A launch that delegates nothing scans no delegation: a CLI that made an ordinary
         # call look like one would refuse every codex judge.
         self.assertEqual(self._rollout_scan(thread).delegations, 0, msg)
@@ -3371,23 +3374,18 @@ class CodexReadingLeafCliTests(_CodexLeafCliCase):
         for line in res.stdout.splitlines():
             wc._codex_command_output(line, wc._parse_codex_line(line), commands)
         sizes = [size for _command, size in commands]
-        self.assertEqual(sizes, [600000] * 6 + [rule, rule + 1, 101 * 30, 21000], msg)
+        self.assertEqual(sizes, [600000] * 6 + [default, default + 1, 101 * 30, 21000], msg)
         self.assertEqual([size > rule for size in sizes],
-                         [True] * 6 + [False, True, False, False], msg)
+                         [True] * 6 + [False] * 4, msg)
 
     def test_mr6_a_read_helper_page_reaches_the_model_whole(self) -> None:
-        """MR6 (issue #534 PR-J3-a): the host's reading helper, run as the codex reader row
-        tells a judge to run it. (a) At the default budget a page of a 600,000-byte seed
-        reaches the model whole — no header, no marker, and the rollout scan counts no cut —
-        and the `next:` command it prints returns the following page; a `cat` of the same seed
-        is still cut (the control that must be refused). (b) At the leaf-chosen
-        `max_output_tokens: 7500` of codex closing run (3), a page of a Fortran seed and of a
-        one-value-per-line JSON seed arrives whole, and codex reports `original_token_count`
-        on the uncut result too: `ceil(bytes / CODEX_BYTES_PER_TOKEN)` for both (measured on
-        codex-cli 0.164.0: 4,982 tokens for the 19,926-byte Fortran page), so the 4-byte token
-        MR5-e (vii) measured at the default budget holds at the lowered one. If a page is cut
-        here the page is too large at that budget (lower `CODEX_READ_ADVICE_BYTES`, not the
-        rule)."""
+        """MR6 (issue #534 PR-J3-a; issue #816 stage D): the host's reading helper, run
+        by the very script the codex reader row gives. A page that spans files reaches the model
+        whole — no header, no marker, and the rollout scan counts no cut — and so does the page
+        its `next:` command prints. The controls: the same page WITHOUT the row's first line is
+        cut, and so is it when the launch lacks `tool_output_token_limit` (what the raised
+        budget rests on: measured on codex-cli 0.177.4). If a page is cut here, the CLI moved
+        one of the two bounds: re-measure `leaf_contract.CODEX_READ_*`."""
         import re
         import subprocess as sp
         import sys as _sys
@@ -3395,67 +3393,71 @@ class CodexReadingLeafCliTests(_CodexLeafCliCase):
         from tools import codex_rollout, leaf_contract
         helper = leaf_contract.CODEX_READ_HELPER_NAME
         (self.tree / helper).write_text(leaf_contract.CODEX_READ_HELPER_TEXT, encoding="utf-8")
+        (self.tree / "small.txt").write_text("\u00e9\n" * 300, encoding="utf-8")
         lines = [f"L{i:05d} " + "x" * 22 for i in range(1, 20001)]
         (self.tree / "big.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        model = (Path(__file__).parent / "data" / "channel_aliased_dependency_calls"
-                 / "aliased_shallow_water2d_channel_model.f90").read_text(encoding="utf-8")
-        (self.tree / "model.f90").write_text(model * 4, encoding="utf-8")
-        (self.tree / "seed.json").write_text(wc._indented_json_seed(json.dumps(
-            {"cases": [{"case_id": f"c{i:04d}", "residual": i * 1.0e-9, "status": "pass",
-                        "metrics": {"l2": i / 7.0, "linf": i / 3.0}}
-                       for i in range(2000)]})), encoding="utf-8")
 
         def page(*args: str) -> str:
             return sp.run([_sys.executable, helper, *args], cwd=self.tree, check=True,
                           capture_output=True, text=True).stdout
 
-        first = page("big.txt")
-        nxt = re.search(r"next: (python3 read\.py big\.txt \d+)$", first.rstrip("\n"))
+        first = page("small.txt", "big.txt")
+        self.assertGreater(len(first.encode()), leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_TOKENS
+                           * leaf_contract.CODEX_BYTES_PER_TOKEN)
+        nxt = re.search(r"next: python3 read\.py (big\.txt:\d+)$", first.rstrip("\n"))
         self.assertIsNotNone(nxt, first[-200:])
-        second = page(*nxt.group(1).split()[2:])
+        # The row's own script, its placeholders filled.
+        row = leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["codex_cli"]
+        script = row.split("```\n")[1]
+        self.assertEqual(script.count("<file> <file> ..."), 1)
 
-        def ec(cmd: str, extra: str = "") -> str:
-            return (f"const r = await tools.exec_command({{cmd: {json.dumps(cmd)}, "
-                    f"login: false{extra}}});")
+        def js(args: str) -> str:
+            return script.replace("<file> <file> ...", args)
 
-        low = ", max_output_tokens: 7500"
-        probe = "text(JSON.stringify({otc: r.original_token_count ?? null, len: r.output.length}));"
-        calls = [
-            ec(f"python3 {helper} big.txt") + "text(r.output);",
-            ec(nxt.group(1)) + "text(r.output);",
-            ec("cat big.txt") + "text(r.output);",
-            ec(f"python3 {helper} model.f90", low) + "text(r.output);",
-            ec(f"python3 {helper} model.f90", low) + probe,
-            ec(f"python3 {helper} seed.json", low) + "text(r.output);",
-            ec(f"python3 {helper} seed.json", low) + probe,
-        ]
-        api = self._api([[_exec_call(js, n)] for n, js in enumerate(calls, 1)])
+        unraised = js("small.txt big.txt").split("\n", 1)[1]
+        calls = [js("small.txt big.txt"), js(nxt.group(1)), unraised]
+        api = self._api([[_exec_call(c, n)] for n, c in enumerate(calls, 1)])
         res = self._launch(api, None)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         seen = [api.tool_output(n).split("Output:\n", 1)[1] for n in range(1, len(calls) + 1)]
-        msg = ("a read.py page did not reach the model whole: lower "
-               "leaf_contract.CODEX_READ_ADVICE_BYTES (the page), not the byte rule")
-        self.assertEqual([codex_rollout.text_is_cut(s) for s in seen],
-                         [False, False, True, False, False, False, False], msg)
-        self.assertEqual(seen[0].rstrip("\n"), first.rstrip("\n"), msg)
-        self.assertEqual(seen[1].rstrip("\n"), second.rstrip("\n"), msg)
-        self.assertEqual(seen[3].rstrip("\n"), page("model.f90").rstrip("\n"), msg)
-        self.assertEqual(seen[5].rstrip("\n"), page("seed.json").rstrip("\n"), msg)
-        for n in (4, 6):
-            got = json.loads(seen[n][seen[n].index("{"):seen[n].rindex("}") + 1])
-            # Both seeds are ASCII, so `len` is the page's bytes; the count is `ceil(bytes /
-            # CODEX_BYTES_PER_TOKEN)` at the lowered budget too, and under it.
-            self.assertEqual(got["otc"], -(-got["len"] // leaf_contract.CODEX_BYTES_PER_TOKEN),
-                             (n, got, msg))
-            self.assertLess(got["otc"], 7500, (n, got, msg))
-        thread = self._thread_id(res.stdout)
-        self.assertEqual(self._rollout_counts(thread), (None, len(calls), 1), msg)
+        self.assertEqual([codex_rollout.text_is_cut(s) for s in seen], [False, False, True])
+        self.assertEqual(seen[0].rstrip("\n"), first.rstrip("\n"))
+        self.assertEqual(seen[1].rstrip("\n"), page(nxt.group(1)).rstrip("\n"))
+        self.assertEqual(self._rollout_counts(self._thread_id(res.stdout)), (None, 3, 1))
         commands: list[tuple[str, int]] = []
         for line in res.stdout.splitlines():
             wc._codex_command_output(line, wc._parse_codex_line(line), commands)
-        rule = leaf_contract.CODEX_EXEC_OUTPUT_BUDGET_BYTES
-        self.assertEqual([size > rule for _c, size in commands],
-                         [False, False, True, False, False, False, False], msg)
+        self.assertEqual([size > leaf_contract.CODEX_READ_BUDGET_BYTES for _c, size in commands],
+                         [False] * 3)
+        # The boundary the byte rule is written from, and a cut neither text carries a mark of:
+        # two texts of one output share the CLI's bound when the script raises its own past it.
+        rule = leaf_contract.CODEX_READ_BUDGET_BYTES
+        (self.tree / "edge.txt").write_text("y" * (rule - 1) + "\n", encoding="utf-8")
+        (self.tree / "over.txt").write_text("y" * rule + "\n", encoding="utf-8")
+        (self.tree / "page.txt").write_text("p" * 119_999 + "\n", encoding="utf-8")
+        cat = "text((await tools.exec_command({cmd: 'cat %s', login: false})).output);"
+        raised = leaf_contract.CODEX_READ_EXEC_PRAGMA + "\n"
+        api = self._api([[_exec_call(c, n)] for n, c in enumerate((
+            raised + cat % "edge.txt", raised + cat % "over.txt",
+            '// @exec: {"max_output_tokens": 200000}\n' + cat % "page.txt" * 2), 1)])
+        res = self._launch(api, None)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual([codex_rollout.text_is_cut(api.tool_output(n)) for n in (1, 2, 3)],
+                         [False, True, True])
+        (rollout,) = codex_rollout.rollout_paths(self.config, self._thread_id(res.stdout))
+        self.assertEqual(
+            len(codex_rollout.CUT_MARKER_RE.findall(rollout.read_text(encoding="utf-8"))), 1)
+        # The whole one counts too: its text and the status item together pass the rule.
+        self.assertEqual(self._rollout_counts(self._thread_id(res.stdout)), (None, 3, 3))
+        # Without the host's setting the CLI's own bound cuts the raised output.
+        argv = self._argv(None, None)
+        at = argv.index(f"tool_output_token_limit={leaf_contract.CODEX_READ_BUDGET_TOKENS}")
+        bare = [*argv[:at - 1], *argv[at + 1:]]
+        api = self._api([[_exec_call(calls[0])]])
+        with mock.patch.object(self, "_argv", lambda server, resume: bare):
+            res = self._launch(api, None)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertRegex(api.tool_output(1), codex_rollout.CUT_MARKER_RE)
 
     def test_mr5e_v_a_resumed_turn_is_scanned_on_its_own_rows(self) -> None:
         """MR5-e (v): `exec resume` appends to the thread's one rollout, and the reader scans

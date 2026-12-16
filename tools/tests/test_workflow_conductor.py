@@ -9514,11 +9514,11 @@ class DiagnosticianTest(unittest.TestCase):
         #547): the judges' cut-read check runs on the diagnostician too, and a cut read — an
         output over the budget, a cut marker in the rollout — or a rollout the host cannot read
         discards the directive, since a diagnosis is never run again."""
-        from tools.leaf_contract import CODEX_EXEC_OUTPUT_BUDGET_BYTES
+        from tools.leaf_contract import CODEX_READ_BUDGET_BYTES
         directive = '{"action":"retry","target_phase":"generate","reason":"x"}'
         cases = {
             "an output over the budget": {"codex_commands": [
-                ("/usr/bin/zsh -c 'cat diagnosis.json'", CODEX_EXEC_OUTPUT_BUDGET_BYTES + 1)]},
+                ("/usr/bin/zsh -c 'cat diagnosis.json'", CODEX_READ_BUDGET_BYTES + 1)]},
             "a cut marker": {"codex_reads": ("head\n…1200 tokens truncated…\ntail\n",)},
             "no capture": {},
             "clean": {},
