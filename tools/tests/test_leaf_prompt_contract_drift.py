@@ -1359,7 +1359,7 @@ PINNED: dict[str, str] = {
     "leaf-132": "6071473f9ddd1182356a62560e2ceb190d11b6d6d4361b7ca8d4c5a72f5d4a4d",
     # leaf-133 (issue #816, stage D): the closed list of a guard's degenerate values, the test
     # reviewer's input-side findings, the source reviewer's contract summary.
-    "leaf-133": "cc661f2ed26bab64bef502a0e25a14fef73a5b0733b6a23a3c78d1f77f12e793",
+    "leaf-133": "dc18ce78dfce3325ad7ab558fcd5e681ff6097546c56cc89a313c03dad3beaa4",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1405,7 +1405,7 @@ PINNED_READER: dict[str, str] = {
     "compile-verify-10": "9a9f2cd6629bed59d89a4c4517822b3b9879619d372c8e94bc8fc807b1222383",
     # compile-verify-11 (issue #816, stage D): a degenerate value outside the closed list is no
     # finding; an input-side finding does not end the review of the documents.
-    "compile-verify-11": "d0ec9accb8d7ef28b19c700a3990189d65a7c8685c764eeed29c6e2b3886d996",
+    "compile-verify-11": "ade829e91f769ea0fa59c1f3a21106db60c747096a36f71b5dd6c196ad932dfa",
     "generate-verify-1": "48190ff8b540fcc765fad7447a4f546ac653261910c151a0380e2c1740a83280",
     "generate-verify-2": "ac0a5c8a0e62b17c393ccd5ee5021610943de917ea60d1499ecd940f10a9ef8f",
     "generate-verify-3": "7ae4f9a1a905697bab1a7f24b4537f1b7327efb5f5277beef721965c35dfba19",
@@ -1541,7 +1541,7 @@ PINNED_READER: dict[str, str] = {
     "generate-verify-19@9856f7af": "361d7976ed1b3cb872e29da52dc3bdb00c1b8827333e79901585ede163f95363",
     "generate-verify-19": "d920e99f430bd5de625201704380e8568cc587f1f1f78dee6525376c4ae028dc",
     # generate-verify-20 (issue #816, stage D): the reviewer is seeded a summary of the contract.
-    "generate-verify-20": "efdaa2601b93b9a3d7c0ee825da062ef60242964ae69ead7389366b377238468",
+    "generate-verify-20": "58b0471e99d67efeb4997b76a8093878bf00f298479b7ccdc4648cff552f119a",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.

@@ -9006,28 +9006,31 @@ class Conductor:
     @staticmethod
     def _test_contract_summary(contract: dict[str, Any]) -> dict[str, Any]:
         """The contract as the model source reviewer is shown it (issue #816 stage D, decision
-        R2): `contract` without the two parts that make up most of its bytes and that `tests.md`
-        states, `io_contract.predicates` and the cases' `initial_state`. What a test of the
-        reviewer's own needs of them stays: whole, the predicates and the cases of the tests of
+        R2): `contract` without the two parts that make up most of its bytes,
+        `io_contract.predicates` and the cases' `initial_state`. What a test of the reviewer's
+        own needs of them stays: whole, the predicates and the cases of the tests of
         `origin: review`, which a later review carries unchanged (`_review_test_in`); the
-        predicates of the `pass` test with the fewest, which show the zero-step closure, whose
-        text no other seed of the reviewer states; and the `initial_state` of the first case of
-        each set of `drive.step` entries, which names the states a new case of those
-        operations initializes."""
+        predicates of the `pass` test with the fewest, which show the closure as this contract
+        writes it; and the `initial_state` of one case of each set of `drive.step` entries,
+        which names the states a new case of those operations initializes (a case a `pass` test
+        targets where there is one: a refusal case's states are often degenerate)."""
         io, case = contract["io_contract"], contract["case"]
         tests, predicates = io["tests"], io["predicates"]
         review = [t for t in tests if t.get("origin") == "review"]
         shown_tests = {t["test_id"] for t in review}
         examples = [t["test_id"] for t in tests
                     if t["expected_outcome"] == "pass" and t["test_id"] not in shown_tests]
-        if examples:
-            shown_tests.add(min(examples, key=lambda test_id: sum(
-                p["test_id"] == test_id for p in predicates)))
+        shown_tests.add(min(examples, default=None, key=lambda test_id: sum(
+            p["test_id"] == test_id for p in predicates)))
         shown_cases = {case_id for t in review for case_id in t["target_cases"]}
         step = (contract.get("drive") or {}).get("step")
         entries = step if isinstance(step, list) else []
+        passing = {case_id for t in tests if t["expected_outcome"] == "pass"
+                   for case_id in t["target_cases"]}
         seen: set[tuple[int, ...]] = set()
-        for entry in case["test_case_set"]:
+        # A continuation case has no `initial_state` to show.
+        for entry in sorted((c for c in case["test_case_set"] if "initial_state" in c),
+                            key=lambda c: c["case_id"] not in passing):
             runs = tuple(n for n, e in enumerate(entries) if entry["case_id"] in e["cases"])
             if runs not in seen:
                 seen.add(runs)

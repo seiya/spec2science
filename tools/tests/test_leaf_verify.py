@@ -192,7 +192,7 @@ class PureVerifyContextTests(unittest.TestCase):
         """Issue #816 stage D (decision R2): the model reviewer's contract holds every test,
         every case and its inputs, and of the predicates and initial states only what a test of
         its own needs: those of a `review` test whole, one example `pass` test (the one with the
-        fewest predicates), and the first case of each set of operations."""
+        fewest predicates), and one case of each set of operations, a `pass` test's first."""
         def predicates(test_id: str, count: int) -> list[dict]:
             return [{"test_id": test_id, "n": n} for n in range(count)]
 
@@ -203,37 +203,48 @@ class PureVerifyContextTests(unittest.TestCase):
             {"test_id": "long", "expected_outcome": "pass", "target_cases": ["a1", "a2"]},
             {"test_id": "refused", "expected_outcome": "xfail", "target_cases": ["b1"]},
             {"test_id": "short", "expected_outcome": "pass", "target_cases": ["a2"]},
-            {"test_id": "review_x", "origin": "review", "expected_outcome": "xfail",
+            {"test_id": "review_x", "origin": "review", "expected_outcome": "pass",
              "target_cases": ["b3"]},
         ]
         io = {"raw_requirements": {"required_evidence": []}, "tests": tests,
               "guard_coverage": ["n < 2"],
               "predicates": [*predicates("long", 3), *predicates("refused", 1),
-                             *predicates("short", 2), *predicates("review_x", 4)]}
+                             *predicates("short", 2), *predicates("review_x", 1)]}
+        # `a0` continues `a1`; `ax` is a refusal case.
+        restart = {"case_id": "a0", "inputs": {"n": "a0"}, "derived": {"d": 1},
+                   "restart": {"from_case": "a1"}}
         contract = {"meta": {"ir_id": "i"},
-                    "case": {"test_case_set": [case(c) for c in ("a1", "a2", "b1", "b2", "b3")],
-                             "sweeps": []},
-                    "drive": {"step": [{"operation": "s", "cases": ["a1", "a2"]},
+                    "case": {"test_case_set": [restart, *(case(c) for c in (
+                        "ax", "a1", "a2", "b1", "b2", "b3"))], "sweeps": []},
+                    "drive": {"step": [{"operation": "s", "cases": ["a0", "ax", "a1", "a2"]},
                                        {"operation": "t", "cases": ["b1", "b2", "b3"]}]},
                     "io_contract": io}
         before = json.dumps(contract)
         summary = wc.Conductor._test_contract_summary(contract)
         self.assertEqual(json.dumps(contract), before)
         self.assertEqual(summary["io_contract"]["predicates"],
-                         [*predicates("short", 2), *predicates("review_x", 4)])
+                         [*predicates("short", 2), *predicates("review_x", 1)])
         shown = summary["case"]["test_case_set"]
         self.assertEqual([c["case_id"] for c in shown if "initial_state" in c],
-                         ["a1", "b1", "b3"])
+                         ["a1", "b3"])
         # The cut fields are the only difference.
-        self.assertEqual([{**c, "initial_state": {"h": c["case_id"]}} for c in shown],
-                         contract["case"]["test_case_set"])
+        self.assertEqual(shown[0], restart)
+        self.assertEqual([{**c, "initial_state": {"h": c["case_id"]}} for c in shown[1:]],
+                         contract["case"]["test_case_set"][1:])
         self.assertEqual({**summary["io_contract"], "predicates": io["predicates"]}, io)
         self.assertEqual({k: v for k, v in summary.items() if k not in ("case", "io_contract")},
                          {k: v for k, v in contract.items() if k not in ("case", "io_contract")})
-        # One `step` entry every case runs: the first case shows its states.
+        # One `step` entry every case runs: one case shows its states.
         one = {**contract, "drive": {"step": {"operation": "s"}}}
         self.assertEqual([c["case_id"] for c in wc.Conductor._test_contract_summary(one)[
             "case"]["test_case_set"] if "initial_state" in c], ["a1", "b3"])
+        # A refusal case stands in, whole, where no `pass` test runs the operations; a contract of
+        # refusals alone has no example.
+        refusals = {**contract, "io_contract": {**io, "tests": [tests[1]]}}
+        summary = wc.Conductor._test_contract_summary(refusals)
+        self.assertEqual(summary["io_contract"]["predicates"], [])
+        self.assertEqual([c["case_id"] for c in summary["case"]["test_case_set"]
+                          if "initial_state" in c], ["ax", "b1"])
 
     def test_the_reviewer_is_shown_the_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
