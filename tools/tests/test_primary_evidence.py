@@ -690,6 +690,11 @@ class EvaluationTest(unittest.TestCase):
                           state_rank=4, captured_shapes=frozenset({(3, 4, 1, 1)}))
         with self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
             pe.evaluate(pe.parse_expr("sum(take(final.m, 0, 0) * derived.g)"), benv)
+        # with no `take` in the expression nothing is marked: a capture coarsened to one cell
+        oenv = pe.CaseEnv(case_id="c", initial=None, final={"h": np.ones((4, 4))}, inputs={},
+                          coordinates={}, state_rank=2, captured_shapes=frozenset({(4, 4)}))
+        with self.assertRaisesRegex(pe.PrimaryEvidenceError, "extent-1 axis"):
+            pe.evaluate(pe.parse_expr("sum(coarsen(final.h, 4))"), oenv)
         # paired with the state first, it reduces (the #589 rule, unchanged)
         self.assertEqual(pe.evaluate(pe.parse_expr("sum(derived.vw * final.s)"), env), 60.0)
         # review round 4: an unexpanded coordinate taken at an index (or along an axis) a take
