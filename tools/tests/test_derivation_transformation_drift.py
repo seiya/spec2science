@@ -1296,7 +1296,16 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     # `carried[]`, where it stays once decided until a decision finds the test correct; a kept
     # test takes the clause of a finding it covers). The digest at a5a3ac8d:
     "compile-docs-43@a5a3ac8d": "d8d4de38b5550cb7c8c289fc3e0c0684eb466c517069e7476c2bcce83de6eb70",
-    "compile-docs-43": "c17ae6402cf0c6631769fc80c99777ed24ea56e17f24930bb6ee1d5588d17d65",
+    # compile-docs-43 re-pinned in place by issue #816 stage D-2 round 2 (P-1; the version has not
+    # left the issue-816/workflow branch): §1-1 says `carried_from` is recorded on every base
+    # the node had a certified contract before, also when nothing is carried;
+    # nothing a test role is asked for moves. The digest at 1aced2a9:
+    "compile-docs-43@1aced2a9": "c17ae6402cf0c6631769fc80c99777ed24ea56e17f24930bb6ee1d5588d17d65",
+    # compile-docs-43 re-pinned in place again (round 3, Q-2): round 2 P-2's output line (the
+    # host's `carried_tests.yaml` on every base) is reverted, so the digest is the one at
+    # dd4d1e24 again. The digest at cd4b7939:
+    "compile-docs-43@cd4b7939": "f5cfa5bd79919a37fbc5ea2cc9460d8168c79b4ccd417b2aab9ae475fa91ee32",
+    "compile-docs-43": "1a35bc09e9ad6cda13c883428a43db147fa263e109149f6c850069c1318e3336",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",
@@ -2993,7 +3002,21 @@ PINNED_EXECUTE: dict[str, str] = {
     # record does not read (an incomplete netcdf case file is not finished). Re-pinned in round
     # 3: every run record also names its orchestration (`trial_meta.json#orchestration_id`, read
     # by the C2 count alone); what a run executes, captures and judges is unchanged.
-    "execute-29": "50fed2267d10013b69d7edf2fdc2ef94cec64b90a64a5b9ac3d444ec1083d0f5",
+    # Re-pinned in place by issue #816 stage D-2: a docstring of `tools/primary_evidence.py`
+    # names `evidence_predecessors`; nothing it computes moves. The digest at 67808af2:
+    "execute-29@67808af2": "50fed2267d10013b69d7edf2fdc2ef94cec64b90a64a5b9ac3d444ec1083d0f5",
+    # execute-29 re-pinned in place again (issue #816 stage D-2 round 1, F4): the docstring of
+    # `ComparandResolution.pending` names the replaced contract; nothing computed moves. At c51422db:
+    "execute-29@c51422db": "4c5e3d09032d253aa5e9eeb3ada526e6eea927ebfe8db8eaefc26ec27dd5ab01",
+    # execute-29 re-pinned in place again (stage D-2 round 2, P-1): the docstring of
+    # `ComparandResolution.pending` says the walk passes any status and searches the
+    # contract's own version directory; nothing computed moves. At 1aced2a9:
+    "execute-29@1aced2a9": "434ac13f1596b512fcccb3865874a8ac309e73aaf5ec3101c95969ada8168869",
+    # execute-29 re-pinned in place again (stage D-2 round 3, Q-1): the docstring of
+    # `ComparandResolution.pending` says the walk stays within the current contract's spec
+    # version; nothing computed moves. At 4d508a6b:
+    "execute-29@4d508a6b": "e6d7f134445a6fba3d8255f99b85d4e6ff54b257b50b7f989bbc1fe90e6a803d",
+    "execute-29": "e4e93d4f4d2fcf6f3fdae12c721aeaf432dae2159b2e252522f175e1e6b71fb9",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3378,7 +3401,22 @@ PINNED_VERDICT: dict[str, str] = {
     # Validate.execute or verdict output depends (readiness and the run's record read it); what
     # a run produces is the same. The digest at 665191a2:
     "verdict-25@665191a2": "efd66b08e56ce28bf2e331097935b0b1b5ea990e1efd85aa23133ee2c204cd80",
-    "verdict-25": "6529354491d018e84faef821f0d00cad58c8827bd74bbb1f296dc3356458b146",
+    # verdict-25 re-pinned in place by issue #816 stage D-2: a docstring of
+    # `tools/primary_evidence.py` names `evidence_predecessors`; nothing it computes moves. The
+    # digest at 67808af2:
+    "verdict-25@67808af2": "6529354491d018e84faef821f0d00cad58c8827bd74bbb1f296dc3356458b146",
+    # verdict-25 re-pinned in place again (issue #816 stage D-2 round 1, F4): the docstring of
+    # `ComparandResolution.pending` names the replaced contract; nothing computed moves. At c51422db:
+    "verdict-25@c51422db": "c6c3bbe083d376e8973ca4fc2d08cb4c211ab019d916b28284a3ac349020d598",
+    # verdict-25 re-pinned in place again (stage D-2 round 2, P-1): the docstring of
+    # `ComparandResolution.pending` says the walk passes any status and searches the
+    # contract's own version directory; nothing computed moves. At 1aced2a9:
+    "verdict-25@1aced2a9": "36c76205495183092948db5c4f5f3a7530ad7a24257525e95a80adeb9ff28d0a",
+    # verdict-25 re-pinned in place again (stage D-2 round 3, Q-1): the docstring of
+    # `ComparandResolution.pending` says the walk stays within the current contract's spec
+    # version; nothing computed moves. At 4d508a6b:
+    "verdict-25@4d508a6b": "4a8ae8a73fe84ce58ca9d6dbe2327fa7c606d0e027c5fd72711b33c65e6f5674",
+    "verdict-25": "2d7fb40ca5f21e44cc6f5a9df8da8d4dd7bf1cb99c8b873ceb6143408529c4ff",
 }
 
 

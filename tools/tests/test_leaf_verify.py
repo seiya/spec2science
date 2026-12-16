@@ -162,17 +162,17 @@ def _requests(c) -> list[dict]:
 # _build_leaf_verify_context
 # ======================================================================================
 class PureVerifyContextTests(unittest.TestCase):
-    def test_context_has_the_seven_verify_keys(self) -> None:
+    def test_context_has_the_eight_verify_keys(self) -> None:
         # Issue #724 change 2: the model reviewer is spec-relative. Issue #816 W-3: it is seeded
         # the IR and the schema part of its cases and tests, as what a test it attaches to a
-        # finding is added to.
+        # finding is added to. Issue #816 stage D-2: and each adopted profile's text.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             refs = _verify_node(repo)
             ctx = _conductor(repo)._build_leaf_verify_context(refs)
             self.assertEqual(set(ctx),
-                             {"controlled_spec_document", "tests_document",
-                              "target_profile",
+                             {"controlled_spec_document", "profile_spec_document",
+                              "tests_document", "target_profile",
                               "severity_rubric_document", "bundle_document",
                               "ir_document", "ir_schema_document"})
             self.assertEqual(wc.Conductor._WORKSHOP_REVIEWER_DOCUMENT_SEEDS[

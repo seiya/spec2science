@@ -1,0 +1,311 @@
+schema_version: '1.0'
+case:
+  test_case_set:
+  - case_id: l0_n1
+    inputs:
+      system:
+        n: 1
+      expected:
+        x:
+        - 0.5
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a:
+      - - 4.0
+      b:
+      - 2.0
+      x: -999.0
+  - case_id: l0_base3
+    inputs:
+      system:
+        n: 3
+      expected:
+        x:
+        - 1.0
+        - -2.0
+        - 3.0
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a:
+      - - 4.0
+        - 1.0
+        - 2.0
+      - - 0.0
+        - 5.0
+        - 3.0
+      - - 2.0
+        - 1.0
+        - 6.0
+      b:
+      - 8.0
+      - -1.0
+      - 18.0
+      x: -999.0
+  - case_id: l0_base3_rowperm
+    inputs:
+      system:
+        n: 3
+      expected:
+        x:
+        - 1.0
+        - -2.0
+        - 3.0
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a:
+      - - 0.0
+        - 5.0
+        - 3.0
+      - - 2.0
+        - 1.0
+        - 6.0
+      - - 4.0
+        - 1.0
+        - 2.0
+      b:
+      - -1.0
+      - 18.0
+      - 8.0
+      x: -999.0
+  - case_id: l0_circulant_n8
+    inputs:
+      system:
+        n: 8
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a: inputs.system.n * max(0, 1 - abs(r - c)) + ((c - r) - inputs.system.n * floor((c
+        - r) / inputs.system.n)) / inputs.system.n
+      b: inputs.system.n + (inputs.system.n - 1) / 2
+      x: -999.0
+  - case_id: l0_circulant_n32
+    inputs:
+      system:
+        n: 32
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a: inputs.system.n * max(0, 1 - abs(r - c)) + ((c - r) - inputs.system.n * floor((c
+        - r) / inputs.system.n)) / inputs.system.n
+      b: inputs.system.n + (inputs.system.n - 1) / 2
+      x: -999.0
+  - case_id: l0_circulant_n128
+    inputs:
+      system:
+        n: 128
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a: inputs.system.n * max(0, 1 - abs(r - c)) + ((c - r) - inputs.system.n * floor((c
+        - r) / inputs.system.n)) / inputs.system.n
+      b: inputs.system.n + (inputs.system.n - 1) / 2
+      x: -999.0
+  - case_id: l0_n0
+    inputs:
+      system:
+        n: 0
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a: 0.0
+      b: 0.0
+      x: -999.0
+  - case_id: l0_singular_n2
+    inputs:
+      system:
+        n: 2
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a:
+      - - 1.0
+        - 2.0
+      - - 2.0
+        - 4.0
+      b:
+      - 1.0
+      - 2.0
+      x: -999.0
+  - case_id: l0_singular_first_column
+    inputs:
+      system:
+        n: 3
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.1.0
+    initial_state:
+      a:
+      - - 0.0
+        - 1.0
+        - 2.0
+      - - 0.0
+        - 3.0
+        - 4.0
+      - - 0.0
+        - 5.0
+        - 7.0
+      b:
+      - 1.0
+      - 1.0
+      - 2.0
+      x: -999.0
+drive:
+  distribute:
+    axes: []
+  step:
+    operation: dense_solve_lu__solve
+    result: solved
+    arguments:
+      n: inputs.system.n
+      a: state.a
+      b: state.b
+      x: state.x
+      solved: state.solved
+io_contract:
+  raw_requirements:
+    required_evidence:
+    - artifact: state_snapshots
+      required: true
+      schema:
+        variables:
+        - name: a
+          shape_expr: '[n, n]'
+        - name: b
+          shape_expr: '[n]'
+        - name: x
+          shape_expr: '[n]'
+        - name: solved
+          shape_expr: scalar
+        time_variable: t
+        time_shape_expr: scalar
+        coordinates:
+        - name: r
+          axis: 0
+          count: inputs.system.n
+          length: inputs.system.n
+          placement: cell_center
+        - name: c
+          axis: 1
+          count: inputs.system.n
+          length: inputs.system.n
+          placement: cell_center
+  tests:
+  - test_id: l0_declared_solution_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_n1
+    - l0_base3
+    - l0_base3_rowperm
+    quantities:
+    - solved
+    - solution_error
+  - test_id: l0_circulant_family_pass
+    expected_outcome: pass
+    target_cases:
+    - l0_circulant_n8
+    - l0_circulant_n32
+    - l0_circulant_n128
+    quantities:
+    - solved
+    - family_error
+  - test_id: l0_invalid_n_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_n0
+    quantities:
+    - solved
+  - test_id: l0_singular_xfail
+    expected_outcome: xfail
+    target_cases:
+    - l0_singular_n2
+    - l0_singular_first_column
+    quantities:
+    - solved
+  predicates:
+  - test_id: l0_declared_solution_pass
+    quantity: solved
+    target_cases:
+    - l0_n1
+    - l0_base3
+    - l0_base3_rowperm
+    per_case: true
+    expr: final.solved
+    op: eq
+    value: 1.0
+  - test_id: l0_declared_solution_pass
+    quantity: solution_error
+    target_cases:
+    - l0_n1
+    - l0_base3
+    - l0_base3_rowperm
+    per_case: true
+    bind:
+      input_change: maxabs(final.a - initial.a) + maxabs(final.b - initial.b)
+    expr: maxabs(final.x - inputs.expected.x) / maxabs(inputs.expected.x) + input_change
+    op: le
+    value: 1.0e-12
+  - test_id: l0_declared_solution_pass
+    quantity: cross_target_state_agreement
+    target_cases:
+    - l0_n1
+    - l0_base3
+    - l0_base3_rowperm
+    per_case: true
+    expr: maxabs(final.x - comparand.final.x) / max(maxabs(final.x), maxabs(comparand.final.x),
+      1.0)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_circulant_family_pass
+    quantity: solved
+    target_cases:
+    - l0_circulant_n8
+    - l0_circulant_n32
+    - l0_circulant_n128
+    per_case: true
+    expr: final.solved
+    op: eq
+    value: 1.0
+  - test_id: l0_circulant_family_pass
+    quantity: family_error
+    target_cases:
+    - l0_circulant_n8
+    - l0_circulant_n32
+    - l0_circulant_n128
+    per_case: true
+    bind:
+      input_change: maxabs(final.a - initial.a) + maxabs(final.b - initial.b)
+    expr: maxabs(final.x - 1) + input_change
+    op: le
+    value: 1.0e-12
+  - test_id: l0_circulant_family_pass
+    quantity: cross_target_state_agreement
+    target_cases:
+    - l0_circulant_n8
+    - l0_circulant_n32
+    - l0_circulant_n128
+    per_case: true
+    expr: maxabs(final.x - comparand.final.x) / max(maxabs(final.x), maxabs(comparand.final.x),
+      1.0)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_invalid_n_xfail
+    quantity: solved
+    target_cases:
+    - l0_n0
+    per_case: true
+    expr: final.solved
+    op: eq
+    value: 0.0
+  - test_id: l0_singular_xfail
+    quantity: solved
+    target_cases:
+    - l0_singular_n2
+    - l0_singular_first_column
+    per_case: true
+    expr: final.solved
+    op: eq
+    value: 0.0
+  guard_coverage:
+  - 'controlled_spec.md §4, dense_solve_lu__solve, n < 1: n = 0 exercises l0_invalid_n_xfail'

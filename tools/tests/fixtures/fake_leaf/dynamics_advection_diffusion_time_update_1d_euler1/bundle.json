@@ -1,0 +1,48 @@
+{
+  "bundle_schema_version": "2.0.0",
+  "optimization_unit": {
+    "members": [
+      "component/dynamics_advection_diffusion_time_update_1d_euler1@0.3.1"
+    ]
+  },
+  "files": [
+    {
+      "logical_path": "dynamics_advection_diffusion_time_update_1d_euler1_model.f90",
+      "role": "model",
+      "language": "fortran",
+      "member_node_key": "component/dynamics_advection_diffusion_time_update_1d_euler1@0.3.1",
+      "modules": [
+        "dynamics_advection_diffusion_time_update_1d_euler1_model"
+      ],
+      "content": "module dynamics_advection_diffusion_time_update_1d_euler1_model\n  use, intrinsic :: iso_fortran_env, only: real64\n  implicit none\n  private\n\n  integer, parameter :: dp = real64\n  public :: dp\n  public :: dynamics_advection_diffusion_time_update_1d_euler1__advance\n\ncontains\n\n  subroutine dynamics_advection_diffusion_time_update_1d_euler1__advance(nx, u_n, L_flux, dt, u_np1, guard_pass)\n    implicit none\n    integer, intent(in) :: nx\n    real(dp), intent(in) :: u_n(nx)\n    real(dp), intent(in) :: L_flux(nx)\n    real(dp), intent(in) :: dt\n    real(dp), intent(out) :: u_np1(nx)\n    logical, intent(out) :: guard_pass\n    integer :: i\n\n    if (dt <= 0.0_dp) then\n      guard_pass = .false.\n      return\n    end if\n\n    guard_pass = .true.\n    !$omp parallel do default(none) shared(nx, u_n, L_flux, dt, u_np1) schedule(static)\n    do i = 1, nx\n      u_np1(i) = u_n(i) + dt * L_flux(i)\n    end do\n    !$omp end parallel do\n  end subroutine dynamics_advection_diffusion_time_update_1d_euler1__advance\n\nend module dynamics_advection_diffusion_time_update_1d_euler1_model\n"
+    }
+  ],
+  "entrypoints": [
+    {
+      "symbol": "dynamics_advection_diffusion_time_update_1d_euler1__advance",
+      "kind": "operation",
+      "node_key": "component/dynamics_advection_diffusion_time_update_1d_euler1@0.3.1",
+      "defined_in": "dynamics_advection_diffusion_time_update_1d_euler1_model.f90",
+      "module": "dynamics_advection_diffusion_time_update_1d_euler1_model"
+    }
+  ],
+  "target_lowering_plan": {
+    "precision": {
+      "dp": "float64"
+    },
+    "state_residency": "host",
+    "parallelization": {
+      "model": "openmp",
+      "loops": [
+        {
+          "operation": "dynamics_advection_diffusion_time_update_1d_euler1__advance",
+          "index": "i",
+          "schedule": "static"
+        }
+      ]
+    }
+  },
+  "capability_requirements": [
+    "sync_single_case@1"
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "bundle_schema_version": "2.0.0",
+  "optimization_unit": {
+    "members": [
+      "component/dynamics_advdiff_flux_1d_upwind_center2@0.5.0"
+    ]
+  },
+  "files": [
+    {
+      "logical_path": "dynamics_advdiff_flux_1d_upwind_center2_model.f90",
+      "role": "model",
+      "language": "fortran",
+      "member_node_key": "component/dynamics_advdiff_flux_1d_upwind_center2@0.5.0",
+      "modules": [
+        "dynamics_advdiff_flux_1d_upwind_center2_model"
+      ],
+      "content": "module dynamics_advdiff_flux_1d_upwind_center2_model\n  use, intrinsic :: iso_fortran_env, only: real64\n  implicit none\n  private\n\n  integer, parameter :: dp = real64\n  public :: dp\n  public :: dynamics_advdiff_flux_1d_upwind_center2__compute_flux\n\ncontains\n\n  subroutine dynamics_advdiff_flux_1d_upwind_center2__compute_flux(nx, ng, u, a, nu, dx, dt, flux_adv, flux_dif, guard_pass)\n    implicit none\n    integer, intent(in) :: nx, ng\n    real(dp), intent(in) :: u(nx + 2*ng)\n    real(dp), intent(in) :: a, nu, dx, dt\n    real(dp), intent(out) :: flux_adv(nx + 1), flux_dif(nx + 1)\n    logical, intent(out) :: guard_pass\n    integer :: face, left_cell, upwind_offset\n\n    guard_pass = .not. (a == 0.0_dp .or. dx <= 0.0_dp .or. dt <= 0.0_dp .or. nx < 2 .or. ng < 1)\n    if (.not. guard_pass) return\n\n    upwind_offset = merge(1, 0, a < 0.0_dp)\n    !$omp parallel do default(none) schedule(static) private(face, left_cell) &\n    !$omp& shared(nx, ng, u, a, nu, dx, upwind_offset, flux_adv, flux_dif)\n    do face = 1, nx + 1\n      ! At face 1 the left cell is u_{-1}, stored at position ng.\n      left_cell = ng + (face - 1)\n      flux_adv(face) = a * u(left_cell + upwind_offset)\n      flux_dif(face) = -nu * ((u(left_cell + 1) - u(left_cell)) / dx)\n    end do\n    !$omp end parallel do\n  end subroutine dynamics_advdiff_flux_1d_upwind_center2__compute_flux\n\nend module dynamics_advdiff_flux_1d_upwind_center2_model\n"
+    }
+  ],
+  "entrypoints": [
+    {
+      "symbol": "dynamics_advdiff_flux_1d_upwind_center2__compute_flux",
+      "kind": "operation",
+      "node_key": "component/dynamics_advdiff_flux_1d_upwind_center2@0.5.0",
+      "defined_in": "dynamics_advdiff_flux_1d_upwind_center2_model.f90",
+      "module": "dynamics_advdiff_flux_1d_upwind_center2_model"
+    }
+  ],
+  "target_lowering_plan": {
+    "precision": {
+      "real": "float64"
+    },
+    "state_residency": "host",
+    "parallelization": {
+      "model": "openmp",
+      "loops": [
+        "face loop computing both fluxes over all nx + 1 faces"
+      ],
+      "schedule": "static"
+    }
+  },
+  "capability_requirements": [
+    "sync_single_case@1"
+  ]
+}

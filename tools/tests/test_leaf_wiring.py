@@ -68,6 +68,7 @@ def _pure_generate_context() -> dict[str, str]:
         "target_profile": "language=fortran build_system=make",
         "interface_document": "meta:\n  node_key: problem/shallow_water2d@0.3.0\n",
         "controlled_spec_document": "the model conserves mass",
+        "profile_spec_document": "This node adopts no profile.",
     }
 
 
@@ -144,6 +145,7 @@ def _pure_diagnose_context() -> dict[str, str]:
 def _pure_verify_context() -> dict[str, str]:
     return {
         "controlled_spec_document": "the model conserves mass",
+        "profile_spec_document": "This node adopts no profile.",
         "tests_document": "- test: conserves mass",
         "severity_rubric_document": (
             "#### Severity of a finding (`issue_severity`)\n"
@@ -159,6 +161,7 @@ def _pure_verify_context() -> dict[str, str]:
 def _pure_confirm_context() -> dict[str, str]:
     return {
         "controlled_spec_document": "the model conserves mass",
+        "profile_spec_document": "This node adopts no profile.",
         "tests_document": "- test: conserves mass",
         "interface_document": "meta:\n  node_key: component/x@0.1.0\n",
         "ir_document": "case:\n  test_case_set: []\n",
@@ -170,6 +173,7 @@ def _pure_confirm_context() -> dict[str, str]:
 def _pure_dispute_context() -> dict[str, str]:
     return {
         "controlled_spec_document": "the model conserves mass",
+        "profile_spec_document": "This node adopts no profile.",
         "tests_document": "- test: conserves mass",
         "interface_document": "meta:\n  node_key: component/x@0.1.0\n",
         "ir_document": "case:\n  test_case_set: []\n",
@@ -1802,9 +1806,11 @@ class PureRenderTests(unittest.TestCase):
         ("tools/prompt_templates/workshop_test_contract_verify.txt: Output contract (verify verdict): "
          "return one JSON object wit #44453a0a4418"),
         # Re-taken for issue #816 W-3: the same severity vocabulary, with the finding fields and
-        # `tested_findings` added to the contract it states. READ: nothing assigned.
+        # `tested_findings` added to the contract it states. READ: nothing assigned. Re-taken for
+        # issue #816 stage D-2 round 2 (P-4): a finding's `clause` and `predicted_observation`
+        # name an adopted profile beside the Controlled Spec. READ: nothing assigned.
         ("tools/prompt_templates/workshop_source_review_verify.txt: Output contract (verify verdict): "
-         "return one JSON object wit #f5399f81dd43"),
+         "return one JSON object wit #a7360d5477cb"),
         ("tools/prompt_templates/workshop_source_review_verify_harness.txt: Output contract (verify "
          "verdict): return one JSON object wit #44453a0a4418"),
     )

@@ -1,0 +1,53 @@
+{
+  "bundle_schema_version": "2.0.0",
+  "optimization_unit": {
+    "members": [
+      "problem/advdiff1d_linear@0.5.3"
+    ]
+  },
+  "files": [
+    {
+      "logical_path": "advdiff1d_linear_model.f90",
+      "role": "model",
+      "language": "fortran",
+      "member_node_key": "problem/advdiff1d_linear@0.5.3",
+      "modules": [
+        "advdiff1d_linear_model"
+      ],
+      "content": "module advdiff1d_linear_model\n  use, intrinsic :: iso_fortran_env, only: real64\n  use dynamics_advection_diffusion_boundary_1d_periodic_copy_model, only: &\n    apply_periodic => dynamics_advection_diffusion_boundary_1d_periodic_copy__apply\n  use dynamics_advdiff_flux_1d_upwind_center2_model, only: &\n    compute_flux => dynamics_advdiff_flux_1d_upwind_center2__compute_flux\n  use dynamics_advection_diffusion_time_update_1d_euler1_model, only: &\n    advance_euler => dynamics_advection_diffusion_time_update_1d_euler1__advance\n  implicit none\n  private\n\n  integer, parameter :: dp = real64\n  public :: dp\n  public :: advdiff1d_linear__step\n\ncontains\n\n  subroutine advdiff1d_linear__step(nx, dx, a, nu, dt, t, u, ok)\n    implicit none\n    integer, intent(in) :: nx\n    real(dp), intent(in) :: dx, a, nu, dt, t\n    real(dp), intent(inout) :: u(nx)\n    logical, intent(out) :: ok\n\n    integer, parameter :: ng = 1\n    real(dp) :: ghost_input(size(u) + 2*ng), ghost_field(size(u) + 2*ng)\n    real(dp) :: flux_adv(nx + 1), flux_dif(nx + 1), face_flux(nx + 1)\n    real(dp) :: tendency(nx), next_u(nx)\n    integer :: i\n\n    associate (unused_t => t)\n    end associate\n\n    ! The boundary component fills the two ghost cells from the interior.\n    ghost_input(:ng) = 0.0_dp\n    ghost_input(ng + 1:ng + size(u)) = u\n    ghost_input(ng + size(u) + 1:) = 0.0_dp\n    call apply_periodic(nx, ng, ghost_input, ghost_field, ok)\n    if (.not. ok) return\n\n    call compute_flux(nx, ng, ghost_field, a, nu, dx, dt, flux_adv, flux_dif, ok)\n    if (.not. ok) return\n\n    face_flux = flux_adv + flux_dif\n    !$omp parallel do default(none) shared(nx, dx, face_flux, tendency) schedule(static)\n    do i = 1, nx\n      tendency(i) = -(face_flux(i + 1) - face_flux(i)) / dx\n    end do\n    !$omp end parallel do\n\n    call advance_euler(nx, u, tendency, dt, next_u, ok)\n    if (.not. ok) return\n    u = next_u\n  end subroutine advdiff1d_linear__step\n\nend module advdiff1d_linear_model\n"
+    }
+  ],
+  "entrypoints": [
+    {
+      "symbol": "advdiff1d_linear__step",
+      "kind": "operation",
+      "node_key": "problem/advdiff1d_linear@0.5.3",
+      "defined_in": "advdiff1d_linear_model.f90",
+      "module": "advdiff1d_linear_model"
+    }
+  ],
+  "target_lowering_plan": {
+    "precision": {
+      "state": "float64",
+      "compute": "float64"
+    },
+    "state_residency": "host",
+    "parallelization": {
+      "model": "openmp",
+      "loops": [
+        {
+          "loop": "interior tendency from adjacent total face fluxes",
+          "schedule": "static",
+          "collapse": 1
+        }
+      ]
+    },
+    "data_layout": {
+      "state": "contiguous rank-one cell-centered array",
+      "scratch": "rank-one arrays for the ghost fields, face fluxes, tendency, and next state"
+    }
+  },
+  "capability_requirements": [
+    "sync_single_case@1"
+  ]
+}

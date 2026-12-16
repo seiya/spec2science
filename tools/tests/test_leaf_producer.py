@@ -152,7 +152,9 @@ def _write_interface(repo: Path, safe: str, ir: dict, graph: dict,
     interface_dir.mkdir(parents=True, exist_ok=True)
     (interface_dir / "interface.yaml").write_text(yaml.safe_dump(
         {k: ir[k] for k in ("meta", "dependency", "public_api") if k in ir}), encoding="utf-8")
-    (interface_dir / "dependency_graph.json").write_text(json.dumps(graph), encoding="utf-8")
+    # Compile's builder always records the adopted profiles; this node adopts none.
+    (interface_dir / "dependency_graph.json").write_text(
+        json.dumps({"profiles": [], **graph}), encoding="utf-8")
     return interface_id
 
 

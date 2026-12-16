@@ -15,11 +15,32 @@ They were taken from the sample Project's certified outputs of 2026-12-08, ids
 `dynamics-shallow-water-source-2d-coriolis_20261208_001` (bundle `src_20261208_009`), and, for the
 `fortran_cpu_netcdf` rows, `harness-fortran-cpu-netcdf_20261208_001` (bundle `src_20261208_001`).
 The derived
-test of the Coriolis contract (test, case, predicate and guard-coverage line) is written by hand.
+test of the Coriolis contract (test, case, predicate and guard-coverage line) is written by hand,
+and so are the Coriolis bundles `bundle_u_first.json` / `bundle_u_first_sign.json` (`bundle.json`
+/ `bundle_sign.json` with `U` before `f`) and `bundle_two_operations.json` (`bundle.json` with a
+second operation), the sources of the isolated §5.1 revisions of C5 trials 6 and 7 (issue #816
+stage D-2, `test_fake_leaf._put_u_before_f` / `_add_uniform_operation`).
 To refresh one, copy the sections `contract.yaml` names out of a certified
 `sample/workspace/ir/<node>/<ir_id>/spec.ir.yaml` and take
 `sample/workspace/pipelines/<node>/fortran_cpu/<pipeline_id>/source/<source_id>/codegen_bundle.json`,
-then write the derived test again. `fixtures/fake_leaf/specs/` holds test-only spec nodes the
+then write the derived test again. `dense_solve_lu/` (issue #816 stage D, row 5.15) holds the
+sections of `tools/tests/data/drive_ir/pr3_evidence/ir/dense_solve_lu.yaml` with a
+`guard_coverage` line written by hand, the bundle of the sample's certified source
+`dense-solve-lu_20261208_001` / `src_20261208_002`, and two bundles written by hand: one that
+solves by its own elimination and never reaches the declared library (`bundle_unused.json`),
+and one that defines the library's `dgesv` itself (`bundle_interposed.json`).
+The Coriolis bundles `bundle_netcdf_import.json` and `bundle_netcdf_interposed.json` (the same
+row) are `bundle.json` with a call into the netcdf-fortran library of the `fortran_cpu_netcdf`
+harness, and with a definition of one of its symbols, each written by hand.
+The closure of `advdiff1d_linear` (row 5.16) — `dynamics_advdiff_flux_1d_upwind_center2`,
+`dynamics_advection_diffusion_boundary_1d_periodic_copy`,
+`dynamics_advection_diffusion_time_update_1d_euler1` and `advdiff1d_linear` — was taken the same
+way from the sample's certified outputs of 2026-12-05 and 2026-12-08: IRs
+`dynamics-advdiff-flux-1d-upwind-center2_20261208_001`,
+`dynamics-advection-diffusion-boundary-1d-periodic-copy_20261205_001`,
+`dynamics-advection-diffusion-time-update-1d-euler1_20261208_001` and
+`advdiff1d-linear_20261208_001`, each with its pipeline's `src_20261208_001`.
+`fixtures/fake_leaf/specs/` holds test-only spec nodes the
 sample has not, with their catalog entries: `make_project` copies one named there into the
 Project and registers it. Their documents (a consumer of the Coriolis component) are written
 by hand. A reviewer passes, unless the run's `script` says otherwise:
@@ -35,7 +56,8 @@ the list takes `bundle.json` / `contract.yaml`). A contract turn whose tree hold
 predicates and cases to the contract and writes `carried.yaml` keying each carried item by
 its `carry_id`, `kept` as its test's own id. A `contracts` entry may instead be a mapping: `contract`, the file (default
 `contract.yaml`); `expr`, a `test_id` -> {`quantity` -> the `expr` its carried predicate of
-that quantity takes instead}; and
+that quantity takes instead}; `replace`, `[old, new]` pairs replaced in the file's text, each
+`old` at least once (issue #816 stage D); and
 `carried`, a text written as `carried.yaml` as it is, in which case no carried test is added.
 `verifies` maps a node to its test-contract reviewer's verdicts, one per launch, each a text
 written as `verdict.json` as it is (a reviewer with none left passes). `die_after` maps a node to `validate_fail` or
@@ -51,14 +73,23 @@ decisions, one per disputed test in the order `disputes.json` lists them, or a t
 `supersede_before_pass` and `publish_before_claim` (issue #816 W-5b) map a node to what another
 run of it does over the contract this run stands on, once: just before the pre-pass asks, or
 just before this run's source review publishes its tests (`another_run` in `main` names the
-forms); `act_before_phase` maps a node to `[phase, what]`: the same, just before that phase
-starts. `driver_defect` (issue #816 stage D) puts a defect into the host's driver renderer:
+forms; a `supersede_before_pass` list acts once per pre-pass, its entries in order);
+`publish_before_claim` may also name `"die"`: the driver dies just before the publication.
+`act_before_phase` maps a node to `[phase, what]`: the same, just before that phase
+starts. `die_before_phase` maps a node to a phase the driver dies just before (issue #816
+stage D-2). `driver_defect` (issue #816 stage D) puts a defect into the host's driver renderer:
 `text`, written before the first line holding `before` (at the end without it), in every
 driver rendered from an IR whose JSON holds `when` (every driver without it).
+`versions` maps a name of `tools/leaf_contract.py` to the value it takes in the run's
+process, as a transformation version changed by an upgrade does (issue #816 stage D-2).
 `trace_runs` names a file that gets one JSON line per process the host starts through the
 build runtime, as it starts: its argv, confinement and environment, and the text of every
 file under a directory it is handed but the system's roots and the install roots of the
 target's build tool and compiler, which it finds itself (issue #816 stage D, C1).
+`own_driver` maps a node to the generator's own test (issue #816 stage D, C4): on each
+`generate.generate` launch, once its operations ran, `files` (name -> text) are written into
+the tree and `command` runs under `/bin/sh -c` in the launch's own sandbox, as the CLI's shell
+tool runs one (its output: `[fake own driver] <node> {"returncode", "output"}`).
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
@@ -166,8 +197,11 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
     if step == "test_contract.generate":
         entry = contracts.pop(0) if contracts else "contract.yaml"
         entry = entry if isinstance(entry, dict) else {"contract": entry}
-        files = {"spec.ir.yaml": (documents / entry.get("contract", "contract.yaml")).read_text(
-            encoding="utf-8")}
+        text = (documents / entry.get("contract", "contract.yaml")).read_text(encoding="utf-8")
+        for old, new in entry.get("replace") or ():
+            assert old in text, old
+            text = text.replace(old, new)
+        files = {"spec.ir.yaml": text}
         if "carried" in entry:
             files["carried.yaml"] = entry["carried"]
         elif (tree / "carried_tests.yaml").is_file():
@@ -295,6 +329,18 @@ def main(argv: list[str]) -> int:
                         prompt if isinstance(prompt, str) else "",
                         verifies.setdefault(current["node"], []),
                         routing=bool(script.get("fixture_cache")))
+        own = script.get("own_driver", {}).get(current["node"])
+        if own and current["step"] == "generate.generate":
+            # The generator's own test, built and run in its shell: in the launch's own
+            # sandbox, as the CLI's shell tool runs a command (issue #816 stage D, C4).
+            for name, text in own["files"].items():
+                (current["tree"] / name).write_text(text, encoding="utf-8")
+            argv = self._sandboxed_argv(["/bin/sh", "-c", own["command"]], kw["child_arid"],
+                                        entry if entry is not None else self.entry_for(None, None))
+            done = subprocess.run(argv, cwd=self.repo_root, env=env, check=False, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+            print("[fake own driver]", current["node"], json.dumps(
+                {"returncode": done.returncode, "output": done.stdout}), flush=True)
         if current["step"] == "test_contract.dispute":
             # The disputed tests the decider was shown, for the rows that ask.
             print("[fake disputes]", current["node"], json.dumps(json.loads(
@@ -441,7 +487,11 @@ def main(argv: list[str]) -> int:
 
         def supersede_then_ask(self, refs, phases):  # type: ignore[no-untyped-def]
             entry = script["supersede_before_pass"].get(refs.node_key)
-            if entry and not current.get("superseded"):
+            if isinstance(entry, list):
+                # One entry per pre-pass, in order (issue #816 stage D-2, C5 trial 2).
+                if entry:
+                    another_run(self, refs, entry.pop(0))
+            elif entry and not current.get("superseded"):
                 current["superseded"] = True
                 another_run(self, refs, entry)
             return superseded(self, refs, phases)
@@ -460,6 +510,18 @@ def main(argv: list[str]) -> int:
             return run_phase(self, refs, phase, *a, **kw)
 
         wc.Conductor.run_phase = act_then_run  # type: ignore[method-assign]
+    if script.get("die_before_phase"):
+        # The driver dies just before a phase of a scripted node starts, as a stopped run does
+        # (issue #816 stage D-2, C5 trial 4: a target stopped after its source review).
+        run_before_death = wc.Conductor.run_phase
+
+        def die_then_run(self, refs, phase, *a, **kw):  # type: ignore[no-untyped-def]
+            if script["die_before_phase"].get(refs.node_key) == phase:
+                print("[fake leaf] driver dies before", phase, flush=True)
+                os._exit(17)
+            return run_before_death(self, refs, phase, *a, **kw)
+
+        wc.Conductor.run_phase = die_then_run  # type: ignore[method-assign]
     if script.get("publish_before_claim"):
         # Just before this run's source review publishes its tests (before the publication takes
         # the compile claim), another run of a scripted node acts on the contract the review
@@ -470,6 +532,9 @@ def main(argv: list[str]) -> int:
             entry = script["publish_before_claim"].get(refs.node_key)
             if not (entry and not current.get("published_before")):
                 return publish_contract(self, refs, *a, **kw)
+            if entry == "die":
+                print("[fake leaf] driver dies before publishing", flush=True)
+                os._exit(17)
             current["published_before"] = True
             another_run(self, refs, entry)
             refusal = entry.get("refuse_rebase") if isinstance(entry, dict) else None
@@ -560,6 +625,14 @@ def main(argv: list[str]) -> int:
             return run_command(command, cwd, tool_name, timeout_sec, env, *a, **kw)
 
         build_runtime._run_command = traced
+    if script.get("versions"):
+        # A transformation version of the leaf contract changed in this run's process, as after
+        # a framework upgrade (issue #816 stage D-2, C5 trial 8): the keys read it lazily. The
+        # host CLI computes keys too, so its calls must go to the worker, which sets the same
+        # (`fake_leaf_runtime.apply_versions`).
+        from tools.tests.fake_leaf_runtime import apply_versions
+        assert script.get("fixture_cache") or script.get("reuse_host_interpreter"), "versions"
+        apply_versions()
     cache = script.get("fixture_cache")
     if cache:
         from tools import build_runtime

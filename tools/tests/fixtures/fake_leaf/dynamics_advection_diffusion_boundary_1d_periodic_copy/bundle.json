@@ -1,0 +1,47 @@
+{
+  "bundle_schema_version": "2.0.0",
+  "optimization_unit": {
+    "members": [
+      "component/dynamics_advection_diffusion_boundary_1d_periodic_copy@0.2.1"
+    ]
+  },
+  "files": [
+    {
+      "logical_path": "dynamics_advection_diffusion_boundary_1d_periodic_copy_model.f90",
+      "role": "model",
+      "language": "fortran",
+      "member_node_key": "component/dynamics_advection_diffusion_boundary_1d_periodic_copy@0.2.1",
+      "modules": [
+        "dynamics_advection_diffusion_boundary_1d_periodic_copy_model"
+      ],
+      "content": "module dynamics_advection_diffusion_boundary_1d_periodic_copy_model\n  use, intrinsic :: iso_fortran_env, only: real64, int64\n  implicit none\n  private\n\n  integer, parameter :: dp = real64\n  public :: dp\n  public :: dynamics_advection_diffusion_boundary_1d_periodic_copy__apply\n\ncontains\n\n  subroutine dynamics_advection_diffusion_boundary_1d_periodic_copy__apply(nx, ng, u_in, u_out, guard_pass)\n    implicit none\n    integer, intent(in) :: nx, ng\n    real(dp), intent(in) :: u_in(:)\n    real(dp), intent(out) :: u_out(:)\n    logical, intent(out) :: guard_pass\n    integer(int64) :: i, interior_end\n\n    guard_pass = nx >= 2 .and. ng >= 1 .and. ng <= nx\n    if (.not. guard_pass) return\n\n    interior_end = int(nx, int64) + ng\n    ! With ng <= nx, each ghost position needs exactly one shift by nx.\n    !$omp parallel default(none) shared(nx, ng, u_in, u_out, interior_end) private(i)\n    !$omp do schedule(static)\n    do i = 1, ng\n      u_out(i) = u_in(i + nx)\n    end do\n    !$omp end do nowait\n\n    !$omp do schedule(static)\n    do i = int(ng, int64) + 1, interior_end\n      u_out(i) = u_in(i)\n    end do\n    !$omp end do nowait\n\n    !$omp do schedule(static)\n    do i = interior_end + 1, interior_end + ng\n      u_out(i) = u_in(i - nx)\n    end do\n    !$omp end do nowait\n    !$omp end parallel\n  end subroutine dynamics_advection_diffusion_boundary_1d_periodic_copy__apply\n\nend module dynamics_advection_diffusion_boundary_1d_periodic_copy_model\n"
+    }
+  ],
+  "entrypoints": [
+    {
+      "symbol": "dynamics_advection_diffusion_boundary_1d_periodic_copy__apply",
+      "kind": "operation",
+      "node_key": "component/dynamics_advection_diffusion_boundary_1d_periodic_copy@0.2.1",
+      "defined_in": "dynamics_advection_diffusion_boundary_1d_periodic_copy_model.f90",
+      "module": "dynamics_advection_diffusion_boundary_1d_periodic_copy_model"
+    }
+  ],
+  "target_lowering_plan": {
+    "precision": {
+      "dp": "float64"
+    },
+    "state_residency": "host",
+    "parallelization": {
+      "model": "openmp",
+      "loops": [
+        "left ghost copy",
+        "interior copy",
+        "right ghost copy"
+      ],
+      "schedule": "static"
+    }
+  },
+  "capability_requirements": [
+    "sync_single_case@1"
+  ]
+}

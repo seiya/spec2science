@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -714,6 +715,58 @@ class PureCompileProfileContextTests(_Fixture):
             doc = build(self.refs)["profile_spec_document"]
             self.assertIn("demo_profile", doc)
             self.assertIn("The profile fixes the component set.", doc)
+
+    def test_the_test_reviewer_and_the_dispute_decider_read_the_adopted_profile(self) -> None:
+        """Issue #816 stage D-2 (DN: the host supplies each adopted profile's text to every role
+        that interprets the node's science, the confirmation and dispute reviewers included). The
+        source-blind test reviewer and the dispute decider are each seeded `profile_spec.yaml`,
+        read off the interface's sidecar as the source reviewer's is, and the dispute's record
+        key moves with an edit of the profile's text alone. Without it a test resting on a
+        profile's constraint is refused as unsupported, or decided a translation error and
+        rewritten, against a reference that lacks the constraint. (The test reviewer's
+        decisions are kept within one source review, whose key binds `profiles` itself:
+        `ProfileConstraintFakeLeafTests`.)"""
+        shutil.copy2(self.repo / self.refs.ir_ref / "dependency_graph.json",
+                     self.repo / self.refs.interface_ref / "dependency_graph.json")
+        (self.repo / self.refs.ir_ref / "spec.ir.yaml").write_text(yaml.safe_dump(
+            interface_contract.merge_ir(_interface(), _assembled_ir()), sort_keys=False),
+            encoding="utf-8")
+        profile = self.repo / "spec/profile/demo/demo_profile/controlled_spec.md"
+        c = self.conductor()
+        proposals = [{"finding": 1, "clause": "profile §3", "input_condition": "c",
+                      "affected_output": "q", "predicted_observation": "q > 1", "test": {}}]
+        disputes = [{"test_id": _TEST_ID, "clause": "profile §3", "reading": "r"}]
+        contract = yaml.safe_load(
+            (self.repo / self.refs.ir_ref / "spec.ir.yaml").read_text(encoding="utf-8"))
+
+        def trees() -> dict[str, str]:
+            out = {}
+            for name, spec in (
+                    ("source_review.confirm", c._confirm_spec(self.refs, proposals, {}, 1)),
+                    ("test_contract.dispute",
+                     c._dispute_spec(self.refs, self.refs.ir_ref, disputes, {}))):
+                seeds = c._workshop_seeds(self.refs, spec.build_context(self.refs), {}, spec)
+                out[name] = seeds["profile_spec.yaml"]
+            return out
+
+        def key() -> str:
+            return wc._dispute_key(c._dispute_item(self.refs, contract, self.refs.ir_ref,
+                                                   _TEST_ID))
+
+        before, old_key = trees(), key()
+        for name, text in before.items():
+            with self.subTest(leaf=name):
+                self.assertIn("The profile fixes the component set.", text)
+        profile.write_text("# demo_profile\n\nThe CFL number is at most 0.5.\n",
+                           encoding="utf-8")
+        for name, text in trees().items():
+            with self.subTest(leaf=name):
+                self.assertIn("The CFL number is at most 0.5.", text)
+                self.assertNotIn("The profile fixes the component set.", text)
+        self.assertNotEqual(key(), old_key)
+        (item_profile,) = c._dispute_item(self.refs, contract, self.refs.ir_ref,
+                                          _TEST_ID)["profiles"]
+        self.assertEqual(item_profile["node_key"], "profile/demo_profile@0.1.0")
 
     def test_the_sidecar_and_not_deps_yaml_decides_which_profiles_are_inlined(self) -> None:
         """Issue #175: the adopted set is the host's, taken from the record

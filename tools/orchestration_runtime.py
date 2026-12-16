@@ -2192,7 +2192,10 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               the members' objects (`deps/`), but a member's implementation is not an input
 #               of the source: a regenerated member rebuilds and re-validates its consumers
 #               (Build's `closure[].source`) without regenerating them;
-#             libraries — the node's own declarations, when it declares any.
+#             libraries — the node's own declarations, when it declares any;
+#             profiles — when the node adopts a profile, as for test_contract: the producer
+#               is seeded each one's text (`_leaf_profile_spec_document`), and the interface's
+#               output hash does not move when a profile's text alone does.
 #             HARNESS — ir — this node's certified test_contract output hash (`spec.ir.yaml`:
 #               the case set its self-test runs);
 #             spec.{controlled_spec,tests} — the producer is shown both;
@@ -2224,7 +2227,9 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               for generate: the documents the reviewer is seeded;
 #             closure[] — each pipeline closure node's `{node_key, surface}`, and `libraries`,
 #               as for generate: what the reviewer's `DEPENDENCIES.md` states. No `source`:
-#               the reviewer is shown no dependency's implementation.
+#               the reviewer is shown no dependency's implementation;
+#             profiles — on the default shape, as for generate: the model reviewer is seeded
+#               each adopted profile's text.
 #   build     source — this node's certified generate output hash (the leaf's bundle);
 #             driver — on a physics node, the hash of the driver Build renders
 #               (`host_render.node_runner_text`): an IR edit that moves the driver and
@@ -2734,6 +2739,23 @@ def _derived_closure_graph(repo_root: Path, node_key: str, spec_ref: str) -> dic
     return graph
 
 
+def _adopted_profiles_member(repo_root: Path, graph: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Each `profile` the node adopts, `{node_key, controlled_spec}` (the digest of the
+    profile's `controlled_spec.md`, the text its readers are seeded through
+    `_leaf_profile_spec_document`), in `node_key` order; empty when it adopts none.
+    `build_dependency_graph`'s profile expansion has already resolved each adopted profile to
+    one spec directory (it refuses `profile_spec_ref_unresolved` otherwise)."""
+    profiles: list[dict[str, str]] = []
+    for entry in graph.get("profiles") or []:
+        profile_ref = resolve_spec_ref_for(repo_root, "profile", entry["profile_id"])
+        profiles.append({
+            "node_key": entry["node_key"],
+            "controlled_spec": _spec_file_hash(repo_root, profile_ref, "controlled_spec.md"),
+        })
+    profiles.sort(key=lambda p: p["node_key"])
+    return profiles
+
+
 def _harness_for_key(repo_root: Path, node_key: str, target: TargetProfile) -> str:
     """`harness_node_key_for`, with a harness the catalog cannot resolve reported as the
     unresolvable input it is (the launch gate refused it before the run; a catalog edited
@@ -2872,6 +2894,52 @@ def additive_ancestors(repo_root: Path, ir_ref: str) -> list[tuple[str, dict[str
     return out
 
 
+def evidence_predecessors(repo_root: Path,
+                          ir_ref: str) -> list[tuple[str, dict[str, Any]]]:
+    """The contracts whose evidence holds the cross-target agreement over `ir_ref` pending
+    (issue #816 W-5b and stage D-2, DN C5 trial 8), nearest first, each as `(ir_ref, ir_meta)`:
+    the contract a revision was published over (`revision_of`, in its node directory), and the
+    contract a base replaced (`ir_meta.json#carried_from`, recorded on every base that had a
+    predecessor, whether or not it carried a test, and not copied by a revision), transitively,
+    all in `ir_ref`'s node (version) directory. A peer whose evidence is over any of them is
+    behind, not absent.
+
+    The walk passes a contract whatever its status (operator decision of 2026-12-16): a
+    contract a dispute decided a translation error is revoked, and the base re-derived over it
+    replaces it, so a peer that ran it must run the new base, not be read as never having run.
+    It does not cross a spec version bump (operator decision of 2026-12-16, stage D-2 round 3):
+    a `carried_from` is a whole `ir_ref` and may name an earlier version's directory, but a
+    bump is the operator's alone, and an operator may run the new version on some targets
+    only, so a peer that ran only the earlier version reads absent rather than holding the
+    node pending on every later version. The walk ends at a `carried_from` naming another
+    node directory (that contract is not returned), at a contract whose `ir_meta.json` does
+    not read, at one that names neither `revision_of` nor `carried_from`, and at a contract it
+    has already reached (a record is written once, naming a contract that existed then, so
+    there is no cycle; the guard keeps a hand-edited record from looping)."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    seen = {ir_ref}
+    meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
+    node_dir = ir_ref.rstrip("/").rsplit("/", 1)[0]
+    ref = ir_ref
+    while isinstance(meta, dict):
+        parent = meta.get("revision_of")
+        previous = meta.get("carried_from")
+        if isinstance(parent, str) and parent:
+            ref = f"{node_dir}/{parent}"
+        elif (isinstance(previous, str) and previous
+              and previous.rstrip("/").rsplit("/", 1)[0] == node_dir):
+            ref = previous
+        else:
+            break
+        if ref in seen:
+            break
+        seen.add(ref)
+        meta = _read_json_or_none(repo_root / ref / "ir_meta.json")
+        if isinstance(meta, dict):
+            out.append((ref, meta))
+    return out
+
+
 def _is_harness_node(node_key: str) -> bool:
     """Whether `node_key` is an `infrastructure` node, whose Generate is the harness shape —
     read off the node key, as `Conductor._bundle_shape` and `derivation.transformation_tuple`
@@ -2981,9 +3049,11 @@ def resolve_comparands(
     The reason recorded for a B that contributes nothing is the first clause above that
     refused: the comparand resolver's Build `reason`, `compile_ir_mismatch`, or
     `no_eligible_run`. Such a B is in `pending` instead of `absent` (issue #816 W-5b) when
-    `ir_ref`, the contract whose hash `ir_hash` is, was published over others
-    (`additive_ancestors`) and B holds a run, in any of its pipelines, that the clauses above
-    but the binary's admit over one of theirs.
+    `ir_ref`, the contract whose hash `ir_hash` is, was published over others or its base
+    replaced another of the same spec version (`evidence_predecessors`, whatever their status;
+    the walk does not cross a version bump), and B holds a run, in any of its pipelines of
+    this version's node directory, that the clauses above but the binary's admit over one of
+    theirs.
 
     Cycle-free by construction: B is selected up to BUILD, and whether B's own Validate is
     certified is never asked (issue #788 §2 Q8 b: a Validate of B that is stale — a
@@ -3042,16 +3112,22 @@ def resolve_comparands(
             target_id=tid, pipeline_ref=str(build.pipeline_ref), run_id=run_id,
             run_dir=node_dir, output_format=other.output_format))
     # A target with no evidence over this contract that had it over a contract this one only
-    # adds review tests to (issue #816 W-5b, DN C5): its agreement is pending, not absent. Left
-    # absent, a node whose revision one target has run and another has not reads as having no
-    # comparand, which is ready, and a consumer takes it as a dependency before the other
-    # target's evidence is compared. A target that never ran the chain stays absent: a node
-    # need not run every declared target.
-    ancestors = ({m.get("output_hash") for _, m in additive_ancestors(repo_root, ir_ref)}
-                 - {None}) if ir_ref else set()
+    # adds review tests to (issue #816 W-5b, DN C5), or over one its base replaced (stage
+    # D-2: a base re-derived over a peer's regression, over a contract a dispute revoked, or
+    # over any contract of this version a peer ran): its agreement is pending, not absent.
+    # Left absent, a node whose revision one target has run and another has not reads as
+    # having no comparand, which is ready, and a consumer takes it as a dependency before the
+    # other target's evidence is compared. A target that never ran the chain stays absent: a
+    # node need not run every declared target. The chain stays in this version's directory
+    # (`evidence_predecessors`), so only this version's pipelines are searched: a target that
+    # ran only an earlier version reads absent (stage D-2 round 3).
+    ancestors = {meta["output_hash"] for _ref, meta in (
+        evidence_predecessors(repo_root, ir_ref) if ir_ref else [])
+        if isinstance(meta.get("output_hash"), str)}
     pending = [a for a in absent if ancestors and any(
         _comparand_run(node_dir, ancestors)
-        for node_dir in (repo_root / pipelines_dir(safe, a["target_id"])).glob(f"*/runs/*/{safe}"))]
+        for node_dir in (repo_root / pipelines_dir(safe, a["target_id"])).glob(
+            f"*/runs/*/{safe}"))]
     return ComparandResolution(comparands=out, absent=[a for a in absent if a not in pending],
                                pending=pending)
 
@@ -3254,16 +3330,7 @@ def phase_derivation_inputs(
         spec = need("spec_ref", spec_ref)
         graph = _derived_closure_graph(repo_root, node_key, spec)
         signature = _closure_signature(graph)
-        profiles: list[dict[str, str]] = []
-        # `build_dependency_graph`'s profile expansion has already resolved each adopted
-        # profile to one spec directory (it refuses `profile_spec_ref_unresolved` otherwise).
-        for entry in graph.get("profiles") or []:
-            profile_ref = resolve_spec_ref_for(repo_root, "profile", entry["profile_id"])
-            profiles.append({
-                "node_key": entry["node_key"],
-                "controlled_spec": _spec_file_hash(repo_root, profile_ref, "controlled_spec.md"),
-            })
-        profiles.sort(key=lambda p: p["node_key"])
+        profiles = _adopted_profiles_member(repo_root, graph)
         spec_files = {
             "controlled_spec": _spec_file_hash(repo_root, spec, "controlled_spec.md"),
             "deps": _spec_file_hash(repo_root, spec, "deps.yaml"),
@@ -3316,6 +3383,14 @@ def phase_derivation_inputs(
         own_libraries = _own_library_declarations(repo_root, node_key, spec)
         if own_libraries is not None:
             default_inputs["libraries"] = own_libraries
+        # The scientific specification is the node's text and each profile it adopts
+        # (`docs/design/three_phase_workflow.md`): the producer is seeded the profiles' text,
+        # so a profile edit that leaves the interface's bytes as they were still regenerates.
+        # Present only when the node adopts one, so no other node's key moves.
+        profiles = _adopted_profiles_member(
+            repo_root, _derived_closure_graph(repo_root, node_key, spec))
+        if profiles:
+            default_inputs["profiles"] = profiles
         return default_inputs
     ir = need("ir_ref", ir_ref)
     ir_hash = _certified_output_hash(
@@ -3372,6 +3447,12 @@ def phase_derivation_inputs(
         own_libraries = _own_library_declarations(repo_root, node_key, spec)
         if own_libraries is not None:
             review_inputs["libraries"] = own_libraries
+        if not _is_harness_node(node_key):
+            # The model reviewer is seeded each adopted profile's text, as the generator is.
+            profiles = _adopted_profiles_member(
+                repo_root, _derived_closure_graph(repo_root, node_key, spec))
+            if profiles:
+                review_inputs["profiles"] = profiles
         return review_inputs
 
     if step_token == "build":
@@ -8578,23 +8659,25 @@ PURE_CONTEXT_REQUIRED_KEYS: dict[tuple[str, str], tuple[str, ...]] = {
     # The default shape reads neither the test contract nor tests.md (issue #816 W-2c): the
     # interface takes the IR's place, and no driver is rendered for it.
     ("generate", "generate"): ("harness_capabilities", "target_profile",
-                               "interface_document", "controlled_spec_document"),
+                               "interface_document", "controlled_spec_document",
+                               "profile_spec_document"),
     # The test contract and the part of its schema a test is written in (issue #816 W-3): the
     # reviewer may attach a contract-form test to a finding.
-    ("source_review", "verify"): ("controlled_spec_document", "tests_document",
-                             "target_profile", "severity_rubric_document",
-                             "bundle_document", "ir_document", "ir_schema_document"),
+    ("source_review", "verify"): ("controlled_spec_document", "profile_spec_document",
+                                  "tests_document", "target_profile",
+                                  "severity_rubric_document", "bundle_document",
+                                  "ir_document", "ir_schema_document"),
     # The source-blind test reviewer (issue #816 W-3): the specification, the contract the
     # proposed tests are added to and their schema part, and the proposals — never the source.
-    ("source_review", "confirm"): ("controlled_spec_document", "tests_document",
-                                   "interface_document", "ir_document", "ir_schema_document",
-                                   "proposals_document"),
+    ("source_review", "confirm"): ("controlled_spec_document", "profile_spec_document",
+                                   "tests_document", "interface_document", "ir_document",
+                                   "ir_schema_document", "proposals_document"),
     # The dispute decider (issue #816 W-4b): the specification, the contract the failed run
     # executed and its schema part, and the disputed tests with the generator's reading — never
     # the source, the run's values or the failed-test notice.
-    ("test_contract", "dispute"): ("controlled_spec_document", "tests_document",
-                                   "interface_document", "ir_document", "ir_schema_document",
-                                   "disputes_document"),
+    ("test_contract", "dispute"): ("controlled_spec_document", "profile_spec_document",
+                                   "tests_document", "interface_document", "ir_document",
+                                   "ir_schema_document", "disputes_document"),
     # The escalate diagnostician, one pair per escalatable phase. Its whole closed context is
     # the failure-artifact document the host composes (`_diagnosis_document`); the persona, the
     # directive schema and the decision criteria are static template body.

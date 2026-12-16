@@ -116,7 +116,17 @@ from typing import Any, NamedTuple
 # observations the test rejects unless an earlier decision found the specification allows it;
 # a kept test takes the clause of a finding it covers; the carried tests have no `compile_fail`
 # input name.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-131"
+# `leaf-132` (issue #816, stage D-2): the default-shape generator and the model source reviewer
+# are seeded `profile_spec.yaml`, the controlled spec of each profile the node adopts.
+# Re-pinned in place (stage D-2 round 1; it has not left issue-816/workflow): the test reviewer
+# and the dispute decider are seeded it too, and their templates name it beside the Controlled
+# Spec as the reference they judge a test against.
+# Re-pinned in place again (stage D-2 round 2, P-4): the source reviewer's output contract and
+# review scope, the generator's dispute turn, the dispute decider's task, and the carried-test
+# retirement of the test author and the test reviewer name the adopted profiles beside the
+# Controlled Spec. The drift pin keeps each earlier digest (`leaf-132@70ae70ca`,
+# `leaf-132@9856f7af`).
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-132"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -131,6 +141,10 @@ LEAF_PROMPT_CONTRACT_VERSION = "leaf-131"
 # template points at them; no verification item or rubric line changes.
 # `compile-verify-10` (issue #816, W-1): the interface sections are the host's and not under
 # review, and a derived test is (`origin: derived`).
+# `compile-verify-10` re-pinned in place by issue #816 stage D-2 round 2 (P-4; it has not left
+# issue-816/workflow): a carried test's retirement is judged against the adopted profiles too,
+# beside the controlled spec and the tests document. The drift pin keeps the earlier digest
+# (`compile-verify-10@9856f7af`).
 TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # The default reviewer's (`workshop_source_review_verify.txt`). The version strings keep the
 # name the review had as a substep of `generate`, until issue #816.
@@ -165,15 +179,34 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "compile-verify-10"
 # output and predicted observation, and may attach a contract-form test to a finding the
 # contract's captures can observe; such a finding moves to `tested_findings`, and a verdict
 # whose open findings are all tested is a `pass`. Not measured before it shipped.
+# `generate-verify-19` re-pinned in place by issue #816 stage D-2: the reviewer is seeded each
+# adopted profile's controlled spec (`profile_spec.yaml`). A node that adopts none is seeded a
+# sentence saying so; the key of one that adopts a profile moves by its `profiles` member.
+# Re-pinned in place again (stage D-2 round 2, P-4): a finding's `clause` may cite an adopted
+# profile, and the review scope names the profiles as reference. The drift pin keeps each
+# earlier digest (`generate-verify-19@67808af2`, `generate-verify-19@9856f7af`).
 SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
 # revision adds; not a member of any key (the revision keeps the base contract's key).
+# `source-review-confirm-1` re-pinned in place by issue #816 stage D-2 (it has not left
+# issue-816/workflow): the reviewer is seeded each adopted profile's controlled spec
+# (`profile_spec.yaml`), part of the reference it judges a test against. It is read within one
+# source review, whose key binds the profiles (`profiles`), so no key of its own moves. Round 1
+# of stage D-2 made that change (no per-constant digest pins it; the template is a member of the
+# `LEAF_PROMPT_CONTRACT_VERSION` digest, re-pinned with it); round 2 left the template unchanged.
 SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
 # The dispute decider's (`workshop_test_contract_dispute.txt`, issue #816 W-4b): it decides each
 # test a generator disputes. A member of the key of the dispute's decision record
 # (`workspace/disputes/<node_key_safe>/<dispute_key>/decision.json`), so a new text decides a
 # test again; a member of no derivation key.
+# `test-contract-dispute-1` re-pinned in place by issue #816 stage D-2 (it has not left
+# issue-816/workflow): the decider is seeded each adopted profile's controlled spec and measures
+# a test against it as against the Controlled Spec. The key of a node that adopts a profile moves
+# by its `profiles` member; one that adopts none is seeded a sentence saying so, and its key
+# stays. That was round 1 of stage D-2; re-pinned in place again in round 2 (P-4): the generator
+# quotes a clause of the Controlled Spec or an adopted profile. No per-constant digest pins it;
+# the template is a member of the `LEAF_PROMPT_CONTRACT_VERSION` digest, re-pinned with it.
 DISPUTE_CONTRACT_VERSION = "test-contract-dispute-1"
 # The harness reviewer's (`workshop_source_review_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`
@@ -1043,9 +1076,10 @@ def verify_verdict_violations(doc: Any) -> list[str]:
 
 
 #: What a finding of the default source reviewer states beside its `summary` (issue #816 W-3):
-#: the clause of the Controlled Spec it departs from, the input on which the source departs, the
-#: output that shows it, and what that output would be. A tested finding must carry all four:
-#: they are what the source-blind test reviewer judges its test against.
+#: the clause of the specification (the Controlled Spec, an adopted profile or the tests) it
+#: departs from, the input on which the source departs, the output that shows it, and what that
+#: output would be. A tested finding must carry all four: they are what the source-blind test
+#: reviewer judges its test against.
 FINDING_FIELDS: tuple[str, ...] = (
     "clause", "input_condition", "affected_output", "predicted_observation")
 #: The keys of a tested finding's `test`: the contract-form test, its predicates, and the case

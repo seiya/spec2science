@@ -882,8 +882,8 @@ def _dispute_route(decisions: Sequence[Mapping[str, Any]]) -> str:
 def _dispute_key(item: Mapping[str, Any]) -> str:
     """The key of a dispute's decision record (issue #816 W-4b, plan §2.5): the digest of the
     decider's inputs other than the generator's own words — the test entry with its predicates
-    and its cases, the contract's `drive` and `io_contract.raw_requirements`, the digests of `controlled_spec.md`, `tests.md` and `interface.yaml`, the
-    review's finding for a `review` test, and `DISPUTE_CONTRACT_VERSION` (`item`,
+    and its cases, the contract's `drive` and `io_contract.raw_requirements`, the digests of `controlled_spec.md`, `tests.md` and `interface.yaml`, each
+    adopted profile's digest (when the node adopts one), the review's finding for a `review` test, and `DISPUTE_CONTRACT_VERSION` (`item`,
     `Conductor._dispute_item`). One key per test. A second dispute of the same test on the same
     inputs finds the decision already made, whatever the generator writes as its reading, and
     an input that changes — a corrected predicate, an edited `tests.md` — asks again."""
@@ -6447,7 +6447,8 @@ class Conductor:
         """Assemble the closed context a `generate.generate` leaf of the default shape sees, each
         value a plain string seeded as a file of its tree: the harness capability manifest (A6),
         the target profile (`_leaf_target_profile_document`), the node's interface
-        (`<interface_ref>/interface.yaml`, byte-exact) and its `controlled_spec.md`.
+        (`<interface_ref>/interface.yaml`, byte-exact), its `controlled_spec.md` and the
+        controlled spec of each profile it adopts (`_leaf_profile_spec_document`).
 
         Per phase_02 §2-1 the producer reads controlled_spec.md as the authority for the
         algorithm — what is computed, its guards and refusals included — and the interface for
@@ -6469,6 +6470,10 @@ class Conductor:
                 f"{refs.interface_ref}/interface.yaml", "interface"),
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            # The rest of the scientific specification: each profile the node adopts, read off
+            # the interface's sidecar (this producer reads the interface, not the IR).
+            "profile_spec_document": self._leaf_profile_spec_document(
+                refs, refs.interface_ref),
         }
 
     def _leaf_target_profile_document(self) -> str:
@@ -6927,7 +6932,8 @@ class Conductor:
                 f"(under {Path(rel).parent}/): empty")
         return text
 
-    def _leaf_profile_spec_document(self, refs: NodeRefs) -> str:
+    def _leaf_profile_spec_document(self, refs: NodeRefs, sidecar_ref: str | None = None
+                                    ) -> str:
         """The controlled spec of each `profile` this node ADOPTS, or the host's fixed sentence
         when it adopts none.
 
@@ -6938,7 +6944,9 @@ class Conductor:
 
         WHICH profiles, and at WHICH version, is read from `<ir_ref>/dependency_graph.json`
         (written by `_write_dependency_graph` at phase start, so it is always present by the
-        time a producer launches) rather than re-derived from `deps.yaml` + the catalog. The
+        time a producer launches) rather than re-derived from `deps.yaml` + the catalog.
+        `sidecar_ref` names another directory holding that sidecar: the default-shape
+        generator and its reviewer pass `<interface_ref>`, where Compile wrote it. The
         old derivation looked each `profile_id` up by BARE id, first-wins, with no version
         constraint applied, so it could inline a different catalog entry than the one the
         sidecar pinned — the same fact resolved twice, by two rules.
@@ -6954,11 +6962,12 @@ class Conductor:
         for the same reason, and the same recoverable `pure_context_assembly_failed`."""
         from tools.orchestration_runtime import resolve_spec_ref_for
 
-        graph = _read_json(self.repo_root / refs.ir_ref / "dependency_graph.json")
+        base = sidecar_ref or refs.ir_ref
+        graph = _read_json(self.repo_root / base / "dependency_graph.json")
         if not isinstance(graph, dict) or not isinstance(graph.get("profiles"), list):
             raise RuntimeError(
                 "pure_profile_spec_document_missing: dependency_graph.json "
-                f"(under {refs.ir_ref}/): no readable `profiles` record")
+                f"(under {base}/): no readable `profiles` record")
         profile_ids: list[str] = []
         for entry in graph["profiles"]:
             pid = entry.get("profile_id") if isinstance(entry, dict) else None
@@ -7343,8 +7352,9 @@ class Conductor:
         }
         if issue_severity is not None:
             meta["issue_severity"] = issue_severity
-        # What this base carried forward and from which contract (issue #816 W-5a): a record,
-        # and no member of any key.
+        # What this base carried forward and from which contract (issue #816 W-5a; the
+        # contract it replaces even when it carried nothing, stage D-2): a record, and no
+        # member of any key.
         meta.update(self._carried_record(refs))
         return json.dumps(meta, indent=2, ensure_ascii=False) + "\n"
 
@@ -7712,6 +7722,7 @@ class Conductor:
             # #816 W-2c).
             "controlled_spec_document": "controlled_spec.md",
             "interface_document": "interface.yaml",
+            "profile_spec_document": "profile_spec.yaml",
             # The harness producer alone carries this key (`_build_leaf_harness_context`).
             "controlled_spec_sections_document": "controlled_spec_sections.md",
             "runner_output_contract_document": "runner_output_contract.md",
@@ -8934,7 +8945,8 @@ class Conductor:
     def _build_leaf_verify_context(self, refs: NodeRefs) -> dict[str, str]:
         """Assemble the closed context the `source_review.verify` reviewer sees, each value a plain
         string the renderer data-fences. The review is spec-relative (issue #724 change 2): the
-        reviewer reads controlled_spec.md and the tests (its reference), the target profile, the
+        reviewer reads controlled_spec.md with each adopted profile's text and the tests (its
+        reference), the target profile, the
         severity rubric and the producer's `codegen_bundle.json` (the artifact under review). It
         reads the IR, and the schema part of its cases and tests, as what a test it attaches
         to a finding is added to (issue #816 W-3), not as a reference: the published
@@ -8969,6 +8981,10 @@ class Conductor:
         return {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            # Each profile the node adopts: the rest of the scientific specification the
+            # source is judged against, the document its generator was seeded.
+            "profile_spec_document": self._leaf_profile_spec_document(
+                refs, refs.interface_ref),
             "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
             # The target the source was generated for (issue #284) — the producer's own
             # document. The spec-relative review does not judge its `parallel.backend` and
@@ -9008,10 +9024,15 @@ class Conductor:
         issue #816 W-3): the specification, the interface, the contract the tests are added to
         and the schema part they are written in, and the proposals — each the finding's number,
         its four `FINDING_FIELDS` and its test. Never the source, and never a finding's
-        `summary`, which may quote it (Q3)."""
+        `summary`, which may quote it (Q3). The specification is the node's `controlled_spec.md`
+        and each profile it adopts (`_leaf_profile_spec_document`, read off the interface's
+        sidecar as the source reviewer's is): a test resting on a profile's constraint is
+        judged against the text that states it."""
         return {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            "profile_spec_document": self._leaf_profile_spec_document(
+                refs, refs.interface_ref),
             "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
             "interface_document": self._leaf_node_document(
                 f"{refs.interface_ref}/interface.yaml", "interface"),
@@ -9027,10 +9048,14 @@ class Conductor:
         executed (`ir_ref`) and the schema part its tests are written in, and the disputed tests
         — each its id, the generator's clause and reading, and for a `review` test the review's
         finding. Never the source, the run's values or the failed-test notice: the decider is
-        source-blind (plan §2.4)."""
+        source-blind (plan §2.4). The specification is the node's `controlled_spec.md` and each
+        profile it adopts (`_leaf_profile_spec_document`, off the interface's sidecar): a test
+        translating a profile's constraint is measured against the text that states it."""
         return {
             "controlled_spec_document": self._leaf_node_document(
                 f"{refs.spec_path}/controlled_spec.md", "controlled_spec"),
+            "profile_spec_document": self._leaf_profile_spec_document(
+                refs, refs.interface_ref),
             "tests_document": self._leaf_node_document(f"{refs.spec_path}/tests.md", "tests"),
             "interface_document": self._leaf_node_document(
                 f"{refs.interface_ref}/interface.yaml", "interface"),
@@ -9290,6 +9315,7 @@ class Conductor:
         }),
         ("source_review", "verify", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
+            "profile_spec_document": "profile_spec.yaml",
             "tests_document": "tests.md",
             "target_profile": "target_profile.json",
             "severity_rubric_document": "SEVERITY_RUBRIC.md",
@@ -9298,6 +9324,7 @@ class Conductor:
         }),
         ("source_review", "confirm", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
+            "profile_spec_document": "profile_spec.yaml",
             "tests_document": "tests.md",
             "interface_document": "interface.yaml",
             "ir_document": "spec.ir.yaml",
@@ -9306,6 +9333,7 @@ class Conductor:
         }),
         ("test_contract", "dispute", ""): MappingProxyType({
             "controlled_spec_document": "controlled_spec.md",
+            "profile_spec_document": "profile_spec.yaml",
             "tests_document": "tests.md",
             "interface_document": "interface.yaml",
             "ir_document": "spec.ir.yaml",
@@ -10209,13 +10237,22 @@ class Conductor:
         finding: its `carry_id`, the test's id in the previous contract, the finding, its
         provenance and `correction`, with the author's answer for it from `carried.yaml`
         (`kept`, a test's id in this base, or `retired`) when it gave one. `_review_provenance`
-        reads a `kept` entry as a record of the test it names. Empty when the base carried
-        nothing."""
+        reads a `kept` entry as a record of the test it names.
+
+        A base that carried nothing still records `carried_from`, the contract it replaces
+        (`_previous_contract`), and no `carried[]` (DN: a new base records the revision it
+        carried requirements forward from, or the absence of one on first publication;
+        operator decision of 2026-12-16): `evidence_predecessors` reads a peer's evidence over
+        that contract as behind, not absent, whether or not the contract held a review test and
+        whatever its status (a contract a dispute revoked included), when it is of this base's
+        spec version: one of an earlier version is recorded and not walked.
+        Empty on the node's first contract."""
         from tools.leaf_contract import FINDING_FIELDS
         from tools.workshop_tree import CARRIED_DOCUMENT_NAME
         carried = _read_yaml(self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME)
         if not isinstance(carried, dict):
-            return {}
+            previous = self._previous_contract(refs)
+            return {"carried_from": previous} if previous else {}
         answers = _read_yaml(self.repo_root / refs.ir_ref / CARRIED_DOCUMENT_NAME)
         answers = answers if isinstance(answers, dict) else {}
         record: list[dict[str, Any]] = []
@@ -10241,8 +10278,10 @@ class Conductor:
         members of its record's key (`_dispute_key`, plan §2.5). The test is its entry, its
         predicates (where a contract's test states what it asks), its cases, and the contract's
         `drive` and `io_contract.raw_requirements` (what the predicates' names mean); the
-        documents are digested; a `review` test carries its finding."""
+        documents are digested, each adopted profile's among them (`profiles`, read off the
+        interface's sidecar, when the node adopts one); a `review` test carries its finding."""
         from tools.leaf_contract import DISPUTE_CONTRACT_VERSION
+        from tools.orchestration_runtime import _adopted_profiles_member
 
         def canon(items: Any) -> list[Any]:
             return sorted(items, key=lambda i: json.dumps(i, sort_keys=True, ensure_ascii=False))
@@ -10259,6 +10298,9 @@ class Conductor:
         tests, predicates, cases = Conductor._test_body(contract, test_id)
         predicates, cases = canon(predicates), canon(cases)
         review = any(t.get("origin") == "review" for t in tests)
+        graph = _read_json(self.repo_root / refs.interface_ref / "dependency_graph.json")
+        profiles = (_adopted_profiles_member(self.repo_root, graph)
+                    if isinstance(graph, dict) else [])
         return {
             "test": tests, "predicates": predicates, "cases": cases,
             # What gives a predicate's names their meaning: how the cases are driven, and the
@@ -10272,6 +10314,10 @@ class Conductor:
             "interface": digest(f"{refs.interface_ref}/interface.yaml"),
             "finding": self._review_finding(refs, ir_ref, test_id) if review else None,
             "contract_version": DISPUTE_CONTRACT_VERSION,
+            # Each adopted profile's digest, the rest of the specification the decider is
+            # seeded: a profile edit asks again. Present only when the node adopts one, so no
+            # other node's record moves.
+            **({"profiles": profiles} if profiles else {}),
         }
 
     def _dispute_decision_path(self, refs: NodeRefs, key: str) -> Path:

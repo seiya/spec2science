@@ -74,9 +74,25 @@ def _install_routing_fixtures(orchestration_runtime) -> None:
     orchestration_runtime.probe_execution_platform = probe_scripted
 
 
+def apply_versions() -> None:
+    """Each name of `tools/leaf_contract.py` the run's script maps under `versions` takes that
+    value in this process (issue #816 stage D-2: a changed transformation, in the driver and in
+    the host CLI worker alike)."""
+    import os
+
+    from tools import leaf_contract
+    script = json.loads(os.environ.get("FAKE_LEAF_SCRIPT") or "{}")
+    for name, value in (script.get("versions") or {}).items():
+        if not hasattr(leaf_contract, name):
+            raise AttributeError(f"tools.leaf_contract has no {name}")
+        setattr(leaf_contract, name, value)
+
+
 def _serve() -> None:
     sys.path.insert(0, str(ROOT))
     from tools import orchestration_runtime, validate_pipeline_semantics
+
+    apply_versions()
 
     if "--routing" in sys.argv[1:]:
         _install_routing_fixtures(orchestration_runtime)

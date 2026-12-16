@@ -150,6 +150,7 @@ _PURE_GENERATE_CONTEXT = {
     "target_profile": "{}",
     "interface_document": "meta:\n  node_key: problem/shallow_water2d@0.3.0\n",
     "controlled_spec_document": "the model conserves mass",
+    "profile_spec_document": "This node adopts no profile.",
 }
 
 _PURE_GENERATE_OVERRIDE["pure_context"] = _PURE_GENERATE_CONTEXT
@@ -20307,6 +20308,7 @@ class MultiProviderPreflightTests(unittest.TestCase):
             "allowed_output_paths": [],
             "pure_context": {
                 "controlled_spec_document": "the model conserves mass",
+                "profile_spec_document": "This node adopts no profile.",
                 "interface_document": "meta:\n  node_key: problem/shallow_water2d@0.3.0\n",
                 "harness_capabilities": "{}",
                 "target_profile": "{}",
@@ -20943,9 +20945,12 @@ class DerivationInputsTests(unittest.TestCase):
                             "dependency_surface"},
                 "test_contract": {"interface", "spec", "profiles", "dependency_graph",
                                   "dependency_surface"},
-                "generate": {"interface", "spec", "target", "harness", "closure"},
+                # The seeded node adopts a profile: its text is part of the scientific
+                # specification the generator and the model reviewer read (stage D-2).
+                "generate": {"interface", "spec", "target", "harness", "closure", "profiles"},
                 # The cases of the contract, not the whole contract (issue #816 W-3).
-                "source_review": {"source", "bundle", "cases", "spec", "target", "closure"},
+                "source_review": {"source", "bundle", "cases", "spec", "target", "closure",
+                                  "profiles"},
                 "build": {"source", "driver", "closure", "toolchain"},
                 "validate": {"binary", "source_review", "ir", "spec", "run_policy", "source"},
             }
@@ -21370,6 +21375,47 @@ class DerivationInputsTests(unittest.TestCase):
             after = self._inputs(repo, refs, "test_contract")
             self.assertEqual(tools_derivation.first_differing_input(before, after),
                              "profiles[0].controlled_spec")
+
+    def test_a_node_adopting_no_profile_has_no_profiles_member(self) -> None:
+        """Stage D-2 round 1 F3: the `profiles` member of the generate and default-shape
+        source_review keys, and of a dispute record's key, is present only when the node adopts
+        a profile, so no other node's key moved when it was added. The same node with its
+        profile dropped from `deps.yaml` (and from the interface's sidecar, which the dispute
+        decider's document is read off) has none in any of the three, and their other members
+        are the ones the adopting node has."""
+        from types import SimpleNamespace
+
+        from tools import workflow_conductor as wc
+        from tools.dependency_graph import build_dependency_graph
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            refs = self._seed(repo)
+            adopting = {step: self._inputs(repo, refs, step)
+                        for step in ("generate", "source_review")}
+            stub = SimpleNamespace(repo_root=repo, _review_finding=lambda *a: None)
+            node = SimpleNamespace(spec_path=self._spec_dir("problem", "spec_x"),
+                                   interface_ref=refs["interface_ref"])
+            contract = {"io_contract": {"tests": [{"test_id": "t1"}]}}
+
+            def item() -> dict[str, Any]:
+                return wc.Conductor._dispute_item(  # type: ignore[arg-type]
+                    stub, node, contract, refs["ir_ref"], "t1")
+
+            self.assertIn("profiles", item())
+            self._seed_registry(repo, adopt_profile=False)
+            graph, err = build_dependency_graph(
+                repo, target_spec_ref=self._spec_dir("problem", "spec_x"),
+                target_node_key=self._NK)
+            self.assertIsNone(err, err)
+            self.assertEqual(graph["profiles"], [])
+            self._write(repo / refs["interface_ref"] / "dependency_graph.json",
+                        json.dumps(graph, indent=2))
+            for step, before in adopting.items():
+                with self.subTest(step=step):
+                    after = self._inputs(repo, refs, step)
+                    self.assertNotIn("profiles", after)
+                    self.assertEqual(set(after), set(before) - {"profiles"})
+            self.assertNotIn("profiles", item())
 
     def test_a_deps_edit_moves_the_graph(self) -> None:
         """The 13a fact under one key: dropping the adopted profile from `deps.yaml` moves the
@@ -25315,9 +25361,10 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertEqual(set(inputs), {"binary", "source_review", "ir", "spec", "run_policy",
                                        "source"})
 
-    # Issue #816 W-5b (Q7): a target with no evidence over the contract a run validates, but
-    # eligible evidence over a contract that one was published over (`additive_ancestors`), is
-    # `pending`, not `absent`; a target that never had evidence over the chain stays absent.
+    # Issue #816 W-5b (Q7) and stage D-2: a target with no evidence over the contract a run
+    # validates, but eligible evidence over a contract that one was published over or its base
+    # replaced, within one spec version (`evidence_predecessors`), is `pending`, not `absent`;
+    # a target that never had evidence over the chain stays absent.
 
     def _revision(self, base: dict[str, str], *,
                   status: str = "pass", ir_id: str = "revision_a") -> str:
@@ -25352,21 +25399,136 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertEqual([p["target_id"] for p in self._pending(second).pending],
                          [self.b.target_id])
 
-    def test_no_chain_or_no_evidence_over_it_stays_absent(self) -> None:
+    def test_a_target_with_evidence_over_what_a_re_derived_base_carried_from_is_pending(
+            self) -> None:
+        """Issue #816 stage D-2 (DN C5 trial 8, order 1): a base re-derived while the other
+        target's regression stood names the revision it carried tests forward from
+        (`carried_from`), and is no revision of it. A target whose evidence is over that
+        revision's chain is pending on the new base, not absent. A carried-from contract that is
+        revoked is walked through too (round 2 P-1, operator decision of 2026-12-16, re-pinning
+        this row, which pinned that a revoked one ended the walk and left the target absent): a
+        dispute decided a translation error revokes the contract the re-derived base replaces,
+        and a peer that ran it is behind."""
         b = self._seed_b()
-        for name, ref in (("a base", None),
-                          ("a revoked parent", self._revision(
-                              b, ir_id="revision_c", status="revoked"))):
+        revision = self._revision(b)
+
+        def rebase(ir_id: str, carried_from: str) -> str:
+            ref = f"{b['ir_ref'].rsplit('/', 1)[0]}/{ir_id}"
+            (self.repo / ref).mkdir(parents=True)
+            (self.repo / ref / "ir_meta.json").write_text(json.dumps({
+                "ir_id": ir_id, "derivation_key": "sha256:" + "d" * 64,
+                "verification_status": "pass", "carried_from": carried_from,
+                "output_hash": "sha256:" + "f" * 64}))
+            return ref
+
+        new_base = rebase("rebased_a", revision)
+        resolution = self._resolution(ir_hash="sha256:" + "f" * 64, ir_ref=new_base)
+        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
+        self.assertNotIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        self.assertEqual([ref for ref, _ in ort.evidence_predecessors(self.repo, new_base)],
+                         [revision, b["ir_ref"]])
+        # Carried from a revoked revision of a revoked base: the walk passes both, and the
+        # target, whose evidence is over the base, is pending.
+        for ref in (revision, b["ir_ref"]):
+            meta_path = self.repo / ref / "ir_meta.json"
+            meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()),
+                                             "verification_status": "revoked"}))
+        self.assertEqual([ref for ref, _ in ort.evidence_predecessors(self.repo, new_base)],
+                         [revision, b["ir_ref"]])
+        resolution = self._resolution(ir_hash="sha256:" + "f" * 64, ir_ref=new_base)
+        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
+        self.assertNotIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        # What ends the walk: a contract whose meta does not read, and one already reached.
+        unread = rebase("rebased_b", f"{b['ir_ref'].rsplit('/', 1)[0]}/missing")
+        self.assertEqual(ort.evidence_predecessors(self.repo, unread), [])
+        self.assertEqual(self._resolution(ir_hash="sha256:" + "f" * 64,
+                                          ir_ref=unread).pending, [])
+        loop = rebase("rebased_c", f"{b['ir_ref'].rsplit('/', 1)[0]}/rebased_d")
+        rebase("rebased_d", loop)
+        self.assertEqual([ref for ref, _ in ort.evidence_predecessors(self.repo, loop)],
+                         [f"{b['ir_ref'].rsplit('/', 1)[0]}/rebased_d"])
+
+    def test_a_target_with_evidence_over_another_version_s_contract_is_absent(self) -> None:
+        """Round 3 Q-1 (operator decision of 2026-12-16, re-pinning round 2 P-1's
+        `..._is_pending` row): after a version bump the new version's base records the old
+        version's contract as `carried_from` (its whole `ir_ref`, in the old version's
+        directory), and the walk does not follow it there. A target that ran the old version
+        and not the new one is absent, not pending: a bump is the operator's alone, and an
+        operator may run the new version on some targets only (sample/ does), so a pending
+        peer of an earlier version would hold the node on every later version."""
+        b = self._seed_b()
+        node = "component/spec_x@0.2.0"
+        ref = "workspace/ir/component__spec_x__0.2.0/ir_20260201_001"
+        (self.repo / ref).mkdir(parents=True)
+        (self.repo / ref / "ir_meta.json").write_text(json.dumps({
+            "ir_id": "ir_20260201_001", "derivation_key": "sha256:" + "d" * 64,
+            "verification_status": "pass", "carried_from": b["ir_ref"],
+            "output_hash": "sha256:" + "f" * 64}))
+        self.assertEqual(ort.evidence_predecessors(self.repo, ref), [])
+        resolution = ort.resolve_comparands(self.repo, node_key=node,
+                                            ir_hash="sha256:" + "f" * 64, target=_TP,
+                                            ir_ref=ref)
+        self.assertEqual(resolution.pending, [])
+        self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+
+    def test_the_walk_reads_a_revision_s_base_and_follows_every_carry_hop(self) -> None:
+        """Stage D-2 round 1 F2: the target's evidence is over the revision R1 alone (its run
+        names R1's hash). (a) A revision R2 published over a base B1 that carried from R1: a
+        revision does not copy `carried_from`, so the walk reads it off the base its chain
+        ends at, not off R2. (b) A base B3 carried from B2, which carried from R1: the walk
+        follows every hop, not the first alone. (c) Two revisions over B1: the carry is read off
+        the base the whole chain ends at. Either way the target is pending."""
+        b = self._seed_b()
+        r1 = self._revision(b)
+        run = (self.repo / b["pipeline_ref"] / "runs" / "run_20260101_001" / b["safe"]
+               / "verdict.json")
+        run.write_text(json.dumps({**json.loads(run.read_text()), "ir_hash": "sha256:" + "e" * 64}))
+        node_dir = b["ir_ref"].rsplit("/", 1)[0]
+
+        def contract(ir_id: str, **fields: str) -> str:
+            ref = f"{node_dir}/{ir_id}"
+            (self.repo / ref).mkdir(parents=True)
+            (self.repo / ref / "ir_meta.json").write_text(json.dumps({
+                "ir_id": ir_id, "derivation_key": "sha256:" + "d" * 64,
+                "verification_status": "pass", "output_hash": f"sha256:{ir_id[-1] * 64}",
+                **fields}))
+            return ref
+
+        b1 = contract("base_1", carried_from=r1)
+        r2 = contract("revision_2", revision_of="base_1")
+        b2 = contract("base_2", carried_from=r1)
+        b3 = contract("base_3", carried_from=b2)
+        # (c) A chain of two revisions over a carrying base: R4 revises R3, which revises B1,
+        # which carried from R1. The carry is read off the base the WHOLE chain ends at, not
+        # off its first hop, R3 (round 2 P-3: a walk reading `chain[0]` passed a chain of one).
+        r3 = contract("revision_3", revision_of="base_1")
+        r4 = contract("revision_4", revision_of="revision_3")
+        for name, ref, walk in (("a revision over a carrying base", r2, [b1, r1, b["ir_ref"]]),
+                                ("two carry hops", b3, [b2, r1, b["ir_ref"]]),
+                                ("two revisions over a carrying base", r4,
+                                 [r3, b1, r1, b["ir_ref"]])):
             with self.subTest(name):
-                if name == "a revoked parent":
-                    # The parent itself revoked: the chain stops before reaching it.
-                    meta_path = self.repo / b["ir_ref"] / "ir_meta.json"
-                    meta = json.loads(meta_path.read_text())
-                    meta_path.write_text(json.dumps({**meta, "verification_status": "revoked"}))
-                    ref = self._revision(b, ir_id="revision_d")
-                resolution = self._pending(ref) if ref else self._pending(None)
-                self.assertEqual(resolution.pending, [])
-                self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+                self.assertEqual([r for r, _ in ort.evidence_predecessors(self.repo, ref)],
+                                 walk)
+                resolution = self._resolution(ir_hash="sha256:" + "f" * 64, ir_ref=ref)
+                self.assertEqual([p["target_id"] for p in resolution.pending],
+                                 [self.b.target_id])
+                self.assertNotIn(self.b.target_id,
+                                 [a["target_id"] for a in resolution.absent])
+
+    def test_no_chain_stays_absent_and_a_revoked_parent_is_walked(self) -> None:
+        b = self._seed_b()
+        resolution = self._pending(None)
+        self.assertEqual(resolution.pending, [])
+        self.assertIn(self.b.target_id, [a["target_id"] for a in resolution.absent])
+        # A revoked parent no longer ends the walk (round 2 P-1, re-pinning this row's
+        # "a revoked parent" subTest, which read the target absent): a peer that ran it is
+        # behind.
+        meta_path = self.repo / b["ir_ref"] / "ir_meta.json"
+        meta = json.loads(meta_path.read_text())
+        meta_path.write_text(json.dumps({**meta, "verification_status": "revoked"}))
+        resolution = self._pending(self._revision(b, ir_id="revision_d"))
+        self.assertEqual([p["target_id"] for p in resolution.pending], [self.b.target_id])
 
     def test_a_run_that_is_no_comparand_does_not_make_it_pending(self) -> None:
         b = self._seed_b()

@@ -699,6 +699,7 @@
   "pure_parallel": "openmp",
   "pure_context": {
     "controlled_spec_document": "<redacted: 32974 bytes sha256:490e6e5ec701956b96a8f52397bfcad2c566b9110fe31363585103a2fb39b3ea>",
+    "profile_spec_document": "<redacted: 28 bytes sha256:d0e2c2aeff04517fe26606dfc60090c2573fc6cba5aefd22d55503c14fad09d5>",
     "tests_document": "<redacted: 109802 bytes sha256:01236056422e583c22eb7741646ba201c9d9796dd3203c9eeb73a8fc798188ad>",
     "ir_document": "<redacted: 918360 bytes sha256:88e90b122b5ab85c457ec9142b86184420329b63dd0cb47021b2df11a9e877a9>",
     "ir_schema_document": "<redacted: 33654 bytes sha256:701827c8d5eff5c9cceb0f233f1aa3140479dc0137f6b26abf3588f0cbbc8168>",
