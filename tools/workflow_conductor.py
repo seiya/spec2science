@@ -8948,7 +8948,7 @@ class Conductor:
         reviewer reads controlled_spec.md with each adopted profile's text and the tests (its
         reference), the target profile, the
         severity rubric and the producer's `codegen_bundle.json` (the artifact under review). It
-        reads the IR, and the schema part of its cases and tests, as what a test it attaches
+        reads a summary of the IR, and the schema part of its cases and tests, as what a test it attaches
         to a finding is added to (issue #816 W-3), not as a reference: the published
         interfaces are the spec's §5.1 and `DEPENDENCIES.md`. It does not read the
         host-rendered runner/Makefile glue (deterministic, not the reviewer's concern).
@@ -8995,9 +8995,41 @@ class Conductor:
                 f"{refs.source_dir()}/codegen_bundle.json", "bundle"),
             # The test contract and the part of its schema a test is written in (issue #816
             # W-3): the reviewer may attach a contract-form test to a finding. Its key holds
-            # every case of the contract (`cases`), so the contract may be shown.
-            "ir_document": self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir"),
+            # every case of the contract (`cases`), so the contract may be shown. It is shown
+            # a summary (`_test_contract_summary`): a codex leaf reads 20 KB a call and pays
+            # for its whole context each time, and the contract runs to 300 KB.
+            "ir_document": self._leaf_ir_yaml(self._test_contract_summary(cached_safe_load(
+                self._leaf_node_document(f"{refs.ir_ref}/spec.ir.yaml", "ir")))),
             "ir_schema_document": self._ir_schema_test_section(),
+        }
+
+    @staticmethod
+    def _test_contract_summary(contract: dict[str, Any]) -> dict[str, Any]:
+        """The contract as the model source reviewer is shown it (issue #816 stage D, decision
+        R2): `contract` without the two parts that make up most of its bytes,
+        `io_contract.predicates` and the cases' `initial_state`. What a test of the reviewer's
+        own needs of them stays: the predicates of the tests of `origin: review`, which a later
+        review carries unchanged (`_review_test_in`), and of one example, the `pass` test with
+        the fewest, which shows the closure as this contract writes it; and the `initial_state`
+        of the cases these tests and those of `origin: derived`, which `tests.md` does not hold,
+        target."""
+        io, case = contract["io_contract"], contract["case"]
+        tests, predicates = io["tests"], io["predicates"]
+        example = min((t["test_id"] for t in tests
+                       if t["expected_outcome"] == "pass" and not t.get("origin")),
+                      default=None,
+                      key=lambda test_id: sum(p["test_id"] == test_id for p in predicates))
+        shown_tests = {example, *(t["test_id"] for t in tests if t.get("origin") == "review")}
+        shown_cases = {case_id for t in tests if t.get("origin") or t["test_id"] == example
+                       for case_id in t["target_cases"]}
+        return {
+            **contract,
+            "case": {**case, "test_case_set": [
+                entry if entry["case_id"] in shown_cases
+                else {k: v for k, v in entry.items() if k != "initial_state"}
+                for entry in case["test_case_set"]]},
+            "io_contract": {**io, "predicates": [
+                p for p in predicates if p["test_id"] in shown_tests]},
         }
 
     def _ir_schema_test_section(self) -> str:
@@ -9319,7 +9351,7 @@ class Conductor:
             "tests_document": "tests.md",
             "target_profile": "target_profile.json",
             "severity_rubric_document": "SEVERITY_RUBRIC.md",
-            "ir_document": "spec.ir.yaml",
+            "ir_document": "test_contract_summary.yaml",
             "ir_schema_document": "IR_SCHEMA.md",
         }),
         ("source_review", "confirm", ""): MappingProxyType({

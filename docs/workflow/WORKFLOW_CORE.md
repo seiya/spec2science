@@ -286,7 +286,7 @@ In this section, the input of each phase is described separately as `execution i
 - With a build system whose control file carries the quality-check presets and a compiled `toolchain.language` (its language backend declares `COMPILED`, `registry.is_compiled_language`), the control file `Build` writes must define the test target the preset runs, so `Validate.execute` runs using only the `preset` of `run_quality_checks`. The target, and the recipe that satisfies it, are the build system's: for `make`, [CONTROL_FILE.md](../backends/build_system/make/CONTROL_FILE.md) §2.
 
 ### 2-b. SourceReview
-- verification input: `controlled_spec.md`, `tests.md`, the target profile, `source/<source_id>/codegen_bundle.json`, the published operations of the direct dependencies, `spec.ir.yaml`; the model reviewer also the `case` and `io_contract` part of the IR schema, to write a test for a finding; the harness reviewer also the runner-output contract
+- verification input: `controlled_spec.md`, `tests.md`, the target profile, `source/<source_id>/codegen_bundle.json`, the published operations of the direct dependencies, `spec.ir.yaml` (the model reviewer a summary of it); the model reviewer also the `case` and `io_contract` part of the IR schema, to write a test for a finding; the harness reviewer also the runner-output contract
 - output: `review/<review_id>/source_review.json`, `review_meta.json`, `verdict_meta.json`, and `confirm_meta.json` when a finding carried a test; a `contract revision` of the test contract when the review's tests are admitted
 - `Build` and `Validate` are certified only over a source whose review passed. A review is selected by its derivation key alone, from any pipeline of the node's target.
 
