@@ -79,21 +79,21 @@ class AnsweredTests(unittest.TestCase):
                           ("source_review.verify", "reviews"),
                           ("source_review.confirm", "confirms")):
             with self.subTest(step=step):
-                self.assertTrue(fake_leaf._answered(step, "n", {key: {"n": ["x"]}}, ""))
+                self.assertTrue(fake_leaf._answered(step, "n", {key: {"n": ["x"]}}, False))
                 for script in ({key: {"n": []}}, {key: {"other": ["x"]}}, {}):
-                    self.assertFalse(fake_leaf._answered(step, "n", script, ""))
-        self.assertFalse(fake_leaf._answered("validate.diagnose", "n", {}, ""))
+                    self.assertFalse(fake_leaf._answered(step, "n", script, False))
+        self.assertFalse(fake_leaf._answered("validate.diagnose", "n", {}, False))
 
     def test_a_dispute_is_read_on_a_turn_offered_it_alone(self) -> None:
         script: dict = {"disputes": {"n": [[{"test_id": "t"}], None, None]}}
-        self.assertFalse(fake_leaf._answered("generate.generate", "n", script, "no offer"))
-        self.assertTrue(fake_leaf._answered("generate.generate", "n", script, "dispute.yaml"))
+        self.assertFalse(fake_leaf._answered("generate.generate", "n", script, False))
+        self.assertTrue(fake_leaf._answered("generate.generate", "n", script, True))
         script["disputes"]["n"].pop(0)
         # A `null` is the CLI's turn, and is spent; with a bundle left it is the script's.
-        self.assertFalse(fake_leaf._answered("generate.generate", "n", script, "dispute.yaml"))
+        self.assertFalse(fake_leaf._answered("generate.generate", "n", script, True))
         self.assertEqual(script["disputes"]["n"], [None])
         script["bundles"] = {"n": ["bundle.json"]}
-        self.assertTrue(fake_leaf._answered("generate.generate", "n", script, "dispute.yaml"))
+        self.assertTrue(fake_leaf._answered("generate.generate", "n", script, True))
         self.assertEqual(script["disputes"]["n"], [None])
 
 

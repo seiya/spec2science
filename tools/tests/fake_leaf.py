@@ -64,7 +64,7 @@ written as `verdict.json` as it is (a reviewer with none left passes). `die_afte
 `review_fail`: the driver dies right after the node's run or source review records a failure,
 or to `dispute_decided`: right after the host records a dispute's decision (issue #816 W-4b).
 `disputes` maps a node to what its generator writes on each repair turn offered the dispute (a
-launch whose prompt names `dispute.yaml`): `null` writes the bundle as on any turn, a list writes
+launch whose `repair_reason` is the failed test's): `null` writes the bundle as on any turn, a list writes
 `dispute.yaml` with those entries as `disputes` (and nothing else, calling no operation), a text
 is written as `dispute.yaml` as it is; a turn past the list writes the bundle.
 `dispute_decisions` maps a node to its dispute decider's answers, one per launch: a list of
@@ -114,8 +114,8 @@ A file the script names by its absolute path is taken from there, not from the f
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
-Under `run`, the `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
-nor the operator's login is needed or reached.
+Under `run`, the `claude` and `codex` on `PATH` are stubs and `HOME` holds a credential that is
+none, so neither a CLI nor the operator's login is needed or reached.
 """
 
 from __future__ import annotations
@@ -137,7 +137,7 @@ DOCUMENTS = FRAMEWORK / "tools/tests/fixtures/fake_leaf"
 SPECS = DOCUMENTS / "specs"
 
 #: What the preflight asks the CLI: its version, and to refuse an empty prompt.
-_CLAUDE_STUB = """#!/bin/sh
+_CLI_STUB = """#!/bin/sh
 [ "$1" = --version ] && { echo "0.0.0 (fake)"; exit 0; }
 echo "Input must be provided through stdin" >&2
 exit 1
@@ -169,10 +169,11 @@ def make_project(root: Path, *spec_dirs: str) -> Path:
     home.mkdir(parents=True)
     (home / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {
         "accessToken": "fake", "refreshToken": "fake", "expiresAt": 99999999999999}}))
-    stub = root / "bin" / "claude"
-    stub.parent.mkdir()
-    stub.write_text(_CLAUDE_STUB)
-    stub.chmod(0o755)
+    (root / "bin").mkdir()
+    for cli in ("claude", "codex"):  # neither installed CLI is reached from `run`
+        stub = root / "bin" / cli
+        stub.write_text(_CLI_STUB)
+        stub.chmod(0o755)
     return project
 
 
@@ -206,7 +207,7 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
           confirms: list[Any] | None = None, bundles: list[str] | None = None,
           contracts: list[str] | None = None, disputes: list[Any] | None = None,
           dispute_decisions: list[Any] | None = None,
-          prompt: str = "", verifies: list[str] | None = None,
+          offered: bool = False, verifies: list[str] | None = None,
           routing: bool = False) -> list[dict[str, Any]]:
     """Write `step`'s document into `tree`; the results of the operations it called. `reviews`
     is what is left of the node's scripted source reviews, `confirms` of its test reviewer's
@@ -229,13 +230,13 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
             files.update(_keep_carried(files["spec.ir.yaml"], tree / "carried_tests.yaml",
                                        entry.get("expr") or {}))
         operations = ("check_ir",)
-    elif (step == "generate.generate" and "dispute.yaml" in prompt and disputes
+    elif (step == "generate.generate" and offered and disputes
           and disputes[0] is not None):
         entry = disputes.pop(0)
         files = {"dispute.yaml": entry if isinstance(entry, str)
                  else json.dumps({"disputes": entry})}
     elif step == "generate.generate":
-        if "dispute.yaml" in prompt and disputes:
+        if offered and disputes:
             disputes.pop(0)
         name = bundles.pop(0) if bundles else "bundle.json"
         files = expand_bundle_document(
@@ -284,12 +285,13 @@ def reply(step: str, node_key: str, tree: Path, url: str | None,
     return [call(url, operation) for operation in operations]  # type: ignore[arg-type]
 
 
-def _answered(step: str, node: str, script: dict[str, Any], prompt: str) -> bool:
-    """Whether `script` still holds an answer for this launch (`real_leaves`). A `null` dispute
+def _answered(step: str, node: str, script: dict[str, Any], offered: bool) -> bool:
+    """Whether `script` still holds an answer for this launch (`real_leaves`), `offered` the
+    dispute or not. A `null` dispute
     with no bundle left is spent here: that turn is the CLI's."""
     def left(key: str) -> list[Any]:
         return script.get(key, {}).get(node) or []
-    if step == "generate.generate" and "dispute.yaml" in prompt and left("disputes"):
+    if step == "generate.generate" and offered and left("disputes"):
         if left("disputes")[0] is not None or left("bundles"):
             return True
         left("disputes").pop(0)
@@ -346,7 +348,8 @@ def main(argv: list[str]) -> int:
 
     def turn(self, refs, request, entry, lineage, **kw):  # type: ignore[no-untyped-def]
         current.update(node=refs.node_key, tree=Path(lineage.paths.tree),
-                       step=f"{kw['phase']}.{kw['substep']}")
+                       step=f"{kw['phase']}.{kw['substep']}",
+                       offered=request.get("repair_reason") == wc.FAILED_TEST_REPAIR_REASON)
         return spawn_turn(self, refs, request, entry, lineage, **kw)
 
     def spawn_leaf(self, prompt, env, entry=None, **kw):  # type: ignore[no-untyped-def]
@@ -357,7 +360,8 @@ def main(argv: list[str]) -> int:
             path.relative_to(current["tree"]).as_posix()
             for path in current["tree"].rglob("*") if path.is_file())), flush=True)
         if script.get("real_leaves"):
-            seeded = _answered(current["step"], current["node"], script, prompt)
+            seeded = _answered(current["step"], current["node"], script,
+                               current["offered"])
             print("[seeded leaf]" if seeded else "[real leaf]", current["node"],
                   current["step"], kw["child_arid"], flush=True)
             if not seeded:
@@ -370,7 +374,7 @@ def main(argv: list[str]) -> int:
                         contracts.setdefault(current["node"], []),
                         disputes.setdefault(current["node"], []),
                         dispute_decisions.setdefault(current["node"], []),
-                        prompt if isinstance(prompt, str) else "",
+                        current["offered"],
                         verifies.setdefault(current["node"], []),
                         routing=bool(script.get("fixture_cache")))
         own = script.get("own_driver", {}).get(current["node"])
