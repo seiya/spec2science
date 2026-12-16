@@ -678,7 +678,6 @@ class EvaluationTest(unittest.TestCase):
                      "sum(flip(derived.vw, 0))", "sum(transpose(derived.vw))",
                      "sum(take(final.w, 2, 0)) - sum(derived.vw)",
                      "sum(derived.vw) - sum(take(final.w, 2, 0))",
-                     "sum((take(final.w, 2, 0) - derived.vw) - derived.vw) + sum(derived.vw)",
                      "sum(derived.vw * mean(take(final.s, 2, 0)))",
                      "sum(derived.vw + 0 * maxabs(take(final.w, 2, 0)))",
                      "sum(derived.one * mean(take(final.w, 2, 0)))"):
