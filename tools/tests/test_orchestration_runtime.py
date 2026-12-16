@@ -18806,7 +18806,7 @@ class ChildContextDocSizeTests(unittest.TestCase):
         # Raised (issue #816 stage D): the closed list of a guard's degenerate values, which both
         # test roles read beside `guard_coverage`, and what a guard is: the IR schema is 56144.
         # Raised (issue #816 stage D-5): a case only `xfail` tests target may have a negative extent
-        # or coordinate count, which no text a leaf reads said: the IR schema is 56326.
+        # or coordinate count, which no text a leaf reads said: the IR schema is 56345.
         "docs/workflow/phases/phase_01_test_contract.md": 17100,
         "docs/workflow/phases/phase_01_test_contract_ir_schema.md": 56400,
         "docs/workflow/phases/phase_01_test_contract_gates.md": 19400,

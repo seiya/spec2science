@@ -1313,7 +1313,7 @@ PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
     "compile-docs-45": "4bdb19f406f3dbb1b537f6ca8182125b7631a1b2f6d226cf54360c647604d035",
     # compile-docs-46 (issue #816, stage D-5): the IR schema says a case only `xfail` tests target
     # may have a negative extent or coordinate count.
-    "compile-docs-46": "45b531123d0514351f66e4e43cac3228d57be21bf4fac4302374d7d65208039a",
+    "compile-docs-46": "5f4b4ffffcbc23099c39df4f71bb34bfad1dbe8c54e8b36bb1db014a95fbd585",
 }
 PINNED_RENDER: dict[str, str] = {
     "render-1": "f70621b85c8d456126b20eed138facf20a56d2b2feb257c1a34d1245cd21cf43",

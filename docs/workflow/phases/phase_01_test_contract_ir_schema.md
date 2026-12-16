@@ -27,7 +27,7 @@ case:
   # (profile_selection, test_profile_id, test_profile_version) point at what the case was authored
   # under and are the host's. Any other key or member (a value only the tests compare against, a
   # label, a note) asks nothing of the code.
-  # An extent or coordinate count may be 0 or negative (`nx: -1`) only on a case only `xfail` tests target: an axis of no element, the operation given the value as written.
+  # With `drive`, a state extent or coordinate count may be 0 or negative (`nx: -1`) only on a case only `xfail` tests target: an axis of no element, the operation given the value as written.
   test_case_set:
     - case_id: "<case_id>"
       inputs:
