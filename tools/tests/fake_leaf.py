@@ -96,19 +96,25 @@ CLI the Project's `llm.yaml` names, on either provider: an answer left in `contr
 turn unless a bundle is left), `dispute_decisions`, `reviews` or `confirms` is written as ever,
 and nothing is answered by default. A seeded first document thus meets real reviewers, deciders
 and repairs. Each launch prints `[seeded leaf]` or `[real leaf]`, its node, step and
-`agent_run_id`; a seeded one is recorded with no usage. A real repair of a seeded document is a
-cold reuse of its tree, since no CLI session wrote it. A real leaf is BILLED: `run` below is for
-stubs, and a billed run is started in the Project itself with the operator's environment,
+`agent_run_id`: keep that output, for a seeded launch's `agent_runs.jsonl` row names the
+configured model and differs from a real one by its missing usage alone. After `[real leaf]` the
+testbench does nothing more for the launch: no `append` or `own_driver`, and no other line of
+it. A real `reuse` repair of a seeded document is a cold reuse of its tree, since no CLI session
+wrote it. A real leaf is BILLED: `run` below is for stubs, and a billed run is started in the
+Project itself with the operator's environment,
 
     FAKE_LEAF_SCRIPT="$(cat script.json)" python3 <framework>/tools/tests/fake_leaf.py \
         <spec_ref> <until_phase> --target <target_id> --repo-root .
 
 in a Project of its own: what it certifies, a seeded defect included, stands under the ordinary
-keys. A file the script names by its absolute path is taken from there, not from the fixtures.
+keys. The script is one process's: a `--resume` is given the answers not yet used, or the spent
+ones are written again, and `--jobs` above 1 runs each dependency in a process of its own, with
+no script and every leaf real. Not with `fixture_cache`, which answers the preflight itself.
+A file the script names by its absolute path is taken from there, not from the fixtures.
 Each launch prints the files its tree holds when the leaf starts (`[fake tree]`), and a
 `generate.generate` launch the text of each once its operations ran (`[fake tree text]`).
 
-The `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
+Under `run`, the `claude` on `PATH` is a stub and `HOME` holds a credential that is none, so neither the CLI
 nor the operator's login is needed or reached.
 """
 
@@ -403,7 +409,7 @@ def main(argv: list[str]) -> int:
                 print(result, flush=True)
         if entry is not None and entry.provider == "codex_cli":
             scripted_codex.add(kw["child_arid"])
-            return wc.ProcResult(0, "done", "", items_completed=0, command_outputs=[])
+            return wc.ProcResult(0, "done", "")
         return wc.ProcResult(0, json.dumps({
             "type": "result", "subtype": "success", "is_error": False, "result": "done",
             "session_id": kw.get("session_id"), "usage": {}, "num_turns": 1}), "")

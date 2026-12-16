@@ -23,6 +23,7 @@ from tools.tests.test_fake_leaf import (
     _certified_workspace,
     _component_project,
 )
+from tools.workflow_conductor import WORKSHOP_ROLLOUT_UNREADABLE
 
 _PASS = json.dumps({"verification_status": "pass", "issue_severity": "none",
                     "last_fail_reason": None, "findings": []})
@@ -98,10 +99,8 @@ class AnsweredTests(unittest.TestCase):
 
 @pytest.mark.workflow_e2e
 class RealLeavesTests(unittest.TestCase):
-    def _seeded_defect(self, provider: str) -> None:
-        """A seeded source with a reversed sign, passed by a seeded review, fails its run, and
-        a seeded repair turn disputes the test: the CLI decides the dispute, repairs the source
-        and reviews the repair, and the node is certified."""
+    def _project(self, provider: str, stub_text: str = _STUB) -> Path:
+        """A Project with a certified harness whose `provider` CLI is the stub."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         project = _component_project(Path(tmp.name))
@@ -109,11 +108,18 @@ class RealLeavesTests(unittest.TestCase):
         shutil.copy(fake_leaf.FRAMEWORK / f"docs/examples/llm_{provider}.example.yaml",
                     project / "llm.yaml")
         stub = project.parent / "bin" / provider
-        stub.write_text(_STUB, encoding="utf-8")
+        stub.write_text(stub_text, encoding="utf-8")
         stub.chmod(0o755)
         codex_home = project.parent / "home" / ".codex"
         codex_home.mkdir()
         (codex_home / "auth.json").write_text("{}")
+        return project
+
+    def _seeded_defect(self, provider: str) -> None:
+        """A seeded source with a reversed sign, passed by a seeded review, fails its run, and
+        a seeded repair turn disputes the test: the CLI decides the dispute, repairs the source
+        and reviews the repair, and the node is certified."""
+        project = self._project(provider)
         # The contract, the first source, a review of each and the dispute are the script's.
         done = fake_leaf.run(
             project, f"spec/{CORIOLIS}", "validate", "--target", "fortran_cpu",
@@ -151,6 +157,20 @@ class RealLeavesTests(unittest.TestCase):
 
     def test_codex_repairs_and_reviews_a_seeded_source(self) -> None:
         self._seeded_defect("codex")
+
+    def test_a_real_codex_review_is_still_held_to_what_it_read(self) -> None:
+        """The cut-read check is off for a scripted codex launch alone: a CLI's review that
+        leaves no rollout is refused."""
+        named = _STUB.replace("rollout-2026", "other-2026")
+        self.assertNotEqual(named, _STUB)
+        project = self._project("codex", named)
+        done = fake_leaf.run(
+            project, f"spec/{CORIOLIS}", "source_review", "--target", "fortran_cpu",
+            script={"real_leaves": True, "reuse_host_interpreter": True,
+                    "contracts": {NODE_KEY: ["contract.yaml"]}, "verifies": {NODE_KEY: [_PASS]},
+                    "bundles": {NODE_KEY: ["bundle.json"]}})
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(WORKSHOP_ROLLOUT_UNREADABLE, done.stdout)
 
 
 if __name__ == "__main__":
