@@ -193,8 +193,8 @@ SOURCE_REVIEW_CONTRACT_VERSION = "generate-verify-19"
 # issue-816/workflow): the reviewer is seeded each adopted profile's controlled spec
 # (`profile_spec.yaml`), part of the reference it judges a test against. It is read within one
 # source review, whose key binds the profiles (`profiles`), so no key of its own moves. Round 1
-# of stage D-2 made that change (no digest pins this template); round 2 checked the template and
-# left it unchanged.
+# of stage D-2 made that change (no per-constant digest pins it; the template is a member of the
+# `LEAF_PROMPT_CONTRACT_VERSION` digest, re-pinned with it); round 2 left the template unchanged.
 SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
 # The dispute decider's (`workshop_test_contract_dispute.txt`, issue #816 W-4b): it decides each
 # test a generator disputes. A member of the key of the dispute's decision record
@@ -205,7 +205,8 @@ SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
 # a test against it as against the Controlled Spec. The key of a node that adopts a profile moves
 # by its `profiles` member; one that adopts none is seeded a sentence saying so, and its key
 # stays. That was round 1 of stage D-2; re-pinned in place again in round 2 (P-4): the generator
-# quotes a clause of the Controlled Spec or an adopted profile. No digest pins this template.
+# quotes a clause of the Controlled Spec or an adopted profile. No per-constant digest pins it;
+# the template is a member of the `LEAF_PROMPT_CONTRACT_VERSION` digest, re-pinned with it.
 DISPUTE_CONTRACT_VERSION = "test-contract-dispute-1"
 # The harness reviewer's (`workshop_source_review_verify_harness.txt`, `infrastructure` nodes): its
 # history up to `generate-verify-18` is the constant above's; from `generate-verify-harness-19`
