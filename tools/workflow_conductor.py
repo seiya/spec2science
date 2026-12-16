@@ -10611,7 +10611,7 @@ class Conductor:
         reach of the leaf's own script since codex's sandbox is off (an accepted residual, issue
         #795, `docs/ORCHESTRATION.md` §workshop leaf): the host's capture of each command's
         whole output
-        (`_WorkshopTurn.command_outputs`), where a command over `CODEX_EXEC_OUTPUT_BUDGET_BYTES`
+        (`_WorkshopTurn.command_outputs`), where a command over `CODEX_READ_BUDGET_BYTES`
         could not have reached the model whole at the default budget; and the rollout of the
         launch's thread (`codex_rollout.scan_launch`), where a text the model received holds
         codex's cut header or marker or is over the same size — the cut the byte rule cannot
@@ -10620,11 +10620,11 @@ class Conductor:
         neither record shows: MR5-f). A finding on either record wins over an unreadable
         rollout: the refusal is then the leaf's to repair."""
         from tools.codex_rollout import scan_launch
-        from tools.leaf_contract import CODEX_EXEC_OUTPUT_BUDGET_BYTES
+        from tools.leaf_contract import CODEX_READ_BUDGET_BYTES
         outputs = turn.command_outputs
         lines = [f"`{' '.join(command.split())[:160]}` printed {size:,} bytes; at most "
-                 f"{CODEX_EXEC_OUTPUT_BUDGET_BYTES:,} reach you whole"
-                 for command, size in (outputs or ()) if size > CODEX_EXEC_OUTPUT_BUDGET_BYTES]
+                 f"{CODEX_READ_BUDGET_BYTES:,} reach you whole"
+                 for command, size in (outputs or ()) if size > CODEX_READ_BUDGET_BYTES]
         if outputs is None:
             return lines, "no per-command capture of the launch"
         # The rollout lives in the lineage's `config/`, writable to the leaf's shell: a leaf

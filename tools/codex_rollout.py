@@ -23,7 +23,7 @@ RAISES the `exec` result's budget (its first-line `// @exec:` pragma), the rollo
 text whole and the cut happens later, on the way to the model, with the marker and no header
 (measured on codex-cli 0.164.0, `test_bwrap_simulation.CodexReadingLeafCliTests` MR5-e: a
 600,000-character text in the rollout, about 48,000 characters reaching the model). At the
-default budget no text over `CODEX_EXEC_OUTPUT_BUDGET_BYTES` is ever recorded uncut, so a
+default budget no text over `CODEX_READ_BUDGET_BYTES` is ever recorded uncut, so a
 text over it is counted as cut too: it is either cut, or the trace of a raised budget, which
 the codex reader row forbids. (A default-budget cut text, its header included, is itself just
 over that size: 40,103 and 40,113 bytes, UTF-8, for MR5-e's two default-budget cuts.)
@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.leaf_contract import CODEX_EXEC_OUTPUT_BUDGET_BYTES
+from tools.leaf_contract import CODEX_READ_BUDGET_BYTES
 
 #: The header codex writes above a cut output. Its two lines may be joined by a raw newline or
 #: by an escaped one (one or more backslashes, as JSON nests).
@@ -97,7 +97,7 @@ def text_is_cut(text: str) -> bool:
     budget, whose cut the rollout does not record)."""
     return bool(CUT_HEADER_RE.search(text) or CUT_MARKER_RE.search(text)
                 or len(text.encode("utf-8", "backslashreplace"))
-                > CODEX_EXEC_OUTPUT_BUDGET_BYTES)
+                > CODEX_READ_BUDGET_BYTES)
 
 
 def _texts(value: Any) -> list[str]:
