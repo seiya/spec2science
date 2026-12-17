@@ -137,7 +137,11 @@ from typing import Any, NamedTuple
 # interface, not the IR.
 # `leaf-136` (issue #816): the source-blind test reviewer refuses a test whose case has more than
 # 1 GB of arrays.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-136"
+# `leaf-137` (issue #816): the model source reviewer's range exemption covers another order of a
+# stated expression, where the intermediate result comes from a real argument outside
+# 1e-100..1e100, and an index the source itself forms from an integer argument above 1e9; its
+# repair turn over a refused test names the test reviewer's fifth condition.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-137"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -209,6 +213,9 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "test-contract-verify-12"
 # changes, and the schema slice it is seeded says what a guard is, which bounds derived tests
 # alone; what the reviewer judges does not change, so no key moves.
 # `source-review-20` is `generate-verify-20` under the phase's own name (issue #816).
+# Re-pinned in place (issue #816, `leaf-137`): the range exemption above, which only removes
+# findings, and the repair turn's fifth condition, which changes nothing the reviewer judges; a
+# source certified before it stays certified and no key moves.
 SOURCE_REVIEW_CONTRACT_VERSION = "source-review-20"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract
