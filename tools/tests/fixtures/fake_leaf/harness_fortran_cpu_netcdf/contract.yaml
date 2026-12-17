@@ -4,7 +4,7 @@ case:
   - case_id: l0_numeric_roundtrip_pass
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
       initial:
         x_in:
         - -1.5
@@ -13,7 +13,7 @@ case:
   - case_id: l0_array_emit_pass
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
       initial:
         a1:
         - 1
@@ -52,19 +52,19 @@ case:
   - case_id: l0_case_fanout_pass
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
   - case_id: l0_perf_derived_pass
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
   - case_id: l0_missing_cases_xfail
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
   - case_id: l0_read_case_roundtrip_pass
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
       initial:
         rc_real: 0.30000000000000004
         rc_whole: 2
@@ -127,7 +127,7 @@ case:
   - case_id: l0_read_case_second_pass
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
       initial:
         rc_real: -0.7
         rc_r1:
@@ -137,11 +137,11 @@ case:
   - case_id: l0_missing_case_file_xfail
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
   - case_id: l0_capture_groups_pass
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
       initial:
         g_n: 9
         g_every_a: 2
@@ -540,7 +540,7 @@ case:
   - case_id: l0_capture_large_pass
     inputs:
       test_profile_id: harness_fortran_cpu_netcdf_l0
-      test_profile_version: 0.2.0
+      test_profile_version: 0.2.1
 io_contract:
   raw_requirements:
     required_evidence:
@@ -737,7 +737,7 @@ io_contract:
     - l0_perf_derived_pass
     per_case: true
     expr: abs(final.throughput_cells_per_sec - final.cells_updated / final.walltime_sec)
-      / final.throughput_cells_per_sec
+      / abs(final.throughput_cells_per_sec)
     op: le
     value: 1.0e-09
   - test_id: l0_missing_cases_xfail
