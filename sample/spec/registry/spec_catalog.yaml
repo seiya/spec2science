@@ -178,7 +178,7 @@ specs:
 
   - spec_kind: component
     spec_id: dynamics_shallow_water_flux_2d_rusanov
-    spec_version: 0.1.1
+    spec_version: 0.1.2
     status: controlled_draft
     domain: dynamics
     family: shallow_water
@@ -189,7 +189,7 @@ specs:
 
   - spec_kind: component
     spec_id: dynamics_shallow_water_source_2d_tc4_forcing
-    spec_version: 0.2.1
+    spec_version: 0.2.2
     status: controlled_draft
     domain: dynamics
     family: shallow_water

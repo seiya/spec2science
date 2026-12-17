@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `dynamics_shallow_water_flux_2d_rusanov`
-- `spec_version`: `0.1.1`
+- `spec_version`: `0.1.2`
 - `status`: `controlled_draft`
 - `spec_kind`: `component`
 - `domain`: `dynamics`
@@ -45,6 +45,8 @@ each velocity and wave speed being evaluated from the state on its own side. The
 
 ## 4. Failure conditions and constraints
 Treat `h<=0` in any of the four supplied states as invalid input and an error: `guard_ok` is false, and every component of `F*` and `G*` and both wave speeds are set to zero. The zero is what the operation publishes on a rejected input — not a valid flux, and stated so that the rejection has an observable consequence in the outputs; a caller reads `guard_ok`, not the zeros. The guard is evaluated before any division by `h`.
+
+The operations of §3 are evaluated in `float64`, and the order in which they (products, quotients and sums) are evaluated is not specified: the rounding difference between one order and another is not a defect. An intermediate result that has a momentum component as a factor and rounds to zero or to a subnormal may be taken as zero or as that rounded value, whatever its exact value: momenta that decay to rest reach such values in ordinary flows, and the outputs stay constrained there. For an input whose every supplied `h` is positive (the guard above passes), and at which, in at least one such order, any other intermediate result whose exact value is nonzero rounds to zero or to a subnormal, or any intermediate result overflows, the outputs `F_star`, `G_star`, `a_x` and `a_y` are not constrained by this spec; `guard_ok` is. An output that differs from the exact formula there, a zero $gh^2/2$ term for example, is not a defect.
 
 ## 5. Public API and compatibility
 The only published `operation_id` is `dynamics_shallow_water_flux_2d_rusanov__compute_flux`.
