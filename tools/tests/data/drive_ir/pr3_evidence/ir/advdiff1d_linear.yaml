@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: problem/advdiff1d_linear@0.5.3
+  node_key: problem/advdiff1d_linear@0.5.4
   spec_kind: problem
   spec_id: advdiff1d_linear
-  spec_version: 0.5.3
+  spec_version: 0.5.4
   source_refs:
     controlled_spec: spec/problem/dynamics/advection_diffusion/advdiff1d_linear/controlled_spec.md
     tests: spec/problem/dynamics/advection_diffusion/advdiff1d_linear/tests.md
@@ -37,7 +37,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -73,7 +73,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -109,7 +109,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -145,7 +145,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -181,7 +181,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -217,7 +217,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -253,7 +253,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -289,7 +289,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -325,7 +325,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -360,7 +360,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -396,7 +396,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     initial_state:
       u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
     derived:
@@ -432,7 +432,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.dt_rule.dt_scale * min(inputs.dt_rule.cfl_adv * derived.dx / abs(inputs.physics.a),
@@ -848,7 +848,7 @@ io_contract:
     target_cases:
     - advdiff1d_guard_nx064_shift000_dts120
     quantities:
-    - cfl.combined_max
+    - errors.mode_scheme_fidelity
   - test_id: l3_mirror_pair
     expected_outcome: pass
     target_cases:
@@ -1415,18 +1415,47 @@ io_contract:
     op: le
     value: 1.0e-12
   - test_id: l0_cfl_guard_xfail
-    quantity: cfl.combined_max
+    quantity: errors.mode_scheme_fidelity
     target_cases:
     - advdiff1d_guard_nx064_shift000_dts120
     per_case: true
     bind:
-      C: inputs.physics.a * derived.dt / derived.dx
-      D: inputs.constants.nu * derived.dt / (derived.dx * derived.dx)
-      input_term: abs(C) + 2 * D
-      state_term: maxabs(final.u) / maxabs(initial.u)
-    expr: max(input_term, state_term)
-    op: gt
-    value: 1.0
+      dx: derived.dx
+      n_step: derived.n_step
+      dt: derived.dt
+      C: inputs.physics.a * dt / dx
+      D: inputs.constants.nu * dt / dx ** 2
+      th1: 2 * pi * 1 / inputs.grid.nx
+      km1: 2 * pi * 1 / inputs.grid.L
+      ReG1: 1 - (abs(C) + 2 * D) * (1 - cos(th1))
+      ImG1: -C * sin(th1)
+      rG1: sqrt(ReG1 ** 2 + ImG1 ** 2)
+      phG1: atan2(ImG1, ReG1)
+      Pr1: rG1 ** n_step * cos(n_step * phG1)
+      Pi1: rG1 ** n_step * sin(n_step * phG1)
+      A0r1: sum(initial.u * cos(km1 * x))
+      A0i1: -sum(initial.u * sin(km1 * x))
+      A1r1: sum(final.u * cos(km1 * x))
+      A1i1: -sum(final.u * sin(km1 * x))
+      err1: sqrt((A1r1 - (Pr1 * A0r1 - Pi1 * A0i1)) ** 2 + (A1i1 - (Pr1 * A0i1 + Pi1 * A0r1)) ** 2) / sqrt(A0r1 ** 2 + A0i1
+        ** 2)
+      th2: 2 * pi * 2 / inputs.grid.nx
+      km2: 2 * pi * 2 / inputs.grid.L
+      ReG2: 1 - (abs(C) + 2 * D) * (1 - cos(th2))
+      ImG2: -C * sin(th2)
+      rG2: sqrt(ReG2 ** 2 + ImG2 ** 2)
+      phG2: atan2(ImG2, ReG2)
+      Pr2: rG2 ** n_step * cos(n_step * phG2)
+      Pi2: rG2 ** n_step * sin(n_step * phG2)
+      A0r2: sum(initial.u * cos(km2 * x))
+      A0i2: -sum(initial.u * sin(km2 * x))
+      A1r2: sum(final.u * cos(km2 * x))
+      A1i2: -sum(final.u * sin(km2 * x))
+      err2: sqrt((A1r2 - (Pr2 * A0r2 - Pi2 * A0i2)) ** 2 + (A1i2 - (Pr2 * A0i2 + Pi2 * A0r2)) ** 2) / sqrt(A0r2 ** 2 + A0i2
+        ** 2)
+    expr: max(err1, err2)
+    op: le
+    value: 1.0e-10
   - test_id: l3_mirror_pair
     quantity: cfl.combined_max
     target_cases:
@@ -1780,7 +1809,7 @@ io_contract:
     op: le
     value: 1.0e-12
 dependency:
-  node_key: problem/advdiff1d_linear@0.5.3
+  node_key: problem/advdiff1d_linear@0.5.4
   direct_deps:
   - node_key: component/dynamics_advdiff_flux_1d_upwind_center2@0.5.0
     kind: component

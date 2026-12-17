@@ -26,7 +26,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -61,7 +61,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -96,7 +96,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -131,7 +131,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -166,7 +166,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -201,7 +201,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -236,7 +236,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -271,7 +271,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -306,7 +306,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -341,7 +341,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (inputs.time.dt_rule.cfl_dif * derived.dx
@@ -376,7 +376,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -411,7 +411,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -525,7 +525,7 @@ io_contract:
     target_cases:
     - advdiff1d_guard_nx064_shift000_dts120
     quantities:
-    - cfl.combined_max
+    - errors.mode_scheme_fidelity
   - test_id: l3_mirror_pair
     expected_outcome: pass
     target_cases:
@@ -1100,14 +1100,42 @@ io_contract:
     op: le
     value: 1.0e-12
   - test_id: l0_cfl_guard_xfail
-    quantity: cfl.combined_max
+    quantity: errors.mode_scheme_fidelity
     target_cases:
     - advdiff1d_guard_nx064_shift000_dts120
     per_case: true
-    expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *
-      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))
-    op: gt
-    value: 1.0
+    bind:
+      courant: inputs.a * derived.dt / derived.dx
+      diffusion: inputs.constants.nu * derived.dt / derived.dx ** 2
+      theta1: 2 * pi * 1 / inputs.grid.nx
+      angle1: 2 * pi * 1 * x / inputs.grid.L
+      gain_real1: 1 + (abs(courant) + 2 * diffusion) * (cos(theta1) - 1)
+      gain_imag1: -courant * sin(theta1)
+      amp1: sqrt(gain_real1 ** 2 + gain_imag1 ** 2) ** derived.n_step
+      phase1: derived.n_step * atan2(gain_imag1, gain_real1)
+      re0_1: sum(initial.u * cos(angle1))
+      im0_1: -sum(initial.u * sin(angle1))
+      re_end1: sum(final.u * cos(angle1))
+      im_end1: -sum(final.u * sin(angle1))
+      re_err1: re_end1 - amp1 * (cos(phase1) * re0_1 - sin(phase1) * im0_1)
+      im_err1: im_end1 - amp1 * (sin(phase1) * re0_1 + cos(phase1) * im0_1)
+      relative1: sqrt(re_err1 ** 2 + im_err1 ** 2) / sqrt(re0_1 ** 2 + im0_1 ** 2)
+      theta2: 2 * pi * 2 / inputs.grid.nx
+      angle2: 2 * pi * 2 * x / inputs.grid.L
+      gain_real2: 1 + (abs(courant) + 2 * diffusion) * (cos(theta2) - 1)
+      gain_imag2: -courant * sin(theta2)
+      amp2: sqrt(gain_real2 ** 2 + gain_imag2 ** 2) ** derived.n_step
+      phase2: derived.n_step * atan2(gain_imag2, gain_real2)
+      re0_2: sum(initial.u * cos(angle2))
+      im0_2: -sum(initial.u * sin(angle2))
+      re_end2: sum(final.u * cos(angle2))
+      im_end2: -sum(final.u * sin(angle2))
+      re_err2: re_end2 - amp2 * (cos(phase2) * re0_2 - sin(phase2) * im0_2)
+      im_err2: im_end2 - amp2 * (sin(phase2) * re0_2 + cos(phase2) * im0_2)
+      relative2: sqrt(re_err2 ** 2 + im_err2 ** 2) / sqrt(re0_2 ** 2 + im0_2 ** 2)
+    expr: max(relative1, relative2)
+    op: le
+    value: 1.0e-10
   - test_id: l3_mirror_pair
     quantity: cfl.combined_max
     target_cases:
