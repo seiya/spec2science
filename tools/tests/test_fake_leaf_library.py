@@ -325,8 +325,8 @@ ADVDIFF = "dynamics/advection_diffusion"
 PROFILE = f"profile/{ADVDIFF}/dynamics_advdiff_profile_1d_upwind_center2_euler1"
 PROFILE_KEY = "profile/dynamics_advdiff_profile_1d_upwind_center2_euler1@0.2.0"
 PROBLEM = f"problem/{ADVDIFF}/advdiff1d_linear"
-PROBLEM_KEY = "problem/advdiff1d_linear@0.5.3"
-PROBLEM_SAFE = "problem__advdiff1d_linear__0.5.3"
+PROBLEM_KEY = "problem/advdiff1d_linear@0.5.4"
+PROBLEM_SAFE = "problem__advdiff1d_linear__0.5.4"
 SELECTED = (f"component/{ADVDIFF}/dynamics_advdiff_flux_1d_upwind_center2",
             f"component/{ADVDIFF}/dynamics_advection_diffusion_boundary_1d_periodic_copy",
             f"component/{ADVDIFF}/dynamics_advection_diffusion_time_update_1d_euler1")

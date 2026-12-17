@@ -3,10 +3,10 @@
 ## 0. Meta information
 - `status`: `draft`
 - `test_profile_id`: `advdiff1d_linear_baseline`
-- `test_profile_version`: `0.10.0`
+- `test_profile_version`: `0.11.0`
 - `spec_ref.spec_kind`: `problem`
 - `spec_ref.spec_id`: `advdiff1d_linear`
-- `spec_ref.spec_version`: `0.5.3`
+- `spec_ref.spec_version`: `0.5.4`
 - `spec_ref.controlled_spec_path`: `spec/problem/dynamics/advection_diffusion/advdiff1d_linear/controlled_spec.md`
 
 ## 1. Test purpose
@@ -141,7 +141,7 @@ The value of `cfl_combined_max` is fixed by the case inputs, the constants and t
 $$
 \max\left(|C|+2D,\ \frac{\max_i|u_i(t_{end})|}{\max_i|u_i(0)|}\right)
 $$
-with $C=a\,dt/dx$, $D=\nu\,dt/dx^2$, $dx=L/nx$, and $dt$ the time step the procedure of 3 fixes from the case inputs, the value the driver passes to each call. Here $a$ is the case's advection velocity and $\nu$ the constant of `controlled_spec.md` §6. The second term is the only state term; it rests on the max-norm bound of `controlled_spec.md` §5, under which it does not exceed 1 (up to round-off) whenever $|C|+2D\le 1$. In a `pass` test both terms are therefore at most 1, and a state whose maximum grew exceeds the threshold. In 6-4 the guard leaves no state fact, and the first term decides the judgment: the guard case has $|C|+2D>1$, but the discrete modes that $|C|+2D>1$ makes unstable lie around $m=nx/2$, where the rate is largest, $|G_{num}(nx/2)|=|1-2|C|-4D|>1$ ($G_{num}$ as defined for `mode_scheme_fidelity` below, taken at any $m$). They are seeded at round-off only and grow by at most $|G_{num}(nx/2)|^{n_{step}}$ (of order $10^3$ for the guard case of 4-1) within the case, so the second term stays below 1. Each test applies its CFL threshold to this evidence as it applies it to `cfl_combined_max`: in 6-1 to 6-3 the evidence is at most $1.0$, and in 6-4, whose `xfail_condition` is `cfl.combined_max > 1.0`, the evidence is greater than $1.0$.
+with $C=a\,dt/dx$, $D=\nu\,dt/dx^2$, $dx=L/nx$, and $dt$ the time step the procedure of 3 fixes from the case inputs, the value the driver passes to each call. Here $a$ is the case's advection velocity and $\nu$ the constant of `controlled_spec.md` §6. The second term is the only state term; it rests on the max-norm bound of `controlled_spec.md` §5, under which it does not exceed 1 (up to round-off) whenever $|C|+2D\le 1$. In a `pass` test both terms are therefore at most 1, and a state whose maximum grew exceeds the threshold. Every test that judges the quantity is a `pass` test (6-1 to 6-3, 6-5 and 6-6) and requires the evidence to be at most $1.0$.
 
 `run.n_step` is the driver's committed step count `step` after the run, judged in the fixed form `final.step - derived.n_step == 0` against the $\text{n\_step}$ the host evaluates from the case's inputs by the procedure of 3. A kernel that returns `ok = false` at some step leaves `step` below it.
 
@@ -282,17 +282,19 @@ Here $u^{ref}$ is `u` at $t_{end}$ of the same case in the other variant. It is 
 
 ### 6-4. `l0_cfl_guard_xfail`
 - `level`: `L0`
-- `objective`: confirm that a CFL-violation case can be detected (expected failure).
+- `objective`: confirm that a kernel still advances a CFL-violation case by the scheme, and neither refuses it nor changes its step (expected failure).
 - target cases:
   - `advdiff1d_guard_nx064_shift000_dts120`
 - `expected_outcome`: `xfail`
-- `xfail_condition`: `cfl.combined_max > 1.0`
-- `quantities`: `cfl.combined_max`
+- `xfail_condition`: `|C|+2D > 1.0`
+- `quantities`: `errors.mode_scheme_fidelity`
 - judgment conditions:
-  - The CFL judgment is applied in the failure direction: the evidence of 5-4 is $> 1.0$. `cfl.combined_max` is the only quantity: a stability index above `1` is no refusal of the kernel, so every step of the case completes with `ok` true and no `ok == 0` judgment applies, and the zero-step closure applies to a `pass` test alone.
-  - The mass-conservation judgment is not applied. The non-application basis is "because the purpose of the guard test is only the detection of a stability-condition violation".
-  - The symmetry judgment is not applied. The non-application basis is "because the purpose of the guard test is only the detection of a stability-condition violation".
-  - The theoretical-comparison judgment is not applied. The non-application basis is "because under an unstable condition, the cannot-continue-execution judgment is prioritized over the theoretical-agreement judgment".
+  - `mode_scheme_fidelity` uses the discrete-mode evaluation expression defined in 5-4, and requires $\le 1.0e{-10}$. The modes `1` and `2` stay bounded on this case: an implementation of the Controlled Spec §5 update in `float64` gives `4.9e-15`, a state that is not advanced `1.8`, and a run one step short `3.5e-2`.
+  - The CFL judgment is not applied. The non-application basis is "because the inputs alone give $|C|+2D=1.057$: the violation is the `xfail_condition`, and no state the kernel leaves can change it".
+  - No `ok == 0` judgment applies: a stability index above `1` is no refusal of the kernel, so every step of the case completes with `ok` true. The zero-step closure applies to a `pass` test alone. What the violation leaves is therefore the state of the §5 update of the Controlled Spec, which the judgment above states.
+  - The mass-conservation judgment is not applied. The non-application basis is "because the purpose of the guard test is only the advance of a case outside the stability bound".
+  - The symmetry judgment is not applied. The non-application basis is "because the purpose of the guard test is only the advance of a case outside the stability bound".
+  - The comparison with the analytic solution is not applied. The non-application basis is "because the bands of 5-5 are measured on cases inside the stability bound".
   - The cross-target judgment is not applied. The non-application basis is "because the state an unstable case leaves at $t_{end}$ is not a result two variants must agree on".
 
 ### 6-5. `l3_mirror_pair`
@@ -378,12 +380,12 @@ Here $u^{ref}$ is `u` at $t_{end}$ of the same case in the other variant. It is 
 - judgment conditions:
   - The restart judgment is applied to the continuation. The evaluation expression is `restart.u` (5-4), with the threshold $\le 0$: the two final states are equal exactly.
   - `run.n_step` is judged equal to the 3 $\text{n\_step}$ of each case; the continuation's step count continues from its restart point, so it ends at its base's.
-  - Every other judgment is not applied. The non-application basis is "because the continuation's final state equals its base's, which 6-1 judges".
+  - Every other judgment but the cross-target one is not applied. The non-application basis is "because the continuation's final state equals its base's, which 6-1 judges".
   - The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `u`, and the threshold is $\le 1.0e{-12}$.
 
 ## 7. Pass/fail aggregation rules
 - `per_test.pass_rule`: `pass` when every predicate of the test holds.
-- `per_test.xfail_rule`: `xfail` when `expected_outcome` is `xfail`, `xfail_condition` is true and every predicate of the test holds, in the failure direction.
+- `per_test.xfail_rule`: `xfail` when `expected_outcome` is `xfail`, `xfail_condition` is true and every predicate of the test holds.
 - `suite.pass_rule`: pass when all `test_id` satisfy `pass_rule` or `xfail_rule`.
 
 ## 8. Traceability
