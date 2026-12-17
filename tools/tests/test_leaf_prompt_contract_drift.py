@@ -1372,7 +1372,7 @@ PINNED: dict[str, str] = {
     # leaf-137 (issue #816): the model source reviewer's range exemption covers another order of a
     # stated expression and an index the source itself forms; its repair turn over a refused test
     # names the test reviewer's fifth condition.
-    "leaf-137": "b96136a8c4c159dc48ffebd385e1e75a21884e6e5fc746c4f68352c61b3ea952",
+    "leaf-137": "a617628594c54b383805f69761a80991d33ecb498e41fcadc54c48fde5094e21",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1563,11 +1563,12 @@ PINNED_READER: dict[str, str] = {
     "generate-verify-20@85d5af59": "1afa8a95f2b75a80a0ccaf9786dccf5f5b26f4caa29d18c07d4a36bd4d9e1648",
     # Named source-review-20 since issue #816 (no text moved, never shipped).
     # source-review-20 re-pinned in place (issue #816, leaf-137): the range exemption covers
-    # another order of a stated expression at an input with a real argument outside 1e-100..1e100,
-    # and an index the source itself forms at an input with an integer argument above 1e9. It only
-    # removes findings, so no key moves. The digest it shipped with, last live at 192be848:
+    # another order of a stated expression, where the intermediate result comes from a real argument
+    # outside 1e-100..1e100, and an index the source itself forms from an integer argument above
+    # 1e9. That only removes findings; the repair turn over a refused test also names the test
+    # reviewer's fifth condition, which changes nothing the reviewer judges. No key moves. The digest it shipped with, last live at 192be848:
     "source-review-20@192be848": "7cbffdfba3b6ce0da1ee8ab703281ab5b3f360b46451b767b9de784f2eacbaf4",
-    "source-review-20": "704cf1915e7fee3b4ae6cae21cc5783acdf953e3f5862ae6a5c5dc62aba52a48",
+    "source-review-20": "bb65f6810742f40ea9ca5a23b7a15a7ea533499947224d9374e8c6adf48e5a2d",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
