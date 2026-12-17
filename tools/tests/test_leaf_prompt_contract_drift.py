@@ -1366,6 +1366,9 @@ PINNED: dict[str, str] = {
     # leaf-135 (issue #816): the default-shape generator's `interface.yaml` is called the
     # interface, not the IR.
     "leaf-135": "47471acacb5a465f02d0959abb721adbfae53647da5404e2a043f5ce41f311a6",
+    # leaf-136 (issue #816): the source-blind test reviewer refuses a test whose case has more
+    # than 1 GB of arrays.
+    "leaf-136": "eb3f73ff67a29bde823397c0ac7c13845c6c907d2a1bdbf918d935bfaf96b75f",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same

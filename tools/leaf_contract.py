@@ -135,7 +135,9 @@ from typing import Any, NamedTuple
 # several files per command, a 120,000-byte page per request (`CODEX_READ_BUDGET_TOKENS`).
 # `leaf-135` (issue #816): the default-shape generator's seed `interface.yaml` is called the
 # interface, not the IR.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-135"
+# `leaf-136` (issue #816): the source-blind test reviewer refuses a test whose case has more than
+# 1 GB of arrays.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-136"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
@@ -217,7 +219,10 @@ SOURCE_REVIEW_CONTRACT_VERSION = "source-review-20"
 # source review, whose key binds the profiles (`profiles`), so no key of its own moves. Round 1
 # of stage D-2 made that change (no per-constant digest pins it; the template is a member of the
 # `LEAF_PROMPT_CONTRACT_VERSION` digest, re-pinned with it); round 2 left the template unchanged.
-SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-1"
+# `source-review-confirm-2` (issue #816): a fifth condition, the size of the case. A review had
+# added a case of 268435458 x 7 cells, about 28 GB of arrays: the run ended with exit status 137,
+# which is no failed test, so no dispute could reach the test.
+SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION = "source-review-confirm-2"
 # The dispute decider's (`workshop_test_contract_dispute.txt`, issue #816 W-4b): it decides each
 # test a generator disputes. A member of the key of the dispute's decision record
 # (`workspace/disputes/<node_key_safe>/<dispute_key>/decision.json`), so a new text decides a
