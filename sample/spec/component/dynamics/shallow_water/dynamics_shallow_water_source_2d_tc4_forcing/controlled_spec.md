@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `dynamics_shallow_water_source_2d_tc4_forcing`
-- `spec_version`: `0.2.1`
+- `spec_version`: `0.2.2`
 - `status`: `controlled_draft`
 - `spec_kind`: `component`
 - `domain`: `dynamics`
@@ -94,10 +94,12 @@ S_{3,i,j}=\tilde h\,F_v+\tilde v\,F_h
 $$
 Each of the three residuals is written as the full residual of its equation and is not reduced by a cancellation the prescribed flow satisfies: with `along_axis = 1`, $g\tilde h_x-f\tilde v$ is zero and $g\tilde h_y+f\tilde u$ is $f'\psi$ for this flow; with `along_axis = 2`, $g\tilde h_x-f\tilde v$ is $f'\psi$ and $g\tilde h_y+f\tilde u$ is zero; each is evaluated as written. The evaluation is pointwise: $S_{\cdot,i,j}$ depends on $x_i$, $y_j$, $t$, the background at $(i,j)$ and the scalar parameters only, and on no element of `S`. With $\psi_0=0$ the prescribed flow is the geostrophic background, $F_u$, $F_v$ and $F_h$ are each zero, and `S` is zero at every cell. The divergence $\tilde u_x+\tilde v_y$ of the prescribed flow is zero at every cell, because the low contributes a streamfunction flow and the background has no cross-channel component; the term is written because the definition is the residual of the conservation-form equation, and it contributes nothing for this flow.
 
-The two orientations are each other's image under the exchange of the axes, which reverses the sense of rotation and the sign of a streamfunction: the forcing at `along_axis = 2` for the arguments $(nx, ny, x, y, f, f', \bar u, \bar u', \bar h, \psi_0)$ is, cell by cell, the forcing at `along_axis = 1` for $(ny, nx, y, x, -f^T, -f'^T, \bar u^T, \bar u'^T, \bar h^T, -\psi_0)$ (the other scalars unchanged) transposed, with its second and third components exchanged — up to the order of the floating-point operations, since the advective products of a residual are summed in the order §3 writes them. This is not an instruction to compute one orientation from the other: §6 forbids that, and `tests.md` compares the two orientations as a symmetry pair (`docs/TESTS.md` §Symmetry pairs).
+The two orientations are each other's image under the exchange of the axes, which reverses the sense of rotation and the sign of a streamfunction: the forcing at `along_axis = 2` for the arguments $(nx, ny, x, y, f, f', \bar u, \bar u', \bar h, \psi_0)$ is, cell by cell, the forcing at `along_axis = 1` for $(ny, nx, y, x, -f^T, -f'^T, \bar u^T, \bar u'^T, \bar h^T, -\psi_0)$ (the other scalars unchanged) transposed, with its second and third components exchanged — up to the order of the floating-point operations (§4). This is not an instruction to compute one orientation from the other: §6 forbids that, and `tests.md` compares the two orientations as a symmetry pair (`docs/TESTS.md` §Symmetry pairs).
 
 ## 4. Failure conditions and constraints
 Treat `ncomp/=3`, `nx<1`, `ny<1`, an `along_axis` other than `1` or `2`, `R_low<=0`, and `L_along<=0` as invalid input and an error: `guard_pass` is false, and every element of `S` is set to zero. The zero is what the operation publishes on a rejected input — not a valid forcing, and stated so that the rejection has an observable consequence in the output; a caller reads `guard_pass`, not the zeros. No element of the input arrays is read on a rejected input. `R_low<=0` and `L_along<=0` are invalid because the formulas of §3 divide by $R_{low}^2$ and by `L_along`. `h<=0` is not checked here: the state does not enter the forcing, and the dry-state guard belongs to the flux `component` and to the `problem`.
+
+The operations of §3 are evaluated in `float64`, and the order in which they (products, quotients and sums) are evaluated is not specified: the rounding difference between one order and another is not a defect. This frees no term from being evaluated: §3 still forbids reducing a residual by a cancellation. An intermediate result that is zero when $\psi$ is zero and that rounds to zero or to a subnormal may be taken as zero or as that rounded value, whatever its exact value: the Gaussian underflows at a cell many `R_low` from the low, and `S` stays constrained there. For an input the guard above accepts, and at which, in at least one such order, any other intermediate result whose exact value is nonzero rounds to zero or to a subnormal, or any intermediate result overflows, `S` is not constrained by this spec; `guard_pass` is.
 
 ## 5. Public API and compatibility
 The only published `operation_id` is `dynamics_shallow_water_source_2d_tc4_forcing__apply`.
