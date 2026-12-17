@@ -446,4 +446,4 @@ procedures:
 Record the harness adoption in `component_catalog.yaml` (as the `(language, hardware)` = `(fortran, cpu)` runner harness of the `netcdf` output format) and the resolved harness version each dependent physics node was certified against.
 
 ## 8. tests reference
-The corresponding `tests.md` is `spec/infrastructure/infra/harness/harness_fortran_cpu_netcdf/tests.md`, with `test_profile_version` of `0.2.0`.
+The corresponding `tests.md` is `spec/infrastructure/infra/harness/harness_fortran_cpu_netcdf/tests.md`, with `test_profile_version` of `0.2.1`.
